@@ -1,0 +1,26 @@
+[package]
+name = "zxmr-core"
+description = "The zXMR bonded-vault bridge state machine: vaults, collateral, deposits, redemptions, theft proofs and liquidation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+std = ["zxmr-monero/std", "borsh/std", "serde/std"]
+# The toy token ledger, for tests and demos.
+sim = []
+
+[dependencies]
+zxmr-monero.workspace = true
+borsh.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+zxmr-core = { path = ".", features = ["sim"] }
+zxmr-monero = { workspace = true, features = ["std", "sim"] }
+rand.workspace = true
+borsh.workspace = true
+curve25519-dalek.workspace = true

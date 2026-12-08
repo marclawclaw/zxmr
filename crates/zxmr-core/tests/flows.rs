@@ -1,0 +1,780 @@
+//! End-to-end flows of the bridge against synthetic Monero transactions.
+
+mod common;
+
+use common::*;
+use curve25519_dalek::constants::EIGHT_TORSION;
+use zxmr_core::{
+    ChallengeStatus, DepositStatus, Error, LiquidationReason, OutputClaim, OutputStatus, OutputUse, RedemptionStatus,
+    VaultStatus,
+};
+use zxmr_monero::{
+    keys::decode_point,
+    sim::{random_key_image, SimTxBuilder, SimWallet},
+    Error as MoneroError,
+};
+
+const DAY: u64 = 24 * 3600;
+
+#[test]
+fn deposit_then_redeem() {
+    let mut w = World::new();
+    let (id, _, ki) = w.deposit(ALICE, 2 * XMR);
+    assert_eq!(w.ledger.zxmr_of(&acct(ALICE)), 2 * XMR);
+    let v = w.bridge.vault(w.vault).unwrap();
+    assert_eq!((v.issued, v.to_be_issued, v.held), (2 * XMR, 0, 2 * XMR));
+    assert_eq!(w.bridge.registered_output(&ki).unwrap().status, OutputStatus::Live);
+    assert!(matches!(w.bridge.deposit(id).unwrap().status, DepositStatus::Minted { credit, .. } if credit == 2 * XMR));
+
+    // Alice redeems 1.5 XMR.
+    let (alice_wallet, alice_addr) = w.user_address();
+    let vault = w.vault;
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, 3 * XMR / 2, alice_addr)).unwrap();
+    assert_eq!(w.ledger.zxmr_of(&acct(ALICE)), XMR / 2);
+
+    // The operator pays from the vault: 1.5 XMR to Alice, change back to the vault.
+    let fee = 40_000_000;
+    let change = 2 * XMR - 3 * XMR / 2 - fee;
+    let spend = SimTxBuilder::new()
+        .spend(ki)
+        .pay(alice_addr, 3 * XMR / 2)
+        .pay(w.vault_wallet.address(), change)
+        .fee(fee)
+        .build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    let (change_ki, change_proof) = w.vault_wallet.key_image_proof(&spend, 1, &mut w.rng);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&spend, 0, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim {
+            output: w.spend_proof(&spend, 1, vault),
+            used_for: OutputUse::Change { key_image: change_ki, proof: change_proof },
+        },
+    ];
+    w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)).unwrap();
+    assert!(matches!(w.bridge.redemption(rid).unwrap().status, RedemptionStatus::Paid { index: 0, .. }));
+    assert!(matches!(w.bridge.registered_output(&ki).unwrap().status, OutputStatus::Spent { .. }));
+    assert_eq!(w.bridge.registered_output(&change_ki).unwrap().status, OutputStatus::Live);
+    let v = w.bridge.vault(vault).unwrap();
+    assert_eq!((v.issued, v.to_be_redeemed, v.held), (XMR / 2, 0, change));
+    // Alice's wallet can spend what she received.
+    let _ = alice_wallet.output_secret(&spend, 0);
+
+    // The same transaction cannot be justified (or reported) again.
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)),
+        Err(Error::AlreadyJustified)
+    );
+    assert_eq!(
+        w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &spend.evidence, &proof)),
+        Err(Error::AlreadyJustified)
+    );
+    w.check_books();
+}
+
+#[test]
+fn deposit_needs_confirmations_and_the_main_chain() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let id = w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)).unwrap();
+    let tx = w.pay_vault(XMR);
+    let block = w.chain.mine(&[tx.hash]);
+    w.chain.mine_empty(5);
+    let proof = w.chain.prove(&tx.hash);
+    let out = w.deposit_proof(&tx, 0, id);
+    assert_eq!(
+        w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)),
+        Err(Error::NotEnoughConfirmations)
+    );
+    // A heavier fork without the transaction replaces it.
+    let parent = w.chain.chain.get(&block).unwrap().prev;
+    let mut tip = parent;
+    for _ in 0..40 {
+        tip = w.chain.mine_on(tip, &[]);
+    }
+    assert_eq!(
+        w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)),
+        Err(Error::Monero(MoneroError::NotInMainChain))
+    );
+    // Mined again on the new chain, it counts.
+    let proof = w.confirm(&tx);
+    w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)).unwrap();
+}
+
+#[test]
+fn an_output_is_counted_once_and_proofs_cannot_be_replayed() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (alice_deposit, tx, _) = w.deposit(ALICE, XMR);
+    let id = w.run(BOB, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)).unwrap();
+    let proof = w.chain.prove(&tx.hash);
+    // Alice's proof, seen on LEZ, is bound to her deposit.
+    let alices = w.deposit_proof(&tx, 0, alice_deposit);
+    assert_eq!(
+        w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &alices)),
+        Err(Error::Monero(MoneroError::BadPaymentProof))
+    );
+    // Even with the secret, the output is counted already.
+    let out = w.deposit_proof(&tx, 0, id);
+    assert_eq!(
+        w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)),
+        Err(Error::OutputAlreadyCounted)
+    );
+    // The decoy output does not pay the vault.
+    let decoy = w.deposit_proof(&tx, 1, id);
+    assert_eq!(
+        w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &decoy)),
+        Err(Error::Monero(MoneroError::BadPaymentProof))
+    );
+}
+
+#[test]
+fn a_pending_proof_cannot_be_front_run() {
+    // Mallory holds a small reservation and sees Alice's proof before it lands.
+    let mut w = World::new();
+    let vault = w.vault;
+    let mallory = w.run(BOB, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR / 1000)).unwrap();
+    let alice = w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, 10 * XMR)).unwrap();
+    let tx = w.pay_vault(10 * XMR);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, alice);
+    assert_eq!(
+        w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, mallory, chain, &tx.evidence, &proof, &out)),
+        Err(Error::Monero(MoneroError::BadPaymentProof))
+    );
+    assert_eq!(
+        w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, alice, chain, &tx.evidence, &proof, &out)),
+        Ok(10 * XMR)
+    );
+}
+
+#[test]
+fn vault_change_is_not_a_deposit() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    let (_, addr) = w.user_address();
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)).unwrap();
+    let spend =
+        SimTxBuilder::new().spend(ki).pay(addr, XMR).pay(w.vault_wallet.address(), XMR - 30_000_000).build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    // Before the operator justifies the spend, someone tries to pass the change off as a deposit.
+    let id = w.run(BOB, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)).unwrap();
+    let change = w.deposit_proof(&spend, 1, id);
+    assert_eq!(
+        w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &spend.evidence, &proof, &change)),
+        Err(Error::SpendsRegisteredOutput)
+    );
+    let _ = rid;
+}
+
+#[test]
+fn silent_operator_pays_the_depositor_from_collateral() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let id = w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)).unwrap();
+    let tx = w.pay_vault(XMR);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, id);
+    w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.claim_deposit_default(ctx, id)), Err(Error::DeadlineNotPassed));
+    w.advance(DAY + 1);
+    w.set_price(PRICE);
+    let before = w.ledger.collateral_of(&acct(ALICE));
+    let paid = w.run(WATCHER, |b, ctx, _| b.claim_deposit_default(ctx, id)).unwrap();
+    // 1 XMR at 300 units, plus the 10% penalty.
+    assert_eq!(paid, 330_000_000);
+    assert_eq!(w.ledger.collateral_of(&acct(ALICE)) - before, paid);
+    let v = w.bridge.vault(vault).unwrap();
+    assert_eq!((v.to_be_issued, v.collateral), (0, COLLATERAL - paid));
+    // The key image can no longer be registered.
+    let (ki, kp) = w.vault_wallet.key_image_proof(&tx, 0, &mut w.rng);
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, id, &ki, &kp)), Err(Error::WrongStatus));
+    w.check_books();
+}
+
+#[test]
+fn wrong_key_image_is_refused() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let id = w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)).unwrap();
+    let tx = w.pay_vault(XMR);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, id);
+    w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)).unwrap();
+    let (ki, kp) = w.vault_wallet.key_image_proof(&tx, 0, &mut w.rng);
+    // A key image for another output.
+    let other = w.pay_vault(XMR);
+    let (other_ki, other_kp) = w.vault_wallet.key_image_proof(&other, 0, &mut w.rng);
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, id, &other_ki, &other_kp)),
+        Err(Error::Monero(MoneroError::BadKeyImageProof))
+    );
+    // A torsioned version of the right one.
+    let torsioned = (decode_point(&ki).unwrap() + EIGHT_TORSION[4]).compress().to_bytes();
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, id, &torsioned, &kp)),
+        Err(Error::Monero(MoneroError::InvalidKeyImage))
+    );
+    w.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, id, &ki, &kp)).unwrap();
+}
+
+#[test]
+fn overpayment_is_capped_and_underpayment_releases_capacity() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let id = w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)).unwrap();
+    let tx = w.pay_vault(2 * XMR);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, id);
+    assert_eq!(w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)), Ok(XMR));
+    let (ki, kp) = w.vault_wallet.key_image_proof(&tx, 0, &mut w.rng);
+    w.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, id, &ki, &kp)).unwrap();
+    assert_eq!(w.ledger.zxmr_of(&acct(ALICE)), XMR);
+    assert_eq!(w.bridge.vault(vault).unwrap().held, 2 * XMR);
+
+    let id = w.run(BOB, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)).unwrap();
+    let tx = w.pay_vault(XMR / 4);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, id);
+    assert_eq!(w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)), Ok(XMR / 4));
+    assert_eq!(w.bridge.vault(vault).unwrap().to_be_issued, XMR / 4);
+}
+
+#[test]
+fn reservations_need_collateral_and_a_fresh_price() {
+    let mut w = World::new();
+    let vault = w.vault;
+    // 10,000 units at 150% backs 22.2 XMR at 300 units.
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, 23 * XMR)), Err(Error::InsufficientCollateral));
+    let id = w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, 22 * XMR)).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)), Err(Error::InsufficientCollateral));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, 1)), Err(Error::AmountTooSmall));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.cancel_deposit(ctx, id)), Err(Error::DeadlineNotPassed));
+    w.advance(DAY + 1);
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)), Err(Error::StalePrice));
+    // A payment made just before the deadline still has time to confirm.
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.cancel_deposit(ctx, id)), Err(Error::DeadlineNotPassed));
+    w.advance(6 * 3600);
+    let operator_before = w.ledger.collateral_of(&acct(OPERATOR));
+    w.run(WATCHER, |b, ctx, _| b.cancel_deposit(ctx, id)).unwrap();
+    // The bond (1% of 22 XMR at 300) goes to the operator.
+    assert_eq!(w.ledger.collateral_of(&acct(OPERATOR)) - operator_before, 66_000_000);
+    w.set_price(PRICE);
+    w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.set_price(ctx, 1)), Err(Error::Unauthorized));
+    w.run(OPERATOR, |b, ctx, _| b.set_accepting_deposits(ctx, vault, false)).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)), Err(Error::NotAcceptingDeposits));
+}
+
+#[test]
+fn withdrawals_keep_the_secure_ratio() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 10 * XMR);
+    // 10 XMR * 300 * 150% = 4,500 units must stay.
+    let max = COLLATERAL - 4_500_000_000;
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, _| b.withdraw_collateral(ctx, vault, max + 1)),
+        Err(Error::InsufficientCollateral)
+    );
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.withdraw_collateral(ctx, vault, 1)), Err(Error::Unauthorized));
+    w.run(OPERATOR, |b, ctx, _| b.withdraw_collateral(ctx, vault, max)).unwrap();
+    w.run(OPERATOR, |b, ctx, _| b.add_collateral(ctx, vault, 1)).unwrap();
+    w.check_books();
+}
+
+#[test]
+fn unpaid_redemption_pays_collateral() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 2 * XMR);
+    let (_, addr) = w.user_address();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, 3 * XMR, addr)), Err(Error::ExceedsIssued));
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.claim_redemption_default(ctx, rid)), Err(Error::DeadlineNotPassed));
+    w.advance(DAY + 1);
+    w.set_price(PRICE);
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.claim_redemption_default(ctx, rid)), Ok(330_000_000));
+    assert_eq!(w.bridge.vault(vault).unwrap().to_be_redeemed, 0);
+    // The vault now holds 1 XMR more than it owes; the operator may release it.
+    let v = w.bridge.vault(vault).unwrap();
+    assert_eq!((v.held, v.issued), (2 * XMR, XMR));
+    w.check_books();
+}
+
+#[test]
+fn torsioned_redemption_address_is_refused() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, XMR);
+    let (_, mut addr) = w.user_address();
+    addr.spend = (decode_point(&addr.spend).unwrap() + EIGHT_TORSION[2]).compress().to_bytes();
+    assert_eq!(
+        w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)),
+        Err(Error::Monero(MoneroError::TorsionedPoint))
+    );
+}
+
+#[test]
+fn theft_is_slashed_and_holders_are_paid_pro_rata() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 4 * XMR);
+    let (_, _, ki_bob) = w.deposit(BOB, 6 * XMR);
+    let (_, addr) = w.user_address();
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)).unwrap();
+
+    // The operator sweeps Bob's deposit to a wallet of its own.
+    let thief = SimWallet::random(&mut w.rng);
+    let theft = SimTxBuilder::new()
+        .spend(ki_bob)
+        .pay(thief.address(), 3 * XMR)
+        .pay(thief.address(), 3 * XMR - 30_000_000)
+        .build(&mut w.rng);
+    let proof = w.confirm(&theft);
+    w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &theft.evidence, &proof)).unwrap();
+    assert_eq!(
+        w.run(BOB, |b, ctx, chain| b.report_spend(ctx, vault, chain, &theft.evidence, &proof)),
+        Err(Error::AlreadyReported)
+    );
+    // The operator cannot pull collateral out while the report is open.
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.withdraw_collateral(ctx, vault, 1)), Err(Error::OpenChallenge));
+    // Nor justify the spend: the outputs pay neither redemptions nor the vault.
+    let claims = [
+        OutputClaim { output: w.spend_proof(&theft, 0, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim { output: w.spend_proof(&theft, 1, vault), used_for: OutputUse::Redemption(rid) },
+    ];
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &theft.evidence, &proof, &claims[..1])),
+        Err(Error::OutputsNotCovered)
+    );
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &theft.evidence, &proof, &claims)),
+        Err(Error::Monero(MoneroError::BadPaymentProof))
+    );
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.slash(ctx, vault, &theft.hash)), Err(Error::DeadlineNotPassed));
+    w.advance(DAY + 1);
+    let reward = w.run(WATCHER, |b, ctx, _| b.slash(ctx, vault, &theft.hash)).unwrap();
+    assert_eq!(reward, COLLATERAL / 20);
+    assert_eq!(w.ledger.collateral_of(&acct(WATCHER)), reward);
+    assert_eq!(w.bridge.challenge(vault, &theft.hash).unwrap().status, ChallengeStatus::Slashed);
+    let v = w.bridge.vault(vault).unwrap().clone();
+    let l = *v.liquidation().unwrap();
+    assert_eq!(l.reason, LiquidationReason::Theft { tx_hash: theft.hash });
+    assert_eq!(l.obligations, u128::from(10 * XMR));
+    assert_eq!(l.collateral, COLLATERAL - reward);
+
+    // No more deposits or redemptions; holders burn zXMR for collateral.
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)), Err(Error::VaultNotActive));
+    let share = l.collateral / 10;
+    assert_eq!(w.run(BOB, |b, ctx, _| b.redeem_liquidated(ctx, vault, 6 * XMR)), Ok(6 * share));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 3 * XMR)), Ok(3 * share));
+    // Alice's pending redemption is settled at the same rate, without waiting.
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.claim_redemption_default(ctx, rid)), Ok(share));
+    assert_eq!(w.ledger.supply, 0);
+    let left = w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();
+    assert_eq!(left, l.collateral - 10 * share);
+    assert_eq!(w.ledger.collateral_of(&acct(TREASURY)), left);
+    w.check_books();
+}
+
+#[test]
+fn a_reported_legitimate_spend_is_justified() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    let (_, addr) = w.user_address();
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)).unwrap();
+    let spend = SimTxBuilder::new()
+        .spend(ki)
+        .pay(w.vault_wallet.address(), XMR - 30_000_000)
+        .pay(addr, XMR)
+        .additional_keys()
+        .build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &spend.evidence, &proof)).unwrap();
+    w.advance(DAY + 1);
+    // Late, but before anyone slashes: the evidence still settles it.
+    let (cki, ckp) = w.vault_wallet.key_image_proof(&spend, 0, &mut w.rng);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&spend, 1, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim {
+            output: w.spend_proof(&spend, 0, vault),
+            used_for: OutputUse::Change { key_image: cki, proof: ckp },
+        },
+    ];
+    w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)).unwrap();
+    assert_eq!(w.bridge.challenge(vault, &spend.hash).unwrap().status, ChallengeStatus::Justified);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.slash(ctx, vault, &spend.hash)), Err(Error::WrongStatus));
+    assert_eq!(w.bridge.vault(vault).unwrap().open_challenges, 0);
+    assert!(matches!(w.bridge.vault(vault).unwrap().status, VaultStatus::Active));
+}
+
+#[test]
+fn spend_justification_rules() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    let (_, addr) = w.user_address();
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)).unwrap();
+    let change_to = w.vault_wallet.address();
+
+    // Fee above the bound.
+    let spend = SimTxBuilder::new().spend(ki).pay(addr, XMR).pay(change_to, XMR / 2).fee(XMR / 2).build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    let (cki, ckp) = w.vault_wallet.key_image_proof(&spend, 1, &mut w.rng);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&spend, 0, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim {
+            output: w.spend_proof(&spend, 1, vault),
+            used_for: OutputUse::Change { key_image: cki, proof: ckp },
+        },
+    ];
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)),
+        Err(Error::FeeTooHigh)
+    );
+
+    // Underpaying the redemption.
+    let spend = SimTxBuilder::new().spend(ki).pay(addr, XMR - 1).pay(change_to, XMR - 30_000_000).build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    let (cki, ckp) = w.vault_wallet.key_image_proof(&spend, 1, &mut w.rng);
+    let mut claims = [
+        OutputClaim { output: w.spend_proof(&spend, 0, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim {
+            output: w.spend_proof(&spend, 1, vault),
+            used_for: OutputUse::Change { key_image: cki, proof: ckp },
+        },
+    ];
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)),
+        Err(Error::WrongAmount)
+    );
+    // Claiming one output twice.
+    let spend = SimTxBuilder::new().spend(ki).pay(addr, XMR).pay(change_to, XMR - 30_000_000).build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    let (cki, ckp) = w.vault_wallet.key_image_proof(&spend, 1, &mut w.rng);
+    claims = [
+        OutputClaim { output: w.spend_proof(&spend, 0, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim {
+            output: w.spend_proof(&spend, 0, vault),
+            used_for: OutputUse::Change { key_image: cki, proof: ckp },
+        },
+    ];
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)),
+        Err(Error::DuplicateClaim)
+    );
+}
+
+#[test]
+fn redemption_paid_from_outside_the_vault() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    let (_, addr) = w.user_address();
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)).unwrap();
+    let other = SimWallet::random(&mut w.rng);
+    let pay = SimTxBuilder::new()
+        .spend(random_key_image(&mut w.rng))
+        .pay(addr, XMR)
+        .pay(other.address(), 5 * XMR)
+        .build(&mut w.rng);
+    let proof = w.confirm(&pay);
+    let claims = [OutputClaim { output: w.spend_proof(&pay, 0, vault), used_for: OutputUse::Redemption(rid) }];
+    w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &pay.evidence, &proof, &claims)).unwrap();
+    assert!(matches!(w.bridge.redemption(rid).unwrap().status, RedemptionStatus::Paid { .. }));
+    // The vault still holds its 2 XMR, against 1 XMR issued. Its only output
+    // cannot be released, as that would leave nothing behind the 1 XMR.
+    assert_eq!(w.bridge.vault(vault).unwrap().held, 2 * XMR);
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.release_output(ctx, &ki)), Err(Error::WouldUnderback));
+}
+
+#[test]
+fn surplus_and_release() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (_, _, ki) = w.deposit(ALICE, XMR);
+    // The operator adds 1 XMR of its own to the vault.
+    let tx = w.pay_vault(XMR);
+    let proof = w.confirm(&tx);
+    let (ski, skp) = w.vault_wallet.key_image_proof(&tx, 0, &mut w.rng);
+    let out = tx.prove_output(0, &zxmr_core::surplus_message(vault), &mut w.rng);
+    assert_eq!(
+        w.run(ALICE, |b, ctx, chain| b.register_surplus_output(
+            ctx,
+            vault,
+            chain,
+            &tx.evidence,
+            &proof,
+            &out,
+            &ski,
+            &skp
+        )),
+        Err(Error::Unauthorized)
+    );
+    w.run(OPERATOR, |b, ctx, chain| {
+        b.register_surplus_output(ctx, vault, chain, &tx.evidence, &proof, &out, &ski, &skp)
+    })
+    .unwrap();
+    assert_eq!(w.bridge.vault(vault).unwrap().held, 2 * XMR);
+    // Either output may be released, but not both.
+    w.run(OPERATOR, |b, ctx, _| b.release_output(ctx, &ki)).unwrap();
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.release_output(ctx, &ski)), Err(Error::WouldUnderback));
+    assert_eq!(w.bridge.registered_output(&ki).unwrap().status, OutputStatus::Released);
+    // A released output's spend cannot be reported.
+    let spend = SimTxBuilder::new()
+        .spend(ki)
+        .pay(SimWallet::random(&mut w.rng).address(), XMR / 2)
+        .pay(SimWallet::random(&mut w.rng).address(), XMR / 3)
+        .build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    assert_eq!(
+        w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &spend.evidence, &proof)),
+        Err(Error::NoRegisteredInputs)
+    );
+}
+
+#[test]
+fn price_drop_liquidates() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 20 * XMR);
+    assert_eq!(
+        w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)),
+        Err(Error::NotUndercollateralized)
+    );
+    // 10,000 units / 20 XMR = 500 per XMR; at 120% the line is 416.67.
+    w.set_price(417_000_000);
+    assert!(w.bridge.is_undercollateralized(vault, w.now).unwrap());
+    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)).unwrap();
+    // Pro rata would be 500 per XMR; holders get at most the price plus 10%.
+    let share = 458_700_000;
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, XMR)), Ok(share));
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)), Err(Error::ObligationsOutstanding));
+    w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 19 * XMR)).unwrap();
+    // The operator gets back what holders did not need.
+    let before = w.ledger.collateral_of(&acct(OPERATOR));
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)), Ok(COLLATERAL - 20 * share));
+    assert_eq!(w.ledger.collateral_of(&acct(OPERATOR)) - before, COLLATERAL - 20 * share);
+    w.check_books();
+}
+
+#[test]
+fn liquidation_settles_pending_deposits_at_the_same_rate() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 10 * XMR);
+    let id = w.run(BOB, |b, ctx, _| b.reserve_deposit(ctx, vault, 10 * XMR)).unwrap();
+    let tx = w.pay_vault(10 * XMR);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, id);
+    w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)).unwrap();
+    w.set_price(450_000_000);
+    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)).unwrap();
+    // Bob need not wait for the key image deadline. Both are paid 450 + 10% per XMR.
+    assert_eq!(w.run(BOB, |b, ctx, _| b.claim_deposit_default(ctx, id)), Ok(4_950_000_000));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)), Ok(4_950_000_000));
+    w.check_books();
+}
+
+#[test]
+fn state_round_trips_through_borsh() {
+    let mut w = World::new();
+    w.deposit(ALICE, XMR);
+    let bytes = borsh::to_vec(&w.bridge).unwrap();
+    let back: zxmr_core::Bridge = borsh::from_slice(&bytes).unwrap();
+    assert_eq!(borsh::to_vec(&back).unwrap(), bytes);
+}
+
+#[test]
+fn overpaying_a_sybil_redemption_does_not_launder_a_theft() {
+    // The operator opens a tiny redemption to itself and tries to pass the whole vault through it.
+    let mut w = World::new();
+    let vault = w.vault;
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    let (_, sybil) = w.user_address();
+    w.ledger.zxmr.insert(acct(OPERATOR), 0);
+    let (_, _, _) = w.deposit(OPERATOR, XMR / 1000);
+    let rid = w.run(OPERATOR, |b, ctx, _| b.request_redemption(ctx, vault, XMR / 1000, sybil)).unwrap();
+    let theft = SimTxBuilder::new()
+        .spend(ki)
+        .pay(sybil, 2 * XMR - 30_001_000)
+        .pay(w.vault_wallet.address(), 1_000)
+        .build(&mut w.rng);
+    let proof = w.confirm(&theft);
+    let (cki, ckp) = w.vault_wallet.key_image_proof(&theft, 1, &mut w.rng);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&theft, 0, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim {
+            output: w.spend_proof(&theft, 1, vault),
+            used_for: OutputUse::Change { key_image: cki, proof: ckp },
+        },
+    ];
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &theft.evidence, &proof, &claims)),
+        Err(Error::WrongAmount)
+    );
+    w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &theft.evidence, &proof)).unwrap();
+}
+
+#[test]
+fn only_the_operator_justifies() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 2 * XMR);
+    let (_, addr) = w.user_address();
+    let r1 = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR / 2, addr)).unwrap();
+    let r2 = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR / 2, addr)).unwrap();
+    // Paid from outside the vault in one transaction.
+    let pay =
+        SimTxBuilder::new().spend(random_key_image(&mut w.rng)).pay(addr, XMR / 2).pay(addr, XMR / 2).build(&mut w.rng);
+    let proof = w.confirm(&pay);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&pay, 0, vault), used_for: OutputUse::Redemption(r1) },
+        OutputClaim { output: w.spend_proof(&pay, 1, vault), used_for: OutputUse::Redemption(r2) },
+    ];
+    // A griefer submitting a partial justification first is refused.
+    assert_eq!(
+        w.run(ALICE, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &pay.evidence, &proof, &claims[..1])),
+        Err(Error::Unauthorized)
+    );
+    w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &pay.evidence, &proof, &claims)).unwrap();
+    assert!(matches!(w.bridge.redemption(r2).unwrap().status, RedemptionStatus::Paid { index: 1, .. }));
+}
+
+#[test]
+fn a_late_payment_still_justifies_its_spend() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    let (_, addr) = w.user_address();
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)).unwrap();
+    w.advance(DAY + 1);
+    w.set_price(PRICE);
+    w.run(ALICE, |b, ctx, _| b.claim_redemption_default(ctx, rid)).unwrap();
+    // The operator's payment lands after the default; the spend is still legitimate.
+    let spend =
+        SimTxBuilder::new().spend(ki).pay(addr, XMR).pay(w.vault_wallet.address(), XMR - 30_000_000).build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &spend.evidence, &proof)).unwrap();
+    let (cki, ckp) = w.vault_wallet.key_image_proof(&spend, 1, &mut w.rng);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&spend, 0, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim {
+            output: w.spend_proof(&spend, 1, vault),
+            used_for: OutputUse::Change { key_image: cki, proof: ckp },
+        },
+    ];
+    w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)).unwrap();
+    assert!(matches!(w.bridge.redemption(rid).unwrap().status, RedemptionStatus::Defaulted { .. }));
+    assert_eq!(w.bridge.challenge(vault, &spend.hash).unwrap().status, ChallengeStatus::Justified);
+    w.check_books();
+}
+
+#[test]
+fn a_released_input_does_not_block_justification() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (_, _, ki) = w.deposit(ALICE, XMR);
+    let tx = w.pay_vault(XMR);
+    let proof = w.confirm(&tx);
+    let (ski, skp) = w.vault_wallet.key_image_proof(&tx, 0, &mut w.rng);
+    let out = tx.prove_output(0, &zxmr_core::surplus_message(vault), &mut w.rng);
+    w.run(OPERATOR, |b, ctx, chain| {
+        b.register_surplus_output(ctx, vault, chain, &tx.evidence, &proof, &out, &ski, &skp)
+    })
+    .unwrap();
+    w.run(OPERATOR, |b, ctx, _| b.release_output(ctx, &ski)).unwrap();
+    let (_, addr) = w.user_address();
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)).unwrap();
+    // The wallet picks both the live and the released output.
+    let spend = SimTxBuilder::new()
+        .spend(ki)
+        .spend(ski)
+        .pay(addr, XMR)
+        .pay(w.vault_wallet.address(), XMR - 30_000_000)
+        .build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    let (cki, ckp) = w.vault_wallet.key_image_proof(&spend, 1, &mut w.rng);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&spend, 0, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim {
+            output: w.spend_proof(&spend, 1, vault),
+            used_for: OutputUse::Change { key_image: cki, proof: ckp },
+        },
+    ];
+    w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)).unwrap();
+}
+
+#[test]
+fn one_theft_from_two_vaults_is_reported_against_both() {
+    let mut w = World::new();
+    let v1 = w.vault;
+    let (v2, wallet2) = w.second_vault();
+    let (_, _, ki1) = w.deposit(ALICE, XMR);
+    let (_, _, ki2) = w.deposit_at(v2, &wallet2, BOB, XMR);
+    let thief = SimWallet::random(&mut w.rng).address();
+    let theft =
+        SimTxBuilder::new().spend(ki1).spend(ki2).pay(thief, XMR).pay(thief, XMR - 30_000_000).build(&mut w.rng);
+    let proof = w.confirm(&theft);
+    w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, v1, chain, &theft.evidence, &proof)).unwrap();
+    w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, v2, chain, &theft.evidence, &proof)).unwrap();
+    w.advance(DAY + 1);
+    w.run(WATCHER, |b, ctx, _| b.slash(ctx, v1, &theft.hash)).unwrap();
+    w.run(WATCHER, |b, ctx, _| b.slash(ctx, v2, &theft.hash)).unwrap();
+    assert!(w.bridge.vault(v1).unwrap().liquidation().is_some());
+    assert!(w.bridge.vault(v2).unwrap().liquidation().is_some());
+    w.check_books();
+}
+
+#[test]
+fn an_output_spent_by_a_deposit_cannot_be_registered_later() {
+    // The operator spends a pending deposit output back to the vault and has
+    // the change proven as a second deposit, then tries to register the first.
+    let mut w = World::new();
+    let vault = w.vault;
+    let d1 = w.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)).unwrap();
+    let tx1 = w.pay_vault(XMR);
+    let proof1 = w.confirm(&tx1);
+    let out1 = w.deposit_proof(&tx1, 0, d1);
+    w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, d1, chain, &tx1.evidence, &proof1, &out1)).unwrap();
+    let (ki1, kp1) = w.vault_wallet.key_image_proof(&tx1, 0, &mut w.rng);
+
+    let d2 = w.run(BOB, |b, ctx, _| b.reserve_deposit(ctx, vault, XMR)).unwrap();
+    let tx2 = SimTxBuilder::new()
+        .spend(ki1)
+        .pay(w.vault_wallet.address(), XMR - 30_000_000)
+        .pay(SimWallet::random(&mut w.rng).address(), 1)
+        .build(&mut w.rng);
+    let proof2 = w.confirm(&tx2);
+    let out2 = w.deposit_proof(&tx2, 0, d2);
+    w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, d2, chain, &tx2.evidence, &proof2, &out2)).unwrap();
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, d1, &ki1, &kp1)),
+        Err(Error::KeyImageSpent)
+    );
+}
+
+#[test]
+fn redemptions_cannot_pay_a_vault() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, XMR);
+    let addr = w.vault_wallet.address();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)), Err(Error::VaultAddress));
+}
+
+#[test]
+fn params_are_bounded() {
+    let mut w = World::new();
+    let mut p = w.bridge.params().clone();
+    p.penalty_bps = 20_000;
+    assert_eq!(w.run(ADMIN, |b, ctx, _| b.set_params(ctx, p.clone())), Err(Error::InvalidParams));
+    p.penalty_bps = 1_000;
+    p.redemption_period = u64::MAX;
+    assert_eq!(w.run(ADMIN, |b, ctx, _| b.set_params(ctx, p.clone())), Err(Error::InvalidParams));
+    p.redemption_period = 1;
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.set_params(ctx, p.clone())), Err(Error::Unauthorized));
+    w.run(ADMIN, |b, ctx, _| b.set_params(ctx, p)).unwrap();
+}
