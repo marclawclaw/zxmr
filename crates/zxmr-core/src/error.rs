@@ -1,0 +1,103 @@
+use core::fmt;
+
+/// Why an operation was refused. A refused operation changes nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// The Monero evidence failed a check.
+    Monero(zxmr_monero::Error),
+    /// The caller may not perform this operation.
+    Unauthorized,
+    /// The parameters are inconsistent.
+    InvalidParams,
+    /// No such vault.
+    UnknownVault,
+    /// No such request.
+    UnknownRequest,
+    /// No such challenge.
+    UnknownChallenge,
+    /// The vault is liquidated.
+    VaultNotActive,
+    /// The vault is active, but this needs a liquidated vault.
+    VaultNotLiquidated,
+    /// The vault does not take deposits.
+    NotAcceptingDeposits,
+    /// A vault's address must be a standard address.
+    SubaddressVault,
+    /// Another vault uses this spend key.
+    DuplicateVaultKey,
+    /// The amount is below the minimum.
+    AmountTooSmall,
+    /// The vault's collateral does not cover the obligations at the required ratio.
+    InsufficientCollateral,
+    /// No price has been set.
+    NoPrice,
+    /// The price is older than allowed.
+    StalePrice,
+    /// The request is not in the state this operation needs.
+    WrongStatus,
+    /// The deadline has not passed.
+    DeadlineNotPassed,
+    /// The transaction has too few confirmations.
+    NotEnoughConfirmations,
+    /// This output was already counted.
+    OutputAlreadyCounted,
+    /// The output pays nothing.
+    ZeroAmount,
+    /// This key image is already registered.
+    KeyImageAlreadyRegistered,
+    /// The transaction spends a registered output, so its outputs are not deposits.
+    SpendsRegisteredOutput,
+    /// The vault has not issued that much.
+    ExceedsIssued,
+    /// The transaction spends no registered output of this vault.
+    NoRegisteredInputs,
+    /// The transaction spends a registered output of another vault.
+    InputOfOtherVault,
+    /// The transaction spends a registered output that is not live.
+    InputNotLive,
+    /// The spend's outputs are not each claimed exactly once.
+    OutputsNotCovered,
+    /// An output or request is claimed twice.
+    DuplicateClaim,
+    /// The spend's fee is above the bound.
+    FeeTooHigh,
+    /// The request belongs to another vault.
+    WrongVault,
+    /// The output does not pay exactly what the redemption is owed.
+    WrongAmount,
+    /// This key image was spent by a transaction proven as a deposit.
+    KeyImageSpent,
+    /// A redemption may not be paid to a vault's address.
+    VaultAddress,
+    /// No such registered output.
+    UnknownOutput,
+    /// The transaction was already justified.
+    AlreadyJustified,
+    /// The spend was already reported.
+    AlreadyReported,
+    /// The vault has a spend report open.
+    OpenChallenge,
+    /// The vault is not under-collateralised.
+    NotUndercollateralized,
+    /// The vault still has obligations.
+    ObligationsOutstanding,
+    /// Releasing this output would leave the vault holding less than it owes.
+    WouldUnderback,
+    /// An amount overflowed.
+    Overflow,
+}
+
+impl From<zxmr_monero::Error> for Error {
+    fn from(e: zxmr_monero::Error) -> Self {
+        Error::Monero(e)
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, f)
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for Error {}

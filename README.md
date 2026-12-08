@@ -1,6 +1,9 @@
 # zXMR: a bonded-vault Monero bridge for LEZ
 
-**Status: a design sketch.** Nothing here is built, measured or reviewed.
+**Status: a design sketch with a Rust library implementing it.** The library
+is tested against synthetic Monero transactions and real mainnet blocks, but
+it is not audited, not run on LEZ, and not safe for real funds. See
+[Implementation](#implementation).
 
 zXMR is a token on LEZ (Logos Execution Zone) backed by XMR. Each vault is run by
 one operator who posts collateral on LEZ and holds the XMR in an ordinary Monero
@@ -112,6 +115,135 @@ holds XMR.
 * What does a key image correctness proof and a payment proof cost in cycles?
 * Can private execution hide deposit amounts while the vault's accounting stays
   checkable?
+
+## Implementation
+
+Two crates. Built without default features, both are `no_std` (with `alloc`)
+and build for the RISC Zero guest target with Rust 1.88:
+
+* [`zxmr-monero`](crates/zxmr-monero) checks Monero evidence:
+  * **Transactions** are submitted pruned (prefix and RingCT base) with the
+    hash of their prunable part. The transaction hash commits to both, so the
+    verifier never parses CLSAG or Bulletproofs+ data.
+  * **Payment proofs** show that an output pays an address without revealing
+    the transaction secret key `r`. The prover gives `D = rA` and proves
+    `log_base(R) = log_A(D)`, like Monero's `OutProofV2`. Anyone can then
+    recompute the one-time key, the view tag, the amount and its commitment.
+    The proof commits to a message (a deposit id, say), so whoever sees it
+    cannot replay it for another purpose. Revealing `r` would let them claim
+    the payment. The proof is built from what `get_tx_key` returns. Standard
+    addresses and subaddresses are supported, with or without additional
+    transaction keys. Like wallets, the verifier ignores additional keys in a
+    transaction that has no main key.
+  * **Key image proofs** are a one-member ring signature over the key image:
+    the format of the signed key images that `wallet2` exports
+    (`export_key_images`), so a stock Monero wallet should be able to produce
+    them. This is not yet tested against a real wallet. Key images must be
+    canonical, torsion-free and not the identity.
+  * **Inclusion proofs** are a Merkle branch through the block's transaction
+    tree plus the block header and transaction count.
+  * **A header-chain light client** starts from a trusted checkpoint of 735
+    blocks and follows the heaviest chain. It checks linkage, the
+    60-block median timestamp, the difficulty (recomputed by Monero's
+    algorithm) and RandomX proof of work, the last through a `PowVerifier`
+    trait. The `randomx` feature verifies with the reference C++ library on the
+    host. It does not check transaction validity or the future-timestamp limit.
+* [`zxmr-core`](crates/zxmr-core) is the bridge as a state machine. Every
+  operation takes the caller and the time, checks everything before changing
+  anything, and returns token effects (mint or burn zXMR, lock or pay
+  collateral) for the LEZ program to execute in the same transaction. Monero
+  evidence is checked against a `ChainView`, which the light client implements.
+
+### Choices the design left open
+
+* **Deposits:** the credit is the amount paid, capped at the reservation: an
+  overpayment is not minted, and the unused part of an underpayment's
+  reservation is released. A payment proof is accepted until someone cancels
+  the expired reservation. A transaction that spends any registered key image
+  cannot pay a deposit, which keeps vault change out.
+* **Counting outputs once:** every counted output's one-time key is recorded.
+  A one-time key identifies its transaction output, so this also covers the
+  `(transaction, index)` check. The key images a deposit transaction spends are
+  also recorded, and can never be registered afterwards. Otherwise the operator
+  could spend a deposit output before registering its key image, have the
+  change proven as a second deposit, and then register the first.
+* **Spends:** `justify_spend` is both the redemption proof and the theft
+  defence, and only the vault's operator may call it. If the transaction spends
+  live registered outputs, every output must be claimed, all in one call. Each
+  claim is either a payment of exactly the amount owed to one of the vault's
+  redemptions, or change to the vault with its key image registered in the same
+  call. The fee must also be within `max_spend_fee`. Payments must be exact
+  because otherwise an operator could overpay a tiny redemption it opened for
+  itself and empty the vault. A redemption that has already defaulted may still
+  be claimed: that changes nothing for it, but it justifies the spend. Released
+  outputs are no longer watched and are ignored as inputs. A redemption may
+  also be paid from outside the vault. It may not be paid to a vault's own
+  address, where it would look like a deposit.
+* **Theft window:** anyone may report a confirmed, unjustified spend of a
+  vault's outputs. A transaction that spends several vaults' outputs is
+  reported once per vault. The operator then has `justification_period` to
+  justify it. A justification still counts after the deadline, until someone
+  calls `slash`, because evidence of a legitimate spend should not be overruled
+  by a missed deadline.
+* **Liquidation:** a slashed vault pays the reporter `reporter_reward_bps` of
+  its collateral. A slashed or under-collateralised vault freezes a rate of
+  collateral per unit of obligation (issued, pending deposits, pending
+  redemptions). Every holder of zXMR, every pending redeemer and every
+  depositor awaiting a key image is then paid at that rate. After an
+  under-collateralised liquidation, the rate is capped at the price at
+  liquidation plus `penalty_bps`, and what holders do not need goes back to the
+  operator. After a theft there is no cap, and anything left goes to the
+  treasury.
+* **Defaults:** when the operator misses a deadline, the user is paid the XMR
+  value plus `penalty_bps`, from collateral at the oracle price. The price must
+  be fresh, so a stalled oracle delays these claims.
+* **Surplus:** the operator may register outputs that are not deposits (to
+  cover fees), and release outputs while the rest still hold what the vault
+  owes.
+* **Parameters** are bounded (ratios, penalty, bond and periods), so no
+  deadline or payout computation can overflow. Release builds keep overflow
+  checks on. `Params::with_defaults` takes the clock's units per second: LEZ's
+  clock counts milliseconds.
+* **Price:** a single oracle account sets it. The
+  [`twap_oracle`](https://github.com/logos-blockchain/lez-programs) program is
+  a candidate source.
+
+### Not done
+
+* The LEZ program, the Logos core module and the UI.
+* Native Monero header verification in the LEZ node. The light client is the
+  logic it would run, but RandomX is far beyond a program's cycle cap.
+* Cycle measurements of the verifier in the RISC Zero executor.
+* Tests against a real `monero-wallet-rpc` (signed key images, `get_tx_key`).
+* The admin can change parameters at once. A timelock is for the program.
+
+### Reshaping for LEZ (next step)
+
+The library is written as one in-memory `Bridge` value. The LEZ program will
+need:
+
+* State split into per-account PDAs (one per vault, request, registered key
+  image and counted output) instead of one blob, with finished requests and old
+  headers pruned.
+* A small `ChainView` snapshot (recent main-chain hashes, heights and
+  timestamps) that the guest reads, in place of the whole light client.
+* An `Instruction` enum and its ABI, and a fixed mapping from `Effect` to
+  token-program calls.
+* Addresses decoded once, at vault registration and redemption request, and
+  stored decoded, rather than on every payment proof.
+* Host helpers for the module: parsing `get_tx_key` and `export_key_images`
+  output, building headers from block blobs, and encoding addresses.
+* A JSON shape for the UI: hashes as hex, and 64- and 128-bit amounts as
+  decimal strings.
+
+### Build and test
+
+```sh
+cargo test --workspace                                # all tests
+cargo test --workspace --features zxmr-monero/randomx # plus RandomX PoW on mainnet blocks
+cargo build -p zxmr-core --no-default-features --target riscv32imac-unknown-none-elf
+tools/fetch_fixtures.py 3800000 > crates/zxmr-monero/tests/fixtures/mainnet-3800000.json
+```
 
 Related: [lez-xmr-swap-poc](https://github.com/marclawclaw/lez-xmr-swap-poc), an
 atomic swap demo between LEZ and XMR.
