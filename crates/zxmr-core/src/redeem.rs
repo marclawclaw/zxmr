@@ -12,7 +12,10 @@ impl Bridge {
     ///
     /// The vault must have issued that much, beyond what it is handing over,
     /// and the amount must be at least `min_amount`, unless it is all the
-    /// vault has left to redeem.
+    /// vault has left to redeem. The operator has `redemption_period` to
+    /// pay, or longer if more than `redemptions_per_period` are queued: each
+    /// redemption is due at least `redemption_period /
+    /// redemptions_per_period` after the vault's previous one.
     /// The address keys must be canonical, torsion-free and not the identity:
     /// a wallet refuses to pay a torsioned address, so accepting one would let
     /// the user force a default.
@@ -40,12 +43,16 @@ impl Bridge {
             return Err(Error::ReserveAddress);
         }
         let to_be_redeemed = v.to_be_redeemed.checked_add(amount).ok_or(Error::Overflow)?;
-        let deadline = ctx.now.saturating_add(params.redemption_period);
+        // A flood of small redemptions queues up rather than forcing defaults.
+        let spacing = params.redemption_period / u64::from(params.redemptions_per_period);
+        let deadline =
+            ctx.now.saturating_add(params.redemption_period).max(v.last_redemption_deadline.saturating_add(spacing));
         let market = v.market;
         let id = self.alloc_id();
         let v = self.vaults.get_mut(&vault).expect("checked");
         v.issued -= amount;
         v.to_be_redeemed = to_be_redeemed;
+        v.last_redemption_deadline = deadline;
         self.redemptions.insert(
             id,
             Redemption { id, user: ctx.caller, vault, amount, address, status: RedemptionStatus::Pending { deadline } },
@@ -61,8 +68,8 @@ impl Bridge {
             return Err(Error::WrongStatus);
         };
         let v = self.vault_ref(r.vault)?;
-        if v.status == VaultStatus::Active && ctx.now <= deadline {
-            return Err(Error::DeadlineNotPassed);
+        if v.status == VaultStatus::Active {
+            self.check_deadline(ctx, v, deadline)?;
         }
         let paid = self.default_payout(v, r.amount, ctx.now)?;
         let (vault, user, amount) = (r.vault, r.user, r.amount);

@@ -11,7 +11,7 @@ use zxmr_monero::{
 };
 
 use crate::{
-    AccountId, Challenge, Collateral, CollateralIndex, Deposit, Effect, Error, Handover, HandoverId, Market,
+    AccountId, Challenge, Collateral, CollateralIndex, Context, Deposit, Effect, Error, Handover, HandoverId, Market,
     MarketCollateral, MarketId, MarketParams, Outcome, Piconero, Redemption, RegisteredOutput, RequestId, Time, Vault,
     VaultId, VaultStatus,
 };
@@ -136,16 +136,66 @@ impl Bridge {
     pub fn is_undercollateralized(&self, vault: VaultId, now: Time) -> Result<bool, Error> {
         let v = self.vault_ref(vault)?;
         let c = self.collateral_of(v)?;
-        let price = self.fresh_price(v.market, v.collateral_index, now)?;
+        let price = self.vault_price(v, now)?;
         Ok(v.collateral < required_collateral(v.liable(), c.spec.liquidation_ratio_bps, price)?)
+    }
+
+    /// Record that the light client's tip moved from timestamp `before` to
+    /// `after` (in time units) at `now`. A market whose `max_chain_lag` it
+    /// was behind, and no longer is, has caught up now: deadlines that wait
+    /// for Monero evidence are pushed back to `payment_grace` after this.
+    /// [`crate::Program`] calls it on each header.
+    pub fn chain_advanced(&mut self, now: Time, before: Time, after: Time) {
+        for m in self.markets.values_mut() {
+            let lag = m.params.max_chain_lag;
+            if now.saturating_sub(before) > lag && now.saturating_sub(after) <= lag {
+                m.caught_up_since = now;
+            }
+        }
     }
 
     pub(crate) fn market_ref(&self, id: MarketId) -> Result<&Market, Error> {
         self.markets.get(&id).ok_or(Error::UnknownMarket)
     }
 
-    pub(crate) fn params_of(&self, v: &Vault) -> Result<&MarketParams, Error> {
-        Ok(&self.market_ref(v.market)?.params)
+    /// The rules that apply to `v`: those frozen when it started to wind
+    /// down, or the market's.
+    pub(crate) fn params_of<'a>(&'a self, v: &'a Vault) -> Result<&'a MarketParams, Error> {
+        match &v.exit {
+            Some(e) => Ok(&e.params),
+            None => Ok(&self.market_ref(v.market)?.params),
+        }
+    }
+
+    /// Refuse unless `deadline`, a deadline that waits for Monero evidence
+    /// about `v`, has passed. While the light client trails LEZ time by more
+    /// than `max_chain_lag`, nobody could show that evidence, so no such
+    /// deadline is enforced; once it catches up, each is pushed back to at
+    /// least `payment_grace` after that moment.
+    pub(crate) fn check_deadline(&self, ctx: &Context, v: &Vault, deadline: Time) -> Result<(), Error> {
+        let p = self.params_of(v)?;
+        let mut deadline = deadline;
+        if let Some(tip) = ctx.monero_tip {
+            if ctx.now.saturating_sub(tip) > p.max_chain_lag {
+                return Err(Error::ChainBehind);
+            }
+            let resumed = self.market_ref(v.market)?.caught_up_since;
+            deadline = deadline.max(resumed.saturating_add(p.payment_grace));
+        }
+        if ctx.now <= deadline {
+            return Err(Error::DeadlineNotPassed);
+        }
+        Ok(())
+    }
+
+    /// Refuse to pay out of a liquidated vault while a spend report against
+    /// it is open: if the spend turns out a theft, the liquidation becomes a
+    /// slash and its rate changes.
+    pub(crate) fn check_payouts(&self, v: &Vault) -> Result<(), Error> {
+        if v.liquidation().is_some() && v.open_challenges > 0 {
+            return Err(Error::OpenChallenge);
+        }
+        Ok(())
     }
 
     pub(crate) fn collateral_of(&self, v: &Vault) -> Result<&MarketCollateral, Error> {
@@ -159,10 +209,20 @@ impl Bridge {
 
     /// The price of XMR in collateral token `index` of `market`, if fresh.
     pub(crate) fn fresh_price(&self, market: MarketId, index: CollateralIndex, now: Time) -> Result<u128, Error> {
+        let max_age = self.market_ref(market)?.params.max_price_age;
+        self.price_within(market, index, now, max_age)
+    }
+
+    /// The price of `v`'s collateral, if fresh under the rules that apply to it.
+    pub(crate) fn vault_price(&self, v: &Vault, now: Time) -> Result<u128, Error> {
+        self.price_within(v.market, v.collateral_index, now, self.params_of(v)?.max_price_age)
+    }
+
+    fn price_within(&self, market: MarketId, index: CollateralIndex, now: Time, max_age: Time) -> Result<u128, Error> {
         let m = self.market_ref(market)?;
         let c = m.collaterals.get(usize::from(index)).ok_or(Error::UnknownCollateral)?;
         let p = c.price.ok_or(Error::NoPrice)?;
-        if now.saturating_sub(p.updated_at) > m.params.max_price_age {
+        if now.saturating_sub(p.updated_at) > max_age {
             return Err(Error::StalePrice);
         }
         Ok(p.collateral_per_xmr)
@@ -217,8 +277,9 @@ impl Bridge {
     /// token.
     ///
     /// An active vault pays the XMR value plus the penalty, at the current
-    /// price, capped at its collateral; a liquidated one pays its fixed
-    /// pro-rata rate.
+    /// price (or the last one, if its feed has gone quiet: a dead feed must
+    /// not let an operator ignore what it owes), capped at its collateral; a
+    /// liquidated one pays its fixed pro-rata rate.
     pub(crate) fn default_payout(
         &self,
         vault: &Vault,
@@ -226,9 +287,15 @@ impl Bridge {
         now: Time,
     ) -> Result<(Collateral, Collateral), Error> {
         match &vault.status {
-            VaultStatus::Liquidated(l) => liquidation_share(l, amount, vault.collateral),
+            VaultStatus::Liquidated(l) => {
+                self.check_payouts(vault)?;
+                liquidation_share(l, amount, vault.collateral)
+            }
             _ => {
-                let price = self.fresh_price(vault.market, vault.collateral_index, now)?;
+                let price = match self.vault_price(vault, now) {
+                    Err(Error::StalePrice) => self.collateral_of(vault)?.price.expect("stale").collateral_per_xmr,
+                    p => p?,
+                };
                 let penalty = self.params_of(vault)?.penalty_bps;
                 Ok((value(amount, penalised(price, penalty)?, false)?.min(vault.collateral), 0))
             }

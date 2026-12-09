@@ -25,7 +25,7 @@ use zxmr_monero::{
 
 use crate::{
     AccountId, Bridge, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context, DepositTerms, Effect,
-    Error, HandoverId, MarketId, MarketParams, Outcome, OutputClaim, Piconero, RequestId, VaultId,
+    Error, HandoverId, MarketId, MarketParams, Outcome, OutputClaim, Piconero, RequestId, Time, VaultId,
 };
 
 /// One call into the program. Each variant names the [`Bridge`] operation of
@@ -200,13 +200,16 @@ pub enum Instruction {
     DrawStake {
         vault: VaultId,
     },
+    FlagUndercollateralized {
+        vault: VaultId,
+    },
     LiquidateUndercollateralized {
         vault: VaultId,
     },
-    LiquidateRemoved {
+    LiquidateExited {
         vault: VaultId,
     },
-    SettleRemoved {
+    SettleExit {
         vault: VaultId,
     },
     RedeemLiquidated {
@@ -258,16 +261,27 @@ pub struct Program {
     pub bridge: Bridge,
     /// The light client.
     pub chain: HeaderChain,
+    /// Time units per second of the deployment's clock (1000 for LEZ's
+    /// millisecond clock), to compare Monero timestamps, in seconds, with it.
+    pub second: Time,
 }
 
 impl Program {
-    /// A program with an empty bridge, following the chain from `chain`'s checkpoint.
-    pub fn new(chain: HeaderChain) -> Self {
-        Program { bridge: Bridge::default(), chain }
+    /// A program with an empty bridge, following the chain from `chain`'s
+    /// checkpoint, on a clock that counts `second` units per second.
+    pub fn new(chain: HeaderChain, second: Time) -> Self {
+        Program { bridge: Bridge::new(), chain, second }
+    }
+
+    /// The light client's tip timestamp, in time units.
+    pub fn tip_time(&self) -> Time {
+        self.chain.tip().timestamp.saturating_mul(self.second)
     }
 
     /// Run one instruction. A refused instruction changes nothing. Amounts
-    /// returned as piconero (a deposit's credit) are widened to `u128`.
+    /// returned as piconero (a deposit's credit) are widened to `u128`, and
+    /// a flag's state as 1 or 0. The light client's tip time goes into
+    /// [`Context::monero_tip`], replacing whatever the caller put there.
     pub fn execute(
         &mut self,
         ctx: &Context,
@@ -275,16 +289,21 @@ impl Program {
         pow: &impl PowVerifier,
     ) -> Result<Outcome<Returned>, Error> {
         use Instruction as I;
+        let before = self.tip_time();
+        let ctx = &Context { monero_tip: Some(before), ..*ctx };
+        if let I::SubmitHeader { header, tx_root, tx_count } = instruction {
+            let hash = self.chain.submit_header(&header, &tx_root, tx_count, pow)?;
+            let after = self.tip_time();
+            self.bridge.chain_advanced(ctx.now, before, after);
+            return Ok(Outcome { value: Returned::Block(hash), effects: Vec::<Effect>::new() });
+        }
         let b = &mut self.bridge;
         let chain = &self.chain;
         fn out<T: Into<Returned>>(o: Outcome<T>) -> Outcome<Returned> {
             Outcome { value: o.value.into(), effects: o.effects }
         }
         Ok(match instruction {
-            I::SubmitHeader { header, tx_root, tx_count } => {
-                let hash = self.chain.submit_header(&header, &tx_root, tx_count, pow)?;
-                Outcome { value: Returned::Block(hash), effects: Vec::<Effect>::new() }
-            }
+            I::SubmitHeader { .. } => unreachable!("handled above"),
             I::OpenMarket { params, collaterals, stake_index, stake } => {
                 out(b.open_market(ctx, params, collaterals, stake_index, stake)?)
             }
@@ -344,9 +363,13 @@ impl Program {
             I::SlashHandover { handover } => out(b.slash_handover(ctx, handover)?),
 
             I::DrawStake { vault } => out(b.draw_stake(ctx, vault)?),
+            I::FlagUndercollateralized { vault } => {
+                let o = b.flag_undercollateralized(ctx, vault)?;
+                Outcome { value: Returned::Amount(u128::from(o.value)), effects: o.effects }
+            }
             I::LiquidateUndercollateralized { vault } => out(b.liquidate_undercollateralized(ctx, vault)?),
-            I::LiquidateRemoved { vault } => out(b.liquidate_removed(ctx, vault)?),
-            I::SettleRemoved { vault } => out(b.settle_removed(ctx, vault)?),
+            I::LiquidateExited { vault } => out(b.liquidate_exited(ctx, vault)?),
+            I::SettleExit { vault } => out(b.settle_exit(ctx, vault)?),
             I::RedeemLiquidated { vault, amount } => out(b.redeem_liquidated(ctx, vault, amount)?),
             I::SweepLiquidated { vault } => out(b.sweep_liquidated(ctx, vault)?),
         })

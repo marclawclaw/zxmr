@@ -554,14 +554,12 @@ fn price_drop_liquidates() {
     let mut w = World::new();
     let vault = w.vault;
     w.deposit(ALICE, 20 * XMR);
-    assert_eq!(
-        w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)),
-        Err(Error::NotUndercollateralized)
-    );
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.flag_undercollateralized(ctx, vault)), Ok(false));
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)), Err(Error::NotFlagged));
     // 10,000 units / 20 XMR = 500 per XMR; at 120% the line is 416.67.
     w.set_price(417_000_000);
     assert!(w.bridge.is_undercollateralized(vault, w.now).unwrap());
-    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)).unwrap();
+    w.liquidate(vault, 417_000_000).unwrap();
     // Pro rata would be 500 per XMR; holders get at most the price plus 10%.
     let share = 458_700_000;
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, XMR)), Ok(share));
@@ -585,7 +583,7 @@ fn liquidation_settles_pending_deposits_at_the_same_rate() {
     let out = w.deposit_proof(&tx, 0, id);
     w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)).unwrap();
     w.set_price(450_000_000);
-    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)).unwrap();
+    w.liquidate(vault, 450_000_000).unwrap();
     // Bob need not wait for the key image deadline. Both are paid 450 + 10% per XMR.
     assert_eq!(w.run(BOB, |b, ctx, _| b.claim_deposit_default(ctx, id)), Ok(4_950_000_000));
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)), Ok(4_950_000_000));

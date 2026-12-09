@@ -21,9 +21,10 @@ Monero: adding and removing operators.
 * **The curator sets its first-loss minimum.**
 * **The curator charges its own fee,** a share of each deposit's value, kept
   from the depositor's bond beside the operator's fee.
-* **A removed operator that misses its deadline pays a removal penalty,** on
-  top of the default premium, to holders. Before the deadline it may settle
-  at the price instead, with no penalty.
+* **An operator that leaves, or is removed, has a deadline,** and the
+  market's rules are frozen for its vault until then. Past the deadline it
+  pays a removal penalty, on top of the default premium, to holders. Before
+  it, it may settle at the price instead, with no penalty.
 
 ## Roles
 
@@ -48,7 +49,8 @@ Market {
                            reporter_reward_bps, curator_fee_bps, min_stake_bps,
                            max_bond_bps, handover_bond_bps, the periods,
                            removal_notice, max_price_age, timelock,
-                           max_spend_fee, min_amount },
+                           max_chain_lag, liquidation_delay,
+                           redemptions_per_period, max_spend_fee, min_amount },
     collaterals: [ { spec: CollateralSpec { token, feed, secure_ratio_bps,
                                             liquidation_ratio_bps },
                      price, retired } ],
@@ -56,6 +58,7 @@ Market {
     stake,                 // the curator's first-loss collateral
     approvals: { operator -> Approval { cap } },
     pending: { id -> (change, executable_at) },  // expires a timelock later
+    caught_up_since,       // when the light client last caught up after a stall
 }
 ```
 
@@ -65,17 +68,23 @@ Market {
 * **Collateral.** A market accepts several collateral tokens, each with its own
   price feed and ratios (a volatile token needs a higher ratio). Each vault
   posts one of them, chosen at registration, as interBTC vaults do. A crash of
-  one token then hits only the vaults backed by it, and their liquidation
-  stays simple: one price, one asset. A basket per vault would spread risk
+  one token then liquidates only the vaults backed by it, and their
+  liquidation stays simple: one price, one asset. Holders still share the
+  loss: the market's zXMR is fungible, so a holder of the failed vault's zXMR
+  may redeem at par from a healthy vault, and whoever redeems last is left
+  with the failed vault's rate. A basket per vault would spread risk
   further but needs a combined valuation and a liquidation order; one token per
   vault is enough to start.
 * **Price feeds.** The curator names each token's price feed when adding it:
   an oracle program's price account, read by the program. Holders trust the
   curator's choice of feed as they trust its choice of operators. A token's
-  feed and ratios cannot be changed: the curator lists the token again with a
-  new feed or ratios and retires the old entry, and the operators move their
-  vaults by handing their obligations over. The stake's token cannot be
-  retired, so its feed is permanent.
+  feed, the stake's included, can be replaced through the timelock
+  (`Change::SetFeed`), for one that has stopped. Its ratios cannot be
+  changed: the curator lists the token again with new ratios and retires the
+  old entry, and the operators move their vaults by handing their
+  obligations over. While a feed is quiet, default claims use its last price
+  (capped at the vault's collateral), and handover bonds need no price, so
+  its vaults are not stranded; liquidations wait for a fresh price.
 * **Listing and retiring collateral.** Listing a token is timelocked. Retiring
   one takes effect at once: vaults backed by it take no more deposits, and no
   new vault may post it. It sets no deadline; to force those vaults to wind
@@ -110,8 +119,12 @@ pays the shortfall before holders lose anything:
 
 ```text
 shortfall = value(obligations at the liquidation price) - value(collateral)
-from_stake = the stake, up to the shortfall's value at the feeds' prices
+from_stake = the shortfall's value at the feeds' prices,
+             up to stake × obligations / (obligations of the operating vaults + obligations)
 ```
+
+The cap is the vault's share of the stake: one vault's failure cannot drain
+the stake the other vaults' holders count on.
 
 The stake is what makes the curator monitor: it pays for a liquidation that
 came too late.
@@ -142,7 +155,14 @@ it.
 
 The timelock also protects operators. Changes that cost them are timelocked even
 when they lower holders' risk, so an operator can leave before they apply:
-raising the penalties or the curator fee.
+raising the penalties or the curator fee. Leaving does protect it: `leave`
+freezes the market's parameters for its vault as they are then (the vault's
+`Exit` keeps a copy, and every rule applied to the vault reads it), so a
+change executed afterwards, even one proposed before, does not reach it; and
+it can settle what it owes at the price with `settle_exit`. Without that, an
+operator could not leave while holders keep their zXMR, and a curator holding
+some could raise the penalty and shorten the redemption period, then redeem a
+little and claim the whole vault.
 
 ## Adding an operator
 
@@ -185,7 +205,7 @@ stateDiagram-v2
     Approved --> Active: register_vault
     Active --> Exiting: leave, or remove_operator
     Exiting --> Closed: close_vault, once it owes nothing
-    Exiting --> Liquidated: liquidate_removed after the deadline,<br/>or settle_removed before it
+    Exiting --> Liquidated: liquidate_exited after the deadline,<br/>or settle_exit before it
     Active --> Liquidated: slash, slash_handover, or under-collateralised
     Exiting --> Liquidated: slash, slash_handover, or under-collateralised
     Liquidated --> Finished: sweep_liquidated, once all is settled
@@ -200,10 +220,11 @@ vault to **Exiting**, at once:
 
 * it takes no new deposits and accepts no handovers;
 * redemptions, spends, justifications and default claims work as before;
-* a curator removal sets a **removal deadline**, the market's
-  `removal_notice` away (four days by default: two redemptions and their
-  justifications), so the operator has time to wind down; a voluntary exit
-  has none.
+* the market's parameters are frozen for the vault as they are now;
+* it gets a **deadline**, the market's `removal_notice` away (four days by
+  default: two redemptions and their justifications), so the operator has
+  time to wind down. A removal of a vault already leaving keeps its deadline
+  and frozen parameters.
 
 ### Winding down
 
@@ -245,8 +266,10 @@ sequenceDiagram
 ```
 
 * **Request.** The old operator asks to hand over an amount, up to what it has
-  issued and not set aside, and locks a **griefing bond** in collateral. If it
-  never pays, the bond compensates the new vault, whose capacity sat idle. A
+  issued and not set aside, and locks a **griefing bond** in collateral:
+  `handover_bond_bps` of the collateral backing the amount, which needs no
+  price, so a vault whose feed has stopped can still hand over. If it never
+  pays, the bond compensates the new vault, whose capacity sat idle. A
   request sets nothing aside: redemptions go on until someone accepts.
 * **Accept.** An operator of the same market accepts with its own vault. That
   vault must be Active and not exiting, have no spend report open, post a token
@@ -295,23 +318,25 @@ handovers in progress, no open spend report), its operator closes it:
 
 ### When the deadline passes
 
-Until its deadline, a removed operator may call `settle_removed`: everything it
-owes is paid in collateral at the price, with no penalty, and it keeps its
-reserve's XMR. This makes removal neutral for an operator that accepts it,
-which matters when the other routes are blocked: a curator could otherwise
-lower every other cap, so nobody can accept a handover, and wait to collect
-the removal penalty on zXMR it holds.
+Until its deadline, a leaving or removed operator may call `settle_exit`:
+everything it owes is paid in collateral at the price, with no penalty, and it
+keeps its reserve's XMR. This makes an exit neutral for an operator that
+accepts it, which matters when the other routes are blocked: a curator could
+otherwise lower every other cap, so nobody can accept a handover, and wait to
+collect the removal penalty on zXMR it holds.
 
-If a removed vault still owes something at its removal deadline, anyone may
-liquidate it, as for an under-collateralised vault: everything it still owes
-is paid in collateral at the price plus the default penalty plus
-`removal_penalty_bps`, and what is left goes back to the operator. The
-operator keeps the XMR in its reserve: in effect it is bought out at a premium,
-and the removal penalty makes waiting for the deadline cost more than winding
-down. The penalty goes to holders, through the liquidation rate, never to the
-curator. Neither liquidation is possible while a spend report against the
-vault is open, or a handover paid to it is past its key image deadline: a
-thief must be slashed, not bought out.
+If an exiting vault still owes something at its deadline, anyone may
+liquidate it (`liquidate_exited`), as for an under-collateralised vault:
+everything it still owes is paid in collateral at the price plus the default
+penalty plus `removal_penalty_bps`, and what is left goes back to the
+operator. The operator keeps the XMR in its reserve: in effect it is bought
+out at a premium, and the removal penalty makes waiting for the deadline cost
+more than winding down. The penalty goes to holders, through the liquidation
+rate, never to the curator. Neither liquidation is possible while a handover
+paid to the vault is past its key image deadline: a thief must be slashed,
+not bought out. A spend report open against the vault does not block them,
+but nothing is paid out until it is settled, and a slash turns the
+liquidation into a theft liquidation, with no cap.
 
 ## In the library
 
@@ -328,19 +353,26 @@ thief must be slashed, not bought out.
 * Curator: `open_market` (anyone), `propose` and `cancel_change` (the curator
   only) and `execute` (anyone, after the timelock, until it expires) for a
   `Change`: `ApproveOperator` (also raises a
-  cap), `SetParams`, `ListCollateral` and `Unstake`. Immediate: `lower_cap`,
+  cap), `SetParams`, `ListCollateral`, `SetFeed` and `Unstake`. Immediate: `lower_cap`,
   `raise_min_stake`, `retire_collateral` and `remove_operator`. Anyone:
   `add_stake`, and `set_price` by each token's feed.
 * Operator: `register_vault` needs an approval and a spend-key signature of
   `reserve_message(market, operator)`, and allows one open vault per market;
-  `leave`, `close_vault`, `settle_removed`; `request_handover`, `accept_handover`,
+  `leave`, `close_vault`, `settle_exit`; `request_handover`, `accept_handover`,
   `cancel_handover`, `register_handover_key_image`, with
   `OutputUse::Handover(id)` in `justify_spend`.
 * Enforcement: deposits check the cap (over obligations plus handovers
-  accepted) and the stake minimum; `liquidate_removed` after a missed removal
+  accepted) and the stake minimum; `liquidate_exited` after a missed exit
   deadline; `slash_handover` when the new vault does not register the key image
-  within `key_image_period`. Liquidations draw the shortfall from the stake
-  (`Liquidation::stake_drawn`), pay it out pro rata with the collateral, and
+  within `key_image_period`; `flag_undercollateralized`, then
+  `liquidate_undercollateralized` from `liquidation_delay` to twice that after
+  the flag, with a price set since. No deadline that waits for Monero evidence
+  is enforced while the light client trails LEZ time by more than
+  `max_chain_lag`, nor until `payment_grace` after it caught up
+  (`Bridge::chain_advanced`, which `Program` calls on each header). Redemptions
+  queue past `redemptions_per_period`. Liquidations draw the shortfall from
+  the stake, up to the vault's share (`Liquidation::stake_drawn`), pay it out
+  pro rata with the collateral, and
   return what is not needed to the stake at the sweep. A liquidation with a
   shortfall needs a fresh price of the stake's token. A slash never waits on a
   price: with a stale feed it draws nothing at once, and anyone draws the stake

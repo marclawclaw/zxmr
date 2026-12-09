@@ -81,8 +81,8 @@ proofs) are explained where they are used.
 | **Challenge** | A reported spend of a registered reserve output. The operator has a set time to justify it. |
 | **Justification** | The operator's proof that a spend only paid redemptions or a handover and returned change to the reserve, with a bounded fee. |
 | **Slash** | Forfeiting a vault's collateral after an unjustified spend. The reporter gets a share. |
-| **Liquidation** | Winding up a vault after a slash, when under-collateralised, or when it misses a removal deadline: everything it owes is paid in collateral at one fixed rate, topped up from the first-loss stake if the collateral falls short. |
-| **Removal** | Taking an operator out of a market. Its vault stops taking deposits and winds down by redemptions or a handover, or its operator settles what it owes in collateral at the price; if it still owes zXMR at the curator's deadline, it is liquidated and pays a **removal penalty** to holders. |
+| **Liquidation** | Winding up a vault after a slash, when under-collateralised (flagged, and still so after a delay), or when it misses its exit deadline: everything it owes is paid in collateral at one fixed rate, topped up from its share of the first-loss stake if the collateral falls short. |
+| **Exit** | An operator leaving a market, or being removed by the curator. Its vault stops taking deposits, the market's rules are frozen for it, and it winds down by redemptions or a handover, or its operator settles what it owes in collateral at the price; if it still owes zXMR at its deadline, it is liquidated and pays a **removal penalty** to holders. |
 | **Handover** | Moving a vault's obligations, and the XMR behind them, to another vault of the same market: the old reserve pays the new one, and the new operator registers the key image. |
 | **Relay** | Anyone who submits Monero block headers to LEZ, so deposits and spends can be checked against them. |
 | **Watcher** | Anyone who watches Monero for spends of registered outputs and reports them. |
@@ -100,8 +100,13 @@ and someone would have to set one policy for all. Markets split both:
   only the risk of that curator's operators. The cost is liquidity split across
   markets' tokens, as between stETH and rETH.
 * **The curator picks the collateral tokens** the market accepts, with a price
-  feed and ratios for each. Several tokens spread the risk: a crash of one hits
-  only the vaults backed by it.
+  feed and ratios for each. Several tokens spread the operators' risk: a crash
+  of one liquidates only the vaults backed by it. Holders share the loss all
+  the same, because a market's zXMR is fungible: a holder of a failed vault's
+  zXMR may redeem at par from a healthy vault first, and whoever redeems last
+  is left with the failed vault's rate. What a failed vault may draw from the
+  stake is capped at its share (its obligations over the market's), so the
+  rest stays for the other vaults' holders.
 * **The curator has money at stake.** Its first-loss stake pays holders when a
   liquidation falls short, which happens when a vault was liquidated too late.
   That makes it the party with most reason to watch its operators, report
@@ -111,8 +116,11 @@ and someone would have to set one policy for all. Markets split both:
   paid when the zXMR is minted.
 * **Changes wait for the market's timelock:** approving an operator or raising
   its cap, changing the market's parameters (penalties, periods, fees),
-  listing a collateral token, withdrawing stake. Holders and operators have that
-  long to leave. A change not executed within a second timelock expires.
+  listing a collateral token, pointing one at a new price feed, withdrawing
+  stake. Holders and operators have that long to leave. An operator that
+  leaves freezes the market's rules for its vault as they are, so a change
+  proposed before it left never reaches it, and it can settle what it owes at
+  the price. A change not executed within a second timelock expires.
   Changes that only lower risk apply at once: lowering a cap, raising the
   stake minimum, retiring a collateral token, removing an operator.
 
@@ -165,17 +173,19 @@ A curator approves an operator, and the operator opens a vault in that market:
   accepts when it requests a deposit, so a change at the last moment gets a
   refusal, not a higher fee. Deposits already requested keep their terms.
 * **Leaving.** An operator that leaves, or that the curator removes, stops
-  taking deposits at once and winds down: holders redeem against it, it buys
-  zXMR back and redeems it, or it hands its obligations over to another vault
-  of the market. Once it owes nothing, it closes the vault and takes its
-  collateral back. A removed operator may instead settle at once with
-  `settle_removed`: holders are paid in collateral at the price, with no
-  penalty, and it keeps its reserve's XMR. One that still owes zXMR at the
-  curator's deadline is liquidated and pays the removal penalty to holders; it
-  too keeps the XMR, so in effect it is bought out at a premium.
+  taking deposits at once and has `removal_notice` to wind down, under the
+  market's rules as they were when it started: a curator's change executed
+  later does not apply to its vault. Holders redeem against it, it buys zXMR
+  back and redeems it, or it hands its obligations over to another vault of
+  the market. Once it owes nothing, it closes the vault and takes its
+  collateral back. It may instead settle at any time with `settle_exit`:
+  holders are paid in collateral at the price, with no penalty, and it keeps
+  its reserve's XMR. One that still owes zXMR at its deadline is liquidated
+  and pays the removal penalty to holders; it too keeps the XMR, so in effect
+  it is bought out at a premium.
 * **Risk.** The operator loses collateral if it misses a deadline, spends
-  without justification, lets its collateral fall below the liquidation ratio,
-  or ignores a removal.
+  without justification, lets its collateral stay below the liquidation ratio,
+  or lets its exit deadline pass.
 
 ## Flows
 
@@ -250,7 +260,11 @@ someone fails to act. The payment proof is built from the user wallet's
 ### Redemption (burn)
 
 1. The user burns zXMR and gives a Monero address.
-2. The operator pays that address and proves it by a deadline.
+2. The operator pays that address and proves it by a deadline:
+   `redemption_period`, or later when more than `redemptions_per_period`
+   are queued at the vault. A Monero transaction pays at most 15 outputs and
+   its change is locked for 10 blocks, so a flood of small redemptions would
+   otherwise force an honest operator to default.
 3. If the operator does not, the user takes collateral instead.
 
 A payment proof can satisfy only one redemption. Change must return to the reserve,
@@ -315,25 +329,42 @@ have acted has to show it did before a deadline.
 ### Liquidation
 
 A vault that is slashed (for a theft, or for a handover whose key image it never
-registered), whose collateral falls below the liquidation ratio, that misses a
-removal deadline, or whose removed operator settles stops operating. While a
-spend report against it is open, or a handover paid to it awaits its key
-image past the deadline, only a slash can liquidate it, so a thief cannot
-escape through a capped liquidation. Its collateral then settles
-everything it owes at one fixed rate per XMR. If the collateral is worth less
-than what the vault owes, the market's first-loss stake makes up the
-difference, as far as it goes. A liquidation with a shortfall waits for a
-fresh price of the stake's token, so whoever liquidates cannot skip the stake
-by picking a moment when that price is stale. A slash does not wait: its stake
-is drawn later, with `draw_stake`.
+registered), whose collateral stays below the liquidation ratio, that misses
+its exit deadline, or whose leaving or removed operator settles stops
+operating. Its collateral then settles everything it owes at one fixed rate
+per XMR. If the collateral is worth less than what the vault owes, the
+market's first-loss stake makes up the difference, up to the vault's share of
+the stake: its obligations over those of the market's operating vaults and its
+own. One vault's failure cannot drain the stake the others' holders count on.
+
+* **One price print cannot liquidate.** Anyone flags a vault below its
+  liquidation ratio (`flag_undercollateralized`); it may be liquidated from
+  `liquidation_delay` after the flag to twice that, and only if a price set
+  since still shows the breach. Meanwhile its operator may add collateral,
+  which clears the flag once the vault is healthy.
+* **A report does not block a liquidation.** An operator could otherwise keep
+  a self-spend reported at all times and stay unliquidated while the price
+  runs away. A liquidated vault with a spend report open pays nothing out
+  until the report is settled; if it ends in a slash, the liquidation turns
+  into a theft liquidation, with no cap and the reporter rewarded, so a thief
+  cannot escape through a capped liquidation. A handover paid to the vault
+  whose key image is past its deadline still blocks a capped liquidation:
+  anyone may slash it at once.
+* **The stake's price.** A liquidation with a shortfall waits for a fresh
+  price of the stake's token, so whoever liquidates cannot skip the stake by
+  picking a moment when that price is stale. A slash does not wait: its stake
+  is drawn later, with `draw_stake`.
 
 ```mermaid
 flowchart TD
     S["slash or slash_handover:<br/>an unjustified spend or an unregistered handover"] --> LT["Liquidated for theft<br/>rate: collateral left / obligations"]
-    P["liquidate_undercollateralized:<br/>collateral below the liquidation ratio"] --> LU["Liquidated, under-collateralised<br/>rate capped at price + penalty"]
-    RM["liquidate_removed:<br/>removal deadline passed"] --> LR["Liquidated after removal<br/>rate capped at price + penalty + removal penalty"]
-    SR["settle_removed:<br/>the removed operator settles"] --> LS["Settled<br/>rate capped at price"]
-    LT --> ST["first-loss stake covers any shortfall"]
+    F["flag_undercollateralized, then after liquidation_delay<br/>liquidate_undercollateralized: still below the liquidation ratio"] --> LU["Liquidated, under-collateralised<br/>rate capped at price + penalty"]
+    RM["liquidate_exited:<br/>exit deadline passed"] --> LR["Liquidated after its exit deadline<br/>rate capped at price + penalty + removal penalty"]
+    SR["settle_exit:<br/>the leaving or removed operator settles"] --> LS["Settled<br/>rate capped at price"]
+    LU -.->|an open report ends in a slash| LT
+    LR -.->|an open report ends in a slash| LT
+    LS -.->|an open report ends in a slash| LT
+    LT --> ST["its share of the first-loss stake covers any shortfall"]
     LU --> ST
     LR --> ST
     LS --> ST
@@ -423,12 +454,29 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   Monero reorganised
   [18 blocks in September 2025](https://github.com/monero-project/monero/issues/10064),
   so a market's wait should be at least 20 to 30 blocks. The protocol does not
-  enforce it: a curator that waits less exposes its own holders.
+  enforce it: a curator that waits less exposes its own holders. A reorg can
+  also replace a justified redemption payment with another spend of the same
+  outputs. That spend can be reported: the bridge stores the block of each
+  justified spend, and once that block leaves the main chain the justification
+  is undone, its redemptions are owed again and the new spend must be
+  justified. Handovers it paid stay paid; the accepting vault answers for XMR
+  it never received.
+* **The light client's liveness.** Deadlines run on LEZ time, while Monero
+  evidence can only be shown once relays have submitted the headers. If
+  relaying stalls, an honest party could miss a deadline with its payment
+  already on Monero. So while the light client's tip trails LEZ time by more
+  than `max_chain_lag`, no deadline that waits for Monero evidence is
+  enforced (cancellations, default claims, slashes, exit liquidations), and
+  once it catches up each is pushed back to `payment_grace` after that. A
+  long stall delays users' default claims by as long.
 * **Collateral and price feeds.** Both are needed on LEZ. The collateral
   tokens' market value caps the bridge, and a price crash leaves the vaults
   backed by that token under-backed. Several tokens per market spread this, but
   each needs a price feed, and LEZ has none for XMR today. This is probably the
-  biggest obstacle.
+  biggest obstacle. A feed that stops does not strand its vaults: default
+  claims fall back on the last price (capped at the vault's collateral),
+  handover bonds need no price, and the curator can point the token at a new
+  feed through the timelock. Liquidation still needs a fresh price.
 * **Cost.** One Ed25519 scalar multiplication measured about 0.93M cycles in the
   RISC Zero executor, against a cap of 10M per block. A deposit or key image
   proof needs several, so an estimate is only a few mints per block.
@@ -583,7 +631,8 @@ would run.
   report open, and have room under its cap and collateral; the amount is then
   set aside on both sides. The old reserve pays within `handover_period`, and
   nobody may cancel until `payment_grace` after that, while the payment
-  confirms. The old operator may cancel at once, keeping its bond, if the
+  confirms. The old operator's bond is `handover_bond_bps` of the collateral
+  backing the amount, so it needs no price. The old operator may cancel at once, keeping its bond, if the
   acceptor stops operating or is reported. If the acceptor is liquidated
   before the payment is justified, the payment still justifies: the
   obligations follow the XMR into the acceptor's liquidation, which counted
@@ -602,15 +651,16 @@ would run.
   less than the obligations. Every holder of zXMR, every pending redeemer and
   every depositor awaiting a key image is then paid at that rate. After an
   under-collateralised liquidation, the rate is capped at the price at
-  liquidation plus `penalty_bps` (plus `removal_penalty_bps` for a removed
-  vault past its deadline; just the price when a removed operator settles),
+  liquidation plus `penalty_bps` (plus `removal_penalty_bps` for a vault past
+  its exit deadline; just the price when a leaving or removed operator settles),
   and what holders do not need goes back to the operator. After a theft there
   is no cap, and what is left goes to the reporter. Stake not needed goes back
   to the market. Once swept, the vault is finished: its reserve's spend key is
   free, and its operator may open another vault in the market.
 * **Defaults:** when the operator misses a deadline, the user is paid the XMR
-  value plus `penalty_bps`, from collateral at its token's feed price. The price must
-  be fresh, so a stalled oracle delays these claims.
+  value plus `penalty_bps`, from collateral at its token's feed price, capped
+  at the vault's collateral. If the feed has gone quiet, the last price it set
+  is used: a dead feed must not let an operator ignore what it owes.
 * **Surplus:** the operator may register reserve outputs that are not
   deposits (to cover fees), and release outputs while the rest still hold what
   the vault owes.
@@ -618,6 +668,23 @@ would run.
   can overflow; the protocol sets no policy floors. Release builds keep overflow
   checks on. `MarketParams::with_defaults` takes the clock's units per second:
   LEZ's clock counts milliseconds.
+
+  | Parameter | Default | What it guards |
+  |---|---|---|
+  | `min_confirmations` | 30 | reorgs |
+  | `penalty_bps`, `removal_penalty_bps` | 10%, 5% | defaults, missed exit deadlines |
+  | `reporter_reward_bps` | 5% | pays watchers |
+  | `curator_fee_bps`, `max_bond_bps`, `handover_bond_bps` | 0, 10%, 1% | fees and griefing |
+  | `min_stake_bps` | 10% | the first-loss stake per unit of supply |
+  | `deposit_period`, `payment_grace` | 24 h, 6 h | time to pay, and to confirm |
+  | `key_image_period`, `redemption_period`, `justification_period`, `handover_period` | 24 h each | the operator's deadlines |
+  | `redemptions_per_period` | 500 | redemption floods: more queue up |
+  | `removal_notice` | 96 h | time to wind down after leaving or a removal |
+  | `max_price_age` | 1 h | stale prices |
+  | `liquidation_delay` | 1 h | one price print liquidating a vault |
+  | `max_chain_lag` | 2 h | a stalled light client |
+  | `timelock` | 72 h | curator changes |
+  | `max_spend_fee`, `min_amount` | 0.01 XMR, 0.001 XMR | reserve spends, dust |
 * **Price:** each collateral token's feed account sets its price in the
   library; the program would read an oracle's account instead. The
   [`twap_oracle`](https://github.com/logos-blockchain/lez-programs) program is

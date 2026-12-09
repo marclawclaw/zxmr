@@ -33,6 +33,11 @@ pub struct Context {
     pub caller: AccountId,
     /// The current time.
     pub now: Time,
+    /// The timestamp of the light client's tip, in the same unit: how far
+    /// the Monero chain the bridge knows has come. [`crate::Program`] fills
+    /// it in. `None` runs the bridge without a light client, and without
+    /// the protection against stalls that it gives.
+    pub monero_tip: Option<Time>,
 }
 
 /// A token movement the surrounding program must perform.
@@ -127,6 +132,14 @@ pub enum Change {
     SetParams(crate::MarketParams),
     /// Accept another collateral token.
     ListCollateral(crate::CollateralSpec),
+    /// Point a listed collateral token (the stake's too) at another price
+    /// feed, for instance when its feed has stopped.
+    SetFeed {
+        /// The token's place in the market's list.
+        index: CollateralIndex,
+        /// The new feed.
+        feed: AccountId,
+    },
     /// Withdraw first-loss stake.
     Unstake {
         /// The amount, in the stake token.
@@ -162,6 +175,9 @@ pub struct Market {
     pub approvals: alloc::collections::BTreeMap<AccountId, Approval>,
     /// Changes waiting for the timelock.
     pub pending: alloc::collections::BTreeMap<ChangeId, PendingChange>,
+    /// When the light client last caught up after falling more than
+    /// `max_chain_lag` behind (see [`crate::Bridge::chain_advanced`]).
+    pub caught_up_since: Time,
 }
 
 /// Where a handover stands.
@@ -225,14 +241,25 @@ pub struct Handover {
 
 /// Why a vault is winding down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
-pub enum Exit {
+pub enum ExitKind {
     /// Its operator chose to leave.
     Leaving,
-    /// The curator removed its operator; it must owe nothing by `deadline`.
-    Removed {
-        /// After this, anyone may liquidate it.
-        deadline: Time,
-    },
+    /// The curator removed its operator.
+    Removed,
+}
+
+/// A vault winding down: it must owe nothing by `deadline`, and the market's
+/// rules are frozen for it as they were when it started.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct Exit {
+    /// Left, or removed.
+    pub kind: ExitKind,
+    /// After this, anyone may liquidate it.
+    pub deadline: Time,
+    /// The market's parameters when it started to wind down. Every rule
+    /// applied to the vault reads these: a curator's change executed later
+    /// does not reach it.
+    pub params: crate::MarketParams,
 }
 
 /// Why a vault was liquidated.
@@ -245,10 +272,10 @@ pub enum LiquidationReason {
     },
     /// Collateral fell below the liquidation ratio.
     Undercollateralized,
-    /// Removed by the curator, it still owed zXMR at its removal deadline.
-    Removed,
-    /// Removed by the curator, its operator settled what it owed in
-    /// collateral at the price, before the deadline.
+    /// Winding down (left or removed), it still owed zXMR at its deadline.
+    Expired,
+    /// Winding down, its operator settled what it owed in collateral at the
+    /// price, before the deadline.
     Settled,
     /// It never registered the key image of a handover paid to its reserve.
     UnregisteredHandover {
@@ -331,6 +358,11 @@ pub struct Vault {
     pub handing_over: Piconero,
     /// Why it is winding down, if it is.
     pub exit: Option<Exit>,
+    /// When it was flagged under its liquidation ratio, if it is.
+    pub flagged_at: Option<Time>,
+    /// The deadline of its latest redemption: the next one is due no
+    /// earlier than its share of the period after it.
+    pub last_redemption_deadline: Time,
     /// XMR in the vault's reserve: its registered, unspent outputs.
     pub held: Piconero,
     /// Whether the vault takes new deposits.
@@ -533,6 +565,10 @@ pub enum OutputStatus {
     Spent {
         /// The spending transaction.
         tx_hash: Hash,
+        /// The block it was in when justified. If a reorganisation takes it
+        /// off the main chain, a spend of the output by another
+        /// transaction may be reported.
+        block: Hash,
     },
     /// Released by the operator as surplus; no longer watched.
     Released,
