@@ -7,7 +7,7 @@ use crate::{
 };
 
 impl Bridge {
-    /// Step 1: burn `amount` zXMR and ask `vault` to pay it to `address`.
+    /// Step 1: burn `amount` zXMR and ask `vault` to pay it to `address` from its reserve.
     ///
     /// The address keys must be canonical, torsion-free and not the identity:
     /// a wallet refuses to pay a torsioned address, so accepting one would let
@@ -27,9 +27,9 @@ impl Bridge {
             return Err(Error::ExceedsIssued);
         }
         address.decode()?;
-        // A payment to a vault's own address would look like a deposit to it.
-        if self.vault_spend_keys.contains(&address.spend) {
-            return Err(Error::VaultAddress);
+        // A payment to a vault's reserve would look like a deposit to it.
+        if self.reserve_spend_keys.contains(&address.spend) {
+            return Err(Error::ReserveAddress);
         }
         let to_be_redeemed = v.to_be_redeemed.checked_add(amount).ok_or(Error::Overflow)?;
         let id = self.alloc_id();

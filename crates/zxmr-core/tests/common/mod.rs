@@ -38,7 +38,7 @@ pub struct World {
     pub rng: StdRng,
     pub now: Time,
     pub vault: VaultId,
-    pub vault_wallet: SimWallet,
+    pub reserve_wallet: SimWallet,
 }
 
 impl World {
@@ -50,7 +50,7 @@ impl World {
         for who in [OPERATOR, OPERATOR2, ALICE, BOB] {
             ledger.collateral.insert(acct(who), 1_000_000 * 1_000_000);
         }
-        let vault_wallet = SimWallet::random(&mut rng);
+        let reserve_wallet = SimWallet::random(&mut rng);
         let mut w = World {
             bridge: Bridge::new(params).unwrap(),
             chain: SimChain::new(),
@@ -58,10 +58,10 @@ impl World {
             rng,
             now: 1_000_000,
             vault: 0,
-            vault_wallet,
+            reserve_wallet,
         };
         w.set_price(PRICE);
-        let address = w.vault_wallet.address();
+        let address = w.reserve_wallet.address();
         w.vault = w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, address, COLLATERAL)).unwrap();
         w
     }
@@ -106,9 +106,9 @@ impl World {
         self.chain.prove(&tx.hash)
     }
 
-    /// A user's payment of `amount` to the vault (output 0), with a decoy output.
+    /// A user's payment of `amount` to the reserve (output 0), with a decoy output.
     pub fn pay_vault(&mut self, amount: Piconero) -> SimTx {
-        let to = self.vault_wallet.address();
+        let to = self.reserve_wallet.address();
         self.pay(to, amount)
     }
 
@@ -123,7 +123,7 @@ impl World {
         tx.prove_output(index, &deposit_message(id), &mut self.rng)
     }
 
-    /// The payment proof for output `index` of a spend by `vault`.
+    /// The payment proof for output `index` of a spend from `vault`'s reserve.
     pub fn spend_proof(&mut self, tx: &SimTx, index: u32, vault: VaultId) -> OutputProof {
         tx.prove_output(index, &spend_message(vault, &tx.hash), &mut self.rng)
     }
@@ -139,11 +139,11 @@ impl World {
     /// The whole deposit flow up to minting. Returns the deposit id, the
     /// payment and the registered key image.
     pub fn deposit(&mut self, user: u8, amount: Piconero) -> (RequestId, SimTx, Hash) {
-        let (vault, wallet) = (self.vault, self.vault_wallet.clone());
+        let (vault, wallet) = (self.vault, self.reserve_wallet.clone());
         self.deposit_at(vault, &wallet, user, amount)
     }
 
-    /// The whole deposit flow at `vault`, whose keys `wallet` holds.
+    /// The whole deposit flow at `vault`, whose reserve keys `wallet` holds.
     pub fn deposit_at(
         &mut self,
         vault: VaultId,
@@ -151,7 +151,7 @@ impl World {
         user: u8,
         amount: Piconero,
     ) -> (RequestId, SimTx, Hash) {
-        let id = self.run(user, |b, ctx, _| b.reserve_deposit(ctx, vault, amount)).unwrap();
+        let id = self.run(user, |b, ctx, _| b.request_deposit(ctx, vault, amount)).unwrap();
         let tx = self.pay(wallet.address(), amount);
         let proof = self.confirm(&tx);
         let out = self.deposit_proof(&tx, 0, id);

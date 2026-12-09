@@ -3,9 +3,9 @@
 //! zXMR is a token on LEZ backed by XMR held by vault operators. Each operator
 //! posts collateral on LEZ and holds the XMR in an ordinary Monero wallet. The
 //! bridge cannot stop an operator from moving the XMR; it makes theft
-//! provable and costly. Every output a vault holds has its key image
+//! provable and costly. Every output in a vault's reserve has its key image
 //! registered, so a spend shows up on Monero, and a spend that cannot be shown
-//! to pay redemptions (or the vault itself) forfeits the collateral.
+//! to pay redemptions (or the reserve itself) forfeits the collateral.
 //!
 //! [`Bridge`] holds the whole state. Each operation takes a [`Context`]
 //! (caller and time), checks everything before changing anything (a refused
@@ -16,7 +16,7 @@
 //!
 //! The flows, as in the design:
 //!
-//! * **Deposit**: [`Bridge::reserve_deposit`], the user pays the vault and calls
+//! * **Deposit**: [`Bridge::request_deposit`], the user pays the vault's reserve and calls
 //!   [`Bridge::prove_deposit`], the operator calls
 //!   [`Bridge::register_deposit_key_image`] and zXMR is minted. If the operator
 //!   stays silent past the deadline, [`Bridge::claim_deposit_default`] pays the

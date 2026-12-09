@@ -13,14 +13,14 @@ use zxmr_monero::{
 use crate::{
     state::{required_collateral, value},
     Bridge, Context, Deposit, DepositStatus, Effect, Error, Outcome, OutputStatus, Piconero, RegisteredOutput,
-    RequestId, Vault, VaultId, VaultOutput, VaultStatus,
+    RequestId, ReserveOutput, Vault, VaultId, VaultStatus,
 };
 
 /// What the payment proof for deposit `deposit` commits to.
 ///
 /// The proof shows the payment without revealing the transaction secret key,
 /// and only for this deposit, so nobody who sees it can claim the payment for
-/// another reservation.
+/// another deposit request.
 pub fn deposit_message(deposit: RequestId) -> Hash {
     zxmr_monero::payment::message(b"zXMR deposit", &deposit.to_le_bytes())
 }
@@ -31,9 +31,9 @@ impl Bridge {
     /// The vault's collateral must cover all its obligations plus this amount
     /// at the secure ratio. The caller locks a bond of `deposit_bond_bps` of
     /// the amount's value, returned when the payment is proven. The caller has
-    /// `deposit_period` to pay; the reservation can be cancelled
+    /// `deposit_period` to pay; the request can be cancelled
     /// `payment_grace` later.
-    pub fn reserve_deposit(
+    pub fn request_deposit(
         &mut self,
         ctx: &Context,
         vault: VaultId,
@@ -64,7 +64,7 @@ impl Bridge {
                 id,
                 user: ctx.caller,
                 vault,
-                reserved: amount,
+                requested: amount,
                 bond,
                 status: DepositStatus::AwaitingPayment { deadline: ctx.now.saturating_add(self.params.deposit_period) },
             },
@@ -72,15 +72,15 @@ impl Bridge {
         Ok(Outcome { value: id, effects: vec![Effect::LockCollateral { from: ctx.caller, amount: bond }] })
     }
 
-    /// Step 2: prove the payment to the vault (anyone may submit it).
+    /// Step 2: prove the payment to the vault's reserve (anyone may submit it).
     ///
     /// The transaction must be confirmed, carry no `unlock_time` and spend no
-    /// registered output (so a vault's own change is not a deposit); the output
-    /// must pay the vault's address, open its commitment and not have been
+    /// registered output (so a reserve's own change is not a deposit); the output
+    /// must pay the vault's reserve address, open its commitment and not have been
     /// counted before; and the proof must be made for this deposit
     /// ([`deposit_message`]). The credit is the amount paid, capped at the
-    /// reservation: an overpayment is not minted, and the unused part of an
-    /// underpayment's reservation is released. Accepted until the reservation
+    /// request: an overpayment is not minted, and the unused part of an
+    /// underpayment's request is released. Accepted until the request
     /// is cancelled, even past its deadline. The bond is returned.
     pub fn prove_deposit(
         &mut self,
@@ -98,8 +98,8 @@ impl Bridge {
         let v = self.vault_ref(d.vault)?;
         let (parsed, _) = self.confirmed_tx(chain, tx, inclusion)?;
         let paid = self.check_incoming(v, &parsed, output, &deposit_message(deposit))?;
-        let credit = paid.amount.min(d.reserved);
-        let release = d.reserved - credit;
+        let credit = paid.amount.min(d.requested);
+        let release = d.requested - credit;
         let (vault, user, bond) = (d.vault, d.user, d.bond);
         let deadline = ctx.now.saturating_add(self.params.key_image_period);
 
@@ -109,7 +109,7 @@ impl Bridge {
         self.vaults.get_mut(&vault).expect("checked").to_be_issued -= release;
         self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::AwaitingKeyImage {
             deadline,
-            output: VaultOutput {
+            output: ReserveOutput {
                 tx_hash: parsed.hash,
                 index: paid.index,
                 one_time_key: paid.one_time_key,
@@ -178,7 +178,7 @@ impl Bridge {
         Ok(Outcome { value: paid, effects: vec![Effect::PayCollateral { to: user, amount: paid }] })
     }
 
-    /// Release an unpaid reservation `payment_grace` after its deadline
+    /// Release an unpaid deposit request `payment_grace` after its deadline
     /// (anyone may call). The depositor's bond goes to the operator.
     pub fn cancel_deposit(&mut self, ctx: &Context, deposit: RequestId) -> Result<Outcome<()>, Error> {
         let d = self.deposits.get(&deposit).ok_or(Error::UnknownRequest)?;
@@ -188,15 +188,15 @@ impl Bridge {
         if ctx.now <= deadline.saturating_add(self.params.payment_grace) {
             return Err(Error::DeadlineNotPassed);
         }
-        let (vault, reserved, bond) = (d.vault, d.reserved, d.bond);
+        let (vault, requested, bond) = (d.vault, d.requested, d.bond);
         let operator = self.vault_ref(vault)?.operator;
         self.bonds -= bond;
-        self.vaults.get_mut(&vault).expect("checked").to_be_issued -= reserved;
+        self.vaults.get_mut(&vault).expect("checked").to_be_issued -= requested;
         self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::Cancelled;
         Ok(Outcome { value: (), effects: refund(operator, bond) })
     }
 
-    /// Check an output pays `vault`, is proven for `message`, and may be
+    /// Check an output pays `vault`'s reserve, is proven for `message`, and may be
     /// counted as new XMR for it.
     pub(crate) fn check_incoming(
         &self,
@@ -208,7 +208,7 @@ impl Bridge {
         if tx.key_images.iter().any(|ki| self.outputs.contains_key(ki)) {
             return Err(Error::SpendsRegisteredOutput);
         }
-        let paid = verify_payment(tx, output, &vault.address, message)?;
+        let paid = verify_payment(tx, output, &vault.reserve_address, message)?;
         if paid.amount == 0 {
             return Err(Error::ZeroAmount);
         }

@@ -121,17 +121,17 @@ pub struct Vault {
     pub id: VaultId,
     /// The operator's LEZ account.
     pub operator: AccountId,
-    /// The vault's Monero standard address.
-    pub address: Address,
+    /// The Monero standard address of the vault's reserve.
+    pub reserve_address: Address,
     /// Collateral held for this vault.
     pub collateral: Collateral,
     /// zXMR minted against this vault and not yet redeemed.
     pub issued: Piconero,
-    /// Reserved and pending deposits.
+    /// Requested and pending deposits.
     pub to_be_issued: Piconero,
     /// zXMR burned for redemptions not yet paid.
     pub to_be_redeemed: Piconero,
-    /// XMR in the vault's registered, unspent outputs.
+    /// XMR in the vault's reserve: its registered, unspent outputs.
     pub held: Piconero,
     /// Whether the vault takes new deposits.
     pub accepting_deposits: bool,
@@ -156,9 +156,9 @@ impl Vault {
     }
 }
 
-/// An output proven to pay a vault.
+/// An output proven to pay a vault's reserve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
-pub struct VaultOutput {
+pub struct ReserveOutput {
     /// The transaction.
     pub tx_hash: Hash,
     /// The output's index.
@@ -172,18 +172,18 @@ pub struct VaultOutput {
 /// Where a deposit stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub enum DepositStatus {
-    /// Capacity reserved; waiting for the user to prove the payment.
+    /// Capacity requested; waiting for the user to prove the payment.
     AwaitingPayment {
-        /// After this, anyone may cancel the reservation.
+        /// After this, anyone may cancel the request.
         deadline: Time,
     },
     /// Payment proven; waiting for the operator to register the key image.
     AwaitingKeyImage {
         /// After this, the user may claim collateral instead.
         deadline: Time,
-        /// The output that paid the vault.
-        output: VaultOutput,
-        /// The zXMR to mint: the payment, capped at the reservation.
+        /// The output that paid the reserve.
+        output: ReserveOutput,
+        /// The zXMR to mint: the payment, capped at the request.
         credit: Piconero,
     },
     /// zXMR minted.
@@ -198,7 +198,7 @@ pub enum DepositStatus {
         /// Collateral paid.
         paid: Collateral,
     },
-    /// The reservation expired unpaid.
+    /// The request expired unpaid.
     Cancelled,
 }
 
@@ -211,10 +211,10 @@ pub struct Deposit {
     pub user: AccountId,
     /// The vault.
     pub vault: VaultId,
-    /// The capacity reserved.
-    pub reserved: Piconero,
+    /// The capacity requested.
+    pub requested: Piconero,
     /// Collateral the depositor locked against griefing: returned when the
-    /// payment is proven, paid to the operator if the reservation is cancelled.
+    /// payment is proven, paid to the operator if the request is cancelled.
     pub bond: Collateral,
     /// Its state.
     pub status: DepositStatus,
@@ -261,7 +261,7 @@ pub struct Redemption {
     pub status: RedemptionStatus,
 }
 
-/// Whether a registered output is still in the vault.
+/// Whether a registered output is still in the reserve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub enum OutputStatus {
     /// Unspent, as far as the bridge knows.
@@ -291,7 +291,7 @@ pub struct RegisteredOutput {
 /// A reported spend of registered key images.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct Challenge {
-    /// The vault whose outputs were spent.
+    /// The vault whose reserve outputs were spent.
     pub vault: VaultId,
     /// The spending transaction.
     pub tx_hash: Hash,

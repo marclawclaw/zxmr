@@ -21,10 +21,10 @@ pub enum Error {
     VaultNotLiquidated,
     /// The vault does not take deposits.
     NotAcceptingDeposits,
-    /// A vault's address must be a standard address.
-    SubaddressVault,
-    /// Another vault uses this spend key.
-    DuplicateVaultKey,
+    /// A reserve address must be a standard address.
+    SubaddressReserve,
+    /// Another vault's reserve uses this spend key.
+    DuplicateReserveKey,
     /// The amount is below the minimum.
     AmountTooSmall,
     /// The vault's collateral does not cover the obligations at the required ratio.
@@ -49,9 +49,9 @@ pub enum Error {
     SpendsRegisteredOutput,
     /// The vault has not issued that much.
     ExceedsIssued,
-    /// The transaction spends no registered output of this vault.
+    /// The transaction spends no registered output of this vault's reserve.
     NoRegisteredInputs,
-    /// The transaction spends a registered output of another vault.
+    /// The transaction spends a registered output of another vault's reserve.
     InputOfOtherVault,
     /// The transaction spends a registered output that is not live.
     InputNotLive,
@@ -67,8 +67,8 @@ pub enum Error {
     WrongAmount,
     /// This key image was spent by a transaction proven as a deposit.
     KeyImageSpent,
-    /// A redemption may not be paid to a vault's address.
-    VaultAddress,
+    /// A redemption may not be paid to a vault's reserve address.
+    ReserveAddress,
     /// No such registered output.
     UnknownOutput,
     /// The transaction was already justified.
@@ -81,7 +81,7 @@ pub enum Error {
     NotUndercollateralized,
     /// The vault still has obligations.
     ObligationsOutstanding,
-    /// Releasing this output would leave the vault holding less than it owes.
+    /// Releasing this output would leave the reserve holding less than the vault owes.
     WouldUnderback,
     /// An amount overflowed.
     Overflow,
