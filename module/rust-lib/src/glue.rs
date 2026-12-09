@@ -1,0 +1,356 @@
+//! Logos module glue for `zxmr_module` (Rust-first authoring).
+//!
+//! The builder derives the `.lidl` contract from the [`ZxmrModule`] trait.
+//! Every method returns a JSON string, `{ "ok": true, "result": … }` or
+//! `{ "ok": false, "error": … }`. Amounts too large for a JSON number (64-bit
+//! piconero, 128-bit collateral) cross as decimal strings, and hashes and
+//! accounts as hex.
+//!
+//! The adapters below implement [`Node`], [`Wallet`] and [`Lez`] with the
+//! generated clients of `monero_node_module`, `monero_wallet_core_module` and
+//! `lez_core`. The wallet calls the wallet module lacks stay unsupported
+//! (see [`crate::wallet`]); each builder that needs one takes the value as an
+//! argument instead, and an empty string means "ask the wallet".
+
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+use zxmr_core::{monero::Hash, reserve_message, DepositTerms, Instruction};
+
+use crate::{wallet::Unsupported, Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
+
+pub trait ZxmrModule: Send + 'static {
+    /// Store the module's config: `{ network, programId, stateAccount, account }`
+    /// (network `mainnet`|`stagenet`|`testnet`|`regtest`; the rest hex).
+    fn configure(&mut self, config_json: String) -> String;
+    /// The stored config.
+    fn get_config(&mut self) -> String;
+    /// Which wallet calls the wallet module offers, and the issue asking for the rest.
+    fn wallet_support(&mut self) -> String;
+
+    /// The text a reserve wallet signs (wallet RPC `sign`, spend key) to open
+    /// a vault in `market` for the configured account.
+    fn reserve_message(&mut self, market: u64) -> String;
+    /// A confirmed transaction with its inclusion proof.
+    fn evidence(&mut self, txid: String) -> String;
+    /// A light-client checkpoint ending at height `top`, to start the program.
+    fn checkpoint(&mut self, top: u64) -> String;
+    /// Submit up to `max_blocks` block headers the program has not seen.
+    fn relay(&mut self, max_blocks: u64) -> String;
+
+    /// Open a vault with reserve address `reserve`. `collateral` is decimal;
+    /// `terms_json` is `{ bond_bps, operator_fee_bps }`; `signature` is the
+    /// reserve wallet's `sign` of `reserve_message(market)`.
+    fn register_vault(
+        &mut self,
+        market: u64,
+        collateral_index: u64,
+        reserve: String,
+        collateral: String,
+        terms_json: String,
+        signature: String,
+    ) -> String;
+    /// Prove the payment of deposit `deposit` into `reserve`, with the paying
+    /// wallet's `get_tx_key` output.
+    fn prove_deposit(&mut self, deposit: u64, txid: String, reserve: String, tx_key: String) -> String;
+    /// Register the key image of a deposit's output (the reserve wallet's).
+    fn register_deposit_key_image(&mut self, deposit: u64) -> String;
+    /// Register the key image of a handover's output (the acceptor's reserve wallet's).
+    fn register_handover_key_image(&mut self, handover: u64) -> String;
+    /// Justify a spend of `vault`'s reserve. `payments_json` lists what it
+    /// paid, `[{ "redemption": id } | { "handover": id }]`; every other output
+    /// is change, proven with the reserve's view key (from the wallet module,
+    /// unlocked with `wallet_password`).
+    fn justify_spend(
+        &mut self,
+        vault: u64,
+        txid: String,
+        payments_json: String,
+        tx_key: String,
+        wallet_password: String,
+    ) -> String;
+    /// Report a spend of `vault`'s registered outputs.
+    fn report_spend(&mut self, vault: u64, txid: String) -> String;
+
+    /// Submit any instruction, as JSON (`{ "op": "request_deposit", … }`).
+    fn submit(&mut self, instruction_json: String) -> String;
+    /// An instruction's borsh encoding, as hex.
+    fn encode(&mut self, instruction_json: String) -> String;
+    /// The program's state, read from LEZ.
+    fn state(&mut self) -> String;
+
+    fn on_context_ready(&mut self, _ctx: &RustModuleContext) {}
+}
+
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/provider_gen.rs"));
+
+/// `monero_node_module`, for the configured network.
+struct NodeClient {
+    network: String,
+}
+
+impl Node for NodeClient {
+    fn json_rpc(&self, method: &str, params: Value) -> Result<Value> {
+        let r = modules()
+            .monero_node_module
+            .raw_json_rpc(&self.network, method, &params.to_string())
+            .map_err(|e| format!("monero_node_module: {e}"))?;
+        unwrap_ok(&r)
+    }
+
+    fn endpoint(&self, path: &str, body: Value) -> Result<Value> {
+        let r = modules()
+            .monero_node_module
+            .raw_endpoint(&self.network, path.trim_start_matches('/'), &body.to_string())
+            .map_err(|e| format!("monero_node_module: {e}"))?;
+        unwrap_ok(&r)
+    }
+}
+
+/// `monero_wallet_core_module`: the view key exists; the rest is missing.
+struct WalletClient {
+    password: Option<String>,
+}
+
+impl Wallet for WalletClient {
+    fn tx_key(&self, txid: &str) -> Result<Vec<u8>> {
+        Unsupported.tx_key(txid)
+    }
+
+    fn received_outputs(&self) -> Result<Vec<ReceivedOutput>> {
+        Unsupported.received_outputs()
+    }
+
+    fn signed_key_images(&self) -> Result<Vec<(Hash, [u8; 64])>> {
+        Unsupported.signed_key_images()
+    }
+
+    fn sign_with_spend_key(&self, message: &str) -> Result<String> {
+        Unsupported.sign_with_spend_key(message)
+    }
+
+    fn view_secret(&self) -> Result<Hash> {
+        let password = self.password.clone().ok_or("the wallet password is needed for the view key")?;
+        let r = modules()
+            .monero_wallet_core_module
+            .reveal_view_key(&password)
+            .map_err(|e| format!("monero_wallet_core_module: {e}"))?;
+        let r = unwrap_ok(&r.to_string())?;
+        crate::hash(r["viewKey"].as_str().ok_or("no viewKey")?)
+    }
+}
+
+/// `lez_core`.
+struct LezClient;
+
+impl Lez for LezClient {
+    fn send(
+        &self,
+        accounts: Vec<String>,
+        root: u64,
+        signers: Vec<bool>,
+        message: Vec<u8>,
+        actor_programs: Vec<String>,
+    ) -> Result<Value> {
+        // The first funded signer pays, with the wallet's default fees.
+        let r = modules()
+            .lez_core
+            .send_generic_public_transaction(&accounts, root, &signers, &message, "", &actor_programs, "", false)
+            .map_err(|e| format!("lez_core: {e}"))?;
+        Ok(serde_json::from_str(&r).unwrap_or(Value::String(r)))
+    }
+
+    fn account(&self, id: &str) -> Result<Value> {
+        let r = modules().lez_core.get_account_public(id).map_err(|e| format!("lez_core: {e}"))?;
+        if r.is_empty() {
+            return Err(format!("no public account {id}"));
+        }
+        serde_json::from_str(&r).map_err(|e| e.to_string())
+    }
+}
+
+/// `{ ok, result }` or `{ ok: false, error }` from a module that answers so.
+fn unwrap_ok(s: &str) -> Result<Value> {
+    let v: Value = serde_json::from_str(s).map_err(|e| format!("bad reply: {e}"))?;
+    match v["ok"].as_bool() {
+        Some(true) => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+        Some(false) => Err(v["error"].as_str().map(str::to_owned).unwrap_or_else(|| v["error"].to_string())),
+        None => Ok(v),
+    }
+}
+
+fn ok(result: Value) -> String {
+    json!({ "ok": true, "result": result }).to_string()
+}
+
+fn err(msg: impl std::fmt::Display) -> String {
+    json!({ "ok": false, "error": msg.to_string() }).to_string()
+}
+
+fn reply<T: serde::Serialize>(r: Result<T>) -> String {
+    match r.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())) {
+        Ok(v) => ok(v),
+        Err(e) => err(e),
+    }
+}
+
+fn opt(s: &str) -> Option<&str> {
+    (!s.is_empty()).then_some(s)
+}
+
+#[derive(Default)]
+struct ZxmrModuleImpl {
+    config: Config,
+    path: Option<PathBuf>,
+}
+
+impl ZxmrModuleImpl {
+    fn zxmr(&self, password: Option<String>) -> Zxmr<NodeClient, WalletClient, LezClient> {
+        Zxmr {
+            node: NodeClient { network: self.config.network.clone() },
+            wallet: WalletClient { password },
+            lez: LezClient,
+            config: self.config.clone(),
+        }
+    }
+
+    /// Build an instruction and submit it.
+    fn send(&self, build: impl FnOnce(&Zxmr<NodeClient, WalletClient, LezClient>) -> Result<Instruction>) -> String {
+        let z = self.zxmr(None);
+        reply(build(&z).and_then(|ix| z.submit(&ix)))
+    }
+}
+
+impl ZxmrModule for ZxmrModuleImpl {
+    fn on_context_ready(&mut self, ctx: &RustModuleContext) {
+        let path = PathBuf::from(&ctx.instance_persistence_path).join("zxmr.json");
+        if let Some(c) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()) {
+            self.config = c;
+        }
+        self.path = Some(path);
+    }
+
+    fn configure(&mut self, config_json: String) -> String {
+        let config: Config = match serde_json::from_str(&config_json) {
+            Ok(c) => c,
+            Err(e) => return err(format!("bad config: {e}")),
+        };
+        if let Err(e) = config.address_network().and(config.account_id()) {
+            return err(e);
+        }
+        if let Some(path) = &self.path {
+            if let Err(e) = std::fs::write(path, serde_json::to_string_pretty(&config).expect("serializable")) {
+                return err(format!("cannot save the config: {e}"));
+            }
+        }
+        self.config = config;
+        ok(Value::Null)
+    }
+
+    fn get_config(&mut self) -> String {
+        reply(Ok(&self.config))
+    }
+
+    fn wallet_support(&mut self) -> String {
+        ok(json!({
+            "viewKey": true,
+            "txKey": false,
+            "receivedOutputs": false,
+            "signedKeyImages": false,
+            "signWithSpendKey": false,
+            "issue": crate::wallet::ISSUE,
+        }))
+    }
+
+    fn reserve_message(&mut self, market: u64) -> String {
+        reply(self.config.account_id().map(|a| reserve_message(market, &a)))
+    }
+
+    fn evidence(&mut self, txid: String) -> String {
+        reply(self.zxmr(None).evidence(&txid))
+    }
+
+    fn checkpoint(&mut self, top: u64) -> String {
+        reply(self.zxmr(None).checkpoint(top))
+    }
+
+    fn relay(&mut self, max_blocks: u64) -> String {
+        let z = self.zxmr(None);
+        let run = || -> Result<Value> {
+            let from = z.state()?.chain.tip().height + 1;
+            let to = z.height()?.min(from.saturating_add(max_blocks));
+            for height in from..to {
+                z.submit(&z.header(height)?).map_err(|e| format!("header {height}: {e}"))?;
+            }
+            Ok(json!({ "from": from, "to": to }))
+        };
+        reply(run())
+    }
+
+    fn register_vault(
+        &mut self,
+        market: u64,
+        collateral_index: u64,
+        reserve: String,
+        collateral: String,
+        terms_json: String,
+        signature: String,
+    ) -> String {
+        self.send(|z| {
+            let index = u16::try_from(collateral_index).map_err(|_| "collateral index out of range")?;
+            let collateral: u128 = collateral.parse().map_err(|e| format!("collateral: {e}"))?;
+            let terms: DepositTerms = serde_json::from_str(&terms_json).map_err(|e| format!("terms: {e}"))?;
+            z.register_vault(market, index, &reserve, collateral, terms, opt(&signature))
+        })
+    }
+
+    fn prove_deposit(&mut self, deposit: u64, txid: String, reserve: String, tx_key: String) -> String {
+        self.send(|z| z.prove_deposit(deposit, &txid, &reserve, opt(&tx_key)))
+    }
+
+    fn register_deposit_key_image(&mut self, deposit: u64) -> String {
+        self.send(|z| z.register_deposit_key_image(deposit))
+    }
+
+    fn register_handover_key_image(&mut self, handover: u64) -> String {
+        self.send(|z| z.register_handover_key_image(handover))
+    }
+
+    fn justify_spend(
+        &mut self,
+        vault: u64,
+        txid: String,
+        payments_json: String,
+        tx_key: String,
+        wallet_password: String,
+    ) -> String {
+        let z = self.zxmr(opt(&wallet_password).map(str::to_owned));
+        let run = || {
+            let payments: Vec<Payment> = serde_json::from_str(&payments_json).map_err(|e| format!("payments: {e}"))?;
+            z.submit(&z.justify_spend(vault, &txid, &payments, opt(&tx_key))?)
+        };
+        reply(run())
+    }
+
+    fn report_spend(&mut self, vault: u64, txid: String) -> String {
+        self.send(|z| z.report_spend(vault, &txid))
+    }
+
+    fn submit(&mut self, instruction_json: String) -> String {
+        self.send(|_| serde_json::from_str(&instruction_json).map_err(|e| format!("instruction: {e}")))
+    }
+
+    fn encode(&mut self, instruction_json: String) -> String {
+        let ix: Result<Instruction> = serde_json::from_str(&instruction_json).map_err(|e| format!("instruction: {e}"));
+        reply(ix.and_then(|ix| borsh::to_vec(&ix).map(hex::encode).map_err(|e| e.to_string())))
+    }
+
+    fn state(&mut self) -> String {
+        reply(self.zxmr(None).state())
+    }
+}
+
+#[no_mangle]
+pub extern "Rust" fn logos_module_install() {
+    install::<ZxmrModuleImpl>();
+}
