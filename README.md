@@ -73,7 +73,7 @@ proofs) are explained where they are used.
 | **Deposit request** | A request to deposit XMR into a vault's reserve and mint zXMR. It holds part of the vault's capacity, with a bond from the depositor. |
 | **Bond** | Collateral a depositor locks with a deposit request, a share of the deposit's value set by the vault's operator. Returned, less the operator and curator fees, once the payment is proven; paid to the operator in full if the user never pays. |
 | **Operator fee** | The operator's reward: a share of each deposit's value that it sets, kept from the bond and paid when the zXMR is minted. |
-| **Deposit terms** | A vault's bond and fee shares, which its operator sets and may change. A deposit keeps the terms it was requested under. |
+| **Deposit terms** | A vault's bond and operator fee, which its operator sets and may change. A deposit keeps the terms it was requested under. |
 | **Redemption** | zXMR burned so that a vault's reserve pays the XMR to a Monero address. |
 | **Default** | The operator missed a deadline. The user is paid the XMR's value plus a **penalty** in collateral. |
 | **Registered output** | A reserve output whose key image is recorded on LEZ, so its spend can be proven. |
@@ -448,8 +448,8 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
 * What does a key image correctness proof and a payment proof cost in cycles?
 * Can private execution hide deposit amounts while the vault's accounting stays
   checkable?
-* Is a deposit fee enough to pay operators for locking collateral, or do
-  redemptions need a fee too, as in interBTC?
+* Is the operator fee, charged on deposits, enough to pay operators for
+  locking collateral, or do redemptions need a fee too, as in interBTC?
 * Should several markets' zXMR be wrapped into one token for exchanges, at
   the cost of sharing their risk again?
 

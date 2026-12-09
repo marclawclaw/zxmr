@@ -335,7 +335,7 @@ pub struct Vault {
     pub held: Piconero,
     /// Whether the vault takes new deposits.
     pub accepting_deposits: bool,
-    /// The bond and fee new deposits pay.
+    /// The bond and operator fee new deposits pay.
     pub terms: DepositTerms,
     /// Spend reports awaiting justification.
     pub open_challenges: u32,
