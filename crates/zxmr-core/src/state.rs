@@ -30,12 +30,12 @@ pub struct Bridge {
     /// `(transaction, index)` from being counted twice; and two outputs sharing
     /// a one-time key share a key image, so only one of them is spendable.
     pub(crate) counted_output_keys: BTreeSet<Hash>,
-    pub(crate) vault_spend_keys: BTreeSet<Hash>,
+    pub(crate) reserve_spend_keys: BTreeSet<Hash>,
     /// Key images spent by transactions proven as deposits. Such an output
     /// was spent before its key image was registered, so registering it now
-    /// would count XMR the vault no longer holds.
+    /// would count XMR the reserve no longer holds.
     pub(crate) deposit_input_key_images: BTreeSet<Hash>,
-    /// `(vault, transaction)` pairs whose spend of the vault's outputs was justified.
+    /// `(vault, transaction)` pairs whose spend of the vault's reserve outputs was justified.
     pub(crate) justified: BTreeSet<(VaultId, Hash)>,
     /// Reported spends, by vault and transaction.
     pub(crate) challenges: BTreeMap<(VaultId, Hash), Challenge>,
@@ -56,7 +56,7 @@ impl Bridge {
             redemptions: BTreeMap::new(),
             outputs: BTreeMap::new(),
             counted_output_keys: BTreeSet::new(),
-            vault_spend_keys: BTreeSet::new(),
+            reserve_spend_keys: BTreeSet::new(),
             deposit_input_key_images: BTreeSet::new(),
             justified: BTreeSet::new(),
             challenges: BTreeMap::new(),
@@ -93,11 +93,11 @@ impl Bridge {
     pub fn registered_output(&self, key_image: &Hash) -> Option<&RegisteredOutput> {
         self.outputs.get(key_image)
     }
-    /// A reported spend of `vault`'s outputs by `tx_hash`.
+    /// A reported spend of `vault`'s reserve outputs by `tx_hash`.
     pub fn challenge(&self, vault: VaultId, tx_hash: &Hash) -> Option<&Challenge> {
         self.challenges.get(&(vault, *tx_hash))
     }
-    /// All collateral the bridge holds: every vault's plus deposit bonds.
+    /// All collateral in escrow: every vault's plus deposit bonds.
     /// The program's collateral holding must hold at least this.
     pub fn total_collateral(&self) -> u128 {
         self.vaults.values().map(|v| v.collateral).sum::<u128>() + self.bonds

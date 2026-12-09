@@ -17,12 +17,12 @@ use crate::{
     Outcome, OutputStatus, Piconero, RedemptionStatus, RegisteredOutput, RequestId, VaultId,
 };
 
-/// What an output of a vault's spend was for.
+/// What an output of a spend from a vault's reserve was for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub enum OutputUse {
     /// It pays this redemption.
     Redemption(RequestId),
-    /// It returns change to the vault; its key image is registered now.
+    /// It returns change to the reserve; its key image is registered now.
     Change {
         /// The change output's key image.
         key_image: Hash,
@@ -40,7 +40,7 @@ pub struct OutputClaim {
     pub used_for: OutputUse,
 }
 
-/// What the payment proofs of a spend by `vault` commit to.
+/// What the payment proofs of a spend from `vault`'s reserve commit to.
 pub fn spend_message(vault: VaultId, tx_hash: &Hash) -> Hash {
     let mut data = [0u8; 40];
     data[..8].copy_from_slice(&vault.to_le_bytes());
@@ -61,16 +61,16 @@ struct SpendPlan {
 }
 
 impl Bridge {
-    /// Show where a vault transaction's outputs went (operator only): the
+    /// Show where a reserve transaction's outputs went (operator only): the
     /// redemption proof, and the justification of a spend of registered key
     /// images.
     ///
     /// If the transaction spends live registered outputs of `vault`, it is
     /// legitimate only if every output is claimed, each either paying a
     /// redemption of this vault exactly what it is owed or returning change to
-    /// the vault with its key image registered, and the fee is within
+    /// the reserve with its key image registered, and the fee is within
     /// `max_spend_fee`. Then the spent outputs are marked spent and a report of
-    /// the spend is closed. Paying exactly keeps the vault's value from
+    /// the spend is closed. Paying exactly keeps the reserve's value from
     /// leaving through a redemption the operator opened for itself.
     ///
     /// A transaction that spends no live registered output (the operator
@@ -176,7 +176,7 @@ impl Bridge {
                     if !spends {
                         return Err(Error::NoRegisteredInputs);
                     }
-                    let out = verify_payment(&parsed, &claim.output, &v.address, &message)?;
+                    let out = verify_payment(&parsed, &claim.output, &v.reserve_address, &message)?;
                     if !images.insert(key_image) {
                         return Err(Error::DuplicateClaim);
                     }
@@ -227,7 +227,7 @@ impl Bridge {
     /// Report a confirmed transaction that spends a live registered output of
     /// `vault` and has not been justified (anyone may report). The operator
     /// then has `justification_period` to justify it. A transaction spending
-    /// several vaults' outputs is reported once per vault.
+    /// several vaults' reserve outputs is reported once per vault.
     pub fn report_spend(
         &mut self,
         ctx: &Context,

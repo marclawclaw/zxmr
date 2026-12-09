@@ -30,13 +30,13 @@ pub struct Params {
     /// Share of a slashed vault's collateral paid to the reporter (basis points).
     pub reporter_reward_bps: u32,
     /// Time a user has to pay a deposit. A payment can still be proven until
-    /// the reservation is cancelled.
+    /// the request is cancelled.
     pub deposit_period: Time,
     /// Extra time after `deposit_period` before anyone may cancel the
-    /// reservation, so a payment made just before the deadline can gather its
+    /// request, so a payment made just before the deadline can gather its
     /// confirmations and be proven. Must exceed the time `min_confirmations` take.
     pub payment_grace: Time,
-    /// Bond a depositor locks with a reservation, as a share of its value at
+    /// Bond a depositor locks with a deposit request, as a share of its value at
     /// the current price (basis points). It makes holding capacity hostage
     /// cost something.
     pub deposit_bond_bps: u32,
@@ -48,7 +48,7 @@ pub struct Params {
     pub justification_period: Time,
     /// The oldest price accepted.
     pub max_price_age: Time,
-    /// The highest Monero fee a spend of vault outputs may pay.
+    /// The highest Monero fee a spend of reserve outputs may pay.
     pub max_spend_fee: Piconero,
     /// The smallest deposit or redemption.
     pub min_amount: Piconero,

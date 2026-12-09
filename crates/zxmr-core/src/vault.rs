@@ -10,35 +10,35 @@ use crate::{
     Bridge, Collateral, Context, Effect, Error, Outcome, OutputStatus, RegisteredOutput, Vault, VaultId, VaultStatus,
 };
 
-/// What a payment proof for a surplus output of `vault` commits to.
+/// What a payment proof for a surplus output of `vault`'s reserve commits to.
 pub fn surplus_message(vault: VaultId) -> Hash {
     zxmr_monero::payment::message(b"zXMR surplus", &vault.to_le_bytes())
 }
 
 impl Bridge {
-    /// Open a vault receiving XMR at `address` (a standard address), locking
+    /// Open a vault whose reserve receives XMR at `reserve_address` (a standard address), locking
     /// `collateral` from the caller, who becomes its operator.
     pub fn register_vault(
         &mut self,
         ctx: &Context,
-        address: Address,
+        reserve_address: Address,
         collateral: Collateral,
     ) -> Result<Outcome<VaultId>, Error> {
-        if address.subaddress {
-            return Err(Error::SubaddressVault);
+        if reserve_address.subaddress {
+            return Err(Error::SubaddressReserve);
         }
-        address.decode()?;
-        if self.vault_spend_keys.contains(&address.spend) {
-            return Err(Error::DuplicateVaultKey);
+        reserve_address.decode()?;
+        if self.reserve_spend_keys.contains(&reserve_address.spend) {
+            return Err(Error::DuplicateReserveKey);
         }
         let id = self.alloc_id();
-        self.vault_spend_keys.insert(address.spend);
+        self.reserve_spend_keys.insert(reserve_address.spend);
         self.vaults.insert(
             id,
             Vault {
                 id,
                 operator: ctx.caller,
-                address,
+                reserve_address,
                 collateral,
                 issued: 0,
                 to_be_issued: 0,
@@ -104,7 +104,7 @@ impl Bridge {
         Ok(done(()))
     }
 
-    /// Stop watching a registered output the vault does not need (operator only).
+    /// Stop watching a registered reserve output the vault does not need (operator only).
     ///
     /// Allowed while the vault's other registered outputs still hold at least
     /// what it owes (issued plus to be redeemed): for instance the XMR left
@@ -130,7 +130,7 @@ impl Bridge {
         Ok(done(()))
     }
 
-    /// Register an output paying the vault that is not a deposit, such as XMR
+    /// Register an output paying the vault's reserve that is not a deposit, such as XMR
     /// the operator adds to cover fees (operator only). Nothing is minted.
     #[allow(clippy::too_many_arguments)]
     pub fn register_surplus_output(

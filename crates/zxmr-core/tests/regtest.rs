@@ -88,7 +88,7 @@ fn bridge_round_trip_with_real_wallets() {
     let mut rng = StdRng::seed_from_u64(7);
     let mut node = Regtest::start("bridge");
     let user = node.wallet("user");
-    let vault = node.wallet("vault");
+    let reserve = node.wallet("reserve");
     let miner = node.wallet("miner");
     // Enough blocks for a light-client checkpoint; the user's coinbase unlocks after 60.
     node.mine(100, &user.address);
@@ -102,13 +102,14 @@ fn bridge_round_trip_with_real_wallets() {
     }
     let mut h = Harness { bridge: Bridge::new(params).unwrap(), ledger, chain: node.light_client(), now: 1_000_000 };
     h.run(ORACLE, |b, ctx, _| b.set_price(ctx, PRICE)).unwrap();
-    let vault_address = address(&vault.address);
-    let (vault_id, _) = h.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, vault_address, 10_000 * 1_000_000)).unwrap();
+    let reserve_address = address(&reserve.address);
+    let (vault_id, _) =
+        h.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, reserve_address, 10_000 * 1_000_000)).unwrap();
 
     // Deposit: reserve, pay from a stock wallet, prove with its tx key.
     let amount = 3 * XMR / 2;
-    let (deposit, _) = h.run(ALICE, |b, ctx, _| b.reserve_deposit(ctx, vault_id, amount)).unwrap();
-    let (tx_hash, tx_key) = user.transfer(&[(&vault.address, amount)]);
+    let (deposit, _) = h.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault_id, amount)).unwrap();
+    let (tx_hash, tx_key) = user.transfer(&[(&reserve.address, amount)]);
     // 10 confirmations for the bridge, and the wallet's 10-block spendable age.
     node.mine(12, &miner.address);
     node.sync(&mut h.chain);
@@ -119,13 +120,14 @@ fn bridge_round_trip_with_real_wallets() {
     assert_eq!(hex::encode(tx.hash), tx_hash);
     let (block, _) = node.block(height);
     let inclusion = InclusionProof::from_block(&block, &tx.hash).unwrap();
-    let out = prove_payment(&tx, &tx_key, &vault_address, &deposit_message(deposit), &mut rng).expect("pays the vault");
+    let out =
+        prove_payment(&tx, &tx_key, &reserve_address, &deposit_message(deposit), &mut rng).expect("pays the reserve");
     // A proof made for another deposit does not carry over.
     let stolen = OutputProof::prove_from_tx_key(
         &tx,
         out.index,
         &tx_key,
-        &vault_address,
+        &reserve_address,
         &deposit_message(deposit + 1),
         &mut rng,
     )
@@ -140,17 +142,17 @@ fn bridge_round_trip_with_real_wallets() {
 
     // The operator registers the key image with the wallet's own export.
     let one_time_key = tx.outputs[out.index as usize].key;
-    let (ki, ki_proof) = key_image_of(&vault, &one_time_key);
+    let (ki, ki_proof) = key_image_of(&reserve, &one_time_key);
     let (_, effects) = h.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, deposit, &ki, &ki_proof)).unwrap();
     assert_eq!(effects, vec![Effect::MintZxmr { to: acct(ALICE), amount }]);
     assert!(matches!(h.bridge.deposit(deposit).unwrap().status, DepositStatus::Minted { .. }));
     assert_eq!(h.ledger.zxmr_of(&acct(ALICE)), amount);
 
-    // Redemption: the vault wallet pays it, spending the registered output.
+    // Redemption: the reserve wallet pays it, spending the registered output.
     let redeem = XMR / 2;
     let user_address = address(&user.address);
     let (rid, _) = h.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault_id, redeem, user_address)).unwrap();
-    let (spend_hash, spend_key) = vault.transfer(&[(&user.address, redeem)]);
+    let (spend_hash, spend_key) = reserve.transfer(&[(&user.address, redeem)]);
     node.mine(10, &miner.address);
     node.sync(&mut h.chain);
     let (bytes, height) = node.tx(&spend_hash);
@@ -173,9 +175,9 @@ fn bridge_round_trip_with_real_wallets() {
                 continue;
             }
         }
-        let p = OutputProof::prove_from_tx_key(&parsed, i, &spend_key, &vault_address, &msg, &mut rng)
-            .expect("change to the vault");
-        let (key_image, proof) = key_image_of(&vault, &parsed.outputs[i as usize].key);
+        let p = OutputProof::prove_from_tx_key(&parsed, i, &spend_key, &reserve_address, &msg, &mut rng)
+            .expect("change to the reserve");
+        let (key_image, proof) = key_image_of(&reserve, &parsed.outputs[i as usize].key);
         claims.push(OutputClaim { output: p, used_for: OutputUse::Change { key_image, proof } });
     }
     assert_eq!(claims.len(), parsed.outputs.len());
