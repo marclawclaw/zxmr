@@ -137,9 +137,9 @@ and build for the RISC Zero guest target with Rust 1.88:
     transaction that has no main key.
   * **Key image proofs** are a one-member ring signature over the key image:
     the format of the signed key images that `wallet2` exports
-    (`export_key_images`), so a stock Monero wallet should be able to produce
-    them. This is not yet tested against a real wallet. Key images must be
-    canonical, torsion-free and not the identity.
+    (`export_key_images`), so an operator running a stock Monero wallet can
+    produce them. Key images must be canonical, torsion-free and not the
+    identity.
   * **Inclusion proofs** are a Merkle branch through the block's transaction
     tree plus the block header and transaction count.
   * **A header-chain light client** starts from a trusted checkpoint of 735
@@ -208,13 +208,24 @@ and build for the RISC Zero guest target with Rust 1.88:
   [`twap_oracle`](https://github.com/logos-blockchain/lez-programs) program is
   a candidate source.
 
+### Tested against real wallets
+
+On a regtest node, stock `monero-wallet-rpc` wallets run the whole bridge: a
+deposit is paid and proven from `get_tx_key`, its key image is registered from
+`export_key_images`, and a redemption is paid from the vault wallet. A watcher
+reports that spend, and the operator justifies it, change included. Payment
+proofs are checked in each shape wallet2 builds: a standard address, a single
+subaddress (main key `rD`), and several subaddresses (additional keys). Every
+exported key image verifies. The light client follows the real blocks and
+computes the same hashes as monerod. Regtest fixes the difficulty at 1, so
+proof of work is checked only on the mainnet fixtures.
+
 ### Not done
 
 * The LEZ program, the Logos core module and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
 * Cycle measurements of the verifier in the RISC Zero executor.
-* Tests against a real `monero-wallet-rpc` (signed key images, `get_tx_key`).
 * The admin can change parameters at once. A timelock is for the program.
 
 ### Reshaping for LEZ (next step)
@@ -242,6 +253,9 @@ need:
 cargo test --workspace                                # all tests
 cargo test --workspace --features zxmr-monero/randomx # plus RandomX PoW on mainnet blocks
 cargo build -p zxmr-core --no-default-features --target riscv32imac-unknown-none-elf
+# Against a real monerod and monero-wallet-rpc on regtest (needs them on PATH;
+# tools/install-monero.sh fetches a verified release):
+cargo test -p zxmr-core --test regtest -- --ignored
 tools/fetch_fixtures.py 3800000 > crates/zxmr-monero/tests/fixtures/mainnet-3800000.json
 ```
 

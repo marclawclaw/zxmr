@@ -1,0 +1,52 @@
+# zxmr dev image: the current apod "logos" image plus the Monero CLI
+# (monerod, monero-wallet-rpc, monero-wallet-cli).
+#
+# Why: zxmr's key image proofs (wallet2 `export_key_images`) and payment proofs
+# (from `get_tx_key`) are so far tested only against zxmr's own code. A regtest
+# monerod plus monero-wallet-rpc lets the tests check them against a real wallet.
+#
+# Build (BASE must be the image the logos preset runs today):
+#   podman build -f ContainerFile.monero-dev --build-arg BASE=<logos image> -t apod-logos-monero .
+#
+# Everything else the work needs is already in the base image: Rust 1.88/1.89/
+# stable, the risc0 toolchain, lgs, cmake (for the randomx feature), gpg, bzip2.
+
+ARG BASE
+FROM ${BASE}
+
+# The user the base image runs as; dnf needs root.
+ARG RUNTIME_USER=agent
+
+# Monero CLI release, pinned. The SHA-256 comes from the hashes.txt that
+# binaryFate signed for this release (https://www.getmonero.org/downloads/hashes.txt).
+# To upgrade, change both and check the build output's signature line.
+ARG MONERO_VERSION=v0.18.5.5
+ARG MONERO_SHA256=143522112e46ff2a878e96986302da732fa51a34411e4a3a75e75c3775f82978
+# binaryFate's release-signing key (monero-project/monero utils/gpg_keys/binaryfate.asc).
+ARG MONERO_SIGNER=81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92
+
+USER root
+
+RUN dnf -y install bzip2 gnupg2 curl && dnf clean all
+
+RUN set -eux; \
+    tmp="$(mktemp -d)"; cd "$tmp"; \
+    export GNUPGHOME="$tmp/gnupg"; mkdir -m 700 "$GNUPGHOME"; \
+    curl -fsSLo binaryfate.asc \
+      https://raw.githubusercontent.com/monero-project/monero/master/utils/gpg_keys/binaryfate.asc; \
+    gpg --batch --import binaryfate.asc; \
+    gpg --batch --with-colons --fingerprint | grep -q "^fpr:::::::::${MONERO_SIGNER}:$"; \
+    curl -fsSLo hashes.txt https://www.getmonero.org/downloads/hashes.txt; \
+    gpg --batch --status-fd 1 --verify hashes.txt | grep -q "VALIDSIG ${MONERO_SIGNER} "; \
+    tarball="monero-linux-x64-${MONERO_VERSION}.tar.bz2"; \
+    curl -fsSLo "$tarball" "https://downloads.getmonero.org/cli/${tarball}"; \
+    echo "${MONERO_SHA256}  ${tarball}" | sha256sum -c -; \
+    grep -q "^${MONERO_SHA256}  ${tarball}$" hashes.txt \
+      || echo "note: ${MONERO_VERSION} is no longer the release in hashes.txt; the pinned SHA-256 was still checked"; \
+    mkdir -p /opt/monero; \
+    tar -xjf "$tarball" -C /opt/monero --strip-components=1; \
+    for b in monerod monero-wallet-rpc monero-wallet-cli; do ln -sf "/opt/monero/$b" "/usr/local/bin/$b"; done; \
+    cd /; rm -rf "$tmp"; \
+    monerod --version; monero-wallet-rpc --version
+
+USER ${RUNTIME_USER}

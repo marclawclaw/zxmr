@@ -24,3 +24,7 @@ zxmr-monero = { workspace = true, features = ["std", "sim"] }
 rand.workspace = true
 borsh.workspace = true
 curve25519-dalek.workspace = true
+# The regtest tests parse real blocks and talk JSON-RPC.
+monero-oxide = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+hex.workspace = true
