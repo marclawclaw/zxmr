@@ -20,7 +20,7 @@ use node::{Regtest, Wallet};
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
     deposit_message, ledger::Ledger, spend_message, Bridge, ChallengeStatus, Change, Context, DepositStatus, Effect,
-    Error, MarketParams, Outcome, OutputClaim, OutputStatus, OutputUse, RedemptionStatus, MIN_CONFIRMATIONS,
+    Error, MarketParams, Outcome, OutputClaim, OutputStatus, OutputUse, RedemptionStatus,
 };
 use zxmr_monero::{
     block::InclusionProof,
@@ -95,7 +95,7 @@ fn bridge_round_trip_with_real_wallets() {
     node.mine(700, &miner.address);
 
     let mut params = MarketParams::with_defaults(1);
-    params.min_confirmations = MIN_CONFIRMATIONS;
+    params.min_confirmations = 10;
     let timelock = params.timelock;
     let mut ledger = Ledger::default();
     for who in [CURATOR, OPERATOR, ALICE] {
@@ -116,10 +116,10 @@ fn bridge_round_trip_with_real_wallets() {
 
     // Deposit: reserve, pay from a stock wallet, prove with its tx key.
     let amount = 3 * XMR / 2;
-    let (deposit, _) = h.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault_id, amount, TERMS)).unwrap();
+    let (deposit, _) = h.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault_id, amount, TERMS, 0)).unwrap();
     let (tx_hash, tx_key) = user.transfer(&[(&reserve.address, amount)]);
-    // 20 confirmations for the bridge, past the wallet's 10-block spendable age.
-    node.mine(22, &miner.address);
+    // 10 confirmations for the bridge, and the wallet's 10-block spendable age.
+    node.mine(12, &miner.address);
     node.sync(&mut h.chain);
 
     let (bytes, height) = node.tx(&tx_hash);
@@ -161,7 +161,7 @@ fn bridge_round_trip_with_real_wallets() {
     let user_address = address(&user.address);
     let (rid, _) = h.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault_id, redeem, user_address)).unwrap();
     let (spend_hash, spend_key) = reserve.transfer(&[(&user.address, redeem)]);
-    node.mine(20, &miner.address);
+    node.mine(10, &miner.address);
     node.sync(&mut h.chain);
     let (bytes, height) = node.tx(&spend_hash);
     let spend = TxEvidence::from_full_tx(&bytes).unwrap();

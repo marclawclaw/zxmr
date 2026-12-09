@@ -164,7 +164,7 @@ impl World {
     /// Mine `tx` and enough blocks on top to confirm it.
     pub fn confirm(&mut self, tx: &SimTx) -> InclusionProof {
         self.chain.mine(&[tx.hash]);
-        self.chain.mine_empty(self.params().min_confirmations - 1);
+        self.chain.mine_empty(self.params().min_confirmations.saturating_sub(1));
         self.chain.prove(&tx.hash)
     }
 
@@ -215,7 +215,8 @@ impl World {
         amount: Piconero,
     ) -> (RequestId, SimTx, Hash) {
         let terms = self.bridge.vault(vault).unwrap().terms;
-        let id = self.run(user, |b, ctx, _| b.request_deposit(ctx, vault, amount, terms)).unwrap();
+        let curator_fee = self.params().curator_fee_bps;
+        let id = self.run(user, |b, ctx, _| b.request_deposit(ctx, vault, amount, terms, curator_fee)).unwrap();
         let tx = self.pay(wallet.address(), amount);
         let proof = self.confirm(&tx);
         let out = self.deposit_proof(&tx, 0, id);

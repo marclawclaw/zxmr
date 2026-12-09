@@ -3,22 +3,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AccountId, Error, Piconero, Time};
 
-/// The largest collateral ratio accepted (100x).
+/// The largest ratio, penalty or share accepted, in basis points (100x). A
+/// bound on the arithmetic, not a policy.
 pub const MAX_RATIO_BPS: u32 = 1_000_000;
-/// The longest period accepted, in time units (far beyond any sane setting,
-/// small enough that `now + period` cannot overflow).
+/// The longest period accepted, in time units: small enough that
+/// `now + period` cannot overflow.
 pub const MAX_PERIOD: Time = 1 << 48;
-/// The fewest confirmations a market may require. Monero reorganised 18
-/// blocks in September 2025.
-pub const MIN_CONFIRMATIONS: u64 = 20;
-/// The most collateral tokens a market accepts.
+/// The most collateral tokens a market lists, which bounds its state.
 pub const MAX_COLLATERALS: usize = 16;
 
-/// A market's rules, set by its curator. Every bound in [`MarketParams::validate`]
-/// is a floor of the protocol: a curator may be stricter, never looser.
+/// A market's rules, set by its curator. The protocol imposes no policy on
+/// them: [`MarketParams::validate`] only keeps them consistent and the
+/// arithmetic in range. Holders and operators judge a market by its rules.
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct MarketParams {
-    /// Confirmations a Monero transaction needs (at least [`MIN_CONFIRMATIONS`]).
+    /// Confirmations a Monero transaction needs.
     pub min_confirmations: u64,
     /// Premium over the XMR value paid to a user when an operator defaults (basis points).
     pub penalty_bps: u32,
@@ -26,14 +25,17 @@ pub struct MarketParams {
     pub removal_penalty_bps: u32,
     /// Share of a slashed vault's collateral paid to the reporter (basis points).
     pub reporter_reward_bps: u32,
-    /// The curator's share of each operator fee (basis points).
-    pub curator_share_bps: u32,
+    /// The curator's fee on each deposit, a share of its value (basis
+    /// points), kept from the depositor's bond alongside the operator's fee.
+    /// Operators' bonds must cover both.
+    pub curator_fee_bps: u32,
     /// The first-loss stake the curator commits to, per unit of the market's
     /// supply, valued at the stake token's price (basis points). Below it the
     /// market takes no deposits.
     pub min_stake_bps: u32,
     /// The highest bond an operator may ask of depositors (basis points of
-    /// the deposit's value). The fee is at most the bond.
+    /// the deposit's value). The operator's and curator's fees together are
+    /// at most the bond.
     pub max_bond_bps: u32,
     /// Bond an operator locks when it asks to hand obligations over, as a
     /// share of their value (basis points). It compensates the accepting
@@ -54,11 +56,14 @@ pub struct MarketParams {
     pub justification_period: Time,
     /// Time an old vault has to pay an accepted handover.
     pub handover_period: Time,
+    /// Time a removed operator has to wind its vault down before anyone may
+    /// liquidate it.
+    pub removal_notice: Time,
     /// The oldest price accepted.
     pub max_price_age: Time,
-    /// Delay before a change that raises holders' risk, or costs operators,
-    /// takes effect. At least a redemption and its justification, so holders
-    /// can leave first.
+    /// Delay before a curator's change takes effect, so holders and operators
+    /// who disagree can leave first: it should exceed a redemption and its
+    /// justification.
     pub timelock: Time,
     /// The highest Monero fee a spend of reserve outputs may pay.
     pub max_spend_fee: Piconero,
@@ -76,7 +81,7 @@ impl MarketParams {
             penalty_bps: 1_000,
             removal_penalty_bps: 500,
             reporter_reward_bps: 500,
-            curator_share_bps: 2_000,
+            curator_fee_bps: 0,
             min_stake_bps: 1_000,
             max_bond_bps: 1_000,
             handover_bond_bps: 100,
@@ -87,6 +92,8 @@ impl MarketParams {
             redemption_period: 24 * hour,
             justification_period: 24 * hour,
             handover_period: 24 * hour,
+            // Two redemptions and their justifications.
+            removal_notice: 96 * hour,
             max_price_age: hour,
             timelock: 72 * hour,
             // 0.01 XMR; typical fees are well under 0.001 XMR.
@@ -96,14 +103,9 @@ impl MarketParams {
         }
     }
 
-    /// The notice a curator gives a removed operator: two redemptions and
-    /// their justifications.
-    pub fn removal_notice(&self) -> Time {
-        2 * (self.redemption_period + self.justification_period)
-    }
-
-    /// Check the parameters respect the protocol's floors and are bounded, so
-    /// that no deadline or payout computation can overflow.
+    /// Check the parameters are consistent and bounded, so that no deadline or
+    /// payout computation can overflow. No policy: a curator may choose
+    /// one confirmation or no timelock, and holders may avoid its market.
     pub fn validate(&self) -> Result<(), Error> {
         let periods = [
             self.deposit_period,
@@ -112,23 +114,20 @@ impl MarketParams {
             self.redemption_period,
             self.justification_period,
             self.handover_period,
+            self.removal_notice,
             self.max_price_age,
             self.timelock,
         ];
-        let shares = [
-            self.penalty_bps,
-            self.removal_penalty_bps,
-            self.reporter_reward_bps,
-            self.curator_share_bps,
-            self.max_bond_bps,
-        ];
-        let ok = self.min_confirmations >= MIN_CONFIRMATIONS
-            && shares.iter().all(|&s| s <= 10_000)
-            && self.min_stake_bps <= MAX_RATIO_BPS
-            && self.handover_bond_bps <= 10_000
+        let bounded =
+            [self.penalty_bps, self.removal_penalty_bps, self.min_stake_bps, self.max_bond_bps, self.handover_bond_bps];
+        let ok = bounded.iter().all(|&b| b <= MAX_RATIO_BPS)
+            // A slashed vault pays the reporter from its collateral.
+            && self.reporter_reward_bps <= 10_000
+            // Both fees come out of the bond.
+            && self.curator_fee_bps <= self.max_bond_bps
+            // A zero amount would divide by zero when its fee is prorated.
             && self.min_amount >= 1
-            && periods.iter().all(|p| (1..=MAX_PERIOD).contains(p))
-            && self.timelock >= self.redemption_period + self.justification_period;
+            && periods.iter().all(|&p| p <= MAX_PERIOD);
         if ok {
             Ok(())
         } else {
@@ -155,10 +154,7 @@ pub struct CollateralSpec {
 impl CollateralSpec {
     /// Check the ratios are ordered and bounded.
     pub fn validate(&self) -> Result<(), Error> {
-        if self.liquidation_ratio_bps >= 10_000
-            && self.secure_ratio_bps >= self.liquidation_ratio_bps
-            && self.secure_ratio_bps <= MAX_RATIO_BPS
-        {
+        if self.secure_ratio_bps >= self.liquidation_ratio_bps && self.secure_ratio_bps <= MAX_RATIO_BPS {
             Ok(())
         } else {
             Err(Error::InvalidParams)

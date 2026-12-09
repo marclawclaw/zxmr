@@ -33,11 +33,13 @@ impl Bridge {
     /// cap that covers this amount, its collateral token not retired, and its
     /// collateral must cover everything it is committed to plus this amount
     /// at the secure ratio. The market's first-loss stake must cover its
-    /// supply plus this amount. `terms` are the vault's deposit terms as the
-    /// caller saw them: if the operator has changed them since, the request is
-    /// refused. The caller locks a bond of `terms.bond_bps` of the amount's
-    /// value, in the vault's collateral token; once the payment is proven, the
-    /// bond less the operator's fee (`terms.fee_bps` of the value) comes back.
+    /// supply plus this amount. `terms` and `curator_fee_bps` are the vault's
+    /// deposit terms and the market's curator fee as the caller saw them: if
+    /// either has changed since, the request is refused. The caller locks a
+    /// bond of `terms.bond_bps` of the amount's value, in the vault's
+    /// collateral token; once the payment is proven, the bond less the
+    /// operator's fee (`terms.fee_bps` of the value) and the curator's fee
+    /// (`curator_fee_bps`) comes back.
     /// The caller has `deposit_period` to pay; the request can be cancelled
     /// `payment_grace` later.
     pub fn request_deposit(
@@ -46,6 +48,7 @@ impl Bridge {
         vault: VaultId,
         amount: Piconero,
         terms: DepositTerms,
+        curator_fee_bps: u32,
     ) -> Result<Outcome<RequestId>, Error> {
         let v = self.active_vault(vault)?;
         if !v.accepting_deposits || v.exit.is_some() {
@@ -55,7 +58,11 @@ impl Bridge {
             return Err(Error::TermsChanged);
         }
         let m = self.market_ref(v.market)?;
-        // The curator may have lowered `max_bond_bps` since the terms were set.
+        if m.params.curator_fee_bps != curator_fee_bps {
+            return Err(Error::TermsChanged);
+        }
+        // The curator may have lowered `max_bond_bps`, or raised its fee,
+        // since the terms were set.
         self.check_terms(v.market, &terms)?;
         if amount < m.params.min_amount {
             return Err(Error::AmountTooSmall);
@@ -79,6 +86,7 @@ impl Bridge {
         let bond = mul_div(worth, u128::from(terms.bond_bps), 10_000, true).ok_or(Error::Overflow)?;
         // Rounded down while the bond rounds up, so the fee never exceeds it.
         let fee = mul_div(worth, u128::from(terms.fee_bps), 10_000, false).ok_or(Error::Overflow)?;
+        let curator_fee = mul_div(worth, u128::from(curator_fee_bps), 10_000, false).ok_or(Error::Overflow)?;
         let token = c.spec.token;
         let deadline = ctx.now.saturating_add(m.params.deposit_period);
         self.add_bond(token, bond)?;
@@ -93,6 +101,7 @@ impl Bridge {
                 requested: amount,
                 bond,
                 fee,
+                curator_fee,
                 status: DepositStatus::AwaitingPayment { deadline },
             },
         );
@@ -109,8 +118,8 @@ impl Bridge {
     /// request: an overpayment is not minted, and the unused part of an
     /// underpayment's request is released. Accepted until the request
     /// is cancelled, even past its deadline. The bond is returned less the
-    /// fee, which an underpayment owes in proportion to its credit; the fee
-    /// is held until the zXMR is minted.
+    /// fees, which an underpayment owes in proportion to its credit; the fees
+    /// are held until the zXMR is minted.
     pub fn prove_deposit(
         &mut self,
         ctx: &Context,
@@ -130,8 +139,9 @@ impl Bridge {
         let paid = self.check_incoming(v, &parsed, output, &deposit_message(deposit))?;
         let credit = paid.amount.min(d.requested);
         let release = d.requested - credit;
-        let fee = mul_div(d.fee, u128::from(credit), u128::from(d.requested), false).ok_or(Error::Overflow)?;
-        let (vault, user, back) = (d.vault, d.user, d.bond - fee);
+        let prorate = |f: u128| mul_div(f, u128::from(credit), u128::from(d.requested), false).ok_or(Error::Overflow);
+        let (fee, curator_fee) = (prorate(d.fee)?, prorate(d.curator_fee)?);
+        let (vault, user, back) = (d.vault, d.user, d.bond - fee - curator_fee);
         let token = self.token_of(v).expect("vault's token");
         let deadline = ctx.now.saturating_add(params.key_image_period);
 
@@ -149,12 +159,13 @@ impl Bridge {
             },
             credit,
             fee,
+            curator_fee,
         };
         Ok(Outcome { value: credit, effects: pay(token, user, back) })
     }
 
     /// Step 3 and 4: register the deposit output's key image, mint zXMR and
-    /// pay the fee: the curator's share to the curator, the rest to the
+    /// pay the fees: the operator's to the operator, the curator's to the
     /// operator.
     ///
     /// Anyone may submit it, but only the operator can produce the proof.
@@ -166,13 +177,12 @@ impl Bridge {
         proof: &KeyImageProof,
     ) -> Result<Outcome<()>, Error> {
         let d = self.deposits.get(&deposit).ok_or(Error::UnknownRequest)?;
-        let DepositStatus::AwaitingKeyImage { output, credit, fee, .. } = d.status else {
+        let DepositStatus::AwaitingKeyImage { output, credit, fee, curator_fee, .. } = d.status else {
             return Err(Error::WrongStatus);
         };
         let v = self.active_vault(d.vault)?;
         let m = self.market_ref(v.market)?;
         let (market, operator, curator) = (v.market, v.operator, m.curator);
-        let curator_fee = mul_div(fee, u128::from(m.params.curator_share_bps), 10_000, false).ok_or(Error::Overflow)?;
         let token = self.token_of(v).expect("vault's token");
         self.check_key_image(&output.one_time_key, key_image, proof)?;
         let issued = v.issued.checked_add(credit).ok_or(Error::Overflow)?;
@@ -192,21 +202,21 @@ impl Bridge {
         v.to_be_issued -= credit;
         v.issued = issued;
         v.held = held;
-        self.take_bond(token, fee);
+        self.take_bond(token, fee + curator_fee);
         self.deposits.get_mut(&deposit).expect("checked").status =
-            DepositStatus::Minted { key_image: *key_image, credit, fee };
+            DepositStatus::Minted { key_image: *key_image, credit, fee, curator_fee };
         let mut effects = vec![Effect::MintZxmr { market, to: user, amount: credit }];
-        effects.extend(pay(token, operator, fee - curator_fee));
+        effects.extend(pay(token, operator, fee));
         effects.extend(pay(token, curator, curator_fee));
         Ok(Outcome { value: (), effects })
     }
 
     /// The operator did not register the key image in time (or the vault was
     /// liquidated): pay the depositor from collateral (anyone may trigger it).
-    /// The fee held from the bond goes back to the depositor too.
+    /// The fees held from the bond go back to the depositor too.
     pub fn claim_deposit_default(&mut self, ctx: &Context, deposit: RequestId) -> Result<Outcome<u128>, Error> {
         let d = self.deposits.get(&deposit).ok_or(Error::UnknownRequest)?;
-        let DepositStatus::AwaitingKeyImage { deadline, credit, fee, .. } = d.status else {
+        let DepositStatus::AwaitingKeyImage { deadline, credit, fee, curator_fee, .. } = d.status else {
             return Err(Error::WrongStatus);
         };
         let v = self.vault_ref(d.vault)?;
@@ -216,9 +226,10 @@ impl Bridge {
         let paid = self.default_payout(v, credit, ctx.now)?;
         let token = self.token_of(v).expect("vault's token");
         let (vault, user) = (d.vault, d.user);
-        let effects = self.pay_out(v, user, (paid.0 + fee, paid.1));
+        let fees = fee + curator_fee;
+        let effects = self.pay_out(v, user, (paid.0 + fees, paid.1));
         self.settle(vault, paid);
-        self.take_bond(token, fee);
+        self.take_bond(token, fees);
         self.vaults.get_mut(&vault).expect("checked").to_be_issued -= credit;
         self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::Defaulted { paid: paid.0 };
         Ok(Outcome { value: paid.0, effects })

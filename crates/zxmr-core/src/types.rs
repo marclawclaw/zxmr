@@ -356,14 +356,15 @@ pub struct ReserveOutput {
 /// A vault's terms for new deposits, set by its operator.
 ///
 /// The depositor locks a bond of `bond_bps` of the deposit's value. Once the
-/// payment is proven, the bond less the operator's fee comes back; the fee,
-/// `fee_bps` of the value, goes to the operator when the zXMR is minted.
+/// payment is proven, the bond less the fees comes back; the operator's fee,
+/// `fee_bps` of the value, goes to the operator when the zXMR is minted, and
+/// the market's curator fee to the curator.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct DepositTerms {
     /// The bond, as a share of the deposit's value (basis points).
     pub bond_bps: u32,
     /// The operator's fee, as a share of the deposit's value (basis points),
-    /// taken from the bond: at most `bond_bps`.
+    /// taken from the bond: with the market's curator fee, at most `bond_bps`.
     pub fee_bps: u32,
 }
 
@@ -385,6 +386,8 @@ pub enum DepositStatus {
         credit: Piconero,
         /// The operator's fee, kept from the bond until the zXMR is minted.
         fee: Collateral,
+        /// The curator's fee, likewise.
+        curator_fee: Collateral,
     },
     /// zXMR minted.
     Minted {
@@ -394,6 +397,8 @@ pub enum DepositStatus {
         credit: Piconero,
         /// The fee paid to the operator.
         fee: Collateral,
+        /// The fee paid to the curator.
+        curator_fee: Collateral,
     },
     /// The operator did not register the key image; the user was paid collateral.
     Defaulted {
@@ -416,13 +421,16 @@ pub struct Deposit {
     /// The capacity requested.
     pub requested: Piconero,
     /// Collateral the depositor locked against griefing: returned, less the
-    /// fee, when the payment is proven; paid to the operator if the request is
-    /// cancelled.
+    /// fees, when the payment is proven; paid to the operator if the request
+    /// is cancelled.
     pub bond: Collateral,
     /// The operator's fee for the whole requested amount, under the vault's
     /// terms when the deposit was requested. An underpayment pays it in
     /// proportion.
     pub fee: Collateral,
+    /// The curator's fee for the whole requested amount, at the market's
+    /// `curator_fee_bps` when the deposit was requested.
+    pub curator_fee: Collateral,
     /// Its state.
     pub status: DepositStatus,
 }
