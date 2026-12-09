@@ -41,6 +41,16 @@ jobs:
       # The randomx feature builds the RandomX C++ library (needs cmake, present on the runner).
       - run: cargo test --workspace --locked --features zxmr-monero/randomx
 
+  regtest:
+    # The bridge against a real monerod and monero-wallet-rpc (regtest).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: tools/install-monero.sh "$HOME/monero" && echo "$HOME/monero" >> "$GITHUB_PATH"
+      - run: cargo test -p zxmr-core --locked --test regtest -- --ignored --test-threads 2
+
   no-std:
     # The crates must build without std to run in a RISC Zero guest (LEZ program).
     runs-on: ubuntu-latest
