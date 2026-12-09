@@ -452,3 +452,50 @@ fn raising_the_minimum_stake_carries_into_pending_parameters() {
 fn w_params() -> MarketParams {
     MarketParams { min_stake_bps: 500, ..MarketParams::with_defaults(1) }
 }
+
+/// A redemption to a single subaddress publishes `R = rD`, so the reserve's
+/// change can only be proven with the reserve's view key. The operator can
+/// still justify the spend.
+#[test]
+fn a_redemption_to_a_subaddress_can_be_justified() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    let alice = SimWallet::random(&mut w.rng);
+    let sub = subaddress(&alice);
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, sub)).unwrap();
+    let reserve = w.reserve_wallet.clone();
+    let spend = SimTxBuilder::new()
+        .spend(ki)
+        .pay(sub, XMR)
+        .change(&reserve, XMR - FEE)
+        .fee(FEE)
+        .subaddress_main_key()
+        .build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    let message = zxmr_core::spend_message(vault, &spend.hash);
+    let (cki, cproof) = reserve.key_image_proof(&spend, 1, &mut w.rng);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&spend, 0, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim {
+            output: spend.prove_received(1, &reserve, &message, &mut w.rng),
+            used_for: OutputUse::Change { key_image: cki, proof: cproof },
+        },
+    ];
+    w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)).unwrap();
+    assert_eq!(w.bridge.vault(vault).unwrap().held, XMR - FEE);
+    w.check_books();
+}
+
+/// A subaddress-shaped address of `wallet`: spend key `D = (b + m)G` and view
+/// key `aD`, as a real subaddress has, for some `m`.
+fn subaddress(wallet: &SimWallet) -> zxmr_monero::keys::Address {
+    use curve25519_dalek::{EdwardsPoint, Scalar};
+    let spend = EdwardsPoint::mul_base(&(wallet.spend_secret + Scalar::from(7u64)));
+    let view = wallet.view_secret * spend;
+    zxmr_monero::keys::Address {
+        spend: spend.compress().to_bytes(),
+        view: view.compress().to_bytes(),
+        subaddress: true,
+    }
+}

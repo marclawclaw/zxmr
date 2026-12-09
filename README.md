@@ -470,7 +470,11 @@ and build for the RISC Zero guest target with Rust 1.88:
     cannot replay it for another purpose. Revealing `r` would let them claim
     the payment. The proof is built from what `get_tx_key` returns. Standard
     addresses and subaddresses are supported, with or without additional
-    transaction keys. Like wallets, the verifier ignores additional keys in a
+    transaction keys. The recipient can prove the same with its view key
+    instead (`D = aR`, as Monero's `InProofV2`), which is how a reserve proves
+    its change: when a wallet pays a single subaddress it publishes `R = rD`,
+    and the change back to its own standard address is then out of reach of
+    the transaction key. Like wallets, the verifier ignores additional keys in a
     transaction that has no main key.
   * **Message signatures** are Monero's (`sign_message`, version 2) with the
     spend key: an operator proves it controls a reserve address with the
@@ -565,7 +569,8 @@ would run.
   live registered outputs, every output must be claimed, all in one call. Each
   claim is either a payment of exactly the amount owed to one of the vault's
   redemptions, or change to the reserve with its key image registered in the same
-  call, or a payment of exactly a handover's amount to the reserve of the vault
+  call (proven with the reserve's view key, since the transaction key cannot
+  prove it when the spend paid a single subaddress), or a payment of exactly a handover's amount to the reserve of the vault
   that accepted it. The fee must also be within `max_spend_fee`. Payments must be exact
   because otherwise an operator could overpay a tiny redemption it opened for
   itself and empty the reserve. A redemption that has already defaulted may still
