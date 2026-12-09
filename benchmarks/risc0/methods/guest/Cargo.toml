@@ -1,0 +1,22 @@
+[package]
+name = "zxmr-risc0-bench-guest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+# Keep guest cycle measurements representative even when the host is run in
+# Cargo's development profile. The release profile is also used by the README
+# benchmark command.
+[profile.dev]
+opt-level = 3
+
+[profile.release]
+debug = 1
+lto = true
+
+[dependencies]
+risc0-zkvm = { version = "=3.1.0", default-features = false }
+zxmr-risc0-bench-common = { path = "../../common" }
+zxmr-monero = { path = "../../../../crates/zxmr-monero", default-features = false }

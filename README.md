@@ -707,7 +707,15 @@ proof of work is checked only on the mainnet fixtures.
 * The LEZ program, the Logos core module and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
-* Cycle measurements of the verifier in the RISC Zero executor.
+
+### RISC Zero cycle benchmarks
+
+A standalone benchmark for the verifier operations is in
+[`benchmarks/risc0`](benchmarks/risc0). It measures transaction parsing,
+payment-proof verification, key-image verification and Merkle inclusion / main
+chain verification in the RISC Zero executor. It uses deterministic synthetic
+fixtures and supports varying the transaction output count and block
+transaction count. See its README for installation and reproducible commands.
 
 ### Reshaping for LEZ (next step)
 
