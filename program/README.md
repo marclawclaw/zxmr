@@ -73,8 +73,16 @@ claims. The transaction declares the root, each claimed record's account
 the caller. Anyone may thus submit headers, and a header needs only about
 four records: the main window, the new entry, the height index slot and a
 seed. The light client keeps 21,600 blocks (about 30 days) in its height
-index and prunes what falls below; forks may start up to 160 blocks below
-the tip.
+index and prunes what falls below. Forks may start up to `max_fork_depth`
+blocks below the tip, set in the `Checkpoint` at `Initialize` and fixed for the
+deployment (the devnet uses 50); a header on a deeper fork is refused
+(`ForkTooDeep`). Anyone may then delete the fork's blocks with the
+`PruneFork { blocks }` instruction, sent through `Execute` like any other: it
+claims each block's entry and branch record and deletes both, skips a hash
+already gone, and refuses (`NotPrunable`) a main-chain block or a fork still
+within the bound. Main-chain blocks are never pruned this way, and evidence
+must be in the main chain, so nothing a deposit or a justification needs can
+go.
 
 ### Messages
 
@@ -83,7 +91,7 @@ fields:
 
 | Tag | Message | Fields |
 | --- | --- | --- |
-| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`), `admin: AccountId` |
+| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`: entries, seeds, `max_fork_depth: u64`), `admin: AccountId` |
 | 1 | `Execute` | `caller: AccountId`, `now: u64` (ms), `ix: Vec<u8>` (borsh of `zxmr_core::Instruction`), `claims: Vec<Claim>` |
 | 2 | `Fund` | `caller: AccountId`, `token: AccountId`, `amount: u128`, `claims: Vec<Claim>` (devnet faucet) |
 | 3 | `Apply` | `key: Vec<u8>`, `expect: Option<Vec<u8>>`, `write: Write`: from the root to a record only |
@@ -195,6 +203,7 @@ whole state (118 to 129 KB) was decoded and re-encoded instead:
 | Instruction | Records claimed | Load | Execute | Write back | Before: decode + encode |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `SubmitHeader` | 4 (11.9 KB) | 68,086 | 102,223 | 52,043 | 2,408,823 (execute 502,499) |
+| `PruneFork` (3 fork blocks) | 9 (36.0 KB) | 204,236 | 45,133 | 4,031 | — |
 | `OpenMarket` | 1 | 5,218 | 2,724 | 2,976 | 2,412,526 |
 | `SetPrice` | 1 | 10,708 | 2,445 | 4,042 | 2,418,742 |
 | `RegisterVault` | 4 | 13,040 | 2,804,828 | 4,274 | 2,569,976 |
@@ -203,6 +212,10 @@ whole state (118 to 129 KB) was decoded and re-encoded instead:
 | `RegisterDepositKeyImage` | 6 | 23,057 | 3,100,088 | 5,933 | 2,682,555 |
 | `RequestRedemption` | 4 | 18,089 | 1,925,347 | 6,008 | 2,682,523 |
 | `JustifySpend` (a redemption and change) | 13 | 33,461 | 8,779,349 | 12,361 | 2,620,844 |
+
+`PruneFork` costs about 85k cycles a block, nearly all of it loading the
+block's branch record (its 12 KB difficulty window) to read where the branch
+starts, so a call within the cap can prune about a hundred blocks.
 
 So `RegisterVault` spends about 17k cycles on storage and 2.8M on curve
 arithmetic (the reserve address's checks and its signature), where it spent

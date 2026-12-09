@@ -167,12 +167,15 @@ pub struct Checkpoint {
     pub entries: Vec<CheckpointEntry>,
     /// RandomX seed blocks below the checkpoint the next headers need.
     pub seeds: Vec<(u64, Hash)>,
+    /// How far below the main tip a fork may start; deeper forks are
+    /// refused and anyone may prune them. Fixed for the deployment.
+    pub max_fork_depth: u64,
 }
 
 impl Checkpoint {
     /// The light client it starts.
     pub fn chain(&self) -> Result<HeaderChain, zxmr_monero::Error> {
-        HeaderChain::from_checkpoint(&self.entries, &self.seeds)
+        HeaderChain::from_checkpoint_with(&self.entries, &self.seeds, self.max_fork_depth)
     }
 }
 
@@ -408,10 +411,13 @@ impl PowVerifier for UncheckedPow {
     }
 }
 
+/// One record's [`Message::Apply`]: its key, what it must hold, and what to write.
+pub type Apply = (StoredKey, Option<Vec<u8>>, Write);
+
 /// What a message did to the records it claimed: one [`Message::Apply`] per
 /// claim, as `(key, expect, write)`, in claim order. Fails if the run changed
 /// a record not claimed.
-pub fn applies(claims: &[Claim], state: &State) -> Result<Vec<(StoredKey, Option<Vec<u8>>, Write)>, StoredKey> {
+pub fn applies(claims: &[Claim], state: &State) -> Result<Vec<Apply>, StoredKey> {
     let mut changes: BTreeMap<StoredKey, Option<Vec<u8>>> = BTreeMap::new();
     let mut list = Vec::new();
     state.changes(&mut list);

@@ -541,6 +541,10 @@ and build for the RISC Zero guest target with Rust 1.88:
     algorithm) and RandomX proof of work, the last through a `PowVerifier`
     trait. The `randomx` feature verifies with the reference C++ library on the
     host. It does not check transaction validity or the future-timestamp limit.
+    A fork may start at most `max_fork_depth` blocks below the tip, a bound
+    fixed when the client starts (50 by default; Monero's deepest reorg was
+    18). Deeper forks are refused, and anyone may delete their blocks with
+    `PruneFork`, so fake forks cost storage only until someone prunes them.
 * [`zxmr-core`](crates/zxmr-core) is the bridge as a state machine. Every
   operation takes the caller and the time, checks everything before changing
   anything, and returns token effects (mint or burn zXMR, lock or pay
@@ -719,7 +723,9 @@ ways:
 * **No proof of work.** Anyone may submit headers, and the heaviest chain
   wins, but their proof of work is not checked, so anyone can forge a heavier
   chain and mint against payments that never happened. The design target is
-  header verification by LEZ nodes.
+  header verification by LEZ nodes. Fork blocks deeper than the deployment's
+  `max_fork_depth` can be pruned by anyone (`PruneFork`), which bounds how
+  long fake forks occupy storage, not how many can be submitted.
 * **Internal ledger.** zXMR and collateral are balances in the program's
   state, with a faucet; no token-program calls.
 * **The sender supplies the time**, bounded by the transaction's validity
