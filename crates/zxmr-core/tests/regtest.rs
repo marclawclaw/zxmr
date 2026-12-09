@@ -15,12 +15,12 @@
 mod common;
 mod node;
 
-use common::{acct, ADMIN, ALICE, OPERATOR, ORACLE, PRICE, TERMS, TREASURY, WATCHER, XMR};
+use common::{acct, spec, ALICE, CAP, CURATOR, OPERATOR, ORACLE, PRICE, STAKE, TERMS, TOKEN, WATCHER, XMR};
 use node::{Regtest, Wallet};
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
-    deposit_message, ledger::Ledger, spend_message, Bridge, ChallengeStatus, Context, DepositStatus, Effect, Error,
-    Outcome, OutputClaim, OutputStatus, OutputUse, Params, RedemptionStatus,
+    deposit_message, ledger::Ledger, spend_message, Bridge, ChallengeStatus, Change, Context, DepositStatus, Effect,
+    Error, MarketParams, Outcome, OutputClaim, OutputStatus, OutputUse, RedemptionStatus, MIN_CONFIRMATIONS,
 };
 use zxmr_monero::{
     block::InclusionProof,
@@ -94,24 +94,32 @@ fn bridge_round_trip_with_real_wallets() {
     node.mine(100, &user.address);
     node.mine(700, &miner.address);
 
-    let mut params = Params::with_defaults(acct(ADMIN), acct(ORACLE), acct(TREASURY), 1);
-    params.min_confirmations = 10;
+    let mut params = MarketParams::with_defaults(1);
+    params.min_confirmations = MIN_CONFIRMATIONS;
+    let timelock = params.timelock;
     let mut ledger = Ledger::default();
-    for who in [OPERATOR, ALICE] {
-        ledger.collateral.insert(acct(who), 1_000_000 * 1_000_000);
+    for who in [CURATOR, OPERATOR, ALICE] {
+        ledger.collateral.insert((acct(TOKEN), acct(who)), 1_000_000 * 1_000_000);
     }
-    let mut h = Harness { bridge: Bridge::new(params).unwrap(), ledger, chain: node.light_client(), now: 1_000_000 };
-    h.run(ORACLE, |b, ctx, _| b.set_price(ctx, PRICE)).unwrap();
+    let mut h = Harness { bridge: Bridge::new(), ledger, chain: node.light_client(), now: 1_000_000 };
+    let (market, _) =
+        h.run(CURATOR, |b, ctx, _| b.open_market(ctx, params, vec![spec(TOKEN, ORACLE)], 0, STAKE)).unwrap();
+    let approve = Change::ApproveOperator { operator: acct(OPERATOR), cap: CAP };
+    let (change, _) = h.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve)).unwrap();
+    h.now += timelock;
+    h.run(WATCHER, |b, ctx, _| b.execute(ctx, market, change)).unwrap();
+    h.run(ORACLE, |b, ctx, _| b.set_price(ctx, market, 0, PRICE)).unwrap();
     let reserve_address = address(&reserve.address);
-    let (vault_id, _) =
-        h.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, reserve_address, 10_000 * 1_000_000, TERMS)).unwrap();
+    let (vault_id, _) = h
+        .run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, reserve_address, 10_000 * 1_000_000, TERMS))
+        .unwrap();
 
     // Deposit: reserve, pay from a stock wallet, prove with its tx key.
     let amount = 3 * XMR / 2;
     let (deposit, _) = h.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault_id, amount, TERMS)).unwrap();
     let (tx_hash, tx_key) = user.transfer(&[(&reserve.address, amount)]);
-    // 10 confirmations for the bridge, and the wallet's 10-block spendable age.
-    node.mine(12, &miner.address);
+    // 20 confirmations for the bridge, past the wallet's 10-block spendable age.
+    node.mine(22, &miner.address);
     node.sync(&mut h.chain);
 
     let (bytes, height) = node.tx(&tx_hash);
@@ -144,16 +152,16 @@ fn bridge_round_trip_with_real_wallets() {
     let one_time_key = tx.outputs[out.index as usize].key;
     let (ki, ki_proof) = key_image_of(&reserve, &one_time_key);
     let (_, effects) = h.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, deposit, &ki, &ki_proof)).unwrap();
-    assert_eq!(effects, vec![Effect::MintZxmr { to: acct(ALICE), amount }]);
+    assert_eq!(effects, vec![Effect::MintZxmr { market, to: acct(ALICE), amount }]);
     assert!(matches!(h.bridge.deposit(deposit).unwrap().status, DepositStatus::Minted { .. }));
-    assert_eq!(h.ledger.zxmr_of(&acct(ALICE)), amount);
+    assert_eq!(h.ledger.zxmr_of(market, &acct(ALICE)), amount);
 
     // Redemption: the reserve wallet pays it, spending the registered output.
     let redeem = XMR / 2;
     let user_address = address(&user.address);
     let (rid, _) = h.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault_id, redeem, user_address)).unwrap();
     let (spend_hash, spend_key) = reserve.transfer(&[(&user.address, redeem)]);
-    node.mine(10, &miner.address);
+    node.mine(20, &miner.address);
     node.sync(&mut h.chain);
     let (bytes, height) = node.tx(&spend_hash);
     let spend = TxEvidence::from_full_tx(&bytes).unwrap();

@@ -11,25 +11,28 @@ use zxmr_monero::{
 };
 
 use crate::{
-    Challenge, Collateral, Context, Deposit, Error, Outcome, Params, Piconero, Price, Redemption, RegisteredOutput,
-    RequestId, Time, Vault, VaultId, VaultStatus,
+    AccountId, Challenge, Collateral, CollateralIndex, Deposit, Effect, Error, Handover, HandoverId, Market,
+    MarketCollateral, MarketId, MarketParams, Outcome, Piconero, Redemption, RegisteredOutput, RequestId, Time, Vault,
+    VaultId, VaultStatus,
 };
 
-/// The bridge's whole state.
-#[derive(Clone, Debug, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+/// The bridge's whole state: every market, vault and request.
+#[derive(Clone, Debug, Default, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct Bridge {
-    pub(crate) params: Params,
-    pub(crate) price: Option<Price>,
+    pub(crate) markets: BTreeMap<MarketId, Market>,
     pub(crate) vaults: BTreeMap<VaultId, Vault>,
     pub(crate) deposits: BTreeMap<RequestId, Deposit>,
     pub(crate) redemptions: BTreeMap<RequestId, Redemption>,
+    pub(crate) handovers: BTreeMap<HandoverId, Handover>,
     /// Registered outputs, by key image.
     pub(crate) outputs: BTreeMap<Hash, RegisteredOutput>,
-    /// One-time keys of every output counted as a deposit, change or surplus.
-    /// A one-time key identifies its transaction output, so this also stops a
-    /// `(transaction, index)` from being counted twice; and two outputs sharing
-    /// a one-time key share a key image, so only one of them is spendable.
+    /// One-time keys of every output counted as a deposit, change, surplus or
+    /// handover. A one-time key identifies its transaction output, so this
+    /// also stops a `(transaction, index)` from being counted twice; and two
+    /// outputs sharing a one-time key share a key image, so only one of them
+    /// is spendable.
     pub(crate) counted_output_keys: BTreeSet<Hash>,
+    /// Spend keys of the reserves of vaults not closed.
     pub(crate) reserve_spend_keys: BTreeSet<Hash>,
     /// Key images spent by transactions proven as deposits. Such an output
     /// was spent before its key image was registered, so registering it now
@@ -39,39 +42,24 @@ pub struct Bridge {
     pub(crate) justified: BTreeSet<(VaultId, Hash)>,
     /// Reported spends, by vault and transaction.
     pub(crate) challenges: BTreeMap<(VaultId, Hash), Challenge>,
-    /// Deposit bonds held.
-    pub(crate) bonds: Collateral,
+    /// Deposit bonds and handover bonds held, by token.
+    pub(crate) bonds: BTreeMap<AccountId, Collateral>,
     pub(crate) next_id: u64,
 }
 
 impl Bridge {
-    /// A bridge with no vaults.
-    pub fn new(params: Params) -> Result<Self, Error> {
-        params.validate()?;
-        Ok(Bridge {
-            params,
-            price: None,
-            vaults: BTreeMap::new(),
-            deposits: BTreeMap::new(),
-            redemptions: BTreeMap::new(),
-            outputs: BTreeMap::new(),
-            counted_output_keys: BTreeSet::new(),
-            reserve_spend_keys: BTreeSet::new(),
-            deposit_input_key_images: BTreeSet::new(),
-            justified: BTreeSet::new(),
-            challenges: BTreeMap::new(),
-            bonds: 0,
-            next_id: 1,
-        })
+    /// A bridge with no markets.
+    pub fn new() -> Self {
+        Bridge { next_id: 1, ..Default::default() }
     }
 
-    /// The parameters.
-    pub fn params(&self) -> &Params {
-        &self.params
+    /// A market.
+    pub fn market(&self, id: MarketId) -> Option<&Market> {
+        self.markets.get(&id)
     }
-    /// The last price set.
-    pub fn price(&self) -> Option<&Price> {
-        self.price.as_ref()
+    /// All markets.
+    pub fn markets(&self) -> impl Iterator<Item = &Market> {
+        self.markets.values()
     }
     /// A vault.
     pub fn vault(&self, id: VaultId) -> Option<&Vault> {
@@ -89,6 +77,10 @@ impl Bridge {
     pub fn redemption(&self, id: RequestId) -> Option<&Redemption> {
         self.redemptions.get(&id)
     }
+    /// A handover.
+    pub fn handover(&self, id: HandoverId) -> Option<&Handover> {
+        self.handovers.get(&id)
+    }
     /// A registered output, by key image.
     pub fn registered_output(&self, key_image: &Hash) -> Option<&RegisteredOutput> {
         self.outputs.get(key_image)
@@ -97,52 +89,76 @@ impl Bridge {
     pub fn challenge(&self, vault: VaultId, tx_hash: &Hash) -> Option<&Challenge> {
         self.challenges.get(&(vault, *tx_hash))
     }
-    /// All collateral in escrow: every vault's plus deposit bonds.
-    /// The program's collateral holding must hold at least this.
-    pub fn total_collateral(&self) -> u128 {
-        self.vaults.values().map(|v| v.collateral).sum::<u128>() + self.bonds
-    }
     /// Whether an output with this one-time key was counted.
     pub fn is_counted(&self, one_time_key: &Hash) -> bool {
         self.counted_output_keys.contains(one_time_key)
     }
-    /// Total zXMR issued by all vaults.
-    pub fn total_issued(&self) -> u128 {
-        self.vaults.values().map(|v| u128::from(v.issued)).sum()
+
+    /// All of `token` in escrow: vaults' collateral, bonds, curators' stakes
+    /// and stake drawn into liquidations. The program's holding of the token
+    /// must hold at least this.
+    pub fn total_collateral(&self, token: &AccountId) -> u128 {
+        let in_vaults: u128 =
+            self.vaults.values().filter(|v| self.token_of(v) == Some(*token)).map(|v| v.collateral).sum();
+        let in_stakes: u128 = self
+            .markets
+            .values()
+            .filter(|m| m.collaterals[usize::from(m.stake_collateral)].spec.token == *token)
+            .map(|m| m.stake)
+            .sum();
+        let drawn: u128 = self
+            .vaults
+            .values()
+            .filter_map(|v| {
+                let m = self.markets.get(&v.market)?;
+                let l = v.liquidation()?;
+                (m.collaterals[usize::from(m.stake_collateral)].spec.token == *token).then_some(l.stake_left)
+            })
+            .sum();
+        in_vaults + in_stakes + drawn + self.bonds.get(token).copied().unwrap_or(0)
     }
 
-    /// Replace the parameters (administrator only).
-    pub fn set_params(&mut self, ctx: &Context, params: Params) -> Result<Outcome<()>, Error> {
-        if ctx.caller != self.params.admin {
-            return Err(Error::Unauthorized);
-        }
-        params.validate()?;
-        self.params = params;
-        Ok(done(()))
+    /// A market's zXMR in circulation or about to be: issued plus deposits in
+    /// progress, over all its vaults.
+    pub fn market_supply(&self, market: MarketId) -> u128 {
+        self.vaults
+            .values()
+            .filter(|v| v.market == market)
+            .map(|v| u128::from(v.issued) + u128::from(v.to_be_issued))
+            .sum()
     }
 
-    /// Set the price of 1 XMR in collateral units (oracle only).
-    pub fn set_price(&mut self, ctx: &Context, collateral_per_xmr: u128) -> Result<Outcome<()>, Error> {
-        if ctx.caller != self.params.oracle {
-            return Err(Error::Unauthorized);
-        }
-        if collateral_per_xmr == 0 {
-            return Err(Error::InvalidParams);
-        }
-        self.price = Some(Price { collateral_per_xmr, updated_at: ctx.now });
-        Ok(done(()))
-    }
-
-    /// Whether the vault's collateral is below the liquidation ratio at the current price.
+    /// Whether the vault's collateral is below its liquidation ratio at the current price.
     pub fn is_undercollateralized(&self, vault: VaultId, now: Time) -> Result<bool, Error> {
         let v = self.vault_ref(vault)?;
-        let price = self.fresh_price(now)?;
-        Ok(v.collateral < required_collateral(v.obligations(), self.params.liquidation_ratio_bps, price)?)
+        let c = self.collateral_of(v)?;
+        let price = self.fresh_price(v.market, v.collateral_index, now)?;
+        Ok(v.collateral < required_collateral(v.obligations(), c.spec.liquidation_ratio_bps, price)?)
     }
 
-    pub(crate) fn fresh_price(&self, now: Time) -> Result<u128, Error> {
-        let p = self.price.ok_or(Error::NoPrice)?;
-        if now.saturating_sub(p.updated_at) > self.params.max_price_age {
+    pub(crate) fn market_ref(&self, id: MarketId) -> Result<&Market, Error> {
+        self.markets.get(&id).ok_or(Error::UnknownMarket)
+    }
+
+    pub(crate) fn params_of(&self, v: &Vault) -> Result<&MarketParams, Error> {
+        Ok(&self.market_ref(v.market)?.params)
+    }
+
+    pub(crate) fn collateral_of(&self, v: &Vault) -> Result<&MarketCollateral, Error> {
+        self.market_ref(v.market)?.collaterals.get(usize::from(v.collateral_index)).ok_or(Error::UnknownCollateral)
+    }
+
+    pub(crate) fn token_of(&self, v: &Vault) -> Option<AccountId> {
+        let m = self.markets.get(&v.market)?;
+        Some(m.collaterals.get(usize::from(v.collateral_index))?.spec.token)
+    }
+
+    /// The price of XMR in collateral token `index` of `market`, if fresh.
+    pub(crate) fn fresh_price(&self, market: MarketId, index: CollateralIndex, now: Time) -> Result<u128, Error> {
+        let m = self.market_ref(market)?;
+        let c = m.collaterals.get(usize::from(index)).ok_or(Error::UnknownCollateral)?;
+        let p = c.price.ok_or(Error::NoPrice)?;
+        if now.saturating_sub(p.updated_at) > m.params.max_price_age {
             return Err(Error::StalePrice);
         }
         Ok(p.collateral_per_xmr)
@@ -156,7 +172,7 @@ impl Bridge {
         let v = self.vault_ref(id)?;
         match v.status {
             VaultStatus::Active => Ok(v),
-            VaultStatus::Liquidated(_) => Err(Error::VaultNotActive),
+            _ => Err(Error::VaultNotActive),
         }
     }
 
@@ -166,35 +182,85 @@ impl Bridge {
         id
     }
 
-    /// Parse `tx` and check it is in the main chain with enough confirmations.
+    pub(crate) fn add_bond(&mut self, token: AccountId, amount: Collateral) -> Result<(), Error> {
+        let b = self.bonds.entry(token).or_default();
+        *b = b.checked_add(amount).ok_or(Error::Overflow)?;
+        Ok(())
+    }
+
+    pub(crate) fn take_bond(&mut self, token: AccountId, amount: Collateral) {
+        *self.bonds.get_mut(&token).expect("bond held") -= amount;
+    }
+
+    /// Parse `tx` and check it is in the main chain with `min_confirmations`.
     pub(crate) fn confirmed_tx(
         &self,
         chain: &impl ChainView,
         tx: &TxEvidence,
         inclusion: &InclusionProof,
+        min_confirmations: u64,
     ) -> Result<(Tx, Inclusion), Error> {
         let parsed = tx.parse()?;
         let at = chain.verify_inclusion(&parsed.hash, inclusion)?;
-        if at.confirmations < self.params.min_confirmations {
+        if at.confirmations < min_confirmations {
             return Err(Error::NotEnoughConfirmations);
         }
         Ok((parsed, at))
     }
 
-    /// What a user gets from `vault` for `amount` of XMR the operator failed to deliver.
+    /// What a user gets from `vault` for `amount` of XMR the operator failed
+    /// to deliver: `(collateral, stake)`, the second in the market's stake
+    /// token.
     ///
     /// An active vault pays the XMR value plus the penalty, at the current
-    /// price; a liquidated one pays its fixed pro-rata rate. Either way capped
-    /// at the vault's collateral.
-    pub(crate) fn default_payout(&self, vault: &Vault, amount: Piconero, now: Time) -> Result<Collateral, Error> {
-        let pay = match &vault.status {
-            VaultStatus::Liquidated(l) => liquidation_share(l, amount)?,
-            VaultStatus::Active => {
-                let price = self.fresh_price(now)?;
-                value(amount, penalised(price, self.params.penalty_bps)?, false)?
+    /// price, capped at its collateral; a liquidated one pays its fixed
+    /// pro-rata rate.
+    pub(crate) fn default_payout(
+        &self,
+        vault: &Vault,
+        amount: Piconero,
+        now: Time,
+    ) -> Result<(Collateral, Collateral), Error> {
+        match &vault.status {
+            VaultStatus::Liquidated(l) => liquidation_share(l, amount, vault.collateral),
+            _ => {
+                let price = self.fresh_price(vault.market, vault.collateral_index, now)?;
+                let penalty = self.params_of(vault)?.penalty_bps;
+                Ok((value(amount, penalised(price, penalty)?, false)?.min(vault.collateral), 0))
             }
-        };
-        Ok(pay.min(vault.collateral))
+        }
+    }
+
+    /// Take a payout `(collateral, stake)` out of `vault`.
+    pub(crate) fn settle(&mut self, vault: VaultId, paid: (Collateral, Collateral)) {
+        let v = self.vaults.get_mut(&vault).expect("vault");
+        v.collateral -= paid.0;
+        if let VaultStatus::Liquidated(l) = &mut v.status {
+            l.stake_left -= paid.1;
+        }
+    }
+
+    /// The effects paying `(collateral, stake)` from `vault` to `to`.
+    pub(crate) fn pay_out(
+        &self,
+        vault: &Vault,
+        to: AccountId,
+        paid: (Collateral, Collateral),
+    ) -> alloc::vec::Vec<Effect> {
+        let mut effects = alloc::vec::Vec::new();
+        if paid.0 > 0 {
+            effects.push(Effect::PayCollateral {
+                token: self.token_of(vault).expect("vault's token"),
+                to,
+                amount: paid.0,
+            });
+        }
+        if paid.1 > 0 {
+            let m = &self.markets[&vault.market];
+            let token = m.collaterals[usize::from(m.stake_collateral)].spec.token;
+            effects.push(Effect::PayCollateral { token, to, amount: paid.1 });
+        }
+        effects
     }
 }
 
@@ -205,26 +271,33 @@ pub(crate) fn required_collateral(obligations: u128, ratio_bps: u32, price: u128
 }
 
 /// The value of `amount` piconero at `price` collateral units per XMR.
-pub(crate) fn value(amount: Piconero, price: u128, round_up: bool) -> Result<Collateral, Error> {
-    mul_div(u128::from(amount), price, u128::from(PICONERO_PER_XMR), round_up).ok_or(Error::Overflow)
+pub(crate) fn value(amount: impl Into<u128>, price: u128, round_up: bool) -> Result<Collateral, Error> {
+    mul_div(amount.into(), price, u128::from(PICONERO_PER_XMR), round_up).ok_or(Error::Overflow)
 }
 
-/// `price` increased by `penalty_bps`.
-pub(crate) fn penalised(price: u128, penalty_bps: u32) -> Result<u128, Error> {
-    mul_div(price, 10_000 + u128::from(penalty_bps), 10_000, false).ok_or(Error::Overflow)
+/// `price` increased by `bps`.
+pub(crate) fn penalised(price: u128, bps: u32) -> Result<u128, Error> {
+    mul_div(price, 10_000 + u128::from(bps), 10_000, false).ok_or(Error::Overflow)
 }
 
-/// A liquidated vault's payout for `amount`: its pro-rata share, capped after
-/// an under-collateralised liquidation. Rounded down.
-pub(crate) fn liquidation_share(l: &crate::Liquidation, amount: Piconero) -> Result<Collateral, Error> {
+/// A liquidated vault's payout for `amount`: its pro-rata share of the
+/// collateral (capped after an under-collateralised or removal liquidation,
+/// and at what is left) and of the stake drawn. Rounded down.
+pub(crate) fn liquidation_share(
+    l: &crate::Liquidation,
+    amount: Piconero,
+    collateral_left: Collateral,
+) -> Result<(Collateral, Collateral), Error> {
     if l.obligations == 0 {
-        return Ok(0);
+        return Ok((0, 0));
     }
     let share = mul_div(u128::from(amount), l.collateral, l.obligations, false).ok_or(Error::Overflow)?;
-    match l.cap_per_xmr {
-        Some(cap) => Ok(share.min(value(amount, cap, false)?)),
-        None => Ok(share),
-    }
+    let share = match l.cap_per_xmr {
+        Some(cap) => share.min(value(amount, cap, false)?),
+        None => share,
+    };
+    let stake = mul_div(u128::from(amount), l.stake_drawn, l.obligations, false).ok_or(Error::Overflow)?;
+    Ok((share.min(collateral_left), stake.min(l.stake_left)))
 }
 
 pub(crate) fn done<T>(value: T) -> Outcome<T> {

@@ -459,9 +459,11 @@ and build for the RISC Zero guest target with Rust 1.88:
   anything, and returns token effects (mint or burn zXMR, lock or pay
   collateral) for the LEZ program to execute in the same transaction. Monero
   evidence is checked against a `ChainView`, which the light client implements.
-  It implements a single market for now: one zXMR, one collateral token, and
-  parameters set by an admin account, with prices from one oracle account.
-  Curated markets are the next change to it.
+  It implements [curated markets](docs/curated-markets.md#in-the-library):
+  anyone opens a market with a first-loss stake; its curator approves and caps
+  operators, lists collateral tokens with their own price feeds, and changes
+  its rules through a timelock; operators leave, are removed, hand obligations
+  over and close their vaults.
 
 ### Architecture
 
@@ -528,7 +530,8 @@ would run.
   live registered outputs, every output must be claimed, all in one call. Each
   claim is either a payment of exactly the amount owed to one of the vault's
   redemptions, or change to the reserve with its key image registered in the same
-  call. The fee must also be within `max_spend_fee`. Payments must be exact
+  call, or a payment of exactly a handover's amount to the reserve of the vault
+  that accepted it. The fee must also be within `max_spend_fee`. Payments must be exact
   because otherwise an operator could overpay a tiny redemption it opened for
   itself and empty the reserve. A redemption that has already defaulted may still
   be claimed: that changes nothing for it, but it justifies the spend. Released
@@ -541,27 +544,29 @@ would run.
   justify it. A justification still counts after the deadline, until someone
   calls `slash`, because evidence of a legitimate spend should not be overruled
   by a missed deadline.
-* **Liquidation** (single market, as implemented): a slashed vault pays the
-  reporter `reporter_reward_bps` of its collateral. A slashed or
-  under-collateralised vault freezes a rate of collateral per unit of
-  obligation (issued, pending deposits, pending redemptions). Every holder of zXMR, every pending redeemer and every
-  depositor awaiting a key image is then paid at that rate. After an
+* **Liquidation:** a slashed vault pays the reporter `reporter_reward_bps` of
+  its collateral. A liquidated vault freezes a rate of collateral per unit of
+  obligation (issued, pending deposits, pending redemptions), plus a share of
+  whatever the market's first-loss stake added if the collateral was worth
+  less than the obligations. Every holder of zXMR, every pending redeemer and
+  every depositor awaiting a key image is then paid at that rate. After an
   under-collateralised liquidation, the rate is capped at the price at
-  liquidation plus `penalty_bps`, and what holders do not need goes back to the
-  operator. After a theft there is no cap, and anything left goes to the
-  treasury.
+  liquidation plus `penalty_bps` (plus `removal_penalty_bps` for a removed
+  vault past its deadline), and what holders do not need goes back to the
+  operator. After a theft there is no cap, and the rounding left goes to the
+  reporter. Stake not needed goes back to the market.
 * **Defaults:** when the operator misses a deadline, the user is paid the XMR
-  value plus `penalty_bps`, from collateral at the oracle price. The price must
+  value plus `penalty_bps`, from collateral at its token's feed price. The price must
   be fresh, so a stalled oracle delays these claims.
 * **Surplus:** the operator may register reserve outputs that are not
   deposits (to cover fees), and release outputs while the rest still hold what
   the vault owes.
 * **Parameters** are bounded (ratios, penalty, bond and periods), so no
   deadline or payout computation can overflow. Release builds keep overflow
-  checks on. `Params::with_defaults` takes the clock's units per second: LEZ's
-  clock counts milliseconds.
-* **Price:** in the library, a single oracle account sets it; markets will read
-  a price feed per collateral token. The
+  checks on. `MarketParams::with_defaults` takes the clock's units per second:
+  LEZ's clock counts milliseconds.
+* **Price:** each collateral token's feed account sets its price in the
+  library; the program would read an oracle's account instead. The
   [`twap_oracle`](https://github.com/logos-blockchain/lez-programs) program is
   a candidate source for tokens traded on LEZ.
 
@@ -579,9 +584,6 @@ proof of work is checked only on the mainnet fixtures.
 
 ### Not done
 
-* Curated markets: several markets and tokens, curators, approvals and caps,
-  several collateral tokens, first-loss stakes, the timelock, removals and
-  handovers ([design](docs/curated-markets.md)).
 * The LEZ program, the Logos core module and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
@@ -592,8 +594,8 @@ proof of work is checked only on the mainnet fixtures.
 The library is written as one in-memory `Bridge` value. The LEZ program will
 need:
 
-* State split into per-account PDAs (one per vault, request, registered key
-  image and counted output) instead of one blob, with finished requests and old
+* State split into per-account PDAs (one per market, vault, request, handover,
+  registered key image and counted output) instead of one blob, with finished requests and old
   headers pruned.
 * A small `ChainView` snapshot (recent main-chain hashes, heights and
   timestamps) that the guest reads, in place of the whole light client.

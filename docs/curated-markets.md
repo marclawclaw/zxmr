@@ -1,11 +1,12 @@
 # Curated markets: one zXMR token per curator
 
-**Status: design investigation, not implemented.** It proposes a layer between
-the bridge and its vaults. Terms are those of the [README](../README.md#terms).
+**Status: implemented in `zxmr-core`** (see [In the library](#in-the-library)
+for the operations and where the code settled what this left open). Terms are
+those of the [README](../README.md#terms).
 
-Today every vault mints the same zXMR, so every holder carries a share of every
-operator's risk, and one admin sets the parameters for all. This document looks
-at splitting the bridge into **markets**. Each market has a **curator**, its
+Before markets, every vault minted the same zXMR, so every holder carried a
+share of every operator's risk, and one admin set the parameters for all. This
+document splits the bridge into **markets**. Each market has a **curator**, its
 own zXMR token and its own policy. Most of it is about the part that is hard on
 Monero: adding and removing operators.
 
@@ -76,15 +77,17 @@ Market {
   them: the minimum confirmations, the shortest and longest periods, the
   smallest timelock. A curator can be stricter, never looser.
 * **No protocol treasury.** After a theft, what is left of a slashed vault
-  once every obligation is settled is rounding dust; it joins the market's
-  stake.
+  once every obligation is settled is rounding dust; it goes to whoever proved
+  the theft. (Joining the market's stake would not work when the vault's token
+  is not the stake's.)
 * **Fees.** The operator fee (see the README) is split at mint:
   `curator_share_bps` of it to the curator, the rest to the operator.
 
 ### First-loss stake
 
-Opening a market takes a stake: the curator locks collateral, in any of the
-market's tokens. When a liquidation leaves holders short, because a vault's
+Opening a market takes a stake: the curator locks collateral in one of the
+market's tokens, chosen when it opens. Anyone may add to it; only the curator
+withdraws. When a liquidation leaves holders short, because a vault's
 collateral was worth less than what it owed when it was liquidated, the stake
 pays the shortfall before holders lose anything:
 
@@ -261,24 +264,41 @@ and the removal penalty makes waiting for the deadline cost more than winding
 down. The penalty goes to holders, through the liquidation rate, never to the
 curator, so a curator gains nothing by removing operators.
 
-## What changes in the library
+## In the library
 
-* A `Market` type and `MarketId`; `Vault` gains `market`, its collateral token
-  and the approval status. `Params` moves into the market, with bridge-wide
-  floors as constants. The admin, the single oracle account and the treasury
-  go: each collateral entry reads its own price feed.
-* Collateral amounts and effects name their token:
-  `LockCollateral { token, from, amount }`, and so on.
-* Token effects name the market: `MintZxmr { market, to, amount }`, and so on.
-  On LEZ each market's token definition is a PDA seeded by the market id.
-* New operations: `open_market`, `approve_operator`, `set_cap`,
-  `remove_operator`, `leave`, `request_handover`, `accept_handover`,
-  `cancel_handover`, `register_handover_key_image`, `close_vault`, `stake`,
-  `unstake`, `propose` and `execute` for timelocked changes.
-* `OutputUse::Handover(id)` in `justify_spend`.
-* Redemption and `redeem_liquidated` check that the vault is in the token's
-  market. Liquidation draws on the curator's stake.
-* A vault's obligations gain handovers in progress, on both sides.
+* `Market` and `MarketId`; `Vault` gains `market`, `collateral_index`, `exit`,
+  and the handovers in progress on both sides (`to_be_received`,
+  `handing_over`). `MarketParams` belong to the market; the bridge-wide floors
+  are constants (`MIN_CONFIRMATIONS`, `MAX_PERIOD`, `MAX_RATIO_BPS`,
+  `MAX_COLLATERALS`, and a timelock of at least a redemption and its
+  justification). There is no admin, oracle account or treasury: each
+  `CollateralSpec` names its own feed account.
+* Effects name their token and market: `LockCollateral { token, from, amount }`,
+  `MintZxmr { market, to, amount }`, and so on. On LEZ each market's token
+  definition would be a PDA seeded by the market id.
+* Curator: `open_market` (anyone), `propose`, `cancel_change` and `execute`
+  (anyone, after the timelock) for a `Change`: `ApproveOperator` (also raises a
+  cap), `SetParams`, `AddCollateral` and `Unstake`. Immediate: `lower_cap`,
+  `raise_min_stake`, `retire_collateral` and `remove_operator`. Anyone:
+  `add_stake`, and `set_price` by each token's feed.
+* Operator: `register_vault` needs an approval and allows one open vault per
+  market; `leave`, `close_vault`; `request_handover`, `accept_handover`,
+  `cancel_handover`, `register_handover_key_image`, with
+  `OutputUse::Handover(id)` in `justify_spend`.
+* Enforcement: deposits check the cap (over obligations plus handovers
+  accepted) and the stake minimum; `liquidate_removed` after a missed removal
+  deadline; `slash_handover` when the new vault does not register the key image
+  within `key_image_period`. Liquidations draw the shortfall from the stake
+  (`Liquidation::stake_drawn`), pay it out pro rata with the collateral, and
+  return what is not needed to the stake at the sweep. A slash never waits on
+  a price: with a stale feed it draws nothing.
+* Settled in code: a handover being requested sets its amount aside, so
+  redemptions cannot take it; the griefing bond (`handover_bond_bps`) is in the
+  old vault's token; a cancelled handover's bond goes to the accepting operator
+  unless its own vault stopped operating. Retiring a token stops its vaults'
+  deposits and new vaults on it, but sets no deadline: the curator removes
+  their operators to force a wind-down. The curator takes
+  `curator_share_bps` of each operator fee, in the vault's token, at mint.
 
 ## Open questions
 

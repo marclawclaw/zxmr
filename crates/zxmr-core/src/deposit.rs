@@ -1,4 +1,4 @@
-use alloc::{vec, vec::Vec};
+use alloc::vec;
 
 use zxmr_monero::{
     block::InclusionProof,
@@ -11,6 +11,7 @@ use zxmr_monero::{
 };
 
 use crate::{
+    market::{lock, pay},
     state::{required_collateral, value},
     Bridge, Context, Deposit, DepositStatus, DepositTerms, Effect, Error, Outcome, OutputStatus, Piconero,
     RegisteredOutput, RequestId, ReserveOutput, Vault, VaultId, VaultStatus,
@@ -28,14 +29,17 @@ pub fn deposit_message(deposit: RequestId) -> Hash {
 impl Bridge {
     /// Step 1: hold `amount` of a vault's capacity for a deposit.
     ///
-    /// The vault's collateral must cover all its obligations plus this amount
-    /// at the secure ratio. `terms` are the vault's deposit terms as the
+    /// The vault must be open to deposits, its operator still approved with a
+    /// cap that covers this amount, its collateral token not retired, and its
+    /// collateral must cover everything it is committed to plus this amount
+    /// at the secure ratio. The market's first-loss stake must cover its
+    /// supply plus this amount. `terms` are the vault's deposit terms as the
     /// caller saw them: if the operator has changed them since, the request is
     /// refused. The caller locks a bond of `terms.bond_bps` of the amount's
-    /// value; once the payment is proven, the bond less the operator's fee
-    /// (`terms.fee_bps` of the value) comes back. The caller has
-    /// `deposit_period` to pay; the request can be cancelled `payment_grace`
-    /// later.
+    /// value, in the vault's collateral token; once the payment is proven, the
+    /// bond less the operator's fee (`terms.fee_bps` of the value) comes back.
+    /// The caller has `deposit_period` to pay; the request can be cancelled
+    /// `payment_grace` later.
     pub fn request_deposit(
         &mut self,
         ctx: &Context,
@@ -44,31 +48,42 @@ impl Bridge {
         terms: DepositTerms,
     ) -> Result<Outcome<RequestId>, Error> {
         let v = self.active_vault(vault)?;
-        if !v.accepting_deposits {
+        if !v.accepting_deposits || v.exit.is_some() {
             return Err(Error::NotAcceptingDeposits);
         }
         if v.terms != terms {
             return Err(Error::TermsChanged);
         }
-        // The admin may have lowered `max_bond_bps` since the terms were set.
-        self.check_terms(&terms)?;
-        if amount < self.params.min_amount {
+        let m = self.market_ref(v.market)?;
+        // The curator may have lowered `max_bond_bps` since the terms were set.
+        self.check_terms(v.market, &terms)?;
+        if amount < m.params.min_amount {
             return Err(Error::AmountTooSmall);
         }
-        let price = self.fresh_price(ctx.now)?;
-        let obligations = v.obligations() + u128::from(amount);
-        if v.collateral < required_collateral(obligations, self.params.secure_ratio_bps, price)? {
+        let cap = m.approvals.get(&v.operator).ok_or(Error::NotApproved)?.cap;
+        let committed = v.committed() + u128::from(amount);
+        if committed > u128::from(cap) {
+            return Err(Error::OverCap);
+        }
+        let c = self.collateral_of(v)?;
+        if c.retired {
+            return Err(Error::CollateralRetired);
+        }
+        let price = self.fresh_price(v.market, v.collateral_index, ctx.now)?;
+        if v.collateral < required_collateral(committed, c.spec.secure_ratio_bps, price)? {
             return Err(Error::InsufficientCollateral);
         }
+        self.check_stake(m, amount, ctx.now)?;
         let to_be_issued = v.to_be_issued.checked_add(amount).ok_or(Error::Overflow)?;
         let worth = value(amount, price, true)?;
         let bond = mul_div(worth, u128::from(terms.bond_bps), 10_000, true).ok_or(Error::Overflow)?;
         // Rounded down while the bond rounds up, so the fee never exceeds it.
         let fee = mul_div(worth, u128::from(terms.fee_bps), 10_000, false).ok_or(Error::Overflow)?;
-        let bonds = self.bonds.checked_add(bond).ok_or(Error::Overflow)?;
+        let token = c.spec.token;
+        let deadline = ctx.now.saturating_add(m.params.deposit_period);
+        self.add_bond(token, bond)?;
         let id = self.alloc_id();
         self.vaults.get_mut(&vault).expect("checked").to_be_issued = to_be_issued;
-        self.bonds = bonds;
         self.deposits.insert(
             id,
             Deposit {
@@ -78,10 +93,10 @@ impl Bridge {
                 requested: amount,
                 bond,
                 fee,
-                status: DepositStatus::AwaitingPayment { deadline: ctx.now.saturating_add(self.params.deposit_period) },
+                status: DepositStatus::AwaitingPayment { deadline },
             },
         );
-        Ok(Outcome { value: id, effects: vec![Effect::LockCollateral { from: ctx.caller, amount: bond }] })
+        Ok(Outcome { value: id, effects: lock(token, ctx.caller, bond) })
     }
 
     /// Step 2: prove the payment to the vault's reserve (anyone may submit it).
@@ -110,17 +125,19 @@ impl Bridge {
             return Err(Error::WrongStatus);
         }
         let v = self.vault_ref(d.vault)?;
-        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion)?;
+        let params = self.params_of(v)?;
+        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion, params.min_confirmations)?;
         let paid = self.check_incoming(v, &parsed, output, &deposit_message(deposit))?;
         let credit = paid.amount.min(d.requested);
         let release = d.requested - credit;
         let fee = mul_div(d.fee, u128::from(credit), u128::from(d.requested), false).ok_or(Error::Overflow)?;
         let (vault, user, back) = (d.vault, d.user, d.bond - fee);
-        let deadline = ctx.now.saturating_add(self.params.key_image_period);
+        let token = self.token_of(v).expect("vault's token");
+        let deadline = ctx.now.saturating_add(params.key_image_period);
 
         self.counted_output_keys.insert(paid.one_time_key);
         self.deposit_input_key_images.extend(parsed.key_images.iter().copied());
-        self.bonds -= back;
+        self.take_bond(token, back);
         self.vaults.get_mut(&vault).expect("checked").to_be_issued -= release;
         self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::AwaitingKeyImage {
             deadline,
@@ -133,11 +150,12 @@ impl Bridge {
             credit,
             fee,
         };
-        Ok(Outcome { value: credit, effects: refund(user, back) })
+        Ok(Outcome { value: credit, effects: pay(token, user, back) })
     }
 
     /// Step 3 and 4: register the deposit output's key image, mint zXMR and
-    /// pay the operator its fee.
+    /// pay the fee: the curator's share to the curator, the rest to the
+    /// operator.
     ///
     /// Anyone may submit it, but only the operator can produce the proof.
     pub fn register_deposit_key_image(
@@ -152,7 +170,10 @@ impl Bridge {
             return Err(Error::WrongStatus);
         };
         let v = self.active_vault(d.vault)?;
-        let operator = v.operator;
+        let m = self.market_ref(v.market)?;
+        let (market, operator, curator) = (v.market, v.operator, m.curator);
+        let curator_fee = mul_div(fee, u128::from(m.params.curator_share_bps), 10_000, false).ok_or(Error::Overflow)?;
+        let token = self.token_of(v).expect("vault's token");
         self.check_key_image(&output.one_time_key, key_image, proof)?;
         let issued = v.issued.checked_add(credit).ok_or(Error::Overflow)?;
         let held = v.held.checked_add(output.amount).ok_or(Error::Overflow)?;
@@ -171,11 +192,12 @@ impl Bridge {
         v.to_be_issued -= credit;
         v.issued = issued;
         v.held = held;
-        self.bonds -= fee;
+        self.take_bond(token, fee);
         self.deposits.get_mut(&deposit).expect("checked").status =
             DepositStatus::Minted { key_image: *key_image, credit, fee };
-        let mut effects = vec![Effect::MintZxmr { to: user, amount: credit }];
-        effects.extend(refund(operator, fee));
+        let mut effects = vec![Effect::MintZxmr { market, to: user, amount: credit }];
+        effects.extend(pay(token, operator, fee - curator_fee));
+        effects.extend(pay(token, curator, curator_fee));
         Ok(Outcome { value: (), effects })
     }
 
@@ -188,17 +210,18 @@ impl Bridge {
             return Err(Error::WrongStatus);
         };
         let v = self.vault_ref(d.vault)?;
-        if matches!(v.status, VaultStatus::Active) && ctx.now <= deadline {
+        if v.status == VaultStatus::Active && ctx.now <= deadline {
             return Err(Error::DeadlineNotPassed);
         }
         let paid = self.default_payout(v, credit, ctx.now)?;
+        let token = self.token_of(v).expect("vault's token");
         let (vault, user) = (d.vault, d.user);
-        let v = self.vaults.get_mut(&vault).expect("checked");
-        v.to_be_issued -= credit;
-        v.collateral -= paid;
-        self.bonds -= fee;
-        self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::Defaulted { paid };
-        Ok(Outcome { value: paid, effects: refund(user, paid + fee) })
+        let effects = self.pay_out(v, user, (paid.0 + fee, paid.1));
+        self.settle(vault, paid);
+        self.take_bond(token, fee);
+        self.vaults.get_mut(&vault).expect("checked").to_be_issued -= credit;
+        self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::Defaulted { paid: paid.0 };
+        Ok(Outcome { value: paid.0, effects })
     }
 
     /// Release an unpaid deposit request `payment_grace` after its deadline
@@ -208,15 +231,16 @@ impl Bridge {
         let DepositStatus::AwaitingPayment { deadline } = d.status else {
             return Err(Error::WrongStatus);
         };
-        if ctx.now <= deadline.saturating_add(self.params.payment_grace) {
+        let v = self.vault_ref(d.vault)?;
+        if ctx.now <= deadline.saturating_add(self.params_of(v)?.payment_grace) {
             return Err(Error::DeadlineNotPassed);
         }
         let (vault, requested, bond) = (d.vault, d.requested, d.bond);
-        let operator = self.vault_ref(vault)?.operator;
-        self.bonds -= bond;
+        let (operator, token) = (v.operator, self.token_of(v).expect("vault's token"));
+        self.take_bond(token, bond);
         self.vaults.get_mut(&vault).expect("checked").to_be_issued -= requested;
         self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::Cancelled;
-        Ok(Outcome { value: (), effects: refund(operator, bond) })
+        Ok(Outcome { value: (), effects: pay(token, operator, bond) })
     }
 
     /// Check an output pays `vault`'s reserve, is proven for `message`, and may be
@@ -256,13 +280,5 @@ impl Bridge {
         }
         proof.verify(one_time_key, key_image)?;
         Ok(())
-    }
-}
-
-fn refund(to: crate::AccountId, amount: u128) -> Vec<Effect> {
-    if amount == 0 {
-        Vec::new()
-    } else {
-        vec![Effect::PayCollateral { to, amount }]
     }
 }

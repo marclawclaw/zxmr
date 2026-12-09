@@ -1,0 +1,428 @@
+//! Curated markets: opening, curation, the first-loss stake, collateral
+//! tokens, and how operators join and leave.
+
+mod common;
+
+use common::*;
+use zxmr_core::{
+    Change, DepositTerms, Error, HandoverStatus, LiquidationReason, MarketParams, OutputClaim, OutputStatus, OutputUse,
+    VaultStatus,
+};
+use zxmr_monero::sim::{random_key_image, SimTxBuilder, SimWallet};
+
+const FEE: u64 = 40_000_000;
+
+#[test]
+fn anyone_opens_a_market_with_its_own_token() {
+    let mut w = World::new();
+    let params = MarketParams::with_defaults(1);
+    // Refused: no collateral, the same token twice, a stake in no listed token.
+    let p = params.clone();
+    assert_eq!(w.run(BOB, |b, ctx, _| b.open_market(ctx, p, vec![], 0, 0)), Err(Error::InvalidParams));
+    let p = params.clone();
+    let twice = vec![spec(TOKEN, ORACLE), spec(TOKEN, ORACLE2)];
+    assert_eq!(w.run(BOB, |b, ctx, _| b.open_market(ctx, p, twice, 0, 0)), Err(Error::DuplicateCollateral));
+    let p = params.clone();
+    assert_eq!(
+        w.run(BOB, |b, ctx, _| b.open_market(ctx, p, vec![spec(TOKEN, ORACLE)], 1, 0)),
+        Err(Error::UnknownCollateral)
+    );
+
+    let bob = w.balance(BOB);
+    let other = w.run(BOB, |b, ctx, _| b.open_market(ctx, params, vec![spec(TOKEN, ORACLE)], 0, STAKE)).unwrap();
+    assert_ne!(other, w.market);
+    assert_eq!(bob - w.balance(BOB), STAKE);
+    assert_eq!(w.bridge.market(other).unwrap().curator, acct(BOB));
+    // Another curator's approval does not carry over.
+    let wallet = SimWallet::random(&mut w.rng);
+    let address = wallet.address();
+    assert_eq!(
+        w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, other, 0, address, COLLATERAL, TERMS)),
+        Err(Error::NotApproved)
+    );
+    let id = w
+        .run(BOB, |b, ctx, _| b.propose(ctx, other, Change::ApproveOperator { operator: acct(OPERATOR2), cap: CAP }))
+        .unwrap();
+    w.advance(w.params().timelock);
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, other, id)).unwrap();
+    w.run(ORACLE, |b, ctx, _| b.set_price(ctx, other, 0, PRICE)).unwrap();
+    w.set_price(PRICE);
+    let vault = w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, other, 0, address, COLLATERAL, TERMS)).unwrap();
+
+    // Each market mints its own zXMR.
+    w.deposit(ALICE, XMR);
+    w.deposit_at(vault, &wallet, ALICE, 2 * XMR);
+    assert_eq!(w.zxmr(ALICE), XMR);
+    assert_eq!(w.ledger.zxmr_of(other, &acct(ALICE)), 2 * XMR);
+    assert_eq!(w.bridge.market_supply(other), u128::from(2 * XMR));
+    w.check_books();
+}
+
+#[test]
+fn the_curator_approves_operators_through_the_timelock_and_caps_them() {
+    let mut w = World::new();
+    let market = w.market;
+    let (_, address) = w.user_address();
+    assert_eq!(
+        w.run(BOB, |b, ctx, _| b.register_vault(ctx, market, 0, address, COLLATERAL, TERMS)),
+        Err(Error::NotApproved)
+    );
+    let approve = Change::ApproveOperator { operator: acct(BOB), cap: CAP };
+    assert_eq!(w.run(BOB, |b, ctx, _| b.propose(ctx, market, approve.clone())), Err(Error::Unauthorized));
+    let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve.clone())).unwrap();
+    w.advance(w.params().timelock - 1);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::TimelockNotPassed));
+    // The curator may withdraw a proposal; holders who left lose nothing.
+    w.run(CURATOR, |b, ctx, _| b.cancel_change(ctx, market, id)).unwrap();
+    w.advance(1);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::UnknownChange));
+
+    // One open vault per operator and market.
+    let (_, address) = w.user_address();
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, address, COLLATERAL, TERMS)),
+        Err(Error::AlreadyHasVault)
+    );
+
+    // Lowering a cap is immediate; raising it goes through the timelock.
+    w.set_price(PRICE);
+    let vault = w.vault;
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.lower_cap(ctx, market, acct(OPERATOR), 0)), Err(Error::Unauthorized));
+    assert_eq!(w.run(CURATOR, |b, ctx, _| b.lower_cap(ctx, market, acct(OPERATOR), CAP)), Err(Error::InvalidParams));
+    w.run(CURATOR, |b, ctx, _| b.lower_cap(ctx, market, acct(OPERATOR), 3 * XMR)).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 4 * XMR, TERMS)), Err(Error::OverCap));
+    w.deposit(ALICE, 3 * XMR);
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)), Err(Error::OverCap));
+    w.approve(OPERATOR, 4 * XMR);
+    w.deposit(ALICE, XMR);
+    w.check_books();
+}
+
+#[test]
+fn the_first_loss_stake_bounds_the_supply() {
+    let mut w = World::new();
+    let market = w.market;
+    let vault = w.vault;
+    // A stake of 100% of the supply's value: STAKE covers 3.33 XMR.
+    assert_eq!(w.run(BOB, |b, ctx, _| b.raise_min_stake(ctx, market, 10_000)), Err(Error::Unauthorized));
+    assert_eq!(w.run(CURATOR, |b, ctx, _| b.raise_min_stake(ctx, market, 1_000)), Err(Error::InvalidParams));
+    w.run(CURATOR, |b, ctx, _| b.raise_min_stake(ctx, market, 10_000)).unwrap();
+    w.deposit(ALICE, 2 * XMR);
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 2 * XMR, TERMS)), Err(Error::InsufficientStake));
+    // Anyone may add to the stake.
+    w.run(BOB, |b, ctx, _| b.add_stake(ctx, market, 300_000_000)).unwrap();
+    w.deposit(ALICE, 2 * XMR);
+    assert_eq!(w.bridge.market(market).unwrap().stake, STAKE + 300_000_000);
+
+    // Withdrawing waits for the timelock and may not leave the supply uncovered:
+    // 4 XMR need 1,200 units.
+    let curator = w.balance(CURATOR);
+    let too_much = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::Unstake { amount: 101_000_000 })).unwrap();
+    let enough = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::Unstake { amount: 100_000_000 })).unwrap();
+    w.advance(w.params().timelock);
+    w.set_price(PRICE);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, too_much)), Err(Error::InsufficientStake));
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, enough)).unwrap();
+    assert_eq!(w.balance(CURATOR) - curator, 100_000_000);
+    assert_eq!(w.bridge.market(market).unwrap().stake, 1_200_000_000);
+    w.check_books();
+}
+
+#[test]
+fn the_stake_covers_a_liquidation_shortfall() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 20 * XMR);
+    // XMR doubles: the 10,000 units of collateral back 12,000 units of XMR.
+    w.set_price(2 * PRICE);
+    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)).unwrap();
+    let l = *w.bridge.vault(vault).unwrap().liquidation().unwrap();
+    // The 2,000-unit shortfall takes the whole 1,000-unit stake.
+    assert_eq!((l.collateral, l.stake_drawn), (COLLATERAL, STAKE));
+    assert_eq!(w.bridge.market(w.market).unwrap().stake, 0);
+    w.check_books();
+    let alice = w.balance(ALICE);
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 20 * XMR)), Ok(COLLATERAL));
+    assert_eq!(w.balance(ALICE) - alice, COLLATERAL + STAKE);
+    w.check_books();
+    // With its stake gone, the market takes no more deposits.
+    let (v2, _) = w.second_vault();
+    assert_eq!(w.run(BOB, |b, ctx, _| b.request_deposit(ctx, v2, XMR, TERMS)), Err(Error::InsufficientStake));
+}
+
+#[test]
+fn stake_not_needed_goes_back_to_the_market() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 10 * XMR);
+    w.deposit(BOB, 10 * XMR);
+    w.set_price(2 * PRICE);
+    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)).unwrap();
+    // Bob takes his share; Alice's comes at the same rate however late.
+    w.run(BOB, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)).unwrap();
+    w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)).unwrap();
+    w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();
+    let l = *w.bridge.vault(vault).unwrap().liquidation().unwrap();
+    assert_eq!(l.stake_left, 0);
+    w.check_books();
+}
+
+#[test]
+fn vaults_post_any_listed_token_priced_by_its_own_feed() {
+    let mut w = World::new();
+    let market = w.market;
+    let wallet = SimWallet::random(&mut w.rng);
+    let address = wallet.address();
+    // 1 XMR is 150 TOKEN2 against 300 TOKEN: the same collateral backs twice as much.
+    let v2 = w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 1, address, COLLATERAL, TERMS)).unwrap();
+    assert_eq!(
+        w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, v2, 45 * XMR, TERMS)),
+        Err(Error::InsufficientCollateral)
+    );
+    // (The stake, at 10% of the supply, covers 33 XMR.)
+    let d = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, v2, 30 * XMR, TERMS)).unwrap();
+    // Its 1% bond is in TOKEN2: 45 units.
+    assert_eq!(w.bridge.deposit(d).unwrap().bond, 45_000_000);
+    let token2 = w.ledger.collateral_of(&acct(TOKEN2), &acct(ALICE));
+    w.deposit_at(v2, &wallet, ALICE, XMR);
+    // The bond was in TOKEN2 and came back in TOKEN2.
+    assert_eq!(w.ledger.collateral_of(&acct(TOKEN2), &acct(ALICE)), token2);
+    w.check_books();
+
+    // Retiring a token stops its vaults' deposits at once; the stake's cannot be retired.
+    assert_eq!(w.run(BOB, |b, ctx, _| b.retire_collateral(ctx, market, 1)), Err(Error::Unauthorized));
+    assert_eq!(w.run(CURATOR, |b, ctx, _| b.retire_collateral(ctx, market, 0)), Err(Error::StakeCollateral));
+    w.run(CURATOR, |b, ctx, _| b.retire_collateral(ctx, market, 1)).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, v2, XMR, TERMS)), Err(Error::CollateralRetired));
+
+    // Adding one goes through the timelock.
+    w.timelocked(Change::AddCollateral(spec(30, ORACLE)));
+    assert_eq!(w.bridge.market(market).unwrap().collaterals.len(), 3);
+    let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::AddCollateral(spec(30, ORACLE)))).unwrap();
+    w.advance(w.params().timelock);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::DuplicateCollateral));
+}
+
+/// Pay redemption `rid` of `amount` from `vault`'s reserve, spending `ki`
+/// whole, and justify it.
+fn pay_redemption(
+    w: &mut World,
+    vault: u64,
+    ki: zxmr_core::Hash,
+    rid: u64,
+    to: zxmr_monero::keys::Address,
+    amount: u64,
+) {
+    let spend = SimTxBuilder::new().spend(ki).pay(to, amount).fee(FEE).build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    let claims = [OutputClaim { output: w.spend_proof(&spend, 0, vault), used_for: OutputUse::Redemption(rid) }];
+    let operator = if vault == w.vault { OPERATOR } else { OPERATOR2 };
+    w.run(operator, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)).unwrap();
+}
+
+#[test]
+fn an_operator_leaves_and_closes_its_vault() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let market = w.market;
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.leave(ctx, vault)), Err(Error::Unauthorized));
+    w.run(OPERATOR, |b, ctx, _| b.leave(ctx, vault)).unwrap();
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.leave(ctx, vault)), Err(Error::VaultExiting));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)), Err(Error::NotAcceptingDeposits));
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.set_accepting_deposits(ctx, vault, true)), Err(Error::VaultExiting));
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.close_vault(ctx, vault)), Err(Error::ObligationsOutstanding));
+
+    // Holders redeem; once nothing is owed the vault closes.
+    let (_, addr) = w.user_address();
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, 2 * XMR, addr)).unwrap();
+    pay_redemption(&mut w, vault, ki, rid, addr, 2 * XMR);
+    let operator = w.balance(OPERATOR);
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.close_vault(ctx, vault)), Ok(COLLATERAL));
+    assert_eq!(w.balance(OPERATOR) - operator, COLLATERAL);
+    assert_eq!(w.bridge.vault(vault).unwrap().status, VaultStatus::Closed);
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.add_collateral(ctx, vault, 1)), Err(Error::VaultNotActive));
+    w.check_books();
+
+    // Still approved, the operator may open a new vault on the same reserve.
+    let address = w.reserve_wallet.address();
+    w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, address, COLLATERAL, TERMS)).unwrap();
+}
+
+#[test]
+fn a_removed_operator_that_does_not_wind_down_is_liquidated_at_a_premium() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let market = w.market;
+    w.deposit(ALICE, 2 * XMR);
+    assert_eq!(w.run(BOB, |b, ctx, _| b.remove_operator(ctx, market, acct(OPERATOR))), Err(Error::Unauthorized));
+    assert_eq!(w.run(CURATOR, |b, ctx, _| b.remove_operator(ctx, market, acct(BOB))), Err(Error::NotApproved));
+    w.run(CURATOR, |b, ctx, _| b.remove_operator(ctx, market, acct(OPERATOR))).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)), Err(Error::NotAcceptingDeposits));
+    // Redemptions still work during the notice.
+    let notice = w.params().removal_notice();
+    assert_eq!(notice, 4 * DAY);
+    w.advance(notice);
+    w.set_price(PRICE);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.liquidate_removed(ctx, vault)), Err(Error::DeadlineNotPassed));
+    w.advance(1);
+    w.set_price(PRICE);
+    w.run(WATCHER, |b, ctx, _| b.liquidate_removed(ctx, vault)).unwrap();
+    let l = *w.bridge.vault(vault).unwrap().liquidation().unwrap();
+    assert_eq!(l.reason, LiquidationReason::Removed);
+    // Price plus the 10% penalty plus the 5% removal penalty.
+    assert_eq!(l.cap_per_xmr, Some(345_000_000));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)), Ok(690_000_000));
+    let operator = w.balance(OPERATOR);
+    w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();
+    assert_eq!(w.balance(OPERATOR) - operator, COLLATERAL - 690_000_000);
+    w.check_books();
+}
+
+#[test]
+fn a_removed_operator_hands_its_obligations_over_and_closes() {
+    let mut w = World::new();
+    let (old, market) = (w.vault, w.market);
+    let (new, wallet2) = w.second_vault();
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    w.run(CURATOR, |b, ctx, _| b.remove_operator(ctx, market, acct(OPERATOR))).unwrap();
+
+    // The old operator asks, locking a 1% griefing bond.
+    let operator = w.balance(OPERATOR);
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, 3 * XMR)), Err(Error::ExceedsIssued));
+    let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, 2 * XMR)).unwrap();
+    assert_eq!(operator - w.balance(OPERATOR), 6_000_000);
+    // What is being handed over cannot be redeemed meanwhile.
+    let (_, addr) = w.user_address();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, old, XMR, addr)), Err(Error::ExceedsIssued));
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.accept_handover(ctx, h, old)), Err(Error::WrongVault));
+    w.run(OPERATOR2, |b, ctx, _| b.accept_handover(ctx, h, new)).unwrap();
+    assert_eq!(w.run(OPERATOR2, |b, ctx, _| b.accept_handover(ctx, h, new)), Err(Error::WrongStatus));
+    assert_eq!(w.bridge.vault(new).unwrap().to_be_received, 2 * XMR);
+    w.check_books();
+
+    // The old reserve pays the new one exactly, keeping a little change.
+    let spend = SimTxBuilder::new()
+        .spend(ki)
+        .pay(wallet2.address(), 2 * XMR)
+        .pay(w.reserve_wallet.address(), 1_000)
+        .fee(FEE)
+        .build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    let (change_ki, change_proof) = w.reserve_wallet.key_image_proof(&spend, 1, &mut w.rng);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&spend, 0, old), used_for: OutputUse::Handover(h) },
+        OutputClaim {
+            output: w.spend_proof(&spend, 1, old),
+            used_for: OutputUse::Change { key_image: change_ki, proof: change_proof },
+        },
+    ];
+    w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, old, chain, &spend.evidence, &proof, &claims)).unwrap();
+    // The obligations moved and the bond came back.
+    assert_eq!(w.balance(OPERATOR), operator);
+    let o = w.bridge.vault(old).unwrap();
+    assert_eq!((o.issued, o.handing_over, o.held), (0, 0, 1_000));
+    let n = w.bridge.vault(new).unwrap();
+    assert_eq!((n.issued, n.to_be_received, n.held), (2 * XMR, 0, 0));
+    assert!(matches!(w.bridge.handover(h).unwrap().status, HandoverStatus::Paid { .. }));
+    w.check_books();
+
+    // The new operator registers the key image; the reserve now holds it.
+    let (ki2, kp2) = wallet2.key_image_proof(&spend, 0, &mut w.rng);
+    w.run(OPERATOR2, |b, ctx, _| b.register_handover_key_image(ctx, h, &ki2, &kp2)).unwrap();
+    assert_eq!(w.bridge.vault(new).unwrap().held, 2 * XMR);
+    assert_eq!(w.bridge.registered_output(&ki2).unwrap().vault, new);
+    // Holders redeem from the new vault.
+    w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, new, XMR, addr)).unwrap();
+
+    // The old vault owes nothing and closes before its deadline.
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.close_vault(ctx, old)), Ok(COLLATERAL));
+    assert_eq!(w.bridge.registered_output(&change_ki).unwrap().status, OutputStatus::Released);
+    w.advance(5 * DAY);
+    w.set_price(PRICE);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.liquidate_removed(ctx, old)), Err(Error::VaultNotActive));
+    w.check_books();
+}
+
+#[test]
+fn an_unpaid_handover_is_cancelled_and_its_bond_compensates_the_acceptor() {
+    let mut w = World::new();
+    let old = w.vault;
+    let (new, _) = w.second_vault();
+    w.deposit(ALICE, 2 * XMR);
+
+    // Not yet accepted: the old operator may withdraw it, bond back.
+    let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, XMR)).unwrap();
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.cancel_handover(ctx, h)), Err(Error::Unauthorized));
+    let operator = w.balance(OPERATOR);
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.cancel_handover(ctx, h)), Ok(3_000_000));
+    assert_eq!(w.balance(OPERATOR) - operator, 3_000_000);
+
+    // Accepted and never paid: after the period, the bond goes to the acceptor.
+    let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, XMR)).unwrap();
+    w.run(OPERATOR2, |b, ctx, _| b.accept_handover(ctx, h, new)).unwrap();
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.cancel_handover(ctx, h)), Err(Error::DeadlineNotPassed));
+    w.advance(w.params().handover_period + 1);
+    let operator2 = w.balance(OPERATOR2);
+    w.run(WATCHER, |b, ctx, _| b.cancel_handover(ctx, h)).unwrap();
+    assert_eq!(w.balance(OPERATOR2) - operator2, 3_000_000);
+    assert_eq!(w.bridge.vault(new).unwrap().to_be_received, 0);
+    assert_eq!(w.bridge.vault(old).unwrap().handing_over, 0);
+    assert_eq!(w.bridge.handover(h).unwrap().status, HandoverStatus::Cancelled);
+    w.check_books();
+}
+
+#[test]
+fn an_acceptor_that_never_registers_the_key_image_is_slashed() {
+    let mut w = World::new();
+    let old = w.vault;
+    let (new, wallet2) = w.second_vault();
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, 2 * XMR)).unwrap();
+    w.run(OPERATOR2, |b, ctx, _| b.accept_handover(ctx, h, new)).unwrap();
+    let spend = SimTxBuilder::new().spend(ki).pay(wallet2.address(), 2 * XMR).fee(FEE).build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    // Paying any other amount does not count.
+    let wrong = SimTxBuilder::new()
+        .spend(random_key_image(&mut w.rng))
+        .pay(wallet2.address(), 2 * XMR - 1)
+        .fee(FEE)
+        .build(&mut w.rng);
+    let wrong_proof = w.confirm(&wrong);
+    let claims = [OutputClaim { output: w.spend_proof(&wrong, 0, old), used_for: OutputUse::Handover(h) }];
+    assert_eq!(
+        w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, old, chain, &wrong.evidence, &wrong_proof, &claims)),
+        Err(Error::WrongAmount)
+    );
+    let claims = [OutputClaim { output: w.spend_proof(&spend, 0, old), used_for: OutputUse::Handover(h) }];
+    w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, old, chain, &spend.evidence, &proof, &claims)).unwrap();
+
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.slash_handover(ctx, h)), Err(Error::DeadlineNotPassed));
+    w.advance(w.params().key_image_period + 1);
+    w.set_price(PRICE);
+    let watcher = w.balance(WATCHER);
+    let reward = w.run(WATCHER, |b, ctx, _| b.slash_handover(ctx, h)).unwrap();
+    assert_eq!(reward, COLLATERAL / 20);
+    assert_eq!(w.balance(WATCHER) - watcher, reward);
+    let l = *w.bridge.vault(new).unwrap().liquidation().unwrap();
+    assert_eq!(l.reason, LiquidationReason::UnregisteredHandover { handover: h });
+    assert_eq!(l.obligations, u128::from(2 * XMR));
+    // Alice's zXMR is now redeemed against the slashed vault's collateral.
+    let share = (COLLATERAL - reward) / 2;
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, new, 2 * XMR)), Ok(2 * share));
+    w.check_books();
+}
+
+#[test]
+fn a_fee_is_shared_with_the_curator() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let terms = DepositTerms { bond_bps: 100, fee_bps: 100 };
+    w.run(OPERATOR, |b, ctx, _| b.set_deposit_terms(ctx, vault, terms)).unwrap();
+    let (curator, operator) = (w.balance(CURATOR), w.balance(OPERATOR));
+    w.deposit(ALICE, 10 * XMR);
+    // 1% of 3,000 units is 30, of which the curator takes 20%.
+    assert_eq!(w.balance(CURATOR) - curator, 6_000_000);
+    assert_eq!(w.balance(OPERATOR) - operator, 24_000_000);
+    w.check_books();
+}

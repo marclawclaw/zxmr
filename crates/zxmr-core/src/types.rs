@@ -6,15 +6,23 @@ use zxmr_monero::{keys::Address, Hash};
 
 /// A LEZ account.
 pub type AccountId = [u8; 32];
+/// A market's identifier.
+pub type MarketId = u64;
 /// A vault's identifier.
 pub type VaultId = u64;
+/// A handover's identifier.
+pub type HandoverId = u64;
+/// A pending curator change's identifier.
+pub type ChangeId = u64;
+/// A collateral token's place in its market's list.
+pub type CollateralIndex = u16;
 /// A deposit or redemption request's identifier.
 pub type RequestId = u64;
 /// An amount of XMR or zXMR, in piconero.
 pub type Piconero = u64;
-/// An amount of the collateral asset, in its smallest unit.
+/// An amount of a collateral token, in its smallest unit.
 pub type Collateral = u128;
-/// LEZ time, in the unit the deployment chooses. [`crate::Params::with_defaults`]
+/// LEZ time, in the unit the deployment chooses. [`crate::MarketParams::with_defaults`]
 /// takes the number of units per second (1000 for LEZ's millisecond clock).
 pub type Time = u64;
 
@@ -30,29 +38,37 @@ pub struct Context {
 /// A token movement the surrounding program must perform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub enum Effect {
-    /// Mint zXMR to an account.
+    /// Mint a market's zXMR to an account.
     MintZxmr {
+        /// The market whose token it is.
+        market: MarketId,
         /// The recipient.
         to: AccountId,
         /// The amount.
         amount: Piconero,
     },
-    /// Burn zXMR from an account (which must hold it).
+    /// Burn a market's zXMR from an account (which must hold it).
     BurnZxmr {
+        /// The market whose token it is.
+        market: MarketId,
         /// The holder.
         from: AccountId,
         /// The amount.
         amount: Piconero,
     },
-    /// Move collateral from an account into the bridge.
+    /// Move a collateral token from an account into escrow.
     LockCollateral {
+        /// The token.
+        token: AccountId,
         /// The payer.
         from: AccountId,
         /// The amount.
         amount: Collateral,
     },
-    /// Move collateral out of the bridge to an account.
+    /// Move a collateral token out of escrow to an account.
     PayCollateral {
+        /// The token.
+        token: AccountId,
         /// The recipient.
         to: AccountId,
         /// The amount.
@@ -69,13 +85,145 @@ pub struct Outcome<T> {
     pub effects: Vec<Effect>,
 }
 
-/// The price of XMR in collateral.
+/// The price of XMR in a collateral token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct Price {
     /// Collateral units per 1 XMR (10^12 piconero).
     pub collateral_per_xmr: u128,
-    /// When the oracle set it.
+    /// When the feed set it.
     pub updated_at: Time,
+}
+
+/// A collateral token as a market holds it: its spec and its last price.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct MarketCollateral {
+    /// The token, feed and ratios.
+    pub spec: crate::CollateralSpec,
+    /// The last price its feed set.
+    pub price: Option<Price>,
+    /// Retired by the curator: its vaults take no more deposits, and no new
+    /// vault may post it.
+    pub retired: bool,
+}
+
+/// An operator's approval in a market.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct Approval {
+    /// The most the operator's vault may owe, handovers it accepted included.
+    pub cap: Piconero,
+}
+
+/// A change a curator proposes that waits for the market's timelock.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub enum Change {
+    /// Approve an operator, or raise its cap.
+    ApproveOperator {
+        /// The operator's account.
+        operator: AccountId,
+        /// Its cap.
+        cap: Piconero,
+    },
+    /// Replace the market's parameters.
+    SetParams(crate::MarketParams),
+    /// Accept another collateral token.
+    AddCollateral(crate::CollateralSpec),
+    /// Withdraw first-loss stake.
+    Unstake {
+        /// The amount, in the stake token.
+        amount: Collateral,
+    },
+}
+
+/// A proposed change and when it may be executed.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct PendingChange {
+    /// The change.
+    pub change: Change,
+    /// Anyone may execute it from then on.
+    pub executable_at: Time,
+}
+
+/// A market: vaults that mint the same zXMR under one curator's rules.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct Market {
+    /// Its identifier, which also names its zXMR token.
+    pub id: MarketId,
+    /// The account that opened it.
+    pub curator: AccountId,
+    /// Its rules.
+    pub params: crate::MarketParams,
+    /// The collateral tokens it accepts, in the order they were added.
+    pub collaterals: alloc::vec::Vec<MarketCollateral>,
+    /// Which of them the curator's stake is in.
+    pub stake_collateral: CollateralIndex,
+    /// The curator's first-loss stake, in that token.
+    pub stake: Collateral,
+    /// Approved operators.
+    pub approvals: alloc::collections::BTreeMap<AccountId, Approval>,
+    /// Changes waiting for the timelock.
+    pub pending: alloc::collections::BTreeMap<ChangeId, PendingChange>,
+}
+
+/// Where a handover stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub enum HandoverStatus {
+    /// Asked for; waiting for a vault to accept it.
+    Requested,
+    /// Accepted by `to`, which holds capacity for it; waiting for the old
+    /// reserve to pay the new one.
+    Accepted {
+        /// The accepting vault.
+        to: VaultId,
+        /// After this, the handover may be cancelled.
+        deadline: Time,
+    },
+    /// Paid and justified: the obligations moved to `to`. Waiting for its
+    /// operator to register the output's key image.
+    Paid {
+        /// The accepting vault.
+        to: VaultId,
+        /// The output that paid its reserve.
+        output: ReserveOutput,
+        /// After this, the accepting vault may be slashed.
+        deadline: Time,
+    },
+    /// The key image is registered.
+    Done {
+        /// The accepting vault.
+        to: VaultId,
+        /// The registered key image.
+        key_image: Hash,
+    },
+    /// Withdrawn or cancelled.
+    Cancelled,
+}
+
+/// A handover of obligations, and the XMR behind them, between two vaults of
+/// one market.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct Handover {
+    /// Its identifier.
+    pub id: HandoverId,
+    /// The vault handing over.
+    pub from: VaultId,
+    /// The zXMR obligations, and XMR, it hands over.
+    pub amount: Piconero,
+    /// The griefing bond the old operator locked, in the old vault's collateral token.
+    pub bond: Collateral,
+    /// Its state.
+    pub status: HandoverStatus,
+}
+
+/// Why a vault is winding down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub enum Exit {
+    /// Its operator chose to leave.
+    Leaving,
+    /// The curator removed its operator; it must owe nothing by `deadline`.
+    Removed {
+        /// After this, anyone may liquidate it.
+        deadline: Time,
+    },
 }
 
 /// Why a vault was liquidated.
@@ -88,6 +236,13 @@ pub enum LiquidationReason {
     },
     /// Collateral fell below the liquidation ratio.
     Undercollateralized,
+    /// Removed by the curator, it still owed zXMR at its removal deadline.
+    Removed,
+    /// It never registered the key image of a handover paid to its reserve.
+    UnregisteredHandover {
+        /// The handover.
+        handover: HandoverId,
+    },
 }
 
 /// A liquidated vault's frozen exchange rate.
@@ -99,10 +254,18 @@ pub struct Liquidation {
     pub collateral: Collateral,
     /// Obligations at liquidation: issued, to be issued and to be redeemed.
     pub obligations: u128,
-    /// After an under-collateralised liquidation, the most paid per XMR (in
-    /// collateral units): the price at liquidation plus the penalty. The rest
-    /// goes back to the operator. A slashed vault has no cap.
+    /// After an under-collateralised or removal liquidation, the most paid
+    /// per XMR (in collateral units): the price at liquidation plus the
+    /// penalties. The rest goes back to the operator. A slashed vault has no
+    /// cap.
     pub cap_per_xmr: Option<u128>,
+    /// First-loss stake drawn from the market to cover a shortfall, in the
+    /// stake token, paid out pro rata like the collateral.
+    pub stake_drawn: Collateral,
+    /// What is left of it.
+    pub stake_left: Collateral,
+    /// Who proved the theft, which receives the rounding left over after it.
+    pub reporter: Option<AccountId>,
 }
 
 /// A vault's state.
@@ -112,6 +275,8 @@ pub enum VaultStatus {
     Active,
     /// Liquidated: every obligation is settled from collateral at a fixed rate.
     Liquidated(Liquidation),
+    /// Closed by its operator, owing nothing; its outputs are released.
+    Closed,
 }
 
 /// A vault.
@@ -119,8 +284,12 @@ pub enum VaultStatus {
 pub struct Vault {
     /// Its identifier.
     pub id: VaultId,
+    /// The market it belongs to.
+    pub market: MarketId,
     /// The operator's LEZ account.
     pub operator: AccountId,
+    /// The collateral token it posts, by its place in the market's list.
+    pub collateral_index: CollateralIndex,
     /// The Monero standard address of the vault's reserve.
     pub reserve_address: Address,
     /// Collateral held for this vault.
@@ -131,6 +300,13 @@ pub struct Vault {
     pub to_be_issued: Piconero,
     /// zXMR burned for redemptions not yet paid.
     pub to_be_redeemed: Piconero,
+    /// Handovers it accepted and that are not paid yet: capacity it holds,
+    /// not owed to anyone yet.
+    pub to_be_received: Piconero,
+    /// Part of `issued` it asked to hand over, which redemptions cannot take.
+    pub handing_over: Piconero,
+    /// Why it is winding down, if it is.
+    pub exit: Option<Exit>,
     /// XMR in the vault's reserve: its registered, unspent outputs.
     pub held: Piconero,
     /// Whether the vault takes new deposits.
@@ -144,16 +320,22 @@ pub struct Vault {
 }
 
 impl Vault {
-    /// Everything the collateral backs.
+    /// Everything the collateral backs: what users are owed.
     pub fn obligations(&self) -> u128 {
         u128::from(self.issued) + u128::from(self.to_be_issued) + u128::from(self.to_be_redeemed)
+    }
+
+    /// The obligations plus the handovers it accepted: what its collateral
+    /// and cap must cover.
+    pub fn committed(&self) -> u128 {
+        self.obligations() + u128::from(self.to_be_received)
     }
 
     /// The liquidation, if the vault is liquidated.
     pub fn liquidation(&self) -> Option<&Liquidation> {
         match &self.status {
             VaultStatus::Liquidated(l) => Some(l),
-            VaultStatus::Active => None,
+            _ => None,
         }
     }
 }

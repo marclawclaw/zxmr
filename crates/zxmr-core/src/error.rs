@@ -87,6 +87,32 @@ pub enum Error {
     InvalidTerms,
     /// The vault's deposit terms are not the ones the depositor accepted.
     TermsChanged,
+    /// No such market.
+    UnknownMarket,
+    /// The market has no such collateral token.
+    UnknownCollateral,
+    /// The market already accepts this token.
+    DuplicateCollateral,
+    /// The curator retired this collateral token.
+    CollateralRetired,
+    /// The stake's token cannot be retired.
+    StakeCollateral,
+    /// No such pending change.
+    UnknownChange,
+    /// The change's timelock has not passed.
+    TimelockNotPassed,
+    /// The operator is not approved in the market.
+    NotApproved,
+    /// The operator already has an open vault in the market.
+    AlreadyHasVault,
+    /// This would take the vault past its operator's cap.
+    OverCap,
+    /// The market's first-loss stake would not cover its supply.
+    InsufficientStake,
+    /// The vault is winding down.
+    VaultExiting,
+    /// No such handover.
+    UnknownHandover,
     /// An amount overflowed.
     Overflow,
 }

@@ -14,6 +14,15 @@
 //! surrounding program must execute in the same transaction. Monero evidence
 //! is checked with [`zxmr_monero`] against a [`ChainView`].
 //!
+//! Vaults are grouped into markets ([`Bridge::open_market`], open to anyone).
+//! Each market mints its own zXMR and has a curator, who stakes first-loss
+//! collateral, approves and caps operators, lists collateral tokens with their
+//! price feeds, and changes its rules through a timelock ([`Bridge::propose`],
+//! [`Bridge::execute`]). Operators leave ([`Bridge::leave`]) or are removed
+//! ([`Bridge::remove_operator`]), wind down by redemptions or by handing their
+//! obligations to another vault ([`Bridge::request_handover`]), and close
+//! ([`Bridge::close_vault`]).
+//!
 //! The flows, as in the design:
 //!
 //! * **Deposit**: [`Bridge::request_deposit`], the user pays the vault's reserve and calls
@@ -27,9 +36,10 @@
 //! * **Theft**: anyone shows a spend of a registered key image with
 //!   [`Bridge::report_spend`]; unless the operator justifies it in time,
 //!   [`Bridge::slash`] liquidates the vault.
-//! * **Liquidation**: a slashed or under-collateralised vault's collateral is
-//!   shared pro rata among its obligations ([`Bridge::redeem_liquidated`] and
-//!   the default claims).
+//! * **Liquidation**: a slashed, under-collateralised or removed-and-late
+//!   vault's collateral, topped up from the market's stake if it falls short,
+//!   is shared pro rata among its obligations ([`Bridge::redeem_liquidated`]
+//!   and the default claims).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![deny(missing_docs)]
@@ -38,9 +48,11 @@ extern crate alloc;
 
 mod deposit;
 mod error;
+mod handover;
 #[cfg(feature = "sim")]
 pub mod ledger;
 mod liquidation;
+mod market;
 mod params;
 mod redeem;
 mod spend;
@@ -50,7 +62,7 @@ mod vault;
 
 pub use deposit::deposit_message;
 pub use error::Error;
-pub use params::Params;
+pub use params::{CollateralSpec, MarketParams, MAX_COLLATERALS, MAX_PERIOD, MAX_RATIO_BPS, MIN_CONFIRMATIONS};
 pub use spend::{spend_message, OutputClaim, OutputUse};
 pub use state::Bridge;
 pub use types::*;
