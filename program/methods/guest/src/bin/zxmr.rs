@@ -1,66 +1,109 @@
 //! The zXMR program on LEZ: the bonded-vault bridge of `zxmr-core`, its Monero
-//! light client, and an internal token ledger, kept in one actor (the
-//! program's PDA with seed "state"). See `zxmr_program_core` for the messages,
-//! the state and the prototype's trust assumptions (a trusted header relay,
-//! an internal ledger with a dev faucet).
+//! light client, and an internal token ledger, kept in a root actor and one
+//! actor per record. See `zxmr_program_core` for the messages, the state, the
+//! claims that carry records to the root, and the prototype's trust
+//! assumptions (no proof-of-work check, an internal ledger with a dev faucet).
 //!
 //! A refused message panics: the transaction fails and changes nothing.
 
 use lee_core::{
     account::{AccountId, Actor},
-    program::{PdaSeed, ReceiveInput, Response},
+    program::{PdaSeed, ReceiveInput, Response, SyncMessage},
 };
-use zxmr_core::{Context, Instruction, Program};
+use zxmr_core::monero::store::Partial;
+use zxmr_core::Instruction;
 use zxmr_program_core::{
-    state_seed, Checkpoint, Ledger, Message, State, TrustedRelay, CLOCK_UNITS_PER_SECOND, MAX_CLOCK_SKEW,
+    applies, record_account, record_seed, state_seed, Checkpoint, Claim, Message, Root, State, Write, MAX_CLOCK_SKEW,
 };
 
 lee_core::actor_entrypoint!(handle_message);
 
 fn handle_message(input: &ReceiveInput, message: Message) -> Response {
-    let state_actor = AccountId::for_public_pda(&input.receiver.program_account_id, &PdaSeed::new(state_seed()));
-    assert_eq!(input.receiver.account_id, state_actor, "zxmr: messages go to the program's state actor");
+    let program = input.receiver.program_account_id;
+    let root_actor = Actor::new(AccountId::for_public_pda(&program, &PdaSeed::new(state_seed())), program);
+    if let Message::Apply { key, expect, write } = message {
+        return apply(input, root_actor, &key, expect, write);
+    }
+    assert_eq!(input.receiver, root_actor, "zxmr: messages go to the program's root actor");
     match message {
-        Message::Initialize { checkpoint, relayer, admin } => {
+        Message::Initialize { checkpoint, admin } => {
             assert!(input.pre_state.is_empty(), "zxmr: already initialized");
             require_signer(input, admin);
             let checkpoint: Checkpoint = borsh::from_slice(&checkpoint).expect("zxmr: checkpoint encoding");
             let chain = checkpoint.chain().unwrap_or_else(|e| panic!("zxmr: checkpoint: {e:?}"));
-            let state = State {
-                program: Program::new(chain, CLOCK_UNITS_PER_SECOND),
-                relayer: *relayer.value(),
-                admin: *admin.value(),
-                ledger: Ledger::default(),
-            };
-            Response::set_state(borsh::to_vec(&state).expect("encodes"))
-        }
-        Message::Execute { caller, now, ix } => {
-            require_signer(input, caller);
-            let mut state = load(input);
-            let ix: Instruction = borsh::from_slice(&ix).expect("zxmr: instruction encoding");
-            // `Program` fills in `monero_tip` from its light client.
-            let ctx = Context { caller: *caller.value(), now, monero_tip: None };
-            if matches!(ix, Instruction::SubmitHeader { .. }) {
-                assert_eq!(ctx.caller, state.relayer, "zxmr: only the relayer submits headers");
+            let state = State::new(chain);
+            let root = Root { head: state.program.head(), admin: *admin.value() };
+            let mut response = Response::set_state(borsh::to_vec(&root).expect("encodes"));
+            for (key, value) in state.records() {
+                let write = value.map_or(Write::Delete, Write::Put);
+                response = response.send(apply_message(program, key, None, write));
             }
-            let out = state.program.execute(&ctx, ix, &TrustedRelay).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
-            state.ledger.apply(&out.effects).unwrap_or_else(|e| panic!("zxmr: ledger: {e:?}"));
-            Response::set_state(borsh::to_vec(&state).expect("encodes"))
+            response
+        }
+        Message::Execute { caller, now, ix, claims } => {
+            require_signer(input, caller);
+            let ix: Instruction = borsh::from_slice(&ix).expect("zxmr: instruction encoding");
+            let (root, mut state) = load(input, &claims);
+            state.execute(*caller.value(), now, ix).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
+            finish(program, root, &state, claims)
                 .try_timestamp_window(now..now.saturating_add(MAX_CLOCK_SKEW))
                 .expect("zxmr: time window")
         }
-        Message::Fund { caller, token, amount } => {
+        Message::Fund { caller, token, amount, claims } => {
             require_signer(input, caller);
-            let mut state = load(input);
-            state.ledger.fund(*token.value(), *caller.value(), amount).unwrap_or_else(|e| panic!("zxmr: ledger: {e:?}"));
-            Response::set_state(borsh::to_vec(&state).expect("encodes"))
+            let (root, mut state) = load(input, &claims);
+            state.fund(*token.value(), *caller.value(), amount).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
+            finish(program, root, &state, claims)
         }
+        Message::Apply { .. } => unreachable!("handled above"),
     }
 }
 
-fn load(input: &ReceiveInput) -> State {
+/// The root and a strict partial state holding the claimed records.
+fn load(input: &ReceiveInput, claims: &[Claim]) -> (Root, State) {
     assert!(!input.pre_state.is_empty(), "zxmr: not initialized");
-    borsh::from_slice(&input.pre_state).expect("zxmr: state encoding")
+    let root: Root = borsh::from_slice(&input.pre_state).expect("zxmr: root encoding");
+    let mut state = State::partial(root.head.clone());
+    for (i, c) in claims.iter().enumerate() {
+        assert!(i == 0 || claims[i - 1].key < c.key, "zxmr: claims must be in strictly increasing key order");
+        state.load(&c.key, c.value.as_deref()).unwrap_or_else(|e| panic!("zxmr: claim {i}: {e:?}"));
+    }
+    state.make_strict();
+    (root, state)
+}
+
+/// The new root, and an `Apply` to every claimed record: each checks its
+/// claim and stores what the run left.
+fn finish(program: AccountId, mut root: Root, state: &State, claims: Vec<Claim>) -> Response {
+    root.head = state.program.head();
+    let mut response = Response::set_state(borsh::to_vec(&root).expect("encodes"));
+    let writes = applies(&claims, state).unwrap_or_else(|k| panic!("zxmr: changed record {k:02x?} not claimed"));
+    for (key, expect, write) in writes {
+        response = response.send(apply_message(program, key, expect, write));
+    }
+    response
+}
+
+fn apply_message(program: AccountId, key: Vec<u8>, expect: Option<Vec<u8>>, write: Write) -> SyncMessage {
+    let seed = PdaSeed::new(record_seed(&key));
+    let to = Actor::new(AccountId::new(record_account(program.value(), &key)), program);
+    SyncMessage::new(to, &Message::Apply { key, expect, write }).with_pda_seeds([seed])
+}
+
+/// A record checks its claim and stores its new value, on the root's word
+/// alone.
+fn apply(input: &ReceiveInput, root: Actor, key: &[u8], expect: Option<Vec<u8>>, write: Write) -> Response {
+    assert_eq!(input.from, Some(root), "zxmr: records take writes from the root alone");
+    assert!(input.is_authorized(), "zxmr: the root must name the record's seed");
+    let program = input.receiver.program_account_id;
+    assert_eq!(*input.receiver.account_id.value(), record_account(program.value(), key), "zxmr: wrong record");
+    let held: &[u8] = &input.pre_state;
+    assert_eq!(expect.as_deref().unwrap_or(&[]), held, "zxmr: record {key:02x?} does not hold what was claimed");
+    match write {
+        Write::Keep => Response::keep_state(),
+        Write::Put(v) => Response::set_state(v),
+        Write::Delete => Response::set_state(Vec::new()),
+    }
 }
 
 /// The transaction carries `who`'s signature over its actor under this program.

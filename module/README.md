@@ -63,9 +63,14 @@ LEZ 0.2 `lez_core` cannot be built by the current module builder.
 ## Not done
 
 * The module has not been loaded in `logoscore` or Basecamp.
-* The program is a prototype (trusted header relay, internal token ledger,
-  state in one account): see `program/README.md`. Instructions that check
-  Monero evidence exceed LEZ's cycle cap there today.
+* The module pins `zxmr-core` at `9545d6d`, before the program kept each
+  record in its own account. The program now needs every `Execute` to carry
+  the records it uses as claims, found by a dry run on records fetched from
+  LEZ, and the record accounts declared; `submit` and `state` do not do that
+  yet. A message that creates a record also needs PDA admission evidence,
+  which `lez_core`'s public send cannot attach. See `program/README.md`.
+* The program is a prototype (no proof-of-work check, internal token
+  ledger): see `program/README.md`.
 
 ## Build and test
 

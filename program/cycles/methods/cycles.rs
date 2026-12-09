@@ -88,14 +88,23 @@ fn main() {
         black_box(v.inclusion.block(&v.tx_hash).unwrap());
     });
 
-    // Whole instructions: Program::execute from the state before each, and
-    // the cost of decoding and re-encoding that state.
+    // Whole instructions, as the program's root runs them: load the records
+    // claimed into a strict partial state, execute, and collect what changed
+    // and the new head.
     let steps: Vec<u8> = env::read();
     let steps: Vec<Step> = borsh::from_slice(&steps).unwrap();
     for step in steps {
+        use zxmr_monero::store::Partial;
         let mut program: Option<zxmr_core::Program> = None;
-        time(&format!("{}: decode state ({} B)", step.name, step.program.len()), &mut || {
-            program = Some(borsh::from_slice(&step.program).unwrap());
+        let bytes: usize = step.claims.iter().map(|(k, v)| k.len() + v.as_ref().map_or(0, Vec::len)).sum();
+        time(&format!("{}: load {} records ({} B)", step.name, step.claims.len(), bytes), &mut || {
+            let head: zxmr_core::ProgramHead = borsh::from_slice(&step.head).unwrap();
+            let mut p = zxmr_core::Program::partial(head);
+            for (k, v) in &step.claims {
+                p.load(k, v.as_deref()).unwrap();
+            }
+            p.make_strict();
+            program = Some(p);
         });
         let mut program = program.unwrap();
         let ix: zxmr_core::Instruction = borsh::from_slice(&step.instruction).unwrap();
@@ -104,9 +113,14 @@ fn main() {
         time(&format!("{}: execute", step.name), &mut || {
             program.execute(&ctx, ix.take().unwrap(), &zxmr_monero::sim::UncheckedPow).unwrap();
         });
-        time(&format!("{}: encode state", step.name), &mut || {
-            black_box(borsh::to_vec(&program).unwrap());
+        let mut changed = 0;
+        time(&format!("{}: write back", step.name), &mut || {
+            let mut changes = Vec::new();
+            program.changes(&mut changes);
+            changed = changes.len();
+            black_box((changes, borsh::to_vec(&program.head()).unwrap()));
         });
+        time(&format!("{}: {} of the records written", step.name, changed), &mut || {});
     }
     env::commit(&out);
 }
@@ -114,7 +128,8 @@ fn main() {
 #[derive(borsh::BorshDeserialize)]
 struct Step {
     name: String,
-    program: Vec<u8>,
+    head: Vec<u8>,
+    claims: Vec<(Vec<u8>, Option<Vec<u8>>)>,
     caller: [u8; 32],
     now: u64,
     instruction: Vec<u8>,

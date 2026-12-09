@@ -7,15 +7,18 @@ use zxmr_core::{
 };
 use zxmr_monero::{
     sim::{random_key_image, SimChain, SimTxBuilder, SimWallet, UncheckedPow},
+    store::run_loading,
     PICONERO_PER_XMR as XMR,
 };
 
-/// One instruction to time: the program's state before it, its caller and
-/// time, and the instruction (all borsh).
+/// One instruction to time: the program's head and the records it uses (as
+/// a client's dry run finds them), its caller and time, and the instruction
+/// (all borsh).
 #[derive(borsh::BorshSerialize)]
 pub struct Step {
     pub name: String,
-    pub program: Vec<u8>,
+    pub head: Vec<u8>,
+    pub claims: Vec<(Vec<u8>, Option<Vec<u8>>)>,
     pub caller: [u8; 32],
     pub now: u64,
     pub instruction: Vec<u8>,
@@ -32,9 +35,20 @@ impl Run {
     /// Run `ix` as `caller`, recording it under `name` if given.
     fn run(&mut self, name: Option<&str>, caller: [u8; 32], ix: Instruction) -> Returned {
         if let Some(name) = name {
+            self.program.settle();
+            let records: std::collections::BTreeMap<_, _> = self.program.records().into_iter().collect();
+            let head = self.program.head();
+            let ctx = Context { caller, now: self.now, monero_tip: None };
+            let (_, _, claims) = run_loading(
+                || Program::partial(head.clone()),
+                |k| Ok::<_, ()>(records.get(k).cloned().flatten()),
+                |p| p.execute(&ctx, ix.clone(), &UncheckedPow).map(drop),
+            )
+            .unwrap();
             self.steps.push(Step {
                 name: name.into(),
-                program: borsh::to_vec(&self.program).unwrap(),
+                head: borsh::to_vec(&head).unwrap(),
+                claims,
                 caller,
                 now: self.now,
                 instruction: borsh::to_vec(&ix).unwrap(),
@@ -72,12 +86,16 @@ pub fn steps() -> Vec<Step> {
     let now = sim.chain.tip().timestamp;
     let mut r = Run { program: Program::new(sim.chain.clone(), 1), sim, now, steps: Vec::new() };
 
+    let block = r.sim.mine(&[]);
+    let (header, tx_root, tx_count) = r.sim.submission(&block);
+    r.run(Some("SubmitHeader"), operator, Instruction::SubmitHeader { header, tx_root, tx_count });
+
     let mut params = MarketParams::with_defaults(1);
     params.timelock = 10;
     let spec =
         CollateralSpec { token: [9; 32], feed: operator, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
     let market = id(r.run(
-        None,
+        Some("OpenMarket"),
         operator,
         Instruction::OpenMarket { params, collaterals: vec![spec], stake_index: 0, stake: 1_000_000_000 },
     ));
@@ -88,7 +106,7 @@ pub fn steps() -> Vec<Step> {
     ));
     r.now += 11;
     r.run(None, operator, Instruction::Execute { market, change });
-    r.price(operator);
+    r.run(Some("SetPrice"), operator, Instruction::SetPrice { market: 1, index: 0, collateral_per_xmr: 300_000_000 });
 
     let reserve = SimWallet::random(&mut rng);
     let user = SimWallet::random(&mut rng);

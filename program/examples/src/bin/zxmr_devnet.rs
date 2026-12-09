@@ -2,22 +2,25 @@
 //! decoder for its state.
 //!
 //! zxmr_devnet checkpoint                      hex for `initialize --checkpoint`
-//! zxmr_devnet header <n>                      hex for `execute --ix`: the n-th synthetic header (from 1)
+//! zxmr_devnet header <n>                      hex of the n-th synthetic header instruction (from 1)
 //! zxmr_devnet ix '<json>'                     hex of any zxmr_core::Instruction given as JSON
 //! zxmr_devnet open-market <curator> <token>   OpenMarket: one collateral `token` priced by the curator
 //! zxmr_devnet register-vault <operator>       RegisterVault in market 0 with a synthetic reserve wallet
-//! zxmr_devnet message '<json>' <caller> <now> the whole `execute` message bytes, hex
-//! zxmr_devnet state-account <program>         the state actor's account (base58)
+//! zxmr_devnet state-account <program>         the root actor's account (base58)
 //! zxmr_devnet hex <base58>                    an account id in hex
 //! zxmr_devnet now                             the current time in LEZ milliseconds
-//! zxmr_devnet decode <state-hex>              the state, as a summary
+//! zxmr_devnet decode <root-hex>               the root actor's state, as a summary
+//!
+//! An `execute` message carries the records it uses, which only a dry run
+//! against the deployed records can tell: the smoke client (`program/smoke`)
+//! or the module's `Zxmr::submit` sends them.
 //!
 //! Accounts are base58 (optionally `Public/`) or 64 hex characters.
 
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{reserve_message, CollateralSpec, DepositTerms, Instruction, MarketParams};
 use zxmr_monero::sim::SimWallet;
-use zxmr_program_core::{devnet, state_account, State};
+use zxmr_program_core::{devnet, state_account, Root};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -31,17 +34,6 @@ fn main() {
             print_ix(&ix);
         }
         Some("ix") => print_ix(&parse(arg(1))),
-        Some("message") => {
-            let ix = borsh::to_vec(&parse(arg(1))).unwrap();
-            let caller = account(arg(2));
-            let now: u64 = arg(3).parse().unwrap_or_else(|_| usage());
-            let mut m = vec![1u8];
-            m.extend(caller);
-            m.extend(now.to_le_bytes());
-            m.extend((ix.len() as u32).to_le_bytes());
-            m.extend(ix);
-            println!("{}", hex::encode(m));
-        }
         Some("open-market") => {
             let (curator, token) = (account(arg(1)), account(arg(2)));
             let mut params = MarketParams::with_defaults(1000);
@@ -72,21 +64,14 @@ fn main() {
         ),
         Some("decode") => {
             let bytes = hex::decode(arg(1).trim()).expect("hex");
-            let s: State = borsh::from_slice(&bytes).expect("a zxmr state");
-            let tip = s.program.chain.tip();
-            let b = &s.program.bridge;
+            let r: Root = borsh::from_slice(&bytes).expect("a zxmr root");
+            let tip = r.head.chain.tip;
             let summary = serde_json::json!({
                 "bytes": bytes.len(),
                 "tip": { "height": tip.height, "hash": hex::encode(tip.hash) },
-                "relayer": hex::encode(s.relayer),
-                "markets": (0..8).filter_map(|m| b.market(m)).map(|m| serde_json::json!({
-                    "id": m.id, "curator": hex::encode(m.curator),
-                    "prices": m.collaterals.iter().map(|c| c.price.map(|p| p.collateral_per_xmr.to_string())).collect::<Vec<_>>(),
-                })).collect::<Vec<_>>(),
-                "vaults": (0..8).filter_map(|v| b.vault(v)).map(|v| serde_json::json!({
-                    "id": v.id, "market": v.market, "operator": hex::encode(v.operator), "collateral": v.collateral.to_string(),
-                })).collect::<Vec<_>>(),
-                "escrow": s.ledger.escrow.iter().map(|(t, a)| (hex::encode(t), a.to_string())).collect::<Vec<_>>(),
+                "indexed_from": r.head.chain.base,
+                "next_id": r.head.bridge.next_id,
+                "admin": hex::encode(r.admin),
             });
             println!("{}", serde_json::to_string_pretty(&summary).unwrap());
         }

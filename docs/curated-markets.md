@@ -58,7 +58,8 @@ Market {
     stake,                 // the curator's first-loss collateral
     approvals: { operator -> Approval { cap } },
     pending: { id -> (change, executable_at) },  // expires a timelock later
-    caught_up_since,       // when the light client last caught up after a stall
+    supply,                // its zXMR issued or being issued, over its vaults
+    operating_liable,      // what its active vaults owe: the base of stake shares
 }
 ```
 

@@ -175,9 +175,13 @@ pub struct Market {
     pub approvals: alloc::collections::BTreeMap<AccountId, Approval>,
     /// Changes waiting for the timelock.
     pub pending: alloc::collections::BTreeMap<ChangeId, PendingChange>,
-    /// When the light client last caught up after falling more than
-    /// `max_chain_lag` behind (see [`crate::Bridge::chain_advanced`]).
-    pub caught_up_since: Time,
+    /// Its zXMR in circulation or about to be: issued plus deposits in
+    /// progress, over all its vaults (see [`crate::Bridge::market_supply`]).
+    /// Kept by the bridge as vaults change.
+    pub supply: u128,
+    /// What its operating (active) vaults owe ([`Vault::liable`]), kept the
+    /// same way: the base of each vault's share of the stake.
+    pub operating_liable: u128,
 }
 
 /// Where a handover stands.
@@ -373,6 +377,12 @@ pub struct Vault {
     pub open_challenges: u32,
     /// Active, liquidated, or closed by its operator.
     pub status: VaultStatus,
+    /// Key images of its live registered outputs, as of the last
+    /// instruction (an index kept by the bridge).
+    pub live_outputs: alloc::vec::Vec<Hash>,
+    /// Handovers paid to it whose key image is not registered yet, as of
+    /// the last instruction (an index kept by the bridge).
+    pub paid_handovers: alloc::vec::Vec<HandoverId>,
 }
 
 impl Vault {

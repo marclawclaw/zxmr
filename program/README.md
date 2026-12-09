@@ -6,29 +6,29 @@ CLI or LEZ's wallet; the program does not depend on SPEL.
 
 > **Prototype.** It differs from the design in the main README:
 >
-> * **Trusted relay.** Headers (`SubmitHeader`) are accepted only from the
->   `relayer` account fixed at initialization, and their proof of work is
->   **not checked** (`TrustedRelay` accepts any). Whoever holds the relayer
->   key decides which Monero chain the bridge believes, so it can mint
->   against payments that never happened. This is not the design target: that
->   is header verification by LEZ nodes (RandomX is far beyond a program's
->   cycle budget). Linkage, median timestamps and difficulty are still checked.
+> * **No proof of work: insecure.** Anyone may submit headers
+>   (`SubmitHeader`), and the heaviest chain wins, but their proof of work is
+>   **not checked** (`UncheckedPow` accepts any). So anyone can forge a chain
+>   heavier than Monero's, with blocks holding whatever transactions they like,
+>   and mint zXMR against payments that never happened. Linkage, median
+>   timestamps and difficulty are still checked. The design target is header
+>   verification by LEZ nodes (RandomX is far beyond a program's cycle
+>   budget).
 > * **Internal ledger, not tokens.** zXMR and collateral are balances inside
 >   the program's state (`Ledger`), and `Fund` mints collateral to anyone, as a
 >   devnet faucet. The bridge's `Effect`s (mint, burn, lock, pay) move those
->   balances. Real token-program calls are not wired.
-> * **One state blob.** Everything lives in one actor state, and the light
->   client is never pruned (each header adds 160 bytes).
+>   balances, all in `Ledger::apply`. Real token-program calls are not wired.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `zxmr_program_core/` | The message, the state, the ledger, the PDA; `devnet` builds a synthetic Monero chain. Host and guest share it. |
+| `zxmr_program_core/` | The message, the root, the state and its records, the ledger, the PDAs, the dry run; `devnet` builds a synthetic Monero chain. Host and guest share it. |
 | `methods/guest/src/bin/zxmr.rs` | The guest: `lee_core::actor_entrypoint!` over `Message`. |
 | `methods/` | Builds the guest with `risc0_build` (locally, no Docker). |
-| `smoke/` | Deploys the guest to a sequencer and drives it end to end. |
-| `examples/` (`zxmr_devnet`) | Encodes checkpoints, headers, instructions and messages; derives the state account; decodes state. |
+| `smoke/` | Deploys the guest to a sequencer and drives it end to end, dry-running each message for its claims. |
+| `examples/` (`zxmr_devnet`) | Encodes checkpoints, headers and instructions; derives the root account; decodes the root. |
+| `cycles/` | Times the Monero checks and each instruction, state handling included, in the RISC Zero executor. |
 | `zxmr-idl.json` | SPEL IDL of `Message` (`make idl`). |
 
 ## Interface
@@ -39,18 +39,42 @@ A program is addressed by its **program account**: the header account
 `spel deploy` (or the program loader) prints, not its ImageID. Each deploy is
 a new program with its own state.
 
-All state is one actor state held by the **state account**, the program's
-public PDA with seed `"state"` zero-padded to 32 bytes:
+The state is kept in many accounts, all public PDAs of the program, as
+`SHA-256("/LEE/v0.2/AccountId/PDA/" ‖ [0u8; 8] ‖ program ‖ seed)`:
 
-```text
-state_account = AccountId::for_public_pda(program, PdaSeed::new(*b"state\0\0…\0"))
-              = SHA-256("/LEE/v0.2/AccountId/PDA/" ‖ [0u8; 8] ‖ program ‖ seed)
-```
+* the **root** (`state_account`, `zxmr_devnet state-account <program>`),
+  seed `"state"` zero-padded to 32 bytes, holds the small `Root`: the light
+  client's tip and how far down its height index reaches, the bridge's next
+  identifier and the light client's stalls, and the admin. Every message from
+  a transaction goes to the actor `(root, program)`: it is the transaction's
+  **root**, so `root_mention` is its index in the account list.
+* each **record** (`record_account`), seed `SHA-256(key)`, holds one record:
+  a market, a vault, a deposit, a registered output, a header, the main
+  chain's difficulty window, a balance... Its data is the record's borsh; an
+  absent record has none. A record's *stored key* is its table's tag byte then
+  the borsh of its key (tags in `zxmr_monero::chain::tags`,
+  `zxmr_core::tags`, `zxmr_program_core::tags`).
 
-(`zxmr_program_core::state_account`, `zxmr_devnet state-account <program>`.)
-Every message goes to the actor `(state_account, program)`: that is the
-transaction's **root**, so `root_mention` is its index in the account list.
-The guest refuses a message sent to any other actor.
+An actor reads only its own state, so a message carries **claims**, the
+stored key and value of every record it uses, in key order. The root loads
+them into a strict partial state, runs the message, and panics if the run
+uses a record not claimed. It then sends each claimed record, in the same
+transaction, a synchronous `Apply { key, expect, write }` with the record's
+PDA seed: the record checks it holds `expect` and stores `write` (keep, put
+or delete), and takes `Apply` from the root alone. A false claim fails the
+transaction.
+
+A client finds the claims with a **dry run**: it runs the message on a
+partial state, fetching each record the run asks for from the sequencer, and
+again until it asks for nothing new (`zxmr_program_core::dry_run`, over
+`zxmr_monero::store::run_loading`); the records the last run used are the
+claims. The transaction declares the root, each claimed record's account
+(without authority, with `PublicAccountEvidence::Pda { program, seed }`) and
+the caller. Anyone may thus submit headers, and a header needs only about
+four records: the main window, the new entry, the height index slot and a
+seed. The light client keeps 21,600 blocks (about 30 days) in its height
+index and prunes what falls below; forks may start up to 160 blocks below
+the tip.
 
 ### Messages
 
@@ -59,33 +83,21 @@ fields:
 
 | Tag | Message | Fields |
 | --- | --- | --- |
-| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`), `relayer: AccountId`, `admin: AccountId` |
-| 1 | `Execute` | `caller: AccountId`, `now: u64` (ms), `ix: Vec<u8>` (borsh of `zxmr_core::Instruction`) |
-| 2 | `Fund` | `caller: AccountId`, `token: AccountId`, `amount: u128` (devnet faucet) |
+| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`), `admin: AccountId` |
+| 1 | `Execute` | `caller: AccountId`, `now: u64` (ms), `ix: Vec<u8>` (borsh of `zxmr_core::Instruction`), `claims: Vec<Claim>` |
+| 2 | `Fund` | `caller: AccountId`, `token: AccountId`, `amount: u128`, `claims: Vec<Claim>` (devnet faucet) |
+| 3 | `Apply` | `key: Vec<u8>`, `expect: Option<Vec<u8>>`, `write: Write`: from the root to a record only |
 
-`AccountId` is 32 bytes, `Vec<u8>` a `u32` LE length then the bytes. So
-`Execute` is
-
-```text
-0x01 ‖ caller (32) ‖ now (u64 LE) ‖ len(ix) (u32 LE) ‖ ix
-```
-
-For example, caller `7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain`, now
-1765281600000, and `Instruction::Execute { market: 1, change: 2 }` (borsh
-`05 0100000000000000 0200000000000000`):
+`AccountId` is 32 bytes, `Vec<u8>` a `u32` LE length then the bytes, a
+`Claim` its `key: Vec<u8>` then `value: Option<Vec<u8>>`. So `Execute` is
 
 ```text
-01
-6060d0087b51759e8a0c646ad897664728f32dbc1acde8f339e64c81d085890b
-0092fb029b010000
-11000000
-050100000000000000 0200000000000000
+0x01 ‖ caller (32) ‖ now (u64 LE) ‖ len(ix) (u32 LE) ‖ ix ‖ count (u32 LE) ‖ claims
 ```
 
-`zxmr_devnet message '{"op":"execute","market":1,"change":2}' <caller> <now>`
-prints it. (JSON instructions that carry a `u128` do not parse yet: serde
-cannot buffer one in `Instruction`'s internally tagged JSON. Borsh is
-unaffected.)
+`Initialize` declares the root and the accounts of the records the
+checkpoint starts with (`State::new(chain).records()`): the tip's entry and
+height index slot, the main window and the seeds.
 
 ### Signers
 
@@ -93,23 +105,14 @@ The `caller` of `Execute` and `Fund`, and the `admin` of `Initialize`, must
 sign the transaction, and their actor under this program,
 `(caller, program)`, must be in the access list as a signer
 (`Authority::Signer`): the guest checks that this actor is among the root
-grants. The state actor itself is listed without authority. The first
-transaction (`Initialize`) creates the state account, so it carries the
-PDA's admission evidence (`PublicAccountEvidence::Pda { program, seed }`).
-Later ones need none.
+grants. The root and the records are listed without authority, each with its
+PDA's admission evidence (`PublicAccountEvidence::Pda { program, seed }`),
+which a transaction needs for every PDA it creates.
 
-Through the `lez_core` module's
-`send_generic_public_transaction(account_ids, root_mention, signing_requirements, message, …)`:
-
-| | `account_ids` | `signing_requirements` | `actor_state_program_account_ids_hex` |
-| --- | --- | --- | --- |
-| 0 | state account | `false` | program account |
-| 1 | caller | `true` | program account |
-
-with `root_mention = 0` and `message` the borsh above. The module's
-public path does not pass PDA admission evidence, so `Initialize` must be
-sent another way (the smoke client, or `spel send`); everything after it
-works through the module.
+The `lez_core` module's `send_generic_public_transaction` cannot attach PDA
+evidence, which a message needs for each record it creates (a new market,
+vault, request, header...). Until it can, such messages go through the smoke
+client's path (raw transactions) or SPEL.
 
 ### Time
 
@@ -126,59 +129,37 @@ timelocks, deadlines and Monero header timestamps (seconds × 1000).
 
 ### State
 
-The state account's actor state under the program is borsh of
-`zxmr_program_core::State`:
-
-```rust
-struct State {
-    program: zxmr_core::Program, // first: decode a Program from the prefix
-    relayer: [u8; 32],
-    admin: [u8; 32],
-    ledger: Ledger,
-}
-```
-
-Read it with the sequencer's JSON-RPC `getAccount` (params
-`["<state account, base58>"]`):
-
-```json
-{"nonce": 0, "data": {"actor_states": {"<program account, base58>": [1, 0, 0, 0, …]}}}
-```
-
-`actor_states` is keyed by program account; this program's entry is the
-borsh above, as an array of byte values. `getAccountView` on the actor
-`(state_account, program)` returns the same account with only that actor
-state. Borsh decoding a `Program` from the start of those bytes ignores the
-rest. `zxmr_devnet decode <hex>` prints a summary.
+The root's actor state under the program is borsh of `Root`; each record's
+is borsh of the record. Read one with the sequencer's JSON-RPC `getAccount`
+(params `["<account, base58>"]`) or `getAccountView` on the actor
+`(account, program)`; `zxmr_devnet decode <hex>` summarizes the root.
 
 ## Measured (LEZ v0.4.1, local standalone sequencer)
 
-The guest binary is 1.35 MB, deployed as 14 program-loader segments of
-96 KiB. Gas for execution is RISC Zero cycles; a transaction may use at most
-10,000,000 (`MAX_GAS_EXEC`); storage gas is bytes written.
+The guest is deployed as 18 program-loader segments of 96 KiB. Gas for
+execution is RISC Zero cycles, summed over the transaction's messages, the
+records' `Apply` messages included; a transaction may use at most 10,000,000
+(`MAX_GAS_EXEC`). Storage gas is the transaction's bytes; a block takes at
+most 1,000,000 (`MAX_GAS_STOR`), so a transaction is under 1 MB. LEZ v0.4.1
+sets no limit on an account's size or on the accounts a transaction declares
+besides those.
 
-| Message | Message bytes | Exec gas (cycles) | Storage gas |
-| --- | ---: | ---: | ---: |
-| `Initialize` (735-block checkpoint) | 47,157 | 2,898,423 | 47,727 |
-| `Execute` `SubmitHeader` | 133 | 3,750,754 | 638 |
-| `Fund` | 81 | 3,253,798 | 586 |
-| `Execute` `OpenMarket` | 284 | 3,265,682 | 789 |
-| `Execute` `Propose` (`ApproveOperator`) | 95 | 3,422,957 | 600 |
-| `Execute` `Execute` (the change) | 62 | 3,273,094 | 567 |
-| `Execute` `SetPrice` | 72 | 3,269,231 | 577 |
-| `Execute` `RegisterVault` | 209 | **over 10,000,000: reverts** | 714 |
+| Message | Records | Message bytes | Exec gas | Before the split |
+| --- | ---: | ---: | ---: | ---: |
+| `Initialize` (735-block checkpoint) | 5 | 47,125 | 1,362,769 | 2,898,423 |
+| `Execute` `SubmitHeader` | 4 | 12,033 | 924,843 | 3,750,754 |
+| `Fund` | 1 | 156 | 94,971 | 3,253,798 |
+| `Execute` `OpenMarket` | 3 | 431 | 213,977 | 3,265,682 |
+| `Execute` `Propose` (`ApproveOperator`) | 1 | 437 | 101,207 | 3,422,957 |
+| `Execute` `Execute` (the change) | 1 | 461 | 106,065 | 3,273,094 |
+| `Execute` `SetPrice` | 1 | 454 | 101,153 | 3,269,231 |
+| `Execute` `RegisterVault` | 6 | 862 | 3,182,856 | over 10,000,000: reverted |
 
-The fresh state is 117,800 bytes. Most of each message's cost is decoding
-and re-encoding the whole state, about 3.2M cycles at this size. So the cost
-grows with the state: the light client adds 160 bytes per header and is
-never pruned.
-
-**`RegisterVault` did not fit** in the build measured above, whose curve
-arithmetic was not accelerated. The guest now links risc0's accelerated
-`curve25519-dalek` and `crypto-bigint`, as LEZ's own guests do, with a copy
-of `monero-ed25519` that builds with them (`vendor/monero-ed25519`), and the
-Monero checks skip work they repeated. These numbers have not been taken on
-the sequencer again yet; `cycles/` measures them in the RISC Zero executor.
+"Before" is the single-state program, without accelerated curve arithmetic
+for `RegisterVault`. A message with one record costs about 100k in all, so
+an `Apply` costs some tens of thousands of cycles. A header carries the main
+chain's difficulty window (about 12 KB here, at most 14 KB) twice, in its
+claim and its write, so most of its gas goes to moving those bytes.
 
 ### Cycles of the Monero checks (`cycles/`)
 
@@ -206,20 +187,29 @@ as the program is built, and one without.
 | Transaction parse | 80,654 | 80,654 |
 | Inclusion proof | 37,363 | 37,363 |
 
-`Program::execute` alone, from the state before each instruction:
+Each instruction as the root runs it (accelerated guest): loading the
+records a dry run claimed into a strict partial state, `Program::execute`,
+and collecting the changed records and the new head. Before the split, the
+whole state (118 to 129 KB) was decoded and re-encoded instead:
 
-| Instruction | Unaccelerated | Accelerated |
-| --- | ---: | ---: |
-| `RegisterVault` | 10,294,409 | 2,801,659 |
-| `RequestDeposit` | 73,492 | 73,492 |
-| `ProveDeposit` | 10,621,883 | 2,922,456 |
-| `RegisterDepositKeyImage` | 11,283,363 | 3,094,837 |
-| `RequestRedemption` | 6,772,701 | 1,921,447 |
-| `JustifySpend` (a redemption and change) | 32,267,826 | 8,768,043 |
+| Instruction | Records claimed | Load | Execute | Write back | Before: decode + encode |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `SubmitHeader` | 4 (11.9 KB) | 68,086 | 102,223 | 52,043 | 2,408,823 (execute 502,499) |
+| `OpenMarket` | 1 | 5,218 | 2,724 | 2,976 | 2,412,526 |
+| `SetPrice` | 1 | 10,708 | 2,445 | 4,042 | 2,418,742 |
+| `RegisterVault` | 4 | 13,040 | 2,804,828 | 4,274 | 2,569,976 |
+| `RequestDeposit` | 4 | 17,656 | 78,543 | 6,418 | 2,424,646 |
+| `ProveDeposit` | 9 | 26,119 | 2,927,942 | 8,571 | 2,519,831 |
+| `RegisterDepositKeyImage` | 6 | 23,057 | 3,100,088 | 5,933 | 2,682,555 |
+| `RequestRedemption` | 4 | 18,089 | 1,925,347 | 6,008 | 2,682,523 |
+| `JustifySpend` (a redemption and change) | 13 | 33,461 | 8,779,349 | 12,361 | 2,620,844 |
 
-Decoding and re-encoding the whole state (118 to 129 KB here) adds 2.4M to
-2.6M cycles to each, until the state is split. Before these changes, with
-acceleration, a payment proof cost 8.9M and a key image proof 5.3M.
+So `RegisterVault` spends about 17k cycles on storage and 2.8M on curve
+arithmetic (the reserve address's checks and its signature), where it spent
+2.57M on storage before. A header no longer walks the light client: it loads
+the main chain's difficulty window (one record, about 14 KB at most) and
+writes it back. Each claimed record also costs the transaction one `Apply`
+message to its actor, measured on the sequencer below.
 
 What changed besides acceleration:
 
@@ -235,7 +225,7 @@ What changed besides acceleration:
   it is, checking the key image's torsion once instead of twice.
 * Basepoint tables (`precomputed-tables`) for fixed-base multiplications.
 
-`JustifySpend` still does not fit with the state around it: each payment
+`JustifySpend` still does not fit: each payment
 proof costs 2.7M and the change's key image proof 3.1M. Splitting it into
 one message per claimed output, with the change key image registered on its
 own as a deposit's is, would keep every message under about 3.2M of checks.
@@ -280,10 +270,10 @@ make smoke PAYER=7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain
 ```
 
 It deploys the guest (about four minutes: one segment per 15 s block),
-initializes from a synthetic checkpoint whose tip is the wall clock, relays
+initializes from a synthetic checkpoint whose tip is the wall clock, submits
 two headers, funds collateral, opens a market, proposes and executes an
-operator approval, sets a price, tries to register a vault (it runs out of
-cycles: see Measured), and checks the state.
+operator approval, sets a price, registers a vault, and checks the records.
+Each message is dry-run first for its claims.
 `PROGRAM=<address>` skips the deploy, but a program initializes once, so
 the run then stops at `Initialize`.
 

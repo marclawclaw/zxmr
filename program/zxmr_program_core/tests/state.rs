@@ -1,39 +1,100 @@
+use std::collections::BTreeMap;
+
 use lee_core::{account::AccountId, program::PdaSeed};
-use zxmr_core::{Context, Effect, Program};
+use zxmr_core::{Effect, Instruction};
+use zxmr_monero::store::{Partial, StoredKey};
 use zxmr_program_core::{
+    applies,
     devnet::{self, Relay},
-    state_account, state_seed, Asset, Ledger, LedgerError, Message, State, TrustedRelay, CLOCK_UNITS_PER_SECOND,
+    dry_run, record_account, record_seed, state_account, state_seed, Asset, Claim, Ledger, LedgerError, Message,
+    Refusal, Root, State, Write,
 };
 
-fn fresh() -> State {
-    State {
-        program: Program::new(devnet::checkpoint().chain().unwrap(), CLOCK_UNITS_PER_SECOND),
-        relayer: [1; 32],
-        admin: [2; 32],
-        ledger: Ledger::default(),
+/// The program as LEZ runs it, without LEZ: the root's state and one entry
+/// per record account, and the root's handling of a message.
+struct Emulated {
+    root: Root,
+    records: BTreeMap<StoredKey, Vec<u8>>,
+}
+
+impl Emulated {
+    fn initialize() -> Self {
+        let state = State::new(devnet::checkpoint().chain().unwrap());
+        let root = Root { head: state.program.head(), admin: [2; 32] };
+        Emulated { root, records: state.records().into_iter().map(|(k, v)| (k, v.unwrap())).collect() }
+    }
+
+    /// Dry-run `f` as a client, then run it as the program on the claims
+    /// alone. Returns how many records it claimed.
+    fn send(&mut self, mut f: impl FnMut(&mut State) -> Result<(), Refusal>) -> Result<usize, Refusal> {
+        let records = &self.records;
+        let (out, claims) = dry_run(&self.root, |k| Ok::<_, ()>(records.get(k).cloned()), &mut f).unwrap();
+        out?;
+        let mut state = State::partial(self.root.head.clone());
+        for c in &claims {
+            state.load(&c.key, c.value.as_deref()).unwrap();
+        }
+        state.make_strict();
+        f(&mut state)?;
+        for (key, expect, write) in applies(&claims, &state).unwrap() {
+            assert_eq!(self.records.get(&key), expect.as_ref(), "the record holds what was claimed");
+            match write {
+                Write::Keep => {}
+                Write::Put(v) => {
+                    self.records.insert(key, v);
+                }
+                Write::Delete => {
+                    self.records.remove(&key);
+                }
+            }
+        }
+        self.root.head = state.program.head();
+        Ok(claims.len())
     }
 }
 
 #[test]
-fn the_state_decodes_its_program_from_the_prefix() {
-    let state = fresh();
-    let bytes = borsh::to_vec(&state).unwrap();
-    println!("checkpoint {} bytes, fresh state {} bytes", borsh::to_vec(&devnet::checkpoint()).unwrap().len(), bytes.len());
-    let program: Program = borsh::BorshDeserialize::deserialize(&mut bytes.as_slice()).unwrap();
-    assert_eq!(program.chain.tip().hash, state.program.chain.tip().hash);
-}
-
-#[test]
-fn relay_headers_extend_the_program_chain() {
-    let mut state = fresh();
-    let before = borsh::to_vec(&state).unwrap().len();
+fn anyone_extends_the_chain_with_a_few_records_a_header() {
+    let mut lez = Emulated::initialize();
+    println!(
+        "{} records at start, {} bytes in all",
+        lez.records.len(),
+        lez.records.values().map(Vec::len).sum::<usize>()
+    );
     let mut relay = Relay::new();
-    let ctx = Context { caller: [1; 32], now: 1, monero_tip: None };
-    for _ in 0..10 {
-        state.program.execute(&ctx, relay.next(&[]), &TrustedRelay).unwrap();
+    for i in 0..10u8 {
+        let header = relay.next(&[]);
+        let claimed = lez.send(|s| s.execute([i; 32], 1, header.clone()).map(drop)).unwrap();
+        assert!(claimed <= 8, "a header claims {claimed} records");
     }
-    assert_eq!(state.program.chain.tip().hash, relay.chain.tip().hash);
-    println!("{} bytes per header", (borsh::to_vec(&state).unwrap().len() - before) / 10);
+    assert_eq!(lez.root.head.chain.tip.hash, relay.chain.tip().hash);
+}
+
+#[test]
+fn a_record_not_claimed_cannot_be_used() {
+    let lez = Emulated::initialize();
+    let mut state = State::partial(lez.root.head.clone());
+    state.make_strict();
+    let header = Relay::new().next(&[]);
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = state.execute([1; 32], 1, header);
+    }));
+    assert!(refused.is_err(), "a strict state panics on a record it lacks");
+}
+
+#[test]
+fn a_change_to_a_record_not_claimed_is_refused() {
+    let mut state = State::new(devnet::checkpoint().chain().unwrap());
+    state.program.track_changes();
+    state.fund([7; 32], [1; 32], 5).unwrap();
+    assert!(applies(&[], &state).is_err());
+    let key = {
+        let mut changes = Vec::new();
+        state.changes(&mut changes);
+        changes[0].0.clone()
+    };
+    let claims = [Claim { key: key.clone(), value: None }];
+    assert_eq!(applies(&claims, &state).unwrap()[0].0, key);
 }
 
 #[test]
@@ -49,7 +110,10 @@ fn the_ledger_moves_tokens_and_refuses_overdrafts() {
     assert_eq!(l.balance(Asset::Token(token), &alice), 40);
     assert_eq!(l.escrow[&token], 60);
     assert_eq!(l.supply[&0], 5);
-    assert_eq!(l.apply(&[Effect::BurnZxmr { market: 0, from: alice, amount: 6 }]), Err(LedgerError::InsufficientBalance));
+    assert_eq!(
+        l.apply(&[Effect::BurnZxmr { market: 0, from: alice, amount: 6 }]),
+        Err(LedgerError::InsufficientBalance)
+    );
     assert_eq!(
         l.apply(&[Effect::PayCollateral { token, to: alice, amount: 61 }]),
         Err(LedgerError::InsufficientBalance)
@@ -57,21 +121,30 @@ fn the_ledger_moves_tokens_and_refuses_overdrafts() {
 }
 
 #[test]
-fn the_state_account_is_lezs_public_pda() {
+fn the_root_and_records_are_lezs_public_pdas() {
     let program = [9u8; 32];
     let lez = AccountId::for_public_pda(&AccountId::new(program), &PdaSeed::new(state_seed()));
     assert_eq!(state_account(&program), *lez.value());
+    let key = [0x11, 1, 0, 0, 0, 0, 0, 0, 0];
+    let lez = AccountId::for_public_pda(&AccountId::new(program), &PdaSeed::new(record_seed(&key)));
+    assert_eq!(record_account(&program, &key), *lez.value());
 }
 
 /// The wire format: tag byte, then the fields in order.
 #[test]
-fn an_execute_message_is_tag_caller_now_and_length_prefixed_bytes() {
+fn an_execute_message_is_tag_caller_now_ix_and_claims() {
     let caller = AccountId::new([3; 32]);
-    let m = Message::Execute { caller, now: 0x0102, ix: vec![0xaa, 0xbb] };
+    let claims = vec![Claim { key: vec![0x10, 1], value: Some(vec![5]) }];
+    let m = Message::Execute { caller, now: 0x0102, ix: vec![0xaa, 0xbb], claims };
     let mut expected = vec![1u8];
     expected.extend([3u8; 32]);
     expected.extend(0x0102u64.to_le_bytes());
     expected.extend(2u32.to_le_bytes());
     expected.extend([0xaa, 0xbb]);
+    expected.extend(1u32.to_le_bytes());
+    expected.extend(2u32.to_le_bytes());
+    expected.extend([0x10, 1]);
+    expected.extend([1, 1, 0, 0, 0, 5]);
     assert_eq!(borsh::to_vec(&m).unwrap(), expected);
+    let _ = Instruction::Execute { market: 1, change: 2 };
 }

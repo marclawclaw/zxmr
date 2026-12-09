@@ -70,10 +70,10 @@ mod vault;
 
 pub use deposit::deposit_message;
 pub use error::Error;
-pub use instruction::{Instruction, Program, Returned};
+pub use instruction::{Instruction, Program, ProgramHead, Returned};
 pub use params::{CollateralSpec, MarketParams, MAX_COLLATERALS, MAX_PERIOD, MAX_RATIO_BPS};
 pub use spend::{spend_message, OutputClaim, OutputUse};
-pub use state::Bridge;
+pub use state::{tags, Bridge, BridgeGlobals, Justification};
 pub use types::*;
 pub use vault::{reserve_message, surplus_message};
 pub use zxmr_monero::{self as monero, chain::ChainView, Hash};
