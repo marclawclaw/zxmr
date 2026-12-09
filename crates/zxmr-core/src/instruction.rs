@@ -5,8 +5,13 @@
 //! (borsh, or JSON through serde). The program would keep a [`Program`] in its
 //! state, read the caller and the time from the transaction, call
 //! [`Program::execute`], and turn the returned [`Effect`]s into token-program
-//! calls. Splitting the state into per-account PDAs is a later step; the
-//! instructions would not change.
+//! calls.
+//!
+//! A [`Program`] can run with all its records at hand, or partially, with
+//! only those an instruction needs loaded (see [`zxmr_monero::store`]): a
+//! program that keeps each record in an account of its own runs the
+//! instruction once off-chain to learn which records it touches, then
+//! on-chain with exactly those.
 
 use alloc::vec::Vec;
 
@@ -14,18 +19,20 @@ use borsh::{BorshDeserialize, BorshSerialize};
 use serde::{Deserialize, Serialize};
 use zxmr_monero::{
     block::InclusionProof,
-    chain::{HeaderChain, PowVerifier},
+    chain::{ChainHead, HeaderChain, PowVerifier},
     key_image::KeyImageProof,
     keys::Address,
     message::MessageSignature,
     payment::OutputProof,
+    store::{Misses, Partial, StoreError, StoredChange},
     tx::TxEvidence,
     Hash,
 };
 
 use crate::{
-    AccountId, Bridge, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context, DepositTerms, Effect,
-    Error, HandoverId, MarketId, MarketParams, Outcome, OutputClaim, Piconero, RequestId, Time, VaultId,
+    AccountId, Bridge, BridgeGlobals, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context,
+    DepositTerms, Effect, Error, HandoverId, MarketId, MarketParams, Outcome, OutputClaim, Piconero, RequestId, Time,
+    VaultId,
 };
 
 /// One call into the program. Each variant names the [`Bridge`] operation of
@@ -264,13 +271,66 @@ pub struct Program {
     /// Time units per second of the deployment's clock (1000 for LEZ's
     /// millisecond clock), to compare Monero timestamps, in seconds, with it.
     pub second: Time,
+    /// Whether changes are kept for [`Partial::changes`] until
+    /// [`Program::settle`], rather than settled after each instruction.
+    #[borsh(skip)]
+    #[serde(skip)]
+    tracking: bool,
+}
+
+/// The small part of a [`Program`], always at hand: everything but its
+/// records.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct ProgramHead {
+    /// The light client's tip.
+    pub chain: ChainHead,
+    /// The bridge's globals.
+    pub bridge: BridgeGlobals,
+    /// Time units per second.
+    pub second: Time,
 }
 
 impl Program {
     /// A program with an empty bridge, following the chain from `chain`'s
     /// checkpoint, on a clock that counts `second` units per second.
     pub fn new(chain: HeaderChain, second: Time) -> Self {
-        Program { bridge: Bridge::new(), chain, second }
+        Program { bridge: Bridge::new(), chain, second, tracking: false }
+    }
+
+    /// A program holding only `head`, its records to be loaded with
+    /// [`Partial::load`]. It keeps its changes for [`Partial::changes`].
+    pub fn partial(head: ProgramHead) -> Self {
+        Program {
+            bridge: Bridge::partial(head.bridge),
+            chain: HeaderChain::partial(head.chain),
+            second: head.second,
+            tracking: true,
+        }
+    }
+
+    /// Keep changes for [`Partial::changes`] until [`Program::settle`].
+    pub fn track_changes(&mut self) {
+        self.tracking = true;
+    }
+
+    /// The small part kept outside the records.
+    pub fn head(&self) -> ProgramHead {
+        ProgramHead { chain: self.chain.head(), bridge: self.bridge.globals().clone(), second: self.second }
+    }
+
+    /// Every record, as stored keys and values: what a program starting
+    /// from this state writes.
+    pub fn records(&self) -> Vec<StoredChange> {
+        let mut out = self.chain.records();
+        self.bridge.records(&mut out);
+        out
+    }
+
+    /// Forget the changes so far.
+    pub fn settle(&mut self) {
+        self.bridge.fold();
+        self.bridge.forget_changes();
+        self.chain.settle();
     }
 
     /// The light client's tip timestamp, in time units.
@@ -295,8 +355,23 @@ impl Program {
             let hash = self.chain.submit_header(&header, &tx_root, tx_count, pow)?;
             let after = self.tip_time();
             self.bridge.chain_advanced(ctx.now, before, after);
+            self.finish();
             return Ok(Outcome { value: Returned::Block(hash), effects: Vec::<Effect>::new() });
         }
+        let outcome = self.dispatch(ctx, instruction)?;
+        self.finish();
+        Ok(outcome)
+    }
+
+    fn finish(&mut self) {
+        self.bridge.fold();
+        if !self.tracking {
+            self.settle();
+        }
+    }
+
+    fn dispatch(&mut self, ctx: &Context, instruction: Instruction) -> Result<Outcome<Returned>, Error> {
+        use Instruction as I;
         let b = &mut self.bridge;
         let chain = &self.chain;
         fn out<T: Into<Returned>>(o: Outcome<T>) -> Outcome<Returned> {
@@ -373,5 +448,29 @@ impl Program {
             I::RedeemLiquidated { vault, amount } => out(b.redeem_liquidated(ctx, vault, amount)?),
             I::SweepLiquidated { vault } => out(b.sweep_liquidated(ctx, vault)?),
         })
+    }
+}
+
+impl Partial for Program {
+    fn load(&mut self, key: &[u8], value: Option<&[u8]>) -> Result<(), StoreError> {
+        match key.first() {
+            Some(t) if *t < 0x10 => self.chain.load(key, value),
+            _ => self.bridge.load(key, value),
+        }
+    }
+
+    fn misses(&self, out: &mut Misses) {
+        self.chain.misses(out);
+        self.bridge.misses(out);
+    }
+
+    fn make_strict(&mut self) {
+        self.chain.make_strict();
+        self.bridge.make_strict();
+    }
+
+    fn changes(&self, out: &mut Vec<StoredChange>) {
+        self.chain.changes(out);
+        self.bridge.changes(out);
     }
 }

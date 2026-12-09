@@ -44,12 +44,10 @@ impl Bridge {
         }
         let stake_price = self.fresh_price(v.market, m.stake_index, now)?;
         let short = mul_div(owed - collateral, stake_price, price, true).ok_or(Error::Overflow)?;
-        let others: u128 = self
-            .vaults
-            .values()
-            .filter(|o| o.market == v.market && o.id != v.id && o.status == VaultStatus::Active)
-            .map(Vault::liable)
-            .sum();
+        // What the market's other operating vaults owe: its total, less this
+        // vault's part of it as recorded.
+        let own = self.vaults.get(&v.id).filter(|o| o.status == VaultStatus::Active).map_or(0, Vault::liable);
+        let others = self.operating_liable(v.market).saturating_sub(own);
         let share = mul_div(m.stake, obligations, others + obligations, false).ok_or(Error::Overflow)?;
         Ok(short.min(share))
     }
@@ -218,10 +216,11 @@ impl Bridge {
     /// does not block it: the liquidation's payouts wait for the report
     /// instead, and a slash converts it.)
     fn check_no_slash_pending(&self, vault: VaultId, now: Time) -> Result<(), Error> {
-        let overdue = self
-            .handovers
-            .values()
-            .any(|h| matches!(h.status, HandoverStatus::Paid { to, deadline, .. } if to == vault && now > deadline));
+        let overdue = self.paid_handovers(vault).iter().any(|id| {
+            self.handovers
+                .get(id)
+                .is_some_and(|h| matches!(h.status, HandoverStatus::Paid { deadline, .. } if now > deadline))
+        });
         if overdue {
             return Err(Error::SlashPending);
         }

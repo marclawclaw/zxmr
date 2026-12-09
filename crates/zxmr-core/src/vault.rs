@@ -74,7 +74,8 @@ impl Bridge {
         }
         ownership.verify_to_checked(&reserve_address, reserve_message(market, &ctx.caller).as_bytes())?;
         let id = self.alloc_id();
-        self.reserve_spend_keys.insert(reserve_address.spend);
+        self.reserve_spend_keys.add(reserve_address.spend);
+        self.operator_vaults.insert((market, ctx.caller), id);
         self.vaults.insert(
             id,
             Vault {
@@ -98,6 +99,8 @@ impl Bridge {
                 terms,
                 open_challenges: 0,
                 status: VaultStatus::Active,
+                live_outputs: Vec::new(),
+                paid_handovers: Vec::new(),
             },
         );
         Ok(Outcome { value: id, effects: lock(token, ctx.caller, collateral) })
@@ -277,7 +280,7 @@ impl Bridge {
         let paid = self.check_incoming(v, &parsed, output, &surplus_message(vault))?;
         self.check_key_image(&paid.one_time_key, key_image, key_image_proof)?;
         let held = v.held.checked_add(paid.amount).ok_or(Error::Overflow)?;
-        self.counted_output_keys.insert(paid.one_time_key);
+        self.counted_output_keys.add(paid.one_time_key);
         self.outputs.insert(
             *key_image,
             RegisteredOutput {
@@ -293,13 +296,7 @@ impl Bridge {
 
     /// Release every live registered output of `vault`.
     pub(crate) fn release_all(&mut self, vault: VaultId) {
-        let live: Vec<Hash> = self
-            .outputs
-            .iter()
-            .filter(|(_, o)| o.vault == vault && o.status == OutputStatus::Live)
-            .map(|(ki, _)| *ki)
-            .collect();
-        for ki in live {
+        for ki in self.live_outputs(vault) {
             self.outputs.get_mut(&ki).expect("found").status = OutputStatus::Released;
         }
     }

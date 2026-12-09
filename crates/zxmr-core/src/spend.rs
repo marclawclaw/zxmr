@@ -132,7 +132,7 @@ impl Bridge {
         if parsed.timelocked {
             return Err(Error::Monero(zxmr_monero::Error::Timelocked));
         }
-        if self.justified.contains(&(vault, parsed.hash)) {
+        if self.justified.contains_key(&(vault, parsed.hash)) {
             return Err(Error::AlreadyJustified);
         }
         let mut spent = Vec::new();
@@ -276,6 +276,10 @@ impl Bridge {
 
     fn apply_spend(&mut self, vault: VaultId, plan: SpendPlan, now: Time) -> Vec<crate::Effect> {
         let (tx_hash, block) = (plan.tx_hash, plan.block);
+        let record = crate::state::Justification {
+            spent: plan.spent.clone(),
+            paid: plan.paid.iter().map(|&(id, _)| id).collect(),
+        };
         for ki in plan.spent {
             self.outputs.get_mut(&ki).expect("planned").status = OutputStatus::Spent { tx_hash, block };
         }
@@ -283,9 +287,9 @@ impl Bridge {
             self.redemptions.get_mut(&id).expect("planned").status = RedemptionStatus::Paid { tx_hash, index };
         }
         self.outputs.extend(plan.change);
-        self.counted_output_keys.extend(plan.counted);
-        self.spent_key_images.extend(plan.inputs);
-        self.justified.insert((vault, tx_hash));
+        self.counted_output_keys.add_all(plan.counted);
+        self.spent_key_images.add_all(plan.inputs);
+        self.justified.insert((vault, tx_hash), record);
         let mut effects = Vec::new();
         let (operator, token) = {
             let v = &self.vaults[&vault];
@@ -349,7 +353,7 @@ impl Bridge {
         let (parsed, _) = self.confirmed_tx(chain, tx, inclusion, params.min_confirmations)?;
         let deadline = ctx.now.saturating_add(params.justification_period);
         let key = (vault, parsed.hash);
-        if self.justified.contains(&key) {
+        if self.justified.contains_key(&key) {
             return Err(Error::AlreadyJustified);
         }
         if self.challenges.contains_key(&key) {
@@ -377,7 +381,7 @@ impl Bridge {
         for j in orphaned {
             self.undo_justification(vault, &j, redemption_deadline);
         }
-        self.spent_key_images.extend(parsed.key_images.iter().copied());
+        self.spent_key_images.add_all(parsed.key_images.iter().copied());
         self.challenges.insert(
             key,
             Challenge { vault, tx_hash: parsed.hash, reporter: ctx.caller, deadline, status: ChallengeStatus::Open },
@@ -423,21 +427,25 @@ impl Bridge {
     /// chain: the outputs it spent are live again and the redemptions it paid
     /// are pending again, due by `deadline`.
     fn undo_justification(&mut self, vault: VaultId, tx_hash: &Hash, deadline: Time) {
+        let record = self.justified.remove(&(vault, *tx_hash)).unwrap_or_default();
         let mut back: Piconero = 0;
-        for o in self.outputs.values_mut() {
-            if o.vault == vault && matches!(o.status, OutputStatus::Spent { tx_hash: t, .. } if t == *tx_hash) {
-                o.status = OutputStatus::Live;
-                back = back.saturating_add(o.amount);
+        for ki in &record.spent {
+            if let Some(o) = self.outputs.get_mut(ki) {
+                if o.vault == vault && matches!(o.status, OutputStatus::Spent { tx_hash: t, .. } if t == *tx_hash) {
+                    o.status = OutputStatus::Live;
+                    back = back.saturating_add(o.amount);
+                }
             }
         }
         let mut owed: Piconero = 0;
-        for r in self.redemptions.values_mut() {
-            if r.vault == vault && matches!(r.status, RedemptionStatus::Paid { tx_hash: t, .. } if t == *tx_hash) {
-                r.status = RedemptionStatus::Pending { deadline };
-                owed = owed.saturating_add(r.amount);
+        for id in &record.paid {
+            if let Some(r) = self.redemptions.get_mut(id) {
+                if r.vault == vault && matches!(r.status, RedemptionStatus::Paid { tx_hash: t, .. } if t == *tx_hash) {
+                    r.status = RedemptionStatus::Pending { deadline };
+                    owed = owed.saturating_add(r.amount);
+                }
             }
         }
-        self.justified.remove(&(vault, *tx_hash));
         let v = self.vaults.get_mut(&vault).expect("checked");
         v.held = v.held.saturating_add(back);
         v.to_be_redeemed = v.to_be_redeemed.saturating_add(owed);

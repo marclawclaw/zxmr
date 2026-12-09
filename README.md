@@ -709,13 +709,17 @@ proof of work is checked only on the mainnet fixtures.
 [`program/`](program) wraps `zxmr_core::Program` as a LEZ v0.4.1 actor
 program, deployed and driven on a local sequencer by its smoke test. Its
 README gives the interface: the borsh messages (`Initialize`, `Execute` of a
-borsh `Instruction`, a devnet `Fund`), the state account (the program's PDA
-with seed `"state"`, holding the whole state with `Program` first), signers,
-time and measured gas. It is a prototype in three ways:
+borsh `Instruction`, a devnet `Fund`), the accounts (a small root PDA, and one
+PDA per record: market, vault, request, header, balance), the claims a
+message carries for the records it uses, signers, time and measured gas. A
+client learns the claims by running the message first on records it fetches
+as the run asks for them (`zxmr_monero::store`). It is a prototype in three
+ways:
 
-* **Trusted relay.** Only one relayer account submits headers, and their
-  proof of work is not checked. That relayer could make the bridge believe
-  any chain. The design target is header verification by LEZ nodes.
+* **No proof of work.** Anyone may submit headers, and the heaviest chain
+  wins, but their proof of work is not checked, so anyone can forge a heavier
+  chain and mint against payments that never happened. The design target is
+  header verification by LEZ nodes.
 * **Internal ledger.** zXMR and collateral are balances in the program's
   state, with a faucet; no token-program calls.
 * **The sender supplies the time**, bounded by the transaction's validity
@@ -740,28 +744,25 @@ monero-wallet-rpc with the program in memory. See `module/README.md`.
 
 * Token-program calls for the bridge's effects, in place of the internal
   ledger.
-* The state split and pruning described below. Each message decodes and
-  re-encodes the whole state, about 3.2M of a transaction's 10M cycles today,
-  growing with every header.
+* The module's `Zxmr::submit` does not yet send the claims the split
+  program needs, and `lez_core`'s public send cannot attach the PDA evidence
+  that a message creating a record needs (see `program/README.md`).
 * Loading the core module in Basecamp, and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
-* Instructions that check Monero evidence, measured on LEZ. With accelerated
-  curve arithmetic, `RegisterVault`, `ProveDeposit` and
-  `RegisterDepositKeyImage` each need 2.8M to 3.1M cycles in the executor
-  besides the state's encoding; `JustifySpend` with a redemption and change
-  needs 8.8M, so it must be split into a message per claimed output.
+* Instructions that check Monero evidence, measured on LEZ beyond
+  `RegisterVault` (3.2M of gas on a local sequencer). `ProveDeposit` and
+  `RegisterDepositKeyImage` need 2.9M to 3.1M cycles in the executor;
+  `JustifySpend` with a redemption and change needs 8.8M, so it must be split
+  into a message per claimed output.
 
 ### Reshaping for LEZ (next step)
 
 The library is written as one in-memory `Bridge` value. The LEZ program will
 need:
 
-* State split into per-account PDAs (one per market, vault, request, handover,
-  registered key image and counted output) instead of one blob, with finished requests and old
-  headers pruned.
-* A small `ChainView` snapshot (recent main-chain hashes, heights and
-  timestamps) that the guest reads, in place of the whole light client.
+* Finished requests pruned. (The state is split into one PDA per record,
+  and old headers are pruned: see `program/README.md`.)
 * A fixed mapping from `Effect` to token-program calls. The instructions
   exist: `zxmr_core::Instruction`, one per operation plus header submission,
   run by `Program::execute` over the bridge and the light client, and encoded

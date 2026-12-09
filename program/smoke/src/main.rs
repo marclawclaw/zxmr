@@ -1,15 +1,17 @@
 //! Deploy the zxmr program to a LEZ v0.4.1 sequencer and drive it with raw
-//! public transactions: initialize from a synthetic checkpoint, relay two
+//! public transactions: initialize from a synthetic checkpoint, submit two
 //! headers, fund collateral, open a market, approve an operator through the
-//! timelock, set a price and register a vault. Prints each transaction's gas
-//! and the state's size.
+//! timelock, set a price and register a vault. Each message is first run here
+//! on records fetched from the sequencer as the run asks for them (a dry
+//! run), then sent with the records it uses as claims and their accounts
+//! declared. Prints each transaction's gas and the records it touched.
 //!
 //! ```text
 //! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke <zxmr.bin> <payer> [<program address>]
 //! ```
 //!
 //! `payer` is a funded public account of the wallet (base58); it signs every
-//! message and is the relayer, curator, price feed and operator. With a
+//! message and is the header submitter, curator, price feed and operator. With a
 //! program address the program is not deployed again.
 
 use std::{collections::BTreeMap, time::Duration};
@@ -28,9 +30,16 @@ use sequencer_service_rpc::RpcClient as _;
 use wallet::{max_fee_for, program_facades::program_loader::ProgramLoader, WalletCore};
 
 type Wallet = WalletCore<sequencer_service_rpc::SequencerClient>;
-use zxmr_core::{reserve_message, Change, CollateralSpec, DepositTerms, Instruction, MarketParams};
-use zxmr_monero::sim::SimWallet;
-use zxmr_program_core::{devnet, state_seed, Message, State};
+use zxmr_core::{
+    reserve_message, tags, Change, CollateralSpec, DepositTerms, Instruction, Market, MarketParams, Vault,
+};
+use zxmr_monero::{
+    sim::SimWallet,
+    store::{RunError, Table},
+};
+use zxmr_program_core::{
+    devnet, dry_run, record_account, record_seed, state_seed, Claim, Message, Refusal, Root, State,
+};
 
 /// The collateral token of the smoke market (a name in the internal ledger).
 /// The smoke market's timelock (ms).
@@ -58,35 +67,38 @@ async fn main() -> Result<()> {
     println!("state actor {state} (hex {})", hex::encode(state.value()));
 
     let me = *payer.value();
-    let evidence = vec![PublicAccountEvidence::Pda { program, seed: PdaSeed::new(state_seed()) }];
     // A synthetic chain whose tip, after the two headers below, is the wall clock.
     let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
     let blocks = zxmr_monero::difficulty::DIFFICULTY_BLOCKS_COUNT as u64 + 2;
     let cp = devnet::checkpoint_from(now_s - blocks * devnet::BLOCK_TIME);
     let checkpoint = borsh::to_vec(&cp)?;
-    let init = Message::Initialize { checkpoint, relayer: payer, admin: payer };
-    send(&w, program, payer, "initialize", &init, evidence).await?;
-    report_state(&w, program, state).await?;
+    let records: Vec<Vec<u8>> = State::new(cp.chain()?).records().into_iter().map(|(k, _)| k).collect();
+    let init = Message::Initialize { checkpoint, admin: payer };
+    send(&w, program, payer, "initialize", &init, &records).await?;
+    report_root(&w, program).await?;
 
     let mut relay = devnet::Relay::at(&cp);
     for n in 1..=2 {
         execute(&w, program, payer, &format!("header {n}"), relay.next(&[])).await?;
     }
-    let fund = Message::Fund { caller: payer, token: AccountId::new(TOKEN), amount: 1_000_000_000_000 };
-    send(&w, program, payer, "fund", &fund, vec![]).await?;
+    let amount = 1_000_000_000_000;
+    let claims = claims(&w, program, |s| s.fund(TOKEN, me, amount)).await?;
+    let keys: Vec<Vec<u8>> = claims.iter().map(|c| c.key.clone()).collect();
+    let fund = Message::Fund { caller: payer, token: AccountId::new(TOKEN), amount, claims };
+    send(&w, program, payer, "fund", &fund, &keys).await?;
 
     let mut params = MarketParams::with_defaults(1000);
     // A change can be executed for one timelock after it matures; blocks come every 15 s.
     params.timelock = TIMELOCK;
     let spec = CollateralSpec { token: TOKEN, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
-    let open =
-        Instruction::OpenMarket { params, collaterals: vec![spec], stake_index: 0, stake: 1_000_000_000 };
+    let open = Instruction::OpenMarket { params, collaterals: vec![spec], stake_index: 0, stake: 1_000_000_000 };
     // A fresh bridge numbers markets, changes and vaults from one counter
     // starting at 1.
     let (market, change, vault_id) = (1, 2, 3);
     execute(&w, program, payer, "open market", open).await?;
     let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
-    let proposed = execute(&w, program, payer, "propose approval", Instruction::Propose { market, change: approve }).await?;
+    let proposed =
+        execute(&w, program, payer, "propose approval", Instruction::Propose { market, change: approve }).await?;
     while now_ms()? < proposed + TIMELOCK + LAG + 1_000 {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
@@ -111,16 +123,19 @@ async fn main() -> Result<()> {
         println!("KNOWN LIMIT: {e}: the guest runs out of cycles (README.md, Measured)");
     }
 
-    let s = report_state(&w, program, state).await?;
-    let b = &s.program.bridge;
-    assert_eq!(s.program.chain.tip().height, devnet::BASE + 735 + 1);
-    let m = b.market(market).ok_or(anyhow!("no market"))?;
+    let root = report_root(&w, program).await?;
+    assert_eq!(root.head.chain.tip.height, devnet::BASE + 735 + 1);
+    let m: Market = record(&w, program, Table::<u64, Market>::stored_key(tags::MARKET, &market))
+        .await?
+        .ok_or(anyhow!("no market"))?;
     assert_eq!(m.curator, me);
     assert!(m.approvals.contains_key(&me));
     assert_eq!(m.collaterals[0].price.as_ref().map(|p| p.collateral_per_xmr), Some(300_000_000));
-    println!("ok: tip {}, market {market} with an approved operator and a price", s.program.chain.tip().height);
+    println!("ok: tip {}, market {market} with an approved operator and a price", root.head.chain.tip.height);
     if registered.is_ok() {
-        let vault = b.vault(vault_id).ok_or(anyhow!("no vault"))?;
+        let vault: Vault = record(&w, program, Table::<u64, Vault>::stored_key(tags::VAULT, &vault_id))
+            .await?
+            .ok_or(anyhow!("no vault"))?;
         assert_eq!(vault.operator, me);
         println!("ok: vault {vault_id} with {} collateral", vault.collateral);
     }
@@ -131,9 +146,52 @@ async fn main() -> Result<()> {
 /// Run `ix` as `payer`, returning the `now` it was sent with.
 async fn execute(w: &Wallet, program: AccountId, payer: AccountId, what: &str, ix: Instruction) -> Result<u64> {
     let now = now_ms()? - LAG;
-    let m = Message::Execute { caller: payer, now, ix: borsh::to_vec(&ix)? };
-    send(w, program, payer, what, &m, vec![]).await?;
+    let me = *payer.value();
+    let claims = claims(w, program, |s| s.execute(me, now, ix.clone()).map(drop)).await?;
+    let keys: Vec<Vec<u8>> = claims.iter().map(|c| c.key.clone()).collect();
+    let m = Message::Execute { caller: payer, now, ix: borsh::to_vec(&ix)?, claims };
+    send(w, program, payer, what, &m, &keys).await?;
     Ok(now)
+}
+
+/// Dry-run `f` on the deployed records, fetching each as the run asks for
+/// it: the claims a message running `f` carries.
+async fn claims(
+    w: &Wallet,
+    program: AccountId,
+    mut f: impl FnMut(&mut State) -> Result<(), Refusal>,
+) -> Result<Vec<Claim>> {
+    let root = report_root(w, program).await?;
+    let mut fetched: BTreeMap<Vec<u8>, Option<Vec<u8>>> = BTreeMap::new();
+    loop {
+        let fetch = |k: &[u8]| fetched.get(k).cloned().ok_or_else(|| k.to_vec());
+        match dry_run(&root, fetch, &mut f) {
+            Ok((out, claims)) => {
+                out.map_err(|e| anyhow!("refused in the dry run: {e:?}"))?;
+                return Ok(claims);
+            }
+            Err(RunError::Fetch(key)) => {
+                let value = record_bytes(w, program, &key).await?;
+                fetched.insert(key, value);
+            }
+            Err(e) => bail!("dry run: {e:?}"),
+        }
+    }
+}
+
+/// A record's stored value, `None` if absent.
+async fn record_bytes(w: &Wallet, program: AccountId, key: &[u8]) -> Result<Option<Vec<u8>>> {
+    let account = AccountId::new(record_account(program.value(), key));
+    let view = w.client_owned().get_account_view(Actor::new(account, program)).await.map_err(|e| anyhow!("{e}"))?;
+    let bytes: Option<Vec<u8>> = view.map(|a| a.data.actor_state(program).to_vec());
+    Ok(bytes.filter(|b| !b.is_empty()))
+}
+
+async fn record<T: borsh::BorshDeserialize>(w: &Wallet, program: AccountId, key: Vec<u8>) -> Result<Option<T>> {
+    Ok(match record_bytes(w, program, &key).await? {
+        Some(b) => Some(borsh::from_slice(&b)?),
+        None => None,
+    })
 }
 
 fn now_ms() -> Result<u64> {
@@ -147,25 +205,25 @@ async fn send(
     payer: AccountId,
     what: &str,
     message: &Message,
-    evidence: Vec<PublicAccountEvidence>,
+    records: &[Vec<u8>],
 ) -> Result<()> {
     let state = AccountId::for_public_pda(&program, &PdaSeed::new(state_seed()));
     let root = Actor::new(state, program);
     let caller = Actor::new(payer, program);
+    let mut actors = vec![(root, Authority::None), (caller, Authority::Signer)];
+    let mut evidence = vec![PublicAccountEvidence::Pda { program, seed: PdaSeed::new(state_seed()) }];
+    for key in records {
+        let account = AccountId::new(record_account(program.value(), key));
+        actors.push((Actor::new(account, program), Authority::None));
+        evidence.push(PublicAccountEvidence::Pda { program, seed: PdaSeed::new(record_seed(key)) });
+    }
     let nonce = w.get_accounts_nonces(&[payer]).await?[0];
     let secret = w.storage().key_chain().pub_account_secret(payer).ok_or(anyhow!("payer key not in wallet"))?;
     let signer = Signer::new(secret, nonce, KeyType::Schnorr, KeyType::Schnorr);
     let gas_limit = w.config().gas_limit;
     let fee = FeeDeclaration::new(payer, gas_limit, 0, max_fee_for(gas_limit));
     let bytes = borsh::to_vec(message)?;
-    let tx_message = TxMessage::new(
-        root,
-        bytes.clone(),
-        [(root, Authority::None), (caller, Authority::Signer)],
-        BTreeMap::from([(payer, nonce)]),
-        Some(fee),
-        evidence,
-    );
+    let tx_message = TxMessage::new(root, bytes.clone(), actors, BTreeMap::from([(payer, nonce)]), Some(fee), evidence);
     let witness = WitnessSet::sign(&tx_message, &w.zone().await?, &[signer]);
     let tx = PublicTransaction::new(tx_message, witness);
     let client = w.client_owned();
@@ -173,7 +231,8 @@ async fn send(
     for _ in 0..120 {
         if let Some(receipt) = client.get_transaction_receipt(hash).await.map_err(|e| anyhow!("{e}"))? {
             println!(
-                "{what}: {} message bytes, success {}, gas exec {} stor {}",
+                "{what}: {} records, {} message bytes, success {}, gas exec {} stor {}",
+                records.len(),
                 bytes.len(),
                 receipt.success,
                 receipt.fee.gas_exec,
@@ -189,19 +248,18 @@ async fn send(
     bail!("{what}: not included")
 }
 
-async fn report_state(w: &Wallet, program: AccountId, state: AccountId) -> Result<State> {
+async fn report_root(w: &Wallet, program: AccountId) -> Result<Root> {
+    let state = AccountId::for_public_pda(&program, &PdaSeed::new(state_seed()));
     let account = w
         .client_owned()
         .get_account_view(Actor::new(state, program))
         .await
         .map_err(|e| anyhow!("{e}"))?
-        .ok_or(anyhow!("no state account"))?;
+        .ok_or(anyhow!("no root account"))?;
     let bytes: &[u8] = account.data.actor_state(program);
-    println!("state: {} bytes", bytes.len());
     Ok(borsh::from_slice(bytes)?)
 }
 
-/// Deploy through the program loader (LEZ's `examples/program_deployment`).
 async fn deploy(w: &mut Wallet, bytecode: Vec<u8>, payer: AccountId) -> Result<AccountId> {
     let segments = risc0_binfmt::ProgramBinary::decode(&bytecode)
         .map_err(|e| anyhow!("invalid program binary: {e}"))?
@@ -209,7 +267,8 @@ async fn deploy(w: &mut Wallet, bytecode: Vec<u8>, payer: AccountId) -> Result<A
         .len()
         .div_ceil(MAX_SEGMENT_DATA_LEN);
     let header = w.create_new_account_public(None).0;
-    let segments: Vec<AccountId> = std::iter::repeat_with(|| w.create_new_account_public(None).0).take(segments).collect();
+    let segments: Vec<AccountId> =
+        std::iter::repeat_with(|| w.create_new_account_public(None).0).take(segments).collect();
     w.store_persistent_data()?;
     let program = ProgramLoader(w).deploy(header, &segments, bytecode, true, Some(payer)).await?;
     println!("deployed {program} in {} segments", segments.len());

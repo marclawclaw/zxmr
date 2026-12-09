@@ -1,57 +1,379 @@
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::{collections::BTreeMap, vec::Vec};
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use serde::{Deserialize, Serialize};
 use zxmr_monero::{
     block::InclusionProof,
     chain::{ChainView, Inclusion},
+    store::{Misses, Partial, StoreError, StoredChange, Table},
     tx::{Tx, TxEvidence},
     wide::mul_div,
     Hash, PICONERO_PER_XMR,
 };
 
 use crate::{
-    AccountId, Challenge, Collateral, CollateralIndex, Context, Deposit, Effect, Error, Handover, HandoverId, Market,
-    MarketCollateral, MarketId, MarketParams, Outcome, Piconero, Redemption, RegisteredOutput, RequestId, Time, Vault,
-    VaultId, VaultStatus,
+    AccountId, Challenge, Collateral, CollateralIndex, Context, Deposit, Effect, Error, Handover, HandoverId,
+    HandoverStatus, Market, MarketCollateral, MarketId, MarketParams, Outcome, OutputStatus, Piconero, Redemption,
+    RegisteredOutput, RequestId, Time, Vault, VaultId, VaultStatus,
 };
 
 /// The bridge's whole state: every market, vault and request.
+///
+/// Each kind of record is a [`Table`], so the bridge can run with only the
+/// records an instruction needs loaded (see [`zxmr_monero::store`] and
+/// [`crate::Program`]); the rest, [`BridgeGlobals`], is small and always at
+/// hand.
 #[derive(Clone, Debug, Default, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct Bridge {
-    pub(crate) markets: BTreeMap<MarketId, Market>,
-    pub(crate) vaults: BTreeMap<VaultId, Vault>,
-    pub(crate) deposits: BTreeMap<RequestId, Deposit>,
-    pub(crate) redemptions: BTreeMap<RequestId, Redemption>,
-    pub(crate) handovers: BTreeMap<HandoverId, Handover>,
+    pub(crate) markets: Table<MarketId, Market>,
+    pub(crate) vaults: Table<VaultId, Vault>,
+    pub(crate) deposits: Table<RequestId, Deposit>,
+    pub(crate) redemptions: Table<RequestId, Redemption>,
+    pub(crate) handovers: Table<HandoverId, Handover>,
     /// Registered outputs, by key image.
-    pub(crate) outputs: BTreeMap<Hash, RegisteredOutput>,
+    pub(crate) outputs: Table<Hash, RegisteredOutput>,
     /// One-time keys of every output counted as a deposit, change, surplus or
     /// handover. A one-time key identifies its transaction output, so this
     /// also stops a `(transaction, index)` from being counted twice; and two
     /// outputs sharing a one-time key share a key image, so only one of them
     /// is spendable.
-    pub(crate) counted_output_keys: BTreeSet<Hash>,
+    pub(crate) counted_output_keys: Table<Hash, ()>,
     /// Spend keys of the reserves of vaults not closed.
-    pub(crate) reserve_spend_keys: BTreeSet<Hash>,
+    pub(crate) reserve_spend_keys: Table<Hash, ()>,
     /// Key images spent by any transaction shown to the bridge: proven
     /// deposits, justified or reported spends. Such an output was spent, so
     /// registering its key image would count XMR the reserve no longer
     /// holds.
-    pub(crate) spent_key_images: BTreeSet<Hash>,
-    /// `(vault, transaction)` pairs whose spend of the vault's reserve outputs was justified.
-    pub(crate) justified: BTreeSet<(VaultId, Hash)>,
+    pub(crate) spent_key_images: Table<Hash, ()>,
+    /// Justified spends of a vault's reserve outputs, by vault and
+    /// transaction: what each spent and paid.
+    pub(crate) justified: Table<(VaultId, Hash), Justification>,
     /// Reported spends, by vault and transaction.
-    pub(crate) challenges: BTreeMap<(VaultId, Hash), Challenge>,
+    pub(crate) challenges: Table<(VaultId, Hash), Challenge>,
     /// Deposit bonds and handover bonds held, by token.
-    pub(crate) bonds: BTreeMap<AccountId, Collateral>,
-    pub(crate) next_id: u64,
+    pub(crate) bonds: Table<AccountId, Collateral>,
+    /// Each operator's latest vault in each market.
+    pub(crate) operator_vaults: Table<(MarketId, AccountId), VaultId>,
+    pub(crate) globals: BridgeGlobals,
+    /// The contribution of each vault changed since the last
+    /// [`Bridge::settle`] to its market's totals, as last folded.
+    #[borsh(skip)]
+    #[serde(skip)]
+    pub(crate) folded: BTreeMap<VaultId, Contribution>,
+}
+
+/// What a spend that was justified did, so that it can be undone if its block
+/// leaves the main chain.
+#[derive(Clone, Debug, Default, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct Justification {
+    /// The registered outputs it spent, by key image.
+    pub spent: Vec<Hash>,
+    /// The redemptions it paid.
+    pub paid: Vec<RequestId>,
+}
+
+/// The bridge's small state, kept with every instruction.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct BridgeGlobals {
+    /// The next market, vault, request, handover or change identifier.
+    pub next_id: u64,
+    /// The light client's stalls, as `(when it caught up, how long it had
+    /// been behind)`, latest last, each longer than every later one: enough
+    /// to tell, for any `max_chain_lag`, when it last caught up after falling
+    /// further behind (see [`Bridge::caught_up_since`]).
+    pub stalls: Vec<(Time, Time)>,
+}
+
+impl Default for BridgeGlobals {
+    fn default() -> Self {
+        BridgeGlobals { next_id: 1, stalls: Vec::new() }
+    }
+}
+
+/// Stalls remembered: the longest are kept.
+const MAX_STALLS: usize = 32;
+
+/// A vault's share of its market's totals.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Contribution {
+    supply: u128,
+    operating_liable: u128,
+}
+
+impl Contribution {
+    fn of(v: Option<&Vault>) -> Self {
+        v.map_or_else(Contribution::default, |v| Contribution {
+            supply: u128::from(v.issued) + u128::from(v.to_be_issued),
+            operating_liable: if v.status == VaultStatus::Active { v.liable() } else { 0 },
+        })
+    }
+
+    fn apply(self, base: Contribution, cur: Contribution) -> Contribution {
+        Contribution {
+            supply: self.supply.saturating_sub(base.supply).saturating_add(cur.supply),
+            operating_liable: self
+                .operating_liable
+                .saturating_sub(base.operating_liable)
+                .saturating_add(cur.operating_liable),
+        }
+    }
+}
+
+/// Table tags of the bridge's records (see [`zxmr_monero::store`]); the
+/// light client's are in [`zxmr_monero::chain::tags`].
+pub mod tags {
+    /// Markets.
+    pub const MARKET: u8 = 0x10;
+    /// Vaults.
+    pub const VAULT: u8 = 0x11;
+    /// Deposits.
+    pub const DEPOSIT: u8 = 0x12;
+    /// Redemptions.
+    pub const REDEMPTION: u8 = 0x13;
+    /// Handovers.
+    pub const HANDOVER: u8 = 0x14;
+    /// Registered outputs.
+    pub const OUTPUT: u8 = 0x15;
+    /// Counted one-time keys.
+    pub const COUNTED: u8 = 0x16;
+    /// Reserve spend keys.
+    pub const RESERVE_KEY: u8 = 0x17;
+    /// Spent key images.
+    pub const SPENT: u8 = 0x18;
+    /// Justified spends.
+    pub const JUSTIFIED: u8 = 0x19;
+    /// Reported spends.
+    pub const CHALLENGE: u8 = 0x1A;
+    /// Bonds held.
+    pub const BOND: u8 = 0x1B;
+    /// Operators' vaults.
+    pub const OPERATOR_VAULT: u8 = 0x1C;
+}
+
+macro_rules! each_table {
+    ($self:ident, $m:ident $(, $arg:expr)*) => {{
+        $self.markets.$m(tags::MARKET $(, $arg)*);
+        $self.vaults.$m(tags::VAULT $(, $arg)*);
+        $self.deposits.$m(tags::DEPOSIT $(, $arg)*);
+        $self.redemptions.$m(tags::REDEMPTION $(, $arg)*);
+        $self.handovers.$m(tags::HANDOVER $(, $arg)*);
+        $self.outputs.$m(tags::OUTPUT $(, $arg)*);
+        $self.counted_output_keys.$m(tags::COUNTED $(, $arg)*);
+        $self.reserve_spend_keys.$m(tags::RESERVE_KEY $(, $arg)*);
+        $self.spent_key_images.$m(tags::SPENT $(, $arg)*);
+        $self.justified.$m(tags::JUSTIFIED $(, $arg)*);
+        $self.challenges.$m(tags::CHALLENGE $(, $arg)*);
+        $self.bonds.$m(tags::BOND $(, $arg)*);
+        $self.operator_vaults.$m(tags::OPERATOR_VAULT $(, $arg)*);
+    }};
+}
+
+impl Partial for Bridge {
+    fn load(&mut self, key: &[u8], value: Option<&[u8]>) -> Result<(), StoreError> {
+        let (tag, k) = key.split_first().ok_or(StoreError::Malformed)?;
+        match *tag {
+            tags::MARKET => self.markets.load_stored(k, value),
+            tags::VAULT => self.vaults.load_stored(k, value),
+            tags::DEPOSIT => self.deposits.load_stored(k, value),
+            tags::REDEMPTION => self.redemptions.load_stored(k, value),
+            tags::HANDOVER => self.handovers.load_stored(k, value),
+            tags::OUTPUT => self.outputs.load_stored(k, value),
+            tags::COUNTED => self.counted_output_keys.load_stored(k, value),
+            tags::RESERVE_KEY => self.reserve_spend_keys.load_stored(k, value),
+            tags::SPENT => self.spent_key_images.load_stored(k, value),
+            tags::JUSTIFIED => self.justified.load_stored(k, value),
+            tags::CHALLENGE => self.challenges.load_stored(k, value),
+            tags::BOND => self.bonds.load_stored(k, value),
+            tags::OPERATOR_VAULT => self.operator_vaults.load_stored(k, value),
+            _ => Err(StoreError::UnknownTag),
+        }
+    }
+
+    fn misses(&self, out: &mut Misses) {
+        each_table!(self, stored_misses, out);
+    }
+
+    fn make_strict(&mut self) {
+        each_table!(self, make_strict);
+    }
+
+    fn changes(&self, out: &mut Vec<StoredChange>) {
+        each_table!(self, stored_changes, out);
+    }
+}
+
+impl Bridge {
+    /// Add every record, as stored keys and values.
+    pub fn records(&self, out: &mut Vec<StoredChange>) {
+        each_table!(self, stored_records, out);
+    }
 }
 
 impl Bridge {
     /// A bridge with no markets.
     pub fn new() -> Self {
-        Bridge { next_id: 1, ..Default::default() }
+        Bridge::default()
+    }
+
+    /// A bridge holding only `globals`, its records to be loaded (see
+    /// [`zxmr_monero::store`]).
+    pub fn partial(globals: BridgeGlobals) -> Self {
+        Bridge {
+            markets: Table::partial(),
+            vaults: Table::partial(),
+            deposits: Table::partial(),
+            redemptions: Table::partial(),
+            handovers: Table::partial(),
+            outputs: Table::partial(),
+            counted_output_keys: Table::partial(),
+            reserve_spend_keys: Table::partial(),
+            spent_key_images: Table::partial(),
+            justified: Table::partial(),
+            challenges: Table::partial(),
+            bonds: Table::partial(),
+            operator_vaults: Table::partial(),
+            globals,
+            folded: BTreeMap::new(),
+        }
+    }
+
+    /// The small state kept with every instruction.
+    pub fn globals(&self) -> &BridgeGlobals {
+        &self.globals
+    }
+
+    /// The key images of `vault`'s live registered outputs.
+    pub(crate) fn live_outputs(&self, vault: VaultId) -> Vec<Hash> {
+        let mut keys: Vec<Hash> = self.vaults.get(&vault).map(|v| v.live_outputs.clone()).unwrap_or_default();
+        keys.extend(self.outputs.changed().map(|(k, _, _)| *k));
+        keys.sort_unstable();
+        keys.dedup();
+        keys.retain(|k| self.outputs.get(k).is_some_and(|o| o.vault == vault && o.status == OutputStatus::Live));
+        keys
+    }
+
+    /// The handovers paid to `vault` whose key image is not registered yet.
+    pub(crate) fn paid_handovers(&self, vault: VaultId) -> Vec<HandoverId> {
+        let mut ids: Vec<HandoverId> = self.vaults.get(&vault).map(|v| v.paid_handovers.clone()).unwrap_or_default();
+        ids.extend(self.handovers.changed().map(|(k, _, _)| *k));
+        ids.sort_unstable();
+        ids.dedup();
+        ids.retain(|id| {
+            self.handovers.get(id).is_some_and(|h| matches!(h.status, HandoverStatus::Paid { to, .. } if to == vault))
+        });
+        ids
+    }
+
+    /// Fold the instruction's changes into what is kept from them: markets'
+    /// totals and vaults' indexes. [`crate::Program`] does it after each
+    /// instruction; until then, reads through [`Bridge::market_supply`] and
+    /// the like already count the changes.
+    pub fn fold(&mut self) {
+        // Vaults' indexes.
+        let mut outputs: Vec<(VaultId, Hash, bool)> = Vec::new();
+        for (ki, old, new) in self.outputs.changed() {
+            let live = |o: Option<&RegisteredOutput>| o.filter(|o| o.status == OutputStatus::Live).map(|o| o.vault);
+            if let Some(v) = live(old) {
+                outputs.push((v, *ki, false));
+            }
+            if let Some(v) = live(new) {
+                outputs.push((v, *ki, true));
+            }
+        }
+        let mut handovers: Vec<(VaultId, HandoverId, bool)> = Vec::new();
+        for (id, old, new) in self.handovers.changed() {
+            let paid = |h: Option<&Handover>| match h.map(|h| h.status) {
+                Some(HandoverStatus::Paid { to, .. }) => Some(to),
+                _ => None,
+            };
+            if let Some(v) = paid(old) {
+                handovers.push((v, *id, false));
+            }
+            if let Some(v) = paid(new) {
+                handovers.push((v, *id, true));
+            }
+        }
+        for (vault, ki, add) in outputs {
+            if let Some(v) = self.vaults.get_mut(&vault) {
+                v.live_outputs.retain(|k| *k != ki);
+                if add {
+                    v.live_outputs.push(ki);
+                }
+            }
+        }
+        for (vault, id, add) in handovers {
+            if let Some(v) = self.vaults.get_mut(&vault) {
+                v.paid_handovers.retain(|k| *k != id);
+                if add {
+                    v.paid_handovers.push(id);
+                }
+            }
+        }
+        // Markets' totals.
+        let mut deltas: Vec<(MarketId, Contribution, Contribution)> = Vec::new();
+        let mut now: Vec<(VaultId, Contribution)> = Vec::new();
+        for (id, old, new) in self.vaults.changed() {
+            let base = self.folded.get(id).copied().unwrap_or_else(|| Contribution::of(old));
+            let cur = Contribution::of(new);
+            if base != cur {
+                let market = new.or(old).expect("a changed vault exists before or after").market;
+                deltas.push((market, base, cur));
+            }
+            now.push((*id, cur));
+        }
+        for (market, base, cur) in deltas {
+            if let Some(m) = self.markets.get_mut(&market) {
+                let t = Contribution { supply: m.supply, operating_liable: m.operating_liable }.apply(base, cur);
+                m.supply = t.supply;
+                m.operating_liable = t.operating_liable;
+            }
+        }
+        self.folded.extend(now);
+    }
+
+    /// Forget the changes so far: what the tables hold is their new starting
+    /// point. Fold first.
+    pub fn forget_changes(&mut self) {
+        self.markets.settle();
+        self.vaults.settle();
+        self.deposits.settle();
+        self.redemptions.settle();
+        self.handovers.settle();
+        self.outputs.settle();
+        self.counted_output_keys.settle();
+        self.reserve_spend_keys.settle();
+        self.spent_key_images.settle();
+        self.justified.settle();
+        self.challenges.settle();
+        self.bonds.settle();
+        self.operator_vaults.settle();
+        self.folded.clear();
+    }
+
+    /// A market's totals, counting the vault changes not folded yet.
+    fn totals(&self, market: MarketId) -> Contribution {
+        let mut t = self.markets.get(&market).map_or_else(Contribution::default, |m| Contribution {
+            supply: m.supply,
+            operating_liable: m.operating_liable,
+        });
+        for (id, old, new) in self.vaults.changed() {
+            if new.or(old).is_some_and(|v| v.market == market) {
+                let base = self.folded.get(id).copied().unwrap_or_else(|| Contribution::of(old));
+                t = t.apply(base, Contribution::of(new));
+            }
+        }
+        t
+    }
+
+    /// What `market`'s operating vaults owe in all.
+    pub fn operating_liable(&self, market: MarketId) -> u128 {
+        self.totals(market).operating_liable
+    }
+
+    /// When the light client last caught up after falling more than `lag`
+    /// behind LEZ time, or 0.
+    pub fn caught_up_since(&self, lag: Time) -> Time {
+        self.globals.stalls.iter().rev().find(|&&(_, stalled)| stalled > lag).map_or(0, |&(at, _)| at)
     }
 
     /// A market.
@@ -125,11 +447,7 @@ impl Bridge {
     /// is paid. Holding capacity with requests never paid costs their bonds,
     /// which go to the operators.
     pub fn market_supply(&self, market: MarketId) -> u128 {
-        self.vaults
-            .values()
-            .filter(|v| v.market == market)
-            .map(|v| u128::from(v.issued) + u128::from(v.to_be_issued))
-            .sum()
+        self.totals(market).supply
     }
 
     /// Whether the vault's collateral is below its liquidation ratio at the current price.
@@ -141,16 +459,23 @@ impl Bridge {
     }
 
     /// Record that the light client's tip moved from timestamp `before` to
-    /// `after` (in time units) at `now`. A market whose `max_chain_lag` it
-    /// was behind, and no longer is, has caught up now: deadlines that wait
-    /// for Monero evidence are pushed back to `payment_grace` after this.
-    /// [`crate::Program`] calls it on each header.
+    /// `after` (in time units) at `now`: if it had fallen `now - before`
+    /// behind, it caught up now as far as any `max_chain_lag` shorter than
+    /// that is concerned, and deadlines that wait for Monero evidence are
+    /// pushed back to `payment_grace` after this (see
+    /// [`Bridge::caught_up_since`]). [`crate::Program`] calls it on each header.
     pub fn chain_advanced(&mut self, now: Time, before: Time, after: Time) {
-        for m in self.markets.values_mut() {
-            let lag = m.params.max_chain_lag;
-            if now.saturating_sub(before) > lag && now.saturating_sub(after) <= lag {
-                m.caught_up_since = now;
-            }
+        let stalled = now.saturating_sub(before);
+        if after <= before || stalled == 0 {
+            return;
+        }
+        let stalls = &mut self.globals.stalls;
+        while stalls.last().is_some_and(|&(_, s)| s <= stalled) {
+            stalls.pop();
+        }
+        stalls.push((now, stalled));
+        if stalls.len() > MAX_STALLS {
+            stalls.remove(0);
         }
     }
 
@@ -179,7 +504,7 @@ impl Bridge {
             if ctx.now.saturating_sub(tip) > p.max_chain_lag {
                 return Err(Error::ChainBehind);
             }
-            let resumed = self.market_ref(v.market)?.caught_up_since;
+            let resumed = self.caught_up_since(p.max_chain_lag);
             deadline = deadline.max(resumed.saturating_add(p.payment_grace));
         }
         if ctx.now <= deadline {
@@ -241,19 +566,21 @@ impl Bridge {
     }
 
     pub(crate) fn alloc_id(&mut self) -> u64 {
-        let id = self.next_id;
-        self.next_id += 1;
+        let id = self.globals.next_id;
+        self.globals.next_id += 1;
         id
     }
 
     pub(crate) fn add_bond(&mut self, token: AccountId, amount: Collateral) -> Result<(), Error> {
-        let b = self.bonds.entry(token).or_default();
-        *b = b.checked_add(amount).ok_or(Error::Overflow)?;
+        let b = self.bonds.get(&token).copied().unwrap_or(0).checked_add(amount).ok_or(Error::Overflow)?;
+        self.bonds.insert(token, b);
         Ok(())
     }
 
     pub(crate) fn take_bond(&mut self, token: AccountId, amount: Collateral) {
-        *self.bonds.get_mut(&token).expect("bond held") -= amount;
+        if let Some(b) = self.bonds.get_mut(&token) {
+            *b = b.saturating_sub(amount);
+        }
     }
 
     /// Parse `tx` and check it is in the main chain with `min_confirmations`.

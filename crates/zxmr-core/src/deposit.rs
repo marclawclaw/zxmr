@@ -162,8 +162,8 @@ impl Bridge {
             None => None,
         };
 
-        self.counted_output_keys.insert(paid.one_time_key);
-        self.spent_key_images.extend(parsed.key_images.iter().copied());
+        self.counted_output_keys.add(paid.one_time_key);
+        self.spent_key_images.add_all(parsed.key_images.iter().copied());
         if let Some((share, bond)) = late {
             self.take_bond(token, bond);
             let v = self.vaults.get_mut(&vault).expect("checked");

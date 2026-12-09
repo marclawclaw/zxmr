@@ -47,7 +47,8 @@ impl Bridge {
                 stake,
                 approvals: BTreeMap::new(),
                 pending: BTreeMap::new(),
-                caught_up_since: 0,
+                supply: 0,
+                operating_liable: 0,
             },
         );
         Ok(Outcome { value: id, effects: lock(token, ctx.caller, stake) })
@@ -258,7 +259,8 @@ impl Bridge {
 
     /// The operator's vault in `market` that is not closed, if any.
     pub(crate) fn operator_vault(&self, market: MarketId, operator: &AccountId) -> Option<u64> {
-        self.vaults.values().find(|v| v.market == market && v.operator == *operator && !v.is_finished()).map(|v| v.id)
+        let id = *self.operator_vaults.get(&(market, *operator))?;
+        self.vaults.get(&id).filter(|v| !v.is_finished()).map(|v| v.id)
     }
 
     /// Check the market's stake covers its supply plus `extra` at

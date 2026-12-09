@@ -133,6 +133,19 @@ impl World {
         match f(&mut self.bridge, &ctx, &self.chain.chain) {
             Ok(out) => {
                 self.ledger.apply(&out.effects).expect("effects executable");
+                // As the program does after each instruction, and check the
+                // totals it keeps against the vaults.
+                self.bridge.fold();
+                self.bridge.forget_changes();
+                for m in self.bridge.markets() {
+                    let vaults = || self.bridge.vaults().filter(|v| v.market == m.id);
+                    let supply: u128 = vaults().map(|v| u128::from(v.issued) + u128::from(v.to_be_issued)).sum();
+                    let liable: u128 = vaults()
+                        .filter(|v| v.status == zxmr_core::VaultStatus::Active)
+                        .map(zxmr_core::Vault::liable)
+                        .sum();
+                    assert_eq!((m.supply, m.operating_liable), (supply, liable), "market {} totals", m.id);
+                }
                 Ok(out.value)
             }
             Err(e) => {
