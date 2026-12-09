@@ -14,7 +14,9 @@ zxmr-monero = { path = "crates/zxmr-monero", default-features = false }
 monero-oxide = { version = "0.1", default-features = false }
 monero-address = { version = "0.1", default-features = false }
 monero-base58 = { version = "0.1", default-features = false }
-curve25519-dalek = { version = "4.1.3", default-features = false, features = ["alloc", "zeroize"] }
+# Precomputed basepoint tables: about 3x cheaper fixed-base multiplications
+# in the RISC Zero guest, for some 30 KB of static data.
+curve25519-dalek = { version = "4.1.3", default-features = false, features = ["alloc", "zeroize", "precomputed-tables"] }
 rand_core = { version = "0.6", default-features = false }
 zeroize = { version = "1.5", default-features = false, features = ["alloc"] }
 borsh = { version = "1.5", default-features = false, features = ["derive"] }

@@ -6,7 +6,7 @@ use zxmr_monero::{
     block::InclusionProof,
     chain::ChainView,
     key_image::KeyImageProof,
-    payment::{verify_payment, OutputProof},
+    payment::{verify_payment_to_checked, OutputProof},
     tx::TxEvidence,
     wide::mul_div,
     Hash,
@@ -183,7 +183,7 @@ impl Bridge {
                     if !requests.insert(id) {
                         return Err(Error::DuplicateClaim);
                     }
-                    let out = verify_payment(&parsed, &claim.output, &r.address, &message)?;
+                    let out = verify_payment_to_checked(&parsed, &claim.output, &r.address, &message)?;
                     if out.amount != r.amount {
                         return Err(Error::WrongAmount);
                     }
@@ -209,7 +209,7 @@ impl Bridge {
                         return Err(Error::WrongStatus);
                     };
                     let dest = self.vault_ref(to)?;
-                    let out = verify_payment(&parsed, &claim.output, &dest.reserve_address, &message)?;
+                    let out = verify_payment_to_checked(&parsed, &claim.output, &dest.reserve_address, &message)?;
                     if out.amount != h.amount {
                         return Err(Error::WrongAmount);
                     }
@@ -235,7 +235,7 @@ impl Bridge {
                     if !spends {
                         return Err(Error::NoRegisteredInputs);
                     }
-                    let out = verify_payment(&parsed, &claim.output, &v.reserve_address, &message)?;
+                    let out = verify_payment_to_checked(&parsed, &claim.output, &v.reserve_address, &message)?;
                     if !images.insert(key_image) {
                         return Err(Error::DuplicateClaim);
                     }

@@ -173,17 +173,72 @@ and re-encoding the whole state, about 3.2M cycles at this size. So the cost
 grows with the state: the light client adds 160 bytes per header and is
 never pruned.
 
-**`RegisterVault` does not fit.** It checks the reserve's Monero signature,
-and curve arithmetic in the guest is not accelerated: risc0's
-`curve25519-dalek` patch needs its `crypto-bigint` patch, which breaks
-`monero-ed25519`. The same instruction succeeds on the host
-(`examples/tests/smoke_flow.rs`), so it is the cycle cap and not a refusal.
-Every instruction that checks Monero evidence (payment proofs, key images,
-spends) will have the same problem. The fixes are:
+**`RegisterVault` did not fit** in the build measured above, whose curve
+arithmetic was not accelerated. The guest now links risc0's accelerated
+`curve25519-dalek` and `crypto-bigint`, as LEZ's own guests do, with a copy
+of `monero-ed25519` that builds with them (`vendor/monero-ed25519`), and the
+Monero checks skip work they repeated. These numbers have not been taken on
+the sequencer again yet; `cycles/` measures them in the RISC Zero executor.
 
-* curve acceleration that `monero-ed25519` accepts;
-* a smaller state per message (the split described in the main README);
-* or both.
+### Cycles of the Monero checks (`cycles/`)
+
+`cd cycles && cargo run --release -p zxmr-cycles` builds real evidence with
+the simulator and a vault's whole lifecycle, and times each check and each
+instruction in two guests: one with risc0's accelerated curve arithmetic,
+as the program is built, and one without.
+
+| Check | Unaccelerated | Accelerated |
+| --- | ---: | ---: |
+| Point decompression | 206,724 | 33,750 |
+| Point compression | 181,426 | 29,476 |
+| `a·P`, constant time | 3,164,546 | 920,765 |
+| `a·G` (basepoint table) | 902,309 | 337,566 |
+| `a·P + b·G`, variable time | 2,723,353 | 681,950 |
+| `a·P + b·Q`, variable time | 2,928,611 | 743,825 |
+| Torsion check | 3,170,649 | 922,848 |
+| Keccak, 1 KB | 133,529 | 133,529 |
+| Hash to point | 1,309,172 | 510,480 |
+| Address decode (canonical, torsion-free, not identity) | 6,770,646 | 1,919,622 |
+| Reserve signature (SigV2), address already checked | 3,487,324 | 848,367 |
+| Payment proof, address already checked | 10,127,305 | 2,693,175 |
+| Receiver (change) proof, address already checked | 10,184,347 | 2,707,266 |
+| Key image proof | 11,190,162 | 3,067,922 |
+| Transaction parse | 80,654 | 80,654 |
+| Inclusion proof | 37,363 | 37,363 |
+
+`Program::execute` alone, from the state before each instruction:
+
+| Instruction | Unaccelerated | Accelerated |
+| --- | ---: | ---: |
+| `RegisterVault` | 10,294,409 | 2,801,659 |
+| `RequestDeposit` | 73,492 | 73,492 |
+| `ProveDeposit` | 10,621,883 | 2,922,456 |
+| `RegisterDepositKeyImage` | 11,283,363 | 3,094,837 |
+| `RequestRedemption` | 6,772,701 | 1,921,447 |
+| `JustifySpend` (a redemption and change) | 32,267,826 | 8,768,043 |
+
+Decoding and re-encoding the whole state (118 to 129 KB here) adds 2.4M to
+2.6M cycles to each, until the state is split. Before these changes, with
+acceleration, a payment proof cost 8.9M and a key image proof 5.3M.
+
+What changed besides acceleration:
+
+* Point encodings are checked for canonicity on the bytes instead of by
+  re-compressing (a field inversion each).
+* `verify_payment_to_checked` and `MessageSignature::verify_to_checked` skip
+  the torsion checks (a scalar multiplication per key) for addresses the
+  bridge validated when it stored them; the bridge uses them.
+* Verification uses variable-time double-scalar multiplication (all its
+  inputs are public), and the commitment check multiplies `H` by the amount's
+  bits only.
+* The key image proof is checked directly as the one-member ring signature
+  it is, checking the key image's torsion once instead of twice.
+* Basepoint tables (`precomputed-tables`) for fixed-base multiplications.
+
+`JustifySpend` still does not fit with the state around it: each payment
+proof costs 2.7M and the change's key image proof 3.1M. Splitting it into
+one message per claimed output, with the change key image registered on its
+own as a deposit's is, would keep every message under about 3.2M of checks.
 
 A message that panics (a refused instruction) is charged the transaction's
 whole gas limit, not the cycles it used.

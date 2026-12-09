@@ -4,7 +4,7 @@ use zxmr_monero::{
     block::InclusionProof,
     chain::ChainView,
     key_image::KeyImageProof,
-    payment::{verify_payment, OutputProof, PaidOutput},
+    payment::{verify_payment_to_checked, OutputProof, PaidOutput},
     tx::{Tx, TxEvidence},
     wide::mul_div,
     Hash,
@@ -298,7 +298,7 @@ impl Bridge {
         if tx.key_images.iter().any(|ki| self.outputs.contains_key(ki)) {
             return Err(Error::SpendsRegisteredOutput);
         }
-        let paid = verify_payment(tx, output, &vault.reserve_address, message)?;
+        let paid = verify_payment_to_checked(tx, output, &vault.reserve_address, message)?;
         if paid.amount == 0 {
             return Err(Error::ZeroAmount);
         }

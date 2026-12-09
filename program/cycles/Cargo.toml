@@ -1,0 +1,10 @@
+# Cycle counts of the guest's Monero checks and of whole bridge
+# instructions, in the RISC Zero executor:
+# `cargo run --release -p zxmr-cycles` (needs the risc0 toolchain and r0vm).
+# Two guests run the same code (methods/cycles.rs), one with risc0's
+# accelerated curve25519-dalek, as the program's guest is built, and one
+# without.
+[workspace]
+members = ["host", "methods"]
+exclude = ["methods/guest", "methods/guest-accel"]
+resolver = "2"

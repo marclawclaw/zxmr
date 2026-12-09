@@ -72,7 +72,7 @@ impl Bridge {
         if self.reserve_spend_keys.contains(&reserve_address.spend) {
             return Err(Error::DuplicateReserveKey);
         }
-        ownership.verify(&reserve_address, reserve_message(market, &ctx.caller).as_bytes())?;
+        ownership.verify_to_checked(&reserve_address, reserve_message(market, &ctx.caller).as_bytes())?;
         let id = self.alloc_id();
         self.reserve_spend_keys.insert(reserve_address.spend);
         self.vaults.insert(
