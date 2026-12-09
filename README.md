@@ -647,8 +647,10 @@ need:
   headers pruned.
 * A small `ChainView` snapshot (recent main-chain hashes, heights and
   timestamps) that the guest reads, in place of the whole light client.
-* An `Instruction` enum and its ABI, and a fixed mapping from `Effect` to
-  token-program calls.
+* A fixed mapping from `Effect` to token-program calls. The instructions
+  exist: `zxmr_core::Instruction`, one per operation plus header submission,
+  run by `Program::execute` over the bridge and the light client, and encoded
+  with borsh (or JSON through serde).
 * Addresses decoded once, at vault registration and redemption request, and
   stored decoded, rather than on every payment proof.
 * Host helpers for the module: parsing `get_tx_key` and `export_key_images`

@@ -1,0 +1,354 @@
+//! The program's instructions: one per [`Bridge`] operation, plus header
+//! submission for the light client, and [`Program`], the state they act on.
+//!
+//! This is the ABI a LEZ program would expose and a client would encode
+//! (borsh, or JSON through serde). The program would keep a [`Program`] in its
+//! state, read the caller and the time from the transaction, call
+//! [`Program::execute`], and turn the returned [`Effect`]s into token-program
+//! calls. Splitting the state into per-account PDAs is a later step; the
+//! instructions would not change.
+
+use alloc::vec::Vec;
+
+use borsh::{BorshDeserialize, BorshSerialize};
+use serde::{Deserialize, Serialize};
+use zxmr_monero::{
+    block::InclusionProof,
+    chain::{HeaderChain, PowVerifier},
+    key_image::KeyImageProof,
+    keys::Address,
+    message::MessageSignature,
+    payment::OutputProof,
+    tx::TxEvidence,
+    Hash,
+};
+
+use crate::{
+    AccountId, Bridge, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context, DepositTerms, Effect,
+    Error, HandoverId, MarketId, MarketParams, Outcome, OutputClaim, Piconero, RequestId, VaultId,
+};
+
+/// One call into the program. Each variant names the [`Bridge`] operation of
+/// the same name (in snake case) and carries its arguments; the caller and the
+/// time come from the transaction.
+#[allow(missing_docs)]
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Instruction {
+    /// Add a Monero block header to the light client (anyone).
+    SubmitHeader {
+        header: Vec<u8>,
+        tx_root: Hash,
+        tx_count: u64,
+    },
+
+    OpenMarket {
+        params: MarketParams,
+        collaterals: Vec<CollateralSpec>,
+        stake_index: CollateralIndex,
+        stake: Collateral,
+    },
+    SetPrice {
+        market: MarketId,
+        index: CollateralIndex,
+        collateral_per_xmr: u128,
+    },
+    Propose {
+        market: MarketId,
+        change: Change,
+    },
+    CancelChange {
+        market: MarketId,
+        change: ChangeId,
+    },
+    Execute {
+        market: MarketId,
+        change: ChangeId,
+    },
+    LowerCap {
+        market: MarketId,
+        operator: AccountId,
+        cap: Piconero,
+    },
+    RaiseMinStake {
+        market: MarketId,
+        min_stake_bps: u32,
+    },
+    AddStake {
+        market: MarketId,
+        amount: Collateral,
+    },
+    RetireCollateral {
+        market: MarketId,
+        index: CollateralIndex,
+    },
+    RemoveOperator {
+        market: MarketId,
+        operator: AccountId,
+    },
+
+    RegisterVault {
+        market: MarketId,
+        collateral_index: CollateralIndex,
+        reserve_address: Address,
+        ownership: MessageSignature,
+        collateral: Collateral,
+        terms: DepositTerms,
+    },
+    SetDepositTerms {
+        vault: VaultId,
+        terms: DepositTerms,
+    },
+    AddCollateral {
+        vault: VaultId,
+        amount: Collateral,
+    },
+    WithdrawCollateral {
+        vault: VaultId,
+        amount: Collateral,
+    },
+    SetAcceptingDeposits {
+        vault: VaultId,
+        accepting: bool,
+    },
+    Leave {
+        vault: VaultId,
+    },
+    CloseVault {
+        vault: VaultId,
+    },
+    ReleaseOutput {
+        key_image: Hash,
+    },
+    RegisterSurplusOutput {
+        vault: VaultId,
+        tx: TxEvidence,
+        inclusion: InclusionProof,
+        output: OutputProof,
+        key_image: Hash,
+        key_image_proof: KeyImageProof,
+    },
+
+    RequestDeposit {
+        vault: VaultId,
+        amount: Piconero,
+        terms: DepositTerms,
+        curator_fee_bps: u32,
+    },
+    ProveDeposit {
+        deposit: RequestId,
+        tx: TxEvidence,
+        inclusion: InclusionProof,
+        output: OutputProof,
+    },
+    RegisterDepositKeyImage {
+        deposit: RequestId,
+        key_image: Hash,
+        proof: KeyImageProof,
+    },
+    ClaimDepositDefault {
+        deposit: RequestId,
+    },
+    CancelDeposit {
+        deposit: RequestId,
+    },
+
+    RequestRedemption {
+        vault: VaultId,
+        amount: Piconero,
+        address: Address,
+    },
+    ClaimRedemptionDefault {
+        redemption: RequestId,
+    },
+    JustifySpend {
+        vault: VaultId,
+        tx: TxEvidence,
+        inclusion: InclusionProof,
+        claims: Vec<OutputClaim>,
+    },
+    ReportSpend {
+        vault: VaultId,
+        tx: TxEvidence,
+        inclusion: InclusionProof,
+    },
+    Slash {
+        vault: VaultId,
+        tx_hash: Hash,
+    },
+
+    RequestHandover {
+        vault: VaultId,
+        amount: Piconero,
+    },
+    AcceptHandover {
+        handover: HandoverId,
+        vault: VaultId,
+    },
+    CancelHandover {
+        handover: HandoverId,
+    },
+    RegisterHandoverKeyImage {
+        handover: HandoverId,
+        key_image: Hash,
+        proof: KeyImageProof,
+    },
+    SlashHandover {
+        handover: HandoverId,
+    },
+
+    DrawStake {
+        vault: VaultId,
+    },
+    LiquidateUndercollateralized {
+        vault: VaultId,
+    },
+    LiquidateRemoved {
+        vault: VaultId,
+    },
+    SettleRemoved {
+        vault: VaultId,
+    },
+    RedeemLiquidated {
+        vault: VaultId,
+        amount: Piconero,
+    },
+    SweepLiquidated {
+        vault: VaultId,
+    },
+}
+
+/// What an instruction returned, besides its effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Returned {
+    /// Nothing.
+    Nothing,
+    /// The id of what was created (a market, vault, request, change or handover).
+    Id(u64),
+    /// An amount: collateral paid, or piconero credited.
+    Amount(u128),
+    /// The hash of a submitted block.
+    Block(Hash),
+}
+
+impl From<()> for Returned {
+    fn from(_: ()) -> Self {
+        Returned::Nothing
+    }
+}
+
+impl From<u64> for Returned {
+    fn from(id: u64) -> Self {
+        Returned::Id(id)
+    }
+}
+
+impl From<u128> for Returned {
+    fn from(amount: u128) -> Self {
+        Returned::Amount(amount)
+    }
+}
+
+/// The whole program state: the bridge and the Monero light client it checks
+/// evidence against.
+#[derive(Clone, Debug, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct Program {
+    /// The bridge.
+    pub bridge: Bridge,
+    /// The light client.
+    pub chain: HeaderChain,
+}
+
+impl Program {
+    /// A program with an empty bridge, following the chain from `chain`'s checkpoint.
+    pub fn new(chain: HeaderChain) -> Self {
+        Program { bridge: Bridge::default(), chain }
+    }
+
+    /// Run one instruction. A refused instruction changes nothing. Amounts
+    /// returned as piconero (a deposit's credit) are widened to `u128`.
+    pub fn execute(
+        &mut self,
+        ctx: &Context,
+        instruction: Instruction,
+        pow: &impl PowVerifier,
+    ) -> Result<Outcome<Returned>, Error> {
+        use Instruction as I;
+        let b = &mut self.bridge;
+        let chain = &self.chain;
+        fn out<T: Into<Returned>>(o: Outcome<T>) -> Outcome<Returned> {
+            Outcome { value: o.value.into(), effects: o.effects }
+        }
+        Ok(match instruction {
+            I::SubmitHeader { header, tx_root, tx_count } => {
+                let hash = self.chain.submit_header(&header, &tx_root, tx_count, pow)?;
+                Outcome { value: Returned::Block(hash), effects: Vec::<Effect>::new() }
+            }
+            I::OpenMarket { params, collaterals, stake_index, stake } => {
+                out(b.open_market(ctx, params, collaterals, stake_index, stake)?)
+            }
+            I::SetPrice { market, index, collateral_per_xmr } => {
+                out(b.set_price(ctx, market, index, collateral_per_xmr)?)
+            }
+            I::Propose { market, change } => out(b.propose(ctx, market, change)?),
+            I::CancelChange { market, change } => out(b.cancel_change(ctx, market, change)?),
+            I::Execute { market, change } => out(b.execute(ctx, market, change)?),
+            I::LowerCap { market, operator, cap } => out(b.lower_cap(ctx, market, operator, cap)?),
+            I::RaiseMinStake { market, min_stake_bps } => out(b.raise_min_stake(ctx, market, min_stake_bps)?),
+            I::AddStake { market, amount } => out(b.add_stake(ctx, market, amount)?),
+            I::RetireCollateral { market, index } => out(b.retire_collateral(ctx, market, index)?),
+            I::RemoveOperator { market, operator } => out(b.remove_operator(ctx, market, operator)?),
+
+            I::RegisterVault { market, collateral_index, reserve_address, ownership, collateral, terms } => {
+                out(b.register_vault(ctx, market, collateral_index, reserve_address, &ownership, collateral, terms)?)
+            }
+            I::SetDepositTerms { vault, terms } => out(b.set_deposit_terms(ctx, vault, terms)?),
+            I::AddCollateral { vault, amount } => out(b.add_collateral(ctx, vault, amount)?),
+            I::WithdrawCollateral { vault, amount } => out(b.withdraw_collateral(ctx, vault, amount)?),
+            I::SetAcceptingDeposits { vault, accepting } => out(b.set_accepting_deposits(ctx, vault, accepting)?),
+            I::Leave { vault } => out(b.leave(ctx, vault)?),
+            I::CloseVault { vault } => out(b.close_vault(ctx, vault)?),
+            I::ReleaseOutput { key_image } => out(b.release_output(ctx, &key_image)?),
+            I::RegisterSurplusOutput { vault, tx, inclusion, output, key_image, key_image_proof } => out(
+                b.register_surplus_output(ctx, vault, chain, &tx, &inclusion, &output, &key_image, &key_image_proof)?
+            ),
+
+            I::RequestDeposit { vault, amount, terms, curator_fee_bps } => {
+                out(b.request_deposit(ctx, vault, amount, terms, curator_fee_bps)?)
+            }
+            I::ProveDeposit { deposit, tx, inclusion, output } => {
+                let o = b.prove_deposit(ctx, deposit, chain, &tx, &inclusion, &output)?;
+                Outcome { value: Returned::Amount(u128::from(o.value)), effects: o.effects }
+            }
+            I::RegisterDepositKeyImage { deposit, key_image, proof } => {
+                out(b.register_deposit_key_image(ctx, deposit, &key_image, &proof)?)
+            }
+            I::ClaimDepositDefault { deposit } => out(b.claim_deposit_default(ctx, deposit)?),
+            I::CancelDeposit { deposit } => out(b.cancel_deposit(ctx, deposit)?),
+
+            I::RequestRedemption { vault, amount, address } => out(b.request_redemption(ctx, vault, amount, address)?),
+            I::ClaimRedemptionDefault { redemption } => out(b.claim_redemption_default(ctx, redemption)?),
+            I::JustifySpend { vault, tx, inclusion, claims } => {
+                out(b.justify_spend(ctx, vault, chain, &tx, &inclusion, &claims)?)
+            }
+            I::ReportSpend { vault, tx, inclusion } => out(b.report_spend(ctx, vault, chain, &tx, &inclusion)?),
+            I::Slash { vault, tx_hash } => out(b.slash(ctx, vault, &tx_hash)?),
+
+            I::RequestHandover { vault, amount } => out(b.request_handover(ctx, vault, amount)?),
+            I::AcceptHandover { handover, vault } => out(b.accept_handover(ctx, handover, vault)?),
+            I::CancelHandover { handover } => out(b.cancel_handover(ctx, handover)?),
+            I::RegisterHandoverKeyImage { handover, key_image, proof } => {
+                out(b.register_handover_key_image(ctx, handover, &key_image, &proof)?)
+            }
+            I::SlashHandover { handover } => out(b.slash_handover(ctx, handover)?),
+
+            I::DrawStake { vault } => out(b.draw_stake(ctx, vault)?),
+            I::LiquidateUndercollateralized { vault } => out(b.liquidate_undercollateralized(ctx, vault)?),
+            I::LiquidateRemoved { vault } => out(b.liquidate_removed(ctx, vault)?),
+            I::SettleRemoved { vault } => out(b.settle_removed(ctx, vault)?),
+            I::RedeemLiquidated { vault, amount } => out(b.redeem_liquidated(ctx, vault, amount)?),
+            I::SweepLiquidated { vault } => out(b.sweep_liquidated(ctx, vault)?),
+        })
+    }
+}
