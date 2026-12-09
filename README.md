@@ -31,6 +31,10 @@ output the vault holds, any unauthorised spend can be proven on LEZ.
 
 ## Flows
 
+The diagrams name the operations of [`zxmr-core`](crates/zxmr-core). Every
+Monero fact LEZ acts on is a transaction with a proof that it is in a
+confirmed block.
+
 ### Deposit (mint)
 
 1. The user picks a vault and reserves capacity against its free collateral.
@@ -48,6 +52,33 @@ its commitment, that `unlock_time` is zero, and that neither the transaction
 output nor the one-time output key has been counted before. Change outputs from
 the vault's own withdrawals must not be claimable as deposits.
 
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant UW as User's wallet
+    participant XMR as Monero chain
+    participant Z as zXMR program on LEZ
+    actor O as Operator
+    U->>Z: reserve_deposit(vault, amount), locking a small bond
+    Z-->>U: deposit id
+    UW->>XMR: pay the amount to the vault address
+    Note over XMR: wait min_confirmations
+    U->>Z: prove_deposit(id, tx, inclusion proof, payment proof)
+    Note over Z: the output pays the vault, opens its commitment,<br/>was never counted, and the proof is bound to this deposit
+    Z-->>U: bond returned
+    alt operator registers the key image in time
+        O->>Z: register_deposit_key_image(id, key image, signature)
+        Z-->>U: mint zXMR
+    else deadline passes
+        U->>Z: claim_deposit_default(id)
+        Z-->>U: collateral worth the XMR, plus a penalty
+    end
+```
+
+The payment proof is built from the user wallet's `get_tx_key`, and the key
+image signature from the vault wallet's `export_key_images`. If the user never
+pays, anyone may cancel the reservation, and the bond goes to the operator.
+
 ### Redemption (burn)
 
 1. The user burns zXMR and gives a Monero address.
@@ -57,6 +88,27 @@ the vault's own withdrawals must not be claimable as deposits.
 A payment proof can satisfy only one redemption. Change must return to the vault,
 and its key image must be registered.
 
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant Z as zXMR program on LEZ
+    actor O as Operator
+    participant VW as Vault wallet
+    participant XMR as Monero chain
+    U->>Z: request_redemption(vault, amount, address)
+    Z-->>U: burn zXMR
+    alt operator pays in time
+        O->>VW: transfer exactly the amount to the address
+        VW->>XMR: tx spends registered outputs, change back to the vault
+        Note over XMR: wait min_confirmations
+        O->>Z: justify_spend(vault, tx, inclusion proof, claims)
+        Note over Z: every output is claimed: the exact payment to the redemption,<br/>or change with its key image. The fee is within max_spend_fee.<br/>Redemption Paid, inputs Spent, change registered
+    else deadline passes
+        U->>Z: claim_redemption_default(id)
+        Z-->>U: collateral worth the XMR, plus a penalty
+    end
+```
+
 ### Theft
 
 A spend of a registered key image is legitimate only if the same transaction is
@@ -65,9 +117,54 @@ with a bounded fee and all change returned to the vault. Otherwise the collatera
 is forfeited. This needs no vote: the evidence is a transaction included in the
 Monero chain.
 
+```mermaid
+sequenceDiagram
+    actor O as Operator
+    participant XMR as Monero chain
+    actor W as Watcher
+    participant Z as zXMR program on LEZ
+    O->>XMR: tx spends a registered output, publishing its key image
+    W->>XMR: sees a registered key image spent
+    W->>Z: report_spend(vault, tx, inclusion proof)
+    Note over Z: challenge open for justification_period
+    alt operator shows the spend is legitimate
+        O->>Z: justify_spend(vault, tx, inclusion proof, claims)
+        Note over Z: challenge Justified
+    else not justified by the deadline
+        W->>Z: slash(vault, tx)
+        Z-->>W: reporter_reward_bps of the collateral
+        Note over Z: vault liquidated for theft
+    end
+```
+
+An honest operator justifies each spend as soon as it confirms, as in a
+redemption, and a later report of it is refused.
+
 Every step rests on a proof that something **was** included in the Monero chain.
 Where the protocol needs to act on something not happening, the party that should
 have acted has to show it did before a deadline.
+
+### Liquidation
+
+A vault that is slashed, or whose collateral falls below the liquidation ratio,
+stops operating. Its collateral then settles everything it owes at one fixed
+rate per XMR.
+
+```mermaid
+flowchart TD
+    S["slash: an unjustified spend"] --> LT["Liquidated for theft<br/>rate: collateral left / obligations"]
+    P["liquidate_undercollateralized:<br/>collateral below the liquidation ratio"] --> LU["Liquidated, under-collateralised<br/>rate capped at price + penalty"]
+    LT --> SET{{"each obligation is paid at the rate"}}
+    LU --> SET
+    SET --> H["zXMR holders: redeem_liquidated"]
+    SET --> R["pending redeemers: claim_redemption_default"]
+    SET --> D["depositors awaiting a key image: claim_deposit_default"]
+    H --> SW["sweep_liquidated, once all are settled"]
+    R --> SW
+    D --> SW
+    SW -->|after a theft| TR["treasury"]
+    SW -->|after under-collateralisation| OP["operator"]
+```
 
 ## What the user trusts
 
@@ -153,6 +250,52 @@ and build for the RISC Zero guest target with Rust 1.88:
   anything, and returns token effects (mint or burn zXMR, lock or pay
   collateral) for the LEZ program to execute in the same transaction. Monero
   evidence is checked against a `ChainView`, which the light client implements.
+
+### Architecture
+
+The two crates exist in this repository. Dashed boxes, and the program that
+will wrap the crates, are the next phase.
+
+```mermaid
+flowchart LR
+    subgraph Monero
+        UW["User wallet<br/>monero-wallet-rpc"]
+        VW["Vault wallet<br/>monero-wallet-rpc, run by the operator"]
+        MD["monerod"]
+    end
+    subgraph Host["Off-chain"]
+        UI["UI"]
+        CM["Logos core module<br/>builds proofs from wallet output"]
+        RL["Header relay<br/>permissionless"]
+    end
+    subgraph LEZ
+        subgraph PR["zXMR program, next phase"]
+            CORE["zxmr-core<br/>Bridge state machine"]
+            MON["zxmr-monero<br/>payment, key image and inclusion proofs,<br/>header-chain light client"]
+        end
+        TK["Token programs<br/>zXMR and collateral"]
+        OR["Price oracle"]
+    end
+    UW -->|transfers| MD
+    VW -->|transfers| MD
+    UI --> CM
+    CM -->|get_tx_key, export_key_images| UW
+    CM -->|get_tx_key, export_key_images| VW
+    MD -->|blocks| RL
+    RL -->|submit_header| MON
+    CM -->|operations with proofs| CORE
+    CORE -->|ChainView, proof checks| MON
+    CORE -->|effects to mint, burn, lock, pay| TK
+    OR -->|set_price| CORE
+    classDef planned stroke-dasharray: 5 5
+    class UI,CM,RL,TK,OR planned
+```
+
+The program runs `zxmr-core`, which returns token effects for the program to
+execute and checks Monero evidence through `zxmr-monero`. Header verification
+belongs natively in the LEZ node in the end (see
+[What could sink it](#what-could-sink-it)); the light client is the logic it
+would run.
 
 ### Choices the design left open
 
