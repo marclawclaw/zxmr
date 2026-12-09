@@ -55,6 +55,7 @@ extern crate alloc;
 mod deposit;
 mod error;
 mod handover;
+pub mod instruction;
 #[cfg(feature = "sim")]
 pub mod ledger;
 mod liquidation;
@@ -68,6 +69,7 @@ mod vault;
 
 pub use deposit::deposit_message;
 pub use error::Error;
+pub use instruction::{Instruction, Program, Returned};
 pub use params::{CollateralSpec, MarketParams, MAX_COLLATERALS, MAX_PERIOD, MAX_RATIO_BPS};
 pub use spend::{spend_message, OutputClaim, OutputUse};
 pub use state::Bridge;
