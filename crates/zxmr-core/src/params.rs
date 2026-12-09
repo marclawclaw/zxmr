@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AccountId, Error, Piconero, Time};
 
-/// The largest ratio, penalty or share accepted, in basis points (100x). A
-/// bound on the arithmetic, not a policy.
+/// The largest ratio, penalty or share accepted, in basis points: 1,000,000,
+/// or 100 times the value. A bound on the arithmetic, not a policy.
 pub const MAX_RATIO_BPS: u32 = 1_000_000;
 /// The longest period accepted, in time units: small enough that
 /// `now + period` cannot overflow.
@@ -38,15 +38,18 @@ pub struct MarketParams {
     /// at most the bond.
     pub max_bond_bps: u32,
     /// Bond an operator locks when it asks to hand obligations over, as a
-    /// share of their value (basis points). It compensates the accepting
-    /// vault if the handover is never paid.
+    /// share of their value (basis points), in its vault's token. It comes
+    /// back once the handover is paid, or if it is withdrawn before anyone
+    /// accepts; it compensates the accepting operator if the handover is
+    /// accepted and never paid.
     pub handover_bond_bps: u32,
     /// Time a user has to pay a deposit. A payment can still be proven until
     /// the request is cancelled.
     pub deposit_period: Time,
-    /// Extra time after `deposit_period` before anyone may cancel the
-    /// request, so a payment made just before the deadline can gather its
-    /// confirmations and be proven. Must exceed the time `min_confirmations` take.
+    /// Extra time after a deposit's or a handover's payment deadline before
+    /// anyone may cancel it, so a payment made just before the deadline can
+    /// gather its confirmations and be proven. It should exceed the time
+    /// `min_confirmations` take; the program does not check this.
     pub payment_grace: Time,
     /// Time an operator has to register a deposit's or handover's key image.
     pub key_image_period: Time,

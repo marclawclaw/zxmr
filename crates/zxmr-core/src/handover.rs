@@ -13,9 +13,10 @@ impl Bridge {
     ///
     /// The operator locks a griefing bond of `handover_bond_bps` of the
     /// amount's value, in the vault's collateral token: returned when the
-    /// handover is paid, forfeit to the accepting vault if it never is. The
-    /// amount is set aside: redemptions cannot take it until the handover is
-    /// paid or cancelled.
+    /// handover is paid, paid to the accepting operator if it never is (see
+    /// [`Bridge::cancel_handover`]). The amount is at least `min_amount`,
+    /// unless it is everything the vault has left to hand over. Nothing is set
+    /// aside until a vault accepts it.
     pub fn request_handover(
         &mut self,
         ctx: &Context,
@@ -24,11 +25,12 @@ impl Bridge {
     ) -> Result<Outcome<HandoverId>, Error> {
         let v = self.operated(ctx, vault)?;
         let params = self.params_of(v)?;
-        if amount < params.min_amount {
-            return Err(Error::AmountTooSmall);
-        }
-        if amount > v.issued - v.handing_over {
+        let available = v.issued - v.handing_over;
+        if amount > available {
             return Err(Error::ExceedsIssued);
+        }
+        if amount == 0 || (amount < params.min_amount && amount != available) {
+            return Err(Error::AmountTooSmall);
         }
         let price = self.fresh_price(v.market, v.collateral_index, ctx.now)?;
         let bond = mul_div(value(amount, price, true)?, u128::from(params.handover_bond_bps), 10_000, true)
@@ -36,7 +38,6 @@ impl Bridge {
         let token = self.token_of(v).expect("vault's token");
         self.add_bond(token, bond)?;
         let id = self.alloc_id();
-        self.vaults.get_mut(&vault).expect("checked").handing_over += amount;
         self.handovers.insert(id, Handover { id, from: vault, amount, bond, status: HandoverStatus::Requested });
         Ok(Outcome { value: id, effects: lock(token, ctx.caller, bond) })
     }
@@ -44,10 +45,13 @@ impl Bridge {
     /// Take a requested handover into `vault` (its operator only).
     ///
     /// The vault must be in the same market, operating and not winding down,
-    /// its operator approved with a cap that covers it, and its collateral
-    /// must cover everything it is committed to plus the handover at the
-    /// secure ratio. It holds that capacity until the old vault pays its
-    /// reserve, within `handover_period`.
+    /// with no spend report open and a collateral token not retired; its
+    /// operator approved with a cap that covers it; and its collateral must
+    /// cover everything it is committed to plus the handover at the secure
+    /// ratio. The old vault must still have the amount to hand over: from now
+    /// on redemptions cannot take it. The new vault holds that capacity until
+    /// the old vault pays its reserve, within `handover_period` (and
+    /// `payment_grace` more for the payment to confirm).
     pub fn accept_handover(
         &mut self,
         ctx: &Context,
@@ -66,6 +70,15 @@ impl Bridge {
         if v.exit.is_some() {
             return Err(Error::VaultExiting);
         }
+        if v.open_challenges > 0 {
+            return Err(Error::OpenChallenge);
+        }
+        if h.amount > from.issued - from.handing_over {
+            return Err(Error::ExceedsIssued);
+        }
+        if self.collateral_of(v)?.retired {
+            return Err(Error::CollateralRetired);
+        }
         let m = self.market_ref(v.market)?;
         let cap = m.approvals.get(&v.operator).ok_or(Error::NotApproved)?.cap;
         let committed = v.committed() + u128::from(h.amount);
@@ -79,48 +92,65 @@ impl Bridge {
         }
         let deadline = ctx.now.saturating_add(m.params.handover_period);
         self.vaults.get_mut(&vault).expect("checked").to_be_received += h.amount;
+        self.vaults.get_mut(&h.from).expect("checked").handing_over += h.amount;
         self.handovers.get_mut(&handover).expect("checked").status = HandoverStatus::Accepted { to: vault, deadline };
         Ok(done(()))
     }
 
-    /// Withdraw or cancel a handover that was not paid.
+    /// Withdraw or cancel a handover that was not paid. Returns the bond.
     ///
-    /// The old vault's operator may withdraw one nobody accepted, and gets
-    /// its bond back. Once accepted, anyone may cancel it after its deadline,
-    /// or at once if either vault stopped operating: the bond then goes to the
-    /// accepting vault's operator, unless that vault is the one that stopped.
+    /// * Not yet accepted: the old operator may withdraw it at any time, and
+    ///   anyone once the old vault stopped operating. The bond goes back to
+    ///   the old operator.
+    /// * Accepted: anyone may cancel it `payment_grace` after its deadline,
+    ///   or at once if the old vault stopped operating; the bond then goes to
+    ///   the accepting operator, for the capacity it held (or back to the old
+    ///   operator if the accepting vault stopped operating too). The old
+    ///   operator may cancel it at once if the accepting vault stopped
+    ///   operating or has a spend report open, and gets the bond back: it
+    ///   should not pay a vault that may be slashed.
     pub fn cancel_handover(&mut self, ctx: &Context, handover: HandoverId) -> Result<Outcome<Collateral>, Error> {
         let h = *self.handovers.get(&handover).ok_or(Error::UnknownHandover)?;
         let from = self.vault_ref(h.from)?;
         let token = self.token_of(from).expect("vault's token");
         let from_active = from.status == VaultStatus::Active;
-        let to_bond = match h.status {
+        let (accepted_by, recipient) = match h.status {
             HandoverStatus::Requested => {
                 if from_active && ctx.caller != from.operator {
                     return Err(Error::Unauthorized);
                 }
-                None
+                (None, from.operator)
             }
             HandoverStatus::Accepted { to, deadline } => {
                 let dest = self.vault_ref(to)?;
                 let to_active = dest.status == VaultStatus::Active;
-                if from_active && to_active && ctx.now <= deadline {
+                let grace = self.params_of(from)?.payment_grace;
+                let unsafe_to_pay = !to_active || dest.open_challenges > 0;
+                let recipient = if ctx.caller == from.operator && unsafe_to_pay {
+                    from.operator
+                } else if !from_active || ctx.now > deadline.saturating_add(grace) {
+                    if to_active {
+                        dest.operator
+                    } else {
+                        from.operator
+                    }
+                } else {
                     return Err(Error::DeadlineNotPassed);
-                }
-                Some((to, to_active.then_some(dest.operator)))
+                };
+                (Some(to), recipient)
             }
             _ => return Err(Error::WrongStatus),
         };
-        let recipient = match to_bond {
-            Some((_, Some(operator))) => operator,
-            _ => from.operator,
-        };
-        if let Some((to, _)) = to_bond {
+        if let Some(to) = accepted_by {
             let dest = self.vaults.get_mut(&to).expect("checked");
             dest.to_be_received -= h.amount;
+            // A liquidated acceptor counted the handover; its holders share
+            // the collateral without it.
+            if let VaultStatus::Liquidated(l) = &mut dest.status {
+                l.obligations -= u128::from(h.amount);
+            }
+            self.vaults.get_mut(&h.from).expect("checked").handing_over -= h.amount;
         }
-        let from = self.vaults.get_mut(&h.from).expect("checked");
-        from.handing_over -= h.amount;
         self.take_bond(token, h.bond);
         self.handovers.get_mut(&handover).expect("checked").status = HandoverStatus::Cancelled;
         Ok(Outcome { value: h.bond, effects: pay(token, recipient, h.bond) })
@@ -159,8 +189,9 @@ impl Bridge {
 
     /// The accepting vault did not register a paid handover's key image in
     /// time, so its reserve holds XMR the bridge cannot watch: forfeit its
-    /// collateral as for a theft (anyone may call; the caller gets the
-    /// reporter's reward).
+    /// collateral as for a theft (anyone may call). Unlike [`Bridge::slash`],
+    /// which rewards whoever reported the spend, there is no report here: the
+    /// caller gets the reporter's reward. Returns the reward.
     pub fn slash_handover(&mut self, ctx: &Context, handover: HandoverId) -> Result<Outcome<Collateral>, Error> {
         let h = *self.handovers.get(&handover).ok_or(Error::UnknownHandover)?;
         let HandoverStatus::Paid { to, deadline, .. } = h.status else {

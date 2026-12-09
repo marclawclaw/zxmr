@@ -12,8 +12,8 @@ Monero: adding and removing operators.
 
 ## Decisions
 
-* **Permissionless.** Anyone may open a market by posting a first-loss stake;
-  nobody approves curators. The protocol has no admin and no policy: every
+* **Permissionless.** Anyone may open a market, with a first-loss stake of
+  any size; nobody approves curators. The protocol has no admin and no policy: every
   setting belongs to a market and its curator, and the program only bounds
   them so its arithmetic stays in range. Holders judge markets by their rules.
 * **Several collateral tokens per market,** to spread risk across assets. Each
@@ -22,7 +22,8 @@ Monero: adding and removing operators.
 * **The curator charges its own fee,** a share of each deposit's value, kept
   from the depositor's bond beside the operator's fee.
 * **A removed operator that misses its deadline pays a removal penalty,** on
-  top of the default premium, to holders.
+  top of the default premium, to holders. Before the deadline it may settle
+  at the price instead, with no penalty.
 
 ## Roles
 
@@ -51,10 +52,10 @@ Market {
     collaterals: [ { spec: CollateralSpec { token, feed, secure_ratio_bps,
                                             liquidation_ratio_bps },
                      price, retired } ],
-    stake_collateral,      // which listed token the stake is in
+    stake_index,      // which listed token the stake is in
     stake,                 // the curator's first-loss collateral
     approvals: { operator -> Approval { cap } },
-    pending: { id -> (change, executable_at) },
+    pending: { id -> (change, executable_at) },  // expires a timelock later
 }
 ```
 
@@ -71,9 +72,11 @@ Market {
 * **Price feeds.** The curator names each token's price feed when adding it:
   an oracle program's price account, read by the program. Holders trust the
   curator's choice of feed as they trust its choice of operators. A token's
-  feed cannot be changed: the curator adds the token again with a new feed and
-  retires the old entry.
-* **Adding and retiring collateral.** Adding a token is timelocked. Retiring
+  feed and ratios cannot be changed: the curator lists the token again with a
+  new feed or ratios and retires the old entry, and the operators move their
+  vaults by handing their obligations over. The stake's token cannot be
+  retired, so its feed is permanent.
+* **Listing and retiring collateral.** Listing a token is timelocked. Retiring
   one takes effect at once: vaults backed by it take no more deposits, and no
   new vault may post it. It sets no deadline; to force those vaults to wind
   down, the curator removes their operators.
@@ -85,8 +88,8 @@ Market {
   that waits one confirmation, or has no timelock, is allowed; holders can see
   it and stay away.
 * **No protocol treasury.** After a theft, what is left of a slashed vault
-  once every obligation is settled is rounding dust; it goes to whoever proved
-  the theft. (Joining the market's stake would not work when the vault's token
+  once every obligation is settled (rounding, and the share of claims that
+  ended otherwise) goes to whoever proved the theft. (Joining the market's stake would not work when the vault's token
   is not the stake's.)
 * **Fees.** The curator sets `curator_fee_bps`, a share of each deposit's
   value, as operators set theirs. Both are kept from the depositor's bond, so an
@@ -122,20 +125,24 @@ never below the minimum while the market has supply.
 ### Timelock
 
 Changes that raise holders' risk wait `timelock` before anyone may execute
-them: approving an operator, raising a cap, loosening a ratio, the penalty or a
-period, raising the curator fee, withdrawing stake. In the library every
-change of parameters goes through it. A timelock longer than a redemption takes
+them: approving an operator, raising a cap, lowering the penalty, changing a
+period, raising the curator fee, listing a collateral token, withdrawing
+stake. In the library every change except `raise_min_stake` goes through it,
+whether it raises risk or not. A change not executed within a second
+`timelock` after it became executable expires, so a curator cannot keep one
+in reserve and spring it at a moment of its choosing. A timelock longer than a redemption takes
 (`redemption_period` plus the confirmations) lets a holder who disagrees redeem
 first; the curator chooses it, and holders judge it.
 
-Changes that only lower risk take effect at once: lowering a cap, stopping a
-vault's deposits, starting a removal, retiring a collateral token, adding
-stake, raising the stake minimum.
+Changes that only lower risk take effect at once: lowering a cap (to zero
+stops an operator's deposits), starting a removal, retiring a collateral
+token, adding stake (anyone may), raising the stake minimum. Raising the
+minimum also raises it in any pending `SetParams`, which would otherwise undo
+it.
 
 The timelock also protects operators. Changes that cost them are timelocked even
 when they lower holders' risk, so an operator can leave before they apply:
-tightening a ratio (it can make vaults liquidatable overnight), raising the
-removal penalty or the curator fee.
+raising the penalties or the curator fee.
 
 ## Adding an operator
 
@@ -144,19 +151,21 @@ sequenceDiagram
     actor C as Curator
     participant M as Market on LEZ
     actor O as Operator
-    C->>M: approve_operator(operator, cap)
+    C->>M: propose(market, ApproveOperator { operator, cap })
     Note over M: pending until the timelock passes
-    O->>M: execute(change)
-    O->>M: register_vault(market, reserve address, collateral, terms)
+    O->>M: execute(market, change id)
+    O->>M: register_vault(market, collateral index, reserve address,<br/>ownership signature, collateral, terms)
     Note over M: deposits up to the cap
 ```
 
-1. The curator proposes `approve_operator(operator, cap)`. The cap bounds what
-   the vault may issue, deposits in progress included.
+1. The curator proposes `ApproveOperator { operator, cap }`. The cap bounds
+   what the vault may owe, deposits in progress and handovers accepted
+   included. Only the curator proposes changes, or cancels them.
 2. After the timelock, anyone executes it. Holders had the timelock to object
    by redeeming.
-3. The operator registers its vault in the market, as today, plus the market
-   id. Its deposit terms must fit the market's bond limit.
+3. The operator registers its vault in the market, naming the collateral token
+   it posts and proving with the reserve's spend key that it controls the
+   reserve address. Its deposit terms must fit the market's bond limit.
 4. The curator may later lower the cap at once, or raise it through the
    timelock.
 
@@ -172,15 +181,16 @@ nothing, by one of three routes.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Approved: approve_operator, after the timelock
+    [*] --> Approved: ApproveOperator, after the timelock
     Approved --> Active: register_vault
-    Active --> Exiting: operator leaves, or curator removes it
-    Exiting --> Closed: owes nothing
-    Exiting --> Liquidated: removal deadline passes while it still owes
-    Active --> Liquidated: slash, or under-collateralised
-    Exiting --> Liquidated: slash, or under-collateralised
-    Liquidated --> Closed: sweep_liquidated
+    Active --> Exiting: leave, or remove_operator
+    Exiting --> Closed: close_vault, once it owes nothing
+    Exiting --> Liquidated: liquidate_removed after the deadline,<br/>or settle_removed before it
+    Active --> Liquidated: slash, slash_handover, or under-collateralised
+    Exiting --> Liquidated: slash, slash_handover, or under-collateralised
+    Liquidated --> Finished: sweep_liquidated, once all is settled
     Closed --> [*]
+    Finished --> [*]
 ```
 
 ### Exiting
@@ -188,7 +198,7 @@ stateDiagram-v2
 Either the operator (`leave`) or the curator (`remove_operator`) moves the
 vault to **Exiting**, at once:
 
-* it takes no new deposits (its cap drops to what it already owes);
+* it takes no new deposits and accepts no handovers;
 * redemptions, spends, justifications and default claims work as before;
 * a curator removal sets a **removal deadline**, the market's
   `removal_notice` away (four days by default: two redemptions and their
@@ -218,10 +228,10 @@ sequenceDiagram
     participant M as Market on LEZ
     actor B as New operator
     participant XMR as Monero chain
-    A->>M: request_handover(amount), locking a griefing bond
-    B->>M: accept_handover(id), holding capacity on the new vault
+    A->>M: request_handover(old vault, amount), locking a griefing bond
+    B->>M: accept_handover(id, new vault), setting the amount aside on both vaults
     break old operator never pays
-        B->>M: cancel_handover(id) after the handover period
+        B->>M: cancel_handover(id) after the handover period and payment_grace
         M-->>B: griefing bond
     end
     A->>XMR: pay exactly the amount to the new reserve, change to the old reserve
@@ -235,29 +245,43 @@ sequenceDiagram
 ```
 
 * **Request.** The old operator asks to hand over an amount, up to what it has
-  issued and not yet redeemed, and locks a **griefing bond** in collateral. If
-  it never pays, the bond compensates the new vault, whose capacity sat idle.
+  issued and not set aside, and locks a **griefing bond** in collateral. If it
+  never pays, the bond compensates the new vault, whose capacity sat idle. A
+  request sets nothing aside: redemptions go on until someone accepts.
 * **Accept.** An operator of the same market accepts with its own vault. That
-  vault must be Active, under its cap, and hold collateral for the amount at the
-  secure ratio, as for a deposit. Holding that capacity is what lets the old
-  vault pay without risk of the XMR landing in a vault that cannot back it.
-  The curator may restrict who can accept from a removed operator.
+  vault must be Active and not exiting, have no spend report open, post a token
+  that is not retired, be under its cap, and hold collateral for the amount at
+  the secure ratio, as for a deposit. Holding that capacity is what lets the
+  old vault pay without risk of the XMR landing in a vault that cannot back
+  it. The amount is then set aside on the old vault, so redemptions cannot
+  take it, and counted on the new one.
 * **Pay and justify.** The old operator pays the new reserve exactly the
   amount, in a transaction that `justify_spend` accepts with a new claim,
   `Handover(id)`: the output pays the new vault's reserve address, proven for
   the old vault's spend message. Exact, as for redemptions, so a handover cannot
   carry extra XMR out of a reserve. At that point the obligation moves: the old
-  vault owes the amount less and the new vault owes it more.
+  vault owes the amount less and the new vault owes it more. If the new vault
+  was liquidated meanwhile, the payment still justifies and the obligation
+  still moves: the liquidation counted accepted handovers, so its collateral
+  settles them, and its operator keeps the XMR.
 * **Register.** The new operator registers the output's key image, which makes
   the XMR count in the new reserve. If it does not within `key_image_period`,
   it holds XMR that backs zXMR without letting anyone watch it: anyone may slash
   the new vault, as for an unjustified spend.
-* **Cancel.** If the old operator has not paid within the handover period, the
-  new operator cancels, frees its capacity and takes the griefing bond.
+* **Cancel.** Before acceptance, the old operator may withdraw its request at
+  any time, and anyone may once the old vault stops operating; the bond goes
+  back to the old operator. After acceptance:
+  * the old operator may cancel at once, keeping its bond, if the new vault
+    stopped operating or has a spend report open: it should not pay a vault
+    that may be slashed;
+  * otherwise anyone may cancel once the handover period and `payment_grace`
+    have passed (the grace lets a payment made in time confirm), or at once if
+    the old vault stopped operating. The bond goes to the new operator, or
+    back to the old one if the new vault stopped operating.
 
-A handover is also how a curator **rebalances**: moving obligations from a
+A handover is also how operators **rebalance**: moving obligations from a
 vault whose collateral runs low to one with room, without waiting for
-redemptions.
+redemptions. The curator cannot force one; it can only remove an operator.
 
 ### Closing
 
@@ -271,6 +295,13 @@ handovers in progress, no open spend report), its operator closes it:
 
 ### When the deadline passes
 
+Until its deadline, a removed operator may call `settle_removed`: everything it
+owes is paid in collateral at the price, with no penalty, and it keeps its
+reserve's XMR. This makes removal neutral for an operator that accepts it,
+which matters when the other routes are blocked: a curator could otherwise
+lower every other cap, so nobody can accept a handover, and wait to collect
+the removal penalty on zXMR it holds.
+
 If a removed vault still owes something at its removal deadline, anyone may
 liquidate it, as for an under-collateralised vault: everything it still owes
 is paid in collateral at the price plus the default penalty plus
@@ -278,26 +309,31 @@ is paid in collateral at the price plus the default penalty plus
 operator keeps the XMR in its reserve: in effect it is bought out at a premium,
 and the removal penalty makes waiting for the deadline cost more than winding
 down. The penalty goes to holders, through the liquidation rate, never to the
-curator, so a curator gains nothing by removing operators.
+curator. Neither liquidation is possible while a spend report against the
+vault is open, or a handover paid to it is past its key image deadline: a
+thief must be slashed, not bought out.
 
 ## In the library
 
 * `Market` and `MarketId`; `Vault` gains `market`, `collateral_index`, `exit`,
   and the handovers in progress on both sides (`to_be_received`,
-  `handing_over`). `MarketParams` belong to the market, with no floors: only
+  `handing_over`). `MarketParams` belong to the market, with no floors:
   `MAX_PERIOD`, `MAX_RATIO_BPS` and `MAX_COLLATERALS` bound them, for overflow
-  and state size. There is no admin, oracle account or treasury: each
+  and state size, and `validate` refuses only what breaks the accounting (see
+  [No policy in the protocol](#a-market)). There is no admin, oracle account or treasury: each
   `CollateralSpec` names its own feed account.
 * Effects name their token and market: `LockCollateral { token, from, amount }`,
   `MintZxmr { market, to, amount }`, and so on. On LEZ each market's token
   definition would be a PDA seeded by the market id.
-* Curator: `open_market` (anyone), `propose`, `cancel_change` and `execute`
-  (anyone, after the timelock) for a `Change`: `ApproveOperator` (also raises a
-  cap), `SetParams`, `AddCollateral` and `Unstake`. Immediate: `lower_cap`,
+* Curator: `open_market` (anyone), `propose` and `cancel_change` (the curator
+  only) and `execute` (anyone, after the timelock, until it expires) for a
+  `Change`: `ApproveOperator` (also raises a
+  cap), `SetParams`, `ListCollateral` and `Unstake`. Immediate: `lower_cap`,
   `raise_min_stake`, `retire_collateral` and `remove_operator`. Anyone:
   `add_stake`, and `set_price` by each token's feed.
-* Operator: `register_vault` needs an approval and allows one open vault per
-  market; `leave`, `close_vault`; `request_handover`, `accept_handover`,
+* Operator: `register_vault` needs an approval and a spend-key signature of
+  `reserve_message(market, operator)`, and allows one open vault per market;
+  `leave`, `close_vault`, `settle_removed`; `request_handover`, `accept_handover`,
   `cancel_handover`, `register_handover_key_image`, with
   `OutputUse::Handover(id)` in `justify_spend`.
 * Enforcement: deposits check the cap (over obligations plus handovers
@@ -305,12 +341,15 @@ curator, so a curator gains nothing by removing operators.
   deadline; `slash_handover` when the new vault does not register the key image
   within `key_image_period`. Liquidations draw the shortfall from the stake
   (`Liquidation::stake_drawn`), pay it out pro rata with the collateral, and
-  return what is not needed to the stake at the sweep. A slash never waits on
-  a price: with a stale feed it draws nothing.
-* Settled in code: a handover being requested sets its amount aside, so
-  redemptions cannot take it; the griefing bond (`handover_bond_bps`) is in the
-  old vault's token; a cancelled handover's bond goes to the accepting operator
-  unless its own vault stopped operating. Retiring a token stops its vaults'
+  return what is not needed to the stake at the sweep. A liquidation with a
+  shortfall needs a fresh price of the stake's token. A slash never waits on a
+  price: with a stale feed it draws nothing at once, and anyone draws the stake
+  later with `draw_stake`.
+* Settled in code: a handover's amount is set aside when it is accepted, not
+  when it is requested; the griefing bond (`handover_bond_bps`) is in the old
+  vault's token and goes back to the old operator once it pays; a payment to a
+  vault liquidated since is `HandoverStatus::Stranded`, justified, with the
+  obligations in that vault's liquidation. Retiring a token stops its vaults'
   deposits and new vaults on it, but sets no deadline: the curator removes
   their operators to force a wind-down. `request_deposit` takes the curator fee
   the depositor accepts beside the operator's terms.

@@ -82,7 +82,7 @@ proofs) are explained where they are used.
 | **Justification** | The operator's proof that a spend only paid redemptions or a handover and returned change to the reserve, with a bounded fee. |
 | **Slash** | Forfeiting a vault's collateral after an unjustified spend. The reporter gets a share. |
 | **Liquidation** | Winding up a vault after a slash, when under-collateralised, or when it misses a removal deadline: everything it owes is paid in collateral at one fixed rate, topped up from the first-loss stake if the collateral falls short. |
-| **Removal** | Taking an operator out of a market. Its vault stops taking deposits and winds down by redemptions or a handover; if it still owes zXMR at the curator's deadline, it is liquidated and pays a **removal penalty** to holders. |
+| **Removal** | Taking an operator out of a market. Its vault stops taking deposits and winds down by redemptions or a handover, or its operator settles what it owes in collateral at the price; if it still owes zXMR at the curator's deadline, it is liquidated and pays a **removal penalty** to holders. |
 | **Handover** | Moving a vault's obligations, and the XMR behind them, to another vault of the same market: the old reserve pays the new one, and the new operator registers the key image. |
 | **Relay** | Anyone who submits Monero block headers to LEZ, so deposits and spends can be checked against them. |
 | **Watcher** | Anyone who watches Monero for spends of registered outputs and reports them. |
@@ -92,8 +92,8 @@ proofs) are explained where they are used.
 With a single zXMR, every holder would carry a share of every operator's risk,
 and someone would have to set one policy for all. Markets split both:
 
-* **Anyone opens a market** by posting a first-loss stake. Nobody approves
-  curators, and the protocol sets no policy: confirmations, ratios, penalties,
+* **Anyone opens a market**, with a first-loss stake of any size, zero
+  included. Nobody approves curators, and the protocol sets no policy: confirmations, ratios, penalties,
   periods, fees and the timelock are all the curator's, bounded only so the
   program's arithmetic stays in range. Holders judge a market by its rules.
 * **Each market mints its own zXMR.** A holder chooses a curator and carries
@@ -110,11 +110,11 @@ and someone would have to set one policy for all. Markets split both:
   beside the operator's own fee. Both come out of the depositor's bond and are
   paid when the zXMR is minted.
 * **Changes wait for the market's timelock:** approving an operator or raising
-  its cap, changing the market's rules (ratios, penalties, periods, fees),
-  adding a collateral token, withdrawing stake. Holders and operators have that
-  long to leave. Changes that only lower risk apply at once: lowering a cap,
-  raising the stake minimum, retiring a collateral token, removing an
-  operator.
+  its cap, changing the market's parameters (penalties, periods, fees),
+  listing a collateral token, withdrawing stake. Holders and operators have that
+  long to leave. A change not executed within a second timelock expires.
+  Changes that only lower risk apply at once: lowering a cap, raising the
+  stake minimum, retiring a collateral token, removing an operator.
 
 The design, including how operators are added and removed, is in
 [Curated markets](docs/curated-markets.md).
@@ -126,13 +126,17 @@ A curator approves an operator, and the operator opens a vault in that market:
 * **Approval.** The curator proposes the operator with a cap on what its vault
   may owe. After the timelock, anyone executes the approval. The curator may
   lower the cap at once, and raise it through the timelock.
-* **Opening.** `register_vault` takes the market, the reserve's Monero
-  standard address (an ordinary wallet's), one of the market's collateral
-  tokens and the collateral, locked in escrow. The caller becomes the vault's
-  operator. It can add collateral, withdraw what the secure ratio does not
+* **Opening.** `register_vault` takes the market, one of the market's
+  collateral tokens, the reserve's Monero standard address (an ordinary
+  wallet's), a signature of a fixed message with the reserve's spend key (the
+  wallet RPC's `sign`), the collateral, locked in escrow, and the deposit
+  terms. The signature names the market and the caller, so nobody can claim
+  an address it does not control, nor replay another operator's claim. The
+  caller becomes the vault's operator. It can add collateral, withdraw what the secure ratio does not
   need, and open or close the vault to deposits.
 * **Capacity.** A vault takes a deposit only if its collateral, at the current
-  price, covers all its obligations plus the new amount at the secure ratio.
+  price, covers all its obligations, the handovers it accepted and the new
+  amount at the secure ratio.
   With a 150% secure ratio and XMR worth 100 units of collateral, 15,000 units back
   up to 100 XMR.
 * **Finding a vault.** Vaults and their free capacity are public program
@@ -150,8 +154,8 @@ A curator approves an operator, and the operator opens a vault in that market:
   them at any time with `set_deposit_terms`:
   * the **bond**, as a share of each deposit's value, up to the market's
     `max_bond_bps` (10% by default);
-  * the **fee**, as a share of the deposit's value. With the market's curator
-    fee, it must fit in the bond.
+  * the **operator fee**, as a share of the deposit's value. With the
+    market's curator fee, it must fit in the bond.
 
   The fees are kept from the bond: once the payment is proven, the user gets
   the bond back less both fees, and the operator and the curator receive theirs
@@ -164,9 +168,11 @@ A curator approves an operator, and the operator opens a vault in that market:
   taking deposits at once and winds down: holders redeem against it, it buys
   zXMR back and redeems it, or it hands its obligations over to another vault
   of the market. Once it owes nothing, it closes the vault and takes its
-  collateral back. A removed operator that still owes zXMR at the curator's
-  deadline is liquidated and pays the removal penalty to holders; it keeps its
-  reserve's XMR, so in effect it is bought out at a premium.
+  collateral back. A removed operator may instead settle at once with
+  `settle_removed`: holders are paid in collateral at the price, with no
+  penalty, and it keeps its reserve's XMR. One that still owes zXMR at the
+  curator's deadline is liquidated and pays the removal penalty to holders; it
+  too keeps the XMR, so in effect it is bought out at a premium.
 * **Risk.** The operator loses collateral if it misses a deadline, spends
   without justification, lets its collateral fall below the liquidation ratio,
   or ignores a removal.
@@ -195,7 +201,7 @@ use that capacity. Without a cost, anyone could hold a vault's whole capacity
 and never pay, shutting it to deposits for free. The bond makes that cost
 something. The user locks it in the collateral token, at the share of the
 deposit's value at the current price that the vault's operator chose. It comes
-back, less the operator fee, as soon as the payment is proven. If the user
+back, less the operator and curator fees, as soon as the payment is proven. If the user
 never pays, the operator gets all of it for the capacity it held idle.
 
 Step 3 needs the operator's spend key, so an operator could receive XMR and stay
@@ -214,7 +220,8 @@ sequenceDiagram
     participant XMR as Monero chain
     participant Z as zXMR program on LEZ
     actor O as Operator
-    U->>Z: request_deposit(vault, amount, terms), locking the bond
+    actor C as Curator
+    U->>Z: request_deposit(vault, amount, terms, curator fee), locking the bond
     Z-->>U: deposit id
     break user never pays
         U->>Z: anyone calls cancel_deposit(id) after the grace period
@@ -224,14 +231,15 @@ sequenceDiagram
     Note over XMR: wait min_confirmations
     U->>Z: prove_deposit(id, tx, inclusion proof, payment proof)
     Note over Z: the output pays the reserve, opens its commitment,<br/>was never counted, and the proof is bound to this deposit
-    Z-->>U: bond returned, less the operator fee
+    Z-->>U: bond returned, less the operator and curator fees
     break operator misses the key image deadline
         U->>Z: claim_deposit_default(id)
-        Z-->>U: collateral worth the XMR, plus a penalty, plus the fee
+        Z-->>U: collateral worth the XMR, plus a penalty, plus both fees
     end
     O->>Z: register_deposit_key_image(id, key image, signature)
     Z-->>U: mint zXMR
     Z-->>O: operator fee
+    Z-->>C: curator fee
 ```
 
 The main line is the normal path; each `break` box is where it stops when
@@ -271,8 +279,10 @@ sequenceDiagram
 ### Theft
 
 A spend of a registered key image is legitimate only if the same transaction is
-shown, within a set window, to pay queued redemptions (or only the reserve itself),
-with a bounded fee and all change returned to the reserve. Otherwise the collateral
+shown, within a set window, to pay queued redemptions or an accepted handover
+(or only the reserve itself), with a bounded fee and all change returned to
+the reserve. A spend with an `unlock_time` is still a spend, and is reported
+like any other. Otherwise the collateral
 is forfeited. This needs no vote: the evidence is a transaction included in the
 Monero chain.
 
@@ -304,20 +314,29 @@ have acted has to show it did before a deadline.
 
 ### Liquidation
 
-A vault that is slashed, whose collateral falls below the liquidation ratio, or
-that misses a removal deadline stops operating. Its collateral then settles
+A vault that is slashed (for a theft, or for a handover whose key image it never
+registered), whose collateral falls below the liquidation ratio, that misses a
+removal deadline, or whose removed operator settles stops operating. While a
+spend report against it is open, or a handover paid to it awaits its key
+image past the deadline, only a slash can liquidate it, so a thief cannot
+escape through a capped liquidation. Its collateral then settles
 everything it owes at one fixed rate per XMR. If the collateral is worth less
 than what the vault owes, the market's first-loss stake makes up the
-difference, as far as it goes.
+difference, as far as it goes. A liquidation with a shortfall waits for a
+fresh price of the stake's token, so whoever liquidates cannot skip the stake
+by picking a moment when that price is stale. A slash does not wait: its stake
+is drawn later, with `draw_stake`.
 
 ```mermaid
 flowchart TD
-    S["slash: an unjustified spend"] --> LT["Liquidated for theft<br/>rate: collateral left / obligations"]
+    S["slash or slash_handover:<br/>an unjustified spend or an unregistered handover"] --> LT["Liquidated for theft<br/>rate: collateral left / obligations"]
     P["liquidate_undercollateralized:<br/>collateral below the liquidation ratio"] --> LU["Liquidated, under-collateralised<br/>rate capped at price + penalty"]
-    RM["removal deadline passed"] --> LR["Liquidated after removal<br/>rate capped at price + penalty + removal penalty"]
+    RM["liquidate_removed:<br/>removal deadline passed"] --> LR["Liquidated after removal<br/>rate capped at price + penalty + removal penalty"]
+    SR["settle_removed:<br/>the removed operator settles"] --> LS["Settled<br/>rate capped at price"]
     LT --> ST["first-loss stake covers any shortfall"]
     LU --> ST
     LR --> ST
+    LS --> ST
     ST --> SET{{"each obligation is paid at the rate"}}
     SET --> H["zXMR holders: redeem_liquidated"]
     SET --> R["pending redeemers: claim_redemption_default"]
@@ -325,8 +344,9 @@ flowchart TD
     H --> SW["sweep_liquidated, once all are settled"]
     R --> SW
     D --> SW
-    SW -->|after a theft| TR["market stake"]
-    SW -->|otherwise| OP["operator"]
+    SW -->|collateral left, after a theft| TR["reporter"]
+    SW -->|collateral left, otherwise| OP["operator"]
+    SW -->|stake not needed| MS["market stake"]
 ```
 
 ## What the user trusts
@@ -363,7 +383,7 @@ with a counterparty; zXMR **brings XMR onto LEZ** and lets it come back.
 | Counterparty | A maker with the opposite asset, per trade, at a negotiated price | Any vault of the chosen market with free capacity, at par |
 | Who could take the funds | Nobody: both legs complete, or both refund | The vault operator, who then forfeits collateral |
 | What LEZ must verify about Monero | Nothing: the LEZ program checks a signature, and each party checks the Monero leg with its own wallet | Every deposit and spend, through a Monero light client or native header verification on LEZ |
-| Price oracle and collateral | Not needed | Needed, over-collateralised (150% by default), plus a curator's stake |
+| Price oracle and collateral | Not needed | Needed, over-collateralised, plus a curator's stake |
 | Risk after the trade | None: the user holds a native asset | Until redemption: theft is repaid in collateral, not XMR, and a collateral crash leaves zXMR under-backed |
 | Liveness | Both parties stay online (or run a daemon) until the swap completes or refunds | The user can go offline after minting; the operator must meet every deadline |
 | Monero privacy | The Monero leg looks like an ordinary transaction | The reserve's outputs, amounts and spends become public |
@@ -452,6 +472,9 @@ and build for the RISC Zero guest target with Rust 1.88:
     addresses and subaddresses are supported, with or without additional
     transaction keys. Like wallets, the verifier ignores additional keys in a
     transaction that has no main key.
+  * **Message signatures** are Monero's (`sign_message`, version 2) with the
+    spend key: an operator proves it controls a reserve address with the
+    wallet RPC's `sign`.
   * **Key image proofs** are a one-member ring signature over the key image:
     the format of the signed key images that `wallet2` exports
     (`export_key_images`), so an operator running a stock Monero wallet can
@@ -532,10 +555,11 @@ would run.
   reserve change out.
 * **Counting outputs once:** every counted output's one-time key is recorded.
   A one-time key identifies its transaction output, so this also covers the
-  `(transaction, index)` check. The key images a deposit transaction spends are
-  also recorded, and can never be registered afterwards. Otherwise the operator
-  could spend a deposit output before registering its key image, have the
-  change proven as a second deposit, and then register the first.
+  `(transaction, index)` check. The key images spent by a deposit, a justified
+  or a reported transaction are also recorded, and can never be registered
+  afterwards. Otherwise the operator could spend a deposit output before
+  registering its key image, in a transaction proven as a second deposit or
+  justified as a redemption, and then register the first as held.
 * **Spends:** `justify_spend` is both the redemption proof and the theft
   defence, and only the vault's operator may call it. If the transaction spends
   live registered outputs, every output must be claimed, all in one call. Each
@@ -546,9 +570,19 @@ would run.
   because otherwise an operator could overpay a tiny redemption it opened for
   itself and empty the reserve. A redemption that has already defaulted may still
   be claimed: that changes nothing for it, but it justifies the spend. Released
-  outputs are no longer watched and are ignored as inputs. A redemption may
-  also be paid from outside the reserve. It may not be paid to a reserve
-  address, where it would look like a deposit.
+  outputs are no longer watched and are ignored as inputs. A redemption or a
+  handover may also be paid from outside the reserve. A redemption may not be
+  paid to a reserve address, where it would look like a deposit.
+* **Handovers:** a request sets nothing aside, so redemptions go on until
+  another vault accepts it. The acceptor must be operating, have no spend
+  report open, and have room under its cap and collateral; the amount is then
+  set aside on both sides. The old reserve pays within `handover_period`, and
+  nobody may cancel until `payment_grace` after that, while the payment
+  confirms. The old operator may cancel at once, keeping its bond, if the
+  acceptor stops operating or is reported. If the acceptor is liquidated
+  before the payment is justified, the payment still justifies: the
+  obligations follow the XMR into the acceptor's liquidation, which counted
+  them.
 * **Theft window:** anyone may report a confirmed, unjustified spend of a
   vault's reserve outputs. A transaction that spends several reserves' outputs
   is reported once per vault. The operator then has `justification_period` to
@@ -557,23 +591,26 @@ would run.
   by a missed deadline.
 * **Liquidation:** a slashed vault pays the reporter `reporter_reward_bps` of
   its collateral. A liquidated vault freezes a rate of collateral per unit of
-  obligation (issued, pending deposits, pending redemptions), plus a share of
+  obligation (issued, paid deposits awaiting their key image, pending
+  redemptions and accepted handovers; requests nobody paid do not count), plus a share of
   whatever the market's first-loss stake added if the collateral was worth
   less than the obligations. Every holder of zXMR, every pending redeemer and
   every depositor awaiting a key image is then paid at that rate. After an
   under-collateralised liquidation, the rate is capped at the price at
   liquidation plus `penalty_bps` (plus `removal_penalty_bps` for a removed
-  vault past its deadline), and what holders do not need goes back to the
-  operator. After a theft there is no cap, and the rounding left goes to the
-  reporter. Stake not needed goes back to the market.
+  vault past its deadline; just the price when a removed operator settles),
+  and what holders do not need goes back to the operator. After a theft there
+  is no cap, and what is left goes to the reporter. Stake not needed goes back
+  to the market. Once swept, the vault is finished: its reserve's spend key is
+  free, and its operator may open another vault in the market.
 * **Defaults:** when the operator misses a deadline, the user is paid the XMR
   value plus `penalty_bps`, from collateral at its token's feed price. The price must
   be fresh, so a stalled oracle delays these claims.
 * **Surplus:** the operator may register reserve outputs that are not
   deposits (to cover fees), and release outputs while the rest still hold what
   the vault owes.
-* **Parameters** are bounded (ratios, penalty, bond and periods), so no
-  deadline or payout computation can overflow. Release builds keep overflow
+* **Parameters** are bounded only so that no deadline or payout computation
+  can overflow; the protocol sets no policy floors. Release builds keep overflow
   checks on. `MarketParams::with_defaults` takes the clock's units per second:
   LEZ's clock counts milliseconds.
 * **Price:** each collateral token's feed account sets its price in the
@@ -583,8 +620,8 @@ would run.
 
 ### Tested against real wallets
 
-On a regtest node, stock `monero-wallet-rpc` wallets run the whole bridge: a
-deposit is paid and proven from `get_tx_key`, its key image is registered from
+On a regtest node, stock `monero-wallet-rpc` wallets run the whole bridge: the
+operator proves it owns the reserve with `sign`, a deposit is paid and proven from `get_tx_key`, its key image is registered from
 `export_key_images`, and a redemption is paid from the reserve wallet. A watcher
 reports that spend, and the operator justifies it, change included. Payment
 proofs are checked in each shape wallet2 builds: a standard address, a single

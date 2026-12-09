@@ -126,7 +126,7 @@ pub enum Change {
     /// Replace the market's parameters.
     SetParams(crate::MarketParams),
     /// Accept another collateral token.
-    AddCollateral(crate::CollateralSpec),
+    ListCollateral(crate::CollateralSpec),
     /// Withdraw first-loss stake.
     Unstake {
         /// The amount, in the stake token.
@@ -155,7 +155,7 @@ pub struct Market {
     /// The collateral tokens it accepts, in the order they were added.
     pub collaterals: alloc::vec::Vec<MarketCollateral>,
     /// Which of them the curator's stake is in.
-    pub stake_collateral: CollateralIndex,
+    pub stake_index: CollateralIndex,
     /// The curator's first-loss stake, in that token.
     pub stake: Collateral,
     /// Approved operators.
@@ -196,6 +196,15 @@ pub enum HandoverStatus {
     },
     /// Withdrawn or cancelled.
     Cancelled,
+    /// Paid to a vault liquidated since it accepted. The spend is justified
+    /// and the obligations moved to that vault, whose liquidation counted
+    /// them: its collateral settles them, and its operator keeps the XMR.
+    Stranded {
+        /// The vault the payment went to.
+        to: VaultId,
+        /// The output that paid its reserve.
+        output: ReserveOutput,
+    },
 }
 
 /// A handover of obligations, and the XMR behind them, between two vaults of
@@ -238,6 +247,9 @@ pub enum LiquidationReason {
     Undercollateralized,
     /// Removed by the curator, it still owed zXMR at its removal deadline.
     Removed,
+    /// Removed by the curator, its operator settled what it owed in
+    /// collateral at the price, before the deadline.
+    Settled,
     /// It never registered the key image of a handover paid to its reserve.
     UnregisteredHandover {
         /// The handover.
@@ -252,7 +264,10 @@ pub struct Liquidation {
     pub reason: LiquidationReason,
     /// Collateral left at liquidation.
     pub collateral: Collateral,
-    /// Obligations at liquidation: issued, to be issued and to be redeemed.
+    /// What the vault owed at liquidation ([`Vault::liable`]): issued, paid
+    /// deposits awaiting their key image, redemptions not yet paid and
+    /// handovers it accepted. Lowered when an accepted handover is cancelled,
+    /// or when the vault pays one of its own.
     pub obligations: u128,
     /// After an under-collateralised or removal liquidation, the most paid
     /// per XMR (in collateral units): the price at liquidation plus the
@@ -266,6 +281,12 @@ pub struct Liquidation {
     pub stake_left: Collateral,
     /// Who proved the theft, which receives the rounding left over after it.
     pub reporter: Option<AccountId>,
+    /// Swept: everything settled, the rest paid out, the reserve's spend key
+    /// freed. The operator may open a new vault in the market.
+    pub swept: bool,
+    /// Slashed while the stake's price was stale: the stake is still to be
+    /// drawn, with [`crate::Bridge::draw_stake`].
+    pub stake_pending: bool,
 }
 
 /// A vault's state.
@@ -298,6 +319,9 @@ pub struct Vault {
     pub issued: Piconero,
     /// Requested and pending deposits.
     pub to_be_issued: Piconero,
+    /// The part of `to_be_issued` held by requests whose payment is not
+    /// proven yet: capacity, but owed to nobody until the payment is proven.
+    pub unpaid: Piconero,
     /// zXMR burned for redemptions not yet paid.
     pub to_be_redeemed: Piconero,
     /// Handovers it accepted and that are not paid yet: capacity it holds,
@@ -315,20 +339,43 @@ pub struct Vault {
     pub terms: DepositTerms,
     /// Spend reports awaiting justification.
     pub open_challenges: u32,
-    /// Active or liquidated.
+    /// Active, liquidated, or closed by its operator.
     pub status: VaultStatus,
 }
 
 impl Vault {
-    /// Everything the collateral backs: what users are owed.
+    /// Everything the vault may come to owe users: zXMR issued, deposit
+    /// requests (paid or not) and redemptions not yet paid.
     pub fn obligations(&self) -> u128 {
         u128::from(self.issued) + u128::from(self.to_be_issued) + u128::from(self.to_be_redeemed)
+    }
+
+    /// What the vault owes users now: its obligations less deposit requests
+    /// not yet paid. Liquidation is judged and settled on this, so requests
+    /// nobody paid can neither trigger a liquidation nor dilute it.
+    pub fn owed(&self) -> u128 {
+        self.obligations() - u128::from(self.unpaid)
+    }
+
+    /// What it owes plus the handovers it accepted: what a liquidation
+    /// counts, since an accepted handover may still be paid into its reserve.
+    pub fn liable(&self) -> u128 {
+        self.owed() + u128::from(self.to_be_received)
     }
 
     /// The obligations plus the handovers it accepted: what its collateral
     /// and cap must cover.
     pub fn committed(&self) -> u128 {
         self.obligations() + u128::from(self.to_be_received)
+    }
+
+    /// Closed, or liquidated and swept: it holds nothing and owes nothing.
+    pub fn is_finished(&self) -> bool {
+        match &self.status {
+            VaultStatus::Closed => true,
+            VaultStatus::Liquidated(l) => l.swept,
+            VaultStatus::Active => false,
+        }
     }
 
     /// The liquidation, if the vault is liquidated.
@@ -357,7 +404,7 @@ pub struct ReserveOutput {
 ///
 /// The depositor locks a bond of `bond_bps` of the deposit's value. Once the
 /// payment is proven, the bond less the fees comes back; the operator's fee,
-/// `fee_bps` of the value, goes to the operator when the zXMR is minted, and
+/// `operator_fee_bps` of the value, goes to the operator when the zXMR is minted, and
 /// the market's curator fee to the curator.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct DepositTerms {
@@ -365,7 +412,7 @@ pub struct DepositTerms {
     pub bond_bps: u32,
     /// The operator's fee, as a share of the deposit's value (basis points),
     /// taken from the bond: with the market's curator fee, at most `bond_bps`.
-    pub fee_bps: u32,
+    pub operator_fee_bps: u32,
 }
 
 /// Where a deposit stands.
@@ -373,7 +420,8 @@ pub struct DepositTerms {
 pub enum DepositStatus {
     /// Capacity requested; waiting for the user to prove the payment.
     AwaitingPayment {
-        /// After this, anyone may cancel the request.
+        /// The payment is due by this time; anyone may cancel the request
+        /// `payment_grace` after it.
         deadline: Time,
     },
     /// Payment proven; waiting for the operator to register the key image.

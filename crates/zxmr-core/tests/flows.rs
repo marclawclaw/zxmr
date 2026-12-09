@@ -270,7 +270,7 @@ fn deposit_requests_need_collateral_and_a_fresh_price() {
     w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
     let market = w.market;
     assert_eq!(w.run(ALICE, |b, ctx, _| b.set_price(ctx, market, 0, 1)), Err(Error::Unauthorized));
-    assert_eq!(w.run(ORACLE, |b, ctx, _| b.set_price(ctx, market, 1, 1)), Err(Error::Unauthorized));
+    assert_eq!(w.run(FEED, |b, ctx, _| b.set_price(ctx, market, 1, 1)), Err(Error::Unauthorized));
     w.run(OPERATOR, |b, ctx, _| b.set_accepting_deposits(ctx, vault, false)).unwrap();
     assert_eq!(
         w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)),
@@ -825,16 +825,16 @@ fn params_are_bounded() {
     assert_eq!(w.params().min_confirmations, 2);
     assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::UnknownChange));
     // Collateral ratios must be ordered.
-    let mut bad = spec(30, ORACLE);
+    let mut bad = spec(30, FEED);
     bad.liquidation_ratio_bps = bad.secure_ratio_bps + 1;
     assert_eq!(
-        w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::AddCollateral(bad))),
+        w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::ListCollateral(bad))),
         Err(Error::InvalidParams)
     );
 }
 
 /// A 2% bond, of which 0.5% is the operator's fee.
-const FEE_TERMS: DepositTerms = DepositTerms { bond_bps: 200, fee_bps: 50 };
+const FEE_TERMS: DepositTerms = DepositTerms { bond_bps: 200, operator_fee_bps: 50 };
 
 #[test]
 fn the_operator_fee_is_kept_from_the_bond() {
@@ -848,8 +848,10 @@ fn the_operator_fee_is_kept_from_the_bond() {
     // 1 XMR is worth 300 units: a 6-unit bond, of which 1.5 is the fee.
     assert_eq!(alice - w.balance(ALICE), 6_000_000);
     // New terms do not touch a deposit already requested.
-    w.run(OPERATOR, |b, ctx, _| b.set_deposit_terms(ctx, vault, DepositTerms { bond_bps: 1_000, fee_bps: 1_000 }))
-        .unwrap();
+    w.run(OPERATOR, |b, ctx, _| {
+        b.set_deposit_terms(ctx, vault, DepositTerms { bond_bps: 1_000, operator_fee_bps: 1_000 })
+    })
+    .unwrap();
     let tx = w.pay_vault(XMR);
     let proof = w.confirm(&tx);
     let out = w.deposit_proof(&tx, 0, id);
@@ -926,19 +928,20 @@ fn an_unpaid_request_forfeits_the_whole_bond() {
 fn deposit_terms_are_bounded_and_set_by_the_operator() {
     let mut w = World::new();
     let vault = w.vault;
-    let set = |w: &mut World, who: u8, bond_bps: u32, fee_bps: u32| {
-        w.run(who, |b, ctx, _| b.set_deposit_terms(ctx, vault, DepositTerms { bond_bps, fee_bps }))
+    let set = |w: &mut World, who: u8, bond_bps: u32, operator_fee_bps: u32| {
+        w.run(who, |b, ctx, _| b.set_deposit_terms(ctx, vault, DepositTerms { bond_bps, operator_fee_bps }))
     };
     assert_eq!(set(&mut w, OPERATOR, 100, 101), Err(Error::InvalidTerms));
     assert_eq!(set(&mut w, OPERATOR, 1_001, 0), Err(Error::InvalidTerms));
     assert_eq!(set(&mut w, ALICE, 100, 50), Err(Error::Unauthorized));
     set(&mut w, OPERATOR, 1_000, 1_000).unwrap();
     set(&mut w, OPERATOR, 0, 0).unwrap();
-    let (_, address) = w.user_address();
+    let (op2_wallet, address) = w.user_address();
     let market = w.market;
-    let terms = DepositTerms { bond_bps: 10, fee_bps: 20 };
+    let terms = DepositTerms { bond_bps: 10, operator_fee_bps: 20 };
+    let sig = op2_wallet.sign(reserve_message(market, &acct(OPERATOR2)).as_bytes(), &mut w.rng);
     assert_eq!(
-        w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 0, address, COLLATERAL, terms)),
+        w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, terms)),
         Err(Error::InvalidTerms)
     );
     // If the curator lowers the most a bond may be, terms above it take no
@@ -947,9 +950,11 @@ fn deposit_terms_are_bounded_and_set_by_the_operator() {
     let mut p = w.params();
     p.max_bond_bps = 200;
     w.timelocked(Change::SetParams(p));
-    let terms = DepositTerms { bond_bps: 500, fee_bps: 100 };
+    let terms = DepositTerms { bond_bps: 500, operator_fee_bps: 100 };
     assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, terms, 0)), Err(Error::InvalidTerms));
     set(&mut w, OPERATOR, 200, 100).unwrap();
-    w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, DepositTerms { bond_bps: 200, fee_bps: 100 }, 0))
-        .unwrap();
+    w.run(ALICE, |b, ctx, _| {
+        b.request_deposit(ctx, vault, XMR, DepositTerms { bond_bps: 200, operator_fee_bps: 100 }, 0)
+    })
+    .unwrap();
 }

@@ -15,9 +15,9 @@ pub enum Error {
     UnknownRequest,
     /// No such challenge.
     UnknownChallenge,
-    /// The vault is liquidated.
+    /// The vault is liquidated or closed.
     VaultNotActive,
-    /// The vault is active, but this needs a liquidated vault.
+    /// This needs a liquidated vault.
     VaultNotLiquidated,
     /// The vault does not take deposits.
     NotAcceptingDeposits,
@@ -47,7 +47,8 @@ pub enum Error {
     KeyImageAlreadyRegistered,
     /// The transaction spends a registered output, so its outputs are not deposits.
     SpendsRegisteredOutput,
-    /// The vault has not issued that much.
+    /// The vault has not issued that much, less what is set aside for
+    /// accepted handovers.
     ExceedsIssued,
     /// The transaction spends no registered output of this vault's reserve.
     NoRegisteredInputs,
@@ -61,9 +62,10 @@ pub enum Error {
     DuplicateClaim,
     /// The spend's fee is above the bound.
     FeeTooHigh,
-    /// The request belongs to another vault.
+    /// The request or handover belongs to another vault, or a vault would
+    /// hand over to itself.
     WrongVault,
-    /// The output does not pay exactly what the redemption is owed.
+    /// The output does not pay exactly what the redemption or handover is owed.
     WrongAmount,
     /// This key image was spent by a transaction proven as a deposit.
     KeyImageSpent,
@@ -85,7 +87,8 @@ pub enum Error {
     WouldUnderback,
     /// Deposit terms with a fee above the bond, or a bond above `max_bond_bps`.
     InvalidTerms,
-    /// The vault's deposit terms are not the ones the depositor accepted.
+    /// The vault's deposit terms, or the market's curator fee, are not the
+    /// ones the depositor accepted.
     TermsChanged,
     /// No such market.
     UnknownMarket,
@@ -101,9 +104,12 @@ pub enum Error {
     UnknownChange,
     /// The change's timelock has not passed.
     TimelockNotPassed,
+    /// The change was not executed in time and has expired.
+    ChangeExpired,
     /// The operator is not approved in the market.
     NotApproved,
-    /// The operator already has an open vault in the market.
+    /// The operator already has a vault in the market that is not finished
+    /// (closed, or liquidated and swept).
     AlreadyHasVault,
     /// This would take the vault past its operator's cap.
     OverCap,
@@ -113,6 +119,9 @@ pub enum Error {
     VaultExiting,
     /// No such handover.
     UnknownHandover,
+    /// A handover paid to the vault is past its key image deadline: slash it
+    /// rather than liquidate it.
+    SlashPending,
     /// An amount overflowed.
     Overflow,
 }

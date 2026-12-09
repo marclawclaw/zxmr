@@ -10,7 +10,9 @@ impl Bridge {
     /// Step 1: burn `amount` of the vault's market's zXMR and ask `vault` to
     /// pay it to `address` from its reserve.
     ///
-    /// The vault must have issued that much, beyond what it is handing over.
+    /// The vault must have issued that much, beyond what it is handing over,
+    /// and the amount must be at least `min_amount`, unless it is all the
+    /// vault has left to redeem.
     /// The address keys must be canonical, torsion-free and not the identity:
     /// a wallet refuses to pay a torsioned address, so accepting one would let
     /// the user force a default.
@@ -23,11 +25,14 @@ impl Bridge {
     ) -> Result<Outcome<RequestId>, Error> {
         let v = self.active_vault(vault)?;
         let params = self.params_of(v)?;
-        if amount < params.min_amount {
-            return Err(Error::AmountTooSmall);
-        }
-        if amount > v.issued - v.handing_over {
+        let available = v.issued - v.handing_over;
+        if amount > available {
             return Err(Error::ExceedsIssued);
+        }
+        // Below the minimum only to clear what is left, so no dust can keep
+        // a vault from closing.
+        if amount == 0 || (amount < params.min_amount && amount != available) {
+            return Err(Error::AmountTooSmall);
         }
         address.decode()?;
         // A payment to a vault's reserve would look like a deposit to it.

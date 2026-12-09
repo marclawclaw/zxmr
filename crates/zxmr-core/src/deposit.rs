@@ -12,7 +12,7 @@ use zxmr_monero::{
 
 use crate::{
     market::{lock, pay},
-    state::{required_collateral, value},
+    state::{liquidation_share, required_collateral, saturating_u64, value},
     Bridge, Context, Deposit, DepositStatus, DepositTerms, Effect, Error, Outcome, OutputStatus, Piconero,
     RegisteredOutput, RequestId, ReserveOutput, Vault, VaultId, VaultStatus,
 };
@@ -38,7 +38,7 @@ impl Bridge {
     /// either has changed since, the request is refused. The caller locks a
     /// bond of `terms.bond_bps` of the amount's value, in the vault's
     /// collateral token; once the payment is proven, the bond less the
-    /// operator's fee (`terms.fee_bps` of the value) and the curator's fee
+    /// operator's fee (`terms.operator_fee_bps` of the value) and the curator's fee
     /// (`curator_fee_bps`) comes back.
     /// The caller has `deposit_period` to pay; the request can be cancelled
     /// `payment_grace` later.
@@ -85,13 +85,15 @@ impl Bridge {
         let worth = value(amount, price, true)?;
         let bond = mul_div(worth, u128::from(terms.bond_bps), 10_000, true).ok_or(Error::Overflow)?;
         // Rounded down while the bond rounds up, so the fee never exceeds it.
-        let fee = mul_div(worth, u128::from(terms.fee_bps), 10_000, false).ok_or(Error::Overflow)?;
+        let fee = mul_div(worth, u128::from(terms.operator_fee_bps), 10_000, false).ok_or(Error::Overflow)?;
         let curator_fee = mul_div(worth, u128::from(curator_fee_bps), 10_000, false).ok_or(Error::Overflow)?;
         let token = c.spec.token;
         let deadline = ctx.now.saturating_add(m.params.deposit_period);
         self.add_bond(token, bond)?;
         let id = self.alloc_id();
-        self.vaults.get_mut(&vault).expect("checked").to_be_issued = to_be_issued;
+        let v = self.vaults.get_mut(&vault).expect("checked");
+        v.to_be_issued = to_be_issued;
+        v.unpaid += amount;
         self.deposits.insert(
             id,
             Deposit {
@@ -120,6 +122,11 @@ impl Bridge {
     /// is cancelled, even past its deadline. The bond is returned less the
     /// fees, which an underpayment owes in proportion to its credit; the fees
     /// are held until the zXMR is minted.
+    ///
+    /// If the vault was liquidated before the payment was proven, nothing is
+    /// minted: the depositor gets the whole bond back and, for the credit,
+    /// the liquidation's rate paid from what the operator would otherwise get
+    /// back at the sweep, never from what the vault's holders are owed.
     pub fn prove_deposit(
         &mut self,
         ctx: &Context,
@@ -144,11 +151,31 @@ impl Bridge {
         let (vault, user, back) = (d.vault, d.user, d.bond - fee - curator_fee);
         let token = self.token_of(v).expect("vault's token");
         let deadline = ctx.now.saturating_add(params.key_image_period);
+        let requested = d.requested;
+        let late = match v.liquidation() {
+            Some(l) => {
+                let reserved = liquidation_share(l, saturating_u64(v.liable()), v.collateral)?.0;
+                let share = liquidation_share(l, credit, v.collateral)?.0;
+                Some((share.min(v.collateral - reserved), d.bond))
+            }
+            None => None,
+        };
 
         self.counted_output_keys.insert(paid.one_time_key);
-        self.deposit_input_key_images.extend(parsed.key_images.iter().copied());
+        self.spent_key_images.extend(parsed.key_images.iter().copied());
+        if let Some((share, bond)) = late {
+            self.take_bond(token, bond);
+            let v = self.vaults.get_mut(&vault).expect("checked");
+            v.to_be_issued -= requested;
+            v.unpaid -= requested;
+            v.collateral -= share;
+            self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::Defaulted { paid: share };
+            return Ok(Outcome { value: 0, effects: pay(token, user, share + bond) });
+        }
         self.take_bond(token, back);
-        self.vaults.get_mut(&vault).expect("checked").to_be_issued -= release;
+        let v = self.vaults.get_mut(&vault).expect("checked");
+        v.to_be_issued -= release;
+        v.unpaid -= requested;
         self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::AwaitingKeyImage {
             deadline,
             output: ReserveOutput {
@@ -166,7 +193,7 @@ impl Bridge {
 
     /// Step 3 and 4: register the deposit output's key image, mint zXMR and
     /// pay the fees: the operator's to the operator, the curator's to the
-    /// operator.
+    /// curator.
     ///
     /// Anyone may submit it, but only the operator can produce the proof.
     pub fn register_deposit_key_image(
@@ -249,7 +276,9 @@ impl Bridge {
         let (vault, requested, bond) = (d.vault, d.requested, d.bond);
         let (operator, token) = (v.operator, self.token_of(v).expect("vault's token"));
         self.take_bond(token, bond);
-        self.vaults.get_mut(&vault).expect("checked").to_be_issued -= requested;
+        let v = self.vaults.get_mut(&vault).expect("checked");
+        v.to_be_issued -= requested;
+        v.unpaid -= requested;
         self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::Cancelled;
         Ok(Outcome { value: (), effects: pay(token, operator, bond) })
     }
@@ -263,6 +292,9 @@ impl Bridge {
         output: &OutputProof,
         message: &Hash,
     ) -> Result<PaidOutput, Error> {
+        if tx.timelocked {
+            return Err(Error::Monero(zxmr_monero::Error::Timelocked));
+        }
         if tx.key_images.iter().any(|ki| self.outputs.contains_key(ki)) {
             return Err(Error::SpendsRegisteredOutput);
         }
@@ -286,7 +318,7 @@ impl Bridge {
         if self.outputs.contains_key(key_image) {
             return Err(Error::KeyImageAlreadyRegistered);
         }
-        if self.deposit_input_key_images.contains(key_image) {
+        if self.spent_key_images.contains(key_image) {
             return Err(Error::KeyImageSpent);
         }
         proof.verify(one_time_key, key_image)?;
