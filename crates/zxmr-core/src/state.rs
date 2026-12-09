@@ -34,10 +34,11 @@ pub struct Bridge {
     pub(crate) counted_output_keys: BTreeSet<Hash>,
     /// Spend keys of the reserves of vaults not closed.
     pub(crate) reserve_spend_keys: BTreeSet<Hash>,
-    /// Key images spent by transactions proven as deposits. Such an output
-    /// was spent before its key image was registered, so registering it now
-    /// would count XMR the reserve no longer holds.
-    pub(crate) deposit_input_key_images: BTreeSet<Hash>,
+    /// Key images spent by any transaction shown to the bridge: proven
+    /// deposits, justified or reported spends. Such an output was spent, so
+    /// registering its key image would count XMR the reserve no longer
+    /// holds.
+    pub(crate) spent_key_images: BTreeSet<Hash>,
     /// `(vault, transaction)` pairs whose spend of the vault's reserve outputs was justified.
     pub(crate) justified: BTreeSet<(VaultId, Hash)>,
     /// Reported spends, by vault and transaction.
@@ -103,7 +104,7 @@ impl Bridge {
         let in_stakes: u128 = self
             .markets
             .values()
-            .filter(|m| m.collaterals[usize::from(m.stake_collateral)].spec.token == *token)
+            .filter(|m| m.collaterals[usize::from(m.stake_index)].spec.token == *token)
             .map(|m| m.stake)
             .sum();
         let drawn: u128 = self
@@ -112,14 +113,17 @@ impl Bridge {
             .filter_map(|v| {
                 let m = self.markets.get(&v.market)?;
                 let l = v.liquidation()?;
-                (m.collaterals[usize::from(m.stake_collateral)].spec.token == *token).then_some(l.stake_left)
+                (m.collaterals[usize::from(m.stake_index)].spec.token == *token).then_some(l.stake_left)
             })
             .sum();
         in_vaults + in_stakes + drawn + self.bonds.get(token).copied().unwrap_or(0)
     }
 
     /// A market's zXMR in circulation or about to be: issued plus deposits in
-    /// progress, over all its vaults.
+    /// progress, over all its vaults. Unpaid requests count: the stake bound
+    /// is checked when a deposit is requested, and must still hold when it
+    /// is paid. Holding capacity with requests never paid costs their bonds,
+    /// which go to the operators.
     pub fn market_supply(&self, market: MarketId) -> u128 {
         self.vaults
             .values()
@@ -133,7 +137,7 @@ impl Bridge {
         let v = self.vault_ref(vault)?;
         let c = self.collateral_of(v)?;
         let price = self.fresh_price(v.market, v.collateral_index, now)?;
-        Ok(v.collateral < required_collateral(v.obligations(), c.spec.liquidation_ratio_bps, price)?)
+        Ok(v.collateral < required_collateral(v.liable(), c.spec.liquidation_ratio_bps, price)?)
     }
 
     pub(crate) fn market_ref(&self, id: MarketId) -> Result<&Market, Error> {
@@ -257,7 +261,7 @@ impl Bridge {
         }
         if paid.1 > 0 {
             let m = &self.markets[&vault.market];
-            let token = m.collaterals[usize::from(m.stake_collateral)].spec.token;
+            let token = m.collaterals[usize::from(m.stake_index)].spec.token;
             effects.push(Effect::PayCollateral { token, to, amount: paid.1 });
         }
         effects
@@ -298,6 +302,11 @@ pub(crate) fn liquidation_share(
     };
     let stake = mul_div(u128::from(amount), l.stake_drawn, l.obligations, false).ok_or(Error::Overflow)?;
     Ok((share.min(collateral_left), stake.min(l.stake_left)))
+}
+
+/// `x` as a `u64`, at most `u64::MAX`.
+pub(crate) fn saturating_u64(x: u128) -> u64 {
+    u64::try_from(x).unwrap_or(u64::MAX)
 }
 
 pub(crate) fn done<T>(value: T) -> Outcome<T> {

@@ -15,7 +15,9 @@
 mod common;
 mod node;
 
-use common::{acct, spec, ALICE, CAP, CURATOR, OPERATOR, ORACLE, PRICE, STAKE, TERMS, TOKEN, WATCHER, XMR};
+use common::{
+    acct, reserve_message, spec, ALICE, CAP, CURATOR, FEED, OPERATOR, PRICE, STAKE, TERMS, TOKEN, WATCHER, XMR,
+};
 use node::{Regtest, Wallet};
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
@@ -27,6 +29,7 @@ use zxmr_monero::{
     chain::HeaderChain,
     key_image::KeyImageProof,
     keys::{Address, Network},
+    message::MessageSignature,
     payment::{message, verify_payment, OutputProof},
     tx::{Tx, TxEvidence},
     Error as MoneroError, Hash,
@@ -103,15 +106,25 @@ fn bridge_round_trip_with_real_wallets() {
     }
     let mut h = Harness { bridge: Bridge::new(), ledger, chain: node.light_client(), now: 1_000_000 };
     let (market, _) =
-        h.run(CURATOR, |b, ctx, _| b.open_market(ctx, params, vec![spec(TOKEN, ORACLE)], 0, STAKE)).unwrap();
+        h.run(CURATOR, |b, ctx, _| b.open_market(ctx, params, vec![spec(TOKEN, FEED)], 0, STAKE)).unwrap();
     let approve = Change::ApproveOperator { operator: acct(OPERATOR), cap: CAP };
     let (change, _) = h.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve)).unwrap();
     h.now += timelock;
     h.run(WATCHER, |b, ctx, _| b.execute(ctx, market, change)).unwrap();
-    h.run(ORACLE, |b, ctx, _| b.set_price(ctx, market, 0, PRICE)).unwrap();
+    h.run(FEED, |b, ctx, _| b.set_price(ctx, market, 0, PRICE)).unwrap();
     let reserve_address = address(&reserve.address);
+    // The reserve wallet proves it owns the address with the wallet RPC's `sign`.
+    let message = reserve_message(market, &acct(OPERATOR));
+    let ownership = MessageSignature::parse(&reserve.sign(&message)).unwrap();
+    let stranger = MessageSignature::parse(&user.sign(&message)).unwrap();
+    assert_eq!(
+        h.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, reserve_address, &stranger, 1, TERMS)).err(),
+        Some(Error::Monero(MoneroError::BadSignature))
+    );
     let (vault_id, _) = h
-        .run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, reserve_address, 10_000 * 1_000_000, TERMS))
+        .run(OPERATOR, |b, ctx, _| {
+            b.register_vault(ctx, market, 0, reserve_address, &ownership, 10_000 * 1_000_000, TERMS)
+        })
         .unwrap();
 
     // Deposit: reserve, pay from a stock wallet, prove with its tx key.

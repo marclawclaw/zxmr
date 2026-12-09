@@ -10,14 +10,14 @@ use crate::{
 impl Bridge {
     /// Open a market (anyone may): its rules, the collateral tokens it
     /// accepts, and the curator's first-loss stake, locked from the caller in
-    /// token `stake_collateral`. The caller becomes its curator. The market's
+    /// token `stake_index`. The caller becomes its curator. The market's
     /// id also names its zXMR token.
     pub fn open_market(
         &mut self,
         ctx: &Context,
         params: MarketParams,
         collaterals: Vec<CollateralSpec>,
-        stake_collateral: CollateralIndex,
+        stake_index: CollateralIndex,
         stake: Collateral,
     ) -> Result<Outcome<MarketId>, Error> {
         params.validate()?;
@@ -30,7 +30,7 @@ impl Bridge {
                 return Err(Error::DuplicateCollateral);
             }
         }
-        let token = collaterals.get(usize::from(stake_collateral)).ok_or(Error::UnknownCollateral)?.token;
+        let token = collaterals.get(usize::from(stake_index)).ok_or(Error::UnknownCollateral)?.token;
         let id = self.alloc_id();
         self.markets.insert(
             id,
@@ -42,7 +42,7 @@ impl Bridge {
                     .into_iter()
                     .map(|spec| MarketCollateral { spec, price: None, retired: false })
                     .collect(),
-                stake_collateral,
+                stake_index,
                 stake,
                 approvals: BTreeMap::new(),
                 pending: BTreeMap::new(),
@@ -80,7 +80,7 @@ impl Bridge {
         match &change {
             Change::ApproveOperator { cap, .. } if *cap == 0 => return Err(Error::InvalidParams),
             Change::SetParams(p) => p.validate()?,
-            Change::AddCollateral(c) => c.validate()?,
+            Change::ListCollateral(c) => c.validate()?,
             _ => {}
         }
         let executable_at = ctx.now.saturating_add(m.params.timelock);
@@ -96,12 +96,17 @@ impl Bridge {
         Ok(done(()))
     }
 
-    /// Apply a proposed change once its timelock has passed (anyone may).
+    /// Apply a proposed change once its timelock has passed (anyone may). A
+    /// change not executed within one more timelock expires, so a stale
+    /// proposal cannot be sprung at a chosen moment.
     pub fn execute(&mut self, ctx: &Context, market: MarketId, change: ChangeId) -> Result<Outcome<()>, Error> {
         let m = self.market_ref(market)?;
         let p = m.pending.get(&change).ok_or(Error::UnknownChange)?;
         if ctx.now < p.executable_at {
             return Err(Error::TimelockNotPassed);
+        }
+        if ctx.now > p.executable_at.saturating_add(m.params.timelock) {
+            return Err(Error::ChangeExpired);
         }
         let mut effects = Vec::new();
         let mut next = m.clone();
@@ -114,7 +119,7 @@ impl Bridge {
                 params.validate()?;
                 next.params = params;
             }
-            Change::AddCollateral(spec) => {
+            Change::ListCollateral(spec) => {
                 spec.validate()?;
                 if next.collaterals.len() >= MAX_COLLATERALS {
                     return Err(Error::InvalidParams);
@@ -127,7 +132,7 @@ impl Bridge {
             Change::Unstake { amount } => {
                 next.stake = next.stake.checked_sub(amount).ok_or(Error::InsufficientStake)?;
                 self.check_stake(&next, 0, ctx.now)?;
-                let token = next.collaterals[usize::from(next.stake_collateral)].spec.token;
+                let token = next.collaterals[usize::from(next.stake_index)].spec.token;
                 effects.extend(pay(token, next.curator, amount));
             }
         }
@@ -167,7 +172,14 @@ impl Bridge {
         let mut params = m.params.clone();
         params.min_stake_bps = min_stake_bps;
         params.validate()?;
-        self.markets.get_mut(&market).expect("checked").params = params;
+        let m = self.markets.get_mut(&market).expect("checked");
+        m.params = params;
+        // A pending replacement of the parameters must not quietly undo it.
+        for p in m.pending.values_mut() {
+            if let Change::SetParams(p) = &mut p.change {
+                p.min_stake_bps = p.min_stake_bps.max(min_stake_bps);
+            }
+        }
         Ok(done(()))
     }
 
@@ -176,7 +188,7 @@ impl Bridge {
     pub fn add_stake(&mut self, ctx: &Context, market: MarketId, amount: Collateral) -> Result<Outcome<()>, Error> {
         let m = self.market_ref(market)?;
         let stake = m.stake.checked_add(amount).ok_or(Error::Overflow)?;
-        let token = m.collaterals[usize::from(m.stake_collateral)].spec.token;
+        let token = m.collaterals[usize::from(m.stake_index)].spec.token;
         self.markets.get_mut(&market).expect("checked").stake = stake;
         Ok(Outcome { value: (), effects: lock(token, ctx.caller, amount) })
     }
@@ -192,7 +204,7 @@ impl Bridge {
     ) -> Result<Outcome<()>, Error> {
         let m = self.curated(ctx, market)?;
         m.collaterals.get(usize::from(index)).ok_or(Error::UnknownCollateral)?;
-        if index == m.stake_collateral {
+        if index == m.stake_index {
             return Err(Error::StakeCollateral);
         }
         self.markets.get_mut(&market).expect("checked").collaterals[usize::from(index)].retired = true;
@@ -227,10 +239,7 @@ impl Bridge {
 
     /// The operator's vault in `market` that is not closed, if any.
     pub(crate) fn operator_vault(&self, market: MarketId, operator: &AccountId) -> Option<u64> {
-        self.vaults
-            .values()
-            .find(|v| v.market == market && v.operator == *operator && v.status != VaultStatus::Closed)
-            .map(|v| v.id)
+        self.vaults.values().find(|v| v.market == market && v.operator == *operator && !v.is_finished()).map(|v| v.id)
     }
 
     /// Check the market's stake covers its supply plus `extra` at
@@ -240,7 +249,7 @@ impl Bridge {
         if supply == 0 || m.params.min_stake_bps == 0 {
             return Ok(());
         }
-        let price = self.fresh_price(m.id, m.stake_collateral, now)?;
+        let price = self.fresh_price(m.id, m.stake_index, now)?;
         let needed = value(
             crate::monero::wide::mul_div(supply, u128::from(m.params.min_stake_bps), 10_000, true)
                 .ok_or(Error::Overflow)?,

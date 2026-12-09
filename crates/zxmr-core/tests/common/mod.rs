@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use rand::{rngs::StdRng, SeedableRng};
+pub use zxmr_core::reserve_message;
 use zxmr_core::{
     deposit_message, ledger::Ledger, monero::sim::SimChain, spend_message, AccountId, Bridge, Change, CollateralSpec,
     Context, DepositStatus, DepositTerms, Error, MarketId, MarketParams, Outcome, Piconero, RequestId, Time, VaultId,
@@ -19,18 +20,18 @@ pub const XMR: Piconero = 1_000_000_000_000;
 pub const PRICE: u128 = 300_000_000;
 pub const COLLATERAL: u128 = 10_000 * 1_000_000;
 /// Deposit terms of the test vaults: a 1% bond and no fee.
-pub const TERMS: DepositTerms = DepositTerms { bond_bps: 100, fee_bps: 0 };
+pub const TERMS: DepositTerms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
 
 pub fn acct(n: u8) -> AccountId {
     [n; 32]
 }
 pub const CURATOR: u8 = 1;
-pub const ORACLE: u8 = 2;
+pub const FEED: u8 = 2;
 /// The collateral token.
 pub const TOKEN: u8 = 20;
 /// A second collateral token, with its own feed.
 pub const TOKEN2: u8 = 21;
-pub const ORACLE2: u8 = 22;
+pub const FEED2: u8 = 22;
 /// The curator's first-loss stake: covers 10% of 33 XMR at `PRICE`.
 pub const STAKE: u128 = 1_000 * 1_000_000;
 /// Operators' caps.
@@ -82,14 +83,16 @@ impl World {
             vault: 0,
             reserve_wallet,
         };
-        let collaterals = vec![spec(TOKEN, ORACLE), spec(TOKEN2, ORACLE2)];
+        let collaterals = vec![spec(TOKEN, FEED), spec(TOKEN2, FEED2)];
         w.market = w.run(CURATOR, |b, ctx, _| b.open_market(ctx, params, collaterals, 0, STAKE)).unwrap();
         w.approve(OPERATOR, CAP);
         w.approve(OPERATOR2, CAP);
         w.set_price(PRICE);
         let address = w.reserve_wallet.address();
         let market = w.market;
-        w.vault = w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, address, COLLATERAL, TERMS)).unwrap();
+        let sig = w.reserve_wallet.sign(reserve_message(market, &acct(OPERATOR)).as_bytes(), &mut w.rng);
+        w.vault =
+            w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS)).unwrap();
         w
     }
 
@@ -139,8 +142,8 @@ impl World {
     /// Set both tokens' price: `price` for `TOKEN`, half of it for `TOKEN2`.
     pub fn set_price(&mut self, price: u128) {
         let market = self.market;
-        self.run(ORACLE, |b, ctx, _| b.set_price(ctx, market, 0, price)).unwrap();
-        self.run(ORACLE2, |b, ctx, _| b.set_price(ctx, market, 1, price / 2)).unwrap();
+        self.run(FEED, |b, ctx, _| b.set_price(ctx, market, 0, price)).unwrap();
+        self.run(FEED2, |b, ctx, _| b.set_price(ctx, market, 1, price / 2)).unwrap();
     }
 
     pub fn token(&self) -> AccountId {
@@ -195,7 +198,10 @@ impl World {
         let wallet = SimWallet::random(&mut self.rng);
         let address = wallet.address();
         let market = self.market;
-        let id = self.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 0, address, COLLATERAL, TERMS)).unwrap();
+        let sig = wallet.sign(reserve_message(market, &acct(OPERATOR2)).as_bytes(), &mut self.rng);
+        let id = self
+            .run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS))
+            .unwrap();
         (id, wallet)
     }
 
@@ -251,7 +257,7 @@ impl World {
     }
 }
 
-/// A collateral token at the default ratios (150% and 120%).
+/// A collateral token at a 150% secure ratio and a 120% liquidation ratio.
 pub fn spec(token: u8, feed: u8) -> CollateralSpec {
     CollateralSpec { token: acct(token), feed: acct(feed), secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 }
 }

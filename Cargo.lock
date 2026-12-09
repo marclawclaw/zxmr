@@ -872,6 +872,7 @@ dependencies = [
  "curve25519-dalek",
  "hex",
  "monero-address",
+ "monero-base58",
  "monero-oxide",
  "monero-wallet",
  "rand",

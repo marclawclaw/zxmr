@@ -1,16 +1,27 @@
-use alloc::vec::Vec;
+use alloc::{format, string::String, vec::Vec};
+use core::fmt::Write;
 
 use zxmr_monero::{
-    block::InclusionProof, chain::ChainView, key_image::KeyImageProof, keys::Address, payment::OutputProof,
-    tx::TxEvidence, Hash,
+    block::InclusionProof, chain::ChainView, key_image::KeyImageProof, keys::Address, message::MessageSignature,
+    payment::OutputProof, tx::TxEvidence, Hash,
 };
 
 use crate::{
     market::{lock, pay},
     state::{done, required_collateral},
-    Bridge, Collateral, CollateralIndex, Context, DepositTerms, Error, Exit, MarketId, Outcome, OutputStatus,
-    RegisteredOutput, Vault, VaultId, VaultStatus,
+    AccountId, Bridge, Collateral, CollateralIndex, Context, DepositTerms, Error, Exit, MarketId, Outcome,
+    OutputStatus, RegisteredOutput, Vault, VaultId, VaultStatus,
 };
+
+/// The text a reserve wallet signs, with its spend key, to open a vault in
+/// `market` for `operator`.
+pub fn reserve_message(market: MarketId, operator: &AccountId) -> String {
+    let mut hex = String::with_capacity(64);
+    for b in operator {
+        let _ = write!(hex, "{b:02x}");
+    }
+    format!("zXMR reserve of operator {hex} in market {market}")
+}
 
 /// What a payment proof for a surplus output of `vault`'s reserve commits to.
 pub fn surplus_message(vault: VaultId) -> Hash {
@@ -24,12 +35,20 @@ impl Bridge {
     /// becomes its operator. The caller must be approved in the market and
     /// have no other open vault there. New deposits pay the bond and fee of
     /// `terms`.
+    ///
+    /// `ownership` is the reserve wallet's signature with its spend key of
+    /// [`reserve_message`] for this market and caller (the wallet RPC's
+    /// `sign` with `signature_type: "spend"`), so nobody can claim an address
+    /// it does not control: a reserve's spend key is unique across markets,
+    /// and a redemption may not be paid to one.
+    #[allow(clippy::too_many_arguments)]
     pub fn register_vault(
         &mut self,
         ctx: &Context,
         market: MarketId,
         collateral_index: CollateralIndex,
         reserve_address: Address,
+        ownership: &MessageSignature,
         collateral: Collateral,
         terms: DepositTerms,
     ) -> Result<Outcome<VaultId>, Error> {
@@ -53,6 +72,7 @@ impl Bridge {
         if self.reserve_spend_keys.contains(&reserve_address.spend) {
             return Err(Error::DuplicateReserveKey);
         }
+        ownership.verify(&reserve_address, reserve_message(market, &ctx.caller).as_bytes())?;
         let id = self.alloc_id();
         self.reserve_spend_keys.insert(reserve_address.spend);
         self.vaults.insert(
@@ -66,6 +86,7 @@ impl Bridge {
                 collateral,
                 issued: 0,
                 to_be_issued: 0,
+                unpaid: 0,
                 to_be_redeemed: 0,
                 to_be_received: 0,
                 handing_over: 0,
@@ -98,7 +119,7 @@ impl Bridge {
     /// fees, and is at most the market's `max_bond_bps`.
     pub(crate) fn check_terms(&self, market: MarketId, terms: &DepositTerms) -> Result<(), Error> {
         let p = &self.market_ref(market)?.params;
-        let fees = u64::from(terms.fee_bps) + u64::from(p.curator_fee_bps);
+        let fees = u64::from(terms.operator_fee_bps) + u64::from(p.curator_fee_bps);
         if fees <= u64::from(terms.bond_bps) && terms.bond_bps <= p.max_bond_bps {
             Ok(())
         } else {
@@ -158,7 +179,8 @@ impl Bridge {
     }
 
     /// Start winding the vault down (operator only): it takes no more
-    /// deposits, and closes once it owes nothing.
+    /// deposits and accepts no handovers. Its operator closes it with
+    /// [`Bridge::close_vault`] once it owes nothing.
     pub fn leave(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
         let v = self.operated(ctx, vault)?;
         if v.exit.is_some() {
@@ -184,15 +206,7 @@ impl Bridge {
         }
         let token = self.token_of(v).expect("vault's token");
         let spend_key = v.reserve_address.spend;
-        let live: Vec<Hash> = self
-            .outputs
-            .iter()
-            .filter(|(_, o)| o.vault == vault && o.status == OutputStatus::Live)
-            .map(|(ki, _)| *ki)
-            .collect();
-        for ki in live {
-            self.outputs.get_mut(&ki).expect("found").status = OutputStatus::Released;
-        }
+        self.release_all(vault);
         self.reserve_spend_keys.remove(&spend_key);
         let v = self.vaults.get_mut(&vault).expect("checked");
         let amount = core::mem::take(&mut v.collateral);
@@ -256,6 +270,19 @@ impl Bridge {
         );
         self.vaults.get_mut(&vault).expect("checked").held = held;
         Ok(done(()))
+    }
+
+    /// Release every live registered output of `vault`.
+    pub(crate) fn release_all(&mut self, vault: VaultId) {
+        let live: Vec<Hash> = self
+            .outputs
+            .iter()
+            .filter(|(_, o)| o.vault == vault && o.status == OutputStatus::Live)
+            .map(|(ki, _)| *ki)
+            .collect();
+        for ki in live {
+            self.outputs.get_mut(&ki).expect("found").status = OutputStatus::Released;
+        }
     }
 
     /// The active vault `vault`, if the caller operates it.

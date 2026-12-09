@@ -1,11 +1,13 @@
 //! The zXMR bonded-vault bridge, as a deterministic state machine.
 //!
-//! zXMR is a token on LEZ backed by XMR held by vault operators. Each operator
+//! zXMR is a family of tokens on LEZ, one per market, backed by XMR held by
+//! the market's vault operators. Each operator
 //! posts collateral on LEZ and holds the XMR in an ordinary Monero wallet. The
 //! bridge cannot stop an operator from moving the XMR; it makes theft
 //! provable and costly. Every output in a vault's reserve has its key image
 //! registered, so a spend shows up on Monero, and a spend that cannot be shown
-//! to pay redemptions (or the reserve itself) forfeits the collateral.
+//! to pay redemptions or an accepted handover (or the reserve itself)
+//! forfeits the collateral.
 //!
 //! [`Bridge`] holds the whole state. Each operation takes a [`Context`]
 //! (caller and time), checks everything before changing anything (a refused
@@ -36,10 +38,14 @@
 //! * **Theft**: anyone shows a spend of a registered key image with
 //!   [`Bridge::report_spend`]; unless the operator justifies it in time,
 //!   [`Bridge::slash`] liquidates the vault.
-//! * **Liquidation**: a slashed, under-collateralised or removed-and-late
-//!   vault's collateral, topped up from the market's stake if it falls short,
-//!   is shared pro rata among its obligations ([`Bridge::redeem_liquidated`]
-//!   and the default claims).
+//! * **Liquidation**: the collateral of a vault that is slashed
+//!   ([`Bridge::slash`], [`Bridge::slash_handover`]), under-collateralised
+//!   ([`Bridge::liquidate_undercollateralized`]), removed and late
+//!   ([`Bridge::liquidate_removed`]) or settled by its removed operator
+//!   ([`Bridge::settle_removed`]), topped up from the market's stake if it
+//!   falls short, is shared pro rata among its obligations
+//!   ([`Bridge::redeem_liquidated`] and the default claims), and the rest is
+//!   swept ([`Bridge::sweep_liquidated`]).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![deny(missing_docs)]
@@ -66,5 +72,5 @@ pub use params::{CollateralSpec, MarketParams, MAX_COLLATERALS, MAX_PERIOD, MAX_
 pub use spend::{spend_message, OutputClaim, OutputUse};
 pub use state::Bridge;
 pub use types::*;
-pub use vault::surplus_message;
+pub use vault::{reserve_message, surplus_message};
 pub use zxmr_monero::{self as monero, chain::ChainView, Hash};
