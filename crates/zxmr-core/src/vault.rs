@@ -7,7 +7,8 @@ use zxmr_monero::{
 
 use crate::{
     state::{done, required_collateral},
-    Bridge, Collateral, Context, Effect, Error, Outcome, OutputStatus, RegisteredOutput, Vault, VaultId, VaultStatus,
+    Bridge, Collateral, Context, DepositTerms, Effect, Error, Outcome, OutputStatus, RegisteredOutput, Vault, VaultId,
+    VaultStatus,
 };
 
 /// What a payment proof for a surplus output of `vault`'s reserve commits to.
@@ -16,14 +17,17 @@ pub fn surplus_message(vault: VaultId) -> Hash {
 }
 
 impl Bridge {
-    /// Open a vault whose reserve receives XMR at `reserve_address` (a standard address), locking
-    /// `collateral` from the caller, who becomes its operator.
+    /// Open a vault whose reserve receives XMR at `reserve_address` (a
+    /// standard address), locking `collateral` from the caller, who becomes
+    /// its operator. New deposits pay the bond and fee of `terms`.
     pub fn register_vault(
         &mut self,
         ctx: &Context,
         reserve_address: Address,
         collateral: Collateral,
+        terms: DepositTerms,
     ) -> Result<Outcome<VaultId>, Error> {
+        self.check_terms(&terms)?;
         if reserve_address.subaddress {
             return Err(Error::SubaddressReserve);
         }
@@ -45,11 +49,39 @@ impl Bridge {
                 to_be_redeemed: 0,
                 held: 0,
                 accepting_deposits: true,
+                terms,
                 open_challenges: 0,
                 status: VaultStatus::Active,
             },
         );
         Ok(Outcome { value: id, effects: vec![Effect::LockCollateral { from: ctx.caller, amount: collateral }] })
+    }
+
+    /// Change the bond and fee of new deposits (operator only). Deposits
+    /// already requested keep the terms they were requested under.
+    pub fn set_deposit_terms(
+        &mut self,
+        ctx: &Context,
+        vault: VaultId,
+        terms: DepositTerms,
+    ) -> Result<Outcome<()>, Error> {
+        let v = self.active_vault(vault)?;
+        if v.operator != ctx.caller {
+            return Err(Error::Unauthorized);
+        }
+        self.check_terms(&terms)?;
+        self.vaults.get_mut(&vault).expect("checked").terms = terms;
+        Ok(done(()))
+    }
+
+    /// Terms are valid if the fee is at most the bond, and the bond at most
+    /// `max_bond_bps`.
+    pub(crate) fn check_terms(&self, terms: &DepositTerms) -> Result<(), Error> {
+        if terms.fee_bps <= terms.bond_bps && terms.bond_bps <= self.params.max_bond_bps {
+            Ok(())
+        } else {
+            Err(Error::InvalidTerms)
+        }
     }
 
     /// Add collateral to an active vault (operator only).

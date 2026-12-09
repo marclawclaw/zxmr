@@ -3,7 +3,7 @@
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
     deposit_message, ledger::Ledger, monero::sim::SimChain, spend_message, AccountId, Bridge, Context, DepositStatus,
-    Error, Outcome, Params, Piconero, RequestId, Time, VaultId,
+    DepositTerms, Error, Outcome, Params, Piconero, RequestId, Time, VaultId,
 };
 use zxmr_monero::{
     block::InclusionProof,
@@ -18,6 +18,8 @@ pub const XMR: Piconero = 1_000_000_000_000;
 /// Collateral has 6 decimals; 1 XMR = 300 collateral units.
 pub const PRICE: u128 = 300_000_000;
 pub const COLLATERAL: u128 = 10_000 * 1_000_000;
+/// Deposit terms of the test vaults: a 1% bond and no fee.
+pub const TERMS: DepositTerms = DepositTerms { bond_bps: 100, fee_bps: 0 };
 
 pub fn acct(n: u8) -> AccountId {
     [n; 32]
@@ -62,7 +64,7 @@ impl World {
         };
         w.set_price(PRICE);
         let address = w.reserve_wallet.address();
-        w.vault = w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, address, COLLATERAL)).unwrap();
+        w.vault = w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, address, COLLATERAL, TERMS)).unwrap();
         w
     }
 
@@ -132,7 +134,7 @@ impl World {
     pub fn second_vault(&mut self) -> (VaultId, SimWallet) {
         let wallet = SimWallet::random(&mut self.rng);
         let address = wallet.address();
-        let id = self.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, address, COLLATERAL)).unwrap();
+        let id = self.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, address, COLLATERAL, TERMS)).unwrap();
         (id, wallet)
     }
 
@@ -151,7 +153,7 @@ impl World {
         user: u8,
         amount: Piconero,
     ) -> (RequestId, SimTx, Hash) {
-        let id = self.run(user, |b, ctx, _| b.request_deposit(ctx, vault, amount)).unwrap();
+        let id = self.run(user, |b, ctx, _| b.request_deposit(ctx, vault, amount, TERMS)).unwrap();
         let tx = self.pay(wallet.address(), amount);
         let proof = self.confirm(&tx);
         let out = self.deposit_proof(&tx, 0, id);

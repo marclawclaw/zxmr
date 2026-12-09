@@ -135,6 +135,8 @@ pub struct Vault {
     pub held: Piconero,
     /// Whether the vault takes new deposits.
     pub accepting_deposits: bool,
+    /// The bond and fee new deposits pay.
+    pub terms: DepositTerms,
     /// Spend reports awaiting justification.
     pub open_challenges: u32,
     /// Active or liquidated.
@@ -169,6 +171,20 @@ pub struct ReserveOutput {
     pub amount: Piconero,
 }
 
+/// A vault's terms for new deposits, set by its operator.
+///
+/// The depositor locks a bond of `bond_bps` of the deposit's value. Once the
+/// payment is proven, the bond less the operator's fee comes back; the fee,
+/// `fee_bps` of the value, goes to the operator when the zXMR is minted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct DepositTerms {
+    /// The bond, as a share of the deposit's value (basis points).
+    pub bond_bps: u32,
+    /// The operator's fee, as a share of the deposit's value (basis points),
+    /// taken from the bond: at most `bond_bps`.
+    pub fee_bps: u32,
+}
+
 /// Where a deposit stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub enum DepositStatus {
@@ -185,6 +201,8 @@ pub enum DepositStatus {
         output: ReserveOutput,
         /// The zXMR to mint: the payment, capped at the request.
         credit: Piconero,
+        /// The operator's fee, kept from the bond until the zXMR is minted.
+        fee: Collateral,
     },
     /// zXMR minted.
     Minted {
@@ -192,6 +210,8 @@ pub enum DepositStatus {
         key_image: Hash,
         /// The amount minted.
         credit: Piconero,
+        /// The fee paid to the operator.
+        fee: Collateral,
     },
     /// The operator did not register the key image; the user was paid collateral.
     Defaulted {
@@ -213,9 +233,14 @@ pub struct Deposit {
     pub vault: VaultId,
     /// The capacity requested.
     pub requested: Piconero,
-    /// Collateral the depositor locked against griefing: returned when the
-    /// payment is proven, paid to the operator if the request is cancelled.
+    /// Collateral the depositor locked against griefing: returned, less the
+    /// fee, when the payment is proven; paid to the operator if the request is
+    /// cancelled.
     pub bond: Collateral,
+    /// The operator's fee for the whole requested amount, under the vault's
+    /// terms when the deposit was requested. An underpayment pays it in
+    /// proportion.
+    pub fee: Collateral,
     /// Its state.
     pub status: DepositStatus,
 }
