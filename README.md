@@ -720,6 +720,21 @@ time and measured gas. It is a prototype in three ways:
 * **The sender supplies the time**, bounded by the transaction's validity
   window, instead of the program reading LEZ's clock.
 
+### The Logos core module
+
+`module/` is the client side, a Rust core module built with
+logos-module-builder. It reads transactions, blocks and headers from
+`monero_node_module`, turns them and the wallet's keys into the program's
+evidence (payment, inclusion and key image proofs, header submissions, spend
+justifications that prove change with the reserve's view key) and sends
+`Execute` messages through `lez_core`. The wallet calls that
+`monero_wallet_core_module` lacks
+([logos-monero-wallet-core-module#25](https://github.com/logos-co/logos-monero-wallet-core-module/issues/25))
+are stubbed, with the transaction key and the reserve signature taken as
+arguments meanwhile. It builds with `nix build` in `module/`, and its regtest
+test runs a deposit and a redemption end to end against monerod and
+monero-wallet-rpc with the program in memory. See `module/README.md`.
+
 ### Not done
 
 * Token-program calls for the bridge's effects, in place of the internal
@@ -727,7 +742,7 @@ time and measured gas. It is a prototype in three ways:
 * The state split and pruning described below. Each message decodes and
   re-encodes the whole state, about 3.2M of a transaction's 10M cycles today,
   growing with every header.
-* The Logos core module and the UI.
+* Loading the core module in Basecamp, and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
 * Instructions that check Monero evidence in the guest. The guest's curve
