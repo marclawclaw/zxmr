@@ -242,6 +242,11 @@ fn wallet_proofs_in_every_shape() {
     let sub2 = (sub2.clone(), address(&sub2));
     assert!(sub.1.subaddress && sub2.1.subaddress);
     let all = [&main.1, &sub.1, &sub2.1];
+    let view_secret =
+        hex::decode(alice.rpc("query_key", serde_json::json!({"key_type": "view_key"}))["key"].as_str().unwrap())
+            .unwrap();
+    let view_secret =
+        curve25519_dalek::Scalar::from_canonical_bytes(view_secret.try_into().unwrap()).expect("canonical");
 
     // (destinations, whether wallet2 uses additional keys)
     let shapes: [(Vec<(&Dest, u64)>, bool); 3] = [
@@ -270,6 +275,16 @@ fn wallet_proofs_in_every_shape() {
         // Alice's change is not Bob's.
         let bobs = (0..tx.outputs.len() as u32).filter(|&i| owns(&tx, &tx_key, i, &all)).count();
         assert_eq!(bobs, dests.len());
+        // Alice proves her change with her view key, whatever form R takes:
+        // with R = rD her transaction key cannot.
+        let change: Vec<u32> = (0..tx.outputs.len() as u32).filter(|&i| !owns(&tx, &tx_key, i, &all)).collect();
+        assert_eq!(change.len(), 1, "{to:?}");
+        let alice_address = address(&alice.address);
+        let proof = OutputProof::prove_received(&tx, change[0], &view_secret, &alice_address, &msg, &mut rng)
+            .expect("the change is Alice's");
+        verify_payment(&tx, &proof, &alice_address, &msg).unwrap();
+        let by_tx_key = OutputProof::prove_from_tx_key(&tx, change[0], &tx_key, &alice_address, &msg, &mut rng);
+        assert_eq!(by_tx_key.is_ok(), !dests[0].0 .1.subaddress || additional, "{to:?}");
     }
 
     // Every key image Bob's wallet exports verifies against its output, and
