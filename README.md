@@ -29,6 +29,70 @@ What LEZ can do is make theft **provable** and **costly**. Every Monero spend
 publishes a key image. If the operator has registered the key image of each
 output the vault holds, any unauthorised spend can be proven on LEZ.
 
+## Terms
+
+| Term | Meaning |
+|---|---|
+| **LEZ** | Logos Execution Zone, where the zXMR program runs. |
+| **zXMR** | The token on LEZ. Each zXMR is a claim on one XMR held by a vault. |
+| **piconero** | The smallest Monero unit: 1 XMR = 10¹² piconero. The library counts XMR and zXMR in piconero. |
+| **Vault** | A Monero address and a pot of collateral on LEZ, run by one operator. It holds deposited XMR and backs the zXMR minted against it. |
+| **Operator** | The LEZ account that opened a vault. It holds the vault wallet's keys, registers key images, pays redemptions and justifies spends. |
+| **Collateral** | The LEZ asset an operator locks in its vault, worth more than the XMR the vault owes. Users are paid from it if the operator fails them. |
+| **Obligations** | Everything a vault's collateral backs: zXMR issued, deposits in progress and redemptions not yet paid. |
+| **Secure ratio** | Collateral value over obligations a vault needs to take a deposit or withdraw collateral (150% by default). |
+| **Liquidation ratio** | Below this (120% by default), anyone may liquidate the vault. |
+| **Price** | Collateral per XMR, set by the oracle account. Operations that need it refuse a stale price. |
+| **Deposit** | XMR sent to a vault to mint zXMR. It starts as a **reservation** of the vault's capacity, with a small **bond** from the depositor. |
+| **Redemption** | zXMR burned so that a vault pays the XMR to a Monero address. |
+| **Default** | The operator missed a deadline. The user is paid the XMR's value plus a **penalty** in collateral. |
+| **Output** | A Monero transaction output. A vault's XMR is a set of outputs. |
+| **One-time key** | An output's public key, unique to it. The program records it so no output is counted twice. |
+| **Key image** | A value an output's spend publishes, the same however it is spent. It shows that a given output was spent, without the owner's help. |
+| **Registered output** | A vault output whose key image is recorded on LEZ, so its spend can be proven. |
+| **Payment proof** | Shows that a transaction output pays an address a given amount, without revealing the transaction's secret key. It is bound to one purpose (a deposit, or a spend) so it cannot be reused. Built from the wallet's `get_tx_key`. |
+| **Key image proof** | Shows that a key image belongs to an output: the signature that `export_key_images` produces. |
+| **Inclusion proof** | Shows that a transaction is in a confirmed block of Monero's main chain. |
+| **Light client** | Monero block headers tracked on LEZ from a checkpoint, so inclusion proofs can be checked. The library reaches it through the `ChainView` interface. |
+| **Relay** | Anyone who submits Monero headers to the light client. |
+| **Watcher** | Anyone who watches Monero for spends of registered outputs and reports them. |
+| **Challenge** | A reported spend of a vault's registered output. The operator has a set time to justify it. |
+| **Justification** | The operator's proof that a spend only paid redemptions and returned change to the vault, with a bounded fee. |
+| **Slash** | Forfeiting a vault's collateral after an unjustified spend. The reporter gets a share. |
+| **Liquidation** | Winding up a vault after a slash or when under-collateralised: everything it owes is paid in collateral at one fixed rate. |
+| **Surplus output** | XMR an operator adds to its vault that is not a deposit (to cover fees, say). It is registered, and nothing is minted. |
+| **Admin, treasury** | The admin account sets the parameters. The treasury receives what is left of a vault after a theft. |
+| **Effect** | A token movement (mint or burn zXMR, lock or pay collateral) that the library asks the LEZ program to carry out. |
+
+## Vaults and operators
+
+Anyone can open a vault and take XMR deposits for zXMR:
+
+* **Opening.** `register_vault` takes a Monero standard address (an ordinary
+  wallet's) and locks collateral. The caller becomes the vault's operator. It
+  can add collateral, withdraw what the secure ratio does not need, and open or
+  close the vault to deposits.
+* **Capacity.** A vault takes a deposit only if its collateral, at the current
+  price, covers all its obligations plus the new amount at the secure ratio.
+  With the 150% default and XMR worth 100 units of collateral, 15,000 units back
+  up to 100 XMR.
+* **Finding a vault.** Vaults and their free capacity are public program
+  state, so a UI lists them and the user picks one. There is no off-chain
+  advertising, and no price to agree: one XMR deposited mints one zXMR.
+* **Minting.** The program mints zXMR, not the operator. Once the payment is
+  proven, an operator that does not register the key image cannot keep the XMR
+  for free: the depositor is paid from its collateral.
+* **Afterwards.** The operator registers key images, pays the redemptions that
+  users direct at its vault, and justifies every spend. zXMR is fungible, so
+  zXMR minted by one vault can be redeemed against any vault that has issued
+  enough.
+* **Reward.** None yet. The library charges no issue or redemption fee
+  (interBTC charges both), so an operator only takes on risk. See
+  [Open questions](#open-questions).
+* **Risk.** The operator loses collateral if it misses a deadline, spends
+  without justification, or lets its collateral fall below the liquidation
+  ratio.
+
 ## Flows
 
 The diagrams name the operations of [`zxmr-core`](crates/zxmr-core). Every
@@ -61,23 +125,27 @@ sequenceDiagram
     actor O as Operator
     U->>Z: reserve_deposit(vault, amount), locking a small bond
     Z-->>U: deposit id
+    break user never pays
+        U->>Z: anyone calls cancel_deposit(id) after the grace period
+        Z-->>O: bond paid to the operator
+    end
     UW->>XMR: pay the amount to the vault address
     Note over XMR: wait min_confirmations
     U->>Z: prove_deposit(id, tx, inclusion proof, payment proof)
     Note over Z: the output pays the vault, opens its commitment,<br/>was never counted, and the proof is bound to this deposit
     Z-->>U: bond returned
-    alt operator registers the key image in time
-        O->>Z: register_deposit_key_image(id, key image, signature)
-        Z-->>U: mint zXMR
-    else deadline passes
+    break operator misses the key image deadline
         U->>Z: claim_deposit_default(id)
         Z-->>U: collateral worth the XMR, plus a penalty
     end
+    O->>Z: register_deposit_key_image(id, key image, signature)
+    Z-->>U: mint zXMR
 ```
 
-The payment proof is built from the user wallet's `get_tx_key`, and the key
-image signature from the vault wallet's `export_key_images`. If the user never
-pays, anyone may cancel the reservation, and the bond goes to the operator.
+The main line is the normal path; each `break` box is where it stops when
+someone fails to act. The payment proof is built from the user wallet's
+`get_tx_key`, and the key image signature from the vault wallet's
+`export_key_images`.
 
 ### Redemption (burn)
 
@@ -97,16 +165,15 @@ sequenceDiagram
     participant XMR as Monero chain
     U->>Z: request_redemption(vault, amount, address)
     Z-->>U: burn zXMR
-    alt operator pays in time
-        O->>VW: transfer exactly the amount to the address
-        VW->>XMR: tx spends registered outputs, change back to the vault
-        Note over XMR: wait min_confirmations
-        O->>Z: justify_spend(vault, tx, inclusion proof, claims)
-        Note over Z: every output is claimed: the exact payment to the redemption,<br/>or change with its key image. The fee is within max_spend_fee.<br/>Redemption Paid, inputs Spent, change registered
-    else deadline passes
+    break operator misses the redemption deadline
         U->>Z: claim_redemption_default(id)
         Z-->>U: collateral worth the XMR, plus a penalty
     end
+    O->>VW: transfer exactly the amount to the address
+    VW->>XMR: tx spends registered outputs, change back to the vault
+    Note over XMR: wait min_confirmations
+    O->>Z: justify_spend(vault, tx, inclusion proof, claims)
+    Note over Z: every output is claimed: the exact payment to the redemption,<br/>or change with its key image. The fee is within max_spend_fee.<br/>Redemption Paid, inputs Spent, change registered
 ```
 
 ### Theft
@@ -127,14 +194,13 @@ sequenceDiagram
     W->>XMR: sees a registered key image spent
     W->>Z: report_spend(vault, tx, inclusion proof)
     Note over Z: challenge open for justification_period
-    alt operator shows the spend is legitimate
-        O->>Z: justify_spend(vault, tx, inclusion proof, claims)
-        Note over Z: challenge Justified
-    else not justified by the deadline
+    break not justified by the deadline
         W->>Z: slash(vault, tx)
         Z-->>W: reporter_reward_bps of the collateral
         Note over Z: vault liquidated for theft
     end
+    O->>Z: justify_spend(vault, tx, inclusion proof, claims)
+    Note over Z: challenge Justified
 ```
 
 An honest operator justifies each spend as soon as it confirms, as in a
@@ -181,6 +247,51 @@ protected against theft gets collateral, not XMR.
 Nothing is pooled: each operator risks its own capital, and no network-wide key
 holds XMR.
 
+## Compared with RFP-003 atomic swaps
+
+[RFP-003](https://github.com/logos-co/rfp/blob/master/RFPs/RFP-003-atomic-swaps.md)
+asks for trustless atomic swaps between LEZ and Monero (among other chains).
+They use the h4sh3d/COMIT protocol: the XMR is locked to a key split between the
+two parties, and an adaptor signature on LEZ hands over the missing key share
+when the LEZ side is claimed. A maker advertises offers over Logos Delivery and
+negotiates over Logos Chat.
+
+The two solve different problems. A swap **exchanges** XMR for an LEZ asset
+with a counterparty; zXMR **brings XMR onto LEZ** and lets it come back.
+
+| | RFP-003 atomic swap | zXMR |
+|---|---|---|
+| What the user ends with | An LEZ asset the maker offers (LEZ or a token) | zXMR: XMR exposure on LEZ, redeemable 1:1 |
+| Counterparty | A maker with the opposite asset, per trade, at a negotiated price | Any vault with free capacity, at par |
+| Who could take the funds | Nobody: both legs complete, or both refund | The vault operator, who then forfeits collateral |
+| What LEZ must verify about Monero | Nothing: the LEZ program checks a signature, and each party checks the Monero leg with its own wallet | Every deposit and spend, through a Monero light client or native header verification on LEZ |
+| Price oracle and collateral | Not needed | Needed, and over-collateralised (150% by default) |
+| Risk after the trade | None: the user holds a native asset | Until redemption: theft is repaid in collateral, not XMR, and a collateral crash leaves zXMR under-backed |
+| Liveness | Both parties stay online (or run a daemon) until the swap completes or refunds | The user can go offline after minting; the operator must meet every deadline |
+| Monero privacy | The Monero leg looks like an ordinary transaction | The vault's outputs, amounts and spends become public |
+| LEZ cost | A signature or key-share check, with no Monero data | Several Ed25519 operations per deposit or spend, plus header tracking |
+| Maturity | Published, formally analysed, in production between BTC and XMR since 2021 | A new design, resting on Monero verification on LEZ that nobody has prototyped |
+
+**Where swaps win.** For moving value between XMR and an LEZ asset, a swap is
+the better tool: it needs no oracle, no collateral and no Monero verification on
+LEZ, and leaves no one holding the user's XMR. RFP-003 asks for exactly this
+property ("without bridges, custodians, or wrapped tokens"), and zXMR does not
+have it.
+
+**Where zXMR wins.** zXMR is worth its extra trust only where users need XMR
+itself on LEZ, as a token any LEZ program accepts:
+
+* **Holding XMR value on LEZ**: in a pool, as loan collateral, or moved
+  privately between LEZ accounts, with no Monero transaction each time.
+* **No counterparty per trade**: a vault is standing capacity. A user who
+  deposits needs no maker holding the asset they want, no negotiation, and no
+  timelock to watch.
+* **Trades stay on LEZ**: once minted, zXMR can change hands any number of
+  times without a Monero transaction, until someone redeems it.
+
+They can also combine: an LEZ exchange pool of zXMR against other tokens
+offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
+
 ## What could sink it
 
 * **Monero verification on LEZ.** The whole supply depends on it. If a committee
@@ -212,6 +323,8 @@ holds XMR.
 * What does a key image correctness proof and a payment proof cost in cycles?
 * Can private execution hide deposit amounts while the vault's accounting stays
   checkable?
+* How are operators paid? Issue and redemption fees, as in interBTC, would
+  need to cover the cost of locking collateral.
 
 ## Implementation
 
