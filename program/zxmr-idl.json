@@ -1,0 +1,76 @@
+{
+  "version": "2",
+  "name": "zxmr_program",
+  "messages": [
+    {
+      "name": "Initialize",
+      "tag": 0,
+      "docs": "Start the program, once: the light client from `checkpoint` (borsh of\n[`Checkpoint`]); `relayer` alone may submit headers; `admin` must sign.",
+      "fields": [
+        {
+          "name": "checkpoint",
+          "type": {
+            "vec": "u8"
+          },
+          "docs": "Borsh of a [`Checkpoint`]."
+        },
+        {
+          "name": "relayer",
+          "type": "account_id",
+          "docs": "The only account that may submit headers."
+        },
+        {
+          "name": "admin",
+          "type": "account_id",
+          "docs": "The initializing account; it signs."
+        }
+      ]
+    },
+    {
+      "name": "Execute",
+      "tag": 1,
+      "docs": "Run one bridge instruction (borsh of `zxmr_core::Instruction`) as\n`caller`, who signs, at time `now`.",
+      "fields": [
+        {
+          "name": "caller",
+          "type": "account_id",
+          "docs": "The account the bridge sees as the caller; it signs."
+        },
+        {
+          "name": "now",
+          "type": "u64",
+          "docs": "The current LEZ time (milliseconds); the transaction is valid only\nin blocks stamped in `[now, now + MAX_CLOCK_SKEW)`."
+        },
+        {
+          "name": "ix",
+          "type": {
+            "vec": "u8"
+          },
+          "docs": "Borsh of a `zxmr_core::Instruction`."
+        }
+      ]
+    },
+    {
+      "name": "Fund",
+      "tag": 2,
+      "docs": "Dev faucet: credit `amount` of collateral `token` to `caller` in the\ninternal ledger. For devnets only.",
+      "fields": [
+        {
+          "name": "caller",
+          "type": "account_id",
+          "docs": "The account credited; it signs."
+        },
+        {
+          "name": "token",
+          "type": "account_id",
+          "docs": "The collateral token."
+        },
+        {
+          "name": "amount",
+          "type": "u128",
+          "docs": "The amount."
+        }
+      ]
+    }
+  ]
+}
