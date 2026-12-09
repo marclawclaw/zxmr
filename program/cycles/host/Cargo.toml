@@ -1,0 +1,15 @@
+[package]
+name = "zxmr-cycles"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+zxmr-cycles-methods = { path = "../methods" }
+risc0-zkvm = { version = "3.1.0" }
+zxmr-monero = { path = "../../../crates/zxmr-monero", features = ["sim"] }
+zxmr-core = { path = "../../../crates/zxmr-core" }
+monero-oxide = { version = "0.1", features = ["std"] }
+monero-address = "0.1"
+curve25519-dalek = "4.1.3"
+borsh = { version = "1.5", features = ["derive"] }
+rand = "0.8"

@@ -477,9 +477,11 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   claims fall back on the last price (capped at the vault's collateral),
   handover bonds need no price, and the curator can point the token at a new
   feed through the timelock. Liquidation still needs a fresh price.
-* **Cost.** One Ed25519 scalar multiplication measured about 0.93M cycles in the
-  RISC Zero executor, against a cap of 10M per block. A deposit or key image
-  proof needs several, so an estimate is only a few mints per block.
+* **Cost.** With risc0's accelerated curve arithmetic, a payment proof costs
+  about 2.7M cycles in the RISC Zero executor and a key image proof 3.1M,
+  against a cap of 10M per transaction (`program/README.md`, "Cycles of the
+  Monero checks"). Each fits in its own message; a spend with several outputs
+  does not fit in one.
 * **Privacy.** Vault amounts and spends become public.
 * **Curators.** A curator that admits careless operators, or names a bad price
   feed, puts its market's holders at risk. Its stake and the timelock limit the
@@ -493,7 +495,6 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   program today derives prices from LEZ exchange pools, and nothing prices XMR.
 * How large must the collateral ratio and liquidation margin be for XMR
   volatility?
-* What does a key image correctness proof and a payment proof cost in cycles?
 * Can private execution hide deposit amounts while the vault's accounting stays
   checkable?
 * Is the operator fee, charged on deposits, enough to pay operators for
@@ -745,10 +746,11 @@ monero-wallet-rpc with the program in memory. See `module/README.md`.
 * Loading the core module in Basecamp, and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
-* Instructions that check Monero evidence in the guest. The guest's curve
-  arithmetic is not accelerated, and the first such instruction,
-  `RegisterVault` (a reserve signature), already runs past the 10M-cycle cap
-  on LEZ.
+* Instructions that check Monero evidence, measured on LEZ. With accelerated
+  curve arithmetic, `RegisterVault`, `ProveDeposit` and
+  `RegisterDepositKeyImage` each need 2.8M to 3.1M cycles in the executor
+  besides the state's encoding; `JustifySpend` with a redemption and change
+  needs 8.8M, so it must be split into a message per claimed output.
 
 ### Reshaping for LEZ (next step)
 
