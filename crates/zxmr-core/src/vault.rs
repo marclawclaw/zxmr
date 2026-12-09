@@ -33,8 +33,8 @@ impl Bridge {
     /// `reserve_address` (a standard address), locking `collateral` of the
     /// market's collateral token `collateral_index` from the caller, who
     /// becomes its operator. The caller must be approved in the market and
-    /// have no other open vault there. New deposits pay the bond and fee of
-    /// `terms`.
+    /// have no other open vault there. New deposits pay the bond and operator
+    /// fee of `terms`.
     ///
     /// `ownership` is the reserve wallet's signature with its spend key of
     /// [`reserve_message`] for this market and caller (the wallet RPC's
@@ -101,7 +101,7 @@ impl Bridge {
         Ok(Outcome { value: id, effects: lock(token, ctx.caller, collateral) })
     }
 
-    /// Change the bond and fee of new deposits (operator only). Deposits
+    /// Change the bond and operator fee of new deposits (operator only). Deposits
     /// already requested keep the terms they were requested under.
     pub fn set_deposit_terms(
         &mut self,
