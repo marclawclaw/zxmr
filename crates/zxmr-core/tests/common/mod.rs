@@ -2,8 +2,8 @@
 
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
-    deposit_message, ledger::Ledger, monero::sim::SimChain, spend_message, AccountId, Bridge, Context, DepositStatus,
-    DepositTerms, Error, Outcome, Params, Piconero, RequestId, Time, VaultId,
+    deposit_message, ledger::Ledger, monero::sim::SimChain, spend_message, AccountId, Bridge, Change, CollateralSpec,
+    Context, DepositStatus, DepositTerms, Error, MarketId, MarketParams, Outcome, Piconero, RequestId, Time, VaultId,
 };
 use zxmr_monero::{
     block::InclusionProof,
@@ -24,9 +24,18 @@ pub const TERMS: DepositTerms = DepositTerms { bond_bps: 100, fee_bps: 0 };
 pub fn acct(n: u8) -> AccountId {
     [n; 32]
 }
-pub const ADMIN: u8 = 1;
+pub const CURATOR: u8 = 1;
 pub const ORACLE: u8 = 2;
-pub const TREASURY: u8 = 3;
+/// The collateral token.
+pub const TOKEN: u8 = 20;
+/// A second collateral token, with its own feed.
+pub const TOKEN2: u8 = 21;
+pub const ORACLE2: u8 = 22;
+/// The curator's first-loss stake: covers 10% of 33 XMR at `PRICE`.
+pub const STAKE: u128 = 1_000 * 1_000_000;
+/// Operators' caps.
+pub const CAP: Piconero = 1_000 * XMR;
+pub const DAY: Time = 24 * 3600;
 pub const OPERATOR: u8 = 4;
 pub const OPERATOR2: u8 = 5;
 pub const ALICE: u8 = 10;
@@ -39,33 +48,67 @@ pub struct World {
     pub ledger: Ledger,
     pub rng: StdRng,
     pub now: Time,
+    pub market: MarketId,
     pub vault: VaultId,
     pub reserve_wallet: SimWallet,
 }
 
 impl World {
-    /// A bridge with one vault holding `COLLATERAL` and a fresh price.
+    /// A bridge with one market, curated by `CURATOR` with `STAKE`, that
+    /// accepts `TOKEN` and `TOKEN2` and has approved `OPERATOR` and
+    /// `OPERATOR2`; one vault of `OPERATOR` holding `COLLATERAL` of `TOKEN`;
+    /// fresh prices.
     pub fn new() -> Self {
+        Self::with_params(MarketParams::with_defaults(1))
+    }
+
+    /// The same, with these market parameters.
+    pub fn with_params(params: MarketParams) -> Self {
         let mut rng = StdRng::seed_from_u64(42);
-        let params = Params::with_defaults(acct(ADMIN), acct(ORACLE), acct(TREASURY), 1);
         let mut ledger = Ledger::default();
-        for who in [OPERATOR, OPERATOR2, ALICE, BOB] {
-            ledger.collateral.insert(acct(who), 1_000_000 * 1_000_000);
+        for who in [CURATOR, OPERATOR, OPERATOR2, ALICE, BOB, WATCHER] {
+            for token in [TOKEN, TOKEN2] {
+                ledger.collateral.insert((acct(token), acct(who)), 1_000_000 * 1_000_000);
+            }
         }
         let reserve_wallet = SimWallet::random(&mut rng);
         let mut w = World {
-            bridge: Bridge::new(params).unwrap(),
+            bridge: Bridge::new(),
             chain: SimChain::new(),
             ledger,
             rng,
             now: 1_000_000,
+            market: 0,
             vault: 0,
             reserve_wallet,
         };
+        let collaterals = vec![spec(TOKEN, ORACLE), spec(TOKEN2, ORACLE2)];
+        w.market = w.run(CURATOR, |b, ctx, _| b.open_market(ctx, params, collaterals, 0, STAKE)).unwrap();
+        w.approve(OPERATOR, CAP);
+        w.approve(OPERATOR2, CAP);
         w.set_price(PRICE);
         let address = w.reserve_wallet.address();
-        w.vault = w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, address, COLLATERAL, TERMS)).unwrap();
+        let market = w.market;
+        w.vault = w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, address, COLLATERAL, TERMS)).unwrap();
         w
+    }
+
+    pub fn params(&self) -> MarketParams {
+        self.bridge.market(self.market).unwrap().params.clone()
+    }
+
+    /// Propose `change`, wait out the timelock, execute it, and refresh prices.
+    pub fn timelocked(&mut self, change: Change) {
+        let market = self.market;
+        let id = self.run(CURATOR, |b, ctx, _| b.propose(ctx, market, change)).unwrap();
+        self.advance(self.params().timelock);
+        self.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)).unwrap();
+        self.set_price(PRICE);
+    }
+
+    /// Approve `operator` with `cap`, through the timelock.
+    pub fn approve(&mut self, operator: u8, cap: Piconero) {
+        self.timelocked(Change::ApproveOperator { operator: acct(operator), cap });
     }
 
     pub fn ctx(&self, who: u8) -> Context {
@@ -93,8 +136,25 @@ impl World {
         }
     }
 
+    /// Set both tokens' price: `price` for `TOKEN`, half of it for `TOKEN2`.
     pub fn set_price(&mut self, price: u128) {
-        self.run(ORACLE, |b, ctx, _| b.set_price(ctx, price)).unwrap();
+        let market = self.market;
+        self.run(ORACLE, |b, ctx, _| b.set_price(ctx, market, 0, price)).unwrap();
+        self.run(ORACLE2, |b, ctx, _| b.set_price(ctx, market, 1, price / 2)).unwrap();
+    }
+
+    pub fn token(&self) -> AccountId {
+        acct(TOKEN)
+    }
+
+    /// `who`'s balance of `TOKEN`.
+    pub fn balance(&self, who: u8) -> u128 {
+        self.ledger.collateral_of(&acct(TOKEN), &acct(who))
+    }
+
+    /// `who`'s balance of the market's zXMR.
+    pub fn zxmr(&self, who: u8) -> Piconero {
+        self.ledger.zxmr_of(self.market, &acct(who))
     }
 
     pub fn advance(&mut self, dt: Time) {
@@ -104,7 +164,7 @@ impl World {
     /// Mine `tx` and enough blocks on top to confirm it.
     pub fn confirm(&mut self, tx: &SimTx) -> InclusionProof {
         self.chain.mine(&[tx.hash]);
-        self.chain.mine_empty(self.bridge.params().min_confirmations - 1);
+        self.chain.mine_empty(self.params().min_confirmations - 1);
         self.chain.prove(&tx.hash)
     }
 
@@ -130,11 +190,12 @@ impl World {
         tx.prove_output(index, &spend_message(vault, &tx.hash), &mut self.rng)
     }
 
-    /// Open a second vault, run by `OPERATOR2`.
+    /// Open a second vault, run by `OPERATOR2`, posting `TOKEN`.
     pub fn second_vault(&mut self) -> (VaultId, SimWallet) {
         let wallet = SimWallet::random(&mut self.rng);
         let address = wallet.address();
-        let id = self.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, address, COLLATERAL, TERMS)).unwrap();
+        let market = self.market;
+        let id = self.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 0, address, COLLATERAL, TERMS)).unwrap();
         (id, wallet)
     }
 
@@ -153,7 +214,8 @@ impl World {
         user: u8,
         amount: Piconero,
     ) -> (RequestId, SimTx, Hash) {
-        let id = self.run(user, |b, ctx, _| b.request_deposit(ctx, vault, amount, TERMS)).unwrap();
+        let terms = self.bridge.vault(vault).unwrap().terms;
+        let id = self.run(user, |b, ctx, _| b.request_deposit(ctx, vault, amount, terms)).unwrap();
         let tx = self.pay(wallet.address(), amount);
         let proof = self.confirm(&tx);
         let out = self.deposit_proof(&tx, 0, id);
@@ -171,14 +233,24 @@ impl World {
         (w, a)
     }
 
-    /// Bridge-held collateral matches the sum of vault collateral.
+    /// The bridge's holding of each token matches what its state accounts
+    /// for, and the zXMR supply matches what the vaults issued.
     pub fn check_books(&self) {
-        assert_eq!(self.bridge.total_collateral(), self.ledger.bridge_collateral);
-        let issued = self.bridge.total_issued();
-        let to_be_redeemed: u128 = self.bridge.vaults().map(|v| u128::from(v.to_be_redeemed)).sum();
+        for token in [TOKEN, TOKEN2] {
+            assert_eq!(self.bridge.total_collateral(&acct(token)), self.ledger.held(&acct(token)), "token {token}");
+        }
+        let supply = u128::from(self.ledger.supply_of(self.market));
+        let vaults = || self.bridge.vaults().filter(|v| v.market == self.market);
+        let issued: u128 = vaults().map(|v| u128::from(v.issued)).sum();
+        let to_be_redeemed: u128 = vaults().map(|v| u128::from(v.to_be_redeemed)).sum();
         // Burned-but-unpaid zXMR is outside the supply but still owed.
-        assert!(u128::from(self.ledger.supply) <= issued + to_be_redeemed);
-        let live: u128 = self.bridge.vaults().filter(|v| v.liquidation().is_none()).map(|v| u128::from(v.issued)).sum();
-        assert!(live <= u128::from(self.ledger.supply));
+        assert!(supply <= issued + to_be_redeemed);
+        let live: u128 = vaults().filter(|v| v.liquidation().is_none()).map(|v| u128::from(v.issued)).sum();
+        assert!(live <= supply);
     }
+}
+
+/// A collateral token at the default ratios (150% and 120%).
+pub fn spec(token: u8, feed: u8) -> CollateralSpec {
+    CollateralSpec { token: acct(token), feed: acct(feed), secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 }
 }

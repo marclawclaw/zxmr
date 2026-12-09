@@ -1,4 +1,4 @@
-use alloc::{collections::BTreeSet, vec, vec::Vec};
+use alloc::{collections::BTreeSet, vec::Vec};
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use serde::{Deserialize, Serialize};
@@ -13,8 +13,9 @@ use zxmr_monero::{
 };
 
 use crate::{
-    liquidation::liquidate, state::done, Bridge, Challenge, ChallengeStatus, Context, Effect, Error, LiquidationReason,
-    Outcome, OutputStatus, Piconero, RedemptionStatus, RegisteredOutput, RequestId, VaultId,
+    market::pay, state::done, Bridge, Challenge, ChallengeStatus, Collateral, Context, Error, HandoverId,
+    HandoverStatus, LiquidationReason, Outcome, OutputStatus, Piconero, RedemptionStatus, RegisteredOutput, RequestId,
+    ReserveOutput, Time, VaultId, VaultStatus,
 };
 
 /// What an output of a spend from a vault's reserve was for.
@@ -22,6 +23,9 @@ use crate::{
 pub enum OutputUse {
     /// It pays this redemption.
     Redemption(RequestId),
+    /// It pays an accepted handover into the accepting vault's reserve,
+    /// exactly its amount.
+    Handover(HandoverId),
     /// It returns change to the reserve; its key image is registered now.
     Change {
         /// The change output's key image.
@@ -58,6 +62,10 @@ struct SpendPlan {
     counted: Vec<Hash>,
     held: Piconero,
     to_be_redeemed: Piconero,
+    /// `(handover, output)`, for accepted handovers this spend pays.
+    handed: Vec<(HandoverId, ReserveOutput)>,
+    /// What those handovers move off the vault.
+    handed_amount: Piconero,
 }
 
 impl Bridge {
@@ -67,15 +75,17 @@ impl Bridge {
     ///
     /// If the transaction spends live registered outputs of `vault`, it is
     /// legitimate only if every output is claimed, each either paying a
-    /// redemption of this vault exactly what it is owed or returning change to
-    /// the reserve with its key image registered, and the fee is within
-    /// `max_spend_fee`. Then the spent outputs are marked spent and a report of
+    /// redemption of this vault exactly what it is owed, paying a handover the
+    /// vault asked for into the accepting vault's reserve, or returning change
+    /// to the reserve with its key image registered, and the fee is within
+    /// `max_spend_fee`. A paid handover moves its obligations to the accepting
+    /// vault, and the griefing bond comes back. Then the spent outputs are marked spent and a report of
     /// the spend is closed. Paying exactly keeps the reserve's value from
     /// leaving through a redemption the operator opened for itself.
     ///
     /// A transaction that spends no live registered output (the operator
-    /// paying from elsewhere) may claim redemption outputs only, and need not
-    /// claim every output. Released outputs count as unregistered.
+    /// paying from elsewhere) may claim redemption and handover outputs only,
+    /// and need not claim every output. Released outputs count as unregistered.
     ///
     /// A redemption that has already defaulted may still be claimed, which
     /// changes nothing for it but lets a late payment justify its spend. All of
@@ -96,8 +106,8 @@ impl Bridge {
             return Err(Error::Unauthorized);
         }
         let plan = self.plan_spend(vault, chain, tx, inclusion, claims)?;
-        self.apply_spend(vault, plan);
-        Ok(done(()))
+        let effects = self.apply_spend(vault, plan, ctx.now);
+        Ok(Outcome { value: (), effects })
     }
 
     fn plan_spend(
@@ -109,7 +119,8 @@ impl Bridge {
         claims: &[OutputClaim],
     ) -> Result<SpendPlan, Error> {
         let v = self.vault_ref(vault)?;
-        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion)?;
+        let params = self.params_of(v)?;
+        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion, params.min_confirmations)?;
         if self.justified.contains(&(vault, parsed.hash)) {
             return Err(Error::AlreadyJustified);
         }
@@ -133,7 +144,7 @@ impl Bridge {
         if claims.is_empty() || (spends && claims.len() != parsed.outputs.len()) {
             return Err(Error::OutputsNotCovered);
         }
-        if spends && parsed.fee > self.params.max_spend_fee {
+        if spends && parsed.fee > params.max_spend_fee {
             return Err(Error::FeeTooHigh);
         }
 
@@ -145,6 +156,8 @@ impl Bridge {
         let mut change = Vec::new();
         let mut counted = Vec::new();
         let mut to_be_redeemed = v.to_be_redeemed;
+        let mut handed = Vec::new();
+        let mut handed_amount: Piconero = 0;
         for claim in claims {
             if !indices.insert(claim.output.index) {
                 return Err(Error::DuplicateClaim);
@@ -170,6 +183,36 @@ impl Bridge {
                         RedemptionStatus::Defaulted { .. } => {}
                         RedemptionStatus::Paid { .. } => return Err(Error::WrongStatus),
                     }
+                    out.one_time_key
+                }
+                OutputUse::Handover(id) => {
+                    let h = self.handovers.get(&id).ok_or(Error::UnknownHandover)?;
+                    if h.from != vault {
+                        return Err(Error::WrongVault);
+                    }
+                    if !requests.insert(id) {
+                        return Err(Error::DuplicateClaim);
+                    }
+                    let HandoverStatus::Accepted { to, .. } = h.status else {
+                        return Err(Error::WrongStatus);
+                    };
+                    // Obligations move only between operating vaults.
+                    self.active_vault(vault)?;
+                    let dest = self.active_vault(to)?;
+                    let out = verify_payment(&parsed, &claim.output, &dest.reserve_address, &message)?;
+                    if out.amount != h.amount {
+                        return Err(Error::WrongAmount);
+                    }
+                    handed_amount = handed_amount.checked_add(h.amount).ok_or(Error::Overflow)?;
+                    handed.push((
+                        id,
+                        ReserveOutput {
+                            tx_hash: parsed.hash,
+                            index: out.index,
+                            one_time_key: out.one_time_key,
+                            amount: out.amount,
+                        },
+                    ));
                     out.one_time_key
                 }
                 OutputUse::Change { key_image, proof } => {
@@ -199,10 +242,20 @@ impl Bridge {
             }
             counted.push(one_time_key);
         }
-        Ok(SpendPlan { tx_hash: parsed.hash, spent, paid, change, counted, held, to_be_redeemed })
+        Ok(SpendPlan {
+            tx_hash: parsed.hash,
+            spent,
+            paid,
+            change,
+            counted,
+            held,
+            to_be_redeemed,
+            handed,
+            handed_amount,
+        })
     }
 
-    fn apply_spend(&mut self, vault: VaultId, plan: SpendPlan) {
+    fn apply_spend(&mut self, vault: VaultId, plan: SpendPlan, now: Time) -> Vec<crate::Effect> {
         let tx_hash = plan.tx_hash;
         for ki in plan.spent {
             self.outputs.get_mut(&ki).expect("planned").status = OutputStatus::Spent { tx_hash };
@@ -213,15 +266,35 @@ impl Bridge {
         self.outputs.extend(plan.change);
         self.counted_output_keys.extend(plan.counted);
         self.justified.insert((vault, tx_hash));
+        let mut effects = Vec::new();
+        let (operator, token) = {
+            let v = &self.vaults[&vault];
+            (v.operator, self.token_of(v).expect("vault's token"))
+        };
+        for (id, output) in plan.handed {
+            let h = self.handovers[&id];
+            let HandoverStatus::Accepted { to, .. } = h.status else { unreachable!("planned") };
+            let period = self.params_of(&self.vaults[&to]).expect("market").key_image_period;
+            let dest = self.vaults.get_mut(&to).expect("planned");
+            dest.to_be_received -= h.amount;
+            dest.issued += h.amount;
+            self.take_bond(token, h.bond);
+            effects.extend(pay(token, operator, h.bond));
+            self.handovers.get_mut(&id).expect("planned").status =
+                HandoverStatus::Paid { to, output, deadline: now.saturating_add(period) };
+        }
         let v = self.vaults.get_mut(&vault).expect("planned");
         v.held = plan.held;
         v.to_be_redeemed = plan.to_be_redeemed;
+        v.issued -= plan.handed_amount;
+        v.handing_over -= plan.handed_amount;
         if let Some(ch) = self.challenges.get_mut(&(vault, tx_hash)) {
             if ch.status == ChallengeStatus::Open {
                 ch.status = ChallengeStatus::Justified;
                 v.open_challenges -= 1;
             }
         }
+        effects
     }
 
     /// Report a confirmed transaction that spends a live registered output of
@@ -236,8 +309,10 @@ impl Bridge {
         tx: &TxEvidence,
         inclusion: &InclusionProof,
     ) -> Result<Outcome<()>, Error> {
-        self.active_vault(vault)?;
-        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion)?;
+        let v = self.active_vault(vault)?;
+        let params = self.params_of(v)?;
+        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion, params.min_confirmations)?;
+        let deadline = ctx.now.saturating_add(params.justification_period);
         let key = (vault, parsed.hash);
         if self.justified.contains(&key) {
             return Err(Error::AlreadyJustified);
@@ -254,13 +329,7 @@ impl Bridge {
         }
         self.challenges.insert(
             key,
-            Challenge {
-                vault,
-                tx_hash: parsed.hash,
-                reporter: ctx.caller,
-                deadline: ctx.now.saturating_add(self.params.justification_period),
-                status: ChallengeStatus::Open,
-            },
+            Challenge { vault, tx_hash: parsed.hash, reporter: ctx.caller, deadline, status: ChallengeStatus::Open },
         );
         self.vaults.get_mut(&vault).expect("checked").open_challenges += 1;
         Ok(done(()))
@@ -278,14 +347,32 @@ impl Bridge {
         if ctx.now <= ch.deadline {
             return Err(Error::DeadlineNotPassed);
         }
-        let v = self.active_vault(vault)?;
-        let reward =
-            mul_div(v.collateral, u128::from(self.params.reporter_reward_bps), 10_000, false).ok_or(Error::Overflow)?;
+        self.active_vault(vault)?;
         self.challenges.get_mut(&key).expect("checked").status = ChallengeStatus::Slashed;
-        let v = self.vaults.get_mut(&vault).expect("checked");
-        v.open_challenges -= 1;
-        v.collateral -= reward;
-        liquidate(v, LiquidationReason::Theft { tx_hash: *tx_hash }, None);
-        Ok(Outcome { value: reward, effects: vec![Effect::PayCollateral { to: ch.reporter, amount: reward }] })
+        self.vaults.get_mut(&vault).expect("checked").open_challenges -= 1;
+        let effects = self.forfeit(vault, LiquidationReason::Theft { tx_hash: *tx_hash }, ch.reporter, ctx.now);
+        Ok(Outcome { value: effects.0, effects: effects.1 })
+    }
+
+    /// Forfeit an active vault's collateral: `reporter_reward_bps` of it to
+    /// `reporter`, the rest, with what the market's stake can add if it falls
+    /// short, settles its obligations pro rata at no cap.
+    pub(crate) fn forfeit(
+        &mut self,
+        vault: VaultId,
+        reason: LiquidationReason,
+        reporter: crate::AccountId,
+        now: Time,
+    ) -> (Collateral, Vec<crate::Effect>) {
+        let v = &self.vaults[&vault];
+        debug_assert_eq!(v.status, VaultStatus::Active);
+        let bps = self.params_of(v).expect("market").reporter_reward_bps;
+        let reward = mul_div(v.collateral, u128::from(bps), 10_000, false).expect("bps <= 10_000");
+        let token = self.token_of(v).expect("vault's token");
+        // A stale price must not stop a slash: then nothing is drawn.
+        let drawn = self.stake_to_draw(vault, v.collateral - reward, now).unwrap_or(0);
+        self.vaults.get_mut(&vault).expect("checked").collateral -= reward;
+        self.liquidate(vault, reason, None, drawn, Some(reporter));
+        (reward, pay(token, reporter, reward))
     }
 }

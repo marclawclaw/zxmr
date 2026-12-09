@@ -1,0 +1,281 @@
+use alloc::{collections::BTreeMap, vec, vec::Vec};
+
+use crate::{
+    params::MAX_COLLATERALS,
+    state::{done, value},
+    AccountId, Approval, Bridge, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context, Effect, Error,
+    Exit, Market, MarketCollateral, MarketId, MarketParams, Outcome, PendingChange, Piconero, Price, Time, VaultStatus,
+};
+
+impl Bridge {
+    /// Open a market (anyone may): its rules, the collateral tokens it
+    /// accepts, and the curator's first-loss stake, locked from the caller in
+    /// token `stake_collateral`. The caller becomes its curator. The market's
+    /// id also names its zXMR token.
+    pub fn open_market(
+        &mut self,
+        ctx: &Context,
+        params: MarketParams,
+        collaterals: Vec<CollateralSpec>,
+        stake_collateral: CollateralIndex,
+        stake: Collateral,
+    ) -> Result<Outcome<MarketId>, Error> {
+        params.validate()?;
+        if collaterals.is_empty() || collaterals.len() > MAX_COLLATERALS {
+            return Err(Error::InvalidParams);
+        }
+        for (i, c) in collaterals.iter().enumerate() {
+            c.validate()?;
+            if collaterals[..i].iter().any(|d| d.token == c.token) {
+                return Err(Error::DuplicateCollateral);
+            }
+        }
+        let token = collaterals.get(usize::from(stake_collateral)).ok_or(Error::UnknownCollateral)?.token;
+        let id = self.alloc_id();
+        self.markets.insert(
+            id,
+            Market {
+                id,
+                curator: ctx.caller,
+                params,
+                collaterals: collaterals
+                    .into_iter()
+                    .map(|spec| MarketCollateral { spec, price: None, retired: false })
+                    .collect(),
+                stake_collateral,
+                stake,
+                approvals: BTreeMap::new(),
+                pending: BTreeMap::new(),
+            },
+        );
+        Ok(Outcome { value: id, effects: lock(token, ctx.caller, stake) })
+    }
+
+    /// Set the price of 1 XMR in collateral token `index` of `market` (that
+    /// token's feed only).
+    pub fn set_price(
+        &mut self,
+        ctx: &Context,
+        market: MarketId,
+        index: CollateralIndex,
+        collateral_per_xmr: u128,
+    ) -> Result<Outcome<()>, Error> {
+        let m = self.market_ref(market)?;
+        let c = m.collaterals.get(usize::from(index)).ok_or(Error::UnknownCollateral)?;
+        if c.spec.feed != ctx.caller {
+            return Err(Error::Unauthorized);
+        }
+        if collateral_per_xmr == 0 {
+            return Err(Error::InvalidParams);
+        }
+        self.markets.get_mut(&market).expect("checked").collaterals[usize::from(index)].price =
+            Some(Price { collateral_per_xmr, updated_at: ctx.now });
+        Ok(done(()))
+    }
+
+    /// Propose a change that waits for the market's timelock (curator only).
+    /// It is checked now and again when executed.
+    pub fn propose(&mut self, ctx: &Context, market: MarketId, change: Change) -> Result<Outcome<ChangeId>, Error> {
+        let m = self.curated(ctx, market)?;
+        match &change {
+            Change::ApproveOperator { cap, .. } if *cap == 0 => return Err(Error::InvalidParams),
+            Change::SetParams(p) => p.validate()?,
+            Change::AddCollateral(c) => c.validate()?,
+            _ => {}
+        }
+        let executable_at = ctx.now.saturating_add(m.params.timelock);
+        let id = self.alloc_id();
+        self.markets.get_mut(&market).expect("checked").pending.insert(id, PendingChange { change, executable_at });
+        Ok(done(id))
+    }
+
+    /// Withdraw a proposed change (curator only).
+    pub fn cancel_change(&mut self, ctx: &Context, market: MarketId, change: ChangeId) -> Result<Outcome<()>, Error> {
+        self.curated(ctx, market)?.pending.get(&change).ok_or(Error::UnknownChange)?;
+        self.markets.get_mut(&market).expect("checked").pending.remove(&change);
+        Ok(done(()))
+    }
+
+    /// Apply a proposed change once its timelock has passed (anyone may).
+    pub fn execute(&mut self, ctx: &Context, market: MarketId, change: ChangeId) -> Result<Outcome<()>, Error> {
+        let m = self.market_ref(market)?;
+        let p = m.pending.get(&change).ok_or(Error::UnknownChange)?;
+        if ctx.now < p.executable_at {
+            return Err(Error::TimelockNotPassed);
+        }
+        let mut effects = Vec::new();
+        let mut next = m.clone();
+        next.pending.remove(&change);
+        match p.change.clone() {
+            Change::ApproveOperator { operator, cap } => {
+                next.approvals.insert(operator, Approval { cap });
+            }
+            Change::SetParams(params) => {
+                params.validate()?;
+                next.params = params;
+            }
+            Change::AddCollateral(spec) => {
+                spec.validate()?;
+                if next.collaterals.len() >= MAX_COLLATERALS {
+                    return Err(Error::InvalidParams);
+                }
+                if next.collaterals.iter().any(|c| !c.retired && c.spec.token == spec.token) {
+                    return Err(Error::DuplicateCollateral);
+                }
+                next.collaterals.push(MarketCollateral { spec, price: None, retired: false });
+            }
+            Change::Unstake { amount } => {
+                next.stake = next.stake.checked_sub(amount).ok_or(Error::InsufficientStake)?;
+                self.check_stake(&next, 0, ctx.now)?;
+                let token = next.collaterals[usize::from(next.stake_collateral)].spec.token;
+                effects.extend(pay(token, next.curator, amount));
+            }
+        }
+        self.markets.insert(market, next);
+        Ok(Outcome { value: (), effects })
+    }
+
+    /// Lower an operator's cap at once (curator only). Its vault keeps what it
+    /// owes but takes no deposits beyond the new cap.
+    pub fn lower_cap(
+        &mut self,
+        ctx: &Context,
+        market: MarketId,
+        operator: AccountId,
+        cap: Piconero,
+    ) -> Result<Outcome<()>, Error> {
+        let a = *self.curated(ctx, market)?.approvals.get(&operator).ok_or(Error::NotApproved)?;
+        if cap >= a.cap {
+            return Err(Error::InvalidParams);
+        }
+        self.markets.get_mut(&market).expect("checked").approvals.insert(operator, Approval { cap });
+        Ok(done(()))
+    }
+
+    /// Raise the market's first-loss minimum at once (curator only); lowering
+    /// it goes through [`Change::SetParams`].
+    pub fn raise_min_stake(
+        &mut self,
+        ctx: &Context,
+        market: MarketId,
+        min_stake_bps: u32,
+    ) -> Result<Outcome<()>, Error> {
+        let m = self.curated(ctx, market)?;
+        if min_stake_bps <= m.params.min_stake_bps {
+            return Err(Error::InvalidParams);
+        }
+        let mut params = m.params.clone();
+        params.min_stake_bps = min_stake_bps;
+        params.validate()?;
+        self.markets.get_mut(&market).expect("checked").params = params;
+        Ok(done(()))
+    }
+
+    /// Add to a market's first-loss stake (anyone may; only the curator can
+    /// withdraw it).
+    pub fn add_stake(&mut self, ctx: &Context, market: MarketId, amount: Collateral) -> Result<Outcome<()>, Error> {
+        let m = self.market_ref(market)?;
+        let stake = m.stake.checked_add(amount).ok_or(Error::Overflow)?;
+        let token = m.collaterals[usize::from(m.stake_collateral)].spec.token;
+        self.markets.get_mut(&market).expect("checked").stake = stake;
+        Ok(Outcome { value: (), effects: lock(token, ctx.caller, amount) })
+    }
+
+    /// Stop accepting a collateral token at once (curator only): its vaults
+    /// take no more deposits, and no new vault may post it. The stake's token
+    /// cannot be retired.
+    pub fn retire_collateral(
+        &mut self,
+        ctx: &Context,
+        market: MarketId,
+        index: CollateralIndex,
+    ) -> Result<Outcome<()>, Error> {
+        let m = self.curated(ctx, market)?;
+        m.collaterals.get(usize::from(index)).ok_or(Error::UnknownCollateral)?;
+        if index == m.stake_collateral {
+            return Err(Error::StakeCollateral);
+        }
+        self.markets.get_mut(&market).expect("checked").collaterals[usize::from(index)].retired = true;
+        Ok(done(()))
+    }
+
+    /// Remove an operator from the market at once (curator only). Its
+    /// approval goes, and its vault, if it has one, stops taking deposits and
+    /// must owe nothing by the removal deadline, `removal_notice` from now.
+    pub fn remove_operator(
+        &mut self,
+        ctx: &Context,
+        market: MarketId,
+        operator: AccountId,
+    ) -> Result<Outcome<()>, Error> {
+        let m = self.curated(ctx, market)?;
+        let deadline = ctx.now.saturating_add(m.params.removal_notice());
+        let vault = self.operator_vault(market, &operator);
+        if !m.approvals.contains_key(&operator) && vault.is_none() {
+            return Err(Error::NotApproved);
+        }
+        self.markets.get_mut(&market).expect("checked").approvals.remove(&operator);
+        if let Some(id) = vault {
+            let v = self.vaults.get_mut(&id).expect("found");
+            if v.status == VaultStatus::Active && !matches!(v.exit, Some(Exit::Removed { .. })) {
+                v.exit = Some(Exit::Removed { deadline });
+                v.accepting_deposits = false;
+            }
+        }
+        Ok(done(()))
+    }
+
+    /// The operator's vault in `market` that is not closed, if any.
+    pub(crate) fn operator_vault(&self, market: MarketId, operator: &AccountId) -> Option<u64> {
+        self.vaults
+            .values()
+            .find(|v| v.market == market && v.operator == *operator && v.status != VaultStatus::Closed)
+            .map(|v| v.id)
+    }
+
+    /// Check the market's stake covers its supply plus `extra` at
+    /// `min_stake_bps`. A market with nothing to cover needs no price.
+    pub(crate) fn check_stake(&self, m: &Market, extra: Piconero, now: Time) -> Result<(), Error> {
+        let supply = self.market_supply(m.id) + u128::from(extra);
+        if supply == 0 || m.params.min_stake_bps == 0 {
+            return Ok(());
+        }
+        let price = self.fresh_price(m.id, m.stake_collateral, now)?;
+        let needed = value(
+            crate::monero::wide::mul_div(supply, u128::from(m.params.min_stake_bps), 10_000, true)
+                .ok_or(Error::Overflow)?,
+            price,
+            true,
+        )?;
+        if m.stake < needed {
+            return Err(Error::InsufficientStake);
+        }
+        Ok(())
+    }
+
+    fn curated(&self, ctx: &Context, market: MarketId) -> Result<&Market, Error> {
+        let m = self.market_ref(market)?;
+        if m.curator != ctx.caller {
+            return Err(Error::Unauthorized);
+        }
+        Ok(m)
+    }
+}
+
+/// Lock `amount` of `token` from `from`, if any.
+pub(crate) fn lock(token: AccountId, from: AccountId, amount: Collateral) -> Vec<Effect> {
+    if amount == 0 {
+        Vec::new()
+    } else {
+        vec![Effect::LockCollateral { token, from, amount }]
+    }
+}
+
+/// Pay `amount` of `token` to `to`, if any.
+pub(crate) fn pay(token: AccountId, to: AccountId, amount: Collateral) -> Vec<Effect> {
+    if amount == 0 {
+        Vec::new()
+    } else {
+        vec![Effect::PayCollateral { token, to, amount }]
+    }
+}

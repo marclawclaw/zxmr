@@ -7,8 +7,10 @@ use crate::{
 };
 
 impl Bridge {
-    /// Step 1: burn `amount` zXMR and ask `vault` to pay it to `address` from its reserve.
+    /// Step 1: burn `amount` of the vault's market's zXMR and ask `vault` to
+    /// pay it to `address` from its reserve.
     ///
+    /// The vault must have issued that much, beyond what it is handing over.
     /// The address keys must be canonical, torsion-free and not the identity:
     /// a wallet refuses to pay a torsioned address, so accepting one would let
     /// the user force a default.
@@ -20,10 +22,11 @@ impl Bridge {
         address: Address,
     ) -> Result<Outcome<RequestId>, Error> {
         let v = self.active_vault(vault)?;
-        if amount < self.params.min_amount {
+        let params = self.params_of(v)?;
+        if amount < params.min_amount {
             return Err(Error::AmountTooSmall);
         }
-        if amount > v.issued {
+        if amount > v.issued - v.handing_over {
             return Err(Error::ExceedsIssued);
         }
         address.decode()?;
@@ -32,22 +35,17 @@ impl Bridge {
             return Err(Error::ReserveAddress);
         }
         let to_be_redeemed = v.to_be_redeemed.checked_add(amount).ok_or(Error::Overflow)?;
+        let deadline = ctx.now.saturating_add(params.redemption_period);
+        let market = v.market;
         let id = self.alloc_id();
         let v = self.vaults.get_mut(&vault).expect("checked");
         v.issued -= amount;
         v.to_be_redeemed = to_be_redeemed;
         self.redemptions.insert(
             id,
-            Redemption {
-                id,
-                user: ctx.caller,
-                vault,
-                amount,
-                address,
-                status: RedemptionStatus::Pending { deadline: ctx.now.saturating_add(self.params.redemption_period) },
-            },
+            Redemption { id, user: ctx.caller, vault, amount, address, status: RedemptionStatus::Pending { deadline } },
         );
-        Ok(Outcome { value: id, effects: vec![Effect::BurnZxmr { from: ctx.caller, amount }] })
+        Ok(Outcome { value: id, effects: vec![Effect::BurnZxmr { market, from: ctx.caller, amount }] })
     }
 
     /// Step 3: the operator did not pay in time (or the vault was liquidated):
@@ -58,15 +56,15 @@ impl Bridge {
             return Err(Error::WrongStatus);
         };
         let v = self.vault_ref(r.vault)?;
-        if matches!(v.status, VaultStatus::Active) && ctx.now <= deadline {
+        if v.status == VaultStatus::Active && ctx.now <= deadline {
             return Err(Error::DeadlineNotPassed);
         }
         let paid = self.default_payout(v, r.amount, ctx.now)?;
         let (vault, user, amount) = (r.vault, r.user, r.amount);
-        let v = self.vaults.get_mut(&vault).expect("checked");
-        v.to_be_redeemed -= amount;
-        v.collateral -= paid;
-        self.redemptions.get_mut(&redemption).expect("checked").status = RedemptionStatus::Defaulted { paid };
-        Ok(Outcome { value: paid, effects: vec![Effect::PayCollateral { to: user, amount: paid }] })
+        let effects = self.pay_out(v, user, paid);
+        self.settle(vault, paid);
+        self.vaults.get_mut(&vault).expect("checked").to_be_redeemed -= amount;
+        self.redemptions.get_mut(&redemption).expect("checked").status = RedemptionStatus::Defaulted { paid: paid.0 };
+        Ok(Outcome { value: paid.0, effects })
     }
 }

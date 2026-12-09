@@ -1,4 +1,4 @@
-use alloc::vec;
+use alloc::vec::Vec;
 
 use zxmr_monero::{
     block::InclusionProof, chain::ChainView, key_image::KeyImageProof, keys::Address, payment::OutputProof,
@@ -6,9 +6,10 @@ use zxmr_monero::{
 };
 
 use crate::{
+    market::{lock, pay},
     state::{done, required_collateral},
-    Bridge, Collateral, Context, DepositTerms, Effect, Error, Outcome, OutputStatus, RegisteredOutput, Vault, VaultId,
-    VaultStatus,
+    Bridge, Collateral, CollateralIndex, Context, DepositTerms, Error, Exit, MarketId, Outcome, OutputStatus,
+    RegisteredOutput, Vault, VaultId, VaultStatus,
 };
 
 /// What a payment proof for a surplus output of `vault`'s reserve commits to.
@@ -17,17 +18,34 @@ pub fn surplus_message(vault: VaultId) -> Hash {
 }
 
 impl Bridge {
-    /// Open a vault whose reserve receives XMR at `reserve_address` (a
-    /// standard address), locking `collateral` from the caller, who becomes
-    /// its operator. New deposits pay the bond and fee of `terms`.
+    /// Open a vault in `market` whose reserve receives XMR at
+    /// `reserve_address` (a standard address), locking `collateral` of the
+    /// market's collateral token `collateral_index` from the caller, who
+    /// becomes its operator. The caller must be approved in the market and
+    /// have no other open vault there. New deposits pay the bond and fee of
+    /// `terms`.
     pub fn register_vault(
         &mut self,
         ctx: &Context,
+        market: MarketId,
+        collateral_index: CollateralIndex,
         reserve_address: Address,
         collateral: Collateral,
         terms: DepositTerms,
     ) -> Result<Outcome<VaultId>, Error> {
-        self.check_terms(&terms)?;
+        let m = self.market_ref(market)?;
+        if !m.approvals.contains_key(&ctx.caller) {
+            return Err(Error::NotApproved);
+        }
+        if self.operator_vault(market, &ctx.caller).is_some() {
+            return Err(Error::AlreadyHasVault);
+        }
+        let c = m.collaterals.get(usize::from(collateral_index)).ok_or(Error::UnknownCollateral)?;
+        if c.retired {
+            return Err(Error::CollateralRetired);
+        }
+        let token = c.spec.token;
+        self.check_terms(market, &terms)?;
         if reserve_address.subaddress {
             return Err(Error::SubaddressReserve);
         }
@@ -41,12 +59,17 @@ impl Bridge {
             id,
             Vault {
                 id,
+                market,
                 operator: ctx.caller,
+                collateral_index,
                 reserve_address,
                 collateral,
                 issued: 0,
                 to_be_issued: 0,
                 to_be_redeemed: 0,
+                to_be_received: 0,
+                handing_over: 0,
+                exit: None,
                 held: 0,
                 accepting_deposits: true,
                 terms,
@@ -54,7 +77,7 @@ impl Bridge {
                 status: VaultStatus::Active,
             },
         );
-        Ok(Outcome { value: id, effects: vec![Effect::LockCollateral { from: ctx.caller, amount: collateral }] })
+        Ok(Outcome { value: id, effects: lock(token, ctx.caller, collateral) })
     }
 
     /// Change the bond and fee of new deposits (operator only). Deposits
@@ -65,19 +88,17 @@ impl Bridge {
         vault: VaultId,
         terms: DepositTerms,
     ) -> Result<Outcome<()>, Error> {
-        let v = self.active_vault(vault)?;
-        if v.operator != ctx.caller {
-            return Err(Error::Unauthorized);
-        }
-        self.check_terms(&terms)?;
+        let v = self.operated(ctx, vault)?;
+        self.check_terms(v.market, &terms)?;
         self.vaults.get_mut(&vault).expect("checked").terms = terms;
         Ok(done(()))
     }
 
     /// Terms are valid if the fee is at most the bond, and the bond at most
-    /// `max_bond_bps`.
-    pub(crate) fn check_terms(&self, terms: &DepositTerms) -> Result<(), Error> {
-        if terms.fee_bps <= terms.bond_bps && terms.bond_bps <= self.params.max_bond_bps {
+    /// the market's `max_bond_bps`.
+    pub(crate) fn check_terms(&self, market: MarketId, terms: &DepositTerms) -> Result<(), Error> {
+        let max = self.market_ref(market)?.params.max_bond_bps;
+        if terms.fee_bps <= terms.bond_bps && terms.bond_bps <= max {
             Ok(())
         } else {
             Err(Error::InvalidTerms)
@@ -86,54 +107,98 @@ impl Bridge {
 
     /// Add collateral to an active vault (operator only).
     pub fn add_collateral(&mut self, ctx: &Context, vault: VaultId, amount: Collateral) -> Result<Outcome<()>, Error> {
-        let v = self.active_vault(vault)?;
-        if v.operator != ctx.caller {
-            return Err(Error::Unauthorized);
-        }
+        let v = self.operated(ctx, vault)?;
         let collateral = v.collateral.checked_add(amount).ok_or(Error::Overflow)?;
+        let token = self.token_of(v).expect("vault's token");
         self.vaults.get_mut(&vault).expect("checked").collateral = collateral;
-        Ok(Outcome { value: (), effects: vec![Effect::LockCollateral { from: ctx.caller, amount }] })
+        Ok(Outcome { value: (), effects: lock(token, ctx.caller, amount) })
     }
 
-    /// Withdraw collateral (operator only), keeping the secure ratio over the
-    /// vault's obligations. Refused while a spend report is open.
+    /// Withdraw collateral (operator only), keeping the secure ratio over what
+    /// the vault owes and the handovers it accepted. Refused while a spend
+    /// report is open.
     pub fn withdraw_collateral(
         &mut self,
         ctx: &Context,
         vault: VaultId,
         amount: Collateral,
     ) -> Result<Outcome<()>, Error> {
-        let v = self.active_vault(vault)?;
-        if v.operator != ctx.caller {
-            return Err(Error::Unauthorized);
-        }
+        let v = self.operated(ctx, vault)?;
         if v.open_challenges > 0 {
             return Err(Error::OpenChallenge);
         }
         let left = v.collateral.checked_sub(amount).ok_or(Error::InsufficientCollateral)?;
-        if v.obligations() > 0 {
-            let price = self.fresh_price(ctx.now)?;
-            if left < required_collateral(v.obligations(), self.params.secure_ratio_bps, price)? {
+        if v.committed() > 0 {
+            let price = self.fresh_price(v.market, v.collateral_index, ctx.now)?;
+            let ratio = self.collateral_of(v)?.spec.secure_ratio_bps;
+            if left < required_collateral(v.committed(), ratio, price)? {
                 return Err(Error::InsufficientCollateral);
             }
         }
+        let token = self.token_of(v).expect("vault's token");
         self.vaults.get_mut(&vault).expect("checked").collateral = left;
-        Ok(Outcome { value: (), effects: vec![Effect::PayCollateral { to: ctx.caller, amount }] })
+        Ok(Outcome { value: (), effects: pay(token, ctx.caller, amount) })
     }
 
-    /// Open or close a vault to new deposits (operator only).
+    /// Open or close a vault to new deposits (operator only). A vault that is
+    /// winding down cannot reopen.
     pub fn set_accepting_deposits(
         &mut self,
         ctx: &Context,
         vault: VaultId,
         accepting: bool,
     ) -> Result<Outcome<()>, Error> {
-        let v = self.active_vault(vault)?;
-        if v.operator != ctx.caller {
-            return Err(Error::Unauthorized);
+        let v = self.operated(ctx, vault)?;
+        if accepting && v.exit.is_some() {
+            return Err(Error::VaultExiting);
         }
         self.vaults.get_mut(&vault).expect("checked").accepting_deposits = accepting;
         Ok(done(()))
+    }
+
+    /// Start winding the vault down (operator only): it takes no more
+    /// deposits, and closes once it owes nothing.
+    pub fn leave(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
+        let v = self.operated(ctx, vault)?;
+        if v.exit.is_some() {
+            return Err(Error::VaultExiting);
+        }
+        let v = self.vaults.get_mut(&vault).expect("checked");
+        v.exit = Some(Exit::Leaving);
+        v.accepting_deposits = false;
+        Ok(done(()))
+    }
+
+    /// Close a vault that owes nothing (operator only): no zXMR issued, no
+    /// deposit, redemption or handover in progress, no open spend report. All
+    /// its collateral comes back, its registered outputs are released, and its
+    /// reserve's spend key is freed.
+    pub fn close_vault(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<Collateral>, Error> {
+        let v = self.operated(ctx, vault)?;
+        if v.committed() > 0 || v.handing_over > 0 {
+            return Err(Error::ObligationsOutstanding);
+        }
+        if v.open_challenges > 0 {
+            return Err(Error::OpenChallenge);
+        }
+        let token = self.token_of(v).expect("vault's token");
+        let spend_key = v.reserve_address.spend;
+        let live: Vec<Hash> = self
+            .outputs
+            .iter()
+            .filter(|(_, o)| o.vault == vault && o.status == OutputStatus::Live)
+            .map(|(ki, _)| *ki)
+            .collect();
+        for ki in live {
+            self.outputs.get_mut(&ki).expect("found").status = OutputStatus::Released;
+        }
+        self.reserve_spend_keys.remove(&spend_key);
+        let v = self.vaults.get_mut(&vault).expect("checked");
+        let amount = core::mem::take(&mut v.collateral);
+        v.held = 0;
+        v.accepting_deposits = false;
+        v.status = VaultStatus::Closed;
+        Ok(Outcome { value: amount, effects: pay(token, ctx.caller, amount) })
     }
 
     /// Stop watching a registered reserve output the vault does not need (operator only).
@@ -146,10 +211,7 @@ impl Bridge {
         if out.status != OutputStatus::Live {
             return Err(Error::WrongStatus);
         }
-        let v = self.active_vault(out.vault)?;
-        if v.operator != ctx.caller {
-            return Err(Error::Unauthorized);
-        }
+        let v = self.operated(ctx, out.vault)?;
         if v.open_challenges > 0 {
             return Err(Error::OpenChallenge);
         }
@@ -176,11 +238,8 @@ impl Bridge {
         key_image: &Hash,
         key_image_proof: &KeyImageProof,
     ) -> Result<Outcome<()>, Error> {
-        let v = self.active_vault(vault)?;
-        if v.operator != ctx.caller {
-            return Err(Error::Unauthorized);
-        }
-        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion)?;
+        let v = self.operated(ctx, vault)?;
+        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion, self.params_of(v)?.min_confirmations)?;
         let paid = self.check_incoming(v, &parsed, output, &surplus_message(vault))?;
         self.check_key_image(&paid.one_time_key, key_image, key_image_proof)?;
         let held = v.held.checked_add(paid.amount).ok_or(Error::Overflow)?;
@@ -196,5 +255,14 @@ impl Bridge {
         );
         self.vaults.get_mut(&vault).expect("checked").held = held;
         Ok(done(()))
+    }
+
+    /// The active vault `vault`, if the caller operates it.
+    pub(crate) fn operated(&self, ctx: &Context, vault: VaultId) -> Result<&Vault, Error> {
+        let v = self.active_vault(vault)?;
+        if v.operator != ctx.caller {
+            return Err(Error::Unauthorized);
+        }
+        Ok(v)
     }
 }

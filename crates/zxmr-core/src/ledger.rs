@@ -6,19 +6,19 @@
 
 use alloc::collections::BTreeMap;
 
-use crate::{AccountId, Collateral, Effect, Piconero};
+use crate::{AccountId, Collateral, Effect, MarketId, Piconero};
 
-/// Balances of zXMR and of the collateral asset.
+/// Balances of each market's zXMR and of each collateral token.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ledger {
-    /// zXMR balances.
-    pub zxmr: BTreeMap<AccountId, Piconero>,
-    /// Collateral balances outside the bridge.
-    pub collateral: BTreeMap<AccountId, Collateral>,
-    /// Collateral held by the bridge.
-    pub bridge_collateral: Collateral,
-    /// zXMR supply.
-    pub supply: Piconero,
+    /// zXMR balances, by market and holder.
+    pub zxmr: BTreeMap<(MarketId, AccountId), Piconero>,
+    /// Collateral balances outside the bridge, by token and holder.
+    pub collateral: BTreeMap<(AccountId, AccountId), Collateral>,
+    /// Collateral held by the bridge, by token.
+    pub bridge_collateral: BTreeMap<AccountId, Collateral>,
+    /// zXMR supply, by market.
+    pub supply: BTreeMap<MarketId, Piconero>,
 }
 
 /// An effect the ledger could not execute.
@@ -26,14 +26,24 @@ pub struct Ledger {
 pub struct InsufficientBalance;
 
 impl Ledger {
-    /// The zXMR balance of `who`.
-    pub fn zxmr_of(&self, who: &AccountId) -> Piconero {
-        self.zxmr.get(who).copied().unwrap_or(0)
+    /// The balance of `who` in `market`'s zXMR.
+    pub fn zxmr_of(&self, market: MarketId, who: &AccountId) -> Piconero {
+        self.zxmr.get(&(market, *who)).copied().unwrap_or(0)
     }
 
-    /// The collateral balance of `who`.
-    pub fn collateral_of(&self, who: &AccountId) -> Collateral {
-        self.collateral.get(who).copied().unwrap_or(0)
+    /// The balance of `who` in collateral `token`.
+    pub fn collateral_of(&self, token: &AccountId, who: &AccountId) -> Collateral {
+        self.collateral.get(&(*token, *who)).copied().unwrap_or(0)
+    }
+
+    /// The bridge's holding of `token`.
+    pub fn held(&self, token: &AccountId) -> Collateral {
+        self.bridge_collateral.get(token).copied().unwrap_or(0)
+    }
+
+    /// `market`'s zXMR supply.
+    pub fn supply_of(&self, market: MarketId) -> Piconero {
+        self.supply.get(&market).copied().unwrap_or(0)
     }
 
     /// Execute `effects` in order; on failure nothing changes.
@@ -41,23 +51,24 @@ impl Ledger {
         let mut next = self.clone();
         for e in effects {
             match *e {
-                Effect::MintZxmr { to, amount } => {
-                    *next.zxmr.entry(to).or_default() += amount;
-                    next.supply += amount;
+                Effect::MintZxmr { market, to, amount } => {
+                    *next.zxmr.entry((market, to)).or_default() += amount;
+                    *next.supply.entry(market).or_default() += amount;
                 }
-                Effect::BurnZxmr { from, amount } => {
-                    let bal = next.zxmr.entry(from).or_default();
+                Effect::BurnZxmr { market, from, amount } => {
+                    let bal = next.zxmr.entry((market, from)).or_default();
                     *bal = bal.checked_sub(amount).ok_or(InsufficientBalance)?;
-                    next.supply -= amount;
+                    *next.supply.entry(market).or_default() -= amount;
                 }
-                Effect::LockCollateral { from, amount } => {
-                    let bal = next.collateral.entry(from).or_default();
+                Effect::LockCollateral { token, from, amount } => {
+                    let bal = next.collateral.entry((token, from)).or_default();
                     *bal = bal.checked_sub(amount).ok_or(InsufficientBalance)?;
-                    next.bridge_collateral += amount;
+                    *next.bridge_collateral.entry(token).or_default() += amount;
                 }
-                Effect::PayCollateral { to, amount } => {
-                    next.bridge_collateral = next.bridge_collateral.checked_sub(amount).ok_or(InsufficientBalance)?;
-                    *next.collateral.entry(to).or_default() += amount;
+                Effect::PayCollateral { token, to, amount } => {
+                    let held = next.bridge_collateral.entry(token).or_default();
+                    *held = held.checked_sub(amount).ok_or(InsufficientBalance)?;
+                    *next.collateral.entry((token, to)).or_default() += amount;
                 }
             }
         }
