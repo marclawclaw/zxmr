@@ -46,7 +46,9 @@ output in the reserve, any unauthorised spend can be proven on LEZ.
 | **Liquidation ratio** | Below this (120% by default), anyone may liquidate the vault. |
 | **Price** | Collateral per XMR, set by the oracle account. Operations that need it refuse a stale price. |
 | **Deposit** | XMR sent to a vault's reserve to mint zXMR. It starts as a **deposit request**, which holds part of the vault's capacity, with a bond from the depositor. |
-| **Bond** | Collateral tokens a depositor locks with a deposit request: 1% of the deposit's value by default. Returned once the payment is proven, paid to the operator if the user never pays. |
+| **Bond** | Collateral tokens a depositor locks with a deposit request, a share of the deposit's value set by the vault's operator. Returned, less the operator fee, once the payment is proven; paid to the operator in full if the user never pays. |
+| **Operator fee** | The operator's reward for a deposit: a share of its value, at most the bond's share, kept from the bond and paid to the operator when the zXMR is minted. |
+| **Deposit terms** | A vault's bond and fee shares, which its operator sets and may change. A deposit keeps the terms it was requested under. |
 | **Redemption** | zXMR burned so that a vault's reserve pays the XMR to a Monero address. |
 | **Default** | The operator missed a deadline. The user is paid the XMR's value plus a **penalty** in collateral. |
 | **Output** | A Monero transaction output. A reserve's XMR is a set of outputs. |
@@ -89,9 +91,19 @@ Anyone can open a vault and take XMR deposits for zXMR:
   users direct at its vault, and justifies every spend. zXMR is fungible, so
   zXMR minted by one vault can be redeemed against any vault that has issued
   enough.
-* **Reward.** None yet. The library charges no issue or redemption fee
-  (interBTC charges both), so an operator only takes on risk. See
-  [Open questions](#open-questions).
+* **Reward.** The operator sets its vault's deposit terms, and may change
+  them at any time with `set_deposit_terms`:
+  * the **bond**, as a share of each deposit's value, up to the bridge-wide
+    `max_bond_bps` (10% by default);
+  * the **fee**, as a share of the deposit's value, at most the bond's.
+
+  The fee is kept from the bond: once the payment is proven, the user gets
+  the bond back less the fee, and the operator receives the fee when the zXMR
+  is minted. An operator that never registers the key image earns nothing, and
+  the user gets the whole bond back with the default payout. A depositor
+  states the terms it accepts when it requests a deposit, so an operator that
+  changes them at the last moment gets a refusal, not a higher fee. Deposits
+  already requested keep their terms.
 * **Risk.** The operator loses collateral if it misses a deadline, spends
   without justification, or lets its collateral fall below the liquidation
   ratio.
@@ -116,12 +128,12 @@ the XMR before sending it. Otherwise the XMR could land in a vault whose
 collateral is already used up, and nothing could be minted for it. So a
 deposit request holds part of the vault's capacity, and for as long as it is held
 (the payment period plus a grace period, 30 hours by default) nobody else can
-use that capacity. Without a cost, anyone could reserve a vault's whole
-capacity and never pay, shutting it to deposits for free. The bond makes that
-cost something. The user locks it in the collateral token, 1% of the deposit's
-value at the current price by default (`deposit_bond_bps`). It comes back as
-soon as the payment is proven. If the user never pays, the operator gets it
-for the capacity it held idle.
+use that capacity. Without a cost, anyone could hold a vault's whole capacity
+and never pay, shutting it to deposits for free. The bond makes that cost
+something. The user locks it in the collateral token, at the share of the
+deposit's value at the current price that the vault's operator chose. It comes
+back, less the operator fee, as soon as the payment is proven. If the user
+never pays, the operator gets all of it for the capacity it held idle.
 
 Step 3 needs the operator's spend key, so an operator could receive XMR and stay
 silent. If the key image is not registered by a deadline, the user is paid from
@@ -139,7 +151,7 @@ sequenceDiagram
     participant XMR as Monero chain
     participant Z as zXMR program on LEZ
     actor O as Operator
-    U->>Z: request_deposit(vault, amount), locking a small bond
+    U->>Z: request_deposit(vault, amount, terms), locking the bond
     Z-->>U: deposit id
     break user never pays
         U->>Z: anyone calls cancel_deposit(id) after the grace period
@@ -149,13 +161,14 @@ sequenceDiagram
     Note over XMR: wait min_confirmations
     U->>Z: prove_deposit(id, tx, inclusion proof, payment proof)
     Note over Z: the output pays the reserve, opens its commitment,<br/>was never counted, and the proof is bound to this deposit
-    Z-->>U: bond returned
+    Z-->>U: bond returned, less the operator fee
     break operator misses the key image deadline
         U->>Z: claim_deposit_default(id)
-        Z-->>U: collateral worth the XMR, plus a penalty
+        Z-->>U: collateral worth the XMR, plus a penalty, plus the fee
     end
     O->>Z: register_deposit_key_image(id, key image, signature)
     Z-->>U: mint zXMR
+    Z-->>O: operator fee
 ```
 
 The main line is the normal path; each `break` box is where it stops when
@@ -339,8 +352,8 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
 * What does a key image correctness proof and a payment proof cost in cycles?
 * Can private execution hide deposit amounts while the vault's accounting stays
   checkable?
-* How are operators paid? Issue and redemption fees, as in interBTC, would
-  need to cover the cost of locking collateral.
+* Is a deposit fee enough to pay operators for locking collateral, or do
+  redemptions need a fee too, as in interBTC?
 
 ## Implementation
 
@@ -430,9 +443,10 @@ would run.
 
 * **Deposits:** the credit is the amount paid, capped at the request: an
   overpayment is not minted, and the unused part of an underpayment's
-  request is released. A payment proof is accepted until someone cancels
-  the expired request. A transaction that spends any registered key image
-  cannot pay a deposit, which keeps reserve change out.
+  request is released, as is the same share of the operator fee. A payment
+  proof is accepted until someone cancels the expired request. A transaction
+  that spends any registered key image cannot pay a deposit, which keeps
+  reserve change out.
 * **Counting outputs once:** every counted output's one-time key is recorded.
   A one-time key identifies its transaction output, so this also covers the
   `(transaction, index)` check. The key images a deposit transaction spends are

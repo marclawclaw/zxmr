@@ -36,10 +36,9 @@ pub struct Params {
     /// request, so a payment made just before the deadline can gather its
     /// confirmations and be proven. Must exceed the time `min_confirmations` take.
     pub payment_grace: Time,
-    /// Bond a depositor locks with a deposit request, as a share of its value at
-    /// the current price (basis points). It makes holding capacity hostage
-    /// cost something.
-    pub deposit_bond_bps: u32,
+    /// The highest bond an operator may ask of depositors (basis points of
+    /// the deposit's value). The fee is at most the bond.
+    pub max_bond_bps: u32,
     /// Time an operator has to register a deposit's key image.
     pub key_image_period: Time,
     /// Time an operator has to pay a redemption.
@@ -71,7 +70,7 @@ impl Params {
             deposit_period: 24 * hour,
             // 30 confirmations take about an hour.
             payment_grace: 6 * hour,
-            deposit_bond_bps: 100,
+            max_bond_bps: 1_000,
             key_image_period: 24 * hour,
             redemption_period: 24 * hour,
             justification_period: 24 * hour,
@@ -98,7 +97,7 @@ impl Params {
             && self.secure_ratio_bps >= self.liquidation_ratio_bps
             && self.secure_ratio_bps <= MAX_RATIO_BPS
             && self.penalty_bps <= 10_000
-            && self.deposit_bond_bps <= 10_000
+            && self.max_bond_bps <= 10_000
             && self.reporter_reward_bps <= 10_000
             && self.min_confirmations >= 1
             && self.min_amount >= 1

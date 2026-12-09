@@ -5,8 +5,8 @@ mod common;
 use common::*;
 use curve25519_dalek::constants::EIGHT_TORSION;
 use zxmr_core::{
-    ChallengeStatus, DepositStatus, Error, LiquidationReason, OutputClaim, OutputStatus, OutputUse, RedemptionStatus,
-    VaultStatus,
+    ChallengeStatus, DepositStatus, DepositTerms, Error, LiquidationReason, OutputClaim, OutputStatus, OutputUse,
+    RedemptionStatus, VaultStatus,
 };
 use zxmr_monero::{
     keys::decode_point,
@@ -75,7 +75,7 @@ fn deposit_then_redeem() {
 fn deposit_needs_confirmations_and_the_main_chain() {
     let mut w = World::new();
     let vault = w.vault;
-    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR)).unwrap();
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)).unwrap();
     let tx = w.pay_vault(XMR);
     let block = w.chain.mine(&[tx.hash]);
     w.chain.mine_empty(5);
@@ -105,7 +105,7 @@ fn an_output_is_counted_once_and_proofs_cannot_be_replayed() {
     let mut w = World::new();
     let vault = w.vault;
     let (alice_deposit, tx, _) = w.deposit(ALICE, XMR);
-    let id = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR)).unwrap();
+    let id = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)).unwrap();
     let proof = w.chain.prove(&tx.hash);
     // Alice's proof, seen on LEZ, is bound to her deposit.
     let alices = w.deposit_proof(&tx, 0, alice_deposit);
@@ -132,8 +132,8 @@ fn a_pending_proof_cannot_be_front_run() {
     // Mallory holds a small deposit request and sees Alice's proof before it lands.
     let mut w = World::new();
     let vault = w.vault;
-    let mallory = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR / 1000)).unwrap();
-    let alice = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 10 * XMR)).unwrap();
+    let mallory = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR / 1000, TERMS)).unwrap();
+    let alice = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 10 * XMR, TERMS)).unwrap();
     let tx = w.pay_vault(10 * XMR);
     let proof = w.confirm(&tx);
     let out = w.deposit_proof(&tx, 0, alice);
@@ -161,7 +161,7 @@ fn vault_change_is_not_a_deposit() {
         .build(&mut w.rng);
     let proof = w.confirm(&spend);
     // Before the operator justifies the spend, someone tries to pass the change off as a deposit.
-    let id = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR)).unwrap();
+    let id = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)).unwrap();
     let change = w.deposit_proof(&spend, 1, id);
     assert_eq!(
         w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &spend.evidence, &proof, &change)),
@@ -174,7 +174,7 @@ fn vault_change_is_not_a_deposit() {
 fn silent_operator_pays_the_depositor_from_collateral() {
     let mut w = World::new();
     let vault = w.vault;
-    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR)).unwrap();
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)).unwrap();
     let tx = w.pay_vault(XMR);
     let proof = w.confirm(&tx);
     let out = w.deposit_proof(&tx, 0, id);
@@ -199,7 +199,7 @@ fn silent_operator_pays_the_depositor_from_collateral() {
 fn wrong_key_image_is_refused() {
     let mut w = World::new();
     let vault = w.vault;
-    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR)).unwrap();
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)).unwrap();
     let tx = w.pay_vault(XMR);
     let proof = w.confirm(&tx);
     let out = w.deposit_proof(&tx, 0, id);
@@ -225,7 +225,7 @@ fn wrong_key_image_is_refused() {
 fn overpayment_is_capped_and_underpayment_releases_capacity() {
     let mut w = World::new();
     let vault = w.vault;
-    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR)).unwrap();
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)).unwrap();
     let tx = w.pay_vault(2 * XMR);
     let proof = w.confirm(&tx);
     let out = w.deposit_proof(&tx, 0, id);
@@ -235,7 +235,7 @@ fn overpayment_is_capped_and_underpayment_releases_capacity() {
     assert_eq!(w.ledger.zxmr_of(&acct(ALICE)), XMR);
     assert_eq!(w.bridge.vault(vault).unwrap().held, 2 * XMR);
 
-    let id = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR)).unwrap();
+    let id = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)).unwrap();
     let tx = w.pay_vault(XMR / 4);
     let proof = w.confirm(&tx);
     let out = w.deposit_proof(&tx, 0, id);
@@ -248,13 +248,16 @@ fn deposit_requests_need_collateral_and_a_fresh_price() {
     let mut w = World::new();
     let vault = w.vault;
     // 10,000 units at 150% backs 22.2 XMR at 300 units.
-    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 23 * XMR)), Err(Error::InsufficientCollateral));
-    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 22 * XMR)).unwrap();
-    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR)), Err(Error::InsufficientCollateral));
-    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 1)), Err(Error::AmountTooSmall));
+    assert_eq!(
+        w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 23 * XMR, TERMS)),
+        Err(Error::InsufficientCollateral)
+    );
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 22 * XMR, TERMS)).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)), Err(Error::InsufficientCollateral));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 1, TERMS)), Err(Error::AmountTooSmall));
     assert_eq!(w.run(ALICE, |b, ctx, _| b.cancel_deposit(ctx, id)), Err(Error::DeadlineNotPassed));
     w.advance(DAY + 1);
-    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR)), Err(Error::StalePrice));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)), Err(Error::StalePrice));
     // A payment made just before the deadline still has time to confirm.
     assert_eq!(w.run(WATCHER, |b, ctx, _| b.cancel_deposit(ctx, id)), Err(Error::DeadlineNotPassed));
     w.advance(6 * 3600);
@@ -263,10 +266,10 @@ fn deposit_requests_need_collateral_and_a_fresh_price() {
     // The bond (1% of 22 XMR at 300) goes to the operator.
     assert_eq!(w.ledger.collateral_of(&acct(OPERATOR)) - operator_before, 66_000_000);
     w.set_price(PRICE);
-    w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR)).unwrap();
+    w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)).unwrap();
     assert_eq!(w.run(ALICE, |b, ctx, _| b.set_price(ctx, 1)), Err(Error::Unauthorized));
     w.run(OPERATOR, |b, ctx, _| b.set_accepting_deposits(ctx, vault, false)).unwrap();
-    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR)), Err(Error::NotAcceptingDeposits));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)), Err(Error::NotAcceptingDeposits));
 }
 
 #[test]
@@ -368,7 +371,7 @@ fn theft_is_slashed_and_holders_are_paid_pro_rata() {
     assert_eq!(l.collateral, COLLATERAL - reward);
 
     // No more deposits or redemptions; holders burn zXMR for collateral.
-    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR)), Err(Error::VaultNotActive));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)), Err(Error::VaultNotActive));
     let share = l.collateral / 10;
     assert_eq!(w.run(BOB, |b, ctx, _| b.redeem_liquidated(ctx, vault, 6 * XMR)), Ok(6 * share));
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 3 * XMR)), Ok(3 * share));
@@ -568,7 +571,7 @@ fn liquidation_settles_pending_deposits_at_the_same_rate() {
     let mut w = World::new();
     let vault = w.vault;
     w.deposit(ALICE, 10 * XMR);
-    let id = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, 10 * XMR)).unwrap();
+    let id = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, 10 * XMR, TERMS)).unwrap();
     let tx = w.pay_vault(10 * XMR);
     let proof = w.confirm(&tx);
     let out = w.deposit_proof(&tx, 0, id);
@@ -740,14 +743,14 @@ fn an_output_spent_by_a_deposit_cannot_be_registered_later() {
     // the change proven as a second deposit, then tries to register the first.
     let mut w = World::new();
     let vault = w.vault;
-    let d1 = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR)).unwrap();
+    let d1 = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)).unwrap();
     let tx1 = w.pay_vault(XMR);
     let proof1 = w.confirm(&tx1);
     let out1 = w.deposit_proof(&tx1, 0, d1);
     w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, d1, chain, &tx1.evidence, &proof1, &out1)).unwrap();
     let (ki1, kp1) = w.reserve_wallet.key_image_proof(&tx1, 0, &mut w.rng);
 
-    let d2 = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR)).unwrap();
+    let d2 = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)).unwrap();
     let tx2 = SimTxBuilder::new()
         .spend(ki1)
         .pay(w.reserve_wallet.address(), XMR - 30_000_000)
@@ -783,4 +786,126 @@ fn params_are_bounded() {
     p.redemption_period = 1;
     assert_eq!(w.run(ALICE, |b, ctx, _| b.set_params(ctx, p.clone())), Err(Error::Unauthorized));
     w.run(ADMIN, |b, ctx, _| b.set_params(ctx, p)).unwrap();
+}
+
+/// A 2% bond, of which 0.5% is the operator's fee.
+const FEE_TERMS: DepositTerms = DepositTerms { bond_bps: 200, fee_bps: 50 };
+
+#[test]
+fn the_operator_fee_is_kept_from_the_bond() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.run(OPERATOR, |b, ctx, _| b.set_deposit_terms(ctx, vault, FEE_TERMS)).unwrap();
+    // A depositor who saw the old terms is refused rather than charged.
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS)), Err(Error::TermsChanged));
+    let alice = w.ledger.collateral_of(&acct(ALICE));
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, FEE_TERMS)).unwrap();
+    // 1 XMR is worth 300 units: a 6-unit bond, of which 1.5 is the fee.
+    assert_eq!(alice - w.ledger.collateral_of(&acct(ALICE)), 6_000_000);
+    // New terms do not touch a deposit already requested.
+    w.run(OPERATOR, |b, ctx, _| b.set_deposit_terms(ctx, vault, DepositTerms { bond_bps: 1_000, fee_bps: 1_000 }))
+        .unwrap();
+    let tx = w.pay_vault(XMR);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, id);
+    w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)).unwrap();
+    assert_eq!(alice - w.ledger.collateral_of(&acct(ALICE)), 1_500_000);
+    w.check_books();
+    let operator = w.ledger.collateral_of(&acct(OPERATOR));
+    let (ki, kp) = w.reserve_wallet.key_image_proof(&tx, 0, &mut w.rng);
+    w.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, id, &ki, &kp)).unwrap();
+    assert_eq!(w.ledger.collateral_of(&acct(OPERATOR)) - operator, 1_500_000);
+    assert_eq!(w.ledger.zxmr_of(&acct(ALICE)), XMR);
+    assert!(matches!(w.bridge.deposit(id).unwrap().status, DepositStatus::Minted { fee: 1_500_000, .. }));
+    // The fee came out of the bond, not the vault's collateral.
+    assert_eq!(w.bridge.vault(vault).unwrap().collateral, COLLATERAL);
+    w.check_books();
+}
+
+#[test]
+fn an_underpayment_pays_a_proportional_fee() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.run(OPERATOR, |b, ctx, _| b.set_deposit_terms(ctx, vault, FEE_TERMS)).unwrap();
+    let alice = w.ledger.collateral_of(&acct(ALICE));
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 2 * XMR, FEE_TERMS)).unwrap();
+    let tx = w.pay_vault(XMR);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, id);
+    w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)).unwrap();
+    // Half the request was paid, so half the 3-unit fee is due.
+    assert_eq!(alice - w.ledger.collateral_of(&acct(ALICE)), 1_500_000);
+    let operator = w.ledger.collateral_of(&acct(OPERATOR));
+    let (ki, kp) = w.reserve_wallet.key_image_proof(&tx, 0, &mut w.rng);
+    w.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, id, &ki, &kp)).unwrap();
+    assert_eq!(w.ledger.collateral_of(&acct(OPERATOR)) - operator, 1_500_000);
+    w.check_books();
+}
+
+#[test]
+fn a_silent_operator_earns_no_fee() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.run(OPERATOR, |b, ctx, _| b.set_deposit_terms(ctx, vault, FEE_TERMS)).unwrap();
+    let alice = w.ledger.collateral_of(&acct(ALICE));
+    let operator = w.ledger.collateral_of(&acct(OPERATOR));
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, FEE_TERMS)).unwrap();
+    let tx = w.pay_vault(XMR);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, id);
+    w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)).unwrap();
+    w.advance(DAY + 1);
+    w.set_price(PRICE);
+    let paid = w.run(WATCHER, |b, ctx, _| b.claim_deposit_default(ctx, id)).unwrap();
+    // The whole bond is back, plus the default payout.
+    assert_eq!(w.ledger.collateral_of(&acct(ALICE)) - alice, paid);
+    assert_eq!(w.ledger.collateral_of(&acct(OPERATOR)), operator);
+    w.check_books();
+}
+
+#[test]
+fn an_unpaid_request_forfeits_the_whole_bond() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.run(OPERATOR, |b, ctx, _| b.set_deposit_terms(ctx, vault, FEE_TERMS)).unwrap();
+    let operator = w.ledger.collateral_of(&acct(OPERATOR));
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, FEE_TERMS)).unwrap();
+    let p = w.bridge.params().clone();
+    w.advance(p.deposit_period + p.payment_grace + 1);
+    w.run(WATCHER, |b, ctx, _| b.cancel_deposit(ctx, id)).unwrap();
+    assert_eq!(w.ledger.collateral_of(&acct(OPERATOR)) - operator, 6_000_000);
+    w.check_books();
+}
+
+#[test]
+fn deposit_terms_are_bounded_and_set_by_the_operator() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let set = |w: &mut World, who: u8, bond_bps: u32, fee_bps: u32| {
+        w.run(who, |b, ctx, _| b.set_deposit_terms(ctx, vault, DepositTerms { bond_bps, fee_bps }))
+    };
+    assert_eq!(set(&mut w, OPERATOR, 100, 101), Err(Error::InvalidTerms));
+    assert_eq!(set(&mut w, OPERATOR, 1_001, 0), Err(Error::InvalidTerms));
+    assert_eq!(set(&mut w, ALICE, 100, 50), Err(Error::Unauthorized));
+    set(&mut w, OPERATOR, 1_000, 1_000).unwrap();
+    set(&mut w, OPERATOR, 0, 0).unwrap();
+    let (_, address) = w.user_address();
+    assert_eq!(
+        w.run(OPERATOR2, |b, ctx, _| b.register_vault(
+            ctx,
+            address,
+            COLLATERAL,
+            DepositTerms { bond_bps: 10, fee_bps: 20 }
+        )),
+        Err(Error::InvalidTerms)
+    );
+    // If the admin lowers the cap, terms above it take no deposits until changed.
+    set(&mut w, OPERATOR, 500, 100).unwrap();
+    let mut p = w.bridge.params().clone();
+    p.max_bond_bps = 200;
+    w.run(ADMIN, |b, ctx, _| b.set_params(ctx, p)).unwrap();
+    let terms = DepositTerms { bond_bps: 500, fee_bps: 100 };
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, terms)), Err(Error::InvalidTerms));
+    set(&mut w, OPERATOR, 200, 100).unwrap();
+    w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, DepositTerms { bond_bps: 200, fee_bps: 100 })).unwrap();
 }

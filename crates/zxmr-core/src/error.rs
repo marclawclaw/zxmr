@@ -83,6 +83,10 @@ pub enum Error {
     ObligationsOutstanding,
     /// Releasing this output would leave the reserve holding less than the vault owes.
     WouldUnderback,
+    /// Deposit terms with a fee above the bond, or a bond above `max_bond_bps`.
+    InvalidTerms,
+    /// The vault's deposit terms are not the ones the depositor accepted.
+    TermsChanged,
     /// An amount overflowed.
     Overflow,
 }

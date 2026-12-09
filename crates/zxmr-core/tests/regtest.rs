@@ -15,7 +15,7 @@
 mod common;
 mod node;
 
-use common::{acct, ADMIN, ALICE, OPERATOR, ORACLE, PRICE, TREASURY, WATCHER, XMR};
+use common::{acct, ADMIN, ALICE, OPERATOR, ORACLE, PRICE, TERMS, TREASURY, WATCHER, XMR};
 use node::{Regtest, Wallet};
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
@@ -104,11 +104,11 @@ fn bridge_round_trip_with_real_wallets() {
     h.run(ORACLE, |b, ctx, _| b.set_price(ctx, PRICE)).unwrap();
     let reserve_address = address(&reserve.address);
     let (vault_id, _) =
-        h.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, reserve_address, 10_000 * 1_000_000)).unwrap();
+        h.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, reserve_address, 10_000 * 1_000_000, TERMS)).unwrap();
 
     // Deposit: reserve, pay from a stock wallet, prove with its tx key.
     let amount = 3 * XMR / 2;
-    let (deposit, _) = h.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault_id, amount)).unwrap();
+    let (deposit, _) = h.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault_id, amount, TERMS)).unwrap();
     let (tx_hash, tx_key) = user.transfer(&[(&reserve.address, amount)]);
     // 10 confirmations for the bridge, and the wallet's 10-block spendable age.
     node.mine(12, &miner.address);
