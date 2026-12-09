@@ -143,7 +143,7 @@ fn the_stake_covers_a_liquidation_shortfall() {
     w.deposit(ALICE, 20 * XMR);
     // XMR doubles: the 10,000 units of collateral back 12,000 units of XMR.
     w.set_price(2 * PRICE);
-    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)).unwrap();
+    w.liquidate(vault, 2 * PRICE).unwrap();
     let l = *w.bridge.vault(vault).unwrap().liquidation().unwrap();
     // The 2,000-unit shortfall takes the whole 1,000-unit stake.
     assert_eq!((l.collateral, l.stake_drawn), (COLLATERAL, STAKE));
@@ -165,7 +165,7 @@ fn stake_not_needed_goes_back_to_the_market() {
     w.deposit(ALICE, 10 * XMR);
     w.deposit(BOB, 10 * XMR);
     w.set_price(2 * PRICE);
-    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)).unwrap();
+    w.liquidate(vault, 2 * PRICE).unwrap();
     // Bob takes his share; Alice's comes at the same rate however late.
     w.run(BOB, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)).unwrap();
     w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)).unwrap();
@@ -280,12 +280,12 @@ fn a_removed_operator_that_does_not_wind_down_is_liquidated_at_a_premium() {
     assert_eq!(notice, 4 * DAY);
     w.advance(notice);
     w.set_price(PRICE);
-    assert_eq!(w.run(WATCHER, |b, ctx, _| b.liquidate_removed(ctx, vault)), Err(Error::DeadlineNotPassed));
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.liquidate_exited(ctx, vault)), Err(Error::DeadlineNotPassed));
     w.advance(1);
     w.set_price(PRICE);
-    w.run(WATCHER, |b, ctx, _| b.liquidate_removed(ctx, vault)).unwrap();
+    w.run(WATCHER, |b, ctx, _| b.liquidate_exited(ctx, vault)).unwrap();
     let l = *w.bridge.vault(vault).unwrap().liquidation().unwrap();
-    assert_eq!(l.reason, LiquidationReason::Removed);
+    assert_eq!(l.reason, LiquidationReason::Expired);
     // Price plus the 10% penalty plus the 5% removal penalty.
     assert_eq!(l.cap_per_xmr, Some(345_000_000));
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)), Ok(690_000_000));
@@ -307,7 +307,8 @@ fn a_removed_operator_hands_its_obligations_over_and_closes() {
     let operator = w.balance(OPERATOR);
     assert_eq!(w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, 3 * XMR)), Err(Error::ExceedsIssued));
     let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, 2 * XMR)).unwrap();
-    assert_eq!(operator - w.balance(OPERATOR), 6_000_000);
+    // 1% of the collateral backing the 2 XMR: here all 10,000 units.
+    assert_eq!(operator - w.balance(OPERATOR), 100_000_000);
     // A request sets nothing aside; an accepted handover does.
     assert_eq!(w.bridge.vault(old).unwrap().handing_over, 0);
     assert_eq!(w.run(OPERATOR, |b, ctx, _| b.accept_handover(ctx, h, old)), Err(Error::WrongVault));
@@ -357,7 +358,7 @@ fn a_removed_operator_hands_its_obligations_over_and_closes() {
     assert_eq!(w.bridge.registered_output(&change_ki).unwrap().status, OutputStatus::Released);
     w.advance(5 * DAY);
     w.set_price(PRICE);
-    assert_eq!(w.run(WATCHER, |b, ctx, _| b.liquidate_removed(ctx, old)), Err(Error::VaultNotActive));
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.liquidate_exited(ctx, old)), Err(Error::VaultNotActive));
     w.check_books();
 }
 
@@ -372,8 +373,8 @@ fn an_unpaid_handover_is_cancelled_and_its_bond_compensates_the_acceptor() {
     let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, XMR)).unwrap();
     assert_eq!(w.run(WATCHER, |b, ctx, _| b.cancel_handover(ctx, h)), Err(Error::Unauthorized));
     let operator = w.balance(OPERATOR);
-    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.cancel_handover(ctx, h)), Ok(3_000_000));
-    assert_eq!(w.balance(OPERATOR) - operator, 3_000_000);
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.cancel_handover(ctx, h)), Ok(50_000_000));
+    assert_eq!(w.balance(OPERATOR) - operator, 50_000_000);
 
     // Accepted and never paid: after the period, the bond goes to the acceptor.
     let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, XMR)).unwrap();
@@ -385,7 +386,7 @@ fn an_unpaid_handover_is_cancelled_and_its_bond_compensates_the_acceptor() {
     w.advance(1);
     let operator2 = w.balance(OPERATOR2);
     w.run(WATCHER, |b, ctx, _| b.cancel_handover(ctx, h)).unwrap();
-    assert_eq!(w.balance(OPERATOR2) - operator2, 3_000_000);
+    assert_eq!(w.balance(OPERATOR2) - operator2, 50_000_000);
     assert_eq!(w.bridge.vault(new).unwrap().to_be_received, 0);
     assert_eq!(w.bridge.vault(old).unwrap().handing_over, 0);
     assert_eq!(w.bridge.handover(h).unwrap().status, HandoverStatus::Cancelled);

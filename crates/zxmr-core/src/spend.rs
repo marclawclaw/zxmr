@@ -55,6 +55,8 @@ pub fn spend_message(vault: VaultId, tx_hash: &Hash) -> Hash {
 /// The effect of a justified spend, computed before anything changes.
 struct SpendPlan {
     tx_hash: Hash,
+    /// The block the transaction is in.
+    block: Hash,
     spent: Vec<Hash>,
     /// `(redemption, output index)`, for redemptions still pending.
     paid: Vec<(RequestId, u32)>,
@@ -125,7 +127,7 @@ impl Bridge {
     ) -> Result<SpendPlan, Error> {
         let v = self.vault_ref(vault)?;
         let params = self.params_of(v)?;
-        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion, params.min_confirmations)?;
+        let (parsed, at) = self.confirmed_tx(chain, tx, inclusion, params.min_confirmations)?;
         // Its outputs would not be spendable at once.
         if parsed.timelocked {
             return Err(Error::Monero(zxmr_monero::Error::Timelocked));
@@ -258,6 +260,7 @@ impl Bridge {
         }
         Ok(SpendPlan {
             tx_hash: parsed.hash,
+            block: at.block_hash,
             spent,
             paid,
             change,
@@ -272,9 +275,9 @@ impl Bridge {
     }
 
     fn apply_spend(&mut self, vault: VaultId, plan: SpendPlan, now: Time) -> Vec<crate::Effect> {
-        let tx_hash = plan.tx_hash;
+        let (tx_hash, block) = (plan.tx_hash, plan.block);
         for ki in plan.spent {
-            self.outputs.get_mut(&ki).expect("planned").status = OutputStatus::Spent { tx_hash };
+            self.outputs.get_mut(&ki).expect("planned").status = OutputStatus::Spent { tx_hash, block };
         }
         for (id, index) in plan.paid {
             self.redemptions.get_mut(&id).expect("planned").status = RedemptionStatus::Paid { tx_hash, index };
@@ -325,6 +328,14 @@ impl Bridge {
     /// `vault` and has not been justified (anyone may report). The operator
     /// then has `justification_period` to justify it. A transaction spending
     /// several vaults' reserve outputs is reported once per vault.
+    ///
+    /// It may also spend an output whose justified spend a reorganisation
+    /// took off the main chain: the operator spent it again, differently.
+    /// That justification is then undone: the outputs it spent are live
+    /// again, and the redemptions it paid are pending again (due
+    /// `redemption_period` from now), so the new spend must pay them to be
+    /// justified. Handovers it paid stay paid: the accepting vault answers
+    /// for what it never received, up to its collateral.
     pub fn report_spend(
         &mut self,
         ctx: &Context,
@@ -344,12 +355,27 @@ impl Bridge {
         if self.challenges.contains_key(&key) {
             return Err(Error::AlreadyReported);
         }
-        let spends = parsed
-            .key_images
-            .iter()
-            .any(|ki| self.outputs.get(ki).is_some_and(|o| o.vault == vault && o.status == OutputStatus::Live));
-        if !spends {
+        let mut live = false;
+        let mut orphaned = BTreeSet::new();
+        for ki in &parsed.key_images {
+            match self.outputs.get(ki) {
+                Some(o) if o.vault == vault && o.status == OutputStatus::Live => live = true,
+                Some(o) if o.vault == vault => {
+                    if let OutputStatus::Spent { tx_hash, block } = o.status {
+                        if tx_hash != parsed.hash && !chain.is_on_main_chain(&block) {
+                            orphaned.insert(tx_hash);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !live && orphaned.is_empty() {
             return Err(Error::NoRegisteredInputs);
+        }
+        let redemption_deadline = ctx.now.saturating_add(params.redemption_period);
+        for j in orphaned {
+            self.undo_justification(vault, &j, redemption_deadline);
         }
         self.spent_key_images.extend(parsed.key_images.iter().copied());
         self.challenges.insert(
@@ -361,23 +387,60 @@ impl Bridge {
     }
 
     /// The spend was not justified in time: forfeit the vault's collateral
-    /// (anyone may call). Whoever reported the spend, not the caller, gets
+    /// (anyone may call; not while the light client is behind, see
+    /// `max_chain_lag`). Whoever reported the spend, not the caller, gets
     /// `reporter_reward_bps` of it; the rest settles the vault's obligations
     /// pro rata. Returns the reward.
+    ///
+    /// A vault liquidated since the report (under-collateralised, or winding
+    /// down) is slashed all the same: its liquidation becomes a theft
+    /// liquidation, with no cap on the rate.
     pub fn slash(&mut self, ctx: &Context, vault: VaultId, tx_hash: &Hash) -> Result<Outcome<u128>, Error> {
         let key = (vault, *tx_hash);
         let ch = *self.challenges.get(&key).ok_or(Error::UnknownChallenge)?;
         if ch.status != ChallengeStatus::Open {
             return Err(Error::WrongStatus);
         }
-        if ctx.now <= ch.deadline {
-            return Err(Error::DeadlineNotPassed);
-        }
-        self.active_vault(vault)?;
+        let v = self.vault_ref(vault)?;
+        let converts = match &v.status {
+            VaultStatus::Active => false,
+            VaultStatus::Liquidated(l) if !l.swept && l.cap_per_xmr.is_some() => true,
+            _ => return Err(Error::VaultNotActive),
+        };
+        self.check_deadline(ctx, v, ch.deadline)?;
         self.challenges.get_mut(&key).expect("checked").status = ChallengeStatus::Slashed;
         self.vaults.get_mut(&vault).expect("checked").open_challenges -= 1;
-        let effects = self.forfeit(vault, LiquidationReason::Theft { tx_hash: *tx_hash }, ch.reporter, ctx.now);
-        Ok(Outcome { value: effects.0, effects: effects.1 })
+        let reason = LiquidationReason::Theft { tx_hash: *tx_hash };
+        let (reward, effects) = if converts {
+            self.convert_to_theft(vault, reason, ch.reporter, ctx.now)
+        } else {
+            self.forfeit(vault, reason, ch.reporter, ctx.now)
+        };
+        Ok(Outcome { value: reward, effects })
+    }
+
+    /// Undo `vault`'s justification of `tx_hash`, whose block left the main
+    /// chain: the outputs it spent are live again and the redemptions it paid
+    /// are pending again, due by `deadline`.
+    fn undo_justification(&mut self, vault: VaultId, tx_hash: &Hash, deadline: Time) {
+        let mut back: Piconero = 0;
+        for o in self.outputs.values_mut() {
+            if o.vault == vault && matches!(o.status, OutputStatus::Spent { tx_hash: t, .. } if t == *tx_hash) {
+                o.status = OutputStatus::Live;
+                back = back.saturating_add(o.amount);
+            }
+        }
+        let mut owed: Piconero = 0;
+        for r in self.redemptions.values_mut() {
+            if r.vault == vault && matches!(r.status, RedemptionStatus::Paid { tx_hash: t, .. } if t == *tx_hash) {
+                r.status = RedemptionStatus::Pending { deadline };
+                owed = owed.saturating_add(r.amount);
+            }
+        }
+        self.justified.remove(&(vault, *tx_hash));
+        let v = self.vaults.get_mut(&vault).expect("checked");
+        v.held = v.held.saturating_add(back);
+        v.to_be_redeemed = v.to_be_redeemed.saturating_add(owed);
     }
 
     /// Forfeit an active vault's collateral: `reporter_reward_bps` of it to

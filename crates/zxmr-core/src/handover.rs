@@ -2,7 +2,7 @@ use zxmr_monero::{key_image::KeyImageProof, wide::mul_div, Hash};
 
 use crate::{
     market::{lock, pay},
-    state::{done, required_collateral, value},
+    state::{done, required_collateral},
     Bridge, Collateral, Context, Error, Handover, HandoverId, HandoverStatus, LiquidationReason, Outcome, OutputStatus,
     Piconero, RegisteredOutput, VaultId, VaultStatus,
 };
@@ -12,7 +12,9 @@ impl Bridge {
     /// behind them, over to another vault of the market (operator only).
     ///
     /// The operator locks a griefing bond of `handover_bond_bps` of the
-    /// amount's value, in the vault's collateral token: returned when the
+    /// collateral backing the amount (its share of what the vault owes), in
+    /// the vault's collateral token. It needs no price, so a vault whose feed
+    /// has stopped can still hand its obligations over. It is returned when the
     /// handover is paid, paid to the accepting operator if it never is (see
     /// [`Bridge::cancel_handover`]). The amount is at least `min_amount`,
     /// unless it is everything the vault has left to hand over. Nothing is set
@@ -32,9 +34,9 @@ impl Bridge {
         if amount == 0 || (amount < params.min_amount && amount != available) {
             return Err(Error::AmountTooSmall);
         }
-        let price = self.fresh_price(v.market, v.collateral_index, ctx.now)?;
-        let bond = mul_div(value(amount, price, true)?, u128::from(params.handover_bond_bps), 10_000, true)
-            .ok_or(Error::Overflow)?;
+        // `amount` is part of `issued`, so `liable` is not zero.
+        let backing = mul_div(v.collateral, u128::from(amount), v.liable(), true).ok_or(Error::Overflow)?;
+        let bond = mul_div(backing, u128::from(params.handover_bond_bps), 10_000, true).ok_or(Error::Overflow)?;
         let token = self.token_of(v).expect("vault's token");
         self.add_bond(token, bond)?;
         let id = self.alloc_id();
@@ -90,7 +92,7 @@ impl Bridge {
         if v.collateral < required_collateral(committed, ratio, price)? {
             return Err(Error::InsufficientCollateral);
         }
-        let deadline = ctx.now.saturating_add(m.params.handover_period);
+        let deadline = ctx.now.saturating_add(self.params_of(from)?.handover_period);
         self.vaults.get_mut(&vault).expect("checked").to_be_received += h.amount;
         self.vaults.get_mut(&h.from).expect("checked").handing_over += h.amount;
         self.handovers.get_mut(&handover).expect("checked").status = HandoverStatus::Accepted { to: vault, deadline };
@@ -102,7 +104,8 @@ impl Bridge {
     /// * Not yet accepted: the old operator may withdraw it at any time, and
     ///   anyone once the old vault stopped operating. The bond goes back to
     ///   the old operator.
-    /// * Accepted: anyone may cancel it `payment_grace` after its deadline,
+    /// * Accepted: anyone may cancel it `payment_grace` after its deadline
+    ///   (and not while the light client is behind: see `max_chain_lag`),
     ///   or at once if the old vault stopped operating; the bond then goes to
     ///   the accepting operator, for the capacity it held (or back to the old
     ///   operator if the accepting vault stopped operating too). The old
@@ -128,14 +131,15 @@ impl Bridge {
                 let unsafe_to_pay = !to_active || dest.open_challenges > 0;
                 let recipient = if ctx.caller == from.operator && unsafe_to_pay {
                     from.operator
-                } else if !from_active || ctx.now > deadline.saturating_add(grace) {
+                } else {
+                    if from_active {
+                        self.check_deadline(ctx, from, deadline.saturating_add(grace))?;
+                    }
                     if to_active {
                         dest.operator
                     } else {
                         from.operator
                     }
-                } else {
-                    return Err(Error::DeadlineNotPassed);
                 };
                 (Some(to), recipient)
             }
@@ -197,10 +201,7 @@ impl Bridge {
         let HandoverStatus::Paid { to, deadline, .. } = h.status else {
             return Err(Error::WrongStatus);
         };
-        if ctx.now <= deadline {
-            return Err(Error::DeadlineNotPassed);
-        }
-        self.active_vault(to)?;
+        self.check_deadline(ctx, self.active_vault(to)?, deadline)?;
         let (reward, effects) =
             self.forfeit(to, LiquidationReason::UnregisteredHandover { handover }, ctx.caller, ctx.now);
         Ok(Outcome { value: reward, effects })

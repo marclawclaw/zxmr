@@ -59,11 +59,25 @@ pub struct MarketParams {
     pub justification_period: Time,
     /// Time an old vault has to pay an accepted handover.
     pub handover_period: Time,
-    /// Time a removed operator has to wind its vault down before anyone may
-    /// liquidate it.
+    /// Time an operator who leaves, or is removed, has to wind its vault
+    /// down before anyone may liquidate it.
     pub removal_notice: Time,
     /// The oldest price accepted.
     pub max_price_age: Time,
+    /// How far the light client's tip may trail LEZ time before the chain
+    /// counts as behind. While it is, no deadline that waits for Monero
+    /// evidence is enforced, and once it catches up each such deadline is
+    /// pushed back to `payment_grace` after that moment. It must exceed how
+    /// far block timestamps normally trail the clock.
+    pub max_chain_lag: Time,
+    /// Time between flagging an under-collateralised vault and liquidating
+    /// it, for its operator to add collateral and for the price to confirm
+    /// the breach. Zero liquidates at once.
+    pub liquidation_delay: Time,
+    /// How many redemptions a vault must pay per `redemption_period`:
+    /// redemptions beyond that queue up, each due
+    /// `redemption_period / redemptions_per_period` after the one before.
+    pub redemptions_per_period: u32,
     /// Delay before a curator's change takes effect, so holders and operators
     /// who disagree can leave first: it should exceed a redemption and its
     /// justification.
@@ -98,6 +112,13 @@ impl MarketParams {
             // Two redemptions and their justifications.
             removal_notice: 96 * hour,
             max_price_age: hour,
+            // Monero blocks come every two minutes, and their timestamps may
+            // trail by the median of the last 60 blocks.
+            max_chain_lag: 2 * hour,
+            liquidation_delay: hour,
+            // A transaction pays at most 15 redemptions and its change is
+            // locked for 10 blocks: about 1,000 a day from a single output.
+            redemptions_per_period: 500,
             timelock: 72 * hour,
             // 0.01 XMR; typical fees are well under 0.001 XMR.
             max_spend_fee: 10_000_000_000,
@@ -120,6 +141,8 @@ impl MarketParams {
             self.removal_notice,
             self.max_price_age,
             self.timelock,
+            self.max_chain_lag,
+            self.liquidation_delay,
         ];
         let bounded =
             [self.penalty_bps, self.removal_penalty_bps, self.min_stake_bps, self.max_bond_bps, self.handover_bond_bps];
@@ -130,6 +153,7 @@ impl MarketParams {
             && self.curator_fee_bps <= self.max_bond_bps
             // A zero amount would divide by zero when its fee is prorated.
             && self.min_amount >= 1
+            && self.redemptions_per_period >= 1
             && periods.iter().all(|&p| p <= MAX_PERIOD);
         if ok {
             Ok(())

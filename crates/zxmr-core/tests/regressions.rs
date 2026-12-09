@@ -29,7 +29,7 @@ fn a_handover_paid_to_a_vault_liquidated_since_is_still_justified() {
 
     // XMR rises 40%: the new vault falls below 120%, the old one does not.
     w.set_price(420_000_000);
-    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, new)).unwrap();
+    w.liquidate(new, 420_000_000).unwrap();
     let l = *w.bridge.vault(new).unwrap().liquidation().unwrap();
     assert_eq!(l.obligations, u128::from(22 * XMR), "the accepted handover is counted");
 
@@ -59,12 +59,12 @@ fn a_cancelled_handover_leaves_the_acceptors_liquidation() {
     let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, 2 * XMR)).unwrap();
     w.run(OPERATOR2, |b, ctx, _| b.accept_handover(ctx, h, new)).unwrap();
     w.set_price(420_000_000);
-    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, new)).unwrap();
+    w.liquidate(new, 420_000_000).unwrap();
     // The old operator need not pay a liquidated vault: it cancels at once,
     // and keeps the bond.
     let operator = w.balance(OPERATOR);
     w.run(OPERATOR, |b, ctx, _| b.cancel_handover(ctx, h)).unwrap();
-    assert_eq!(w.balance(OPERATOR) - operator, 6_000_000);
+    assert_eq!(w.balance(OPERATOR) - operator, 100_000_000);
     assert_eq!(w.bridge.vault(new).unwrap().liquidation().unwrap().obligations, u128::from(20 * XMR));
     assert_eq!(w.bridge.vault(old).unwrap().issued, 2 * XMR);
     w.check_books();
@@ -79,13 +79,10 @@ fn unpaid_deposit_requests_do_not_count_in_a_liquidation() {
     let bob = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, 12 * XMR, TERMS, 0)).unwrap();
     // XMR doubles: 10,000 units back Alice's 10 XMR (6,000 units) at 167%.
     w.set_price(600_000_000);
-    assert_eq!(
-        w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)),
-        Err(Error::NotUndercollateralized)
-    );
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.flag_undercollateralized(ctx, vault)), Ok(false));
     // At 900 units per XMR it is below 120%: the liquidation counts Alice only.
     w.set_price(900_000_000);
-    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)).unwrap();
+    w.liquidate(vault, 900_000_000).unwrap();
     let l = *w.bridge.vault(vault).unwrap().liquidation().unwrap();
     assert_eq!(l.obligations, u128::from(10 * XMR));
     // At the cap, 990 units per XMR; the rest goes back to the operator.
@@ -149,10 +146,11 @@ fn dust_below_the_minimum_can_be_redeemed() {
     w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, min / 2, addr2)).unwrap();
 }
 
-/// An open spend report blocks a capped liquidation, so a thief cannot
-/// escape its slash through one.
+/// A capped liquidation does not let a thief escape its slash: its payouts
+/// wait for the open spend report, and the slash turns it into a theft
+/// liquidation with no cap.
 #[test]
-fn an_open_theft_report_blocks_a_capped_liquidation() {
+fn an_open_theft_report_turns_a_capped_liquidation_into_a_slash() {
     let mut w = World::new();
     let (vault, market) = (w.vault, w.market);
     let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
@@ -164,12 +162,20 @@ fn an_open_theft_report_blocks_a_capped_liquidation() {
     w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &theft.evidence, &proof)).unwrap();
     w.advance(DAY / 2 + 1);
     w.set_price(PRICE);
-    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.liquidate_removed(ctx, vault)), Err(Error::OpenChallenge));
-    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.settle_removed(ctx, vault)), Err(Error::OpenChallenge));
+    w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)), Err(Error::OpenChallenge));
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)), Err(Error::ObligationsOutstanding));
     w.advance(DAY);
     w.set_price(PRICE);
-    w.run(WATCHER, |b, ctx, _| b.slash(ctx, vault, &theft.hash)).unwrap();
-    assert!(matches!(w.bridge.vault(vault).unwrap().liquidation().unwrap().reason, LiquidationReason::Theft { .. }));
+    let watcher = w.balance(WATCHER);
+    w.run(OPERATOR, |b, ctx, _| b.slash(ctx, vault, &theft.hash)).unwrap();
+    let l = *w.bridge.vault(vault).unwrap().liquidation().unwrap();
+    assert!(matches!(l.reason, LiquidationReason::Theft { .. }));
+    assert_eq!((l.cap_per_xmr, l.reporter), (None, Some(acct(WATCHER))));
+    assert_eq!(w.balance(WATCHER) - watcher, COLLATERAL / 20);
+    // Alice gets all the rest: 9,500 units for 2 XMR.
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)), Ok(COLLATERAL - COLLATERAL / 20));
+    w.check_books();
 }
 
 /// A swept vault is finished: its operator may open another vault in the
@@ -180,7 +186,7 @@ fn a_swept_vault_is_finished() {
     let (vault, market) = (w.vault, w.market);
     w.deposit(ALICE, 20 * XMR);
     w.set_price(450_000_000);
-    w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)).unwrap();
+    w.liquidate(vault, 450_000_000).unwrap();
     w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 20 * XMR)).unwrap();
     w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();
     assert_eq!(w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)), Err(Error::WrongStatus));
@@ -329,8 +335,8 @@ fn a_removed_operator_settles_without_penalty() {
     let (vault, market) = (w.vault, w.market);
     w.deposit(CURATOR, 10 * XMR);
     w.run(CURATOR, |b, ctx, _| b.remove_operator(ctx, market, acct(OPERATOR))).unwrap();
-    assert_eq!(w.run(WATCHER, |b, ctx, _| b.settle_removed(ctx, vault)), Err(Error::Unauthorized));
-    w.run(OPERATOR, |b, ctx, _| b.settle_removed(ctx, vault)).unwrap();
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.settle_exit(ctx, vault)), Err(Error::Unauthorized));
+    w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
     assert_eq!(w.bridge.vault(vault).unwrap().liquidation().unwrap().reason, LiquidationReason::Settled);
     // 10 XMR worth 3,000 units are paid 3,000.
     assert_eq!(w.run(CURATOR, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)), Ok(3_000_000_000));
@@ -390,6 +396,9 @@ fn a_stale_stake_price_blocks_a_liquidation_with_a_shortfall() {
     let v2 = w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 1, address, &sig, COLLATERAL, TERMS)).unwrap();
     w.deposit_at(v2, &wallet, ALICE, 30 * XMR);
     w.advance(w.params().max_price_age + 1);
+    w.run(FEED2, |b, ctx, _| b.set_price(ctx, market, 1, 3 * PRICE / 2)).unwrap();
+    assert_eq!(w.run(CURATOR, |b, ctx, _| b.flag_undercollateralized(ctx, v2)), Ok(true));
+    w.advance(w.params().liquidation_delay);
     w.run(FEED2, |b, ctx, _| b.set_price(ctx, market, 1, 3 * PRICE / 2)).unwrap();
     assert_eq!(w.run(CURATOR, |b, ctx, _| b.liquidate_undercollateralized(ctx, v2)), Err(Error::StalePrice));
     w.run(FEED, |b, ctx, _| b.set_price(ctx, market, 0, PRICE)).unwrap();

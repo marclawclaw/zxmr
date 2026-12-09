@@ -70,7 +70,7 @@ impl Harness {
         who: u8,
         f: impl FnOnce(&mut Bridge, &Context, &HeaderChain) -> Result<Outcome<T>, Error>,
     ) -> Result<(T, Vec<Effect>), Error> {
-        let ctx = Context { caller: acct(who), now: self.now };
+        let ctx = Context { caller: acct(who), now: self.now, monero_tip: None };
         let before = borsh::to_vec(&self.bridge).unwrap();
         match f(&mut self.bridge, &ctx, &self.chain) {
             Ok(out) => {

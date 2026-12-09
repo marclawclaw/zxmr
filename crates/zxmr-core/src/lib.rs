@@ -40,10 +40,11 @@
 //!   [`Bridge::slash`] liquidates the vault.
 //! * **Liquidation**: the collateral of a vault that is slashed
 //!   ([`Bridge::slash`], [`Bridge::slash_handover`]), under-collateralised
-//!   ([`Bridge::liquidate_undercollateralized`]), removed and late
-//!   ([`Bridge::liquidate_removed`]) or settled by its removed operator
-//!   ([`Bridge::settle_removed`]), topped up from the market's stake if it
-//!   falls short, is shared pro rata among its obligations
+//!   (flagged with [`Bridge::flag_undercollateralized`], then
+//!   [`Bridge::liquidate_undercollateralized`]), winding down and late
+//!   ([`Bridge::liquidate_exited`]) or settled by its leaving or removed
+//!   operator ([`Bridge::settle_exit`]), topped up from its share of the
+//!   market's stake if it falls short, is shared pro rata among its obligations
 //!   ([`Bridge::redeem_liquidated`] and the default claims), and the rest is
 //!   swept ([`Bridge::sweep_liquidated`]).
 

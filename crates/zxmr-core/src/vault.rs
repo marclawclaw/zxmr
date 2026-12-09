@@ -9,7 +9,7 @@ use zxmr_monero::{
 use crate::{
     market::{lock, pay},
     state::{done, required_collateral},
-    AccountId, Bridge, Collateral, CollateralIndex, Context, DepositTerms, Error, Exit, MarketId, Outcome,
+    AccountId, Bridge, Collateral, CollateralIndex, Context, DepositTerms, Error, Exit, ExitKind, MarketId, Outcome,
     OutputStatus, RegisteredOutput, Vault, VaultId, VaultStatus,
 };
 
@@ -91,6 +91,8 @@ impl Bridge {
                 to_be_received: 0,
                 handing_over: 0,
                 exit: None,
+                flagged_at: None,
+                last_redemption_deadline: 0,
                 held: 0,
                 accepting_deposits: true,
                 terms,
@@ -127,12 +129,21 @@ impl Bridge {
         }
     }
 
-    /// Add collateral to an active vault (operator only).
+    /// Add collateral to an active vault (operator only). A vault flagged
+    /// under its liquidation ratio that this makes healthy, at a fresh price,
+    /// is no longer flagged.
     pub fn add_collateral(&mut self, ctx: &Context, vault: VaultId, amount: Collateral) -> Result<Outcome<()>, Error> {
         let v = self.operated(ctx, vault)?;
         let collateral = v.collateral.checked_add(amount).ok_or(Error::Overflow)?;
         let token = self.token_of(v).expect("vault's token");
-        self.vaults.get_mut(&vault).expect("checked").collateral = collateral;
+        let mut after = v.clone();
+        after.collateral = collateral;
+        let healthy = after.flagged_at.is_some() && self.below_liquidation_ratio(&after, ctx.now) == Ok(false);
+        let v = self.vaults.get_mut(&vault).expect("checked");
+        v.collateral = collateral;
+        if healthy {
+            v.flagged_at = None;
+        }
         Ok(Outcome { value: (), effects: lock(token, ctx.caller, amount) })
     }
 
@@ -151,7 +162,7 @@ impl Bridge {
         }
         let left = v.collateral.checked_sub(amount).ok_or(Error::InsufficientCollateral)?;
         if v.committed() > 0 {
-            let price = self.fresh_price(v.market, v.collateral_index, ctx.now)?;
+            let price = self.vault_price(v, ctx.now)?;
             let ratio = self.collateral_of(v)?.spec.secure_ratio_bps;
             if left < required_collateral(v.committed(), ratio, price)? {
                 return Err(Error::InsufficientCollateral);
@@ -179,15 +190,23 @@ impl Bridge {
     }
 
     /// Start winding the vault down (operator only): it takes no more
-    /// deposits and accepts no handovers. Its operator closes it with
+    /// deposits and accepts no handovers, and the market's rules are frozen
+    /// for it as they are now, so a curator's change executed later, even
+    /// one already proposed, does not reach it. Like a removed vault it must
+    /// owe nothing within `removal_notice`: holders redeem, the operator
+    /// hands its obligations over, or settles them at the price with
+    /// [`Bridge::settle_exit`]; otherwise anyone may liquidate it with
+    /// [`Bridge::liquidate_exited`]. Its operator closes it with
     /// [`Bridge::close_vault`] once it owes nothing.
     pub fn leave(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
         let v = self.operated(ctx, vault)?;
         if v.exit.is_some() {
             return Err(Error::VaultExiting);
         }
+        let params = self.market_ref(v.market)?.params.clone();
+        let deadline = ctx.now.saturating_add(params.removal_notice);
         let v = self.vaults.get_mut(&vault).expect("checked");
-        v.exit = Some(Exit::Leaving);
+        v.exit = Some(Exit { kind: ExitKind::Leaving, deadline, params });
         v.accepting_deposits = false;
         Ok(done(()))
     }

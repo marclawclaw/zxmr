@@ -5,43 +5,53 @@ use zxmr_monero::wide::mul_div;
 use crate::{
     market::pay,
     state::{liquidation_share, penalised, required_collateral, value},
-    AccountId, Bridge, Collateral, Context, Effect, Error, Exit, HandoverStatus, Liquidation, LiquidationReason,
-    Outcome, Piconero, Time, VaultId, VaultStatus,
+    AccountId, Bridge, Collateral, Context, Effect, Error, HandoverStatus, Liquidation, LiquidationReason, Outcome,
+    Piconero, Time, Vault, VaultId, VaultStatus,
 };
 
 impl Bridge {
     /// The stake to draw from the vault's market if `collateral` is worth
     /// less than what the vault owes, at the current prices: the shortfall,
-    /// converted into the stake token, up to the stake. With a shortfall and
-    /// a stale stake price, `StalePrice`: whoever liquidates must not decide
-    /// whether the stake pays by picking the moment.
+    /// converted into the stake token, up to the vault's share of the stake.
+    /// With a shortfall and a stale stake price, `StalePrice`: whoever
+    /// liquidates must not decide whether the stake pays by picking the
+    /// moment.
     pub(crate) fn stake_to_draw(&self, vault: VaultId, collateral: Collateral, now: Time) -> Result<Collateral, Error> {
         let v = self.vault_ref(vault)?;
-        self.shortfall_stake(v.market, v.collateral_index, v.liable(), collateral, now)
+        self.shortfall_stake(v, v.liable(), collateral, now)
     }
 
-    /// The stake that covers `obligations` backed by `collateral` of token
-    /// `index`, at the current prices, up to the market's stake.
+    /// The stake that covers `obligations` of `v` backed by `collateral`, at
+    /// the current prices, up to `v`'s share of the market's stake: the
+    /// stake times its obligations over those of every vault still operating
+    /// and its own. One vault's failure cannot drain the stake the others'
+    /// holders count on.
     fn shortfall_stake(
         &self,
-        market: crate::MarketId,
-        index: crate::CollateralIndex,
+        v: &Vault,
         obligations: u128,
         collateral: Collateral,
         now: Time,
     ) -> Result<Collateral, Error> {
-        let price = self.fresh_price(market, index, now)?;
+        let price = self.vault_price(v, now)?;
         let owed = value(obligations, price, true)?;
         if collateral >= owed {
             return Ok(0);
         }
-        let m = self.market_ref(market)?;
+        let m = self.market_ref(v.market)?;
         if m.stake == 0 {
             return Ok(0);
         }
-        let stake_price = self.fresh_price(market, m.stake_index, now)?;
+        let stake_price = self.fresh_price(v.market, m.stake_index, now)?;
         let short = mul_div(owed - collateral, stake_price, price, true).ok_or(Error::Overflow)?;
-        Ok(short.min(m.stake))
+        let others: u128 = self
+            .vaults
+            .values()
+            .filter(|o| o.market == v.market && o.id != v.id && o.status == VaultStatus::Active)
+            .map(Vault::liable)
+            .sum();
+        let share = mul_div(m.stake, obligations, others + obligations, false).ok_or(Error::Overflow)?;
+        Ok(short.min(share))
     }
 
     /// Freeze the vault's exchange rate: from now on each unit of obligation
@@ -68,22 +78,61 @@ impl Bridge {
             stake_pending: false,
         });
         v.accepting_deposits = false;
+        v.flagged_at = None;
         let market = v.market;
         self.markets.get_mut(&market).expect("market").stake -= stake_drawn;
+    }
+
+    /// Turn the liquidation of a vault whose reported spend was not justified
+    /// into a slash, as if it had been slashed first: `reporter_reward_bps`
+    /// of its collateral to `reporter`, no cap on the rate, and the stake
+    /// drawn again for the larger shortfall. Nothing has been paid out of
+    /// the liquidation, since payouts wait for open reports.
+    pub(crate) fn convert_to_theft(
+        &mut self,
+        vault: VaultId,
+        reason: LiquidationReason,
+        reporter: AccountId,
+        now: Time,
+    ) -> (Collateral, alloc::vec::Vec<Effect>) {
+        let v = &self.vaults[&vault];
+        let l = *v.liquidation().expect("liquidated");
+        let bps = self.params_of(v).expect("market").reporter_reward_bps;
+        let reward = mul_div(v.collateral, u128::from(bps), 10_000, false).expect("bps <= 10_000");
+        let token = self.token_of(v).expect("vault's token");
+        let market = v.market;
+        let collateral = v.collateral - reward;
+        // Give the stake back, then draw it again for the new shortfall.
+        self.markets.get_mut(&market).expect("market").stake += l.stake_left;
+        self.vaults.get_mut(&vault).expect("checked").collateral = collateral;
+        let drawn = self.shortfall_stake(&self.vaults[&vault], l.obligations, collateral, now);
+        let stake = *drawn.as_ref().unwrap_or(&0);
+        self.markets.get_mut(&market).expect("market").stake -= stake;
+        if let VaultStatus::Liquidated(l) = &mut self.vaults.get_mut(&vault).expect("checked").status {
+            l.reason = reason;
+            l.collateral = collateral;
+            l.cap_per_xmr = None;
+            l.stake_drawn = stake;
+            l.stake_left = stake;
+            l.stake_pending = drawn.is_err();
+            l.reporter = Some(reporter);
+        }
+        (reward, pay(token, reporter, reward))
     }
 
     /// Draw the first-loss stake for a slashed vault whose stake price was
     /// stale when it was slashed (anyone may call): the shortfall of its
     /// collateral at liquidation against what it owed then, at the current
-    /// prices. Claims settled before this got no share of it; what they leave
-    /// goes back to the market at the sweep.
+    /// prices, up to its share. Claims settled before this got no share of
+    /// it; what they leave goes back to the market at the sweep.
     pub fn draw_stake(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<Collateral>, Error> {
         let v = self.vault_ref(vault)?;
         let l = *v.liquidation().ok_or(Error::VaultNotLiquidated)?;
         if !l.stake_pending || l.swept {
             return Err(Error::WrongStatus);
         }
-        let drawn = self.shortfall_stake(v.market, v.collateral_index, l.obligations, l.collateral, ctx.now)?;
+        self.check_payouts(v)?;
+        let drawn = self.shortfall_stake(v, l.obligations, l.collateral, ctx.now)?;
         let market = v.market;
         self.markets.get_mut(&market).expect("market").stake -= drawn;
         if let VaultStatus::Liquidated(l) = &mut self.vaults.get_mut(&vault).expect("checked").status {
@@ -94,35 +143,81 @@ impl Bridge {
         Ok(Outcome { value: drawn, effects: vec![] })
     }
 
+    /// Flag a vault below its liquidation ratio, or clear its flag if it is
+    /// above it again (anyone may call). Returns whether it is flagged.
+    ///
+    /// A flag lets anyone liquidate the vault from `liquidation_delay` after
+    /// it to twice that, if a price set since the flag still shows the
+    /// breach. Meanwhile the operator may add collateral, which clears the
+    /// flag once the vault is healthy. So one price print cannot liquidate a
+    /// vault. A lapsed flag is set again.
+    pub fn flag_undercollateralized(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<bool>, Error> {
+        let v = self.active_vault(vault)?;
+        let under = self.below_liquidation_ratio(v, ctx.now)?;
+        let delay = self.params_of(v)?.liquidation_delay;
+        let flag = match v.flagged_at {
+            Some(t) if under && ctx.now <= t.saturating_add(delay.saturating_mul(2)) => Some(t),
+            _ if under => Some(ctx.now),
+            _ => None,
+        };
+        self.vaults.get_mut(&vault).expect("checked").flagged_at = flag;
+        Ok(Outcome { value: flag.is_some(), effects: vec![] })
+    }
+
+    /// Whether `v` owes something and its collateral is below its
+    /// liquidation ratio, at a fresh price.
+    pub(crate) fn below_liquidation_ratio(&self, v: &Vault, now: Time) -> Result<bool, Error> {
+        let price = self.vault_price(v, now)?;
+        let ratio = self.collateral_of(v)?.spec.liquidation_ratio_bps;
+        Ok(v.liable() > 0 && v.collateral < required_collateral(v.liable(), ratio, price)?)
+    }
+
     /// Liquidate a vault whose collateral is below its liquidation ratio (anyone may call).
     ///
+    /// The vault must have been flagged ([`Bridge::flag_undercollateralized`])
+    /// between `liquidation_delay` and twice that ago, and a price set since
+    /// must still show the breach; with no delay, no flag is needed.
     /// Obligations are then settled at the pro-rata rate, but at most the
     /// current price plus the penalty per XMR; the operator gets the rest. If
     /// the collateral is worth less than the obligations, the market's stake
-    /// makes up the difference, as far as it goes.
+    /// makes up the difference, up to the vault's share of it.
+    ///
+    /// An open spend report does not stop it: its payouts wait until every
+    /// report is settled, and a slash turns it into a theft liquidation.
     pub fn liquidate_undercollateralized(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
         self.check_no_slash_pending(vault, ctx.now)?;
         let v = self.active_vault(vault)?;
-        let price = self.fresh_price(v.market, v.collateral_index, ctx.now)?;
-        let obligations = v.liable();
-        let ratio = self.collateral_of(v)?.spec.liquidation_ratio_bps;
-        if obligations == 0 || v.collateral >= required_collateral(obligations, ratio, price)? {
+        let delay = self.params_of(v)?.liquidation_delay;
+        if delay > 0 {
+            let t = v.flagged_at.ok_or(Error::NotFlagged)?;
+            if ctx.now < t.saturating_add(delay) {
+                return Err(Error::DeadlineNotPassed);
+            }
+            if ctx.now > t.saturating_add(delay.saturating_mul(2)) {
+                return Err(Error::NotFlagged);
+            }
+            let set = self.collateral_of(v)?.price.ok_or(Error::NoPrice)?.updated_at;
+            if set <= t {
+                return Err(Error::BreachNotConfirmed);
+            }
+        }
+        if !self.below_liquidation_ratio(v, ctx.now)? {
             return Err(Error::NotUndercollateralized);
         }
+        let price = self.vault_price(v, ctx.now)?;
         let cap = penalised(price, self.params_of(v)?.penalty_bps)?;
         let drawn = self.stake_to_draw(vault, v.collateral, ctx.now)?;
         self.liquidate(vault, LiquidationReason::Undercollateralized, Some(cap), drawn, None);
         Ok(Outcome { value: (), effects: vec![] })
     }
 
-    /// Refuse a liquidation that would pre-empt a slash: a spend report is
-    /// open, or a handover paid to the vault is past its key image deadline.
-    /// A liquidation caps what holders are paid and returns the rest to the
-    /// operator, so a thief would otherwise liquidate its own vault first.
+    /// Refuse a liquidation that would pre-empt a slash: a handover paid to
+    /// the vault is past its key image deadline. A liquidation caps what
+    /// holders are paid and returns the rest to the operator, so a thief
+    /// would otherwise liquidate its own vault first. (An open spend report
+    /// does not block it: the liquidation's payouts wait for the report
+    /// instead, and a slash converts it.)
     fn check_no_slash_pending(&self, vault: VaultId, now: Time) -> Result<(), Error> {
-        if self.vault_ref(vault)?.open_challenges > 0 {
-            return Err(Error::OpenChallenge);
-        }
         let overdue = self
             .handovers
             .values()
@@ -133,50 +228,48 @@ impl Bridge {
         Ok(())
     }
 
-    /// Liquidate a removed vault that still owes zXMR at its removal deadline
-    /// (anyone may call). What it owes is settled as for an
-    /// under-collateralised vault, at most the price plus the penalty plus the
-    /// removal penalty per XMR. Refused while a spend report is open or a
-    /// handover paid to it is past its key image deadline.
-    pub fn liquidate_removed(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
+    /// Liquidate a vault winding down (left or removed) that still owes zXMR
+    /// at its deadline (anyone may call; not while the light client is
+    /// behind, see `max_chain_lag`). What it owes is settled as for an
+    /// under-collateralised vault, at most the price plus the penalty plus
+    /// the removal penalty per XMR, under the rules frozen when it started to
+    /// wind down. Refused while a handover paid to it is past its key image
+    /// deadline.
+    pub fn liquidate_exited(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
         self.check_no_slash_pending(vault, ctx.now)?;
         let v = self.active_vault(vault)?;
-        let Some(Exit::Removed { deadline }) = v.exit else {
-            return Err(Error::WrongStatus);
-        };
-        if ctx.now <= deadline {
-            return Err(Error::DeadlineNotPassed);
-        }
+        let deadline = v.exit.as_ref().ok_or(Error::WrongStatus)?.deadline;
+        self.check_deadline(ctx, v, deadline)?;
         if v.liable() == 0 {
             return Err(Error::WrongStatus);
         }
         let params = self.params_of(v)?;
-        let price = self.fresh_price(v.market, v.collateral_index, ctx.now)?;
+        let price = self.vault_price(v, ctx.now)?;
         let cap = penalised(price, params.penalty_bps + params.removal_penalty_bps)?;
         let drawn = self.stake_to_draw(vault, v.collateral, ctx.now)?;
-        self.liquidate(vault, LiquidationReason::Removed, Some(cap), drawn, None);
+        self.liquidate(vault, LiquidationReason::Expired, Some(cap), drawn, None);
         Ok(Outcome { value: (), effects: vec![] })
     }
 
-    /// Settle a removed vault before its deadline (its operator only): what it
-    /// owes is paid in collateral at the current price, with no penalty, and
-    /// the operator keeps its reserve's XMR and gets the rest of its
-    /// collateral back once everything is settled.
+    /// Settle a vault winding down before its deadline (its operator only):
+    /// what it owes is paid in collateral at the current price, with no
+    /// penalty, and the operator keeps its reserve's XMR and gets the rest of
+    /// its collateral back once everything is settled.
     ///
-    /// The removal penalty is for operators that ignore a removal. Without
-    /// this way out, a curator holding the market's zXMR could remove an
-    /// operator, block every handover by lowering the other caps, and collect
-    /// the penalty itself.
-    pub fn settle_removed(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
+    /// This is how an operator leaves a market whose holders keep their
+    /// zXMR, or whose curator is about to change its rules: [`Bridge::leave`]
+    /// freezes the rules for its vault, and this settles. The removal penalty
+    /// is for operators that let their deadline pass. Without this way out,
+    /// a curator holding the market's zXMR could remove an operator, block
+    /// every handover by lowering the other caps, and collect the penalty
+    /// itself.
+    pub fn settle_exit(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
         self.check_no_slash_pending(vault, ctx.now)?;
         let v = self.operated(ctx, vault)?;
-        if !matches!(v.exit, Some(Exit::Removed { .. })) {
+        if v.exit.is_none() || v.liable() == 0 {
             return Err(Error::WrongStatus);
         }
-        if v.liable() == 0 {
-            return Err(Error::WrongStatus);
-        }
-        let cap = self.fresh_price(v.market, v.collateral_index, ctx.now)?;
+        let cap = self.vault_price(v, ctx.now)?;
         let drawn = self.stake_to_draw(vault, v.collateral, ctx.now)?;
         self.liquidate(vault, LiquidationReason::Settled, Some(cap), drawn, None);
         Ok(Outcome { value: (), effects: vec![] })
@@ -202,6 +295,7 @@ impl Bridge {
         if amount > v.issued {
             return Err(Error::ExceedsIssued);
         }
+        self.check_payouts(v)?;
         let paid = liquidation_share(l, amount, v.collateral)?;
         let mut effects = vec![Effect::BurnZxmr { market: v.market, from: ctx.caller, amount }];
         effects.extend(self.pay_out(v, ctx.caller, paid));
@@ -222,8 +316,9 @@ impl Bridge {
         if v.obligations() > 0 || v.to_be_received > 0 {
             return Err(Error::ObligationsOutstanding);
         }
+        self.check_payouts(v)?;
         let to = match l.reason {
-            LiquidationReason::Undercollateralized | LiquidationReason::Removed | LiquidationReason::Settled => {
+            LiquidationReason::Undercollateralized | LiquidationReason::Expired | LiquidationReason::Settled => {
                 v.operator
             }
             LiquidationReason::Theft { .. } | LiquidationReason::UnregisteredHandover { .. } => {

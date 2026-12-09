@@ -52,6 +52,8 @@ pub struct World {
     pub market: MarketId,
     pub vault: VaultId,
     pub reserve_wallet: SimWallet,
+    /// The light client's tip time the bridge is told, if any.
+    pub monero_tip: Option<Time>,
 }
 
 impl World {
@@ -82,6 +84,7 @@ impl World {
             market: 0,
             vault: 0,
             reserve_wallet,
+            monero_tip: None,
         };
         let collaterals = vec![spec(TOKEN, FEED), spec(TOKEN2, FEED2)];
         w.market = w.run(CURATOR, |b, ctx, _| b.open_market(ctx, params, collaterals, 0, STAKE)).unwrap();
@@ -115,7 +118,7 @@ impl World {
     }
 
     pub fn ctx(&self, who: u8) -> Context {
-        Context { caller: acct(who), now: self.now }
+        Context { caller: acct(who), now: self.now, monero_tip: self.monero_tip }
     }
 
     /// Run an operation as `who`, executing its effects. A refused operation
@@ -162,6 +165,17 @@ impl World {
 
     pub fn advance(&mut self, dt: Time) {
         self.now += dt;
+    }
+
+    /// Liquidate an under-collateralised vault: flag it, wait out the
+    /// market's `liquidation_delay`, confirm the price (both tokens, as
+    /// `set_price` sets them, at `price`) and liquidate.
+    pub fn liquidate(&mut self, vault: VaultId, price: u128) -> Result<(), Error> {
+        let flagged = self.run(WATCHER, |b, ctx, _| b.flag_undercollateralized(ctx, vault))?;
+        assert!(flagged, "the vault is under its liquidation ratio");
+        self.advance(self.params().liquidation_delay);
+        self.set_price(price);
+        self.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault))
     }
 
     /// Mine `tx` and enough blocks on top to confirm it.

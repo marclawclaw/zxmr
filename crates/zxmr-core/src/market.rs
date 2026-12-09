@@ -4,7 +4,8 @@ use crate::{
     params::MAX_COLLATERALS,
     state::{done, value},
     AccountId, Approval, Bridge, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context, Effect, Error,
-    Exit, Market, MarketCollateral, MarketId, MarketParams, Outcome, PendingChange, Piconero, Price, Time, VaultStatus,
+    Exit, ExitKind, Market, MarketCollateral, MarketId, MarketParams, Outcome, PendingChange, Piconero, Price, Time,
+    VaultStatus,
 };
 
 impl Bridge {
@@ -46,6 +47,7 @@ impl Bridge {
                 stake,
                 approvals: BTreeMap::new(),
                 pending: BTreeMap::new(),
+                caught_up_since: 0,
             },
         );
         Ok(Outcome { value: id, effects: lock(token, ctx.caller, stake) })
@@ -81,6 +83,9 @@ impl Bridge {
             Change::ApproveOperator { cap, .. } if *cap == 0 => return Err(Error::InvalidParams),
             Change::SetParams(p) => p.validate()?,
             Change::ListCollateral(c) => c.validate()?,
+            Change::SetFeed { index, .. } if usize::from(*index) >= m.collaterals.len() => {
+                return Err(Error::UnknownCollateral)
+            }
             _ => {}
         }
         let executable_at = ctx.now.saturating_add(m.params.timelock);
@@ -128,6 +133,11 @@ impl Bridge {
                     return Err(Error::DuplicateCollateral);
                 }
                 next.collaterals.push(MarketCollateral { spec, price: None, retired: false });
+            }
+            Change::SetFeed { index, feed } => {
+                let c = next.collaterals.get_mut(usize::from(index)).ok_or(Error::UnknownCollateral)?;
+                // The last price stays until the new feed sets one.
+                c.spec.feed = feed;
             }
             Change::Unstake { amount } => {
                 next.stake = next.stake.checked_sub(amount).ok_or(Error::InsufficientStake)?;
@@ -213,7 +223,9 @@ impl Bridge {
 
     /// Remove an operator from the market at once (curator only). Its
     /// approval goes, and its vault, if it has one, stops taking deposits and
-    /// must owe nothing by the removal deadline, `removal_notice` from now.
+    /// must owe nothing by the removal deadline, `removal_notice` from now:
+    /// it winds down as if its operator had left, under the rules in force
+    /// now. A vault already winding down keeps its deadline and rules.
     pub fn remove_operator(
         &mut self,
         ctx: &Context,
@@ -221,7 +233,11 @@ impl Bridge {
         operator: AccountId,
     ) -> Result<Outcome<()>, Error> {
         let m = self.curated(ctx, market)?;
-        let deadline = ctx.now.saturating_add(m.params.removal_notice);
+        let exit = Exit {
+            kind: ExitKind::Removed,
+            deadline: ctx.now.saturating_add(m.params.removal_notice),
+            params: m.params.clone(),
+        };
         let vault = self.operator_vault(market, &operator);
         if !m.approvals.contains_key(&operator) && vault.is_none() {
             return Err(Error::NotApproved);
@@ -229,8 +245,11 @@ impl Bridge {
         self.markets.get_mut(&market).expect("checked").approvals.remove(&operator);
         if let Some(id) = vault {
             let v = self.vaults.get_mut(&id).expect("found");
-            if v.status == VaultStatus::Active && !matches!(v.exit, Some(Exit::Removed { .. })) {
-                v.exit = Some(Exit::Removed { deadline });
+            if v.status == VaultStatus::Active {
+                match &mut v.exit {
+                    Some(e) => e.kind = ExitKind::Removed,
+                    None => v.exit = Some(exit),
+                }
                 v.accepting_deposits = false;
             }
         }

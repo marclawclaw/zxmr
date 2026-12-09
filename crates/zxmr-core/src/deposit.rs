@@ -154,6 +154,7 @@ impl Bridge {
         let requested = d.requested;
         let late = match v.liquidation() {
             Some(l) => {
+                self.check_payouts(v)?;
                 let reserved = liquidation_share(l, saturating_u64(v.liable()), v.collateral)?.0;
                 let share = liquidation_share(l, credit, v.collateral)?.0;
                 Some((share.min(v.collateral - reserved), d.bond))
@@ -247,8 +248,8 @@ impl Bridge {
             return Err(Error::WrongStatus);
         };
         let v = self.vault_ref(d.vault)?;
-        if v.status == VaultStatus::Active && ctx.now <= deadline {
-            return Err(Error::DeadlineNotPassed);
+        if v.status == VaultStatus::Active {
+            self.check_deadline(ctx, v, deadline)?;
         }
         let paid = self.default_payout(v, credit, ctx.now)?;
         let token = self.token_of(v).expect("vault's token");
@@ -263,16 +264,15 @@ impl Bridge {
     }
 
     /// Release an unpaid deposit request `payment_grace` after its deadline
-    /// (anyone may call). The depositor's bond goes to the operator.
+    /// (anyone may call), and not while the light client is behind (see
+    /// `max_chain_lag`). The depositor's bond goes to the operator.
     pub fn cancel_deposit(&mut self, ctx: &Context, deposit: RequestId) -> Result<Outcome<()>, Error> {
         let d = self.deposits.get(&deposit).ok_or(Error::UnknownRequest)?;
         let DepositStatus::AwaitingPayment { deadline } = d.status else {
             return Err(Error::WrongStatus);
         };
         let v = self.vault_ref(d.vault)?;
-        if ctx.now <= deadline.saturating_add(self.params_of(v)?.payment_grace) {
-            return Err(Error::DeadlineNotPassed);
-        }
+        self.check_deadline(ctx, v, deadline.saturating_add(self.params_of(v)?.payment_grace))?;
         let (vault, requested, bond) = (d.vault, d.requested, d.bond);
         let (operator, token) = (v.operator, self.token_of(v).expect("vault's token"));
         self.take_bond(token, bond);
