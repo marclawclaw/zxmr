@@ -48,6 +48,11 @@ pub enum Instruction {
         tx_root: Hash,
         tx_count: u64,
     },
+    /// Delete blocks of forks that start deeper than the light client's fork
+    /// bound (anyone). Returns how many were deleted.
+    PruneFork {
+        blocks: Vec<Hash>,
+    },
 
     OpenMarket {
         params: MarketParams,
@@ -358,6 +363,11 @@ impl Program {
             self.finish();
             return Ok(Outcome { value: Returned::Block(hash), effects: Vec::<Effect>::new() });
         }
+        if let I::PruneFork { blocks } = instruction {
+            let pruned = self.chain.prune_fork(&blocks)?;
+            self.finish();
+            return Ok(Outcome { value: Returned::Amount(u128::from(pruned)), effects: Vec::<Effect>::new() });
+        }
         let outcome = self.dispatch(ctx, instruction)?;
         self.finish();
         Ok(outcome)
@@ -378,7 +388,7 @@ impl Program {
             Outcome { value: o.value.into(), effects: o.effects }
         }
         Ok(match instruction {
-            I::SubmitHeader { .. } => unreachable!("handled above"),
+            I::SubmitHeader { .. } | I::PruneFork { .. } => unreachable!("handled above"),
             I::OpenMarket { params, collaterals, stake_index, stake } => {
                 out(b.open_market(ctx, params, collaterals, stake_index, stake)?)
             }

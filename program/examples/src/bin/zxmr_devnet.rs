@@ -39,8 +39,7 @@ fn main() {
             let mut params = MarketParams::with_defaults(1000);
             params.timelock = 30_000;
             params.min_stake_bps = 0;
-            let spec =
-                CollateralSpec { token, feed: curator, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+            let spec = CollateralSpec { token, feed: curator, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
             print_ix(&Instruction::OpenMarket { params, collaterals: vec![spec], stake_index: 0, stake: 1_000_000 });
         }
         Some("register-vault") => {
@@ -58,10 +57,9 @@ fn main() {
         }
         Some("state-account") => println!("{}", bs58::encode(state_account(&account(arg(1)))).into_string()),
         Some("hex") => println!("{}", hex::encode(account(arg(1)))),
-        Some("now") => println!(
-            "{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
-        ),
+        Some("now") => {
+            println!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis())
+        }
         Some("decode") => {
             let bytes = hex::decode(arg(1).trim()).expect("hex");
             let r: Root = borsh::from_slice(&bytes).expect("a zxmr root");

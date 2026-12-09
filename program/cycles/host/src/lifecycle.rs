@@ -90,6 +90,20 @@ pub fn steps() -> Vec<Step> {
     let (header, tx_root, tx_count) = r.sim.submission(&block);
     r.run(Some("SubmitHeader"), operator, Instruction::SubmitHeader { header, tx_root, tx_count });
 
+    // A three-block fork that ties the main chain, left behind until it is
+    // past the fork bound, then pruned.
+    r.sim.mine_empty(3);
+    let mut parent = *r.sim.chain.main_hash(r.sim.chain.tip().height - 3).unwrap();
+    let mut fork = Vec::new();
+    for _ in 0..3 {
+        parent = r.sim.mine_on(parent, &[]);
+        fork.push(parent);
+    }
+    r.sim.mine_empty(zxmr_monero::chain::DEFAULT_MAX_FORK_DEPTH + 1);
+    r.program.chain = r.sim.chain.clone();
+    r.now = r.sim.chain.tip().timestamp;
+    r.run(Some("PruneFork (3 blocks)"), holder, Instruction::PruneFork { blocks: fork });
+
     let mut params = MarketParams::with_defaults(1);
     params.timelock = 10;
     let spec =

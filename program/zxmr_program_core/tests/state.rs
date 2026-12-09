@@ -70,6 +70,45 @@ fn anyone_extends_the_chain_with_a_few_records_a_header() {
     assert_eq!(lez.root.head.chain.tip.hash, relay.chain.tip().hash);
 }
 
+/// A fork that falls past the deployment's fork bound is pruned by anyone,
+/// claiming only its own records, which go.
+#[test]
+fn anyone_prunes_a_deep_fork() {
+    let mut lez = Emulated::initialize();
+    let mut relay = Relay::new();
+    let depth = lez.root.head.chain.max_fork_depth;
+    assert_eq!(depth, devnet::checkpoint().max_fork_depth);
+    let send = |lez: &mut Emulated, ix: Instruction| lez.send(|s| s.execute([3; 32], 1, ix.clone()).map(drop));
+    let fork_point = relay.chain.tip().hash;
+    for _ in 0..3 {
+        let ix = relay.next(&[]);
+        send(&mut lez, ix).unwrap();
+    }
+    let mut fork = Vec::new();
+    let mut parent = fork_point;
+    for _ in 0..2 {
+        let ix = relay.next_on(parent, &[]);
+        send(&mut lez, ix).unwrap();
+        parent = relay.last;
+        fork.push(parent);
+    }
+    assert_ne!(lez.root.head.chain.tip.hash, fork[1], "the fork stays lighter");
+    let prune = Instruction::PruneFork { blocks: fork.clone() };
+    assert_eq!(
+        send(&mut lez, prune.clone()),
+        Err(Refusal::Bridge(zxmr_core::Error::Monero(zxmr_monero::Error::NotPrunable)))
+    );
+    for _ in 0..depth {
+        let ix = relay.next(&[]);
+        send(&mut lez, ix).unwrap();
+    }
+    let fork_records = |lez: &Emulated| lez.records.keys().filter(|k| fork.iter().any(|h| k.ends_with(h))).count();
+    assert_eq!(fork_records(&lez), 4);
+    let claimed = send(&mut lez, prune).unwrap();
+    assert_eq!(fork_records(&lez), 0);
+    assert!(claimed <= 6, "pruning two blocks claims {claimed} records");
+}
+
 #[test]
 fn a_record_not_claimed_cannot_be_used() {
     let lez = Emulated::initialize();
