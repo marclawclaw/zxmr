@@ -354,6 +354,9 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   checkable?
 * Is a deposit fee enough to pay operators for locking collateral, or do
   redemptions need a fee too, as in interBTC?
+* Should zXMR be split into curated markets, each with its own token, curator
+  and operators? See [Curated markets](docs/curated-markets.md), which also
+  covers adding and removing operators.
 
 ## Implementation
 
