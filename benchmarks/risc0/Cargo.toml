@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = ["common", "host", "methods"]
+
+[profile.release]
+debug = 1

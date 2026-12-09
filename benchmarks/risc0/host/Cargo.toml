@@ -1,0 +1,19 @@
+[package]
+name = "zxmr-risc0-bench-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "zxmr-risc0-bench"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+methods = { package = "zxmr-risc0-bench-methods", path = "../methods" }
+monero-oxide = { version = "0.1", features = ["std"] }
+rand = "0.8"
+risc0-zkvm = { version = "=3.1.0", default-features = false, features = ["client"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zxmr-monero = { path = "../../../crates/zxmr-monero", features = ["sim"] }
+zxmr-risc0-bench-common = { path = "../common" }
