@@ -9,11 +9,23 @@ at splitting the bridge into **markets**. Each market has a **curator**, its
 own zXMR token and its own policy. Most of it is about the part that is hard on
 Monero: adding and removing operators.
 
+## Decisions
+
+* **Permissionless.** Anyone may open a market by posting a first-loss stake;
+  nobody approves curators. The protocol has no admin: the bridge-wide floors
+  below are constants of the program, and every other setting belongs to a
+  market and its curator.
+* **Several collateral tokens per market,** to spread risk across assets. Each
+  has its own price feed and ratios, and each vault posts one of them.
+* **The curator sets its first-loss minimum.**
+* **A removed operator that misses its deadline pays a removal penalty,** on
+  top of the default premium, to holders.
+
 ## Roles
 
 | Role | Does | Cannot |
 |---|---|---|
-| **Curator** | Opens a market, approves operators and their caps, sets the market's parameters, stakes first-loss collateral, starts operator removals, earns a share of fees | Touch any reserve's XMR or any vault's collateral; change a parameter without the timelock, except to lower risk |
+| **Curator** | Opens a market (anyone may), approves operators and their caps, sets the market's parameters, stakes first-loss collateral, starts operator removals, earns a share of fees | Touch any reserve's XMR or any vault's collateral; change a parameter without the timelock, except to lower risk |
 | **Operator** | Runs one vault in one market: reserve wallet, collateral, deposit terms | Take deposits beyond its cap, or in a market that has not approved it |
 | **Holder** | Holds one market's zXMR; redeems against that market's vaults | Redeem against another market |
 | **Anyone** | Reports spends, slashes, liquidates, executes timelocked changes | |
@@ -29,10 +41,13 @@ into the curator because they only ever lower risk.
 Market {
     id, curator,
     token,                 // this market's zXMR (mint authority: a program PDA)
-    collateral_token, oracle,   // fixed at creation
-    params,                // ratios, penalty, periods, max bond, as Params today
+    collaterals: [ Collateral { token, price_feed, secure_ratio_bps,
+                                liquidation_ratio_bps } ],
+    params,                // penalty, periods, max bond, as Params today
+    removal_penalty_bps,   // paid by a removed vault that misses its deadline
     curator_share_bps,     // the curator's share of each operator fee
-    stake,                 // the curator's first-loss collateral
+    stake,                 // the curator's first-loss collateral, per token
+    min_stake_bps,         // the stake the curator commits to, per unit of supply
     timelock,              // delay before risk-raising changes take effect
     operators: { operator -> Approval { cap, status } },
     pending: [ (change, executable_at) ],
@@ -42,29 +57,50 @@ Market {
 * **The token.** Each market mints its own zXMR, so holders choose a curator
   and carry only its operators' risk. Liquidity splits across markets; a few
   large curators would keep that manageable, as with stETH and rETH.
-* **Collateral and oracle** are fixed when the market opens. Changing them under
-  live vaults would revalue every position at once.
-* **Bridge-wide floors** stay with the protocol: the minimum confirmations,
-  the longest periods and the smallest timelock. A curator can be stricter,
-  never looser.
+* **Collateral.** A market accepts several collateral tokens, each with its own
+  price feed and ratios (a volatile token needs a higher ratio). Each vault
+  posts one of them, chosen at registration, as interBTC vaults do. A crash of
+  one token then hits only the vaults backed by it, and their liquidation
+  stays simple: one price, one asset. A basket per vault would spread risk
+  further but needs a combined valuation and a liquidation order; one token per
+  vault is enough to start.
+* **Price feeds.** The curator names each token's price feed when adding it:
+  an oracle program's price account, read by the program. Holders trust the
+  curator's choice of feed as they trust its choice of operators. A token's
+  feed cannot be changed: the curator adds the token again with a new feed and
+  retires the old entry.
+* **Adding and retiring collateral.** Adding a token is timelocked. Retiring
+  one takes effect at once: vaults backed by it take no more deposits and wind
+  down as in [Removing an operator](#removing-an-operator).
+* **Bridge-wide floors** are constants of the program, since nobody may change
+  them: the minimum confirmations, the shortest and longest periods, the
+  smallest timelock. A curator can be stricter, never looser.
+* **No protocol treasury.** After a theft, what is left of a slashed vault
+  once every obligation is settled is rounding dust; it joins the market's
+  stake.
 * **Fees.** The operator fee (see the README) is split at mint:
   `curator_share_bps` of it to the curator, the rest to the operator.
 
 ### First-loss stake
 
-The curator locks collateral in the market. When a liquidation leaves holders
-short, because a vault's collateral was worth less than what it owed when it was
-liquidated, the stake pays the shortfall before holders lose anything:
+Opening a market takes a stake: the curator locks collateral, in any of the
+market's tokens. When a liquidation leaves holders short, because a vault's
+collateral was worth less than what it owed when it was liquidated, the stake
+pays the shortfall before holders lose anything:
 
 ```text
-shortfall = value(obligations at the liquidation price) - collateral
-from_stake = min(shortfall, market.stake)
+shortfall = value(obligations at the liquidation price) - value(collateral)
+from_stake = the stake, up to the shortfall's value at the feeds' prices
 ```
 
 The stake is what makes the curator monitor: it pays for a liquidation that
-came too late. A market below `min_stake_bps` of its supply takes no deposits,
-and the curator withdraws stake only through the timelock, and never below the
-minimum while the market has supply.
+came too late.
+
+The curator chooses `min_stake_bps`, the stake it commits per unit of supply,
+and holders judge a market partly by it. A market whose stake is below that
+minimum takes no deposits. The curator may raise the minimum at once, lower it
+only through the timelock, and withdraw stake only through the timelock and
+never below the minimum while the market has supply.
 
 ### Timelock
 
@@ -75,8 +111,13 @@ longer than a redemption takes (`redemption_period` plus the confirmations),
 so a holder who disagrees can redeem first.
 
 Changes that only lower risk take effect at once: lowering a cap, stopping a
-vault's deposits, starting a removal, adding stake. Tightening a ratio is
-timelocked even so, since it can make vaults liquidatable overnight.
+vault's deposits, starting a removal, retiring a collateral token, adding
+stake, raising the stake minimum.
+
+The timelock also protects operators. Changes that cost them are timelocked even
+when they lower holders' risk, so an operator can leave before they apply:
+tightening a ratio (it can make vaults liquidatable overnight), raising the
+removal penalty or the curator's share.
 
 ## Adding an operator
 
@@ -213,15 +254,21 @@ handovers in progress, no open spend report), its operator closes it:
 
 If a removed vault still owes something at its removal deadline, anyone may
 liquidate it, as for an under-collateralised vault: everything it still owes
-is paid in collateral at the price plus the penalty, capped as today, and what
-is left goes back to the operator. The operator keeps the XMR in its reserve: in
-effect it is bought out at a premium. The curator gains nothing from a removal,
-so it has no reason to remove operators to profit from them.
+is paid in collateral at the price plus the default penalty plus
+`removal_penalty_bps`, and what is left goes back to the operator. The
+operator keeps the XMR in its reserve: in effect it is bought out at a premium,
+and the removal penalty makes waiting for the deadline cost more than winding
+down. The penalty goes to holders, through the liquidation rate, never to the
+curator, so a curator gains nothing by removing operators.
 
 ## What changes in the library
 
-* A `Market` type and `MarketId`; `Vault` gains `market` and the approval
-  status. `Params` moves into the market, with bridge-wide floors beside it.
+* A `Market` type and `MarketId`; `Vault` gains `market`, its collateral token
+  and the approval status. `Params` moves into the market, with bridge-wide
+  floors as constants. The admin, the single oracle account and the treasury
+  go: each collateral entry reads its own price feed.
+* Collateral amounts and effects name their token:
+  `LockCollateral { token, from, amount }`, and so on.
 * Token effects name the market: `MintZxmr { market, to, amount }`, and so on.
   On LEZ each market's token definition is a PDA seeded by the market id.
 * New operations: `open_market`, `approve_operator`, `set_cap`,
@@ -235,13 +282,7 @@ so it has no reason to remove operators to profit from them.
 
 ## Open questions
 
-* **Who may open a market?** Anyone with the minimum stake (permissionless
-  curation, as on Morpho), or only curators the protocol admin approves?
-* **Collateral per market or one for the bridge?** Per market lets a curator
-  pick a sounder asset, but every asset needs a price feed on LEZ.
-* **How large must the first-loss stake be?** A share of the market's supply,
-  fixed by the protocol or by the curator?
-* **Does a removed operator pay a penalty** when it misses the removal deadline,
-  or only the default premium holders already get?
+* **Price feeds on LEZ.** The only oracle program today derives prices from LEZ
+  AMM pools; there is no feed for XMR. Each collateral token needs one.
 * **One token per market, or a wrapper** that turns several markets' zXMR into
   one token for exchanges, at the cost of sharing their risk again?
