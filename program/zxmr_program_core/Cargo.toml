@@ -1,0 +1,23 @@
+[package]
+name = "zxmr_program_core"
+description = "Messages, state and token ledger of the zXMR LEZ program, shared by the guest and host tools."
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[features]
+default = []
+# A synthetic Monero chain for devnets and tests.
+devnet = ["dep:monero-oxide"]
+
+[dependencies]
+zxmr-core = { path = "../../crates/zxmr-core" }
+zxmr-monero = { path = "../../crates/zxmr-monero" }
+lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
+borsh = { version = "1.5", features = ["derive"] }
+sha2 = "0.10"
+monero-oxide = { version = "0.1", optional = true }
+
+[dev-dependencies]
+zxmr_program_core = { path = ".", features = ["devnet"] }
+lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["host"] }

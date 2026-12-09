@@ -1,0 +1,24 @@
+[package]
+name = "zxmr-guest"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[[bin]]
+name = "zxmr"
+path = "src/bin/zxmr.rs"
+
+[dependencies]
+lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
+risc0-zkvm = { version = "3.1.0", default-features = false, features = ["std"] }
+zxmr_program_core = { path = "../../zxmr_program_core" }
+zxmr-core = { path = "../../../crates/zxmr-core" }
+borsh = "1.5"
+
+[profile.release]
+overflow-checks = true
+
+# Not yet risc0's accelerated curve25519-dalek, as LEZ's own guests use: it
+# needs risc0's crypto-bigint patch, and monero-ed25519's constants do not
+# build with that.

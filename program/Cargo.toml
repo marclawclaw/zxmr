@@ -1,0 +1,17 @@
+# The zXMR LEZ program, against LEZ v0.4.1. A workspace of its own, separate
+# from the library's at the repository root, because it pins LEZ's
+# dependency versions; the guest (methods/guest) is a third, built for risc0.
+[workspace]
+members = [
+    "zxmr_program_core",
+    "methods",
+    "examples",
+    "smoke",
+]
+exclude = [
+    "methods/guest",
+]
+resolver = "2"
+
+[profile.release]
+overflow-checks = true

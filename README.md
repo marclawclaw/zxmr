@@ -553,8 +553,9 @@ and build for the RISC Zero guest target with Rust 1.88:
 
 ### Architecture
 
-The two crates exist in this repository. Dashed boxes, and the program that
-will wrap the crates, are the next phase.
+The two crates exist in this repository, and a prototype of the program that
+wraps them (see [below](#the-lez-program-prototype)). Dashed boxes are the
+next phase.
 
 ```mermaid
 flowchart LR
@@ -702,12 +703,37 @@ exported key image verifies. The light client follows the real blocks and
 computes the same hashes as monerod. Regtest fixes the difficulty at 1, so
 proof of work is checked only on the mainnet fixtures.
 
+### The LEZ program (prototype)
+
+[`program/`](program) wraps `zxmr_core::Program` as a LEZ v0.4.1 actor
+program, deployed and driven on a local sequencer by its smoke test. Its
+README gives the interface: the borsh messages (`Initialize`, `Execute` of a
+borsh `Instruction`, a devnet `Fund`), the state account (the program's PDA
+with seed `"state"`, holding the whole state with `Program` first), signers,
+time and measured gas. It is a prototype in three ways:
+
+* **Trusted relay.** Only one relayer account submits headers, and their
+  proof of work is not checked. That relayer could make the bridge believe
+  any chain. The design target is header verification by LEZ nodes.
+* **Internal ledger.** zXMR and collateral are balances in the program's
+  state, with a faucet; no token-program calls.
+* **The sender supplies the time**, bounded by the transaction's validity
+  window, instead of the program reading LEZ's clock.
+
 ### Not done
 
-* The LEZ program, the Logos core module and the UI.
+* Token-program calls for the bridge's effects, in place of the internal
+  ledger.
+* The state split and pruning described below. Each message decodes and
+  re-encodes the whole state, about 3.2M of a transaction's 10M cycles today,
+  growing with every header.
+* The Logos core module and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
-* Cycle measurements of the verifier in the RISC Zero executor.
+* Instructions that check Monero evidence in the guest. The guest's curve
+  arithmetic is not accelerated, and the first such instruction,
+  `RegisterVault` (a reserve signature), already runs past the 10M-cycle cap
+  on LEZ.
 
 ### Reshaping for LEZ (next step)
 
@@ -740,6 +766,15 @@ cargo build -p zxmr-core --no-default-features --target riscv32imac-unknown-none
 # tools/install-monero.sh fetches a verified release):
 cargo test -p zxmr-core --test regtest -- --ignored
 tools/fetch_fixtures.py 3800000 > crates/zxmr-monero/tests/fixtures/mainnet-3800000.json
+```
+
+The LEZ program is a separate workspace; see [program/README.md](program/README.md)
+for running a local sequencer and the smoke test:
+
+```sh
+cd program
+make guest test                 # the guest (RISC Zero toolchain, no Docker) and its tests
+make smoke PAYER=<funded account>
 ```
 
 Related: [lez-xmr-swap-poc](https://github.com/marclawclaw/lez-xmr-swap-poc), an
