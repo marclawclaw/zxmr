@@ -38,12 +38,13 @@ output the vault holds, any unauthorised spend can be proven on LEZ.
 | **piconero** | The smallest Monero unit: 1 XMR = 10¹² piconero. The library counts XMR and zXMR in piconero. |
 | **Vault** | A Monero address and a pot of collateral on LEZ, run by one operator. It holds deposited XMR and backs the zXMR minted against it. |
 | **Operator** | The LEZ account that opened a vault. It holds the vault wallet's keys, registers key images, pays redemptions and justifies spends. |
-| **Collateral** | The LEZ asset an operator locks in its vault, worth more than the XMR the vault owes. Users are paid from it if the operator fails them. |
+| **Collateral** | The LEZ asset an operator locks in its vault, worth more than the XMR the vault owes. Users are paid from it if the operator fails them. It is one token for the whole bridge, the one the price feed prices: operators do not choose it. |
 | **Obligations** | Everything a vault's collateral backs: zXMR issued, deposits in progress and redemptions not yet paid. |
 | **Secure ratio** | Collateral value over obligations a vault needs to take a deposit or withdraw collateral (150% by default). |
 | **Liquidation ratio** | Below this (120% by default), anyone may liquidate the vault. |
 | **Price** | Collateral per XMR, set by the oracle account. Operations that need it refuse a stale price. |
-| **Deposit** | XMR sent to a vault to mint zXMR. It starts as a **reservation** of the vault's capacity, with a small **bond** from the depositor. |
+| **Deposit** | XMR sent to a vault to mint zXMR. It starts as a **reservation** of the vault's capacity, with a bond from the depositor. |
+| **Bond** | Collateral tokens a depositor locks with a reservation: 1% of the deposit's value by default. Returned once the payment is proven, paid to the operator if the user never pays. |
 | **Redemption** | zXMR burned so that a vault pays the XMR to a Monero address. |
 | **Default** | The operator missed a deadline. The user is paid the XMR's value plus a **penalty** in collateral. |
 | **Output** | A Monero transaction output. A vault's XMR is a set of outputs. |
@@ -106,6 +107,18 @@ confirmed block.
 3. The operator registers the output's key image, with a proof that it is
    correct.
 4. zXMR is minted to the user.
+
+**Why reserve first, and why a bond.** The user must know the vault can back
+the XMR before sending it. Otherwise the XMR could land in a vault whose
+collateral is already used up, and nothing could be minted for it. So a
+reservation holds part of the vault's capacity, and for as long as it is held
+(the payment period plus a grace period, 30 hours by default) nobody else can
+use that capacity. Without a cost, anyone could reserve a vault's whole
+capacity and never pay, shutting it to deposits for free. The bond makes that
+cost something. The user locks it in the collateral token, 1% of the deposit's
+value at the current price by default (`deposit_bond_bps`). It comes back as
+soon as the payment is proven. If the user never pays, the operator gets it
+for the capacity it held idle.
 
 Step 3 needs the operator's spend key, so an operator could receive XMR and stay
 silent. If the key image is not registered by a deadline, the user is paid from
