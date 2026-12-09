@@ -94,11 +94,12 @@ impl Bridge {
         Ok(done(()))
     }
 
-    /// Terms are valid if the fee is at most the bond, and the bond at most
-    /// the market's `max_bond_bps`.
+    /// Terms are valid if the bond covers the operator's and the curator's
+    /// fees, and is at most the market's `max_bond_bps`.
     pub(crate) fn check_terms(&self, market: MarketId, terms: &DepositTerms) -> Result<(), Error> {
-        let max = self.market_ref(market)?.params.max_bond_bps;
-        if terms.fee_bps <= terms.bond_bps && terms.bond_bps <= max {
+        let p = &self.market_ref(market)?.params;
+        let fees = u64::from(terms.fee_bps) + u64::from(p.curator_fee_bps);
+        if fees <= u64::from(terms.bond_bps) && terms.bond_bps <= p.max_bond_bps {
             Ok(())
         } else {
             Err(Error::InvalidTerms)

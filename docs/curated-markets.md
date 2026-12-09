@@ -13,12 +13,14 @@ Monero: adding and removing operators.
 ## Decisions
 
 * **Permissionless.** Anyone may open a market by posting a first-loss stake;
-  nobody approves curators. The protocol has no admin: the bridge-wide floors
-  below are constants of the program, and every other setting belongs to a
-  market and its curator.
+  nobody approves curators. The protocol has no admin and no policy: every
+  setting belongs to a market and its curator, and the program only bounds
+  them so its arithmetic stays in range. Holders judge markets by their rules.
 * **Several collateral tokens per market,** to spread risk across assets. Each
   has its own price feed and ratios, and each vault posts one of them.
 * **The curator sets its first-loss minimum.**
+* **The curator charges its own fee,** a share of each deposit's value, kept
+  from the depositor's bond beside the operator's fee.
 * **A removed operator that misses its deadline pays a removal penalty,** on
   top of the default premium, to holders.
 
@@ -26,7 +28,7 @@ Monero: adding and removing operators.
 
 | Role | Does | Cannot |
 |---|---|---|
-| **Curator** | Opens a market (anyone may), approves operators and their caps, sets the market's parameters, stakes first-loss collateral, starts operator removals, earns a share of fees | Touch any reserve's XMR or any vault's collateral; change a parameter without the timelock, except to lower risk |
+| **Curator** | Opens a market (anyone may), approves operators and their caps, sets the market's parameters, stakes first-loss collateral, starts operator removals, charges the curator fee | Touch any reserve's XMR or any vault's collateral; change a parameter without the timelock, except to lower risk |
 | **Operator** | Runs one vault in one market: reserve wallet, collateral, deposit terms | Take deposits beyond its cap, or in a market that has not approved it |
 | **Holder** | Holds one market's zXMR; redeems against that market's vaults | Redeem against another market |
 | **Anyone** | Reports spends, slashes, liquidates, executes timelocked changes | |
@@ -40,18 +42,19 @@ into the curator because they only ever lower risk.
 
 ```text
 Market {
-    id, curator,
-    token,                 // this market's zXMR (mint authority: a program PDA)
-    collaterals: [ Collateral { token, price_feed, secure_ratio_bps,
-                                liquidation_ratio_bps } ],
-    params,                // penalty, periods, max bond, as Params today
-    removal_penalty_bps,   // paid by a removed vault that misses its deadline
-    curator_share_bps,     // the curator's share of each operator fee
-    stake,                 // the curator's first-loss collateral, per token
-    min_stake_bps,         // the stake the curator commits to, per unit of supply
-    timelock,              // delay before risk-raising changes take effect
-    operators: { operator -> Approval { cap, status } },
-    pending: [ (change, executable_at) ],
+    id, curator,           // the id also names the market's zXMR token
+    params: MarketParams { min_confirmations, penalty_bps, removal_penalty_bps,
+                           reporter_reward_bps, curator_fee_bps, min_stake_bps,
+                           max_bond_bps, handover_bond_bps, the periods,
+                           removal_notice, max_price_age, timelock,
+                           max_spend_fee, min_amount },
+    collaterals: [ { spec: CollateralSpec { token, feed, secure_ratio_bps,
+                                            liquidation_ratio_bps },
+                     price, retired } ],
+    stake_collateral,      // which listed token the stake is in
+    stake,                 // the curator's first-loss collateral
+    approvals: { operator -> Approval { cap } },
+    pending: { id -> (change, executable_at) },
 }
 ```
 
@@ -71,17 +74,28 @@ Market {
   feed cannot be changed: the curator adds the token again with a new feed and
   retires the old entry.
 * **Adding and retiring collateral.** Adding a token is timelocked. Retiring
-  one takes effect at once: vaults backed by it take no more deposits and wind
-  down as in [Removing an operator](#removing-an-operator).
-* **Bridge-wide floors** are constants of the program, since nobody may change
-  them: the minimum confirmations, the shortest and longest periods, the
-  smallest timelock. A curator can be stricter, never looser.
+  one takes effect at once: vaults backed by it take no more deposits, and no
+  new vault may post it. It sets no deadline; to force those vaults to wind
+  down, the curator removes their operators.
+* **No policy in the protocol.** Confirmations, ratios, penalties, periods, the
+  removal notice and the timelock are all the curator's. The program refuses
+  only what would break its own accounting: a reporter reward above 100%, a
+  curator fee above the largest bond, a zero minimum amount, a secure ratio
+  below the liquidation ratio, and values large enough to overflow. A market
+  that waits one confirmation, or has no timelock, is allowed; holders can see
+  it and stay away.
 * **No protocol treasury.** After a theft, what is left of a slashed vault
   once every obligation is settled is rounding dust; it goes to whoever proved
   the theft. (Joining the market's stake would not work when the vault's token
   is not the stake's.)
-* **Fees.** The operator fee (see the README) is split at mint:
-  `curator_share_bps` of it to the curator, the rest to the operator.
+* **Fees.** The curator sets `curator_fee_bps`, a share of each deposit's
+  value, as operators set theirs. Both are kept from the depositor's bond, so an
+  operator's bond must cover its own fee plus the curator's; both are paid at
+  mint, and both go back to the depositor if the operator defaults. A depositor
+  states the curator fee it accepts, as it does the operator's terms, so a
+  change at the last moment gets a refusal, not a higher fee. When the curator
+  raises its fee, vaults whose bond no longer covers both take no deposits
+  until their operators change their terms.
 
 ### First-loss stake
 
@@ -109,9 +123,10 @@ never below the minimum while the market has supply.
 
 Changes that raise holders' risk wait `timelock` before anyone may execute
 them: approving an operator, raising a cap, loosening a ratio, the penalty or a
-period, raising `curator_share_bps`, withdrawing stake. The timelock must be
-longer than a redemption takes (`redemption_period` plus the confirmations),
-so a holder who disagrees can redeem first.
+period, raising the curator fee, withdrawing stake. In the library every
+change of parameters goes through it. A timelock longer than a redemption takes
+(`redemption_period` plus the confirmations) lets a holder who disagrees redeem
+first; the curator chooses it, and holders judge it.
 
 Changes that only lower risk take effect at once: lowering a cap, stopping a
 vault's deposits, starting a removal, retiring a collateral token, adding
@@ -120,7 +135,7 @@ stake, raising the stake minimum.
 The timelock also protects operators. Changes that cost them are timelocked even
 when they lower holders' risk, so an operator can leave before they apply:
 tightening a ratio (it can make vaults liquidatable overnight), raising the
-removal penalty or the curator's share.
+removal penalty or the curator fee.
 
 ## Adding an operator
 
@@ -175,9 +190,10 @@ vault to **Exiting**, at once:
 
 * it takes no new deposits (its cap drops to what it already owes);
 * redemptions, spends, justifications and default claims work as before;
-* a curator removal sets a **removal deadline**, at least
-  `2 × (redemption_period + justification_period)` away, so the operator has
-  time to wind down; a voluntary exit has none.
+* a curator removal sets a **removal deadline**, the market's
+  `removal_notice` away (four days by default: two redemptions and their
+  justifications), so the operator has time to wind down; a voluntary exit
+  has none.
 
 ### Winding down
 
@@ -268,10 +284,9 @@ curator, so a curator gains nothing by removing operators.
 
 * `Market` and `MarketId`; `Vault` gains `market`, `collateral_index`, `exit`,
   and the handovers in progress on both sides (`to_be_received`,
-  `handing_over`). `MarketParams` belong to the market; the bridge-wide floors
-  are constants (`MIN_CONFIRMATIONS`, `MAX_PERIOD`, `MAX_RATIO_BPS`,
-  `MAX_COLLATERALS`, and a timelock of at least a redemption and its
-  justification). There is no admin, oracle account or treasury: each
+  `handing_over`). `MarketParams` belong to the market, with no floors: only
+  `MAX_PERIOD`, `MAX_RATIO_BPS` and `MAX_COLLATERALS` bound them, for overflow
+  and state size. There is no admin, oracle account or treasury: each
   `CollateralSpec` names its own feed account.
 * Effects name their token and market: `LockCollateral { token, from, amount }`,
   `MintZxmr { market, to, amount }`, and so on. On LEZ each market's token
@@ -297,8 +312,8 @@ curator, so a curator gains nothing by removing operators.
   old vault's token; a cancelled handover's bond goes to the accepting operator
   unless its own vault stopped operating. Retiring a token stops its vaults'
   deposits and new vaults on it, but sets no deadline: the curator removes
-  their operators to force a wind-down. The curator takes
-  `curator_share_bps` of each operator fee, in the vault's token, at mint.
+  their operators to force a wind-down. `request_deposit` takes the curator fee
+  the depositor accepts beside the operator's terms.
 
 ## Open questions
 

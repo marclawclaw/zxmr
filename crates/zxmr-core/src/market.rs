@@ -209,7 +209,7 @@ impl Bridge {
         operator: AccountId,
     ) -> Result<Outcome<()>, Error> {
         let m = self.curated(ctx, market)?;
-        let deadline = ctx.now.saturating_add(m.params.removal_notice());
+        let deadline = ctx.now.saturating_add(m.params.removal_notice);
         let vault = self.operator_vault(market, &operator);
         if !m.approvals.contains_key(&operator) && vault.is_none() {
             return Err(Error::NotApproved);

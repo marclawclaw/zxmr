@@ -1,20 +1,22 @@
 # zXMR: a bonded-vault Monero bridge for LEZ
 
-**Status: a design sketch with a Rust library implementing most of it.** The
-library is tested against synthetic Monero transactions, real mainnet blocks
-and real Monero wallets, but it is not audited, not run on LEZ, and not safe
-for real funds. It does not have curated markets yet. See
-[Implementation](#implementation).
+**Status: a design sketch with a Rust library implementing it.** The library
+is tested against synthetic Monero transactions, real mainnet blocks and real
+Monero wallets, but it is not audited, not run on LEZ, and not safe for real
+funds. See [Implementation](#implementation).
 
-zXMR is a token on LEZ (Logos Execution Zone) backed by XMR. Each vault is run by
-one operator who posts collateral on LEZ and holds the XMR in the vault's
-reserve, an ordinary Monero wallet. LEZ verifies what happens on Monero and
-punishes an operator by rule. The shape follows XCLAIM / interBTC.
+zXMR brings XMR to LEZ (Logos Execution Zone) as tokens issued by
+**curators**. There is no single zXMR: each curator runs a **market** with its
+own zXMR token, and anyone may open one. The curator decides which operators
+may mint its token, which collateral they post and on what terms, and stakes
+its own collateral against their failures. A holder picks a curator's token as
+it would pick an issuer, and carries only that market's risk. The protocol has
+no admin and sets no policy.
 
-Vaults are grouped into **markets**. Each market has a **curator**, who chooses
-its operators and its rules and stakes its own collateral against their
-failures, and its own zXMR token. Anyone may open a market; the protocol has no
-admin.
+Within a market, each vault is run by one **operator** who posts collateral on
+LEZ and holds the XMR in the vault's reserve, an ordinary Monero wallet. LEZ
+verifies what happens on Monero and punishes an operator by rule. The shape
+follows XCLAIM / interBTC.
 
 ## The constraint
 
@@ -22,64 +24,68 @@ LEZ can verify that something happened on Monero, but its verdict cannot control
 the Monero side. Monero has no script, so whoever holds the spend key can move
 the XMR.
 
-This rules out a design like the
-[Strata bridge](https://docs.alpen.org/how-alpen-works/bitcoin-bridge), where
-Bitcoin itself enforces a pre-signed transaction graph. On Monero a shared key
-can only be:
+The [Strata bridge](https://docs.alpen.org/how-alpen-works/bitcoin-bridge)
+holds deposits in an N-of-N multisig of its operators, so a single honest
+operator keeps them safe. What stops one missing operator from freezing the
+funds is the rest of its design: every operator signs the deposit's whole
+transaction graph before the deposit is made, and Bitcoin's timelocks and
+scripts then settle withdrawals, reimbursements and challenges without the
+missing signer.
 
-* **N of N:** one honest signer blocks theft, but one missing signer freezes the
-  funds;
+Monero can hold XMR under an N-of-N key too, with the same safety. It cannot
+run the graph: it has no script and no relative timelocks, so pre-signed
+transactions cannot be ordered in time or made to settle a dispute. On Monero
+a shared key is therefore:
+
+* **N of N:** Strata's safety, one honest signer blocks theft, without its
+  liveness: one missing signer freezes the funds;
 * **t of N:** it survives outages, but any t colluders can take the XMR.
 
-What LEZ can do is make theft **provable** and **costly**. Every Monero spend
-publishes a key image. If the operator has registered the key image of each
-output in the reserve, any unauthorised spend can be proven on LEZ.
+zXMR keeps one key per reserve and makes theft **provable** and **costly**
+instead. Every Monero spend publishes a key image, fixed by the output it
+spends. If the operator has registered the key image of each output in the
+reserve, any unauthorised spend can be proven on LEZ. (A reserve could still
+be an N-of-N wallet of several operators; collateral would then punish a
+signer that withholds its share, but not unfreeze the XMR.)
 
 ## Terms
 
+Only terms the protocol introduces. Monero's (outputs, key images, payment
+proofs) are explained where they are used.
+
 | Term | Meaning |
 |---|---|
-| **LEZ** | Logos Execution Zone, where the zXMR program runs. |
-| **zXMR** | A token on LEZ. Each market has its own; each of its tokens is a claim on one XMR held by one of the market's vaults. |
-| **Market** | A set of vaults that mint the same zXMR, under one curator's rules: which operators, which collateral tokens and price feeds, which ratios, penalties and periods. |
-| **Curator** | The LEZ account that opened a market. It approves operators and their caps, sets the market's rules, stakes first-loss collateral and starts operator removals. It cannot touch any reserve's XMR or any vault's collateral. |
+| **zXMR** | A market's token on LEZ. Each market has its own; each of its tokens is a claim on one XMR held by one of the market's vaults. |
+| **Market** | A set of vaults that mint the same zXMR, under one curator's rules: which operators, which collateral tokens and price feeds, which ratios, penalties, periods and fees. |
+| **Curator** | The LEZ account that opened a market. It approves operators and their caps, sets the market's rules, stakes first-loss collateral, starts operator removals and charges the curator fee. It cannot touch any reserve's XMR or any vault's collateral. |
+| **Curator fee** | The curator's reward: a share of each deposit's value that it sets, kept from the depositor's bond and paid when the zXMR is minted. |
 | **First-loss stake** | Collateral the curator locks in its market. When a liquidation leaves holders short, the stake pays first. The curator sets its own minimum, and a market below it takes no deposits. |
-| **Timelock** | The delay before a curator's change that raises holders' risk, or costs operators, takes effect: long enough for a holder to redeem, or an operator to leave, first. Changes that only lower risk apply at once. |
+| **Timelock** | The delay before a curator's change takes effect, so a holder can redeem, or an operator leave, first. Changes that only lower risk apply at once. |
 | **Cap** | The most a vault may owe, set by the curator for each operator it approves. |
-| **piconero** | The smallest Monero unit: 1 XMR = 10¹² piconero. The library counts XMR and zXMR in piconero. |
 | **Vault** | One operator's position in one market, recorded on LEZ: its collateral, its reserve's address, and what it owes. It backs the zXMR minted against it. |
 | **Reserve** | The Monero side of a vault: an ordinary Monero wallet, run by the operator, that holds the deposited XMR. Its address, outputs and spends are the **reserve address**, **reserve outputs** and **reserve spends**. |
-| **Escrow** | The program-owned LEZ token accounts that hold every vault's collateral and the depositors' bonds until the program pays them out. |
+| **Escrow** | The program-owned LEZ token accounts that hold vaults' collateral, curators' stakes and depositors' bonds until the program pays them out. |
 | **Operator** | The LEZ account that opened a vault. It holds the reserve wallet's keys, registers key images, pays redemptions and justifies spends. |
-| **Collateral** | The LEZ asset an operator locks in escrow for its vault, worth more than the XMR the vault owes. Users are paid from it if the operator fails them. A market accepts several collateral tokens, to spread risk, and each vault posts one of them. |
+| **Collateral** | The LEZ token an operator locks in escrow for its vault, worth more than the XMR the vault owes at the price from the feed the curator chose for it. Users are paid from it if the operator fails them. A market accepts several collateral tokens, to spread risk, and each vault posts one of them. |
 | **Obligations** | Everything a vault's collateral backs: zXMR issued, deposits in progress and redemptions not yet paid. |
-| **Secure ratio** | Collateral value over obligations a vault needs to take a deposit or withdraw collateral (150% by default). Each market sets it per collateral token. |
-| **Liquidation ratio** | Below this (120% by default), anyone may liquidate the vault. Also per collateral token. |
-| **Price** | A collateral token's value per XMR, read from the price feed the curator chose for that token. Operations that need it refuse a stale price. |
-| **Deposit** | XMR sent to a vault's reserve to mint zXMR. It starts as a **deposit request**, which holds part of the vault's capacity, with a bond from the depositor. |
-| **Bond** | Collateral tokens a depositor locks with a deposit request, a share of the deposit's value set by the vault's operator. Returned, less the operator fee, once the payment is proven; paid to the operator in full if the user never pays. |
-| **Operator fee** | The operator's reward for a deposit: a share of its value, at most the bond's share, kept from the bond and paid to the operator when the zXMR is minted. |
+| **Secure ratio** | Collateral value over obligations a vault needs to take a deposit or withdraw collateral. Each market sets it per collateral token. |
+| **Liquidation ratio** | Below this, anyone may liquidate the vault. Also per collateral token. |
+| **Deposit request** | A request to deposit XMR into a vault's reserve and mint zXMR. It holds part of the vault's capacity, with a bond from the depositor. |
+| **Bond** | Collateral a depositor locks with a deposit request, a share of the deposit's value set by the vault's operator. Returned, less the operator and curator fees, once the payment is proven; paid to the operator in full if the user never pays. |
+| **Operator fee** | The operator's reward: a share of each deposit's value that it sets, kept from the bond and paid when the zXMR is minted. |
 | **Deposit terms** | A vault's bond and fee shares, which its operator sets and may change. A deposit keeps the terms it was requested under. |
 | **Redemption** | zXMR burned so that a vault's reserve pays the XMR to a Monero address. |
 | **Default** | The operator missed a deadline. The user is paid the XMR's value plus a **penalty** in collateral. |
-| **Output** | A Monero transaction output. A reserve's XMR is a set of outputs. |
-| **One-time key** | An output's public key, unique to it. The program records it so no output is counted twice. |
-| **Key image** | A value an output's spend publishes, the same however it is spent. It shows that a given output was spent, without the owner's help. |
 | **Registered output** | A reserve output whose key image is recorded on LEZ, so its spend can be proven. |
-| **Payment proof** | Shows that a transaction output pays an address a given amount, without revealing the transaction's secret key. It is bound to one purpose (a deposit, or a spend) so it cannot be reused. Built from the wallet's `get_tx_key`. |
-| **Key image proof** | Shows that a key image belongs to an output: the signature that `export_key_images` produces. |
-| **Inclusion proof** | Shows that a transaction is in a confirmed block of Monero's main chain. |
-| **Light client** | Monero block headers tracked on LEZ from a checkpoint, so inclusion proofs can be checked. The library reaches it through the `ChainView` interface. |
-| **Relay** | Anyone who submits Monero headers to the light client. |
-| **Watcher** | Anyone who watches Monero for spends of registered outputs and reports them. |
+| **Surplus output** | XMR an operator adds to its reserve that is not a deposit (to cover fees, say). It is registered, and nothing is minted. |
 | **Challenge** | A reported spend of a registered reserve output. The operator has a set time to justify it. |
-| **Justification** | The operator's proof that a spend only paid redemptions and returned change to the reserve, with a bounded fee. |
+| **Justification** | The operator's proof that a spend only paid redemptions or a handover and returned change to the reserve, with a bounded fee. |
 | **Slash** | Forfeiting a vault's collateral after an unjustified spend. The reporter gets a share. |
 | **Liquidation** | Winding up a vault after a slash, when under-collateralised, or when it misses a removal deadline: everything it owes is paid in collateral at one fixed rate, topped up from the first-loss stake if the collateral falls short. |
 | **Removal** | Taking an operator out of a market. Its vault stops taking deposits and winds down by redemptions or a handover; if it still owes zXMR at the curator's deadline, it is liquidated and pays a **removal penalty** to holders. |
 | **Handover** | Moving a vault's obligations, and the XMR behind them, to another vault of the same market: the old reserve pays the new one, and the new operator registers the key image. |
-| **Surplus output** | XMR an operator adds to its reserve that is not a deposit (to cover fees, say). It is registered, and nothing is minted. |
-| **Effect** | A token movement (mint or burn zXMR, lock or pay collateral) that the library asks the LEZ program to carry out. |
+| **Relay** | Anyone who submits Monero block headers to LEZ, so deposits and spends can be checked against them. |
+| **Watcher** | Anyone who watches Monero for spends of registered outputs and reports them. |
 
 ## Markets and curators
 
@@ -87,9 +93,9 @@ With a single zXMR, every holder would carry a share of every operator's risk,
 and someone would have to set one policy for all. Markets split both:
 
 * **Anyone opens a market** by posting a first-loss stake. Nobody approves
-  curators. The protocol's only fixed rules are floors written into the
-  program, such as the minimum confirmations; a curator may be stricter, never
-  looser.
+  curators, and the protocol sets no policy: confirmations, ratios, penalties,
+  periods, fees and the timelock are all the curator's, bounded only so the
+  program's arithmetic stays in range. Holders judge a market by its rules.
 * **Each market mints its own zXMR.** A holder chooses a curator and carries
   only the risk of that curator's operators. The cost is liquidity split across
   markets' tokens, as between stETH and rETH.
@@ -99,12 +105,16 @@ and someone would have to set one policy for all. Markets split both:
 * **The curator has money at stake.** Its first-loss stake pays holders when a
   liquidation falls short, which happens when a vault was liquidated too late.
   That makes it the party with most reason to watch its operators, report
-  spends and liquidate early. It earns a share of operator fees.
-* **Changes wait for a timelock** when they raise holders' risk (approving an
-  operator, raising a cap, loosening a ratio, withdrawing stake) or cost
-  operators (tightening a ratio, raising a penalty or the curator's share).
-  Holders and operators have that long to leave. Changes that only lower risk,
-  such as lowering a cap or stopping a vault's deposits, apply at once.
+  spends and liquidate early.
+* **The curator charges a fee:** a share of each deposit's value that it sets,
+  beside the operator's own fee. Both come out of the depositor's bond and are
+  paid when the zXMR is minted.
+* **Changes wait for the market's timelock:** approving an operator or raising
+  its cap, changing the market's rules (ratios, penalties, periods, fees),
+  adding a collateral token, withdrawing stake. Holders and operators have that
+  long to leave. Changes that only lower risk apply at once: lowering a cap,
+  raising the stake minimum, retiring a collateral token, removing an
+  operator.
 
 The design, including how operators are added and removed, is in
 [Curated markets](docs/curated-markets.md).
@@ -123,7 +133,7 @@ A curator approves an operator, and the operator opens a vault in that market:
   need, and open or close the vault to deposits.
 * **Capacity.** A vault takes a deposit only if its collateral, at the current
   price, covers all its obligations plus the new amount at the secure ratio.
-  With the 150% default and XMR worth 100 units of collateral, 15,000 units back
+  With a 150% secure ratio and XMR worth 100 units of collateral, 15,000 units back
   up to 100 XMR.
 * **Finding a vault.** Vaults and their free capacity are public program
   state, so a UI lists them and the user picks one. There is no off-chain
@@ -140,16 +150,16 @@ A curator approves an operator, and the operator opens a vault in that market:
   them at any time with `set_deposit_terms`:
   * the **bond**, as a share of each deposit's value, up to the market's
     `max_bond_bps` (10% by default);
-  * the **fee**, as a share of the deposit's value, at most the bond's. The
-    curator takes its share of each fee.
+  * the **fee**, as a share of the deposit's value. With the market's curator
+    fee, it must fit in the bond.
 
-  The fee is kept from the bond: once the payment is proven, the user gets
-  the bond back less the fee, and the operator receives the fee when the zXMR
-  is minted. An operator that never registers the key image earns nothing, and
-  the user gets the whole bond back with the default payout. A depositor
-  states the terms it accepts when it requests a deposit, so an operator that
-  changes them at the last moment gets a refusal, not a higher fee. Deposits
-  already requested keep their terms.
+  The fees are kept from the bond: once the payment is proven, the user gets
+  the bond back less both fees, and the operator and the curator receive theirs
+  when the zXMR is minted. An operator that never registers the key image
+  earns nothing, nor does the curator, and the user gets the whole bond back
+  with the default payout. A depositor states the terms and the curator fee it
+  accepts when it requests a deposit, so a change at the last moment gets a
+  refusal, not a higher fee. Deposits already requested keep their terms.
 * **Leaving.** An operator that leaves, or that the curator removes, stops
   taking deposits at once and winds down: holders redeem against it, it buys
   zXMR back and redeems it, or it hands its obligations over to another vault
@@ -392,7 +402,8 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
 * **Reorgs.** A reorg deeper than the confirmation wait leaves zXMR unbacked.
   Monero reorganised
   [18 blocks in September 2025](https://github.com/monero-project/monero/issues/10064),
-  so the wait should be at least 20 to 30 blocks.
+  so a market's wait should be at least 20 to 30 blocks. The protocol does not
+  enforce it: a curator that waits less exposes its own holders.
 * **Collateral and price feeds.** Both are needed on LEZ. The collateral
   tokens' market value caps the bridge, and a price crash leaves the vaults
   backed by that token under-backed. Several tokens per market spread this, but
