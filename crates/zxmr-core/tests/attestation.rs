@@ -107,6 +107,26 @@ fn a_run_consults_one_attestation() {
     assert_eq!(b.consulted(), None);
 }
 
+/// A client learns which attestation an instruction may read from the
+/// market it concerns, through its vault, request or handover.
+#[test]
+fn an_instruction_names_the_attestation_of_its_market() {
+    let mut w = World::new();
+    let honest = source(&w.chain.chain).program;
+    let vault = w.vault;
+    let (evil_vault, _) = evil_market(&mut w, &SimChain::new().with_attestation(EVIL_SOURCE));
+    let rid = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
+    let eid = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, evil_vault, XMR, TERMS, 0)).unwrap();
+    let market = w.bridge.vault(vault).unwrap().market;
+    let b = &w.bridge;
+    assert_eq!(b.attestation_for(&Instruction::CancelDeposit { deposit: rid }), Some(honest));
+    assert_eq!(b.attestation_for(&Instruction::CancelDeposit { deposit: eid }), Some(EVIL_SOURCE));
+    assert_eq!(b.attestation_for(&Instruction::Leave { vault: evil_vault }), Some(EVIL_SOURCE));
+    assert_eq!(b.attestation_for(&Instruction::Execute { market, change: 0 }), Some(honest));
+    assert_eq!(b.attestation_for(&Instruction::Leave { vault: 999 }), None);
+    assert_eq!(b.attestation_for(&Instruction::ReleaseOutput { key_image: [0; 32] }), None);
+}
+
 /// `EVIL` proves, on its own chain, a "deposit" whose transaction spends
 /// `key_image`: input key images carry no signature check in a pruned
 /// transaction, so a source that attests anything can show any of them spent.

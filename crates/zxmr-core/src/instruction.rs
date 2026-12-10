@@ -363,6 +363,12 @@ impl Program {
         self.bridge.forget_changes();
     }
 
+    /// The attestation program `instruction` may read
+    /// ([`Bridge::attestation_for`]).
+    pub fn attestation_for(&self, instruction: &Instruction) -> Option<AccountId> {
+        self.bridge.attestation_for(instruction)
+    }
+
     /// The attestation program the run consulted since the last settle
     /// ([`Bridge::consulted`]): a program must check that `attestation`, as
     /// given to [`Program::execute`], is that program's state.
@@ -534,5 +540,67 @@ impl Partial for Program {
 
     fn changes(&self, out: &mut Vec<StoredChange>) {
         self.bridge.changes(out);
+    }
+}
+
+impl Bridge {
+    /// The attestation program `instruction` may read: the one `OpenMarket`
+    /// names, or that of the market the instruction concerns (through its
+    /// vault, request or handover). `None` if it concerns no market, or one
+    /// not found. A client gives that program's state to a dry run, which
+    /// tells whether the instruction did read it ([`Bridge::consulted`]).
+    pub fn attestation_for(&self, instruction: &Instruction) -> Option<AccountId> {
+        use Instruction as I;
+        let b = self;
+        let of_vault = |v: VaultId| b.vault(v).map(|v| v.market);
+        let market = match instruction {
+            I::OpenMarket { attestation, .. } => return Some(attestation.program),
+            I::ReleaseOutput { .. } => return None,
+            I::SetPrice { market, .. }
+            | I::Propose { market, .. }
+            | I::CancelChange { market, .. }
+            | I::Execute { market, .. }
+            | I::LowerCap { market, .. }
+            | I::RaiseMinStake { market, .. }
+            | I::AddStake { market, .. }
+            | I::RetireCollateral { market, .. }
+            | I::RemoveOperator { market, .. }
+            | I::RegisterVault { market, .. } => *market,
+            I::SetDepositTerms { vault, .. }
+            | I::AddCollateral { vault, .. }
+            | I::WithdrawCollateral { vault, .. }
+            | I::SetAcceptingDeposits { vault, .. }
+            | I::Leave { vault, .. }
+            | I::CloseVault { vault, .. }
+            | I::RegisterSurplusOutput { vault, .. }
+            | I::RequestDeposit { vault, .. }
+            | I::RequestRedemption { vault, .. }
+            | I::JustifySpend { vault, .. }
+            | I::OpenJustification { vault, .. }
+            | I::ClaimSpendOutput { vault, .. }
+            | I::RegisterChangeKeyImage { vault, .. }
+            | I::SettleJustification { vault, .. }
+            | I::CancelJustification { vault, .. }
+            | I::ReportSpend { vault, .. }
+            | I::Slash { vault, .. }
+            | I::RequestHandover { vault, .. }
+            | I::AcceptHandover { vault, .. }
+            | I::DrawStake { vault, .. }
+            | I::FlagUndercollateralized { vault, .. }
+            | I::LiquidateUndercollateralized { vault, .. }
+            | I::LiquidateExited { vault, .. }
+            | I::SettleExit { vault, .. }
+            | I::RedeemLiquidated { vault, .. }
+            | I::SweepLiquidated { vault, .. } => of_vault(*vault)?,
+            I::ProveDeposit { deposit, .. }
+            | I::RegisterDepositKeyImage { deposit, .. }
+            | I::ClaimDepositDefault { deposit, .. }
+            | I::CancelDeposit { deposit, .. } => of_vault(b.deposit(*deposit)?.vault)?,
+            I::ClaimRedemptionDefault { redemption, .. } => of_vault(b.redemption(*redemption)?.vault)?,
+            I::CancelHandover { handover, .. }
+            | I::RegisterHandoverKeyImage { handover, .. }
+            | I::SlashHandover { handover, .. } => of_vault(b.handover(*handover)?.from)?,
+        };
+        b.market(market).map(|m| m.source.program)
     }
 }
