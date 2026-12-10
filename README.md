@@ -534,6 +534,11 @@ neither changes the bridge.
 
 ### Path 1: a Monero header zone
 
+**Blocked** until cross-zone messaging is back in LEZ: it was removed in
+[logos-execution-zone#1147](https://github.com/logos-blockchain/logos-execution-zone/pull/1147)
+("needs further research while introduces security holes"), and is being
+redesigned.
+
 A custom zone on the Logos blockchain runs sequencers that verify Monero
 headers natively, RandomX included, and sends the headers it accepts to
 LEZ by cross-zone messaging.
@@ -610,6 +615,9 @@ It is fast: a header is usable as soon as LEZ applies the zone's message.
 
 ### Path 2: optimistic headers with fraud proofs
 
+This is the path being built. The design, its attacks and its stages are in
+[docs/fraud-proofs.md](docs/fraud-proofs.md).
+
 The attestation program stays on LEZ and stays permissionless, but it
 stops checking proof of work itself. It accepts a header on a bond and
 treats it as **pending**. If nobody disputes the header within a challenge
@@ -623,29 +631,28 @@ stateDiagram-v2
     [*] --> Pending: Submit (bond, all checks but PoW)
     Pending --> Final: challenge window passes undisputed
     Pending --> Disputed: Challenge (bond)
-    Disputed --> Final: submitter wins, takes the challenger's bond
+    Disputed --> Pending: submitter wins, takes the challenger's bond; window resumes
     Disputed --> Rejected: challenger wins, takes the submitter's bond
     Rejected --> [*]: header and its descendants dropped
     Final --> [*]: usable as evidence by markets
 ```
 
-**What the step machine is.** RandomX (light mode: building the 256 MiB
-cache from the seed, then hashing the block) is compiled once into a
-program for a small deterministic machine, for example rv32im with soft
-floats, so that one step is one integer instruction. A state of that
-machine is a Merkle root over its registers and memory. The program
-image's root is fixed in the attestation's config. The starting state
-holds the image, the seed hash and the header's hashing blob, and the
-rest of memory is zero, so the attestation program can compute the
-starting root itself. A submitter claims the root of the final state,
-whose output region holds the RandomX hash. The attestation checks at
-submission that this hash meets the header's difficulty. A dispute is
-over whether running the machine from the starting state really ends in
-the claimed final state.
+**What the step machine is.** RandomX in light mode is written as a
+deterministic step machine with software floats, in two parts. The cache
+part builds the 256 MiB cache from the seed. It runs once per seed epoch
+and is claimed and disputed on its own. The hash part hashes the header
+from that cache. One step is one bounded piece of work: an Argon2d block,
+a program generation, or one VM instruction. A state is a root over the
+small state (registers, counters, the current program) and Merkle trees of
+the cache and the scratchpad. The attestation can compute the starting
+state itself from the cache claim and the header. A submitter claims the
+RandomX hash and the number of steps, and the attestation checks at
+submission that the hash meets the header's difficulty. A dispute is over
+whether running the machine from the start really ends there.
 
-**The dispute.** The machine runs about 10^10 to 10^11 steps per header
-(my estimate), so bisection takes about 35 rounds. Each move has a
-response deadline, and whoever misses one loses.
+**The dispute.** A hash takes about 4.2 million steps and a cache about
+790,000 (estimates), so bisection takes about 20 to 23 rounds. Each move
+has a response deadline, and whoever misses one loses.
 
 ```mermaid
 sequenceDiagram
@@ -659,14 +666,14 @@ sequenceDiagram
     C->>C: Recompute RandomX off-chain: hash differs
     C->>A: Challenge(header, bond)
     Note over A: Header disputed. Agreed: start state (step 0).<br/>Disputed: claimed final state (step N).
-    loop about 35 rounds, each with a deadline
+    loop about 23 rounds, each with a deadline
         S->>A: State root at the midpoint step m
         C->>A: Agree or disagree with it
         Note over A: Keeps the half where they disagree
     end
     Note over A: Narrowed to step i: both agree on state i,<br/>disagree on state i+1
     S->>A: State i's touched registers and memory, with Merkle proofs
-    Note over A: Runs one instruction from state i and<br/>compares with the submitter's state i+1
+    Note over A: Runs one step from state i and<br/>compares with the submitter's state i+1
     alt submitter's state i+1 is wrong
         A->>C: Submitter's bond
         Note over A: Header and its descendants rejected
@@ -697,23 +704,23 @@ trusted, and anyone can submit or challenge.
   the challenge window of the last header it needs. A window of a few
   hours adds that much to each deposit.
 * **Griefing.** Disputing an honest header costs the challenger its bond,
-  but it holds that header back for the whole dispute: about 35 rounds
-  times two response windows, or days with hour-long windows. Bisecting
-  down to segments of about a million steps, which the program can rerun
-  within its cycle cap from Merkle proofs of the pages they touch, cuts
-  this to about 14 rounds. Shorter windows cut it further but give a
+  but it holds that header back for the whole dispute: about 23 rounds
+  times two response windows, or about two days with hour-long windows.
+  Splitting each range into more than two parts per move cuts the rounds,
+  at the cost of bigger messages. Shorter windows cut it further but give a
   censored watcher less time.
 * **Spam.** Every fake header costs its submitter a bond, but a watcher
   must hold enough to challenge each fake at once. Bonds have to be sized
   against both.
 * **Cache sharing.** The cache depends only on the seed, which changes
-  every 2048 blocks. Its root can be claimed once per seed and disputed
-  separately, so that each header's computation starts from it.
+  every 2048 blocks. Its root is claimed once per seed and disputed
+  separately, and each header's computation starts from it. A header
+  becomes final only once its seed's cache claim is final.
 * **Work to build it.** This path needs:
-  * RandomX compiled for the step machine, with floating-point results
+  * RandomX written as a step machine, with floating-point results
     identical to Monero's;
-  * an off-chain emulator that produces the state root at any step;
-  * the one-step checker in the attestation guest;
+  * Merkle commitments over its state, and the one-step check in the
+    attestation guest;
   * the dispute state machine;
   * a watcher that runs next to a Monero node.
 
@@ -728,8 +735,8 @@ trusted, and anyone can submit or challenge.
 | A lie | Visible to anyone, punishable by nobody | Disproved on LEZ, liar loses its bond |
 | Delay a header adds | Delivery from the zone | Its challenge window, longer if disputed |
 | Who can relay | The zone's sequencers | Anyone, on a bond |
-| Needs from Logos | Cross-zone messaging into LEZ (being redesigned) | Nothing |
-| Size of the work | Zone node, zone attestation program | RandomX step machine, emulator, one-step checker, disputes, watcher |
+| Needs from Logos | Cross-zone messaging into LEZ (removed, being redesigned): **blocked** | Nothing |
+| Size of the work | Zone node, zone attestation program | RandomX step machine, one-step check, disputes, watcher |
 | Main defence of a market | `exposure_cap` below the cost of corrupting the zone | Watchers and LEZ's censorship resistance |
 
 The two paths combine: the zone can be the submitter in path 2, so its
