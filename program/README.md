@@ -292,7 +292,8 @@ sequencer's JSON-RPC `getAccount` (params `["<account, base58>"]`) or
 
 ## Measured (LEZ v0.4.1, local standalone sequencer)
 
-The guest is deployed as 18 program-loader segments of 96 KiB. Gas for
+The bridge's guest is deployed as 18 program-loader segments of 96 KiB, the
+attestation's as 7. Gas for
 execution is RISC Zero cycles, summed over the transaction's messages, the
 records' `Apply` messages included; a transaction may use at most 10,000,000
 (`MAX_GAS_EXEC`). Storage gas is the transaction's bytes; a block takes at
@@ -300,23 +301,36 @@ most 1,000,000 (`MAX_GAS_STOR`), so a transaction is under 1 MB. LEZ v0.4.1
 sets no limit on an account's size or on the accounts a transaction declares
 besides those.
 
-With the token programs (the smoke run, `lez-programs` `73b901e`, one
-transaction per row; token calls are the root's synchronous messages to the
-token and ATA programs, each with the messages they send on):
+With the token programs and the attestation program (the smoke run,
+`lez-programs` `73b901e`, one transaction per row; token calls are the
+root's synchronous messages to the token and ATA programs, each with the
+messages they send on; "attestation read" is the `Expect` to the attestation
+program's root and a `Check` per record it read):
 
-| Message | Records | Token calls | Message bytes | Exec gas | Internal ledger | Before the split |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `Initialize` (735-block checkpoint) | 5 | 0 | 47,198 | 1,382,167 | 1,362,769 | 2,898,423 |
-| `Execute` `SubmitHeader` | 4 | 0 | 12,033 | 946,935 | 924,843 | 3,750,754 |
-| `CreateToken` | 0 | 1 | 41 | 81,181 | — | — |
-| `Execute` `OpenMarket` (stake in) | 1 | 2 | 303 | 250,348 | 213,977 | 3,265,682 |
-| `Execute` `Propose` (`ApproveOperator`) | 1 | 0 | 526 | 111,014 | 101,207 | 3,422,957 |
-| `Execute` `Execute` (the change) | 1 | 0 | 550 | 115,830 | 106,065 | 3,273,094 |
-| `Execute` `SetPrice` | 1 | 0 | 543 | 111,950 | 101,153 | 3,269,231 |
-| `Execute` `RegisterVault` (collateral in) | 4 | 2 | 802 | 3,190,194 | 3,182,856 | over 10,000,000: reverted |
-| `Execute` `RequestDeposit` (bond in) | 4 | 2 | 858 | 468,382 | — | — |
-| `Execute` `CancelDeposit` (bond out) | 4 | 2 | 975 | 396,649 | — | — |
-| `Execute` `WithdrawCollateral` (collateral out) | 2 | 2 | 802 | 272,379 | — | — |
+| Message | Records | Attestation read | Token calls | Message bytes | Exec gas | Bridge with the light client | Before the split |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| attestation `Initialize` (735-block checkpoint) | 5 | — | 0 | 47,110 | 1,395,350 | 1,382,167 | 2,898,423 |
+| attestation `Submit` (a header) | 4 | — | 0 | 11,996 | 891,919 | 946,935 | 3,750,754 |
+| bridge `Initialize` | 0 | — | 0 | 97 | 15,948 | (in the above) | — |
+| `CreateToken` | 0 | — | 1 | 41 | 77,898 | 81,181 | — |
+| `Execute` `OpenMarket` (stake in) | 1 | root | 2 | 696 | 284,887 | 250,348 | 3,265,682 |
+| `Execute` `Propose` (`ApproveOperator`) | 1 | — | 0 | 609 | 110,901 | 111,014 | 3,422,957 |
+| `Execute` `Execute` (the change) | 1 | — | 0 | 633 | 117,172 | 115,830 | 3,273,094 |
+| `Execute` `SetPrice` | 1 | — | 0 | 626 | 111,486 | 111,950 | 3,269,231 |
+| `Execute` `RegisterVault` (collateral in) | 4 | — | 2 | 885 | 3,178,904 | 3,190,194 | over 10,000,000: reverted |
+| `Execute` `RequestDeposit` (bond in) | 5 | — | 2 | 979 | 522,783 | 468,382 | — |
+| `Execute` `ProveDeposit` | 7 | root + 2 | 2 | 2,156 | 3,649,408 | — | — |
+| `Execute` `RegisterDepositKeyImage` (zXMR minted, bond back) | 6 | — | 2 | 1,378 | 3,641,060 | — | — |
+| `Execute` `CancelDeposit` (bond out) | 5 | root | 2 | 1,443 | 487,779 | 396,649 | — |
+| `Execute` `WithdrawCollateral` (collateral out) | 2 | — | 2 | 917 | 282,830 | 272,379 | — |
+
+Reading the attestation costs little: `CancelDeposit` reads only the
+attestation's root (its stall clock) and claims one more record (the
+exposure), about 90k more than when the bridge held the chain; `ProveDeposit`
+reads the root and two records (the block's entry and the height index
+slot) and spends about 0.7M beyond its 2.9M of checks, on its records, the
+read and two token calls. `RequestDeposit` claims the exposure record
+(about 55k). A header costs what it did, now in its own program.
 
 The token programs on their own, each the root of a transaction:
 
@@ -344,10 +358,10 @@ any token call: each handover bond it pays adds about 0.15M, so a few push it
 over. Use the split form (`OpenJustification` ... `SettleJustification`).
 
 "Before the split" is the single-state program, without accelerated curve
-arithmetic for `RegisterVault`; "internal ledger" is the split program before
-the token programs, when stakes and collateral were balances in records (and
-before markets recorded their network and domain, which made their records
-about 90 bytes longer).
+arithmetic for `RegisterVault`; "bridge with the light client" is the
+per-record program with the token programs, before the light client moved
+to its own program (its `Initialize` took the checkpoint, and headers went
+through `Execute`).
 A message with one record costs about 100k in all, so an `Apply` costs some
 tens of thousands of cycles. A header carries the main chain's difficulty
 window (about 12 KB here, at most 14 KB) twice, in its claim and its write, so

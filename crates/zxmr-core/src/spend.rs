@@ -689,7 +689,7 @@ impl Bridge {
     }
 
     /// The spend was not justified in time: forfeit the vault's collateral
-    /// (anyone may call; not while the light client is behind, see
+    /// (anyone may call; not while the market's attestation is behind, see
     /// `max_chain_lag`). Whoever reported the spend, not the caller, gets
     /// `reporter_reward_bps` of it; the rest settles the vault's obligations
     /// pro rata. Returns the reward.
