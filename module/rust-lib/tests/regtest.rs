@@ -1,8 +1,9 @@
 //! The module end to end on a Monero regtest node: real `monerod` and
 //! `monero-wallet-rpc` stand in for `monero_node_module` and the wallet calls
 //! it is missing, and an in-memory LEZ stands in for the sequencer: it keeps
-//! the program's root and records as accounts, and runs the messages the
-//! module sends as the program would, checking the accounts each declares.
+//! the roots and records of the bridge and of an attestation program as
+//! accounts, and runs the messages the module sends as the programs would,
+//! checking the accounts each declares.
 //!
 //! Needs `monerod` and `monero-wallet-rpc` on `PATH`:
 //! `cargo test --no-default-features --test regtest -- --ignored`.
@@ -19,10 +20,15 @@ use zxmr_core::{
     AccountId, Change, CollateralSpec, DepositTerms, Instruction, MarketParams, Program, RedemptionStatus, Returned,
 };
 use zxmr_module::{wallet::Unsupported, Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
-use zxmr_program_types::{applies, record_account, state_account, Message, Root, State, TokenPrograms, Write};
+use zxmr_program_types::{
+    applies,
+    attestation::{self, Attestation, AttestationHead, AttestationMessage, Checkpoint, PowMode},
+    record_account, state_account, Claim, Message, Root, State, TokenPrograms, Write,
+};
 
 const XMR: u64 = 1_000_000_000_000;
 const PROGRAM: AccountId = *b"zxmrprogramzxmrprogramzxmrprogra";
+const ATTESTATION: AccountId = *b"attestationattestationattestatio";
 const TOKENS: TokenPrograms = TokenPrograms { token: [0x70; 32], ata: [0x71; 32] };
 
 fn account(n: u8) -> AccountId {
@@ -77,29 +83,82 @@ impl Wallet for RpcWalletCalls {
     }
 }
 
-/// LEZ with the program running in memory: its root and one account per
-/// record. It decodes what the module sends and runs it as the program
-/// would, refusing a message that leaves out an account it uses.
+/// LEZ with the bridge and attestation programs running in memory: each
+/// keeps its root and one account per record. It decodes what the module
+/// sends and runs it as the program would, refusing a message that leaves
+/// out an account it uses or claims a value an account does not hold.
 #[derive(Clone)]
 struct MemoryLez(Rc<RefCell<Accounts>>);
 
-struct Accounts {
-    root: Root,
+/// A program's accounts: its root's bytes and its records.
+#[derive(Default)]
+struct Store {
+    root: Vec<u8>,
     records: BTreeMap<Vec<u8>, Vec<u8>>,
+}
+
+impl Store {
+    /// Check that `claims` hold what the store does and that each is
+    /// declared, under `program`, among `declared`.
+    fn check(&self, program: &AccountId, claims: &[Claim], declared: &[(String, String)]) -> Result<()> {
+        for c in claims {
+            let at = (hex::encode(record_account(program, &c.key)), hex::encode(program));
+            if !declared.contains(&at) {
+                return Err(format!("record {:02x?} not declared", c.key));
+            }
+            if c.value.as_ref() != self.records.get(&c.key) {
+                return Err(format!("claim on {:02x?} is stale", c.key));
+            }
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, writes: Vec<(Vec<u8>, Option<Vec<u8>>, Write)>) {
+        for (key, _, write) in writes {
+            match write {
+                Write::Keep => {}
+                Write::Put(v) => {
+                    self.records.insert(key, v);
+                }
+                Write::Delete => {
+                    self.records.remove(&key);
+                }
+            }
+        }
+    }
+}
+
+struct Accounts {
+    bridge: Store,
+    attestation: Store,
     /// Token actors the effects reached, over all messages.
     token_actors: usize,
+    /// Executes that read the attestation.
+    attested: usize,
     /// LEZ's time, in milliseconds: it moves only when [`MemoryLez::tick`]
     /// sets it to the wall clock, so a timelock of 0 can pass.
     clock: u64,
 }
 
 impl MemoryLez {
-    /// A program initialized with `state`.
-    fn new(state: State) -> Self {
-        let records = state.records().into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
-        let root = Root { head: state.program.head(), admin: [0; 32], tokens: TOKENS };
-        let lez = MemoryLez(Rc::new(RefCell::new(Accounts { root, records, token_actors: 0, clock: 0 })));
+    /// The bridge, initialized, and an attestation program started from
+    /// `checkpoint`, both at the wall clock.
+    fn new(checkpoint: &Checkpoint) -> Self {
+        let lez = MemoryLez(Rc::new(RefCell::new(Accounts {
+            bridge: Store::default(),
+            attestation: Store::default(),
+            token_actors: 0,
+            attested: 0,
+            clock: 0,
+        })));
         lez.tick();
+        let mut a = lez.0.borrow_mut();
+        let att = checkpoint.start(PowMode::Unchecked, a.clock).unwrap();
+        a.attestation.root = borsh::to_vec(&att.head()).unwrap();
+        a.attestation.records = att.records().into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
+        let root = Root { head: State::new().program.head(), admin: [0; 32], tokens: TOKENS };
+        a.bridge.root = borsh::to_vec(&root).unwrap();
+        drop(a);
         lez
     }
 
@@ -109,14 +168,92 @@ impl MemoryLez {
         self.0.borrow_mut().clock = now.as_millis() as u64;
     }
 
-    /// Read the whole state with `f`.
+    /// Read the whole bridge with `f`.
     fn with<T>(&self, f: impl FnOnce(&Program) -> T) -> T {
         let a = self.0.borrow();
-        let mut state = State::partial(a.root.head.clone());
-        for (k, v) in &a.records {
+        let root: Root = borsh::from_slice(&a.bridge.root).unwrap();
+        let mut state = State::partial(root.head, None);
+        for (k, v) in &a.bridge.records {
             state.load(k, Some(v)).unwrap();
         }
         f(&state.program)
+    }
+
+    /// The attestation's tip height.
+    fn tip(&self) -> u64 {
+        let head: AttestationHead = borsh::from_slice(&self.0.borrow().attestation.root).unwrap();
+        head.chain.tip.height
+    }
+
+    fn execute(&self, a: &mut Accounts, declared: &[(String, String)], signers: &[bool], m: Message) -> Result<Value> {
+        let Message::Execute { caller, now, ix, claims, attestation } = m else {
+            return Err("the module sends only Execute to the bridge".into());
+        };
+        assert_eq!(declared[1], (hex::encode(caller), hex::encode(PROGRAM)));
+        assert!(signers[1], "the caller signs");
+        a.bridge.check(&PROGRAM, &claims, declared)?;
+        // The attestation the bridge reads, checked as Expect does.
+        let view = match &attestation {
+            Some(read) => {
+                let root = (hex::encode(state_account(&ATTESTATION)), hex::encode(ATTESTATION));
+                if !declared.contains(&root) {
+                    return Err("the attestation's root is not declared".into());
+                }
+                if read.root != a.attestation.root {
+                    return Err("the attestation's root is stale".into());
+                }
+                a.attestation.check(&ATTESTATION, &read.claims, declared)?;
+                Some(read.view()?)
+            }
+            None => None,
+        };
+        // Run on the claims alone, as the program does.
+        let root: Root = borsh::from_slice(&a.bridge.root).unwrap();
+        let mut state = State::partial(root.head.clone(), view);
+        for c in &claims {
+            state.load(&c.key, c.value.as_deref()).map_err(|e| format!("{e:?}"))?;
+        }
+        state.make_strict();
+        let ix = borsh::from_slice(&ix).map_err(|e| e.to_string())?;
+        let out = state.execute(caller, now, ix).map_err(|e| format!("{e:?}"))?;
+        // The program checks the attestation it was given is the one consulted.
+        match (state.program.consulted(), &attestation) {
+            (Some(p), Some(_)) => assert_eq!(p, ATTESTATION),
+            (None, _) => {}
+            (Some(_), None) => return Err("consulted an attestation it was not given".into()),
+        }
+        a.attested += usize::from(attestation.is_some() && state.program.consulted().is_some());
+        // Every token actor the effects reach is declared, with its signer flag.
+        let plan = root.tokens.effects(&PROGRAM, &out.effects);
+        for d in plan.actors() {
+            let at = declared
+                .iter()
+                .position(|x| *x == (hex::encode(d.actor.account), hex::encode(d.actor.program)))
+                .ok_or("a token actor is not declared")?;
+            assert_eq!(signers[at], d.signer);
+        }
+        a.token_actors += plan.actors().len();
+        a.bridge.write(applies(&claims, &state).map_err(|k| format!("unclaimed record {k:02x?}"))?);
+        a.bridge.root = borsh::to_vec(&Root { head: state.program.head(), ..root }).unwrap();
+        Ok(serde_json::to_value(out.value).unwrap())
+    }
+
+    fn submit_header(&self, a: &mut Accounts, declared: &[(String, String)], m: AttestationMessage) -> Result<Value> {
+        let AttestationMessage::Submit { now, header, tx_root, tx_count, claims } = m else {
+            return Err("the module sends only Submit to the attestation".into());
+        };
+        a.attestation.check(&ATTESTATION, &claims, declared)?;
+        let mut att = Attestation::partial(borsh::from_slice(&a.attestation.root).unwrap());
+        for c in &claims {
+            att.load(&c.key, c.value.as_deref()).map_err(|e| format!("{e:?}"))?;
+        }
+        att.make_strict();
+        att.submit_header(&header, &tx_root, tx_count, now).map_err(|e| format!("{e:?}"))?;
+        let mut changes = Vec::new();
+        att.changes(&mut changes);
+        a.attestation.write(attestation::applies(&claims, changes).map_err(|k| format!("unclaimed {k:02x?}"))?);
+        a.attestation.root = borsh::to_vec(&att.head()).unwrap();
+        Ok(Value::Null)
     }
 }
 
@@ -129,57 +266,17 @@ impl Lez for MemoryLez {
         message: Vec<u8>,
         actor_programs: Vec<String>,
     ) -> Result<Value> {
-        let program = hex::encode(PROGRAM);
         assert_eq!(root, 0);
         assert_eq!((accounts.len(), signers.len()), (actor_programs.len(), actor_programs.len()));
-        let Message::Execute { caller, now, ix, claims } = borsh::from_slice(&message).map_err(|e| e.to_string())?
-        else {
-            return Err("only Execute".into());
-        };
-        // The root, then the caller (signing), then each claimed record, all
-        // acting under the program.
-        assert_eq!(accounts[0], hex::encode(state_account(&PROGRAM)));
-        assert_eq!((accounts[1].as_str(), signers[1]), (hex::encode(caller).as_str(), true));
-        assert!(actor_programs[..2 + claims.len()].iter().all(|p| *p == program));
+        let declared: Vec<(String, String)> = accounts.into_iter().zip(actor_programs).collect();
         let mut a = self.0.borrow_mut();
-        for (i, c) in claims.iter().enumerate() {
-            assert_eq!(accounts[2 + i], hex::encode(record_account(&PROGRAM, &c.key)), "record not declared");
-            if c.value.as_ref() != a.records.get(&c.key) {
-                return Err(format!("claim on {:?} is stale", c.key));
-            }
+        if declared[0] == (hex::encode(state_account(&PROGRAM)), hex::encode(PROGRAM)) {
+            self.execute(&mut a, &declared, &signers, borsh::from_slice(&message).map_err(|e| e.to_string())?)
+        } else if declared[0] == (hex::encode(state_account(&ATTESTATION)), hex::encode(ATTESTATION)) {
+            self.submit_header(&mut a, &declared, borsh::from_slice(&message).map_err(|e| e.to_string())?)
+        } else {
+            Err("no program at that root".into())
         }
-        // Run on the claims alone, as the program does.
-        let mut state = State::partial(a.root.head.clone());
-        for c in &claims {
-            state.load(&c.key, c.value.as_deref()).map_err(|e| format!("{e:?}"))?;
-        }
-        state.make_strict();
-        let ix = borsh::from_slice(&ix).map_err(|e| e.to_string())?;
-        let out = state.execute(caller, now, ix).map_err(|e| format!("{e:?}"))?;
-        // Every token actor the effects reach is declared, with its signer flag.
-        let plan = a.root.tokens.effects(&PROGRAM, &out.effects);
-        for d in plan.actors() {
-            let at = (2 + claims.len()..accounts.len())
-                .find(|&i| {
-                    accounts[i] == hex::encode(d.actor.account) && actor_programs[i] == hex::encode(d.actor.program)
-                })
-                .ok_or("a token actor is not declared")?;
-            assert_eq!(signers[at], d.signer);
-        }
-        a.token_actors += plan.actors().len();
-        for (key, _, write) in applies(&claims, &state).map_err(|k| format!("unclaimed record {k:?}"))? {
-            match write {
-                Write::Keep => {}
-                Write::Put(v) => {
-                    a.records.insert(key, v);
-                }
-                Write::Delete => {
-                    a.records.remove(&key);
-                }
-            }
-        }
-        a.root.head = state.program.head();
-        Ok(serde_json::to_value(out.value).unwrap())
     }
 
     fn now_ms(&self) -> Result<u64> {
@@ -188,17 +285,22 @@ impl Lez for MemoryLez {
 
     fn account(&self, id: &str) -> Result<Value> {
         let a = self.0.borrow();
-        let data = if id == hex::encode(state_account(&PROGRAM)) {
-            Some(borsh::to_vec(&a.root).unwrap())
-        } else {
-            a.records.iter().find(|(k, _)| hex::encode(record_account(&PROGRAM, k)) == id).map(|(_, v)| v.clone())
-        };
-        Ok(match data {
-            Some(d) => {
-                json!({ "nonce": "0", "actor_states": [{ "program": hex::encode(PROGRAM), "data": hex::encode(d) }] })
+        let mut states = Vec::new();
+        for (program, store) in [(PROGRAM, &a.bridge), (ATTESTATION, &a.attestation)] {
+            let data = if id == hex::encode(state_account(&program)) {
+                Some(store.root.clone())
+            } else {
+                store
+                    .records
+                    .iter()
+                    .find(|(k, _)| hex::encode(record_account(&program, k)) == id)
+                    .map(|(_, v)| v.clone())
+            };
+            if let Some(d) = data {
+                states.push(json!({ "program": hex::encode(program), "data": hex::encode(d) }));
             }
-            None => Value::Null,
-        })
+        }
+        Ok(if states.is_empty() { Value::Null } else { json!({ "nonce": "0", "actor_states": states }) })
     }
 }
 
@@ -214,17 +316,17 @@ fn module(node: &Rc<Regtest>, wallet: Box<dyn Wallet>, lez: &MemoryLez, who: u8)
             program_id: hex::encode(PROGRAM),
             state_account: String::new(),
             account: hex_account(who),
+            attestation: hex::encode(ATTESTATION),
         },
     }
 }
 
-/// Submit every block the program's light client has not seen.
+/// Submit every block the attestation has not seen.
 fn relay(m: &Module, lez: &MemoryLez) {
     lez.tick();
-    let from = lez.0.borrow().root.head.chain.tip.height + 1;
-    for height in from..m.height().unwrap() {
-        m.submit(&m.header(height).unwrap()).unwrap();
-    }
+    let (from, to) = m.relay(u64::MAX).unwrap();
+    assert_eq!((lez.tip() + 1, m.height().unwrap()), (to, to));
+    assert!(from < to);
 }
 
 fn id(r: Returned) -> u64 {
@@ -251,11 +353,11 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     regtest.mine(700, &miner.address);
     let node = Rc::new(regtest);
 
-    // The program starts from a checkpoint the module reads from the node.
+    // The attestation starts from a checkpoint the module reads from the node.
     let config = Config { network: "regtest".into(), ..Config::default() };
     let anyone = Zxmr { node: RpcNode(node.clone()), wallet: Unsupported, lez: NoLez, config };
     let cp = anyone.checkpoint(anyone.height().unwrap() - 1, 50).unwrap();
-    let lez = MemoryLez::new(State::new(cp.chain().unwrap()));
+    let lez = MemoryLez::new(&cp);
 
     let curator = module(&node, Box::new(Unsupported), &lez, CURATOR);
     let operator = module(&node, Box::new(RpcWalletCalls(reserve.clone())), &lez, OPERATOR);
@@ -273,8 +375,11 @@ fn the_module_runs_a_deposit_and_a_redemption() {
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
     };
+    // The curator names the attestation, by its published config.
+    let choice = curator.attestation_choice(&ATTESTATION, [0x1d; 32], None).unwrap();
     let market = id(curator
         .submit(&Instruction::OpenMarket {
+            attestation: choice,
             network: Network::Mainnet,
             params,
             collaterals: vec![spec],
@@ -334,6 +439,8 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     });
     // Collateral was locked, zXMR minted and burned: token calls were made.
     assert!(lez.0.borrow().token_actors > 0);
+    // The deposit's and the spend's evidence was read from the attestation.
+    assert!(lez.0.borrow().attested >= 3);
 
     // A watcher reporting the justified spend is refused.
     let watcher = module(&node, Box::new(Unsupported), &lez, 12);

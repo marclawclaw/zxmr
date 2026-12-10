@@ -41,11 +41,17 @@ use zxmr_core::{
         tx::{Tx, TxEvidence},
         Hash,
     },
-    reserve_message, spend_message, AccountId, CollateralIndex, DepositTerms, HandoverId, Instruction, MarketId,
-    Program, RequestId, Returned, SpendOutputUse, VaultId,
+    reserve_message, spend_message, AccountId, AttestationChoice, CollateralIndex, DepositTerms, HandoverId,
+    Instruction, MarketId, Program, RequestId, Returned, SpendOutputUse, VaultId,
 };
-use zxmr_program_types::{dry_run, record_account, Claim, Message, State};
-pub use zxmr_program_types::{state_account, Checkpoint, Root};
+use zxmr_program_types::{
+    attestation::{self, AttestationMessage},
+    dry_run, is_chain_key, record_account, Message, State,
+};
+pub use zxmr_program_types::{
+    attestation::{AttestationHead, Checkpoint},
+    state_account, DryRun, Root,
+};
 
 pub mod wallet;
 
@@ -110,6 +116,10 @@ pub struct Config {
     /// The LEZ account this module acts as: it signs and pays, and it is the
     /// caller the program sees. Hex.
     pub account: String,
+    /// The attestation program the module relays headers to, as hex; empty
+    /// if it relays none. Each market names its own: the module reads that
+    /// one for the market's instructions, whatever this says.
+    pub attestation: String,
 }
 
 impl Config {
@@ -144,6 +154,14 @@ impl Config {
     /// The program's account.
     pub fn program(&self) -> Result<AccountId> {
         hash(&self.program_id).map_err(|e| format!("program id: {e}"))
+    }
+
+    /// The attestation program the module relays headers to.
+    pub fn attestation(&self) -> Result<AccountId> {
+        if self.attestation.is_empty() {
+            return Err("no attestation program configured".into());
+        }
+        hash(&self.attestation).map_err(|e| format!("attestation: {e}"))
     }
 }
 
@@ -213,20 +231,13 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         Ok((block.header.serialize(), leaves))
     }
 
-    /// The instruction submitting the header at `height` to the light client.
-    pub fn header(&self, height: u64) -> Result<Instruction> {
-        let (header, leaves) = self.block(height)?;
-        let tx_root = merkle::root(&leaves).ok_or("a block has a miner transaction")?;
-        Ok(Instruction::SubmitHeader { header, tx_root, tx_count: leaves.len() as u64 })
-    }
-
     /// The node's height: the number of blocks.
     pub fn height(&self) -> Result<u64> {
         u64_field(&self.node.json_rpc("get_block_count", serde_json::json!({}))?, "count")
     }
 
-    /// A checkpoint ending at `top`, to start the program's light client on
-    /// the configured network, refusing forks deeper than `max_fork_depth`.
+    /// A checkpoint ending at `top`, to start an attestation program on the
+    /// configured network, refusing forks deeper than `max_fork_depth`.
     pub fn checkpoint(&self, top: u64, max_fork_depth: u64) -> Result<Checkpoint> {
         let count = DIFFICULTY_BLOCKS_COUNT as u64;
         let start = (top + 1).checked_sub(count).ok_or("not enough blocks for a checkpoint")?;
@@ -439,37 +450,47 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
     /// Send `instruction` to the program, as the configured account, and
     /// return what the dry run says it returns.
     ///
-    /// The module first runs the instruction on the records it fetches from
-    /// LEZ, as the program will: that gives the records the message must
-    /// claim (each with the value the program will check) and the token
-    /// effects, whose actors the transaction must declare. The message goes to
-    /// the program's root; the caller signs, acting under the program; the
-    /// records act under the program; the token actors under their programs.
-    /// New records and token accounts need no admission evidence: the program
-    /// grants their seeds.
+    /// The module first runs the instruction on records fetched from LEZ, as
+    /// the program will. That gives the records the message must claim (each
+    /// with the value the program checks), the state of the market's
+    /// attestation it reads, if any, and its token effects. The message goes
+    /// to the program's root; the caller signs, acting under the program; the
+    /// claimed records act under the program; the attestation's root and the
+    /// records read under the attestation program; the token actors under
+    /// theirs. No account needs admission evidence: the programs grant the
+    /// seeds of the records and token accounts they create.
     pub fn submit(&self, instruction: &Instruction) -> Result<Returned> {
         let c = &self.config;
         let program = c.program()?;
         let caller = c.account_id()?;
         let now = self.lez.now_ms()?;
         let root = self.root()?;
-        let (out, claims) = self.run(&root, |s| s.execute(caller, now, instruction.clone()))?;
-        let out = out.map_err(|e| format!("refused: {e:?}"))?;
+        // Which attestation the instruction may read, then its state.
+        let attestation = self.run(&root, None, |s| s.program.attestation_for(instruction))?.out;
+        let head = attestation.map(|a| self.attestation_head(&a)).transpose()?;
+        let given = attestation.as_ref().zip(head.as_ref());
+        let run = self.run(&root, given, |s| s.execute(caller, now, instruction.clone()))?;
+        let out = run.out.map_err(|e| format!("refused: {e:?}"))?;
         let plan = root.tokens.effects(&program, &out.effects);
-        let records: Vec<AccountId> = claims.iter().map(|cl| record_account(&program, &cl.key)).collect();
-        let message =
-            Message::Execute { caller, now, ix: borsh::to_vec(instruction).map_err(|e| e.to_string())?, claims };
         let mut actors: Vec<(AccountId, AccountId, bool)> =
             vec![(state_account(&program), program, false), (caller, program, true)];
-        actors.extend(records.into_iter().map(|r| (r, program, false)));
+        actors.extend(run.claims.iter().map(|cl| (record_account(&program, &cl.key), program, false)));
+        if let (Some(consulted), Some(read)) = (run.consulted, &run.attestation) {
+            if Some(consulted) != attestation {
+                return Err("the instruction read another attestation than its market's".into());
+            }
+            actors.push((state_account(&consulted), consulted, false));
+            actors.extend(read.claims.iter().map(|cl| (record_account(&consulted, &cl.key), consulted, false)));
+        }
         actors.extend(plan.actors().into_iter().map(|d| (d.actor.account, d.actor.program, d.signer)));
-        self.lez.send(
-            actors.iter().map(|a| hex::encode(a.0)).collect(),
-            0,
-            actors.iter().map(|a| a.2).collect(),
-            borsh::to_vec(&message).map_err(|e| e.to_string())?,
-            actors.iter().map(|a| hex::encode(a.1)).collect(),
-        )?;
+        let message = Message::Execute {
+            caller,
+            now,
+            ix: borsh::to_vec(instruction).map_err(|e| e.to_string())?,
+            claims: run.claims,
+            attestation: run.attestation,
+        };
+        self.send(actors, &message)?;
         Ok(out.value)
     }
 
@@ -478,26 +499,100 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         instructions.iter().enumerate().map(|(i, ix)| self.submit(ix).map_err(|e| format!("step {i}: {e}"))).collect()
     }
 
-    /// The program's root: its head (the light client's tip and the bridge's
-    /// globals), its admin and its token programs.
+    /// Submit the block header at `height` to the configured attestation
+    /// program: anyone may. Returns the block's hash.
+    pub fn submit_header(&self, height: u64) -> Result<Hash> {
+        let attestation = self.config.attestation()?;
+        let (header, leaves) = self.block(height)?;
+        let tx_root = merkle::root(&leaves).ok_or("a block has a miner transaction")?;
+        let tx_count = leaves.len() as u64;
+        let now = self.lez.now_ms()?;
+        let head = self.attestation_head(&attestation)?;
+        let (out, _, claims) = attestation::dry_run(
+            &head,
+            |key| self.record_of(&attestation, key),
+            |a| a.submit_header(&header, &tx_root, tx_count, now),
+        )
+        .map_err(|e| format!("dry run: {e:?}"))?;
+        let hash = out.map_err(|e| format!("refused: {e:?}"))?;
+        let mut actors =
+            vec![(state_account(&attestation), attestation, false), (self.config.account_id()?, attestation, true)];
+        actors.extend(claims.iter().map(|cl| (record_account(&attestation, &cl.key), attestation, false)));
+        self.send(actors, &AttestationMessage::Submit { now, header, tx_root, tx_count, claims })?;
+        Ok(hash)
+    }
+
+    /// Submit the blocks the configured attestation has not seen, up to
+    /// `max_blocks` of them: the heights sent, `[from, to)`.
+    pub fn relay(&self, max_blocks: u64) -> Result<(u64, u64)> {
+        let from = self.tip_height()? + 1;
+        let to = self.height()?.min(from.saturating_add(max_blocks)).max(from);
+        for height in from..to {
+            self.submit_header(height).map_err(|e| format!("header {height}: {e}"))?;
+        }
+        Ok((from, to))
+    }
+
+    /// Send `message` to the actor `actors[0]`, declaring each actor as
+    /// `(account, program, signs)`.
+    fn send(&self, actors: Vec<(AccountId, AccountId, bool)>, message: &impl borsh::BorshSerialize) -> Result<Value> {
+        self.lez.send(
+            actors.iter().map(|a| hex::encode(a.0)).collect(),
+            0,
+            actors.iter().map(|a| a.2).collect(),
+            borsh::to_vec(message).map_err(|e| e.to_string())?,
+            actors.iter().map(|a| hex::encode(a.1)).collect(),
+        )
+    }
+
+    /// The program's root: the bridge's globals, its admin and its token
+    /// programs.
     pub fn root(&self) -> Result<Root> {
-        let c = &self.config;
-        let data = self.actor_state(&c.state_account()?)?.ok_or("the program is not initialized")?;
+        let program = self.config.program()?;
+        let data = self.actor_state(&state_account(&program), &program)?.ok_or("the program is not initialized")?;
         borsh::from_slice(&data).map_err(|e| format!("program root: {e}"))
     }
 
-    /// The stored value of the record at `key`, if any.
-    pub fn record(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        self.actor_state(&hex::encode(record_account(&self.config.program()?, key)))
+    /// The root of the attestation program `attestation`: its chain's tip,
+    /// its published config and its stall history.
+    pub fn attestation_head(&self, attestation: &AccountId) -> Result<AttestationHead> {
+        let data = self
+            .actor_state(&state_account(attestation), attestation)?
+            .ok_or_else(|| format!("attestation {} is not initialized", hex::encode(attestation)))?;
+        borsh::from_slice(&data).map_err(|e| format!("attestation root: {e}"))
     }
 
-    /// The program's state on `account`, if it has any.
-    fn actor_state(&self, account: &str) -> Result<Option<Vec<u8>>> {
-        let program = &self.config.program_id;
-        let a = self.lez.account(account)?;
+    /// How `OpenMarket` names the attestation program `attestation`: the
+    /// program, the hash of the config it publishes, and `image_id` as its
+    /// deployer published it (no program can check that: verify it), with
+    /// an optional cap on the zXMR it backs.
+    pub fn attestation_choice(
+        &self,
+        attestation: &AccountId,
+        image_id: Hash,
+        exposure_cap: Option<u128>,
+    ) -> Result<AttestationChoice> {
+        let head = self.attestation_head(attestation)?;
+        Ok(AttestationChoice { program: *attestation, config: head.config.hash(), image_id, exposure_cap })
+    }
+
+    /// The stored value of the program's record at `key`, if any.
+    pub fn record(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        self.record_of(&self.config.program()?, key)
+    }
+
+    /// The stored value of `program`'s record at `key`, if any.
+    fn record_of(&self, program: &AccountId, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        self.actor_state(&record_account(program, key), program)
+    }
+
+    /// `program`'s state on `account`, if it has any.
+    fn actor_state(&self, account: &AccountId, program: &AccountId) -> Result<Option<Vec<u8>>> {
+        let program = hex::encode(program);
+        let a = self.lez.account(&hex::encode(account))?;
         let Some(states) = a["actor_states"].as_array() else { return Ok(None) };
         let Some(state) =
-            states.iter().find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(program)))
+            states.iter().find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&program)))
         else {
             return Ok(None);
         };
@@ -505,21 +600,36 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         Ok((!data.is_empty()).then_some(data))
     }
 
-    /// Run `f` on the program's state as it is on LEZ, fetching each record
-    /// the run needs: what `f` returned, and the records it used as claims.
-    pub fn run<T>(&self, root: &Root, f: impl FnMut(&mut State) -> T) -> Result<(T, Vec<Claim>)> {
-        dry_run(root, |key| self.record(key), f).map_err(|e| format!("dry run: {e:?}"))
+    /// Run `f` on the program's state as it is on LEZ, reading the
+    /// attestation `attestation` (its program and root) if given, fetching
+    /// each record the run needs from the program that keeps it.
+    pub fn run<T>(
+        &self,
+        root: &Root,
+        attestation: Option<(&AccountId, &AttestationHead)>,
+        f: impl FnMut(&mut State) -> T,
+    ) -> Result<DryRun<T>> {
+        let program = self.config.program()?;
+        let fetch = |key: &[u8]| {
+            if is_chain_key(key) {
+                let (a, _) = attestation.ok_or("the run reads an attestation it was not given")?;
+                self.record_of(a, key)
+            } else {
+                self.record_of(&program, key)
+            }
+        };
+        dry_run(root, attestation.map(|(_, h)| h), fetch, f).map_err(|e| format!("dry run: {e:?}"))
     }
 
     /// Read the program's state with `f`, fetching only the records it needs.
     pub fn read<T>(&self, mut f: impl FnMut(&Program) -> T) -> Result<T> {
         let root = self.root()?;
-        Ok(self.run(&root, |s| f(&s.program))?.0)
+        Ok(self.run(&root, None, |s| f(&s.program))?.out)
     }
 
-    /// The light client's tip height.
+    /// The configured attestation's tip height.
     pub fn tip_height(&self) -> Result<u64> {
-        Ok(self.root()?.head.chain.tip.height)
+        Ok(self.attestation_head(&self.config.attestation()?)?.chain.tip.height)
     }
 
     /// A market's domain, which every message signed for it carries.

@@ -750,7 +750,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[package]]
 name = "zxmr-core"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/zxmr?rev=958054b#958054b7464d067954d0cc4cc37ed5d6f8cf14a9"
+source = "git+https://github.com/marclawclaw/zxmr?rev=d66886c#d66886c9b418457dd582ca1dbe4e91c57a10f7af"
 dependencies = [
  "borsh",
  "serde",
@@ -760,7 +760,7 @@ dependencies = [
 [[package]]
 name = "zxmr-monero"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/zxmr?rev=958054b#958054b7464d067954d0cc4cc37ed5d6f8cf14a9"
+source = "git+https://github.com/marclawclaw/zxmr?rev=d66886c#d66886c9b418457dd582ca1dbe4e91c57a10f7af"
 dependencies = [
  "borsh",
  "curve25519-dalek",
@@ -770,6 +770,16 @@ dependencies = [
  "rand_core",
  "serde",
  "zeroize",
+]
+
+[[package]]
+name = "zxmr_attestation_types"
+version = "0.1.0"
+source = "git+https://github.com/marclawclaw/zxmr?rev=d66886c#d66886c9b418457dd582ca1dbe4e91c57a10f7af"
+dependencies = [
+ "borsh",
+ "sha2",
+ "zxmr-monero",
 ]
 
 [[package]]
@@ -793,10 +803,11 @@ dependencies = [
 [[package]]
 name = "zxmr_program_types"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/zxmr?rev=958054b#958054b7464d067954d0cc4cc37ed5d6f8cf14a9"
+source = "git+https://github.com/marclawclaw/zxmr?rev=d66886c#d66886c9b418457dd582ca1dbe4e91c57a10f7af"
 dependencies = [
  "borsh",
  "sha2",
  "zxmr-core",
  "zxmr-monero",
+ "zxmr_attestation_types",
 ]
