@@ -9,8 +9,8 @@ mod common;
 
 use common::*;
 use zxmr_core::{
-    deposit_message, market_domain, Bridge, ChainSource, Change, Error, Instruction, MarketParams, OutputClaim,
-    OutputUse, Program, RedemptionStatus, Returned,
+    deposit_message, market_domain, AttestationChoice, Bridge, ChainSource, Change, Error, Instruction, MarketParams,
+    OutputClaim, OutputUse, Program, RedemptionStatus, Returned,
 };
 use zxmr_monero::{
     chain::{BlockStatus, ChainView, FUTURE_TIME_LIMIT, KEEP_HEADERS},
@@ -28,19 +28,83 @@ const EVIL_SOURCE: Hash = [0xee; 32];
 /// A market of `EVIL`'s on `chain`, with an approved vault of its own.
 /// Returns the vault and its reserve address.
 fn evil_market(w: &mut World, chain: &SimChain) -> (u64, zxmr_monero::keys::Address) {
+    let (vault, wallet) = market_on(w, EVIL, source(&chain.chain));
+    (vault, wallet.address())
+}
+
+/// A market of `who`'s trusting `source`, with an approved vault of its own.
+/// Returns the vault and its reserve wallet.
+fn market_on(w: &mut World, who: u8, source: ChainSource) -> (u64, SimWallet) {
     let params = MarketParams { timelock: 0, min_stake_bps: 0, ..MarketParams::with_defaults(1) };
-    let market =
-        w.run(EVIL, |b, ctx, _| b.open_market(ctx, source(&chain.chain), params, vec![spec(TOKEN, FEED)], 0, 1));
+    let market = w.run(who, |b, ctx, _| b.open_market(ctx, source, params, vec![spec(TOKEN, FEED)], 0, 1));
     let market = market.unwrap();
-    let approve = Change::ApproveOperator { operator: acct(EVIL), cap: CAP };
-    let change = w.run(EVIL, |b, ctx, _| b.propose(ctx, market, approve)).unwrap();
-    w.run(EVIL, |b, ctx, _| b.execute(ctx, market, change)).unwrap();
+    let approve = Change::ApproveOperator { operator: acct(who), cap: CAP };
+    let change = w.run(who, |b, ctx, _| b.propose(ctx, market, approve)).unwrap();
+    w.run(who, |b, ctx, _| b.execute(ctx, market, change)).unwrap();
     w.run(FEED, |b, ctx, _| b.set_price(ctx, market, 0, PRICE)).unwrap();
     let wallet = SimWallet::random(&mut w.rng);
-    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(EVIL)).as_bytes(), &mut w.rng);
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(who)).as_bytes(), &mut w.rng);
     let address = wallet.address();
-    let vault = w.run(EVIL, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS)).unwrap();
-    (vault, address)
+    let vault = w.run(who, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS)).unwrap();
+    (vault, wallet)
+}
+
+/// The bridge counts the zXMR each attestation backs over all its markets,
+/// and a market's exposure cap stops deposits that would take it further,
+/// whichever market they are for. Markets on another attestation do not
+/// count.
+#[test]
+fn an_exposure_cap_bounds_what_one_attestation_backs() {
+    let mut w = World::new();
+    let honest = source(&w.chain.chain);
+    let program = honest.program;
+    // A careful curator's market on the same attestation: at most 3 XMR on it.
+    let capped = ChainSource { exposure_cap: Some(u128::from(3 * XMR)), ..honest };
+    let (vault, _) = market_on(&mut w, CURATOR, capped);
+    // A market on another attestation.
+    let (evil_vault, _) = evil_market(&mut w, &SimChain::new().with_attestation(EVIL_SOURCE));
+
+    w.deposit(ALICE, 2 * XMR);
+    assert_eq!(w.bridge.exposure(&program), u128::from(2 * XMR));
+    w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, evil_vault, 5 * XMR, TERMS, 0)).unwrap();
+    assert_eq!(w.bridge.exposure(&program), u128::from(2 * XMR));
+    assert_eq!(w.bridge.exposure(&EVIL_SOURCE), u128::from(5 * XMR));
+
+    // 2 XMR backed by the first market, plus 2 here, is over the cap.
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 2 * XMR, TERMS, 0)), Err(Error::OverExposure));
+    let d = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
+    assert_eq!(w.bridge.exposure(&program), u128::from(3 * XMR));
+    // The uncapped market goes on taking deposits.
+    let main = w.vault;
+    w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, main, XMR, TERMS, 0)).unwrap();
+    assert_eq!(w.bridge.exposure(&program), u128::from(4 * XMR));
+    // Freed capacity counts back.
+    w.advance(w.params().deposit_period + w.params().payment_grace + 1);
+    w.run(ALICE, |b, ctx, _| b.cancel_deposit(ctx, d)).unwrap();
+    assert_eq!(w.bridge.exposure(&program), u128::from(3 * XMR));
+}
+
+/// One instruction relies on one attestation program: a bridge that has
+/// consulted one refuses evidence from a market on another until it settles,
+/// so a program checks the state it was given against the one it names.
+#[test]
+fn a_run_consults_one_attestation() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (evil_vault, _) = evil_market(&mut w, &SimChain::new().with_attestation(EVIL_SOURCE));
+    let rid = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
+    let eid = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, evil_vault, XMR, TERMS, 0)).unwrap();
+    w.advance(w.params().deposit_period + w.params().payment_grace + 1);
+    let honest = source(&w.chain.chain);
+    let mut b = w.bridge.clone();
+    let ctx = w.ctx(ALICE);
+    b.set_clock(Some(clock(&w.chain.chain, w.now, &Default::default())));
+    b.cancel_deposit(&ctx, rid).unwrap();
+    assert_eq!(b.consulted(), Some(honest.program));
+    assert_eq!(b.cancel_deposit(&ctx, eid).err(), Some(Error::WrongAttestation));
+    b.fold();
+    b.forget_changes();
+    assert_eq!(b.consulted(), None);
 }
 
 /// `EVIL` proves, on its own chain, a "deposit" whose transaction spends
@@ -140,38 +204,53 @@ fn a_market_uses_only_a_chain_of_its_network() {
     );
     w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &p, &out)).unwrap();
 
-    let mut program = Program::new(SimChain::new().chain, 1);
-    let ctx = zxmr_core::Context { caller: acct(CURATOR), now: w.now, monero_tip: None };
-    let open = |network| Instruction::OpenMarket {
+    let mut program = Program::new(1);
+    let att = w.attestation();
+    let ctx = zxmr_core::Context { caller: acct(CURATOR), now: w.now };
+    let choice = AttestationChoice { program: [7; 32], ..choice(&att) };
+    let open = |network, attestation| Instruction::OpenMarket {
+        attestation,
         network,
         params: MarketParams::with_defaults(1),
         collaterals: vec![spec(TOKEN, FEED)],
         stake_index: 0,
         stake: 0,
     };
-    assert_eq!(program.execute(&ctx, open(Network::Stagenet), &UncheckedPow), Err(Error::WrongNetwork));
-    let Returned::Id(market) = program.execute(&ctx, open(Network::Mainnet), &UncheckedPow).unwrap().value else {
+    let opened = |p: &mut Program, ix, att| p.execute(&ctx, ix, att).map(|o| o.value);
+    assert_eq!(opened(&mut program, open(Network::Stagenet, choice), Some(&att)), Err(Error::WrongNetwork));
+    // The config must be the one the curator checked, and the attestation's
+    // state must be given.
+    let other = AttestationChoice { config: [1; 32], ..choice };
+    assert_eq!(opened(&mut program, open(Network::Mainnet, other), Some(&att)), Err(Error::WrongAttestation));
+    assert_eq!(opened(&mut program, open(Network::Mainnet, choice), None), Err(Error::AttestationMissing));
+    let Ok(Returned::Id(market)) = opened(&mut program, open(Network::Mainnet, choice), Some(&att)) else {
         panic!("a market id")
     };
-    assert_eq!(program.bridge.market(market).unwrap().source.network, Network::Mainnet);
+    let source = program.bridge.market(market).unwrap().source;
+    assert_eq!((source.network, source.program, source.config), (Network::Mainnet, [7; 32], att.config_hash()));
 }
 
-/// Signed and proven messages are bound to the market, the bridge and the
-/// network: a payment proof made for the same deposit id of a market on
-/// another bridge is refused.
+/// Signed and proven messages are bound to the market, the bridge, the
+/// network and the attestation: a payment proof made for the same deposit id
+/// of a market on another bridge is refused, and an operator's reserve
+/// signature names the attestation that will judge the reserve.
 #[test]
-fn messages_are_bound_to_market_bridge_and_network() {
+fn messages_are_bound_to_market_bridge_network_and_attestation() {
     let (a, b) = ([1u8; 32], [2u8; 32]);
-    let d = market_domain(&a, Network::Mainnet, 1);
-    assert_ne!(d, market_domain(&b, Network::Mainnet, 1));
-    assert_ne!(d, market_domain(&a, Network::Stagenet, 1));
-    assert_ne!(d, market_domain(&a, Network::Mainnet, 2));
+    let mainnet = source(&SimChain::new().chain);
+    let stagenet = ChainSource { network: Network::Stagenet, ..mainnet };
+    let d = market_domain(&a, &mainnet, 1);
+    assert_ne!(d, market_domain(&b, &mainnet, 1));
+    assert_ne!(d, market_domain(&a, &stagenet, 1));
+    assert_ne!(d, market_domain(&a, &mainnet, 2));
+    assert_ne!(d, market_domain(&a, &ChainSource { program: [3; 32], ..mainnet }, 1));
+    assert_ne!(d, market_domain(&a, &ChainSource { config: [3; 32], ..mainnet }, 1));
 
     let mut w = World::new();
     let vault = w.vault;
     let mut other = Bridge::new();
     other.set_bridge_id([9; 32]);
-    let elsewhere = market_domain(&[9; 32], Network::Mainnet, w.market);
+    let elsewhere = market_domain(&[9; 32], &w.bridge.market(w.market).unwrap().source, w.market);
     assert_ne!(elsewhere, w.domain(w.market));
     let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
     let tx = w.pay_vault(XMR);
@@ -202,40 +281,45 @@ fn a_header_from_the_future_is_refused() {
     assert_eq!(fresh.chain.submit_header_at(&header, &root, count, &UncheckedPow, 0), Ok(block));
 }
 
-/// Through the program, LEZ time is the clock, and the caller cannot switch
-/// off the stall guard: the program fills in the light client's tip.
+/// An attestation takes its clock from the time it is given (LEZ time on
+/// LEZ), and the bridge cannot be made to skip the stall guard: a deadline
+/// needs the market's attestation, whose tip it always checks.
 #[test]
-fn the_program_refuses_future_headers_and_always_guards_stalls() {
+fn the_attestation_refuses_future_headers_and_the_bridge_always_guards_stalls() {
     let mut w = World::new();
     let vault = w.vault;
-    let mut program = Program::new(w.chain.chain.clone(), 1);
+    let mut att = w.attestation();
     let tip = *w.chain.chain.tip();
     let tx = w.pay_vault(XMR);
     let block = w.chain.mine_with(tip.hash, 3 * 3600, &[tx.hash], &UncheckedPow).unwrap();
     let proof = w.chain.prove(&tx.hash);
     let tx_root = root_from_branch(&tx.hash, proof.tx_index, proof.tx_count, &proof.branch).unwrap();
-    let submit = Instruction::SubmitHeader { header: proof.header.clone(), tx_root, tx_count: proof.tx_count };
-    let ctx = |now| zxmr_core::Context { caller: acct(WATCHER), now, monero_tip: None };
     assert_eq!(
-        program.execute(&ctx(tip.timestamp), submit.clone(), &UncheckedPow).map(|o| o.value),
-        Err(Error::Monero(zxmr_monero::Error::TimestampTooLate))
+        att.submit_header(&proof.header, &tx_root, proof.tx_count, tip.timestamp),
+        Err(zxmr_monero::Error::TimestampTooLate)
     );
-    assert_eq!(
-        program.execute(&ctx(tip.timestamp + 3600 + 1), submit, &UncheckedPow).map(|o| o.value),
-        Ok(Returned::Block(block))
-    );
+    assert_eq!(att.submit_header(&proof.header, &tx_root, proof.tx_count, tip.timestamp + 3600 + 1), Ok(block));
 
-    // A stalled light client holds deadlines even though the caller passes
-    // no tip.
+    // A stalled attestation holds deadlines; without it, none runs.
     w.deposit(ALICE, XMR);
     let (_, addr) = w.user_address();
     let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, addr)).unwrap();
+    let mut program = Program::new(1);
     program.bridge = w.bridge.clone();
-    let late = program.tip_time() + w.params().max_chain_lag + 1;
+    let late = att.tip_time() + w.params().max_chain_lag + 1;
     assert!(late > w.now + w.params().redemption_period);
     let claim = Instruction::ClaimRedemptionDefault { redemption: rid };
-    let ctx = zxmr_core::Context { caller: acct(ALICE), now: late, monero_tip: None };
-    assert_eq!(program.execute(&ctx, claim, &UncheckedPow).map(|o| o.value), Err(Error::ChainBehind));
+    let ctx = zxmr_core::Context { caller: acct(ALICE), now: late };
+    assert_eq!(program.execute(&ctx, claim.clone(), Some(&att)).map(|o| o.value), Err(Error::ChainBehind));
+    assert_eq!(program.execute(&ctx, claim.clone(), None).map(|o| o.value), Err(Error::AttestationMissing));
+    // Nor does another attestation's clock do.
+    let other = zxmr_monero::attestation::Attestation::from_chain(
+        SimChain::on_network(Network::Stagenet).chain,
+        zxmr_monero::attestation::PowMode::Unchecked,
+        1,
+        late,
+    );
+    assert_eq!(program.execute(&ctx, claim, Some(&other)).map(|o| o.value), Err(Error::WrongAttestation));
 }
 
 /// A spend justified in a block that a reorganisation orphaned, and that was
@@ -325,5 +409,7 @@ fn parameters_must_suit_the_source() {
         Err(Error::ConfirmationsPastForkDepth)
     );
     assert!(MarketParams::with_defaults(1).validate_for(&chain_source).is_ok());
-    assert!(MarketParams::with_defaults(1000).validate_for(&ChainSource::of(&w.chain.chain, 1000)).is_ok());
+    assert!(MarketParams::with_defaults(1000)
+        .validate_for(&ChainSource::of(&choice(&w.chain.chain), &w.chain.chain, 1000).unwrap())
+        .is_ok());
 }

@@ -47,3 +47,19 @@ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u128, D::Er
         d.deserialize_u128(Amount)
     }
 }
+
+/// An optional amount, the same way (`null` for none).
+pub(crate) mod option {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct Amount(#[serde(with = "super")] u128);
+
+    pub(crate) fn serialize<S: Serializer>(amount: &Option<u128>, s: S) -> Result<S::Ok, S::Error> {
+        amount.map(Amount).serialize(s)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u128>, D::Error> {
+        Ok(Option::<Amount>::deserialize(d)?.map(|a| a.0))
+    }
+}

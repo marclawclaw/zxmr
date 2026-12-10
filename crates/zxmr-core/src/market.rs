@@ -19,6 +19,9 @@ impl Bridge {
     /// network, for good: evidence from any other source or network is
     /// refused (see [`ChainSource`]), and the parameters must suit it
     /// ([`MarketParams::validate_for`]).
+    ///
+    /// An attestation that does not check proofs of work is refused unless
+    /// the bridge is built for a devnet (feature `devnet`).
     pub fn open_market(
         &mut self,
         ctx: &Context,
@@ -28,6 +31,9 @@ impl Bridge {
         stake_index: CollateralIndex,
         stake: Collateral,
     ) -> Result<Outcome<MarketId>, Error> {
+        if source.pow == zxmr_monero::attestation::PowMode::Unchecked && !cfg!(feature = "devnet") {
+            return Err(Error::UncheckedPow);
+        }
         params.validate_for(&source)?;
         if collaterals.is_empty() || collaterals.len() > MAX_COLLATERALS {
             return Err(Error::InvalidParams);
@@ -45,7 +51,7 @@ impl Bridge {
             Market {
                 id,
                 source,
-                domain: market_domain(&self.globals.bridge_id, source.network, id),
+                domain: market_domain(&self.globals.bridge_id, &source, id),
                 curator: ctx.caller,
                 params,
                 collaterals: collaterals
@@ -274,6 +280,17 @@ impl Bridge {
 
     /// Check the market's stake covers its supply plus `extra` at
     /// `min_stake_bps`. A market with nothing to cover needs no price.
+    /// Check the zXMR backed by `m`'s attestation, plus `extra`, stays within
+    /// `m`'s exposure cap.
+    pub(crate) fn check_exposure(&self, m: &Market, extra: Piconero) -> Result<(), Error> {
+        if let Some(cap) = m.source.exposure_cap {
+            if self.exposure(&m.source.program).saturating_add(u128::from(extra)) > cap {
+                return Err(Error::OverExposure);
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_stake(&self, m: &Market, extra: Piconero, now: Time) -> Result<(), Error> {
         let supply = self.market_supply(m.id) + u128::from(extra);
         if supply == 0 || m.params.min_stake_bps == 0 {

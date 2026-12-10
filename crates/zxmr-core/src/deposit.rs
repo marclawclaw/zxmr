@@ -37,7 +37,8 @@ impl Bridge {
     /// cap that covers this amount, its collateral token not retired, and its
     /// collateral must cover everything it is committed to plus this amount
     /// at the secure ratio. The market's first-loss stake must cover its
-    /// supply plus this amount. `terms` and `curator_fee_bps` are the vault's
+    /// supply plus this amount, and the zXMR backed by the market's
+    /// attestation must stay within the market's exposure cap. `terms` and `curator_fee_bps` are the vault's
     /// deposit terms and the market's curator fee as the caller saw them: if
     /// either has changed since, the request is refused. The caller locks a
     /// bond of `terms.bond_bps` of the amount's value, in the vault's
@@ -85,6 +86,7 @@ impl Bridge {
             return Err(Error::InsufficientCollateral);
         }
         self.check_stake(m, amount, ctx.now)?;
+        self.check_exposure(m, amount)?;
         let to_be_issued = v.to_be_issued.checked_add(amount).ok_or(Error::Overflow)?;
         let worth = value(amount, price, true)?;
         let bond = mul_div(worth, u128::from(terms.bond_bps), 10_000, true).ok_or(Error::Overflow)?;

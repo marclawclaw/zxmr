@@ -1,10 +1,12 @@
-//! The program's instructions: one per [`Bridge`] operation, plus header
-//! submission for the light client, and [`Program`], the state they act on.
+//! The program's instructions: one per [`Bridge`] operation, and
+//! [`Program`], the state they act on. Monero chain state comes from each
+//! market's attestation ([`zxmr_monero::attestation`]), a separate program
+//! whose state an instruction is given, read-only.
 //!
 //! This is the ABI a LEZ program would expose and a client would encode
 //! (borsh, or JSON through serde). The program would keep a [`Program`] in its
 //! state, read the caller and the time from the transaction, call
-//! [`Program::execute`], and turn the returned [`Effect`]s into token-program
+//! [`Program::execute`], and turn the returned [`crate::Effect`]s into token-program
 //! calls.
 //!
 //! A [`Program`] can run with all its records at hand, or partially, with
@@ -18,8 +20,8 @@ use alloc::vec::Vec;
 use borsh::{BorshDeserialize, BorshSerialize};
 use serde::{Deserialize, Serialize};
 use zxmr_monero::{
+    attestation::Attestation,
     block::InclusionProof,
-    chain::{ChainHead, HeaderChain, PowVerifier},
     key_image::KeyImageProof,
     keys::{Address, Network},
     message::MessageSignature,
@@ -30,9 +32,9 @@ use zxmr_monero::{
 };
 
 use crate::{
-    AccountId, Bridge, BridgeGlobals, ChainSource, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec,
-    Context, DepositTerms, Effect, Error, HandoverId, MarketId, MarketParams, Outcome, OutputClaim, Piconero,
-    RequestId, SpendOutputUse, Time, VaultId,
+    AccountId, AttestationChoice, Bridge, BridgeGlobals, ChainClock, ChainSource, Change, ChangeId, Collateral,
+    CollateralIndex, CollateralSpec, Context, DepositTerms, Error, HandoverId, MarketId, MarketParams, Outcome,
+    OutputClaim, Piconero, RequestId, SpendOutputUse, Time, VaultId,
 };
 
 /// One call into the program. Each variant names the [`Bridge`] operation of
@@ -42,21 +44,11 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Instruction {
-    /// Add a Monero block header to the light client (anyone).
-    SubmitHeader {
-        header: Vec<u8>,
-        tx_root: Hash,
-        tx_count: u64,
-    },
-    /// Delete blocks of forks that start deeper than the light client's fork
-    /// bound (anyone). Returns how many were deleted.
-    PruneFork {
-        blocks: Vec<Hash>,
-    },
-
-    /// Open a market on Monero network `network`, trusting the program's
-    /// light client: it must follow that network.
+    /// Open a market on Monero network `network`, trusting the attestation
+    /// `attestation` names: its config must have the hash named, and follow
+    /// that network. The choice is fixed for the market's life.
     OpenMarket {
+        attestation: AttestationChoice,
         network: Network,
         params: MarketParams,
         collaterals: Vec<CollateralSpec>,
@@ -280,8 +272,6 @@ pub enum Returned {
     Id(u64),
     /// An amount: collateral paid, or piconero credited.
     Amount(u128),
-    /// The hash of a submitted block.
-    Block(Hash),
 }
 
 impl From<()> for Returned {
@@ -302,14 +292,13 @@ impl From<u128> for Returned {
     }
 }
 
-/// The whole program state: the bridge and the Monero light client it checks
-/// evidence against.
+/// The whole program state: the bridge, on a clock. Monero chain state comes
+/// from the attestation of the market an instruction concerns, given to
+/// [`Program::execute`].
 #[derive(Clone, Debug, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct Program {
     /// The bridge.
     pub bridge: Bridge,
-    /// The light client.
-    pub chain: HeaderChain,
     /// Time units per second of the deployment's clock (1000 for LEZ's
     /// millisecond clock), to compare Monero timestamps, in seconds, with it.
     pub second: Time,
@@ -324,8 +313,6 @@ pub struct Program {
 /// records.
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct ProgramHead {
-    /// The light client's tip.
-    pub chain: ChainHead,
     /// The bridge's globals.
     pub bridge: BridgeGlobals,
     /// Time units per second.
@@ -333,21 +320,16 @@ pub struct ProgramHead {
 }
 
 impl Program {
-    /// A program with an empty bridge, following the chain from `chain`'s
-    /// checkpoint, on a clock that counts `second` units per second.
-    pub fn new(chain: HeaderChain, second: Time) -> Self {
-        Program { bridge: Bridge::new(), chain, second, tracking: false }
+    /// A program with an empty bridge, on a clock that counts `second` units
+    /// per second.
+    pub fn new(second: Time) -> Self {
+        Program { bridge: Bridge::new(), second, tracking: false }
     }
 
     /// A program holding only `head`, its records to be loaded with
     /// [`Partial::load`]. It keeps its changes for [`Partial::changes`].
     pub fn partial(head: ProgramHead) -> Self {
-        Program {
-            bridge: Bridge::partial(head.bridge),
-            chain: HeaderChain::partial(head.chain),
-            second: head.second,
-            tracking: true,
-        }
+        Program { bridge: Bridge::partial(head.bridge), second: head.second, tracking: true }
     }
 
     /// Set the bridge's identity, which every market's messages commit to
@@ -364,13 +346,13 @@ impl Program {
 
     /// The small part kept outside the records.
     pub fn head(&self) -> ProgramHead {
-        ProgramHead { chain: self.chain.head(), bridge: self.bridge.globals().clone(), second: self.second }
+        ProgramHead { bridge: self.bridge.globals().clone(), second: self.second }
     }
 
     /// Every record, as stored keys and values: what a program starting
     /// from this state writes.
     pub fn records(&self) -> Vec<StoredChange> {
-        let mut out = self.chain.records();
+        let mut out = Vec::new();
         self.bridge.records(&mut out);
         out
     }
@@ -379,42 +361,43 @@ impl Program {
     pub fn settle(&mut self) {
         self.bridge.fold();
         self.bridge.forget_changes();
-        self.chain.settle();
     }
 
-    /// The light client's tip timestamp, in time units.
-    pub fn tip_time(&self) -> Time {
-        self.chain.tip().timestamp.saturating_mul(self.second)
+    /// The attestation program the run consulted since the last settle
+    /// ([`Bridge::consulted`]): a program must check that `attestation`, as
+    /// given to [`Program::execute`], is that program's state.
+    pub fn consulted(&self) -> Option<Hash> {
+        self.bridge.consulted()
     }
 
-    /// Run one instruction. A refused instruction changes nothing. Amounts
-    /// returned as piconero (a deposit's credit) are widened to `u128`, and
-    /// a flag's state as 1 or 0. The light client's tip time goes into
-    /// [`Context::monero_tip`], replacing whatever the caller put there.
+    /// Run one instruction, with `attestation` the state of the attestation
+    /// of the market it concerns, if it needs one: for evidence, for a
+    /// deadline that waits for Monero evidence, or to open a market. A
+    /// refused instruction changes nothing. Amounts returned as piconero (a
+    /// deposit's credit) are widened to `u128`, and a flag's state as 1 or
+    /// 0.
+    ///
+    /// The bridge checks the attestation's config is the market's, but
+    /// cannot tell whose state it is: a program must check that it holds
+    /// what [`Program::consulted`] names.
     pub fn execute(
         &mut self,
         ctx: &Context,
         instruction: Instruction,
-        pow: &impl PowVerifier,
+        attestation: Option<&Attestation>,
     ) -> Result<Outcome<Returned>, Error> {
-        use Instruction as I;
-        let before = self.tip_time();
-        let ctx = &Context { monero_tip: Some(before), ..*ctx };
-        if let I::SubmitHeader { header, tx_root, tx_count } = instruction {
-            // Monero's future-time limit, against LEZ time.
-            let now = ctx.now / self.second.max(1);
-            let hash = self.chain.submit_header_at(&header, &tx_root, tx_count, pow, now)?;
-            let after = self.tip_time();
-            self.bridge.chain_advanced(ctx.now, before, after);
-            self.finish();
-            return Ok(Outcome { value: Returned::Block(hash), effects: Vec::<Effect>::new() });
+        let clock = attestation.map(|a| ChainClock {
+            config: a.config_hash(),
+            tip: a.chain().tip().timestamp.saturating_mul(self.second),
+            stalls: a.stalls().clone(),
+        });
+        if attestation.is_some_and(|a| a.config().second != self.second) {
+            return Err(Error::WrongAttestation);
         }
-        if let I::PruneFork { blocks } = instruction {
-            let pruned = self.chain.prune_fork(&blocks)?;
-            self.finish();
-            return Ok(Outcome { value: Returned::Amount(u128::from(pruned)), effects: Vec::<Effect>::new() });
-        }
-        let outcome = self.dispatch(ctx, instruction)?;
+        self.bridge.set_clock(clock);
+        let outcome = self.dispatch(ctx, instruction, attestation);
+        self.bridge.set_clock(None);
+        let outcome = outcome?;
         self.finish();
         Ok(outcome)
     }
@@ -426,20 +409,26 @@ impl Program {
         }
     }
 
-    fn dispatch(&mut self, ctx: &Context, instruction: Instruction) -> Result<Outcome<Returned>, Error> {
+    fn dispatch(
+        &mut self,
+        ctx: &Context,
+        instruction: Instruction,
+        attestation: Option<&Attestation>,
+    ) -> Result<Outcome<Returned>, Error> {
         use Instruction as I;
-        let source = ChainSource::of(&self.chain, self.second);
+        let second = self.second;
         let b = &mut self.bridge;
-        let chain = &self.chain;
+        let chain = || attestation.ok_or(Error::AttestationMissing);
         fn out<T: Into<Returned>>(o: Outcome<T>) -> Outcome<Returned> {
             Outcome { value: o.value.into(), effects: o.effects }
         }
         Ok(match instruction {
-            I::SubmitHeader { .. } | I::PruneFork { .. } => unreachable!("handled above"),
-            I::OpenMarket { network, params, collaterals, stake_index, stake } => {
+            I::OpenMarket { attestation: choice, network, params, collaterals, stake_index, stake } => {
+                let source = ChainSource::of(&choice, chain()?, second)?;
                 if network != source.network {
                     return Err(Error::WrongNetwork);
                 }
+                b.consult(&source)?;
                 out(b.open_market(ctx, source, params, collaterals, stake_index, stake)?)
             }
             I::SetPrice { market, index, collateral_per_xmr } => {
@@ -464,15 +453,23 @@ impl Program {
             I::Leave { vault } => out(b.leave(ctx, vault)?),
             I::CloseVault { vault } => out(b.close_vault(ctx, vault)?),
             I::ReleaseOutput { key_image } => out(b.release_output(ctx, &key_image)?),
-            I::RegisterSurplusOutput { vault, tx, inclusion, output, key_image, key_image_proof } => out(
-                b.register_surplus_output(ctx, vault, chain, &tx, &inclusion, &output, &key_image, &key_image_proof)?
-            ),
+            I::RegisterSurplusOutput { vault, tx, inclusion, output, key_image, key_image_proof } => out(b
+                .register_surplus_output(
+                    ctx,
+                    vault,
+                    chain()?,
+                    &tx,
+                    &inclusion,
+                    &output,
+                    &key_image,
+                    &key_image_proof,
+                )?),
 
             I::RequestDeposit { vault, amount, terms, curator_fee_bps } => {
                 out(b.request_deposit(ctx, vault, amount, terms, curator_fee_bps)?)
             }
             I::ProveDeposit { deposit, tx, inclusion, output } => {
-                let o = b.prove_deposit(ctx, deposit, chain, &tx, &inclusion, &output)?;
+                let o = b.prove_deposit(ctx, deposit, chain()?, &tx, &inclusion, &output)?;
                 Outcome { value: Returned::Amount(u128::from(o.value)), effects: o.effects }
             }
             I::RegisterDepositKeyImage { deposit, key_image, proof } => {
@@ -484,10 +481,10 @@ impl Program {
             I::RequestRedemption { vault, amount, address } => out(b.request_redemption(ctx, vault, amount, address)?),
             I::ClaimRedemptionDefault { redemption } => out(b.claim_redemption_default(ctx, redemption)?),
             I::JustifySpend { vault, tx, inclusion, claims } => {
-                out(b.justify_spend(ctx, vault, chain, &tx, &inclusion, &claims)?)
+                out(b.justify_spend(ctx, vault, chain()?, &tx, &inclusion, &claims)?)
             }
             I::OpenJustification { vault, tx, inclusion } => {
-                out(b.open_justification(ctx, vault, chain, &tx, &inclusion)?)
+                out(b.open_justification(ctx, vault, chain()?, &tx, &inclusion)?)
             }
             I::ClaimSpendOutput { vault, tx, output, used_for } => {
                 out(b.claim_spend_output(ctx, vault, &tx, &output, used_for)?)
@@ -495,9 +492,9 @@ impl Program {
             I::RegisterChangeKeyImage { vault, tx_hash, index, key_image, proof } => {
                 out(b.register_change_key_image(ctx, vault, &tx_hash, index, &key_image, &proof)?)
             }
-            I::SettleJustification { vault, tx_hash } => out(b.settle_justification(ctx, vault, chain, &tx_hash)?),
+            I::SettleJustification { vault, tx_hash } => out(b.settle_justification(ctx, vault, chain()?, &tx_hash)?),
             I::CancelJustification { vault, tx_hash } => out(b.cancel_justification(ctx, vault, &tx_hash)?),
-            I::ReportSpend { vault, tx, inclusion } => out(b.report_spend(ctx, vault, chain, &tx, &inclusion)?),
+            I::ReportSpend { vault, tx, inclusion } => out(b.report_spend(ctx, vault, chain()?, &tx, &inclusion)?),
             I::Slash { vault, tx_hash } => out(b.slash(ctx, vault, &tx_hash)?),
 
             I::RequestHandover { vault, amount } => out(b.request_handover(ctx, vault, amount)?),
@@ -524,24 +521,18 @@ impl Program {
 
 impl Partial for Program {
     fn load(&mut self, key: &[u8], value: Option<&[u8]>) -> Result<(), StoreError> {
-        match key.first() {
-            Some(t) if *t < 0x10 => self.chain.load(key, value),
-            _ => self.bridge.load(key, value),
-        }
+        self.bridge.load(key, value)
     }
 
     fn misses(&self, out: &mut Misses) {
-        self.chain.misses(out);
         self.bridge.misses(out);
     }
 
     fn make_strict(&mut self) {
-        self.chain.make_strict();
         self.bridge.make_strict();
     }
 
     fn changes(&self, out: &mut Vec<StoredChange>) {
-        self.chain.changes(out);
         self.bridge.changes(out);
     }
 }

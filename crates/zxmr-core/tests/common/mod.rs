@@ -3,11 +3,12 @@
 use rand::{rngs::StdRng, SeedableRng};
 pub use zxmr_core::reserve_message;
 use zxmr_core::{
-    deposit_message, ledger::Ledger, monero::sim::SimChain, spend_message, AccountId, Bridge, ChainSource, Change,
-    CollateralSpec, Context, DepositStatus, DepositTerms, Error, MarketId, MarketParams, Outcome, Piconero, RequestId,
-    Time, VaultId,
+    deposit_message, ledger::Ledger, monero::sim::SimChain, spend_message, AccountId, AttestationChoice, Bridge,
+    ChainClock, ChainSource, ChainView, Change, CollateralSpec, Context, DepositStatus, DepositTerms, Error, MarketId,
+    MarketParams, Outcome, Piconero, RequestId, Time, VaultId,
 };
 use zxmr_monero::{
+    attestation::{Attestation, AttestationConfig, PowMode, StallHistory},
     block::InclusionProof,
     chain::HeaderChain,
     keys::Address,
@@ -27,9 +28,26 @@ pub fn acct(n: u8) -> AccountId {
     [n; 32]
 }
 
+/// The attestation a test market names for a test chain: the chain's
+/// attestation id stands for its program's account.
+pub fn choice(chain: &impl ChainView) -> AttestationChoice {
+    AttestationChoice {
+        program: chain.attestation(),
+        config: chain.attestation(),
+        image_id: [0; 32],
+        exposure_cap: None,
+    }
+}
+
 /// The market source a test chain is, on the tests' clock of seconds.
-pub fn source(chain: &HeaderChain) -> ChainSource {
-    ChainSource::of(chain, 1)
+pub fn source(chain: &impl ChainView) -> ChainSource {
+    ChainSource::of(&choice(chain), chain, 1).expect("the chain's own config")
+}
+
+/// What the bridge reads of a test chain for deadlines: its tip at `tip`
+/// (now, if `None`) and its stalls.
+pub fn clock(chain: &impl ChainView, tip: Time, stalls: &StallHistory) -> ChainClock {
+    ChainClock { config: chain.attestation(), tip, stalls: stalls.clone() }
 }
 pub const CURATOR: u8 = 1;
 pub const FEED: u8 = 2;
@@ -58,8 +76,12 @@ pub struct World {
     pub market: MarketId,
     pub vault: VaultId,
     pub reserve_wallet: SimWallet,
-    /// The light client's tip time the bridge is told, if any.
+    /// The light client's tip time the bridge is told (now, if `None`).
     pub monero_tip: Option<Time>,
+    /// The light client's stalls the bridge is told.
+    pub stalls: StallHistory,
+    /// The attestation config the chain runs under.
+    pub config: AttestationConfig,
 }
 
 impl World {
@@ -81,9 +103,14 @@ impl World {
             }
         }
         let reserve_wallet = SimWallet::random(&mut rng);
+        // The chain, as an attestation started from its checkpoint would see it.
+        let mut chain = SimChain::new();
+        let config = *Attestation::from_chain(chain.chain.clone(), PowMode::Unchecked, 1, 0).config();
+        chain.chain = chain.chain.clone().with_attestation(config.hash());
         let mut w = World {
             bridge: Bridge::new(),
-            chain: SimChain::new(),
+            chain,
+            config,
             ledger,
             rng,
             now: 1_000_000,
@@ -91,6 +118,7 @@ impl World {
             vault: 0,
             reserve_wallet,
             monero_tip: None,
+            stalls: StallHistory::default(),
         };
         let collaterals = vec![spec(TOKEN, FEED), spec(TOKEN2, FEED2)];
         w.market = w.run(CURATOR, |b, ctx, c| b.open_market(ctx, source(c), params, collaterals, 0, STAKE)).unwrap();
@@ -103,6 +131,11 @@ impl World {
         w.vault =
             w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS)).unwrap();
         w
+    }
+
+    /// The attestation's state: the chain, its config and stalls.
+    pub fn attestation(&self) -> Attestation {
+        Attestation::from_parts(self.config, self.stalls.clone(), self.chain.chain.clone())
     }
 
     /// What messages for `market` commit to.
@@ -134,7 +167,7 @@ impl World {
     }
 
     pub fn ctx(&self, who: u8) -> Context {
-        Context { caller: acct(who), now: self.now, monero_tip: self.monero_tip }
+        Context { caller: acct(who), now: self.now }
     }
 
     /// Run an operation as `who`, executing its effects. A refused operation
@@ -146,7 +179,11 @@ impl World {
     ) -> Result<T, Error> {
         let ctx = self.ctx(who);
         let before = borsh::to_vec(&self.bridge).unwrap();
-        match f(&mut self.bridge, &ctx, &self.chain.chain) {
+        let tip = self.monero_tip.unwrap_or(self.now);
+        self.bridge.set_clock(Some(clock(&self.chain.chain, tip, &self.stalls)));
+        let result = f(&mut self.bridge, &ctx, &self.chain.chain);
+        self.bridge.set_clock(None);
+        match result {
             Ok(out) => {
                 self.ledger.apply(&out.effects).expect("effects executable");
                 // As the program does after each instruction, and check the

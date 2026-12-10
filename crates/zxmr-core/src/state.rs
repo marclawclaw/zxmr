@@ -1,4 +1,5 @@
 use alloc::{collections::BTreeMap, vec::Vec};
+use core::cell::Cell;
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use serde::{Deserialize, Serialize};
@@ -12,9 +13,9 @@ use zxmr_monero::{
 };
 
 use crate::{
-    AccountId, Challenge, Collateral, CollateralIndex, Context, Deposit, Effect, Error, Handover, HandoverId,
-    HandoverStatus, Market, MarketCollateral, MarketId, MarketParams, Outcome, OutputStatus, Piconero, Redemption,
-    RegisteredOutput, RequestId, Time, Vault, VaultId, VaultStatus,
+    AccountId, ChainClock, ChainSource, Challenge, Collateral, CollateralIndex, Context, Deposit, Effect, Error,
+    Handover, HandoverId, HandoverStatus, Market, MarketCollateral, MarketId, MarketParams, Outcome, OutputStatus,
+    Piconero, Redemption, RegisteredOutput, RequestId, Time, Vault, VaultId, VaultStatus,
 };
 
 /// The bridge's whole state: every market, vault and request.
@@ -38,7 +39,7 @@ pub struct Bridge {
     /// outputs sharing a one-time key share a key image, so only one of them
     /// is spendable.
     ///
-    /// Keyed by the market's attestation id first, like `spent_key_images`.
+    /// Keyed by the market's attestation program first, like `spent_key_images`.
     pub(crate) counted_output_keys: Table<(Hash, Hash), ()>,
     /// Spend keys of the reserves of vaults not closed.
     pub(crate) reserve_spend_keys: Table<Hash, ()>,
@@ -47,7 +48,7 @@ pub struct Bridge {
     /// registering its key image would count XMR the reserve no longer
     /// holds.
     ///
-    /// Keyed by the attestation id of the market whose evidence showed it
+    /// Keyed by the attestation program of the market whose evidence showed it
     /// ([`crate::ChainSource`]), then the key image: a market consults only
     /// what its own source attested, so a market on a weaker source cannot
     /// mark another market's outputs spent. `outputs` and
@@ -67,12 +68,24 @@ pub struct Bridge {
     pub(crate) bonds: Table<AccountId, Collateral>,
     /// Each operator's latest vault in each market.
     pub(crate) operator_vaults: Table<(MarketId, AccountId), VaultId>,
+    /// The zXMR in circulation or in progress over all markets trusting each
+    /// attestation program ([`Bridge::exposure`]), by program.
+    pub(crate) exposure: Table<Hash, u128>,
     pub(crate) globals: BridgeGlobals,
     /// The contribution of each vault changed since the last
     /// [`Bridge::settle`] to its market's totals, as last folded.
     #[borsh(skip)]
     #[serde(skip)]
     pub(crate) folded: BTreeMap<VaultId, Contribution>,
+    /// The progress of the attestation this run may consult, for deadlines
+    /// ([`Bridge::set_clock`]).
+    #[borsh(skip)]
+    #[serde(skip)]
+    pub(crate) clock: Option<ChainClock>,
+    /// The attestation program this run consulted ([`Bridge::consulted`]).
+    #[borsh(skip)]
+    #[serde(skip)]
+    pub(crate) consulted: Cell<Option<Hash>>,
 }
 
 /// What a spend that was justified did, so that it can be undone if its block
@@ -93,21 +106,13 @@ pub struct BridgeGlobals {
     /// The bridge's identity (on LEZ, its program's account), part of every
     /// market's [`crate::market_domain`]. Zero unless set.
     pub bridge_id: Hash,
-    /// The light client's stalls, as `(when it caught up, how long it had
-    /// been behind)`, latest last, each longer than every later one: enough
-    /// to tell, for any `max_chain_lag`, when it last caught up after falling
-    /// further behind (see [`Bridge::caught_up_since`]).
-    pub stalls: Vec<(Time, Time)>,
 }
 
 impl Default for BridgeGlobals {
     fn default() -> Self {
-        BridgeGlobals { next_id: 1, bridge_id: [0; 32], stalls: Vec::new() }
+        BridgeGlobals { next_id: 1, bridge_id: [0; 32] }
     }
 }
-
-/// Stalls remembered: the longest are kept.
-const MAX_STALLS: usize = 32;
 
 /// A vault's share of its market's totals.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -166,6 +171,8 @@ pub mod tags {
     pub const OPERATOR_VAULT: u8 = 0x1C;
     /// Justifications in progress.
     pub const JUSTIFYING: u8 = 0x1D;
+    /// Exposure per attestation program.
+    pub const EXPOSURE: u8 = 0x1E;
 }
 
 macro_rules! each_table {
@@ -184,6 +191,7 @@ macro_rules! each_table {
         $self.bonds.$m(tags::BOND $(, $arg)*);
         $self.operator_vaults.$m(tags::OPERATOR_VAULT $(, $arg)*);
         $self.justifying.$m(tags::JUSTIFYING $(, $arg)*);
+        $self.exposure.$m(tags::EXPOSURE $(, $arg)*);
     }};
 }
 
@@ -205,6 +213,7 @@ impl Partial for Bridge {
             tags::BOND => self.bonds.load_stored(k, value),
             tags::OPERATOR_VAULT => self.operator_vaults.load_stored(k, value),
             tags::JUSTIFYING => self.justifying.load_stored(k, value),
+            tags::EXPOSURE => self.exposure.load_stored(k, value),
             _ => Err(StoreError::UnknownTag),
         }
     }
@@ -253,8 +262,11 @@ impl Bridge {
             challenges: Table::partial(),
             bonds: Table::partial(),
             operator_vaults: Table::partial(),
+            exposure: Table::partial(),
             globals,
             folded: BTreeMap::new(),
+            clock: None,
+            consulted: Cell::new(None),
         }
     }
 
@@ -347,6 +359,16 @@ impl Bridge {
                 let t = Contribution { supply: m.supply, operating_liable: m.operating_liable }.apply(base, cur);
                 m.supply = t.supply;
                 m.operating_liable = t.operating_liable;
+                if base.supply != cur.supply {
+                    let program = m.source.program;
+                    let e = self.exposure.get(&program).copied().unwrap_or(0);
+                    let e = e.saturating_sub(base.supply).saturating_add(cur.supply);
+                    if e == 0 {
+                        self.exposure.remove(&program);
+                    } else {
+                        self.exposure.insert(program, e);
+                    }
+                }
             }
         }
         self.folded.extend(now);
@@ -369,7 +391,9 @@ impl Bridge {
         self.challenges.settle();
         self.bonds.settle();
         self.operator_vaults.settle();
+        self.exposure.settle();
         self.folded.clear();
+        self.consulted.set(None);
     }
 
     /// A market's totals, counting the vault changes not folded yet.
@@ -392,10 +416,19 @@ impl Bridge {
         self.totals(market).operating_liable
     }
 
-    /// When the light client last caught up after falling more than `lag`
-    /// behind LEZ time, or 0.
-    pub fn caught_up_since(&self, lag: Time) -> Time {
-        self.globals.stalls.iter().rev().find(|&&(_, stalled)| stalled > lag).map_or(0, |&(at, _)| at)
+    /// The zXMR in circulation or in progress over all markets trusting the
+    /// attestation program `program`, counting the vault changes not folded
+    /// yet: what a failure of that attestation puts at risk.
+    pub fn exposure(&self, program: &Hash) -> u128 {
+        let mut total = self.exposure.get(program).copied().unwrap_or(0);
+        for (id, old, new) in self.vaults.changed() {
+            let Some(v) = new.or(old) else { continue };
+            if self.markets.get(&v.market).is_some_and(|m| m.source.program == *program) {
+                let base = self.folded.get(id).copied().unwrap_or_else(|| Contribution::of(old));
+                total = total.saturating_sub(base.supply).saturating_add(Contribution::of(new).supply);
+            }
+        }
+        total
     }
 
     /// A market.
@@ -493,24 +526,29 @@ impl Bridge {
         Ok(v.collateral < required_collateral(v.liable(), c.spec.liquidation_ratio_bps, price)?)
     }
 
-    /// Record that the light client's tip moved from timestamp `before` to
-    /// `after` (in time units) at `now`: if it had fallen `now - before`
-    /// behind, it caught up now as far as any `max_chain_lag` shorter than
-    /// that is concerned, and deadlines that wait for Monero evidence are
-    /// pushed back to `payment_grace` after this (see
-    /// [`Bridge::caught_up_since`]). [`crate::Program`] calls it on each header.
-    pub fn chain_advanced(&mut self, now: Time, before: Time, after: Time) {
-        let stalled = now.saturating_sub(before);
-        if after <= before || stalled == 0 {
-            return;
-        }
-        let stalls = &mut self.globals.stalls;
-        while stalls.last().is_some_and(|&(_, s)| s <= stalled) {
-            stalls.pop();
-        }
-        stalls.push((now, stalled));
-        if stalls.len() > MAX_STALLS {
-            stalls.remove(0);
+    /// Give the bridge the progress of the attestation it may consult in the
+    /// next instruction, for deadlines that wait for Monero evidence
+    /// (as a vault's payment or redemption deadline); `None`: no attestation, and no such
+    /// deadline runs. [`crate::Program`] sets it from the attestation's state.
+    pub fn set_clock(&mut self, clock: Option<ChainClock>) {
+        self.clock = clock;
+    }
+
+    /// The attestation program the instructions since the last settle
+    /// consulted, for evidence or a deadline: the program whose state they
+    /// relied on, which a program must check is what it was given.
+    pub fn consulted(&self) -> Option<Hash> {
+        self.consulted.get()
+    }
+
+    /// Note that this run relies on `source`'s attestation program: one only.
+    pub(crate) fn consult(&self, source: &ChainSource) -> Result<(), Error> {
+        match self.consulted.get() {
+            Some(p) if p != source.program => Err(Error::MixedAttestations),
+            _ => {
+                self.consulted.set(Some(source.program));
+                Ok(())
+            }
         }
     }
 
@@ -528,20 +566,24 @@ impl Bridge {
     }
 
     /// Refuse unless `deadline`, a deadline that waits for Monero evidence
-    /// about `v`, has passed. While the light client trails LEZ time by more
-    /// than `max_chain_lag`, nobody could show that evidence, so no such
-    /// deadline is enforced; once it catches up, each is pushed back to at
-    /// least `payment_grace` after that moment.
+    /// about `v`, has passed. The market's attestation must be at hand
+    /// ([`Bridge::set_clock`]). While its chain trails LEZ time by more than
+    /// `max_chain_lag`, nobody could show that evidence, so no such deadline
+    /// is enforced; once it catches up, each is pushed back to at least
+    /// `payment_grace` after that moment.
     pub(crate) fn check_deadline(&self, ctx: &Context, v: &Vault, deadline: Time) -> Result<(), Error> {
         let p = self.params_of(v)?;
-        let mut deadline = deadline;
-        if let Some(tip) = ctx.monero_tip {
-            if ctx.now.saturating_sub(tip) > p.max_chain_lag {
-                return Err(Error::ChainBehind);
-            }
-            let resumed = self.caught_up_since(p.max_chain_lag);
-            deadline = deadline.max(resumed.saturating_add(p.payment_grace));
+        let source = self.market_ref(v.market)?.source;
+        let clock = self.clock.as_ref().ok_or(Error::AttestationMissing)?;
+        if clock.config != source.config {
+            return Err(Error::WrongAttestation);
         }
+        self.consult(&source)?;
+        if ctx.now.saturating_sub(clock.tip) > p.max_chain_lag {
+            return Err(Error::ChainBehind);
+        }
+        let resumed = clock.stalls.caught_up_since(p.max_chain_lag);
+        let deadline = deadline.max(resumed.saturating_add(p.payment_grace));
         if ctx.now <= deadline {
             return Err(Error::DeadlineNotPassed);
         }
@@ -565,18 +607,18 @@ impl Bridge {
     /// Check `chain` is the source of `v`'s market.
     pub(crate) fn check_source(&self, v: &Vault, chain: &impl ChainView) -> Result<(), Error> {
         let source = self.market_ref(v.market)?.source;
-        if chain.attestation() != source.attestation {
+        if chain.attestation() != source.config {
             return Err(Error::WrongAttestation);
         }
         if chain.network() != source.network {
             return Err(Error::WrongNetwork);
         }
-        Ok(())
+        self.consult(&source)
     }
 
-    /// The attestation id of `v`'s market.
+    /// The attestation program of `v`'s market.
     pub(crate) fn attestation_of(&self, v: &Vault) -> Hash {
-        self.markets.get(&v.market).map(|m| m.source.attestation).unwrap_or_default()
+        self.markets.get(&v.market).map(|m| m.source.program).unwrap_or_default()
     }
 
     /// The domain of `v`'s market's messages.

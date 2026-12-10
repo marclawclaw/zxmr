@@ -38,11 +38,6 @@ pub struct Context {
     pub caller: AccountId,
     /// The current time.
     pub now: Time,
-    /// The timestamp of the light client's tip, in the same unit: how far
-    /// the Monero chain the bridge knows has come. [`crate::Program`] fills
-    /// it in. `None` runs the bridge without a light client, and without
-    /// the protection against stalls that it gives.
-    pub monero_tip: Option<Time>,
 }
 
 /// A token movement the surrounding program must perform.
@@ -166,18 +161,48 @@ pub struct PendingChange {
     pub executable_at: Time,
 }
 
+/// The attestation a curator names when opening a market (see
+/// [`ChainSource`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct AttestationChoice {
+    /// The attestation program's account: on LEZ, where its state is read.
+    pub program: AccountId,
+    /// The hash of the config the curator checked
+    /// ([`zxmr_monero::attestation::AttestationConfig::hash`]): the market
+    /// opens only if the program's config has this hash.
+    pub config: Hash,
+    /// The image id of the attestation program's code, as the curator
+    /// checked it on the program's (immutable) deployment. Recorded for
+    /// disclosure: a program cannot read another's image id, so the bridge
+    /// cannot check it.
+    pub image_id: Hash,
+    /// The most zXMR all markets on this attestation may have in circulation
+    /// or in progress ([`crate::Bridge::exposure`]) for this market to take
+    /// a new deposit; `None`: no cap.
+    #[serde(with = "crate::amount::option")]
+    pub exposure_cap: Option<u128>,
+}
+
 /// The source of Monero chain state a market trusts (its attestation), and
 /// the Monero network it is on, fixed when the market opens.
 ///
-/// Evidence for the market must come from a chain view with this
-/// attestation id and network. What the bridge records from Monero evidence
-/// (key images seen spent, outputs counted) is kept per attestation id, so a
-/// market only ever consults what its own source attested: a market trusting
-/// a weaker source cannot affect one that does not.
+/// Evidence for the market must come from a chain view of this attestation
+/// program, with this config and network. What the bridge records from
+/// Monero evidence (key images seen spent, outputs counted) is kept per
+/// attestation program, so a market only ever consults what its own source
+/// attested: a market trusting a weaker source cannot affect one that does
+/// not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct ChainSource {
-    /// The source's attestation id ([`ChainView::attestation`]).
-    pub attestation: Hash,
+    /// The attestation program's account ([`AttestationChoice::program`]).
+    pub program: AccountId,
+    /// Its config's hash ([`ChainView::attestation`]).
+    pub config: Hash,
+    /// Its code's image id, as declared ([`AttestationChoice::image_id`]).
+    pub image_id: Hash,
+    /// The cap on the zXMR the attestation backs ([`AttestationChoice::exposure_cap`]).
+    #[serde(with = "crate::amount::option")]
+    pub exposure_cap: Option<u128>,
     /// The Monero network of the market's reserves and users.
     pub network: Network,
     /// How deep a reorganisation the source follows ([`ChainView::max_fork_depth`]).
@@ -187,18 +212,28 @@ pub struct ChainSource {
     pub retention: u64,
     /// One Monero block's target time (two minutes), in LEZ time units.
     pub block_time: Time,
+    /// How the attestation checks proofs of work ([`ChainView::pow`]).
+    pub pow: zxmr_monero::attestation::PowMode,
 }
 
 impl ChainSource {
-    /// The source `chain` is, on a clock of `second` units per second.
-    pub fn of(chain: &impl ChainView, second: Time) -> Self {
-        ChainSource {
-            attestation: chain.attestation(),
+    /// The source `choice` names, whose state is `chain`, on a clock of
+    /// `second` units per second. The config must be the one chosen.
+    pub fn of(choice: &AttestationChoice, chain: &impl ChainView, second: Time) -> Result<Self, crate::Error> {
+        if chain.attestation() != choice.config {
+            return Err(crate::Error::WrongAttestation);
+        }
+        Ok(ChainSource {
+            program: choice.program,
+            config: choice.config,
+            image_id: choice.image_id,
+            exposure_cap: choice.exposure_cap,
             network: chain.network(),
             max_fork_depth: chain.max_fork_depth(),
             retention: chain.retention(),
             block_time: (TARGET_SECONDS as Time).saturating_mul(second),
-        }
+            pow: chain.pow(),
+        })
     }
 
     /// How long the source keeps evidence placeable, at the target block time.
@@ -207,18 +242,36 @@ impl ChainSource {
     }
 }
 
+/// What the bridge reads of a market's attestation to run deadlines that
+/// wait for Monero evidence: how far its chain has come, and its stalls.
+/// [`crate::Program`] takes it from the attestation's state; the bridge
+/// refuses such a deadline without it ([`crate::Error::AttestationMissing`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChainClock {
+    /// The attestation's config hash.
+    pub config: Hash,
+    /// Its tip's timestamp, in LEZ time units.
+    pub tip: Time,
+    /// Its stalls, in LEZ time units.
+    pub stalls: zxmr_monero::attestation::StallHistory,
+}
+
 /// What everything signed or proven for market `market` of the bridge
-/// `bridge` ([`crate::BridgeGlobals::bridge_id`]) on `network` commits to:
+/// `bridge` ([`crate::BridgeGlobals::bridge_id`]) trusting `source` commits
+/// to (its network, attestation program and config):
 /// [`crate::reserve_message`], [`crate::deposit_message`],
 /// [`crate::spend_message`] and [`crate::surplus_message`] take it, so a
-/// signature or proof made for one market, deployment or network is good for
-/// no other.
-pub fn market_domain(bridge: &Hash, network: Network, market: MarketId) -> Hash {
-    let mut data = [0u8; 41];
+/// signature or proof made for one market, deployment, network or
+/// attestation is good for no other: an operator registering a vault commits
+/// to the attestation that will judge its reserve.
+pub fn market_domain(bridge: &Hash, source: &ChainSource, market: MarketId) -> Hash {
+    let mut data = [0u8; 105];
     data[..32].copy_from_slice(bridge);
-    data[32] = network as u8;
-    data[33..].copy_from_slice(&market.to_le_bytes());
-    zxmr_monero::payment::message(b"zXMR market", &data)
+    data[32] = source.network as u8;
+    data[33..41].copy_from_slice(&market.to_le_bytes());
+    data[41..73].copy_from_slice(&source.program);
+    data[73..].copy_from_slice(&source.config);
+    zxmr_monero::payment::message(b"zXMR market v2", &data)
 }
 
 /// A market: vaults that mint the same zXMR under one curator's rules.
