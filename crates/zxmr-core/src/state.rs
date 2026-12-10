@@ -58,6 +58,9 @@ pub struct Bridge {
     /// Justified spends of a vault's reserve outputs, by vault and
     /// transaction: what each spent and paid.
     pub(crate) justified: Table<(VaultId, Hash), Justification>,
+    /// Justifications in progress over several calls, by vault and
+    /// transaction (see [`Bridge::open_justification`]).
+    pub(crate) justifying: Table<(VaultId, Hash), crate::PendingJustification>,
     /// Reported spends, by vault and transaction.
     pub(crate) challenges: Table<(VaultId, Hash), Challenge>,
     /// Deposit bonds and handover bonds held, by token.
@@ -161,6 +164,8 @@ pub mod tags {
     pub const BOND: u8 = 0x1B;
     /// Operators' vaults.
     pub const OPERATOR_VAULT: u8 = 0x1C;
+    /// Justifications in progress.
+    pub const JUSTIFYING: u8 = 0x1D;
 }
 
 macro_rules! each_table {
@@ -178,6 +183,7 @@ macro_rules! each_table {
         $self.challenges.$m(tags::CHALLENGE $(, $arg)*);
         $self.bonds.$m(tags::BOND $(, $arg)*);
         $self.operator_vaults.$m(tags::OPERATOR_VAULT $(, $arg)*);
+        $self.justifying.$m(tags::JUSTIFYING $(, $arg)*);
     }};
 }
 
@@ -198,6 +204,7 @@ impl Partial for Bridge {
             tags::CHALLENGE => self.challenges.load_stored(k, value),
             tags::BOND => self.bonds.load_stored(k, value),
             tags::OPERATOR_VAULT => self.operator_vaults.load_stored(k, value),
+            tags::JUSTIFYING => self.justifying.load_stored(k, value),
             _ => Err(StoreError::UnknownTag),
         }
     }
@@ -242,6 +249,7 @@ impl Bridge {
             reserve_spend_keys: Table::partial(),
             spent_key_images: Table::partial(),
             justified: Table::partial(),
+            justifying: Table::partial(),
             challenges: Table::partial(),
             bonds: Table::partial(),
             operator_vaults: Table::partial(),
@@ -357,6 +365,7 @@ impl Bridge {
         self.reserve_spend_keys.settle();
         self.spent_key_images.settle();
         self.justified.settle();
+        self.justifying.settle();
         self.challenges.settle();
         self.bonds.settle();
         self.operator_vaults.settle();
@@ -553,6 +562,18 @@ impl Bridge {
         self.market_ref(v.market)?.collaterals.get(usize::from(v.collateral_index)).ok_or(Error::UnknownCollateral)
     }
 
+    /// Check `chain` is the source of `v`'s market.
+    pub(crate) fn check_source(&self, v: &Vault, chain: &impl ChainView) -> Result<(), Error> {
+        let source = self.market_ref(v.market)?.source;
+        if chain.attestation() != source.attestation {
+            return Err(Error::WrongAttestation);
+        }
+        if chain.network() != source.network {
+            return Err(Error::WrongNetwork);
+        }
+        Ok(())
+    }
+
     /// The attestation id of `v`'s market.
     pub(crate) fn attestation_of(&self, v: &Vault) -> Hash {
         self.markets.get(&v.market).map(|m| m.source.attestation).unwrap_or_default()
@@ -628,13 +649,7 @@ impl Bridge {
         tx: &TxEvidence,
         inclusion: &InclusionProof,
     ) -> Result<(Tx, Inclusion), Error> {
-        let source = self.market_ref(v.market)?.source;
-        if chain.attestation() != source.attestation {
-            return Err(Error::WrongAttestation);
-        }
-        if chain.network() != source.network {
-            return Err(Error::WrongNetwork);
-        }
+        self.check_source(v, chain)?;
         let min_confirmations = self.params_of(v)?.min_confirmations;
         let parsed = tx.parse()?;
         let at = chain.verify_inclusion(&parsed.hash, inclusion)?;

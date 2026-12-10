@@ -228,7 +228,12 @@ whole state (118 to 129 KB) was decoded and re-encoded instead:
 | `ProveDeposit` | 9 | 26,119 | 2,927,942 | 8,571 | 2,519,831 |
 | `RegisterDepositKeyImage` | 6 | 23,057 | 3,100,088 | 5,933 | 2,682,555 |
 | `RequestRedemption` | 4 | 18,089 | 1,925,347 | 6,008 | 2,682,523 |
-| `JustifySpend` (a redemption and change) | 13 | 33,461 | 8,779,349 | 12,361 | 2,620,844 |
+| `JustifySpend` (a redemption and change) | 14 | 40,333 | 8,803,975 | 14,959 | 2,620,844 |
+| `OpenJustification` | 6 | 25,544 | 123,702 | 3,072 | — |
+| `ClaimSpendOutput` (the redemption's payment proof) | 4 | 25,346 | 2,866,720 | 3,701 | — |
+| `ClaimSpendOutput` (the change's receiver proof) | 3 | 23,244 | 2,861,463 | 3,865 | — |
+| `RegisterChangeKeyImage` | 5 | 26,321 | 3,098,940 | 4,532 | — |
+| `SettleJustification` | 14 | 43,423 | 30,225 | 15,512 | — |
 
 `PruneFork` costs about 85k cycles a block, nearly all of it loading the
 block's branch record (its 12 KB difficulty window) to read where the branch
@@ -255,10 +260,33 @@ What changed besides acceleration:
   it is, checking the key image's torsion once instead of twice.
 * Basepoint tables (`precomputed-tables`) for fixed-base multiplications.
 
-`JustifySpend` still does not fit: each payment
-proof costs 2.7M and the change's key image proof 3.1M. Splitting it into
-one message per claimed output, with the change key image registered on its
-own as a deposit's is, would keep every message under about 3.2M of checks.
+`JustifySpend` with a redemption and change does not fit: each payment
+proof costs 2.7M and the change's key image proof 3.1M, 8.8M in all. The same
+justification therefore also goes over several messages, each under about
+3.2M of cycles (accelerated):
+
+1. `OpenJustification { vault, tx, inclusion }` (operator): checks the
+   transaction is in the main chain with the market's confirmations and
+   records a `PendingJustification` (its block, output count, fee and key
+   images) under `(vault, tx hash)`.
+2. `ClaimSpendOutput { vault, tx, output, used_for }` (operator), one per
+   claimed output: the transaction again (checked against the hash), one
+   payment or receiver proof made for `spend_message`, and what it pays
+   (`SpendOutputUse::Redemption(id)`, `Handover(id)` or `Change`). The proven
+   output is added to the record.
+3. `RegisterChangeKeyImage { vault, tx_hash, index, key_image, proof }`
+   (anyone; only the operator can make the proof), one per change output, as
+   a deposit's key image is registered.
+4. `SettleJustification { vault, tx_hash }` (operator): once every output
+   is claimed (if the spend uses registered outputs) and every change key
+   image registered, checks it all against the current state exactly as
+   `JustifySpend` would and applies it; the block must still be on the main
+   chain. `CancelJustification` drops a pending record to start again.
+
+A justification in progress answers no report: a report's
+`justification_period` runs as before, and only `SettleJustification`
+within it closes the report. `JustifySpend` stays for spends that fit (a
+single payment); it is refused while the same justification is pending.
 
 A message that panics (a refused instruction) is charged the transaction's
 whole gas limit, not the cycles it used.

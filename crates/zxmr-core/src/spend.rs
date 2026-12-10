@@ -44,6 +44,68 @@ pub struct OutputClaim {
     pub used_for: OutputUse,
 }
 
+/// What an output of a spend being justified over several calls is for (see
+/// [`Bridge::claim_spend_output`]): an [`OutputUse`] whose change key image
+/// is registered in a call of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub enum SpendOutputUse {
+    /// It pays this redemption.
+    Redemption(RequestId),
+    /// It pays this accepted handover.
+    Handover(HandoverId),
+    /// It returns change to the reserve.
+    Change,
+}
+
+/// What a proven output of a justification in progress is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub enum ProvenUse {
+    /// It pays this redemption.
+    Redemption(RequestId),
+    /// It pays this handover into the reserve of `to`, the vault that
+    /// had accepted it.
+    Handover {
+        /// The handover.
+        id: HandoverId,
+        /// The accepting vault the proof paid.
+        to: VaultId,
+    },
+    /// It returns change to the reserve, with its key image once registered.
+    Change {
+        /// The key image, once registered.
+        key_image: Option<Hash>,
+    },
+}
+
+/// An output of a spend whose payment proof was checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct ProvenOutput {
+    /// Its index in the transaction.
+    pub index: u32,
+    /// Its one-time key.
+    pub one_time_key: Hash,
+    /// Its amount.
+    pub amount: Piconero,
+    /// What it is for.
+    pub used_for: ProvenUse,
+}
+
+/// A justification in progress (see [`Bridge::open_justification`]): what the
+/// transaction showed, and the outputs proven so far.
+#[derive(Clone, Debug, Default, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct PendingJustification {
+    /// The block the transaction is in.
+    pub block: Hash,
+    /// How many outputs it has.
+    pub outputs: u32,
+    /// Its fee.
+    pub fee: Piconero,
+    /// Every key image it spends.
+    pub inputs: Vec<Hash>,
+    /// The outputs proven so far.
+    pub proven: Vec<ProvenOutput>,
+}
+
 /// What the payment proofs of a spend from `vault`'s reserve commit to, in a
 /// market of domain `domain` ([`crate::Market::domain`]).
 pub fn spend_message(domain: &Hash, vault: VaultId, tx_hash: &Hash) -> Hash {
@@ -82,7 +144,9 @@ struct SpendPlan {
 impl Bridge {
     /// Show where a reserve transaction's outputs went (operator only): the
     /// redemption proof, and the justification of a spend of registered key
-    /// images.
+    /// images, all in one call. [`Bridge::open_justification`] does the same
+    /// over several calls, one output at a time, for a program whose calls
+    /// are bounded.
     ///
     /// If the transaction spends live registered outputs of `vault`, it is
     /// legitimate only if every output is claimed, each either paying a
@@ -116,33 +180,211 @@ impl Bridge {
         if v.operator != ctx.caller {
             return Err(Error::Unauthorized);
         }
-        let plan = self.plan_spend(vault, chain, tx, inclusion, claims)?;
+        let (parsed, at) = self.spend_evidence(v, chain, tx, inclusion)?;
+        if self.justified.contains_key(&(vault, parsed.hash)) {
+            return Err(Error::AlreadyJustified);
+        }
+        if self.justifying.contains_key(&(vault, parsed.hash)) {
+            return Err(Error::JustificationOpen);
+        }
+        // The checks that need no proof first.
+        let (spent, _) = self.live_inputs(vault, v, &parsed.key_images)?;
+        let spends = !spent.is_empty();
+        if claims.is_empty() || (spends && claims.len() != parsed.outputs.len()) {
+            return Err(Error::OutputsNotCovered);
+        }
+        let mut proven = Vec::with_capacity(claims.len());
+        let (mut indices, mut requests) = (BTreeSet::new(), BTreeSet::new());
+        for claim in claims {
+            let request = match claim.used_for {
+                OutputUse::Redemption(id) | OutputUse::Handover(id) => Some(id),
+                OutputUse::Change { .. } => None,
+            };
+            if !indices.insert(claim.output.index) || request.is_some_and(|id| !requests.insert(id)) {
+                return Err(Error::DuplicateClaim);
+            }
+            let used_for = match claim.used_for {
+                OutputUse::Redemption(id) => SpendOutputUse::Redemption(id),
+                OutputUse::Handover(id) => SpendOutputUse::Handover(id),
+                OutputUse::Change { .. } if !spends => return Err(Error::NoRegisteredInputs),
+                OutputUse::Change { .. } => SpendOutputUse::Change,
+            };
+            let mut p = self.prove_spend_output(vault, v, &parsed, &claim.output, used_for)?;
+            if let (OutputUse::Change { key_image, proof }, ProvenUse::Change { key_image: k }) =
+                (claim.used_for, &mut p.used_for)
+            {
+                self.check_key_image(v, &p.one_time_key, &key_image, &proof)?;
+                *k = Some(key_image);
+            }
+            proven.push(p);
+        }
+        let pending = PendingJustification {
+            block: at.block_hash,
+            outputs: u32::try_from(parsed.outputs.len()).map_err(|_| Error::Overflow)?,
+            fee: parsed.fee,
+            inputs: parsed.key_images.clone(),
+            proven,
+        };
+        let plan = self.plan_spend(vault, parsed.hash, &pending)?;
         let effects = self.apply_spend(vault, plan, ctx.now);
         Ok(Outcome { value: (), effects })
     }
 
-    fn plan_spend(
-        &self,
+    /// Start justifying a reserve transaction of `vault` over several calls
+    /// (operator only): the transaction and its inclusion, checked as in
+    /// [`Bridge::justify_spend`]. Then [`Bridge::claim_spend_output`] proves
+    /// each output's use, one per call, [`Bridge::register_change_key_image`]
+    /// registers each change output's key image, and
+    /// [`Bridge::settle_justification`] applies the whole, as `justify_spend`
+    /// would have. A justification in progress answers no report: only once
+    /// settled does it close one, within the report's `justification_period`
+    /// as ever.
+    pub fn open_justification(
+        &mut self,
+        ctx: &Context,
         vault: VaultId,
         chain: &impl ChainView,
         tx: &TxEvidence,
         inclusion: &InclusionProof,
-        claims: &[OutputClaim],
-    ) -> Result<SpendPlan, Error> {
+    ) -> Result<Outcome<()>, Error> {
+        let v = self.operated(ctx, vault)?;
+        let (parsed, at) = self.spend_evidence(v, chain, tx, inclusion)?;
+        let key = (vault, parsed.hash);
+        if self.justified.contains_key(&key) {
+            return Err(Error::AlreadyJustified);
+        }
+        if self.justifying.contains_key(&key) {
+            return Err(Error::JustificationOpen);
+        }
+        let pending = PendingJustification {
+            block: at.block_hash,
+            outputs: u32::try_from(parsed.outputs.len()).map_err(|_| Error::Overflow)?,
+            fee: parsed.fee,
+            inputs: parsed.key_images.clone(),
+            proven: Vec::new(),
+        };
+        self.justifying.insert(key, pending);
+        Ok(done(()))
+    }
+
+    /// Prove what one output of a transaction being justified was for
+    /// (operator only): the payment proof for `output`, made for
+    /// [`spend_message`], checked as in [`Bridge::justify_spend`]. `tx` is the
+    /// transaction [`Bridge::open_justification`] opened, given again.
+    pub fn claim_spend_output(
+        &mut self,
+        ctx: &Context,
+        vault: VaultId,
+        tx: &TxEvidence,
+        output: &OutputProof,
+        used_for: SpendOutputUse,
+    ) -> Result<Outcome<()>, Error> {
+        let v = self.operated(ctx, vault)?;
+        let parsed = tx.parse()?;
+        let key = (vault, parsed.hash);
+        let pending = self.justifying.get(&key).ok_or(Error::NoJustificationOpen)?;
+        if pending.proven.iter().any(|p| p.index == output.index) {
+            return Err(Error::DuplicateClaim);
+        }
+        let proven = self.prove_spend_output(vault, v, &parsed, output, used_for)?;
+        self.justifying.get_mut(&key).expect("checked").proven.push(proven);
+        Ok(done(()))
+    }
+
+    /// Register the key image of change output `index` of a transaction being
+    /// justified (anyone may submit it, but only the operator can produce the
+    /// proof), as a deposit's is registered.
+    pub fn register_change_key_image(
+        &mut self,
+        _ctx: &Context,
+        vault: VaultId,
+        tx_hash: &Hash,
+        index: u32,
+        key_image: &Hash,
+        proof: &KeyImageProof,
+    ) -> Result<Outcome<()>, Error> {
         let v = self.vault_ref(vault)?;
-        let params = self.params_of(v)?;
+        let key = (vault, *tx_hash);
+        let pending = self.justifying.get(&key).ok_or(Error::NoJustificationOpen)?;
+        let at = pending.proven.iter().position(|p| p.index == index).ok_or(Error::UnknownOutput)?;
+        let p = &pending.proven[at];
+        if !matches!(p.used_for, ProvenUse::Change { key_image: None }) {
+            return Err(Error::WrongStatus);
+        }
+        if pending.proven.iter().any(|q| q.used_for == ProvenUse::Change { key_image: Some(*key_image) }) {
+            return Err(Error::DuplicateClaim);
+        }
+        self.check_key_image(v, &p.one_time_key, key_image, proof)?;
+        self.justifying.get_mut(&key).expect("checked").proven[at].used_for =
+            ProvenUse::Change { key_image: Some(*key_image) };
+        Ok(done(()))
+    }
+
+    /// Apply a justification opened with [`Bridge::open_justification`] once
+    /// its outputs are claimed and its change key images registered
+    /// (operator only): the same checks against the current state, and the
+    /// same effects, as [`Bridge::justify_spend`]. Its block must still be on
+    /// the main chain.
+    pub fn settle_justification(
+        &mut self,
+        ctx: &Context,
+        vault: VaultId,
+        chain: &impl ChainView,
+        tx_hash: &Hash,
+    ) -> Result<Outcome<()>, Error> {
+        let v = self.operated(ctx, vault)?;
+        self.check_source(v, chain)?;
+        let key = (vault, *tx_hash);
+        let pending = self.justifying.get(&key).ok_or(Error::NoJustificationOpen)?;
+        if !chain.is_on_main_chain(&pending.block) {
+            return Err(Error::Monero(zxmr_monero::Error::NotInMainChain));
+        }
+        let plan = self.plan_spend(vault, *tx_hash, pending)?;
+        self.justifying.remove(&key);
+        let effects = self.apply_spend(vault, plan, ctx.now);
+        Ok(Outcome { value: (), effects })
+    }
+
+    /// Drop a justification in progress (operator only), to start again.
+    pub fn cancel_justification(
+        &mut self,
+        ctx: &Context,
+        vault: VaultId,
+        tx_hash: &Hash,
+    ) -> Result<Outcome<()>, Error> {
+        self.operated(ctx, vault)?;
+        self.justifying.remove(&(vault, *tx_hash)).ok_or(Error::NoJustificationOpen)?;
+        Ok(done(()))
+    }
+
+    /// A justification of `vault`'s in progress.
+    pub fn pending_justification(&self, vault: VaultId, tx_hash: &Hash) -> Option<&PendingJustification> {
+        self.justifying.get(&(vault, *tx_hash))
+    }
+
+    /// The transaction, placed in the main chain of `v`'s market's source, if
+    /// its outputs are spendable at once.
+    fn spend_evidence(
+        &self,
+        v: &crate::Vault,
+        chain: &impl ChainView,
+        tx: &TxEvidence,
+        inclusion: &InclusionProof,
+    ) -> Result<(zxmr_monero::tx::Tx, zxmr_monero::chain::Inclusion), Error> {
         let (parsed, at) = self.confirmed_tx(chain, v, tx, inclusion)?;
-        let attestation = self.attestation_of(v);
         // Its outputs would not be spendable at once.
         if parsed.timelocked {
             return Err(Error::Monero(zxmr_monero::Error::Timelocked));
         }
-        if self.justified.contains_key(&(vault, parsed.hash)) {
-            return Err(Error::AlreadyJustified);
-        }
+        Ok((parsed, at))
+    }
+
+    /// Which of `inputs` are live registered outputs of `vault`, and what
+    /// the vault holds without them.
+    fn live_inputs(&self, vault: VaultId, v: &crate::Vault, inputs: &[Hash]) -> Result<(Vec<Hash>, Piconero), Error> {
         let mut spent = Vec::new();
         let mut held = v.held;
-        for ki in &parsed.key_images {
+        for ki in inputs {
             match self.outputs.get(ki) {
                 Some(out) if out.status == OutputStatus::Live => {
                     if out.vault != vault {
@@ -156,15 +398,75 @@ impl Bridge {
                 _ => {}
             }
         }
+        Ok((spent, held))
+    }
+
+    /// Check one output's payment proof for `used_for`: the cryptography,
+    /// and what does not change (whose request it is, where and how much it
+    /// pays).
+    fn prove_spend_output(
+        &self,
+        vault: VaultId,
+        v: &crate::Vault,
+        tx: &zxmr_monero::tx::Tx,
+        output: &OutputProof,
+        used_for: SpendOutputUse,
+    ) -> Result<ProvenOutput, Error> {
+        let message = spend_message(&self.domain_of(v), vault, &tx.hash);
+        let (out, used_for) = match used_for {
+            SpendOutputUse::Redemption(id) => {
+                let r = self.redemptions.get(&id).ok_or(Error::UnknownRequest)?;
+                if r.vault != vault {
+                    return Err(Error::WrongVault);
+                }
+                let out = verify_payment_to_checked(tx, output, &r.address, &message)?;
+                if out.amount != r.amount {
+                    return Err(Error::WrongAmount);
+                }
+                (out, ProvenUse::Redemption(id))
+            }
+            SpendOutputUse::Handover(id) => {
+                let h = self.handovers.get(&id).ok_or(Error::UnknownHandover)?;
+                if h.from != vault {
+                    return Err(Error::WrongVault);
+                }
+                let HandoverStatus::Accepted { to, .. } = h.status else {
+                    return Err(Error::WrongStatus);
+                };
+                let dest = self.vault_ref(to)?;
+                let out = verify_payment_to_checked(tx, output, &dest.reserve_address, &message)?;
+                if out.amount != h.amount {
+                    return Err(Error::WrongAmount);
+                }
+                (out, ProvenUse::Handover { id, to })
+            }
+            SpendOutputUse::Change => {
+                let out = verify_payment_to_checked(tx, output, &v.reserve_address, &message)?;
+                (out, ProvenUse::Change { key_image: None })
+            }
+        };
+        Ok(ProvenOutput { index: out.index, one_time_key: out.one_time_key, amount: out.amount, used_for })
+    }
+
+    /// What applying `pending`, a justification of `tx_hash` with its outputs
+    /// proven, does to the current state, or why it may not.
+    fn plan_spend(&self, vault: VaultId, tx_hash: Hash, pending: &PendingJustification) -> Result<SpendPlan, Error> {
+        let v = self.vault_ref(vault)?;
+        let params = self.params_of(v)?;
+        if self.justified.contains_key(&(vault, tx_hash)) {
+            return Err(Error::AlreadyJustified);
+        }
+        let attestation = self.attestation_of(v);
+        let (spent, mut held) = self.live_inputs(vault, v, &pending.inputs)?;
         let spends = !spent.is_empty();
-        if claims.is_empty() || (spends && claims.len() != parsed.outputs.len()) {
+        let claims = &pending.proven;
+        if claims.is_empty() || (spends && claims.len() != pending.outputs as usize) {
             return Err(Error::OutputsNotCovered);
         }
-        if spends && parsed.fee > params.max_spend_fee {
+        if spends && pending.fee > params.max_spend_fee {
             return Err(Error::FeeTooHigh);
         }
 
-        let message = spend_message(&self.domain_of(v), vault, &parsed.hash);
         let mut indices = BTreeSet::new();
         let mut requests = BTreeSet::new();
         let mut images = BTreeSet::new();
@@ -176,96 +478,76 @@ impl Bridge {
         let mut handed_amount: Piconero = 0;
         let mut released: Piconero = 0;
         for claim in claims {
-            if !indices.insert(claim.output.index) {
+            if !indices.insert(claim.index) {
                 return Err(Error::DuplicateClaim);
             }
-            let one_time_key = match claim.used_for {
-                OutputUse::Redemption(id) => {
+            match claim.used_for {
+                ProvenUse::Redemption(id) => {
                     let r = self.redemptions.get(&id).ok_or(Error::UnknownRequest)?;
-                    if r.vault != vault {
-                        return Err(Error::WrongVault);
-                    }
                     if !requests.insert(id) {
                         return Err(Error::DuplicateClaim);
-                    }
-                    let out = verify_payment_to_checked(&parsed, &claim.output, &r.address, &message)?;
-                    if out.amount != r.amount {
-                        return Err(Error::WrongAmount);
                     }
                     match r.status {
                         RedemptionStatus::Pending { .. } => {
                             to_be_redeemed = to_be_redeemed.checked_sub(r.amount).ok_or(Error::Overflow)?;
-                            paid.push((id, out.index));
+                            paid.push((id, claim.index));
                         }
                         RedemptionStatus::Defaulted { .. } => {}
                         RedemptionStatus::Paid { .. } => return Err(Error::WrongStatus),
                     }
-                    out.one_time_key
                 }
-                OutputUse::Handover(id) => {
+                ProvenUse::Handover { id, to } => {
                     let h = self.handovers.get(&id).ok_or(Error::UnknownHandover)?;
-                    if h.from != vault {
-                        return Err(Error::WrongVault);
-                    }
                     if !requests.insert(id) {
                         return Err(Error::DuplicateClaim);
                     }
-                    let HandoverStatus::Accepted { to, .. } = h.status else {
+                    // Still accepted by the vault the proof paid.
+                    if !matches!(h.status, HandoverStatus::Accepted { to: t, .. } if t == to) {
                         return Err(Error::WrongStatus);
-                    };
-                    let dest = self.vault_ref(to)?;
-                    let out = verify_payment_to_checked(&parsed, &claim.output, &dest.reserve_address, &message)?;
-                    if out.amount != h.amount {
-                        return Err(Error::WrongAmount);
                     }
                     // The obligations follow the XMR. A liquidated acceptor
                     // counted them in its liquidation; a liquidated payer
                     // stops counting them.
-                    let moves = dest.status == VaultStatus::Active;
+                    let moves = self.vault_ref(to)?.status == VaultStatus::Active;
                     handed_amount = handed_amount.checked_add(h.amount).ok_or(Error::Overflow)?;
                     released = released.checked_add(h.amount).ok_or(Error::Overflow)?;
-                    handed.push((
-                        id,
-                        ReserveOutput {
-                            tx_hash: parsed.hash,
-                            index: out.index,
-                            one_time_key: out.one_time_key,
-                            amount: out.amount,
-                        },
-                        moves,
-                    ));
-                    out.one_time_key
+                    let output = ReserveOutput {
+                        tx_hash,
+                        index: claim.index,
+                        one_time_key: claim.one_time_key,
+                        amount: claim.amount,
+                    };
+                    handed.push((id, output, moves));
                 }
-                OutputUse::Change { key_image, proof } => {
+                ProvenUse::Change { key_image } => {
                     if !spends {
                         return Err(Error::NoRegisteredInputs);
                     }
-                    let out = verify_payment_to_checked(&parsed, &claim.output, &v.reserve_address, &message)?;
+                    let key_image = key_image.ok_or(Error::KeyImageMissing)?;
                     if !images.insert(key_image) {
                         return Err(Error::DuplicateClaim);
                     }
-                    self.check_key_image(v, &out.one_time_key, &key_image, &proof)?;
-                    held = held.checked_add(out.amount).ok_or(Error::Overflow)?;
+                    self.key_image_free(v, &key_image)?;
+                    held = held.checked_add(claim.amount).ok_or(Error::Overflow)?;
                     change.push((
                         key_image,
                         RegisteredOutput {
                             vault,
-                            one_time_key: out.one_time_key,
-                            amount: out.amount,
+                            one_time_key: claim.one_time_key,
+                            amount: claim.amount,
                             status: OutputStatus::Live,
                         },
                     ));
-                    out.one_time_key
                 }
-            };
-            if self.counted_output_keys.contains(&(attestation, one_time_key)) {
+            }
+            if self.counted_output_keys.contains(&(attestation, claim.one_time_key)) {
                 return Err(Error::OutputAlreadyCounted);
             }
-            counted.push(one_time_key);
+            counted.push(claim.one_time_key);
         }
         Ok(SpendPlan {
-            tx_hash: parsed.hash,
-            block: at.block_hash,
+            tx_hash,
+            block: pending.block,
             spent,
             paid,
             change,
@@ -274,7 +556,7 @@ impl Bridge {
             to_be_redeemed,
             handed,
             handed_amount,
-            inputs: parsed.key_images.clone(),
+            inputs: pending.inputs.clone(),
             released,
             attestation,
         })

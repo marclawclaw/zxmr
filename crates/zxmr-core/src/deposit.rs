@@ -322,13 +322,20 @@ impl Bridge {
         key_image: &Hash,
         proof: &KeyImageProof,
     ) -> Result<(), Error> {
+        self.key_image_free(vault, key_image)?;
+        proof.verify(one_time_key, key_image)?;
+        Ok(())
+    }
+
+    /// Check a key image is neither registered nor seen spent under
+    /// `vault`'s market's source.
+    pub(crate) fn key_image_free(&self, vault: &Vault, key_image: &Hash) -> Result<(), Error> {
         if self.outputs.contains_key(key_image) {
             return Err(Error::KeyImageAlreadyRegistered);
         }
         if self.spent_key_images.contains(&(self.attestation_of(vault), *key_image)) {
             return Err(Error::KeyImageSpent);
         }
-        proof.verify(one_time_key, key_image)?;
         Ok(())
     }
 }

@@ -365,7 +365,10 @@ liquidation into a theft liquidation, with no cap.
   open vault per market;
   `leave`, `close_vault`, `settle_exit`; `request_handover`, `accept_handover`,
   `cancel_handover`, `register_handover_key_image`, with
-  `OutputUse::Handover(id)` in `justify_spend`.
+  `OutputUse::Handover(id)` in `justify_spend` (or
+  `SpendOutputUse::Handover(id)` in `claim_spend_output`, when the
+  justification goes one output per call: `open_justification`,
+  `claim_spend_output`, `register_change_key_image`, `settle_justification`).
 * Enforcement: deposits check the cap (over obligations plus handovers
   accepted) and the stake minimum; `liquidate_exited` after a missed exit
   deadline; `slash_handover` when the new vault does not register the key image
