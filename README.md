@@ -447,8 +447,8 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   of sequencers merely signs that a deposit happened, 2/3 of them can mint
   unbacked zXMR. Running RandomX inside a program is far beyond LEZ's cycle
   cap, and LEZ sequencers will not verify Monero headers, so the proof of
-  work has to be checked by a Monero header zone (a committee) or through
-  fraud proofs: see [the proof-of-work gap](#the-proof-of-work-gap). Header
+  work has to be checked by a Monero header zone (trusting its sequencers)
+  or through fraud proofs: see [the proof-of-work gap](#the-proof-of-work-gap). Header
   verification also does not check that transactions are valid, so it still
   assumes honest majority hash power.
 * **Reorgs.** A reorg deeper than the confirmation wait leaves zXMR unbacked.
@@ -535,77 +535,78 @@ neither changes the bridge.
 ### Path 1: a Monero header zone
 
 A custom zone on the Logos blockchain runs sequencers that verify Monero
-headers natively, RandomX included, and passes the headers it accepts to
-LEZ.
+headers natively, RandomX included, and sends the headers it accepts to
+LEZ by cross-zone messaging.
 
-**What a zone gives.** On the Logos blockchain a zone is a channel. Anyone
-can create one, and its signing keys, up to 65,535 of them taking turns,
-decide what is written to it. The base layer orders and stores what the
-channel's keys sign, but it does not interpret it and requires no validity
-proof. So RandomX does not come back as a proof problem: the zone's nodes
-check it on an ordinary CPU.
+**What a zone gives.** On the Logos blockchain a zone is a channel: anyone
+can create one, and its sequencers' keys decide what is written to it.
+The base layer orders and stores the zone's blocks. It does not interpret
+them, and it requires no validity proof. So RandomX does not come back as
+a proof problem: the zone's nodes check it on an ordinary CPU.
 
 Sources: `logos-blockchain` (`core/src/mantle/ops/channel/`,
 `core/src/mantle/channel.rs`) and `logos-docs`
 (`docs/blockchain/concepts/about-zones.md`).
 
-**How headers reach LEZ today.**
-* **Cross-zone messaging is gone.** It was built for LEZ-to-LEZ messages
-  only, shipped in LEZ v0.3.2 and the v0.4.0 release candidates, and was
-  removed before v0.4.0 (`logos-execution-zone` 3266687be, 2026-11-24).
-  Even then, a zone other than LEZ needed "a separate adapter with its own
-  … trust model". No plan to restore it was found.
-* **No program can check the base layer.** A LEZ program cannot read
-  another channel or check that something was posted to the base layer.
-* **So the headers come as signed LEZ transactions.** The zone's
-  sequencers sign each header, and an attestation program on LEZ accepts
-  it with k of n signatures from a key set fixed at its `Initialize` and
-  covered by its config hash.
+**Cross-zone messaging.** Zone A sends a message to zone B, and B's
+sequencer applies it in B's VM, where a program receives it as coming
+from A. Nothing is verified on the way: the receiving program trusts the
+sequencers of both zones, as anything in a zone already trusts that
+zone's sequencers.
 
-Logos' own oracle-zone spec does the same: it authenticates data with
-signatures from keys staked on LEZ (`logos-lips`,
-`docs/anoncomms/raw/logos-oracle-zone.md`).
+Here, the Monero zone sends each accepted header to LEZ. An attestation
+program on LEZ accepts headers only from messages that come from that
+zone. It is named at its `Initialize` and covered by its config hash.
+The program keeps checking links, difficulty and transaction roots, and
+keeps the stall history.
+
+LEZ shipped this messaging between LEZ zones in v0.3.2, then removed it
+before v0.4.0 (`logos-execution-zone` 3266687be, 2026-11-24). It is being
+redesigned, so the Monero zone has to wait for it.
 
 ```mermaid
 flowchart LR
     M[Monero network] -->|blocks| Z
     subgraph Z [Monero header zone]
-        direction TB
-        V[Sequencer nodes<br/>check RandomX, links,<br/>difficulty natively]
-        K[k of n sequencer keys<br/>sign each header]
-        V --> K
+        V[Sequencers check RandomX,<br/>links and difficulty natively]
     end
-    Z -->|inscribe header log| LB[(Logos blockchain<br/>channel: ordered,<br/>not interpreted)]
-    K -->|LEZ transaction:<br/>header + k signatures| A
+    Z -->|zone blocks| LB[(Logos blockchain:<br/>orders, stores,<br/>does not interpret)]
+    Z -->|cross-zone message:<br/>accepted header| S
     subgraph LEZ
-        A[Committee attestation program<br/>checks k of n signatures,<br/>links, difficulty, tx roots]
+        S[LEZ sequencer<br/>applies the message<br/>in LEZ's VM]
+        A[Zone attestation program<br/>takes headers only from<br/>the Monero zone; checks links,<br/>difficulty, tx roots]
         B[zXMR bridge]
+        S --> A
         A -->|Expect: chain state| B
     end
-    W[Anyone with a Monero node] -.->|recheck off-chain,<br/>cannot prove a lie on LEZ| A
+    W[Anyone with a Monero node] -.->|can recheck,<br/>cannot prove a lie on LEZ| A
 ```
 
-**Trust.** This is a committee. If k of the n zone keys sign a fake
-header, every market on that attestation mints against it. Anyone running
-a Monero node can see the lie, but nothing on LEZ can prove it: proving it
-needs RandomX again, or a bisection dispute as in path 2. The key set can
-be rotated by a threshold, but it is chosen, not open. Corrupting k
-members has to cost more than a market can lose, so the market's
-`exposure_cap` becomes its main defence. A zone that stops signing only
-stalls the attestation, and the stall history already pauses deadlines
-for that.
+**Trust.** Markets on this attestation trust the Monero zone's sequencers,
+on top of LEZ's, which LEZ users trust already. If the zone's sequencers
+send a fake header, every market on that attestation mints against it.
+Anyone running a Monero node can see the lie, but nothing on LEZ can
+prove it: that needs RandomX again, or a dispute as in path 2.
+
+How much that trust is worth depends on how the zone is run. Several
+operators, ideally independent of the curators, could share sequencing
+through the blockchain's planned decentralized sequencing, or by having
+each header signed by a threshold of them before the zone accepts it.
+Until then a market's `exposure_cap` is its main defence, kept below what
+it would take to corrupt the zone. A zone that stops sending only stalls
+the attestation, and the stall history already pauses deadlines for that.
 
 **What it needs.**
-* The zone's sequencer, which is new work.
-* A committee attestation program on LEZ, which reuses the light client
-  with signature checks in place of proof of work. That k signature checks
-  per header fit the cycle cap is unmeasured.
-* Committee staking and slashing as a LEZ program. Only provable faults
-  could be slashed, which rules out a RandomX lie.
-* The README and `docs/curated-markets.md` saying plainly that such a
-  market trusts a committee.
+* Cross-zone messaging from any zone to LEZ, from Logos' redesign.
+* The zone itself: a node that follows Monero, checks headers with the
+  `randomx` feature, and sends them on.
+* An attestation program on LEZ that takes headers from the zone's
+  messages in place of checking proof of work. It reuses the light
+  client.
+* Saying plainly, in this README and `docs/curated-markets.md`, that a
+  market on it trusts the zone's sequencers.
 
-It is fast: a header is usable as soon as it is signed.
+It is fast: a header is usable as soon as LEZ applies the zone's message.
 
 ### Path 2: optimistic headers with fraud proofs
 
@@ -723,16 +724,16 @@ trusted, and anyone can submit or challenge.
 
 | | Path 1: header zone | Path 2: fraud proofs |
 |---|---|---|
-| Who must be honest | k of n zone keys | One online watcher with a bond |
+| Who must be honest | The Monero zone's sequencers (and LEZ's, as always) | One online watcher with a bond (and LEZ's sequencers not censoring it) |
 | A lie | Visible to anyone, punishable by nobody | Disproved on LEZ, liar loses its bond |
-| Delay a header adds | None once signed | Its challenge window, longer if disputed |
-| Who can relay | The zone's keys | Anyone, on a bond |
-| Needs from Logos | A zone sequencer; nothing new in LEZ | Nothing |
-| Size of the work | Zone node, committee attestation, staking | RandomX step machine, emulator, one-step checker, disputes, watcher |
-| Main defence of a market | `exposure_cap` below the cost of corrupting k keys | Watchers and LEZ's censorship resistance |
+| Delay a header adds | Delivery from the zone | Its challenge window, longer if disputed |
+| Who can relay | The zone's sequencers | Anyone, on a bond |
+| Needs from Logos | Cross-zone messaging into LEZ (being redesigned) | Nothing |
+| Size of the work | Zone node, zone attestation program | RandomX step machine, emulator, one-step checker, disputes, watcher |
+| Main defence of a market | `exposure_cap` below the cost of corrupting the zone | Watchers and LEZ's censorship resistance |
 
-The two paths combine: a zone committee can be the submitter in path 2,
-so its headers are fast in the usual case and still disputable.
+The two paths combine: the zone can be the submitter in path 2, so its
+headers are fast in the usual case and still disputable.
 
 ## Open questions
 
@@ -1049,7 +1050,7 @@ monero-wallet-rpc with the program in memory. See `module/README.md`.
   on LEZ: the bridge records the attestation's image id as the curator
   declared it.
 * Loading the core module in Basecamp, and the UI.
-* A proof-of-work check: a header zone's committee attestation or a
+* A proof-of-work check: an attestation fed by a Monero header zone or a
   fraud-proof attestation (see [the proof-of-work gap](#the-proof-of-work-gap)).
 * Spend justifications measured on LEZ. On a local sequencer
   `RegisterVault` takes 3.2M of gas, and `ProveDeposit` (reading the
