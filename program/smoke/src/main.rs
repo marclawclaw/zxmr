@@ -38,7 +38,7 @@ use zxmr_monero::{
     store::{RunError, Table},
 };
 use zxmr_program_core::{
-    devnet, dry_run, record_account, record_seed, state_seed, Claim, Message, Refusal, Root, State,
+    devnet, dry_run, record_account, state_seed, Claim, Message, Refusal, Root, State,
 };
 
 /// The collateral token of the smoke market (a name in the internal ledger).
