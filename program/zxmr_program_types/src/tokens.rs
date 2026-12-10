@@ -17,7 +17,7 @@
 //!   bonds) in an escrow holding per token, a PDA of this program
 //!   ([`escrow`], seed [`escrow_seed`]), which pays out on the program's seed
 //!   alone. A market pays only from its own escrows.
-//! * A user holds tokens in their associated holdings ([`ata_holding`]): the
+//! * A user holds tokens in their associated holdings ([`TokenPrograms::ata_holding`]): the
 //!   ATA program's PDA for (token program, owner, definition). To take tokens
 //!   from a user (a stake, collateral, a bond, zXMR to burn), the program asks
 //!   the user's ATA actor to transfer or burn, lending it the grant the user

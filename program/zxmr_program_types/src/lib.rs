@@ -1,5 +1,7 @@
 //! The zXMR LEZ program's messages, state and token ledger, shared by the
-//! guest (`methods/guest/src/bin/zxmr.rs`), host tools and clients.
+//! guest (`methods/guest/src/bin/zxmr.rs`), host tools and clients. Monero
+//! chain state comes from each market's state attestation, a program of its
+//! own ([`attestation`], `methods/guest/src/bin/attestation.rs`).
 //!
 //! The crate does not depend on LEZ (`lee_core`, risc0): accounts are plain
 //! 32-byte ids, encoded as LEZ's `AccountId` is, so a client such as the
@@ -13,12 +15,12 @@
 //! program:
 //!
 //! * the *root*, seed [`STATE_SEED`] ([`state_account`]), holds the small
-//!   [`Root`]: the light client's tip, the bridge's counters and the admin.
+//!   [`Root`]: the bridge's counters, the admin and the token programs.
 //!   Every message from a transaction goes to it.
 //! * each *record*, seed `SHA-256(key)` ([`record_account`]), holds one record
-//!   of the [`State`]: a market, a vault, a header, a balance, the main
-//!   chain's difficulty window, and so on (see [`zxmr_monero::store`]). Its
-//!   data is the record's stored value; an absent record has none.
+//!   of the [`State`]: a market, a vault, a deposit, a key image seen spent,
+//!   and so on (see [`zxmr_monero::store`]). Its data is the record's stored
+//!   value; an absent record has none.
 //!
 //! An actor can only read its own state, so a message carries *claims*: the
 //! stored key and value of every record it needs ([`Claim`]). The root builds
@@ -32,6 +34,22 @@
 //! records it fetches as the run asks for them ([`dry_run`]), then sends the
 //! message with the claims, declaring the root, each record's account
 //! ([`record_account`]) and its own.
+//!
+//! # Attestations
+//!
+//! Each market names the attestation program it trusts when it opens
+//! (`zxmr_core::AttestationChoice`), fixed for its life. An instruction that
+//! needs Monero chain state (evidence, a deadline that waits for evidence,
+//! opening a market) reads that program's state the same way: the message
+//! carries the attestation's root and the records the run used
+//! ([`AttestationClaims`]), the root runs on them, read-only, and sends the
+//! attestation's root an [`AttestationMessage::Expect`] that checks them all
+//! in the same transaction. The bridge picks the program to send it to
+//! itself, from the market's stored attestation (`Program::consulted`),
+//! never from the message: claims of another program's state fail. A
+//! client's [`dry_run`] reads the attestation's records as it does the
+//! bridge's (light-client keys have tags below 0x10, [`is_chain_key`]), and
+//! declares the attestation's root and records too.
 //!
 //! # Callers and time
 //!
@@ -56,14 +74,16 @@
 //!
 //! # Proof of work: none
 //!
-//! RandomX cannot run in a program, so **the program does not check the
-//! proof of work of the headers it accepts** ([`UncheckedPow`]). Anyone may
+//! RandomX cannot run in a program, so **the attestation program does not
+//! check the proof of work of the headers it accepts**
+//! ([`attestation::PowMode::Unchecked`], published in its config). Anyone may
 //! submit headers, and the heaviest chain wins, but without the proof of work
 //! "heaviest" means nothing: anyone can forge a chain heavier than Monero's,
 //! with blocks holding whatever transactions they like, and mint zXMR against
 //! deposits that never happened. **This is not secure. It is a devnet
 //! prototype**, until the proof of work is checked (by a proof of RandomX
-//! execution, or a committee).
+//! execution, or a committee). The bridge accepts such an attestation only
+//! because the guest builds `zxmr-core` with its `devnet` feature.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -71,49 +91,37 @@ extern crate alloc;
 
 pub mod tokens;
 
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::vec::Vec;
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use zxmr_core::{Context, Instruction, MarketId, Outcome, Program, ProgramHead, Returned};
-use zxmr_monero::{
-    chain::{CheckpointEntry, HeaderChain, PowVerifier},
-    keys::Network,
-    store::{Misses, Partial, StoreError, StoredChange, StoredKey},
-    Hash,
-};
+use zxmr_monero::store::{Misses, Partial, StoreError, StoredChange, StoredKey};
 
 pub use tokens::TokenPrograms;
-
-/// A LEZ account id: the 32 bytes of `lee_core::account::AccountId`, which
-/// borsh encodes the same way.
-pub type AccountId = [u8; 32];
-
-/// The seed of the root actor's PDA.
-pub const STATE_SEED: &str = "state";
-/// Time units per second of LEZ timestamps (milliseconds).
-pub const CLOCK_UNITS_PER_SECOND: u64 = 1000;
-/// How long after a message's `now` its transaction stays valid, in
-/// milliseconds: the most a caller can understate the time by.
-pub const MAX_CLOCK_SKEW: u64 = 120_000;
+pub use zxmr_attestation_types as attestation;
+pub use zxmr_attestation_types::{
+    is_chain_key, pda, record_account, record_seed, state_account, state_seed, AccountId, Apply, AttestationClaims,
+    AttestationMessage, Claim, Write, CLOCK_UNITS_PER_SECOND, MAX_CLOCK_SKEW, STATE_SEED,
+};
+use zxmr_monero::attestation::Attestation;
 
 /// The messages the program accepts, borsh-encoded: the tag byte is the
 /// variant index.
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub enum Message {
-    /// Start the program, once: the light client from `checkpoint` (borsh of
-    /// [`Checkpoint`]), calling the token programs `tokens`. `admin` must
-    /// sign. The transaction declares the root, with the root PDA's
-    /// evidence, and the accounts of [`State::records`] of the new state.
+    /// Start the program, once, calling the token programs `tokens`.
+    /// `admin` must sign. The transaction declares the root, with the root
+    /// PDA's evidence.
     Initialize {
-        /// Borsh of a [`Checkpoint`].
-        checkpoint: Vec<u8>,
         /// The initializing account; it signs.
         admin: AccountId,
         /// The token and ATA programs, fixed for the deployment.
         tokens: TokenPrograms,
     },
     /// Run one bridge instruction (borsh of `zxmr_core::Instruction`) as
-    /// `caller`, who signs, at time `now`, on the records claimed.
+    /// `caller`, who signs, at time `now`, on the records claimed, and on
+    /// the state of the attestation of the market it concerns if it needs
+    /// one.
     Execute {
         /// The account the bridge sees as the caller; it signs.
         caller: AccountId,
@@ -124,6 +132,11 @@ pub enum Message {
         ix: Vec<u8>,
         /// The records the instruction uses, in key order.
         claims: Vec<Claim>,
+        /// The state of the market's attestation the instruction uses, if
+        /// any: checked with an [`AttestationMessage::Expect`] to the
+        /// attestation program the market names. Ignored, and not checked,
+        /// if the instruction did not consult one.
+        attestation: Option<AttestationClaims>,
     },
     /// Create `market`'s zXMR token ([`tokens::zxmr_definition`]): no
     /// supply, minted by its own definition on this program's seed alone.
@@ -150,31 +163,10 @@ pub enum Message {
     },
 }
 
-/// A record a message uses: its stored key and the value the sender says it
-/// holds (`None`: absent).
-#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
-pub struct Claim {
-    /// The stored key.
-    pub key: StoredKey,
-    /// The stored value.
-    pub value: Option<Vec<u8>>,
-}
-
-/// What [`Message::Apply`] does to a record.
-#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
-pub enum Write {
-    /// Leave it: it was only read.
-    Keep,
-    /// Store this value.
-    Put(Vec<u8>),
-    /// Remove it.
-    Delete,
-}
-
 /// The root actor's state.
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct Root {
-    /// The bridge's and the light client's small state.
+    /// The bridge's small state.
     pub head: ProgramHead,
     /// The account that initialized the program.
     pub admin: [u8; 32],
@@ -182,47 +174,36 @@ pub struct Root {
     pub tokens: TokenPrograms,
 }
 
-/// The light client's starting point, as [`Message::Initialize`] carries it.
-#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
-pub struct Checkpoint {
-    /// At least 735 consecutive blocks, oldest first.
-    pub entries: Vec<CheckpointEntry>,
-    /// RandomX seed blocks below the checkpoint the next headers need.
-    pub seeds: Vec<(u64, Hash)>,
-    /// How far below the main tip a fork may start; deeper forks are
-    /// refused and anyone may prune them. Fixed for the deployment.
-    pub max_fork_depth: u64,
-    /// The Monero network the blocks are on: markets must declare it.
-    pub network: Network,
-}
-
-impl Checkpoint {
-    /// The light client it starts.
-    pub fn chain(&self) -> Result<HeaderChain, zxmr_monero::Error> {
-        HeaderChain::from_checkpoint_on(self.network, &self.entries, &self.seeds, self.max_fork_depth)
-    }
-}
-
-/// The program's state: the bridge with its light client. Complete in
-/// tests; partial, with the records a message claims, in the program.
+/// The program's state: the bridge, and the attestation an instruction may
+/// read. Complete in tests; partial, with the records a message claims, in
+/// the program.
 #[derive(Clone, Debug)]
 pub struct State {
-    /// The bridge and its light client.
+    /// The bridge.
     pub program: Program,
+    /// The state of the attestation the instruction may consult, read-only.
+    pub attestation: Option<Attestation>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl State {
-    /// The state a program starts with from `checkpoint`.
-    pub fn new(chain: HeaderChain) -> Self {
-        State { program: Program::new(chain, CLOCK_UNITS_PER_SECOND) }
+    /// The state a program starts with.
+    pub fn new() -> Self {
+        State { program: Program::new(CLOCK_UNITS_PER_SECOND), attestation: None }
     }
 
-    /// A state holding only `head`, its records to be loaded.
-    pub fn partial(head: ProgramHead) -> Self {
-        State { program: Program::partial(head) }
+    /// A state holding only `head`, its records to be loaded, reading
+    /// `attestation`.
+    pub fn partial(head: ProgramHead, attestation: Option<Attestation>) -> Self {
+        State { program: Program::partial(head), attestation }
     }
 
-    /// Every record, as stored keys and values.
+    /// Every record of the bridge, as stored keys and values.
     pub fn records(&self) -> Vec<StoredChange> {
         self.program.records()
     }
@@ -235,23 +216,35 @@ impl State {
         now: u64,
         ix: Instruction,
     ) -> Result<Outcome<Returned>, zxmr_core::Error> {
-        // `Program` fills in `monero_tip` from its light client.
-        let ctx = Context { caller, now, monero_tip: None };
-        self.program.execute(&ctx, ix, &UncheckedPow)
+        let ctx = Context { caller, now };
+        self.program.execute(&ctx, ix, self.attestation.as_ref())
     }
 }
 
+/// Light-client keys go to the attestation, the rest to the bridge. The
+/// attestation is read-only: its changes, which a run cannot make, are not
+/// reported.
 impl Partial for State {
     fn load(&mut self, key: &[u8], value: Option<&[u8]>) -> Result<(), StoreError> {
-        self.program.load(key, value)
+        if is_chain_key(key) {
+            self.attestation.as_mut().ok_or(StoreError::UnknownTag)?.load(key, value)
+        } else {
+            self.program.load(key, value)
+        }
     }
 
     fn misses(&self, out: &mut Misses) {
         self.program.misses(out);
+        if let Some(a) = &self.attestation {
+            a.misses(out);
+        }
     }
 
     fn make_strict(&mut self) {
         self.program.make_strict();
+        if let Some(a) = &mut self.attestation {
+            a.make_strict();
+        }
     }
 
     fn changes(&self, out: &mut Vec<StoredChange>) {
@@ -259,89 +252,55 @@ impl Partial for State {
     }
 }
 
-/// Accepts any proof of work. **Insecure**: see the crate documentation.
-/// Anyone can submit a forged chain heavier than Monero's.
-pub struct UncheckedPow;
-
-impl PowVerifier for UncheckedPow {
-    fn verify(&self, _seed_hash: &Hash, _pow_blob: &[u8], _difficulty: u128) -> bool {
-        true
-    }
-}
-
-/// One record's [`Message::Apply`]: its key, what it must hold, and what to write.
-pub type Apply = (StoredKey, Option<Vec<u8>>, Write);
-
-/// What a message did to the records it claimed: one [`Message::Apply`] per
-/// claim, as `(key, expect, write)`, in claim order. Fails if the run changed
-/// a record not claimed.
+/// What a message did to the bridge records it claimed: one
+/// [`Message::Apply`] per claim, as `(key, expect, write)`, in claim order.
+/// Fails if the run changed a record not claimed.
 pub fn applies(claims: &[Claim], state: &State) -> Result<Vec<Apply>, StoredKey> {
-    let mut changes: BTreeMap<StoredKey, Option<Vec<u8>>> = BTreeMap::new();
-    let mut list = Vec::new();
-    state.changes(&mut list);
-    changes.extend(list);
-    let mut out = Vec::with_capacity(claims.len());
-    for c in claims {
-        let write = match changes.remove(&c.key) {
-            None => Write::Keep,
-            Some(Some(v)) => Write::Put(v),
-            Some(None) => Write::Delete,
-        };
-        out.push((c.key.clone(), c.value.clone(), write));
-    }
-    match changes.into_keys().next() {
-        Some(k) => Err(k),
-        None => Ok(out),
-    }
+    let mut changes = Vec::new();
+    state.changes(&mut changes);
+    zxmr_attestation_types::applies(claims, changes)
 }
 
-/// A client's dry run of `f` from `root`, fetching records with `fetch` as
-/// the run asks for them: what `f` returned, and the claims a message
-/// running `f` must carry.
+/// A client's dry run: what `f` returned, and what a message running it
+/// must carry.
+#[cfg(feature = "std")]
+#[derive(Debug)]
+pub struct DryRun<T> {
+    /// What `f` returned.
+    pub out: T,
+    /// The bridge records it used.
+    pub claims: Vec<Claim>,
+    /// The attestation state it used, if it consulted the attestation.
+    pub attestation: Option<AttestationClaims>,
+    /// The attestation program it consulted: the one whose root and records
+    /// the transaction must declare.
+    pub consulted: Option<AccountId>,
+    /// The state as `f` left it.
+    pub state: State,
+}
+
+/// A client's dry run of `f` from `root`, reading the attestation whose root
+/// is `attestation` (that of the market the instruction concerns, if it may
+/// need one), fetching records of either with `fetch` as the run asks for
+/// them: light-client keys ([`is_chain_key`]) from the attestation program,
+/// the others from this one.
 #[cfg(feature = "std")]
 pub fn dry_run<T, E>(
     root: &Root,
+    attestation: Option<&attestation::AttestationHead>,
     fetch: impl FnMut(&[u8]) -> Result<Option<Vec<u8>>, E>,
     f: impl FnMut(&mut State) -> T,
-) -> Result<(T, Vec<Claim>), zxmr_monero::store::RunError<E>> {
-    let (out, _, used) = zxmr_monero::store::run_loading(|| State::partial(root.head.clone()), fetch, f)?;
-    Ok((out, used.into_iter().map(|(key, value)| Claim { key, value }).collect()))
-}
-
-/// The account of a public PDA of the program at `program_account` with
-/// `seed`: `SHA-256("/LEE/v0.2/AccountId/PDA/" ‖ 8 zero bytes ‖
-/// program_account ‖ seed)`.
-pub fn pda(program_account: &[u8; 32], seed: &[u8; 32]) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
-    let mut prefix = [0u8; 32];
-    prefix[..24].copy_from_slice(b"/LEE/v0.2/AccountId/PDA/");
-    let mut h = Sha256::new();
-    h.update(prefix);
-    h.update(program_account);
-    h.update(seed);
-    h.finalize().into()
-}
-
-/// The root actor's account: the program's public PDA with seed
-/// [`STATE_SEED`] (zero-padded to 32 bytes).
-pub fn state_account(program_account: &[u8; 32]) -> [u8; 32] {
-    pda(program_account, &state_seed())
-}
-
-/// The state seed as LEZ's `PdaSeed` bytes.
-pub fn state_seed() -> [u8; 32] {
-    let mut seed = [0u8; 32];
-    seed[..STATE_SEED.len()].copy_from_slice(STATE_SEED.as_bytes());
-    seed
-}
-
-/// The PDA seed of the record with stored key `key`: `SHA-256(key)`.
-pub fn record_seed(key: &[u8]) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(key).into()
-}
-
-/// The account of the record with stored key `key`.
-pub fn record_account(program_account: &[u8; 32], key: &[u8]) -> [u8; 32] {
-    pda(program_account, &record_seed(key))
+) -> Result<DryRun<T>, zxmr_monero::store::RunError<E>> {
+    let fresh = || State::partial(root.head.clone(), attestation.map(|h| Attestation::partial(h.clone())));
+    let (out, state, used) = zxmr_monero::store::run_loading(fresh, fetch, f)?;
+    let consulted = state.program.consulted();
+    let (chain, bridge): (Vec<_>, Vec<_>) = used.into_iter().partition(|(k, _)| is_chain_key(k));
+    let to_claims = |v: Vec<StoredChange>| v.into_iter().map(|(key, value)| Claim { key, value }).collect();
+    let attestation = match (consulted, attestation) {
+        (Some(_), Some(head)) => {
+            Some(AttestationClaims { root: borsh::to_vec(head).expect("encodes"), claims: to_claims(chain) })
+        }
+        _ => None,
+    };
+    Ok(DryRun { out, claims: to_claims(bridge), attestation, consulted, state })
 }

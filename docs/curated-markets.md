@@ -45,8 +45,9 @@ into the curator because they only ever lower risk.
 ```text
 Market {
     id, curator,           // the id also names the market's zXMR token
-    source: ChainSource { attestation, network, max_fork_depth, retention,
-                          block_time },  // fixed when it opens
+    source: ChainSource { program, config, image_id, exposure_cap, network,
+                          max_fork_depth, retention, block_time, pow },
+                           // its attestation, fixed when it opens
     domain,                // what its signed and proven messages commit to
     params: MarketParams { min_confirmations, penalty_bps, removal_penalty_bps,
                            reporter_reward_bps, curator_fee_bps, min_stake_bps,
@@ -167,6 +168,134 @@ it can settle what it owes at the price with `settle_exit`. Without that, an
 operator could not leave while holders keep their zXMR, and a curator holding
 some could raise the penalty and shorten the redemption period, then redeem a
 little and claim the whole vault.
+
+## The market's attestation
+
+A market trusts one *state attestation* for everything it learns about
+Monero: a program, separate from the bridge, that runs a Monero light client
+(`program/methods/guest/src/bin/attestation.rs`, `zxmr_monero::attestation`).
+Anyone submits headers to it and the heaviest chain wins; anyone prunes forks
+deeper than its fork bound. The curator names it in `OpenMarket`, for the
+market's life:
+
+```text
+AttestationChoice {
+    program,       // the attestation program's account
+    config,        // the hash of the config the curator checked
+    image_id,      // its code's image id, as the curator checked it (declared)
+    exposure_cap,  // optional: the most zXMR all markets on it may back
+}
+```
+
+The market opens only if the program's published config has that hash and
+follows the market's network. Its fork bound and retention must suit the
+market's parameters (`validate_for`), and its proof-of-work mode must be one
+this bridge accepts: `Unchecked` only in a bridge built with the `devnet`
+feature.
+
+### What an attestation can do to a market
+
+**Everything.** Every piece of Monero evidence the market accepts is a claim
+that some block is on the attestation's main chain: deposits, spend
+justifications, handovers, spend reports, orphaning, and the stall clock that
+holds deadlines. An attestation that lies (or that anyone can make lie, as one
+that does not check proofs of work) can:
+
+* mint zXMR against payments that never happened, leaving holders unbacked;
+* show an honest operator's outputs "spent" by a transaction it never made
+  (a pruned transaction's inputs carry no signature check), and have the
+  operator slashed;
+* orphan a justified redemption payment, so it is owed again;
+* hold every deadline open by looking stalled, or close it by looking current.
+
+So the attestation's failure is a total loss for the market's holders **and
+its operators**. That is why an operator's reserve signature
+(`reserve_message`, through the market's domain) names the attestation
+program and config: an operator joins a market knowing what will judge its
+reserve, and the market cannot move it elsewhere afterwards.
+
+### What the bridge does to contain it
+
+* **One market, one attestation, fixed.** The choice is part of the market
+  (`ChainSource`) and of its domain; it never changes (see
+  [Changing the attestation](#changing-the-attestation)).
+* **The bridge reads the right one.** A message carries the attestation's
+  root and the records an instruction reads, as claims. The bridge runs on
+  them read-only, then sends the attestation program the market names (taken
+  from the stored market, never from the message) an `Expect` that checks
+  them all in the same transaction. Claims of another program's state, even
+  one with the same config, fail.
+* **No contagion.** Key images seen spent and outputs counted are recorded
+  per attestation program: a market on a weak attestation cannot mark another
+  market's outputs spent or its payments counted.
+* **The stall guard always runs.** A deadline that waits for Monero evidence
+  needs the market's attestation's clock: its tip, when the tip last advanced
+  and its catch-up history. Without it the instruction is refused; the
+  caller cannot leave it out to skip the guard.
+* **Exposure.** The bridge counts the zXMR in circulation or in progress over
+  all markets on each attestation program (`Bridge::exposure`). A market may
+  cap it: it takes no deposit that would push the attestation's exposure past
+  its `exposure_cap`. A careful curator caps it below what it would cost to
+  attack the attestation, so a crowd of other markets on the same program
+  cannot make it worth attacking.
+
+### What to check before naming one
+
+A curator, and an operator before registering a vault, checks:
+
+1. **The code.** The program's image id, from LEZ's program loader (the
+   program header holds it), matches a build of reviewed source; the header
+   is **immutable**. LEZ v0.4.1 lets a program be deployed immutable but gives
+   other programs no way to check it, so the bridge records the image id as
+   declared and cannot enforce it: check it yourself.
+2. **No admin.** The program has no owner and no parameter anyone can change:
+   everything is fixed at `Initialize`. (The zXMR attestation program has
+   none.)
+3. **The config.** Its hash is the one named; the network is the market's;
+   the checkpoint is a real block of that network (compare its hash and
+   cumulative difficulty with your own node); the fork bound is above the
+   market's `min_confirmations` and the deepest reorgs seen; the retention
+   outlasts the market's evidence periods; the proof-of-work mode is one you
+   accept (`Unchecked` is not, outside a devnet).
+4. **The initialization.** Anyone may send `Initialize`, once; a deployer
+   whose initialization was taken by someone else's checkpoint deploys again.
+   The config hash tells them apart.
+5. **Its live state.** The tip follows the network's within minutes, it has
+   relays, and its stall history is short.
+6. **Its exposure.** What other markets already have on it.
+
+### What a market discloses
+
+A front end shows, for each market:
+
+* the attestation program's account, its image id (declared, and whether it
+  matches the loader's) and whether it is immutable;
+* the config: network, checkpoint height, hash and cumulative difficulty,
+  fork bound, retention, proof-of-work mode, and the config hash;
+* the live state: tip height and time, how far it trails LEZ time, when it
+  last advanced, its stalls;
+* the exposure on the attestation over all markets, and this market's cap;
+* that the attestation never changes for this market, and the market's
+  domain (what operators' and users' signatures commit to);
+* any mismatch: an image id that differs from the loader's, a mutable
+  header, a network other than the market's, a proof-of-work mode that is
+  not checked.
+
+### Changing the attestation
+
+There is no `Change::SetAttestation`. Switching a live market safely would
+need all of: a timelock; every deposit, output, justification and report
+keeping the attestation it started under (so the old and new chains are not
+mixed in one judgement); the new attestation's checkpoint proven to sit on
+the old one's main chain; and a way to rescue items whose evidence the new
+attestation cannot place. The bridge has no way to prove one program's
+checkpoint against another's chain, and items do not record their
+attestation, so these cannot all be met. The attestation is fixed per
+market instead, and a market moves by being replaced: the curator opens a
+new market on the new attestation, operators register vaults there (their
+signatures name the new attestation), and holders redeem in the old market
+and deposit in the new one while the old market's operators wind down
+(handovers are within one market, so they cannot carry XMR across).
 
 ## Adding an operator
 
@@ -377,9 +506,11 @@ liquidation into a theft liquidation, with no cap.
   within `key_image_period`; `flag_undercollateralized`, then
   `liquidate_undercollateralized` from `liquidation_delay` to twice that after
   the flag, with a price set since. No deadline that waits for Monero evidence
-  is enforced while the light client trails LEZ time by more than
-  `max_chain_lag`, nor until `payment_grace` after it caught up
-  (`Bridge::chain_advanced`, which `Program` calls on each header). Redemptions
+  is enforced while the market's attestation trails LEZ time by more than
+  `max_chain_lag`, nor until `payment_grace` after it caught up (its
+  `StallHistory`, which the attestation keeps on each header and the bridge
+  reads with the deadline: `Bridge::set_clock`, which `Program` sets from the
+  attestation's state). Redemptions
   queue past `redemptions_per_period`. Liquidations draw the shortfall from
   the stake, up to the vault's share (`Liquidation::stake_drawn`), pay it out
   pro rata with the collateral, and

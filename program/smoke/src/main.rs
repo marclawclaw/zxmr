@@ -1,29 +1,40 @@
-//! Deploy the zxmr program, with LEZ's token and ATA programs, to a LEZ
-//! v0.4.1 sequencer and drive it with raw public transactions:
+//! Deploy the zxmr and attestation programs, with LEZ's token and ATA
+//! programs, to a LEZ v0.4.1 sequencer and drive them with raw public
+//! transactions:
 //!
 //! 1. create a collateral token with the token program and mint some to the
 //!    payer's associated holding;
-//! 2. initialize zxmr from a synthetic checkpoint, submit two headers and
-//!    create market 1's zXMR token;
-//! 3. open the market (the stake goes into its escrow), approve an operator
-//!    through the timelock, set a price, register a vault (collateral in),
-//!    request a deposit (bond in), cancel it once it lapses (the bond out to
-//!    the operator) and withdraw some collateral (out).
+//! 2. initialize the attestation from a synthetic checkpoint and submit two
+//!    headers; initialize zxmr and create market 1's zXMR token;
+//! 3. open the market on the attestation (the stake goes into its escrow),
+//!    approve an operator through the timelock, set a price, register a
+//!    vault (collateral in);
+//! 4. a whole deposit: request it (bond in), pay the reserve in a synthetic
+//!    block, submit it and one more header, prove the payment (read from the
+//!    attestation, checked there), register the output's key image (zXMR
+//!    minted);
+//! 5. request a second deposit, cancel it once it lapses (a deadline: the
+//!    attestation's clock is read; the bond out to the operator) and
+//!    withdraw some collateral (out).
 //!
-//! Each zxmr message is first run here on records fetched from the sequencer
-//! as the run asks for them (a dry run); it is sent with the records it uses
-//! as claims, their accounts declared, and the token accounts its effects
-//! reach declared too. Prints each transaction's gas, records and token calls,
-//! and the token balances that moved.
+//! Each message is first run here on records fetched from the sequencer as
+//! the run asks for them (a dry run); it is sent with the records it uses as
+//! claims, their accounts declared, the attestation records a zxmr message
+//! reads declared under the attestation program, and the token accounts its
+//! effects reach declared too. Prints each transaction's gas, records and
+//! token calls, the token balances that moved, and each program's image id
+//! and immutability as the program loader holds them.
 //!
 //! ```text
-//! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke <zxmr.bin> <token.bin> <ata.bin> <payer> [<zxmr> <token> <ata>]
+//! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> \
+//!     [<zxmr> <attestation> <token> <ata>]
 //! ```
 //!
 //! `payer` is a funded public account of the wallet (base58); it signs every
 //! message and is the header submitter, curator, price feed, operator and
 //! depositor. With program addresses the programs are not deployed again;
-//! `-` for zxmr deploys a fresh one (a program initializes once).
+//! `-` for zxmr and the attestation deploys fresh ones (a program
+//! initializes once).
 
 use std::{collections::BTreeMap, time::Duration};
 
@@ -34,8 +45,11 @@ use lee::{
     signature::{initial_key, Signer},
     AccountId, Actor, Authority, FeeDeclaration, PublicAccountEvidence, PublicTransaction,
 };
-use lee_core::{program::PdaSeed, signing_key::KeyType};
-use program_loader_core::MAX_SEGMENT_DATA_LEN;
+use lee_core::{
+    program::{PdaSeed, PROGRAM_LOADER_ACCOUNT_ID},
+    signing_key::KeyType,
+};
+use program_loader_core::{LoaderEntry, MAX_SEGMENT_DATA_LEN};
 use rand::{rngs::StdRng, SeedableRng};
 use sequencer_service_rpc::RpcClient as _;
 use token_core::TokenState;
@@ -43,18 +57,20 @@ use wallet::{max_fee_for, program_facades::program_loader::ProgramLoader, Wallet
 
 type Wallet = WalletCore<sequencer_service_rpc::SequencerClient>;
 use zxmr_core::{
-    market_domain, reserve_message, tags, Change, CollateralSpec, DepositTerms, Instruction, Market, MarketParams,
-    Outcome, Returned, Vault,
+    deposit_message, market_domain, reserve_message, tags, AttestationChoice, ChainSource, Change, CollateralSpec,
+    DepositTerms, Instruction, Market, MarketParams, Outcome, Returned, Vault,
 };
 use zxmr_monero::{
     keys::Network,
-    sim::SimWallet,
+    sim::{SimTxBuilder, SimWallet},
     store::{RunError, Table},
 };
 use zxmr_program_core::{
-    devnet, dry_run, record_account, state_seed,
+    attestation::{self, Attestation, AttestationHead, PowMode},
+    devnet::{self, Header},
+    dry_run, is_chain_key, record_account, state_seed,
     tokens::{escrow, zxmr_definition, AtaMessage, TokenMessage, TokenPlan, TokenPrograms},
-    Claim, Message, Root, State,
+    AttestationClaims, AttestationMessage, Message, Root, State, CLOCK_UNITS_PER_SECOND,
 };
 
 /// The smoke market's timelock (ms).
@@ -65,70 +81,90 @@ const DEPOSIT_PERIOD: u64 = 5_000;
 const LAG: u64 = 5_000;
 /// The collateral the payer starts with.
 const MINTED: u128 = 1_000_000_000_000;
+/// One XMR in piconero.
+const XMR: u64 = 1_000_000_000_000;
 
 /// The programs and the payer.
 struct Smoke {
     w: Wallet,
     payer: AccountId,
     zxmr: AccountId,
+    att: AccountId,
     tokens: TokenPrograms,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [zxmr_bin, token_bin, ata_bin, payer, rest @ ..] = args.as_slice() else {
-        bail!("usage: zxmr_smoke <zxmr.bin> <token.bin> <ata.bin> <payer> [<zxmr> <token> <ata>]");
+    let [zxmr_bin, att_bin, token_bin, ata_bin, payer, rest @ ..] = args.as_slice() else {
+        bail!(
+            "usage: zxmr_smoke <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> \
+             [<zxmr> <attestation> <token> <ata>]"
+        );
     };
     let payer: AccountId = payer.trim_start_matches("Public/").parse().map_err(|e| anyhow!("payer: {e:?}"))?;
     let mut w = WalletCore::from_env()?;
     let parse = |s: &String| -> Result<AccountId> { s.parse().map_err(|e| anyhow!("program: {e:?}")) };
-    let (zxmr, token, ata) = match rest {
-        // `-` deploys a fresh zxmr against token programs already there.
-        [z, t, a] if z == "-" => {
-            let bytes = std::fs::read(zxmr_bin).context("zxmr binary")?;
-            (deploy(&mut w, "zxmr", bytes, payer).await?, parse(t)?, parse(a)?)
+    let (zxmr, att, token, ata) = match rest {
+        // `-` deploys fresh zxmr and attestation programs against token programs already there.
+        [z, a, t, ata] if z == "-" && a == "-" => {
+            let z = deploy(&mut w, "zxmr", std::fs::read(zxmr_bin).context("zxmr binary")?, payer).await?;
+            let a = deploy(&mut w, "attestation", std::fs::read(att_bin).context("attestation binary")?, payer).await?;
+            (z, a, parse(t)?, parse(ata)?)
         }
-        [z, t, a] => (parse(z)?, parse(t)?, parse(a)?),
+        [z, a, t, ata] => (parse(z)?, parse(a)?, parse(t)?, parse(ata)?),
         [] => {
             let mut deployed = Vec::new();
-            for (name, bin) in [("zxmr", zxmr_bin), ("token", token_bin), ("ata", ata_bin)] {
+            for (name, bin) in [("zxmr", zxmr_bin), ("attestation", att_bin), ("token", token_bin), ("ata", ata_bin)] {
                 let bytes = std::fs::read(bin).with_context(|| format!("{name} binary"))?;
                 deployed.push(deploy(&mut w, name, bytes, payer).await?);
             }
-            (deployed[0], deployed[1], deployed[2])
+            (deployed[0], deployed[1], deployed[2], deployed[3])
         }
-        _ => bail!("give all three program addresses or none"),
+        _ => bail!("give all four program addresses or none"),
     };
-    println!("programs: zxmr {zxmr} token {token} ata {ata}");
+    println!("programs: zxmr {zxmr} attestation {att} token {token} ata {ata}");
     let tokens = TokenPrograms { token: *token.value(), ata: *ata.value() };
-    let mut s = Smoke { w, payer, zxmr, tokens };
+    let mut s = Smoke { w, payer, zxmr, att, tokens };
+    let (_, zxmr_immutable) = s.program_header(zxmr).await?;
+    let (att_image, att_immutable) = s.program_header(att).await?;
+    println!(
+        "attestation image id {} immutable {att_immutable}; zxmr immutable {zxmr_immutable}",
+        hex::encode(att_image)
+    );
 
     let collateral = s.collateral_token().await?;
     let mine = s.ata_holding(&payer, &collateral);
     println!("collateral {collateral}: payer holds {} in {mine}", s.balance(mine).await?);
 
-    // zxmr: a synthetic chain whose tip, after the two headers below, is the wall clock.
+    // The attestation: a synthetic chain whose tip, after the two headers
+    // below, is the wall clock.
     let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
     let blocks = zxmr_monero::difficulty::DIFFICULTY_BLOCKS_COUNT as u64 + 2;
     let cp = devnet::checkpoint_from(now_s - blocks * devnet::BLOCK_TIME);
-    let records: Vec<Vec<u8>> = State::new(cp.chain()?).records().into_iter().map(|(k, _)| k).collect();
-    let init = Message::Initialize { checkpoint: borsh::to_vec(&cp)?, admin: *payer.value(), tokens };
-    s.send_zxmr("initialize", &init, &records, &TokenPlan::default(), true, &[]).await?;
-    s.report_root().await?;
+    let now = now_ms()? - LAG;
+    let records: Vec<Vec<u8>> = cp.start(PowMode::Unchecked, now)?.records().into_iter().map(|(k, _)| k).collect();
+    let init = AttestationMessage::Initialize { checkpoint: borsh::to_vec(&cp)?, now };
+    s.send_to("attestation: initialize", att, &init, &records, vec![], &TokenPlan::default(), true, &[]).await?;
+    let head = s.att_root().await?;
+    println!("attestation config {} hash {}", serde_like(&head), hex::encode(head.config.hash()));
     let mut relay = devnet::Relay::at(&cp);
     for n in 1..=2 {
-        s.execute(&format!("header {n}"), relay.next(&[])).await?;
+        let h = relay.next(&[]);
+        s.submit_header(&format!("header {n}"), &h).await?;
     }
 
+    // zxmr.
+    let init = Message::Initialize { admin: *payer.value(), tokens };
+    s.send_to("zxmr: initialize", zxmr, &init, &[], vec![], &TokenPlan::default(), true, &[]).await?;
     // A fresh bridge numbers markets, changes, vaults and requests from one
     // counter starting at 1.
-    let (market, change, vault_id, deposit) = (1, 2, 3, 4);
+    let (market, change, vault_id, deposit, lapsed) = (1, 2, 3, 4, 5);
     let first_holding = s.w.create_new_account_public(None).0;
     s.w.store_persistent_data()?;
     let create = Message::CreateToken { market, holding: *first_holding.value() };
     let plan = tokens.create_token(zxmr.value(), market, *first_holding.value());
-    s.send_zxmr("create token", &create, &[], &plan, false, &[first_holding]).await?;
+    s.send_to("create token", zxmr, &create, &[], vec![], &plan, false, &[first_holding]).await?;
     let zxmr_token = AccountId::new(zxmr_definition(zxmr.value(), market));
     println!("market {market}'s zXMR: {zxmr_token}");
 
@@ -138,6 +174,7 @@ async fn main() -> Result<()> {
     params.timelock = TIMELOCK;
     params.deposit_period = DEPOSIT_PERIOD;
     params.payment_grace = DEPOSIT_PERIOD;
+    params.min_confirmations = 2;
     let spec = CollateralSpec {
         token: *collateral.value(),
         feed: me,
@@ -145,8 +182,20 @@ async fn main() -> Result<()> {
         liquidation_ratio_bps: 12_000,
     };
     let stake = 1_000_000_000;
-    let open =
-        Instruction::OpenMarket { network: Network::Mainnet, params, collaterals: vec![spec], stake_index: 0, stake };
+    let choice = AttestationChoice {
+        program: *att.value(),
+        config: head.config.hash(),
+        image_id: att_image,
+        exposure_cap: Some(u128::from(100 * XMR)),
+    };
+    let open = Instruction::OpenMarket {
+        attestation: choice,
+        network: Network::Mainnet,
+        params,
+        collaterals: vec![spec],
+        stake_index: 0,
+        stake,
+    };
     s.execute("open market", open).await?;
     let escrow = AccountId::new(escrow(zxmr.value(), market, collateral.value()));
     assert_eq!(s.balance(escrow).await?, stake);
@@ -159,7 +208,8 @@ async fn main() -> Result<()> {
     let price = Instruction::SetPrice { market, index: 0, collateral_per_xmr: 300_000_000 };
     s.execute("set price", price).await?;
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
-    let domain = market_domain(zxmr.value(), Network::Mainnet, market);
+    let source = ChainSource::of(&choice, &Attestation::partial(head), CLOCK_UNITS_PER_SECOND)?;
+    let domain = market_domain(zxmr.value(), &source, market);
     let ownership = reserve.sign(reserve_message(&domain, &me).as_bytes(), &mut StdRng::seed_from_u64(8));
     let vault_collateral = 10_000_000_000;
     let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
@@ -174,7 +224,31 @@ async fn main() -> Result<()> {
     s.execute("register vault", register).await?;
     assert_eq!(s.balance(escrow).await?, stake + vault_collateral);
 
-    let request = Instruction::RequestDeposit { vault: vault_id, amount: 1_000_000_000_000, terms, curator_fee_bps: 0 };
+    // A whole deposit: request, pay in a synthetic block, prove, register
+    // the key image; the zXMR is minted.
+    let request = Instruction::RequestDeposit { vault: vault_id, amount: XMR, terms, curator_fee_bps: 0 };
+    s.execute("request deposit", request).await?;
+    let mut rng = StdRng::seed_from_u64(9);
+    let tx = SimTxBuilder::new().pay(reserve.address(), XMR).build(&mut rng);
+    let h = relay.next(&[tx.hash]);
+    let block = relay.last;
+    s.submit_header("header with the payment", &h).await?;
+    let h = relay.next(&[]);
+    s.submit_header("header confirming it", &h).await?;
+    let inclusion = relay.prove_in(&block, &tx.hash).ok_or(anyhow!("payment not in its block"))?;
+    let output = tx.prove_output(0, &deposit_message(&domain, deposit), &mut rng);
+    let prove = Instruction::ProveDeposit { deposit, tx: tx.evidence.clone(), inclusion, output };
+    s.execute("prove deposit", prove).await?;
+    let (key_image, proof) = reserve.key_image_proof(&tx, 0, &mut rng);
+    s.execute("register key image", Instruction::RegisterDepositKeyImage { deposit, key_image, proof }).await?;
+    let my_zxmr = s.ata_holding(&payer, &zxmr_token);
+    assert_eq!(s.balance(my_zxmr).await?, u128::from(XMR), "the deposit is minted");
+    assert_eq!(s.supply(zxmr_token).await?, u128::from(XMR));
+    assert_eq!(s.balance(escrow).await?, stake + vault_collateral, "the bond came back");
+
+    // A deposit that lapses: its cancellation waits on a deadline, which
+    // reads the attestation's clock.
+    let request = Instruction::RequestDeposit { vault: vault_id, amount: XMR, terms, curator_fee_bps: 0 };
     let requested = s.execute("request deposit", request).await?;
     let bond = s.balance(escrow).await? - stake - vault_collateral;
     println!("bond {bond} in escrow");
@@ -183,21 +257,23 @@ async fn main() -> Result<()> {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     let before = s.balance(mine).await?;
-    s.execute("cancel deposit", Instruction::CancelDeposit { deposit }).await?;
+    s.execute("cancel deposit", Instruction::CancelDeposit { deposit: lapsed }).await?;
     assert_eq!(s.balance(mine).await?, before + bond, "the lapsed bond goes to the operator");
     let withdrawn = 1_000_000_000;
     s.execute("withdraw collateral", Instruction::WithdrawCollateral { vault: vault_id, amount: withdrawn }).await?;
     assert_eq!(s.balance(escrow).await?, stake + vault_collateral - withdrawn);
     assert_eq!(s.balance(mine).await?, MINTED - stake - vault_collateral + withdrawn);
 
-    let root = s.report_root().await?;
-    assert_eq!(root.head.chain.tip.height, devnet::BASE + 735 + 1);
+    let head = s.att_root().await?;
+    assert_eq!(head.chain.tip.height, devnet::BASE + 735 + 3);
     let m: Market =
-        s.record(Table::<u64, Market>::stored_key(tags::MARKET, &market)).await?.ok_or(anyhow!("no market"))?;
+        s.record(zxmr, Table::<u64, Market>::stored_key(tags::MARKET, &market)).await?.ok_or(anyhow!("no market"))?;
     assert!(m.approvals.contains_key(&me));
+    assert_eq!((m.source.program, m.source.config), (*att.value(), head.config.hash()));
     let vault: Vault =
-        s.record(Table::<u64, Vault>::stored_key(tags::VAULT, &vault_id)).await?.ok_or(anyhow!("no vault"))?;
+        s.record(zxmr, Table::<u64, Vault>::stored_key(tags::VAULT, &vault_id)).await?.ok_or(anyhow!("no vault"))?;
     assert_eq!(vault.collateral, vault_collateral - withdrawn);
+    assert_eq!(vault.issued, XMR);
     println!(
         "ok: escrow {} (stake + collateral), payer {} of {MINTED}, zXMR supply {}",
         s.balance(escrow).await?,
@@ -206,6 +282,20 @@ async fn main() -> Result<()> {
     );
     println!("done");
     Ok(())
+}
+
+/// The config, briefly.
+fn serde_like(head: &AttestationHead) -> String {
+    let c = head.config;
+    format!(
+        "{{network {:?}, checkpoint {} {}, fork depth {}, retention {}, pow {:?}}}",
+        c.network,
+        c.checkpoint.height,
+        hex::encode(c.checkpoint.hash),
+        c.max_fork_depth,
+        c.retention,
+        c.pow
+    )
 }
 
 impl Smoke {
@@ -219,6 +309,24 @@ impl Smoke {
 
     fn ata_actor(&self, owner: AccountId) -> Actor {
         Actor::new(owner, AccountId::new(self.tokens.ata))
+    }
+
+    /// The image id and immutability the program loader holds for `program`.
+    async fn program_header(&self, program: AccountId) -> Result<([u8; 32], bool)> {
+        let view = self
+            .w
+            .client_owned()
+            .get_account_view(Actor::new(program, PROGRAM_LOADER_ACCOUNT_ID))
+            .await
+            .map_err(|e| anyhow!("{e}"))?
+            .ok_or(anyhow!("{program}: not deployed"))?;
+        let entry: LoaderEntry = borsh::from_slice(view.data.actor_state(PROGRAM_LOADER_ACCOUNT_ID))?;
+        let LoaderEntry::Header(h) = entry else { bail!("{program}: not a program header") };
+        let mut image = [0u8; 32];
+        for (i, word) in h.image_id.iter().enumerate() {
+            image[4 * i..4 * i + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        Ok((image, h.immutable))
     }
 
     /// Create a collateral token minted by the payer, mint `MINTED` to the
@@ -294,36 +402,56 @@ impl Smoke {
         Ok(definition)
     }
 
-    /// Run `ix` as the payer, returning the `now` it was sent with.
+    /// Run `ix` as the payer, reading the attestation if the run needs it,
+    /// returning the `now` it was sent with.
     async fn execute(&mut self, what: &str, ix: Instruction) -> Result<u64> {
         let now = now_ms()? - LAG;
         let me = *self.payer.value();
-        let (out, claims) = self.dry_run(|s| s.execute(me, now, ix.clone())).await?;
+        let (out, claims, attestation) = self.dry_run(|s| s.execute(me, now, ix.clone())).await?;
         let plan = self.tokens.effects(self.zxmr.value(), &out.effects);
         let keys: Vec<Vec<u8>> = claims.iter().map(|c| c.key.clone()).collect();
-        let m = Message::Execute { caller: me, now, ix: borsh::to_vec(&ix)?, claims };
-        self.send_zxmr(what, &m, &keys, &plan, false, &[]).await?;
+        // The attestation's root and the records the run read, declared
+        // under the attestation program.
+        let mut extra = Vec::new();
+        if let Some(a) = &attestation {
+            let att = self.att;
+            let root = AccountId::new(attestation::state_account(att.value()));
+            extra.push((Actor::new(root, att), Authority::None));
+            for c in &a.claims {
+                extra.push((Actor::new(AccountId::new(record_account(att.value(), &c.key)), att), Authority::None));
+            }
+            println!("  reads the attestation: root and {} records", a.claims.len());
+        }
+        let m = Message::Execute { caller: me, now, ix: borsh::to_vec(&ix)?, claims, attestation };
+        let zxmr = self.zxmr;
+        self.send_to(what, zxmr, &m, &keys, extra, &plan, false, &[]).await?;
         Ok(now)
     }
 
-    /// Dry-run `f` on the deployed records, fetching each as the run asks
-    /// for it: what it returned (its effects) and the claims a message
-    /// running `f` carries.
+    /// Dry-run `f` on the deployed records, the attestation's included,
+    /// fetching each as the run asks for it: what it returned (its effects),
+    /// the bridge claims and the attestation claims a message running `f`
+    /// carries.
     async fn dry_run(
         &self,
         mut f: impl FnMut(&mut State) -> Result<Outcome<Returned>, zxmr_core::Error>,
-    ) -> Result<(Outcome<Returned>, Vec<Claim>)> {
+    ) -> Result<(Outcome<Returned>, Vec<zxmr_program_core::Claim>, Option<AttestationClaims>)> {
         let root = self.report_root().await?;
+        let head = self.att_root().await?;
         let mut fetched: BTreeMap<Vec<u8>, Option<Vec<u8>>> = BTreeMap::new();
         loop {
             let fetch = |k: &[u8]| fetched.get(k).cloned().ok_or_else(|| k.to_vec());
-            match dry_run(&root, fetch, &mut f) {
-                Ok((out, claims)) => {
-                    let out = out.map_err(|e| anyhow!("refused in the dry run: {e:?}"))?;
-                    return Ok((out, claims));
+            match dry_run(&root, Some(&head), fetch, &mut f) {
+                Ok(run) => {
+                    let out = run.out.map_err(|e| anyhow!("refused in the dry run: {e:?}"))?;
+                    if let Some(p) = run.consulted {
+                        assert_eq!(p, *self.att.value(), "the market's attestation is the one deployed");
+                    }
+                    return Ok((out, run.claims, run.attestation));
                 }
                 Err(RunError::Fetch(key)) => {
-                    let value = self.record_bytes(&key).await?;
+                    let program = if is_chain_key(&key) { self.att } else { self.zxmr };
+                    let value = self.record_bytes(program, &key).await?;
                     fetched.insert(key, value);
                 }
                 Err(e) => bail!("dry run: {e:?}"),
@@ -331,19 +459,47 @@ impl Smoke {
         }
     }
 
-    /// Send `message` to zxmr's root, declaring the records `records`, the
-    /// token actors `plan` reaches and the payer's actor (signing), signed
-    /// also by `signers`.
-    async fn send_zxmr(
+    /// Submit `header` to the attestation, on the records a dry run finds.
+    async fn submit_header(&mut self, what: &str, header: &Header) -> Result<()> {
+        let now = now_ms()? - LAG;
+        let head = self.att_root().await?;
+        let mut fetched: BTreeMap<Vec<u8>, Option<Vec<u8>>> = BTreeMap::new();
+        let claims = loop {
+            let fetch = |k: &[u8]| fetched.get(k).cloned().ok_or_else(|| k.to_vec());
+            let run = |a: &mut Attestation| a.submit_header(&header.header, &header.tx_root, header.tx_count, now);
+            match attestation::dry_run(&head, fetch, run) {
+                Ok((out, _, claims)) => {
+                    out.map_err(|e| anyhow!("{what}: refused in the dry run: {e:?}"))?;
+                    break claims;
+                }
+                Err(RunError::Fetch(key)) => {
+                    let value = self.record_bytes(self.att, &key).await?;
+                    fetched.insert(key, value);
+                }
+                Err(e) => bail!("dry run: {e:?}"),
+            }
+        };
+        let keys: Vec<Vec<u8>> = claims.iter().map(|c| c.key.clone()).collect();
+        let att = self.att;
+        self.send_to(what, att, &header.submit(now, claims), &keys, vec![], &TokenPlan::default(), false, &[]).await?;
+        Ok(())
+    }
+
+    /// Send `message` to `program`'s root, declaring its records `records`,
+    /// the actors `extra`, the token actors `plan` reaches and the payer's
+    /// actor (signing), signed also by `new_signers`.
+    #[allow(clippy::too_many_arguments)]
+    async fn send_to(
         &mut self,
         what: &str,
-        message: &Message,
+        program: AccountId,
+        message: &impl borsh::BorshSerialize,
         records: &[Vec<u8>],
+        extra: Vec<(Actor, Authority)>,
         plan: &TokenPlan,
         initialize: bool,
         new_signers: &[AccountId],
-    ) -> Result<()> {
-        let program = self.zxmr;
+    ) -> Result<u64> {
         let state = AccountId::for_public_pda(&program, &PdaSeed::new(state_seed()));
         let root = Actor::new(state, program);
         let mut actors = vec![(root, Authority::None), (Actor::new(self.payer, program), Authority::Signer)];
@@ -351,23 +507,26 @@ impl Smoke {
             let account = AccountId::new(record_account(program.value(), key));
             actors.push((Actor::new(account, program), Authority::None));
         }
+        let extras = extra.len();
+        actors.extend(extra);
         for d in plan.actors() {
             let actor = Actor::new(AccountId::new(d.actor.account), AccountId::new(d.actor.program));
             actors.push((actor, if d.signer { Authority::Signer } else { Authority::None }));
         }
-        // Only the root PDA needs admission evidence, and only when
+        // Only a root PDA needs admission evidence, and only when
         // `Initialize` creates it: it is the root of that transaction, which
-        // no seed grant can reach. The root admits each record it creates,
-        // and each token PDA it names, by granting the seed.
+        // no seed grant can reach. A root admits each record it creates or
+        // checks, and each token PDA it names, by granting the seed.
         let pda = initialize.then(|| PublicAccountEvidence::Pda { program, seed: PdaSeed::new(state_seed()) });
         let gas = self.submit_with(what, root, message, actors, new_signers, new_signers, pda).await?;
         println!(
-            "  {} records, {} token calls ({} actors); exec gas {gas}",
+            "  {} records, {} attestation actors, {} token calls ({} actors); exec gas {gas}",
             records.len(),
+            extras,
             plan.calls.len(),
             plan.actors().len()
         );
-        Ok(())
+        Ok(gas)
     }
 
     /// Send `message` to `root` signed by the payer and `signers`, with key
@@ -436,9 +595,8 @@ impl Smoke {
         bail!("{what}: not included")
     }
 
-    /// A record's stored value, `None` if absent.
-    async fn record_bytes(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        let program = self.zxmr;
+    /// A record of `program`'s, `None` if absent.
+    async fn record_bytes(&self, program: AccountId, key: &[u8]) -> Result<Option<Vec<u8>>> {
         let account = AccountId::new(record_account(program.value(), key));
         let view =
             self.w.client_owned().get_account_view(Actor::new(account, program)).await.map_err(|e| anyhow!("{e}"))?;
@@ -446,8 +604,8 @@ impl Smoke {
         Ok(bytes.filter(|b| !b.is_empty()))
     }
 
-    async fn record<T: borsh::BorshDeserialize>(&self, key: Vec<u8>) -> Result<Option<T>> {
-        Ok(match self.record_bytes(&key).await? {
+    async fn record<T: borsh::BorshDeserialize>(&self, program: AccountId, key: Vec<u8>) -> Result<Option<T>> {
+        Ok(match self.record_bytes(program, &key).await? {
             Some(b) => Some(borsh::from_slice(&b)?),
             None => None,
         })
@@ -475,8 +633,7 @@ impl Smoke {
         })
     }
 
-    async fn report_root(&self) -> Result<Root> {
-        let program = self.zxmr;
+    async fn root_bytes(&self, program: AccountId) -> Result<Vec<u8>> {
         let state = AccountId::for_public_pda(&program, &PdaSeed::new(state_seed()));
         let account = self
             .w
@@ -485,7 +642,15 @@ impl Smoke {
             .await
             .map_err(|e| anyhow!("{e}"))?
             .ok_or(anyhow!("no root account"))?;
-        Ok(borsh::from_slice(account.data.actor_state(program))?)
+        Ok(account.data.actor_state(program).to_vec())
+    }
+
+    async fn report_root(&self) -> Result<Root> {
+        Ok(borsh::from_slice(&self.root_bytes(self.zxmr).await?)?)
+    }
+
+    async fn att_root(&self) -> Result<AttestationHead> {
+        Ok(borsh::from_slice(&self.root_bytes(self.att).await?)?)
     }
 }
 

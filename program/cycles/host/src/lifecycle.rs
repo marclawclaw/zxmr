@@ -1,69 +1,123 @@
-//! A vault's lifecycle through `zxmr_core::Program`, recorded step by step so
-//! the guests can time each instruction from the state just before it.
+//! A vault's lifecycle through `zxmr_core::Program`, and its attestation's
+//! headers, recorded step by step so the guests can time each instruction
+//! from the state just before it.
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
-    deposit_message, monero::keys::Network, reserve_message, spend_message, Change, CollateralSpec, Context,
-    DepositTerms, Instruction, MarketParams, OutputClaim, OutputUse, Program, Returned, SpendOutputUse,
+    deposit_message, monero::keys::Network, reserve_message, spend_message, AttestationChoice, Change, CollateralSpec,
+    Context, DepositTerms, Instruction, MarketParams, OutputClaim, OutputUse, Program, Returned, SpendOutputUse,
 };
 use zxmr_monero::{
-    sim::{random_key_image, SimChain, SimTxBuilder, SimWallet, UncheckedPow},
-    store::run_loading,
+    attestation::{Attestation, AttestationConfig, PowMode},
+    sim::{random_key_image, SimChain, SimTxBuilder, SimWallet},
+    store::{run_loading, Misses, Partial, StoreError, StoredChange},
     PICONERO_PER_XMR as XMR,
 };
 
-/// One instruction to time: the program's head and the records it uses (as
-/// a client's dry run finds them), its caller and time, and the instruction
-/// (all borsh).
-#[derive(borsh::BorshSerialize)]
-pub struct Step {
-    pub name: String,
-    pub head: Vec<u8>,
-    pub claims: Vec<(Vec<u8>, Option<Vec<u8>>)>,
-    pub caller: [u8; 32],
-    pub now: u64,
-    pub instruction: Vec<u8>,
+pub use crate::Step;
+
+/// The bridge with the attestation it reads, as one partial state for a dry
+/// run: light-client keys (tags below 0x10) go to the attestation.
+struct Both(Program, Attestation);
+
+impl Partial for Both {
+    fn load(&mut self, key: &[u8], value: Option<&[u8]>) -> Result<(), StoreError> {
+        if key.first().is_some_and(|t| *t < 0x10) {
+            self.1.load(key, value)
+        } else {
+            self.0.load(key, value)
+        }
+    }
+    fn misses(&self, out: &mut Misses) {
+        self.0.misses(out);
+        self.1.misses(out);
+    }
+    fn make_strict(&mut self) {
+        self.0.make_strict();
+        self.1.make_strict();
+    }
+    fn changes(&self, out: &mut Vec<StoredChange>) {
+        self.0.changes(out);
+    }
 }
+
+type Records = Vec<(Vec<u8>, Option<Vec<u8>>)>;
 
 struct Run {
     program: Program,
     sim: SimChain,
+    config: AttestationConfig,
+    att: Attestation,
     now: u64,
     steps: Vec<Step>,
 }
 
 impl Run {
+    /// The attestation as it follows the simulated chain.
+    fn sync(&mut self) {
+        self.att = Attestation::from_parts(self.config, self.att.stalls().clone(), self.sim.chain.clone());
+    }
+
     /// Run `ix` as `caller`, recording it under `name` if given.
     fn run(&mut self, name: Option<&str>, caller: [u8; 32], ix: Instruction) -> Returned {
+        let ctx = Context { caller, now: self.now };
         if let Some(name) = name {
             self.program.settle();
-            let records: std::collections::BTreeMap<_, _> = self.program.records().into_iter().collect();
-            let head = self.program.head();
-            let ctx = Context { caller, now: self.now, monero_tip: None };
-            let (_, _, claims) = run_loading(
-                || Program::partial(head.clone()),
+            let records: std::collections::BTreeMap<_, _> =
+                self.program.records().into_iter().chain(self.att.records()).collect();
+            let (head, att_head) = (self.program.head(), self.att.head());
+            let (_, both, claims) = run_loading(
+                || Both(Program::partial(head.clone()), Attestation::partial(att_head.clone())),
                 |k| Ok::<_, ()>(records.get(k).cloned().flatten()),
-                |p| p.execute(&ctx, ix.clone(), &UncheckedPow).map(drop),
+                |b| b.0.execute(&ctx, ix.clone(), Some(&b.1)).map(drop),
             )
             .unwrap();
+            let (read, claims): (Records, Records) = claims.into_iter().partition(|(k, _)| k[0] < 0x10);
+            let attestation = both.0.consulted().map(|_| (borsh::to_vec(&att_head).unwrap(), read));
             self.steps.push(Step {
                 name: name.into(),
+                kind: 0,
                 head: borsh::to_vec(&head).unwrap(),
                 claims,
+                attestation,
                 caller,
                 now: self.now,
                 instruction: borsh::to_vec(&ix).unwrap(),
             });
         }
-        let ctx = Context { caller, now: self.now, monero_tip: None };
-        self.program.execute(&ctx, ix, &UncheckedPow).unwrap_or_else(|e| panic!("{name:?}: {e:?}")).value
+        self.program.execute(&ctx, ix, Some(&self.att)).unwrap_or_else(|e| panic!("{name:?}: {e:?}")).value
     }
 
-    /// Mine `txs`, confirm them, and hand the program the chain.
+    /// Run `f` on the attestation, recording it under `name` as a step of
+    /// `kind` with `instruction`.
+    fn attest(&mut self, name: &str, kind: u8, instruction: Vec<u8>, mut f: impl FnMut(&mut Attestation)) {
+        self.att.settle();
+        let records: std::collections::BTreeMap<_, _> = self.att.records().into_iter().collect();
+        let head = self.att.head();
+        let (_, _, claims) = run_loading(
+            || Attestation::partial(head.clone()),
+            |k| Ok::<_, ()>(records.get(k).cloned().flatten()),
+            &mut f,
+        )
+        .unwrap();
+        self.steps.push(Step {
+            name: name.into(),
+            kind,
+            head: borsh::to_vec(&head).unwrap(),
+            claims,
+            attestation: None,
+            caller: [0; 32],
+            now: self.now,
+            instruction,
+        });
+        f(&mut self.att);
+    }
+
+    /// Mine `txs`, confirm them, and hand the attestation the chain.
     fn confirm(&mut self, txs: &[[u8; 32]]) {
         self.sim.mine(txs);
         self.sim.mine_empty(30);
-        self.program.chain = self.sim.chain.clone();
         self.now = self.sim.chain.tip().timestamp;
+        self.sync();
     }
 
     fn price(&mut self, feeder: [u8; 32]) {
@@ -84,11 +138,18 @@ pub fn steps() -> Vec<Step> {
     let holder = [8u8; 32];
     let sim = SimChain::new();
     let now = sim.chain.tip().timestamp;
-    let mut r = Run { program: Program::new(sim.chain.clone(), 1), sim, now, steps: Vec::new() };
+    let att = Attestation::from_chain(sim.chain.clone(), PowMode::Unchecked, 1, now);
+    let config = *att.config();
+    let mut r = Run { program: Program::new(1), sim, config, att, now, steps: Vec::new() };
 
     let block = r.sim.mine(&[]);
     let (header, tx_root, tx_count) = r.sim.submission(&block);
-    r.run(Some("SubmitHeader"), operator, Instruction::SubmitHeader { header, tx_root, tx_count });
+    r.now = r.sim.chain.tip().timestamp;
+    let now = r.now;
+    let submit = borsh::to_vec(&(header.clone(), tx_root, tx_count)).unwrap();
+    r.attest("SubmitHeader (attestation)", 1, submit, |a| {
+        a.submit_header(&header, &tx_root, tx_count, now).unwrap();
+    });
 
     // A three-block fork that ties the main chain, left behind until it is
     // past the fork bound, then pruned.
@@ -100,9 +161,12 @@ pub fn steps() -> Vec<Step> {
         fork.push(parent);
     }
     r.sim.mine_empty(zxmr_monero::chain::DEFAULT_MAX_FORK_DEPTH + 1);
-    r.program.chain = r.sim.chain.clone();
     r.now = r.sim.chain.tip().timestamp;
-    r.run(Some("PruneFork (3 blocks)"), holder, Instruction::PruneFork { blocks: fork });
+    r.sync();
+    let _ = holder;
+    r.attest("PruneFork (attestation, 3 blocks)", 2, borsh::to_vec(&fork).unwrap(), |a| {
+        a.prune_fork(&fork).unwrap();
+    });
 
     let mut params = MarketParams::with_defaults(1);
     params.timelock = 10;
@@ -112,6 +176,12 @@ pub fn steps() -> Vec<Step> {
         Some("OpenMarket"),
         operator,
         Instruction::OpenMarket {
+            attestation: AttestationChoice {
+                program: [0xa5; 32],
+                config: config.hash(),
+                image_id: [0; 32],
+                exposure_cap: None,
+            },
             network: Network::Mainnet,
             params,
             collaterals: vec![spec],

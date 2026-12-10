@@ -457,21 +457,29 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   enforce it: a curator that waits less exposes its own holders. A reorg can
   also replace a justified redemption payment with another spend of the same
   outputs. That spend can be reported: the bridge stores the block of each
-  justified spend, and once the light client shows that block orphaned the
+  justified spend, and once the market's attestation shows that block orphaned the
   justification is undone, its redemptions are owed again and the new spend
   must be justified. Only proof of orphaning undoes it: a block the client
   has forgotten (older than its retention) proves nothing, so the report is
   refused. A pruned fork block leaves a marker that keeps reading as
   orphaned. Handovers it paid stay paid; the accepting vault answers for XMR
   it never received.
-* **The light client's liveness.** Deadlines run on LEZ time, while Monero
+* **The attestation's liveness.** Deadlines run on LEZ time, while Monero
   evidence can only be shown once relays have submitted the headers. If
   relaying stalls, an honest party could miss a deadline with its payment
-  already on Monero. So while the light client's tip trails LEZ time by more
+  already on Monero. So while the market's attestation's tip trails LEZ time by more
   than `max_chain_lag`, no deadline that waits for Monero evidence is
   enforced (cancellations, default claims, slashes, exit liquidations), and
   once it catches up each is pushed back to `payment_grace` after that. A
-  long stall delays users' default claims by as long.
+  long stall delays users' default claims by as long. The attestation keeps
+  this stall history itself, on each header, and the bridge reads it with
+  every such deadline, so nobody can enforce one without it.
+* **The market's attestation.** Everything a market knows about Monero comes
+  from the one state attestation program its curator named when it opened
+  it. An attestation that lies, or that anyone can make lie, takes the
+  market's holders and operators down with it; markets on other
+  attestations are walled off from it. See
+  [the market's attestation](docs/curated-markets.md#the-markets-attestation).
 * **Collateral and price feeds.** Both are needed on LEZ. The collateral
   tokens' market value caps the bridge, and a price crash leaves the vaults
   backed by that token under-backed. Several tokens per market spread this, but
@@ -546,26 +554,39 @@ and build for the RISC Zero guest target with Rust 1.88:
     host. It does not check transaction validity. Monero's future-timestamp
     limit (two hours) is checked against LEZ time: a far-future tip would
     otherwise make a stalled client look current and lift the stall guard.
-    The client follows one network and has an attestation id (by default a
-    hash of its network, fork bound and checkpoint). A fork may start at most `max_fork_depth` blocks below the tip, a bound
+    A fork may start at most `max_fork_depth` blocks below the tip, a bound
     fixed when the client starts (50 by default; Monero's deepest reorg was
-    18). Deeper forks are refused, and anyone may delete their blocks with
-    `PruneFork`, so fake forks cost storage only until someone prunes them
+    18). Deeper forks are refused, and anyone may delete their blocks
+    (`prune_fork`), so fake forks cost storage only until someone prunes them
     (each leaves a small marker, so it still reads as orphaned).
+  * **A state attestation** (`attestation::Attestation`) is the light client
+    as a deployment runs it: a config fixed at its start (network,
+    checkpoint, fork bound, retention, proof-of-work mode, clock unit) whose
+    hash names it, and a stall history (when the tip last advanced, and the
+    catch-ups after stalls) that the bridge's deadlines read. It is its own
+    LEZ program (`program/`), separate from the bridge.
 * [`zxmr-core`](crates/zxmr-core) is the bridge as a state machine. Every
   operation takes the caller and the time, checks everything before changing
   anything, and returns token effects (mint or burn zXMR, lock or pay
   collateral) for the LEZ program to execute in the same transaction. Monero
-  evidence is checked against a `ChainView`, which the light client implements.
-  A market names, when it opens and for good, its `ChainSource`: the
-  attestation id of the chain view it trusts and its Monero network. Evidence
-  from another source or network is refused (`WrongAttestation`,
-  `WrongNetwork`), and what evidence shows (key images spent, outputs
-  counted) is recorded per attestation id, so a market on an unsound source
-  cannot mark another market's outputs spent or payments counted. Signed and
-  proven messages (`reserve_message`, `deposit_message`, `spend_message`,
-  `surplus_message`) commit to the market's domain, a hash of the bridge's
-  id (on LEZ, the program's account), the network and the market id.
+  evidence is checked against the state attestation the market names. A
+  market names it, when it opens and for good, in its `ChainSource`: the
+  attestation program, the hash of its config, its image id as checked, an
+  optional exposure cap, and the market's Monero network. An instruction runs
+  on a read-only copy of that one attestation (`Program::execute(ctx, ix,
+  attestation)`); another program's state, another config or another
+  network is refused (`WrongAttestation`, `WrongNetwork`,
+  `MixedAttestations`), and an attestation whose proofs of work are not
+  checked is accepted only in a `devnet` build (`UncheckedPow`). What
+  evidence shows (key images spent, outputs counted) is recorded per
+  attestation program, so a market on an unsound source cannot mark another
+  market's outputs spent or payments counted, and the zXMR backed by each
+  attestation program over all markets is counted, capped by a market's
+  `exposure_cap` (`OverExposure`). Signed and proven messages
+  (`reserve_message`, `deposit_message`, `spend_message`, `surplus_message`)
+  commit to the market's domain, a hash of the bridge's id (on LEZ, the
+  program's account), the network, the market id and the attestation
+  program and config.
   It implements [curated markets](docs/curated-markets.md#in-the-library):
   anyone opens a market with a first-loss stake; its curator approves and caps
   operators, lists collateral tokens with their own price feeds, and changes
@@ -591,10 +612,11 @@ flowchart LR
         RL["Header relay<br/>permissionless"]
     end
     subgraph LEZ
-        subgraph PR["zXMR program, next phase"]
+        subgraph PR["zXMR program"]
             CORE["zxmr-core<br/>Bridge state machine"]
-            MON["zxmr-monero<br/>payment, key image and inclusion proofs,<br/>header-chain light client"]
+            MON["zxmr-monero<br/>payment, key image and inclusion proofs"]
         end
+        AT["State attestation program<br/>Monero light client, one per config,<br/>named by each market"]
         TK["Token programs<br/>zXMR and collateral"]
         OR["Price feeds<br/>one per collateral token"]
     end
@@ -604,9 +626,10 @@ flowchart LR
     CM -->|get_tx_key, export_key_images| UW
     CM -->|get_tx_key, export_key_images| VW
     MD -->|blocks| RL
-    RL -->|submit_header| MON
+    RL -->|Submit, Prune| AT
     CM -->|operations with proofs| CORE
-    CORE -->|ChainView, proof checks| MON
+    CORE -->|proof checks| MON
+    CORE -->|Expect: the chain state it read| AT
     CORE -->|effects to mint, burn, lock, pay| TK
     OR -->|prices| CORE
     classDef planned stroke-dasharray: 5 5
@@ -614,10 +637,11 @@ flowchart LR
 ```
 
 The program runs `zxmr-core`, which returns token effects for the program to
-execute and checks Monero evidence through `zxmr-monero`. Header verification
-belongs natively in the LEZ node in the end (see
-[What could sink it](#what-could-sink-it)); the light client is the logic it
-would run.
+execute and checks Monero evidence through `zxmr-monero` against the chain
+state of the market's attestation program, which it checks in the same
+transaction. Header verification belongs natively in the LEZ node in the end
+(see [What could sink it](#what-could-sink-it)); the light client is the
+logic it would run, and the attestation program the place it would plug in.
 
 ### Choices the design left open
 
@@ -746,12 +770,16 @@ client learns the claims by running the message first on records it fetches
 as the run asks for them (`zxmr_monero::store`). It is a prototype in three
 ways:
 
-* **No proof of work.** Anyone may submit headers, and the heaviest chain
-  wins, but their proof of work is not checked, so anyone can forge a heavier
-  chain and mint against payments that never happened. The design target is
-  header verification by LEZ nodes. Fork blocks deeper than the deployment's
-  `max_fork_depth` can be pruned by anyone (`PruneFork`), which bounds how
-  long fake forks occupy storage, not how many can be submitted.
+* **No proof of work.** The Monero chain comes from a separate state
+  attestation program that each market names. Anyone may submit headers to
+  it, and the heaviest chain wins, but the one built here does not check
+  proofs of work (`PowMode::Unchecked`, published in its config), so anyone
+  can forge a heavier chain and mint against payments that never happened.
+  The bridge accepts it only when built with the `devnet` feature, as the
+  prototype's guest is. The design target is header verification by LEZ
+  nodes. Fork blocks deeper than an attestation's `max_fork_depth` can be
+  pruned by anyone (`Prune`), which bounds how long fake forks occupy
+  storage, not how many can be submitted.
 * **Trusted token programs.** zXMR and collateral are tokens of LEZ's token
   program, held through its ATA program; the admin names both at
   `Initialize`, and the program trusts them.
@@ -777,11 +805,16 @@ monero-wallet-rpc with the program in memory. See `module/README.md`.
 
 * The module's `Zxmr::submit` does not yet send the claims and token
   accounts the program needs (see `program/README.md`); it should take them
-  from `zxmr_program_types`.
-* A full deposit (`ProveDeposit`, `RegisterDepositKeyImage`) and a
-  redemption through the token programs on a sequencer: the smoke run covers
-  stakes, collateral and bonds in and out, and the program tests cover minting
-  and burning on an emulated token program.
+  from `zxmr_program_types`. It also still submits headers to the bridge:
+  they now go to the market's attestation program, and an `Execute` carries
+  the attestation's claims.
+* A redemption through the token programs on a sequencer: the smoke run
+  covers a full deposit (`ProveDeposit`, `RegisterDepositKeyImage`, zXMR
+  minted) and stakes, collateral and bonds in and out, and the program tests
+  cover burning on an emulated token program.
+* A way for a program to check another program's image id and immutability
+  on LEZ: the bridge records the attestation's image id as the curator
+  declared it.
 * Loading the core module in Basecamp, and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
@@ -800,8 +833,8 @@ need:
 * Finished requests pruned. (The state is split into one PDA per record,
   and old headers are pruned: see `program/README.md`.)
 * A fixed mapping from `Effect` to token-program calls (done:
-  `zxmr_program_types::tokens`). The instructions exist: `zxmr_core::Instruction`, one per operation plus header submission,
-  run by `Program::execute` over the bridge and the light client, and encoded
+  `zxmr_program_types::tokens`). The instructions exist: `zxmr_core::Instruction`, one per operation,
+  run by `Program::execute` over the bridge and the market's attestation, and encoded
   with borsh (or JSON through serde).
 * Addresses decoded once, at vault registration and redemption request, and
   stored decoded, rather than on every payment proof.

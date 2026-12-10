@@ -9,11 +9,19 @@ edition = "2021"
 name = "zxmr"
 path = "src/bin/zxmr.rs"
 
+[[bin]]
+name = "attestation"
+path = "src/bin/attestation.rs"
+
 [dependencies]
 lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
 risc0-zkvm = { version = "3.1.0", default-features = false, features = ["std"] }
-zxmr_program_types = { path = "../../zxmr_program_types" }
-zxmr-core = { path = "../../../crates/zxmr-core" }
+zxmr_program_types = { path = "../../zxmr_program_types", features = ["devnet"] }
+zxmr_attestation_types = { path = "../../attestation_types" }
+zxmr-monero = { path = "../../../crates/zxmr-monero" }
+# `devnet`: accept attestations that do not check proofs of work (the only
+# kind there is yet).
+zxmr-core = { path = "../../../crates/zxmr-core", features = ["devnet"] }
 borsh = "1.5"
 
 [profile.release]

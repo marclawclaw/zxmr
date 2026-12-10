@@ -3,24 +3,29 @@ use std::collections::{BTreeMap, BTreeSet};
 use lee_core::{account::AccountId, program::PdaSeed};
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
-    market_domain, monero::keys::Network, reserve_message, Change, CollateralSpec, DepositTerms, Effect, Instruction,
-    MarketParams, Outcome, Returned,
+    market_domain, monero::keys::Network, reserve_message, AttestationChoice, ChainSource, Change, CollateralSpec,
+    DepositTerms, Effect, Instruction, MarketParams, Outcome, Returned,
 };
 use zxmr_monero::{sim::SimWallet, store::Partial, store::StoredKey};
 use zxmr_program_core::{
     applies,
-    devnet::{self, Relay},
-    dry_run, pda, record_account, record_seed, state_account, state_seed,
+    attestation::{self, Attestation, AttestationHead, PowMode},
+    devnet::{self, Header, Relay},
+    dry_run, is_chain_key, pda, record_account, record_seed, state_account, state_seed,
     tokens::{
         ata_seed, definition_seed, escrow, escrow_seed, zxmr_definition, zxmr_name, ActorId, AtaMessage, TokenMessage,
         TokenPlan, TokenPrograms,
     },
-    Claim, Message, Root, State, Write,
+    AttestationClaims, AttestationMessage, Claim, Message, Root, State, Write,
 };
 
 const PROGRAM: [u8; 32] = [0x5a; 32];
 const TOKENS: TokenPrograms = TokenPrograms { token: [0x70; 32], ata: [0xa7; 32] };
 const COLLATERAL: [u8; 32] = [0xc0; 32];
+/// The attestation program the markets name.
+const ATT: [u8; 32] = [0xa5; 32];
+/// Another attestation program, started from the same checkpoint.
+const OTHER: [u8; 32] = [0xee; 32];
 
 /// A token actor's state in the emulated token program.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -229,23 +234,103 @@ impl TokenWorld {
     }
 }
 
-/// The program as LEZ runs it, without LEZ: the root's state, one entry per
-/// record account, and the token programs.
+/// The bridge program and an attestation program as LEZ runs them, without
+/// LEZ: each root's state, one entry per record account, and the token
+/// programs.
 struct Emulated {
     root: Root,
     records: BTreeMap<StoredKey, Vec<u8>>,
+    attestations: BTreeMap<[u8; 32], Attested>,
     tokens: TokenWorld,
+}
+
+/// An attestation program's state.
+#[derive(Clone)]
+struct Attested {
+    root: AttestationHead,
+    records: BTreeMap<StoredKey, Vec<u8>>,
+}
+
+impl Attested {
+    /// The program started from the devnet checkpoint at `now`.
+    fn start(now: u64) -> Self {
+        let att = devnet::checkpoint().start(PowMode::Unchecked, now).unwrap();
+        Attested { root: att.head(), records: att.records().into_iter().map(|(k, v)| (k, v.unwrap())).collect() }
+    }
+
+    /// Dry-run `f` as a client, then run it as the attestation program on
+    /// the claims alone and store its writes. Returns how many records it
+    /// claimed.
+    fn send<T: PartialEq + std::fmt::Debug>(
+        &mut self,
+        mut f: impl FnMut(&mut Attestation) -> Result<T, zxmr_monero::Error>,
+    ) -> Result<usize, String> {
+        let records = &self.records;
+        let (out, _, claims) =
+            attestation::dry_run(&self.root, |k| Ok::<_, ()>(records.get(k).cloned()), &mut f).unwrap();
+        let out = out.map_err(|e| format!("{e:?}"))?;
+        let mut att = Attestation::partial(self.root.clone());
+        for c in &claims {
+            att.load(&c.key, c.value.as_deref()).unwrap();
+        }
+        att.make_strict();
+        assert_eq!(f(&mut att).map_err(|e| format!("{e:?}"))?, out, "the program runs as the dry run did");
+        let mut changes = Vec::new();
+        att.changes(&mut changes);
+        for (key, expect, write) in attestation::applies(&claims, changes).unwrap() {
+            assert_eq!(self.records.get(&key), expect.as_ref(), "the record holds what was claimed");
+            write_record(&mut self.records, key, write);
+        }
+        self.root = att.head();
+        Ok(claims.len())
+    }
+
+    /// What the program's `Expect` checks: the root, then each record.
+    fn expect(&self, claims: &AttestationClaims) -> Result<(), String> {
+        if claims.root != borsh::to_vec(&self.root).unwrap() {
+            return Err("the attestation root does not hold what was claimed".into());
+        }
+        for c in &claims.claims {
+            if self.records.get(&c.key) != c.value.as_ref() {
+                return Err(format!("attestation record {:02x?} does not hold what was claimed", c.key));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn write_record(records: &mut BTreeMap<StoredKey, Vec<u8>>, key: StoredKey, write: Write) {
+    match write {
+        Write::Keep => {}
+        Write::Put(v) => {
+            records.insert(key, v);
+        }
+        Write::Delete => {
+            records.remove(&key);
+        }
+    }
 }
 
 impl Emulated {
     fn initialize() -> Self {
-        let mut state = State::new(devnet::checkpoint().chain().unwrap());
+        let mut state = State::new();
         state.program.set_bridge_id(PROGRAM);
         let root = Root { head: state.program.head(), admin: [2; 32], tokens: TOKENS };
         let records = state.records().into_iter().map(|(k, v)| (k, v.unwrap())).collect();
         let mut tokens = TokenWorld::default();
         tokens.state.insert(COLLATERAL, Tok::Definition { supply: 0, authority: None });
-        Emulated { root, records, tokens }
+        let attestations = [(ATT, Attested::start(0))].into_iter().collect();
+        Emulated { root, records, attestations, tokens }
+    }
+
+    fn att(&mut self) -> &mut Attested {
+        self.attestations.get_mut(&ATT).unwrap()
+    }
+
+    /// The market choice of attestation program `program`.
+    fn choice(&self, program: [u8; 32]) -> AttestationChoice {
+        let config = self.attestations[&program].root.chain.attestation;
+        AttestationChoice { program, config, image_id: [0x1d; 32], exposure_cap: None }
     }
 
     /// Give `owner` `amount` of collateral in their associated holding.
@@ -254,21 +339,48 @@ impl Emulated {
         self.tokens.state.insert(holding, Tok::Holding { definition: COLLATERAL, balance: amount });
     }
 
-    /// Dry-run `f` as a client, then run it as the program on the claims
-    /// alone, with its token calls on the token accounts the client found
-    /// from the dry run's effects, `signed` by the caller. Returns the
-    /// outcome and how many records it claimed.
+    /// Dry-run `f` as a client, reading attestation program `att` if given,
+    /// then run it as the program on the claims alone, with its token calls
+    /// on the token accounts the client found from the dry run's effects,
+    /// `signed` by the caller, and the attestation claims checked by the
+    /// program the run consulted. Returns the outcome and how many bridge and
+    /// attestation records it claimed.
     fn send(
         &mut self,
         signed: [u8; 32],
+        att: Option<[u8; 32]>,
         mut f: impl FnMut(&mut State) -> Result<Outcome<Returned>, zxmr_core::Error>,
-    ) -> Result<(Outcome<Returned>, usize), String> {
-        let records = &self.records;
-        let (out, claims) = dry_run(&self.root, |k| Ok::<_, ()>(records.get(k).cloned()), &mut f).unwrap();
-        let out = out.map_err(|e| format!("{e:?}"))?;
-        let plan = TOKENS.effects(&PROGRAM, &out.effects);
+    ) -> Result<(Outcome<Returned>, usize, usize), String> {
+        let dry = {
+            let records = &self.records;
+            let attested = att.map(|a| &self.attestations[&a]);
+            let fetch = |k: &[u8]| {
+                Ok::<_, ()>(match (is_chain_key(k), attested) {
+                    (true, Some(a)) => a.records.get(k).cloned(),
+                    (true, None) => None,
+                    (false, _) => records.get(k).cloned(),
+                })
+            };
+            dry_run(&self.root, attested.map(|a| &a.root), fetch, &mut f).unwrap()
+        };
+        let claims = dry.attestation.clone();
+        self.deliver(signed, dry.claims, claims, f, dry.out)
+    }
 
-        let mut state = State::partial(self.root.head.clone());
+    /// Run `f` as the program on `claims` and `attestation`, as a client sent
+    /// them; `expected` is what the client's dry run returned.
+    fn deliver(
+        &mut self,
+        signed: [u8; 32],
+        claims: Vec<Claim>,
+        attestation: Option<AttestationClaims>,
+        mut f: impl FnMut(&mut State) -> Result<Outcome<Returned>, zxmr_core::Error>,
+        expected: Result<Outcome<Returned>, zxmr_core::Error>,
+    ) -> Result<(Outcome<Returned>, usize, usize), String> {
+        let out = expected.map_err(|e| format!("{e:?}"))?;
+        let plan = TOKENS.effects(&PROGRAM, &out.effects);
+        let view = attestation.as_ref().map(|a| a.view().unwrap());
+        let mut state = State::partial(self.root.head.clone(), view);
         for c in &claims {
             state.load(&c.key, c.value.as_deref()).unwrap();
         }
@@ -277,25 +389,32 @@ impl Emulated {
         assert_eq!(ran, out, "the program runs as the dry run did");
         assert_eq!(TOKENS.effects(&PROGRAM, &ran.effects), plan, "and makes the calls the client declared");
         let writes = applies(&claims, &state).unwrap();
+        // The bridge sends the Expect to the program the market names.
+        let checked = match (state.program.consulted(), &attestation) {
+            (Some(program), Some(a)) => {
+                self.attestations.get(&program).ok_or("no such attestation program")?.expect(a)?;
+                a.claims.len()
+            }
+            (Some(_), None) => unreachable!("a run that consulted an attestation was given one"),
+            (None, _) => 0,
+        };
         self.tokens.run(&plan, &[signed])?;
         for (key, expect, write) in writes {
             assert_eq!(self.records.get(&key), expect.as_ref(), "the record holds what was claimed");
-            match write {
-                Write::Keep => {}
-                Write::Put(v) => {
-                    self.records.insert(key, v);
-                }
-                Write::Delete => {
-                    self.records.remove(&key);
-                }
-            }
+            write_record(&mut self.records, key, write);
         }
         self.root.head = state.program.head();
-        Ok((ran, claims.len()))
+        Ok((ran, claims.len(), checked))
     }
 
+    /// Run `ix` as `caller` at `now`, reading the attestation.
     fn execute(&mut self, caller: [u8; 32], now: u64, ix: Instruction) -> Result<Outcome<Returned>, String> {
-        self.send(caller, |s| s.execute(caller, now, ix.clone())).map(|(o, _)| o)
+        self.send(caller, Some(ATT), |s| s.execute(caller, now, ix.clone())).map(|(o, _, _)| o)
+    }
+
+    /// Submit `header` to the attestation at `now`; how many records it claimed.
+    fn submit(&mut self, header: &Header, now: u64) -> Result<usize, String> {
+        self.att().send(|a| a.submit_header(&header.header, &header.tx_root, header.tx_count, now))
     }
 }
 
@@ -307,16 +426,17 @@ fn anyone_extends_the_chain_with_a_few_records_a_header() {
     let mut lez = Emulated::initialize();
     println!(
         "{} records at start, {} bytes in all",
-        lez.records.len(),
-        lez.records.values().map(Vec::len).sum::<usize>()
+        lez.att().records.len(),
+        lez.att().records.values().map(Vec::len).sum::<usize>()
     );
     let mut relay = Relay::new();
-    for i in 0..10u8 {
+    for _ in 0..10u8 {
         let header = relay.next(&[]);
-        let (_, claimed) = lez.send([i; 32], |s| s.execute([i; 32], NOW, header.clone())).unwrap();
+        let claimed = lez.submit(&header, NOW).unwrap();
         assert!(claimed <= 8, "a header claims {claimed} records");
     }
-    assert_eq!(lez.root.head.chain.tip.hash, relay.chain.tip().hash);
+    assert_eq!(lez.att().root.chain.tip.hash, relay.chain.tip().hash);
+    assert_eq!(lez.att().root.stalls.advanced_at, NOW);
 }
 
 /// A fork that falls past the deployment's fork bound is pruned by anyone,
@@ -325,35 +445,36 @@ fn anyone_extends_the_chain_with_a_few_records_a_header() {
 fn anyone_prunes_a_deep_fork() {
     let mut lez = Emulated::initialize();
     let mut relay = Relay::new();
-    let depth = lez.root.head.chain.max_fork_depth;
+    let depth = lez.att().root.chain.max_fork_depth;
     assert_eq!(depth, devnet::checkpoint().max_fork_depth);
-    let send = |lez: &mut Emulated, ix: Instruction| lez.send([3; 32], |s| s.execute([3; 32], NOW, ix.clone()));
+    assert_eq!(lez.att().root.config.max_fork_depth, depth);
     let fork_point = relay.chain.tip().hash;
     for _ in 0..3 {
-        let ix = relay.next(&[]);
-        send(&mut lez, ix).unwrap();
+        let h = relay.next(&[]);
+        lez.submit(&h, NOW).unwrap();
     }
     let mut fork = Vec::new();
     let mut parent = fork_point;
     for _ in 0..2 {
-        let ix = relay.next_on(parent, &[]);
-        send(&mut lez, ix).unwrap();
+        let h = relay.next_on(parent, &[]);
+        lez.submit(&h, NOW).unwrap();
         parent = relay.last;
         fork.push(parent);
     }
-    assert_ne!(lez.root.head.chain.tip.hash, fork[1], "the fork stays lighter");
-    let prune = Instruction::PruneFork { blocks: fork.clone() };
-    let refused = send(&mut lez, prune.clone()).unwrap_err();
+    assert_ne!(lez.att().root.chain.tip.hash, fork[1], "the fork stays lighter");
+    let prune = |lez: &mut Emulated| lez.att().send(|a| a.prune_fork(&fork));
+    let refused = prune(&mut lez).unwrap_err();
     assert!(refused.contains("NotPrunable"), "{refused}");
     for _ in 0..depth {
-        let ix = relay.next(&[]);
-        send(&mut lez, ix).unwrap();
+        let h = relay.next(&[]);
+        lez.submit(&h, NOW).unwrap();
     }
-    let fork_records = |lez: &Emulated| lez.records.keys().filter(|k| fork.iter().any(|h| k.ends_with(h))).count();
-    assert_eq!(fork_records(&lez), 4);
-    let (_, claimed) = send(&mut lez, prune).unwrap();
+    let fork_records =
+        |lez: &mut Emulated| lez.att().records.keys().filter(|k| fork.iter().any(|h| k.ends_with(h))).count();
+    assert_eq!(fork_records(&mut lez), 4);
+    let claimed = prune(&mut lez).unwrap();
     // Each block leaves only its orphan marker.
-    assert_eq!(fork_records(&lez), 2);
+    assert_eq!(fork_records(&mut lez), 2);
     assert!(claimed <= 8, "pruning two blocks claims {claimed} records");
 }
 
@@ -377,9 +498,18 @@ fn stakes_collateral_and_bonds_move_through_the_token_program() {
     let spec = CollateralSpec { token: COLLATERAL, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
     let stake = 1_000_000_000;
     let mut now = 1_000;
-    let open =
-        Instruction::OpenMarket { network: Network::Mainnet, params, collaterals: vec![spec], stake_index: 0, stake };
-    lez.execute(me, now, open).unwrap();
+    let choice = lez.choice(ATT);
+    let open = Instruction::OpenMarket {
+        attestation: choice,
+        network: Network::Mainnet,
+        params,
+        collaterals: vec![spec],
+        stake_index: 0,
+        stake,
+    };
+    // Opening reads the attestation's root, and nothing else of it.
+    let (_, _, read) = lez.send(me, Some(ATT), |s| s.execute(me, now, open.clone())).unwrap();
+    assert_eq!(read, 0);
     assert_eq!(lez.tokens.balance(&escrow), stake);
     assert_eq!(lez.tokens.balance(&mine), 1_000_000_000_000 - stake);
 
@@ -388,7 +518,8 @@ fn stakes_collateral_and_bonds_move_through_the_token_program() {
     lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
     lez.execute(me, now, Instruction::SetPrice { market, index: 0, collateral_per_xmr: 300_000_000 }).unwrap();
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
-    let domain = market_domain(&PROGRAM, Network::Mainnet, market);
+    let source = ChainSource::of(&choice, &Attestation::partial(lez.att().root.clone()), 1000).unwrap();
+    let domain = market_domain(&PROGRAM, &source, market);
     let ownership = reserve.sign(reserve_message(&domain, &me).as_bytes(), &mut StdRng::seed_from_u64(8));
     let collateral = 10_000_000_000;
     let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
@@ -471,30 +602,128 @@ fn a_market_cannot_pay_from_another_markets_escrow() {
     assert_eq!(lez.tokens.balance(&escrow(&PROGRAM, 1, &COLLATERAL)), 50);
 }
 
+/// A market reads only the attestation program it names: the bridge sends
+/// the check to that program, whatever state the client claims. Another
+/// program started from the same checkpoint has the same config, so the
+/// bridge alone cannot tell their states apart; the check can.
+#[test]
+fn a_market_reads_only_its_own_attestation_program() {
+    let mut lez = Emulated::initialize();
+    lez.attestations.insert(OTHER, Attested::start(0));
+    assert_eq!(lez.choice(OTHER).config, lez.choice(ATT).config);
+    let me = [7u8; 32];
+    lez.fund(me, 1_000_000_000_000);
+    // LEZ time at the attestation's tip: it is current.
+    let market = 1;
+    let now = lez.att().root.chain.tip.timestamp * 1000;
+    let mut params = MarketParams::with_defaults(1000);
+    (params.timelock, params.deposit_period, params.payment_grace, params.min_stake_bps) = (0, 5_000, 5_000, 0);
+    let spec = CollateralSpec { token: COLLATERAL, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+    let choice = lez.choice(ATT);
+    let open = |attestation| Instruction::OpenMarket {
+        attestation,
+        network: Network::Mainnet,
+        params: params.clone(),
+        collaterals: vec![spec],
+        stake_index: 0,
+        stake: 0,
+    };
+    // Opening checks the program the curator names.
+    let mut other = lez.choice(OTHER);
+    let header = Relay::new().next(&[]);
+    lez.attestations
+        .get_mut(&OTHER)
+        .unwrap()
+        .send(|a| a.submit_header(&header.header, &header.tx_root, header.tx_count, now))
+        .unwrap();
+    let open = open(choice);
+    let refused = lez.send(me, Some(OTHER), |s| s.execute(me, now, open.clone())).unwrap_err();
+    assert!(refused.contains("root does not hold"), "{refused}");
+    other.config = lez.choice(OTHER).config;
+    assert_eq!(other.config, choice.config, "the config is fixed; the tip moved");
+    lez.execute(me, now, open).unwrap();
+
+    let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
+    lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
+    lez.execute(me, now, Instruction::SetPrice { market, index: 0, collateral_per_xmr: 300_000_000 }).unwrap();
+    let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
+    let source = ChainSource::of(&choice, &Attestation::partial(lez.att().root.clone()), 1000).unwrap();
+    let ownership = reserve.sign(
+        reserve_message(&market_domain(&PROGRAM, &source, market), &me).as_bytes(),
+        &mut StdRng::seed_from_u64(8),
+    );
+    let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
+    let register = Instruction::RegisterVault {
+        market,
+        collateral_index: 0,
+        reserve_address: reserve.address(),
+        ownership,
+        collateral: 10_000_000_000,
+        terms,
+    };
+    lez.execute(me, now, register).unwrap();
+    let request = Instruction::RequestDeposit { vault: 3, amount: 1_000_000_000_000, terms, curator_fee_bps: 0 };
+    lez.execute(me, now, request).unwrap();
+
+    // The cancellation waits on a deadline, so it reads the attestation:
+    // the other program's state is checked against the market's, and fails.
+    let cancel = Instruction::CancelDeposit { deposit: 4 };
+    let later = now + 10_001;
+    let refused = lez.send(me, Some(OTHER), |s| s.execute(me, later, cancel.clone())).unwrap_err();
+    assert!(refused.contains("root does not hold"), "{refused}");
+    // A doctored claim of the market's own program fails too.
+    let mut doctored = lez.att().root.clone();
+    doctored.stalls.stalls.push((later, 1));
+    let claims = AttestationClaims { root: borsh::to_vec(&doctored).unwrap(), claims: vec![] };
+    let bridge_claims = {
+        let records = &lez.records;
+        let a = &lez.attestations[&ATT];
+        let fetch =
+            |k: &[u8]| Ok::<_, ()>(if is_chain_key(k) { a.records.get(k).cloned() } else { records.get(k).cloned() });
+        dry_run(&lez.root, Some(&a.root), fetch, |s| s.execute(me, later, cancel.clone())).unwrap()
+    };
+    let run = |s: &mut State| s.execute(me, later, cancel.clone());
+    let refused = lez.deliver(me, bridge_claims.claims.clone(), Some(claims), run, bridge_claims.out).unwrap_err();
+    assert!(refused.contains("root does not hold"), "{refused}");
+    // Without the attestation, no deadline runs.
+    let refused = lez.send(me, None, |s| s.execute(me, later, cancel.clone())).unwrap_err();
+    assert!(refused.contains("AttestationMissing"), "{refused}");
+    let (_, _, read) = lez.send(me, Some(ATT), |s| s.execute(me, later, cancel.clone())).unwrap();
+    assert_eq!(read, 0, "a deadline reads the root alone");
+}
+
 #[test]
 fn a_record_not_claimed_cannot_be_used() {
     let lez = Emulated::initialize();
-    let mut state = State::partial(lez.root.head.clone());
-    state.make_strict();
+    let mut att = Attestation::partial(lez.attestations[&ATT].root.clone());
+    att.make_strict();
     let header = Relay::new().next(&[]);
     let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _ = state.execute([1; 32], 1, header);
+        let _ = att.submit_header(&header.header, &header.tx_root, header.tx_count, NOW);
     }));
     assert!(refused.is_err(), "a strict state panics on a record it lacks");
 }
 
 #[test]
 fn a_change_to_a_record_not_claimed_is_refused() {
-    let mut state = State::new(devnet::checkpoint().chain().unwrap());
-    state.program.track_changes();
-    state.execute([1; 32], NOW, Relay::new().next(&[])).unwrap();
-    assert!(applies(&[], &state).is_err());
+    let mut att = devnet::checkpoint().start(PowMode::Unchecked, 0).unwrap();
+    att.settle();
+    let header = Relay::new().next(&[]);
+    // A complete attestation settles nothing until told: its changes are
+    // the header's.
+    let mut tracked = Attestation::partial(att.head());
+    for (k, v) in att.records() {
+        tracked.load(&k, v.as_deref()).unwrap();
+    }
+    tracked.submit_header(&header.header, &header.tx_root, header.tx_count, NOW).unwrap();
     let mut changes = Vec::new();
-    state.changes(&mut changes);
-    let claims: Vec<Claim> = changes.iter().map(|(k, _)| Claim { key: k.clone(), value: None }).collect();
+    tracked.changes(&mut changes);
     assert!(changes.len() > 1);
-    assert!(applies(&claims[..1], &state).is_err());
-    assert_eq!(applies(&claims, &state).unwrap().len(), changes.len());
+    assert!(attestation::applies(&[], changes.clone()).is_err());
+    let claims: Vec<Claim> = changes.iter().map(|(k, _)| Claim { key: k.clone(), value: None }).collect();
+    assert!(attestation::applies(&claims[..1], changes.clone()).is_err());
+    assert_eq!(attestation::applies(&claims, changes.clone()).unwrap().len(), changes.len());
 }
 
 #[test]
@@ -582,10 +811,10 @@ fn token_messages_and_holdings_match_lez_programs() {
 
 /// The wire format: tag byte, then the fields in order.
 #[test]
-fn an_execute_message_is_tag_caller_now_ix_and_claims() {
+fn an_execute_message_is_tag_caller_now_ix_claims_and_attestation() {
     let caller = [3; 32];
     let claims = vec![Claim { key: vec![0x10, 1], value: Some(vec![5]) }];
-    let m = Message::Execute { caller, now: 0x0102, ix: vec![0xaa, 0xbb], claims };
+    let m = Message::Execute { caller, now: 0x0102, ix: vec![0xaa, 0xbb], claims: claims.clone(), attestation: None };
     let mut expected = vec![1u8];
     expected.extend([3u8; 32]);
     expected.extend(0x0102u64.to_le_bytes());
@@ -595,7 +824,21 @@ fn an_execute_message_is_tag_caller_now_ix_and_claims() {
     expected.extend(2u32.to_le_bytes());
     expected.extend([0x10, 1]);
     expected.extend([1, 1, 0, 0, 0, 5]);
+    expected.push(0);
     assert_eq!(borsh::to_vec(&m).unwrap(), expected);
+    // With an attestation: its root's bytes and its claims.
+    let a = AttestationClaims { root: vec![9], claims: claims.clone() };
+    let with = Message::Execute { caller, now: 0x0102, ix: vec![0xaa, 0xbb], claims, attestation: Some(a.clone()) };
+    let mut tail = vec![1u8];
+    tail.extend(borsh::to_vec(&a).unwrap());
+    expected.pop();
+    expected.extend(&tail);
+    assert_eq!(borsh::to_vec(&with).unwrap(), expected);
+    // The attestation program's read: tag 3, the root's bytes, the claims.
+    let expect = AttestationMessage::Expect { root: a.root.clone(), claims: a.claims.clone() };
+    let mut expected = vec![3u8];
+    expected.extend(borsh::to_vec(&a).unwrap());
+    assert_eq!(borsh::to_vec(&expect).unwrap(), expected);
     let create = Message::CreateToken { market: 7, holding: [4; 32] };
     let mut expected = vec![2u8];
     expected.extend(7u64.to_le_bytes());
