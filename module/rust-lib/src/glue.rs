@@ -20,8 +20,10 @@ use zxmr_core::{monero::Hash, DepositTerms, Instruction};
 use crate::{wallet::Unsupported, Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
 
 pub trait ZxmrModule: Send + 'static {
-    /// Store the module's config: `{ network, programId, stateAccount, account }`
-    /// (network `mainnet`|`stagenet`|`testnet`|`regtest`; the rest hex).
+    /// Store the module's config: `{ network, programId, stateAccount,
+    /// account, attestation }` (network `mainnet`|`stagenet`|`testnet`|
+    /// `regtest`; the rest hex; `attestation` is the attestation program
+    /// `relay` feeds, and may be empty).
     fn configure(&mut self, config_json: String) -> String;
     /// The stored config.
     fn get_config(&mut self) -> String;
@@ -33,12 +35,22 @@ pub trait ZxmrModule: Send + 'static {
     fn reserve_message(&mut self, market: u64) -> String;
     /// A confirmed transaction with its inclusion proof.
     fn evidence(&mut self, txid: String) -> String;
-    /// A light-client checkpoint ending at height `top`, to start the
-    /// program, refusing forks deeper than `max_fork_depth` blocks: its tip,
-    /// and its borsh (hex), as `Initialize` carries it.
+    /// A light-client checkpoint ending at height `top`, to start an
+    /// attestation program, refusing forks deeper than `max_fork_depth`
+    /// blocks: its tip, and its borsh (hex), as the attestation program's
+    /// `Initialize` carries it.
     fn checkpoint(&mut self, top: u64, max_fork_depth: u64) -> String;
-    /// Submit up to `max_blocks` block headers the program has not seen.
+    /// Submit up to `max_blocks` block headers the configured attestation
+    /// program has not seen: `{ from, to }`, the heights sent.
     fn relay(&mut self, max_blocks: u64) -> String;
+    /// The configured attestation program's root: its tip, its published
+    /// config and its stall history.
+    fn attestation(&mut self) -> String;
+    /// How `OpenMarket` names attestation program `program` (hex), as JSON
+    /// for its `attestation` field: the program, the hash of its published
+    /// config, `image_id` (hex, as its deployer published it: verify it) and
+    /// an optional `exposure_cap` (decimal, or empty for none).
+    fn attestation_choice(&mut self, program: String, image_id: String, exposure_cap: String) -> String;
 
     /// Open a vault with reserve address `reserve`. `collateral` is decimal;
     /// `terms_json` is `{ bond_bps, operator_fee_bps }`; `signature` is the
@@ -79,8 +91,7 @@ pub trait ZxmrModule: Send + 'static {
     fn submit(&mut self, instruction_json: String) -> String;
     /// An instruction's borsh encoding, as hex.
     fn encode(&mut self, instruction_json: String) -> String;
-    /// The program's root, read from LEZ: the light client's tip and the
-    /// bridge's globals.
+    /// The program's root, read from LEZ: the bridge's globals.
     fn state(&mut self) -> String;
     /// One of the program's records, read from LEZ: `kind` is `market`,
     /// `vault`, `deposit`, `redemption` or `handover`; null if absent.
@@ -306,14 +317,23 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn relay(&mut self, max_blocks: u64) -> String {
+        reply(self.zxmr(None).relay(max_blocks).map(|(from, to)| json!({ "from": from, "to": to })))
+    }
+
+    fn attestation(&mut self) -> String {
         let z = self.zxmr(None);
-        let run = || -> Result<Value> {
-            let from = z.tip_height()? + 1;
-            let to = z.height()?.min(from.saturating_add(max_blocks));
-            for height in from..to {
-                z.submit(&z.header(height)?).map_err(|e| format!("header {height}: {e}"))?;
-            }
-            Ok(json!({ "from": from, "to": to }))
+        reply(self.config.attestation().and_then(|a| z.attestation_head(&a)))
+    }
+
+    fn attestation_choice(&mut self, program: String, image_id: String, exposure_cap: String) -> String {
+        let run = || {
+            let program = crate::hash(&program).map_err(|e| format!("program: {e}"))?;
+            let image_id = crate::hash(&image_id).map_err(|e| format!("image id: {e}"))?;
+            let cap = match opt(&exposure_cap) {
+                Some(c) => Some(c.parse::<u128>().map_err(|e| format!("exposure cap: {e}"))?),
+                None => None,
+            };
+            self.zxmr(None).attestation_choice(&program, image_id, cap)
         };
         reply(run())
     }
