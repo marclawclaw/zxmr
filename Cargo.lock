@@ -890,5 +890,9 @@ version = "0.1.0"
 dependencies = [
  "borsh",
  "hex",
+ "monero-oxide",
  "rand",
+ "randomx-rs",
+ "serde_json",
+ "zxmr-monero",
 ]
