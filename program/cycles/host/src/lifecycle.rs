@@ -2,7 +2,7 @@
 //! the guests can time each instruction from the state just before it.
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
-    deposit_message, reserve_message, spend_message, Change, CollateralSpec, Context, DepositTerms, Instruction,
+    deposit_message, monero::keys::Network, reserve_message, spend_message, Change, CollateralSpec, Context, DepositTerms, Instruction,
     MarketParams, OutputClaim, OutputUse, Program, Returned,
 };
 use zxmr_monero::{
@@ -111,7 +111,13 @@ pub fn steps() -> Vec<Step> {
     let market = id(r.run(
         Some("OpenMarket"),
         operator,
-        Instruction::OpenMarket { params, collaterals: vec![spec], stake_index: 0, stake: 1_000_000_000 },
+        Instruction::OpenMarket {
+            network: Network::Mainnet,
+            params,
+            collaterals: vec![spec],
+            stake_index: 0,
+            stake: 1_000_000_000,
+        },
     ));
     let change = id(r.run(
         None,
@@ -124,7 +130,8 @@ pub fn steps() -> Vec<Step> {
 
     let reserve = SimWallet::random(&mut rng);
     let user = SimWallet::random(&mut rng);
-    let ownership = reserve.sign(reserve_message(market, &operator).as_bytes(), &mut rng);
+    let domain = r.program.bridge.market(market).unwrap().domain;
+    let ownership = reserve.sign(reserve_message(&domain, &operator).as_bytes(), &mut rng);
     let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
     let vault = id(r.run(
         Some("RegisterVault"),
@@ -147,7 +154,7 @@ pub fn steps() -> Vec<Step> {
     let tx = SimTxBuilder::new().spend(random_key_image(&mut rng)).pay(reserve.address(), XMR).build(&mut rng);
     r.confirm(&[tx.hash]);
     r.price(operator);
-    let output = tx.prove_output(0, &deposit_message(deposit), &mut rng);
+    let output = tx.prove_output(0, &deposit_message(&domain, deposit), &mut rng);
     let inclusion = r.sim.prove(&tx.hash);
     r.run(
         Some("ProveDeposit"),
@@ -175,7 +182,7 @@ pub fn steps() -> Vec<Step> {
         .build(&mut rng);
     r.confirm(&[spend.hash]);
     r.price(operator);
-    let message = spend_message(vault, &spend.hash);
+    let message = spend_message(&domain, vault, &spend.hash);
     let (change_image, change_proof) = reserve.key_image_proof(&spend, 1, &mut rng);
     let claims = vec![
         OutputClaim { output: spend.prove_output(0, &message, &mut rng), used_for: OutputUse::Redemption(redemption) },

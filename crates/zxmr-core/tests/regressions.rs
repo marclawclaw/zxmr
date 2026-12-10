@@ -195,11 +195,11 @@ fn a_swept_vault_is_finished() {
 
     // The old reserve, now under the second operator.
     let address = w.reserve_wallet.address();
-    let sig = w.reserve_wallet.sign(reserve_message(market, &acct(OPERATOR2)).as_bytes(), &mut w.rng);
+    let sig = w.reserve_wallet.sign(reserve_message(&w.domain(market), &acct(OPERATOR2)).as_bytes(), &mut w.rng);
     w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS)).unwrap();
     // A new reserve for the first operator.
     let (wallet, fresh) = w.user_address();
-    let sig = wallet.sign(reserve_message(market, &acct(OPERATOR)).as_bytes(), &mut w.rng);
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(OPERATOR)).as_bytes(), &mut w.rng);
     w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, fresh, &sig, COLLATERAL, TERMS)).unwrap();
 }
 
@@ -353,7 +353,7 @@ fn a_reserve_address_cannot_be_squatted() {
     let mut p = MarketParams::with_defaults(1);
     p.timelock = 0;
     p.min_stake_bps = 0;
-    let squat = w.run(BOB, |b, ctx, _| b.open_market(ctx, p, vec![spec(TOKEN, BOB)], 0, 0)).unwrap();
+    let squat = w.run(BOB, |b, ctx, c| b.open_market(ctx, source(c), p, vec![spec(TOKEN, BOB)], 0, 0)).unwrap();
     let id =
         w.run(BOB, |b, ctx, _| b.propose(ctx, squat, Change::ApproveOperator { operator: acct(BOB), cap: 1 })).unwrap();
     w.run(BOB, |b, ctx, _| b.execute(ctx, squat, id)).unwrap();
@@ -361,8 +361,8 @@ fn a_reserve_address_cannot_be_squatted() {
     let address = victim.address();
     // A signature by another wallet, or by the owner for someone else.
     let other = SimWallet::random(&mut w.rng);
-    let forged = other.sign(reserve_message(squat, &acct(BOB)).as_bytes(), &mut w.rng);
-    let replayed = victim.sign(reserve_message(w.market, &acct(OPERATOR2)).as_bytes(), &mut w.rng);
+    let forged = other.sign(reserve_message(&w.domain(squat), &acct(BOB)).as_bytes(), &mut w.rng);
+    let replayed = victim.sign(reserve_message(&w.domain(w.market), &acct(OPERATOR2)).as_bytes(), &mut w.rng);
     for sig in [forged, replayed] {
         assert_eq!(
             w.run(BOB, |b, ctx, _| b.register_vault(ctx, squat, 0, address, &sig, 0, DepositTerms::default())),
@@ -392,7 +392,7 @@ fn a_stale_stake_price_blocks_a_liquidation_with_a_shortfall() {
     let mut w = World::new();
     let market = w.market;
     let (wallet, address) = w.user_address();
-    let sig = wallet.sign(reserve_message(market, &acct(OPERATOR2)).as_bytes(), &mut w.rng);
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(OPERATOR2)).as_bytes(), &mut w.rng);
     let v2 = w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 1, address, &sig, COLLATERAL, TERMS)).unwrap();
     w.deposit_at(v2, &wallet, ALICE, 30 * XMR);
     w.advance(w.params().max_price_age + 1);
@@ -482,7 +482,7 @@ fn a_redemption_to_a_subaddress_can_be_justified() {
         .subaddress_main_key()
         .build(&mut w.rng);
     let proof = w.confirm(&spend);
-    let message = zxmr_core::spend_message(vault, &spend.hash);
+    let message = zxmr_core::spend_message(&w.vault_domain(vault), vault, &spend.hash);
     let (cki, cproof) = reserve.key_image_proof(&spend, 1, &mut w.rng);
     let claims = [
         OutputClaim { output: w.spend_proof(&spend, 0, vault), used_for: OutputUse::Redemption(rid) },

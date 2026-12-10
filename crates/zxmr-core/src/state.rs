@@ -37,14 +37,24 @@ pub struct Bridge {
     /// also stops a `(transaction, index)` from being counted twice; and two
     /// outputs sharing a one-time key share a key image, so only one of them
     /// is spendable.
-    pub(crate) counted_output_keys: Table<Hash, ()>,
+    ///
+    /// Keyed by the market's attestation id first, like `spent_key_images`.
+    pub(crate) counted_output_keys: Table<(Hash, Hash), ()>,
     /// Spend keys of the reserves of vaults not closed.
     pub(crate) reserve_spend_keys: Table<Hash, ()>,
     /// Key images spent by any transaction shown to the bridge: proven
     /// deposits, justified or reported spends. Such an output was spent, so
     /// registering its key image would count XMR the reserve no longer
     /// holds.
-    pub(crate) spent_key_images: Table<Hash, ()>,
+    ///
+    /// Keyed by the attestation id of the market whose evidence showed it
+    /// ([`crate::ChainSource`]), then the key image: a market consults only
+    /// what its own source attested, so a market on a weaker source cannot
+    /// mark another market's outputs spent. `outputs` and
+    /// `reserve_spend_keys` need no such scope: a registered output's key
+    /// image comes with a proof made with the output's secret key, and a
+    /// reserve's spend key with a signature by it, whatever the chain.
+    pub(crate) spent_key_images: Table<(Hash, Hash), ()>,
     /// Justified spends of a vault's reserve outputs, by vault and
     /// transaction: what each spent and paid.
     pub(crate) justified: Table<(VaultId, Hash), Justification>,
@@ -77,6 +87,9 @@ pub struct Justification {
 pub struct BridgeGlobals {
     /// The next market, vault, request, handover or change identifier.
     pub next_id: u64,
+    /// The bridge's identity (on LEZ, its program's account), part of every
+    /// market's [`crate::market_domain`]. Zero unless set.
+    pub bridge_id: Hash,
     /// The light client's stalls, as `(when it caught up, how long it had
     /// been behind)`, latest last, each longer than every later one: enough
     /// to tell, for any `max_chain_lag`, when it last caught up after falling
@@ -86,7 +99,7 @@ pub struct BridgeGlobals {
 
 impl Default for BridgeGlobals {
     fn default() -> Self {
-        BridgeGlobals { next_id: 1, stalls: Vec::new() }
+        BridgeGlobals { next_id: 1, bridge_id: [0; 32], stalls: Vec::new() }
     }
 }
 
@@ -412,9 +425,22 @@ impl Bridge {
     pub fn challenge(&self, vault: VaultId, tx_hash: &Hash) -> Option<&Challenge> {
         self.challenges.get(&(vault, *tx_hash))
     }
-    /// Whether an output with this one-time key was counted.
-    pub fn is_counted(&self, one_time_key: &Hash) -> bool {
-        self.counted_output_keys.contains(one_time_key)
+    /// Whether an output with this one-time key was counted under
+    /// attestation id `attestation`.
+    pub fn is_counted(&self, attestation: &Hash, one_time_key: &Hash) -> bool {
+        self.counted_output_keys.contains(&(*attestation, *one_time_key))
+    }
+
+    /// Whether evidence under attestation id `attestation` showed this key
+    /// image spent.
+    pub fn is_spent(&self, attestation: &Hash, key_image: &Hash) -> bool {
+        self.spent_key_images.contains(&(*attestation, *key_image))
+    }
+
+    /// Set the bridge's identity ([`BridgeGlobals::bridge_id`]); markets
+    /// opened since commit to it.
+    pub fn set_bridge_id(&mut self, id: Hash) {
+        self.globals.bridge_id = id;
     }
 
     /// All of `token` in escrow: vaults' collateral, bonds, curators' stakes
@@ -527,6 +553,16 @@ impl Bridge {
         self.market_ref(v.market)?.collaterals.get(usize::from(v.collateral_index)).ok_or(Error::UnknownCollateral)
     }
 
+    /// The attestation id of `v`'s market.
+    pub(crate) fn attestation_of(&self, v: &Vault) -> Hash {
+        self.markets.get(&v.market).map(|m| m.source.attestation).unwrap_or_default()
+    }
+
+    /// The domain of `v`'s market's messages.
+    pub(crate) fn domain_of(&self, v: &Vault) -> Hash {
+        self.markets.get(&v.market).map(|m| m.domain).unwrap_or_default()
+    }
+
     pub(crate) fn token_of(&self, v: &Vault) -> Option<AccountId> {
         let m = self.markets.get(&v.market)?;
         Some(m.collaterals.get(usize::from(v.collateral_index))?.spec.token)
@@ -583,14 +619,23 @@ impl Bridge {
         }
     }
 
-    /// Parse `tx` and check it is in the main chain with `min_confirmations`.
+    /// Parse `tx` and check it is in the main chain of `v`'s market's source
+    /// with the confirmations `v`'s rules ask.
     pub(crate) fn confirmed_tx(
         &self,
         chain: &impl ChainView,
+        v: &Vault,
         tx: &TxEvidence,
         inclusion: &InclusionProof,
-        min_confirmations: u64,
     ) -> Result<(Tx, Inclusion), Error> {
+        let source = self.market_ref(v.market)?.source;
+        if chain.attestation() != source.attestation {
+            return Err(Error::WrongAttestation);
+        }
+        if chain.network() != source.network {
+            return Err(Error::WrongNetwork);
+        }
+        let min_confirmations = self.params_of(v)?.min_confirmations;
         let parsed = tx.parse()?;
         let at = chain.verify_inclusion(&parsed.hash, inclusion)?;
         if at.confirmations < min_confirmations {

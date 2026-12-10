@@ -3,8 +3,9 @@
 use rand::{rngs::StdRng, SeedableRng};
 pub use zxmr_core::reserve_message;
 use zxmr_core::{
-    deposit_message, ledger::Ledger, monero::sim::SimChain, spend_message, AccountId, Bridge, Change, CollateralSpec,
-    Context, DepositStatus, DepositTerms, Error, MarketId, MarketParams, Outcome, Piconero, RequestId, Time, VaultId,
+    deposit_message, ledger::Ledger, monero::sim::SimChain, spend_message, AccountId, Bridge, ChainSource, Change,
+    CollateralSpec, Context, DepositStatus, DepositTerms, Error, MarketId, MarketParams, Outcome, Piconero, RequestId,
+    Time, VaultId,
 };
 use zxmr_monero::{
     block::InclusionProof,
@@ -24,6 +25,11 @@ pub const TERMS: DepositTerms = DepositTerms { bond_bps: 100, operator_fee_bps: 
 
 pub fn acct(n: u8) -> AccountId {
     [n; 32]
+}
+
+/// The market source a test chain is, on the tests' clock of seconds.
+pub fn source(chain: &HeaderChain) -> ChainSource {
+    ChainSource::of(chain, 1)
 }
 pub const CURATOR: u8 = 1;
 pub const FEED: u8 = 2;
@@ -87,16 +93,26 @@ impl World {
             monero_tip: None,
         };
         let collaterals = vec![spec(TOKEN, FEED), spec(TOKEN2, FEED2)];
-        w.market = w.run(CURATOR, |b, ctx, _| b.open_market(ctx, params, collaterals, 0, STAKE)).unwrap();
+        w.market = w.run(CURATOR, |b, ctx, c| b.open_market(ctx, source(c), params, collaterals, 0, STAKE)).unwrap();
         w.approve(OPERATOR, CAP);
         w.approve(OPERATOR2, CAP);
         w.set_price(PRICE);
         let address = w.reserve_wallet.address();
         let market = w.market;
-        let sig = w.reserve_wallet.sign(reserve_message(market, &acct(OPERATOR)).as_bytes(), &mut w.rng);
+        let sig = w.reserve_wallet.sign(reserve_message(&w.domain(market), &acct(OPERATOR)).as_bytes(), &mut w.rng);
         w.vault =
             w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS)).unwrap();
         w
+    }
+
+    /// What messages for `market` commit to.
+    pub fn domain(&self, market: MarketId) -> Hash {
+        self.bridge.market(market).expect("market").domain
+    }
+
+    /// What messages for `vault`'s market commit to.
+    pub fn vault_domain(&self, vault: VaultId) -> Hash {
+        self.domain(self.bridge.vault(vault).expect("vault").market)
     }
 
     pub fn params(&self) -> MarketParams {
@@ -212,12 +228,13 @@ impl World {
 
     /// The payment proof for output `index` of `tx`, made for deposit `id`.
     pub fn deposit_proof(&mut self, tx: &SimTx, index: u32, id: RequestId) -> OutputProof {
-        tx.prove_output(index, &deposit_message(id), &mut self.rng)
+        let vault = self.bridge.deposit(id).map_or(self.vault, |d| d.vault);
+        tx.prove_output(index, &deposit_message(&self.vault_domain(vault), id), &mut self.rng)
     }
 
     /// The payment proof for output `index` of a spend from `vault`'s reserve.
     pub fn spend_proof(&mut self, tx: &SimTx, index: u32, vault: VaultId) -> OutputProof {
-        tx.prove_output(index, &spend_message(vault, &tx.hash), &mut self.rng)
+        tx.prove_output(index, &spend_message(&self.vault_domain(vault), vault, &tx.hash), &mut self.rng)
     }
 
     /// Open a second vault, run by `OPERATOR2`, posting `TOKEN`.
@@ -225,7 +242,7 @@ impl World {
         let wallet = SimWallet::random(&mut self.rng);
         let address = wallet.address();
         let market = self.market;
-        let sig = wallet.sign(reserve_message(market, &acct(OPERATOR2)).as_bytes(), &mut self.rng);
+        let sig = wallet.sign(reserve_message(&self.domain(market), &acct(OPERATOR2)).as_bytes(), &mut self.rng);
         let id = self
             .run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS))
             .unwrap();

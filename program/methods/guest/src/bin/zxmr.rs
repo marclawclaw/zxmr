@@ -31,7 +31,9 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
             require_signer(input, AccountId::new(admin));
             let checkpoint: Checkpoint = borsh::from_slice(&checkpoint).expect("zxmr: checkpoint encoding");
             let chain = checkpoint.chain().unwrap_or_else(|e| panic!("zxmr: checkpoint: {e:?}"));
-            let state = State::new(chain);
+            let mut state = State::new(chain);
+            // Markets' messages commit to this deployment.
+            state.program.set_bridge_id(*program.value());
             let root = Root { head: state.program.head(), admin };
             let mut response = Response::set_state(borsh::to_vec(&root).expect("encodes"));
             for (key, value) in state.records() {

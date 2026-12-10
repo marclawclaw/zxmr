@@ -2,7 +2,12 @@ use alloc::vec::Vec;
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use serde::{Deserialize, Serialize};
-use zxmr_monero::{keys::Address, Hash};
+use zxmr_monero::{
+    chain::ChainView,
+    difficulty::TARGET_SECONDS,
+    keys::{Address, Network},
+    Hash,
+};
 
 /// A LEZ account.
 pub type AccountId = [u8; 32];
@@ -157,11 +162,70 @@ pub struct PendingChange {
     pub executable_at: Time,
 }
 
+/// The source of Monero chain state a market trusts (its attestation), and
+/// the Monero network it is on, fixed when the market opens.
+///
+/// Evidence for the market must come from a chain view with this
+/// attestation id and network. What the bridge records from Monero evidence
+/// (key images seen spent, outputs counted) is kept per attestation id, so a
+/// market only ever consults what its own source attested: a market trusting
+/// a weaker source cannot affect one that does not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct ChainSource {
+    /// The source's attestation id ([`ChainView::attestation`]).
+    pub attestation: Hash,
+    /// The Monero network of the market's reserves and users.
+    pub network: Network,
+    /// How deep a reorganisation the source follows ([`ChainView::max_fork_depth`]).
+    pub max_fork_depth: u64,
+    /// Main-chain blocks below its tip whose transactions it can still place
+    /// ([`ChainView::retention`]).
+    pub retention: u64,
+    /// One Monero block's target time (two minutes), in LEZ time units.
+    pub block_time: Time,
+}
+
+impl ChainSource {
+    /// The source `chain` is, on a clock of `second` units per second.
+    pub fn of(chain: &impl ChainView, second: Time) -> Self {
+        ChainSource {
+            attestation: chain.attestation(),
+            network: chain.network(),
+            max_fork_depth: chain.max_fork_depth(),
+            retention: chain.retention(),
+            block_time: (TARGET_SECONDS as Time).saturating_mul(second),
+        }
+    }
+
+    /// How long the source keeps evidence placeable, at the target block time.
+    pub fn retention_time(&self) -> Time {
+        self.retention.saturating_mul(self.block_time)
+    }
+}
+
+/// What everything signed or proven for market `market` of the bridge
+/// `bridge` ([`crate::BridgeGlobals::bridge_id`]) on `network` commits to:
+/// [`crate::reserve_message`], [`crate::deposit_message`],
+/// [`crate::spend_message`] and [`crate::surplus_message`] take it, so a
+/// signature or proof made for one market, deployment or network is good for
+/// no other.
+pub fn market_domain(bridge: &Hash, network: Network, market: MarketId) -> Hash {
+    let mut data = [0u8; 41];
+    data[..32].copy_from_slice(bridge);
+    data[32] = network as u8;
+    data[33..].copy_from_slice(&market.to_le_bytes());
+    zxmr_monero::payment::message(b"zXMR market", &data)
+}
+
 /// A market: vaults that mint the same zXMR under one curator's rules.
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct Market {
     /// Its identifier, which also names its zXMR token.
     pub id: MarketId,
+    /// The Monero chain state it trusts and its network, fixed.
+    pub source: ChainSource,
+    /// What its signed and proven messages commit to ([`market_domain`]).
+    pub domain: Hash,
     /// The account that opened it.
     pub curator: AccountId,
     /// Its rules.

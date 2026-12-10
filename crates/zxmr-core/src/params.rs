@@ -11,6 +11,10 @@ pub const MAX_RATIO_BPS: u32 = 1_000_000;
 pub const MAX_PERIOD: Time = 1 << 48;
 /// The most collateral tokens a market lists, which bounds its state.
 pub const MAX_COLLATERALS: usize = 16;
+/// Monero blocks (about two days) of header retention a market keeps beyond
+/// its longest evidence period (see [`MarketParams::validate_for`]): time
+/// for confirmations, a stalled light client and a late report.
+pub const EVIDENCE_MARGIN_BLOCKS: u64 = 1440;
 
 /// A market's rules, set by its curator. The protocol imposes no policy on
 /// them: [`MarketParams::validate`] only keeps them consistent and the
@@ -125,6 +129,36 @@ impl MarketParams {
             // 0.001 XMR.
             min_amount: 1_000_000_000,
         }
+    }
+
+    /// [`MarketParams::validate`], and consistency with the market's chain
+    /// source: `min_confirmations` below its fork bound (deeper
+    /// confirmations would protect against reorganisations it never
+    /// follows), and every period over which the market may need Monero
+    /// evidence (`deposit_period` plus `payment_grace`, `redemption_period`,
+    /// `justification_period`, `handover_period`, `removal_notice`), plus
+    /// [`EVIDENCE_MARGIN_BLOCKS`], within its header retention: evidence
+    /// older than the retention can no longer be proven.
+    pub fn validate_for(&self, source: &crate::ChainSource) -> Result<(), Error> {
+        self.validate()?;
+        if self.min_confirmations >= source.max_fork_depth {
+            return Err(Error::ConfirmationsPastForkDepth);
+        }
+        let longest = [
+            self.deposit_period.saturating_add(self.payment_grace),
+            self.redemption_period,
+            self.justification_period,
+            self.handover_period,
+            self.removal_notice,
+        ]
+        .into_iter()
+        .max()
+        .unwrap_or(0);
+        let margin = EVIDENCE_MARGIN_BLOCKS.saturating_mul(source.block_time);
+        if longest.saturating_add(margin) > source.retention_time() {
+            return Err(Error::PeriodsOutlastEvidence);
+        }
+        Ok(())
     }
 
     /// Check the parameters are consistent and bounded, so that no deadline or

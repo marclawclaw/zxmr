@@ -23,7 +23,7 @@ fn bal(w: &World, token: u8, who: u8) -> u128 {
 fn token2_vault(w: &mut World) -> (VaultId, SimWallet) {
     let market = w.market;
     let (wallet, address) = w.user_address();
-    let sig = wallet.sign(reserve_message(market, &acct(OPERATOR2)).as_bytes(), &mut w.rng);
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(OPERATOR2)).as_bytes(), &mut w.rng);
     let v = w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 1, address, &sig, COLLATERAL, TERMS)).unwrap();
     (v, wallet)
 }

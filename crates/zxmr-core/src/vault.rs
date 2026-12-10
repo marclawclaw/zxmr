@@ -15,17 +15,26 @@ use crate::{
 
 /// The text a reserve wallet signs, with its spend key, to open a vault in
 /// `market` for `operator`.
-pub fn reserve_message(market: MarketId, operator: &AccountId) -> String {
-    let mut hex = String::with_capacity(64);
+/// `domain` is the market's ([`crate::Market::domain`]).
+pub fn reserve_message(domain: &Hash, operator: &AccountId) -> String {
+    let mut operator_hex = String::with_capacity(64);
     for b in operator {
-        let _ = write!(hex, "{b:02x}");
+        let _ = write!(operator_hex, "{b:02x}");
     }
-    format!("zXMR reserve of operator {hex} in market {market}")
+    let mut domain_hex = String::with_capacity(64);
+    for b in domain {
+        let _ = write!(domain_hex, "{b:02x}");
+    }
+    format!("zXMR reserve of operator {operator_hex} in market {domain_hex}")
 }
 
-/// What a payment proof for a surplus output of `vault`'s reserve commits to.
-pub fn surplus_message(vault: VaultId) -> Hash {
-    zxmr_monero::payment::message(b"zXMR surplus", &vault.to_le_bytes())
+/// What a payment proof for a surplus output of `vault`'s reserve commits
+/// to, in a market of domain `domain`.
+pub fn surplus_message(domain: &Hash, vault: VaultId) -> Hash {
+    let mut data = [0u8; 40];
+    data[..32].copy_from_slice(domain);
+    data[32..].copy_from_slice(&vault.to_le_bytes());
+    zxmr_monero::payment::message(b"zXMR surplus", &data)
 }
 
 impl Bridge {
@@ -72,7 +81,8 @@ impl Bridge {
         if self.reserve_spend_keys.contains(&reserve_address.spend) {
             return Err(Error::DuplicateReserveKey);
         }
-        ownership.verify_to_checked(&reserve_address, reserve_message(market, &ctx.caller).as_bytes())?;
+        let domain = self.market_ref(market)?.domain;
+        ownership.verify_to_checked(&reserve_address, reserve_message(&domain, &ctx.caller).as_bytes())?;
         let id = self.alloc_id();
         self.reserve_spend_keys.add(reserve_address.spend);
         self.operator_vaults.insert((market, ctx.caller), id);
@@ -276,11 +286,11 @@ impl Bridge {
         key_image_proof: &KeyImageProof,
     ) -> Result<Outcome<()>, Error> {
         let v = self.operated(ctx, vault)?;
-        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion, self.params_of(v)?.min_confirmations)?;
-        let paid = self.check_incoming(v, &parsed, output, &surplus_message(vault))?;
-        self.check_key_image(&paid.one_time_key, key_image, key_image_proof)?;
+        let (parsed, _) = self.confirmed_tx(chain, v, tx, inclusion)?;
+        let paid = self.check_incoming(v, &parsed, output, &surplus_message(&self.domain_of(v), vault))?;
+        self.check_key_image(v, &paid.one_time_key, key_image, key_image_proof)?;
         let held = v.held.checked_add(paid.amount).ok_or(Error::Overflow)?;
-        self.counted_output_keys.add(paid.one_time_key);
+        self.counted_output_keys.add((self.attestation_of(v), paid.one_time_key));
         self.outputs.insert(
             *key_image,
             RegisteredOutput {

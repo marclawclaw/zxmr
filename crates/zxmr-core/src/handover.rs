@@ -175,7 +175,7 @@ impl Bridge {
             return Err(Error::WrongStatus);
         };
         let v = self.active_vault(to)?;
-        self.check_key_image(&output.one_time_key, key_image, proof)?;
+        self.check_key_image(v, &output.one_time_key, key_image, proof)?;
         let held = v.held.checked_add(output.amount).ok_or(Error::Overflow)?;
         self.outputs.insert(
             *key_image,

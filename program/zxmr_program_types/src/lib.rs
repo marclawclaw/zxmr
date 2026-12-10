@@ -74,6 +74,7 @@ use zxmr_core::{
 };
 use zxmr_monero::{
     chain::{CheckpointEntry, HeaderChain, PowVerifier},
+    keys::Network,
     store::{Misses, Partial, StoreError, StoredChange, StoredKey, Table},
     Hash,
 };
@@ -180,12 +181,14 @@ pub struct Checkpoint {
     /// How far below the main tip a fork may start; deeper forks are
     /// refused and anyone may prune them. Fixed for the deployment.
     pub max_fork_depth: u64,
+    /// The Monero network the blocks are on: markets must declare it.
+    pub network: Network,
 }
 
 impl Checkpoint {
     /// The light client it starts.
     pub fn chain(&self) -> Result<HeaderChain, zxmr_monero::Error> {
-        HeaderChain::from_checkpoint_with(&self.entries, &self.seeds, self.max_fork_depth)
+        HeaderChain::from_checkpoint_on(self.network, &self.entries, &self.seeds, self.max_fork_depth)
     }
 }
 

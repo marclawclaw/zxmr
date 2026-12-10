@@ -53,6 +53,9 @@ impl Emulated {
     }
 }
 
+/// LEZ time (ms) well after the devnet blocks: headers from the future are refused.
+const NOW: u64 = 4_000_000_000_000;
+
 #[test]
 fn anyone_extends_the_chain_with_a_few_records_a_header() {
     let mut lez = Emulated::initialize();
@@ -64,7 +67,7 @@ fn anyone_extends_the_chain_with_a_few_records_a_header() {
     let mut relay = Relay::new();
     for i in 0..10u8 {
         let header = relay.next(&[]);
-        let claimed = lez.send(|s| s.execute([i; 32], 1, header.clone()).map(drop)).unwrap();
+        let claimed = lez.send(|s| s.execute([i; 32], NOW, header.clone()).map(drop)).unwrap();
         assert!(claimed <= 8, "a header claims {claimed} records");
     }
     assert_eq!(lez.root.head.chain.tip.hash, relay.chain.tip().hash);
@@ -78,7 +81,7 @@ fn anyone_prunes_a_deep_fork() {
     let mut relay = Relay::new();
     let depth = lez.root.head.chain.max_fork_depth;
     assert_eq!(depth, devnet::checkpoint().max_fork_depth);
-    let send = |lez: &mut Emulated, ix: Instruction| lez.send(|s| s.execute([3; 32], 1, ix.clone()).map(drop));
+    let send = |lez: &mut Emulated, ix: Instruction| lez.send(|s| s.execute([3; 32], NOW, ix.clone()).map(drop));
     let fork_point = relay.chain.tip().hash;
     for _ in 0..3 {
         let ix = relay.next(&[]);
@@ -105,8 +108,9 @@ fn anyone_prunes_a_deep_fork() {
     let fork_records = |lez: &Emulated| lez.records.keys().filter(|k| fork.iter().any(|h| k.ends_with(h))).count();
     assert_eq!(fork_records(&lez), 4);
     let claimed = send(&mut lez, prune).unwrap();
-    assert_eq!(fork_records(&lez), 0);
-    assert!(claimed <= 6, "pruning two blocks claims {claimed} records");
+    // Each block leaves only its orphan marker.
+    assert_eq!(fork_records(&lez), 2);
+    assert!(claimed <= 8, "pruning two blocks claims {claimed} records");
 }
 
 #[test]
