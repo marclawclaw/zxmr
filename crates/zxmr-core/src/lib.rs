@@ -53,6 +53,7 @@
 
 extern crate alloc;
 
+mod amount;
 mod deposit;
 mod error;
 mod handover;
