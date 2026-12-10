@@ -228,7 +228,7 @@ impl Bridge {
     }
 
     /// Liquidate a vault winding down (left or removed) that still owes zXMR
-    /// at its deadline (anyone may call; not while the light client is
+    /// at its deadline (anyone may call; not while the market's attestation is
     /// behind, see `max_chain_lag`). What it owes is settled as for an
     /// under-collateralised vault, at most the price plus the penalty plus
     /// the removal penalty per XMR, under the rules frozen when it started to

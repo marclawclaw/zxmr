@@ -13,7 +13,7 @@ pub const MAX_PERIOD: Time = 1 << 48;
 pub const MAX_COLLATERALS: usize = 16;
 /// Monero blocks (about two days) of header retention a market keeps beyond
 /// its longest evidence period (see [`MarketParams::validate_for`]): time
-/// for confirmations, a stalled light client and a late report.
+/// for confirmations, a stalled attestation and a late report.
 pub const EVIDENCE_MARGIN_BLOCKS: u64 = 1440;
 
 /// A market's rules, set by its curator. The protocol imposes no policy on
@@ -68,7 +68,7 @@ pub struct MarketParams {
     pub removal_notice: Time,
     /// The oldest price accepted.
     pub max_price_age: Time,
-    /// How far the light client's tip may trail LEZ time before the chain
+    /// How far the market's attestation's tip may trail LEZ time before the chain
     /// counts as behind. While it is, no deadline that waits for Monero
     /// evidence is enforced, and once it catches up each such deadline is
     /// pushed back to `payment_grace` after that moment. It must exceed how

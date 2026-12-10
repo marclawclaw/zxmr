@@ -62,7 +62,7 @@ use zxmr_core::{
 };
 use zxmr_monero::{
     keys::Network,
-    sim::{SimTxBuilder, SimWallet},
+    sim::{random_key_image, SimTxBuilder, SimWallet},
     store::{RunError, Table},
 };
 use zxmr_program_core::{
@@ -229,7 +229,7 @@ async fn main() -> Result<()> {
     let request = Instruction::RequestDeposit { vault: vault_id, amount: XMR, terms, curator_fee_bps: 0 };
     s.execute("request deposit", request).await?;
     let mut rng = StdRng::seed_from_u64(9);
-    let tx = SimTxBuilder::new().pay(reserve.address(), XMR).build(&mut rng);
+    let tx = SimTxBuilder::new().spend(random_key_image(&mut rng)).pay(reserve.address(), XMR).build(&mut rng);
     let h = relay.next(&[tx.hash]);
     let block = relay.last;
     s.submit_header("header with the payment", &h).await?;

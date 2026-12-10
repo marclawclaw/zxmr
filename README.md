@@ -818,10 +818,11 @@ monero-wallet-rpc with the program in memory. See `module/README.md`.
 * Loading the core module in Basecamp, and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
-* Instructions that check Monero evidence, measured on LEZ beyond
-  `RegisterVault` (3.2M of gas on a local sequencer). `ProveDeposit` and
-  `RegisterDepositKeyImage` need 2.9M to 3.1M cycles in the executor;
-  `JustifySpend` with a redemption and change needs 8.8M, so it also runs as
+* Spend justifications measured on LEZ. On a local sequencer
+  `RegisterVault` takes 3.2M of gas, and `ProveDeposit` (reading the
+  market's attestation) and `RegisterDepositKeyImage` (minting zXMR) 3.6M
+  each. In the executor, `JustifySpend` with a redemption and change needs
+  8.8M cycles, so it also runs as
   one message per claimed output (`OpenJustification`, `ClaimSpendOutput`,
   `RegisterChangeKeyImage`, `SettleJustification`), each at most 3.1M.
 

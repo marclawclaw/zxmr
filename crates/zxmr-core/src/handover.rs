@@ -105,7 +105,7 @@ impl Bridge {
     ///   anyone once the old vault stopped operating. The bond goes back to
     ///   the old operator.
     /// * Accepted: anyone may cancel it `payment_grace` after its deadline
-    ///   (and not while the light client is behind: see `max_chain_lag`),
+    ///   (and not while the market's attestation is behind: see `max_chain_lag`),
     ///   or at once if the old vault stopped operating; the bond then goes to
     ///   the accepting operator, for the capacity it held (or back to the old
     ///   operator if the accepting vault stopped operating too). The old

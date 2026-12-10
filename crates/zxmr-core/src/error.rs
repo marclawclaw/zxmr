@@ -122,7 +122,7 @@ pub enum Error {
     /// A handover paid to the vault is past its key image deadline: slash it
     /// rather than liquidate it.
     SlashPending,
-    /// The light client trails LEZ time by more than `max_chain_lag`: no
+    /// The market's attestation trails LEZ time by more than `max_chain_lag`: no
     /// deadline that waits for Monero evidence runs until it catches up.
     ChainBehind,
     /// The vault was not flagged under its liquidation ratio, or its flag

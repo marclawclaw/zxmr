@@ -271,7 +271,7 @@ impl Bridge {
     }
 
     /// Release an unpaid deposit request `payment_grace` after its deadline
-    /// (anyone may call), and not while the light client is behind (see
+    /// (anyone may call), and not while the market's attestation is behind (see
     /// `max_chain_lag`). The depositor's bond goes to the operator.
     pub fn cancel_deposit(&mut self, ctx: &Context, deposit: RequestId) -> Result<Outcome<()>, Error> {
         let d = self.deposits.get(&deposit).ok_or(Error::UnknownRequest)?;
