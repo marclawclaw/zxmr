@@ -32,7 +32,7 @@ use zxmr_monero::{
 use crate::{
     AccountId, Bridge, BridgeGlobals, ChainSource, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec,
     Context, DepositTerms, Effect, Error, HandoverId, MarketId, MarketParams, Outcome, OutputClaim, Piconero,
-    RequestId, Time, VaultId,
+    RequestId, SpendOutputUse, Time, VaultId,
 };
 
 /// One call into the program. Each variant names the [`Bridge`] operation of
@@ -187,6 +187,34 @@ pub enum Instruction {
         tx: TxEvidence,
         inclusion: InclusionProof,
         claims: Vec<OutputClaim>,
+    },
+    /// The same, over several messages: open, claim each output, register
+    /// each change key image, settle.
+    OpenJustification {
+        vault: VaultId,
+        tx: TxEvidence,
+        inclusion: InclusionProof,
+    },
+    ClaimSpendOutput {
+        vault: VaultId,
+        tx: TxEvidence,
+        output: OutputProof,
+        used_for: SpendOutputUse,
+    },
+    RegisterChangeKeyImage {
+        vault: VaultId,
+        tx_hash: Hash,
+        index: u32,
+        key_image: Hash,
+        proof: KeyImageProof,
+    },
+    SettleJustification {
+        vault: VaultId,
+        tx_hash: Hash,
+    },
+    CancelJustification {
+        vault: VaultId,
+        tx_hash: Hash,
     },
     ReportSpend {
         vault: VaultId,
@@ -458,6 +486,17 @@ impl Program {
             I::JustifySpend { vault, tx, inclusion, claims } => {
                 out(b.justify_spend(ctx, vault, chain, &tx, &inclusion, &claims)?)
             }
+            I::OpenJustification { vault, tx, inclusion } => {
+                out(b.open_justification(ctx, vault, chain, &tx, &inclusion)?)
+            }
+            I::ClaimSpendOutput { vault, tx, output, used_for } => {
+                out(b.claim_spend_output(ctx, vault, &tx, &output, used_for)?)
+            }
+            I::RegisterChangeKeyImage { vault, tx_hash, index, key_image, proof } => {
+                out(b.register_change_key_image(ctx, vault, &tx_hash, index, &key_image, &proof)?)
+            }
+            I::SettleJustification { vault, tx_hash } => out(b.settle_justification(ctx, vault, chain, &tx_hash)?),
+            I::CancelJustification { vault, tx_hash } => out(b.cancel_justification(ctx, vault, &tx_hash)?),
             I::ReportSpend { vault, tx, inclusion } => out(b.report_spend(ctx, vault, chain, &tx, &inclusion)?),
             I::Slash { vault, tx_hash } => out(b.slash(ctx, vault, &tx_hash)?),
 

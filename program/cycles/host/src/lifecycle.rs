@@ -2,8 +2,8 @@
 //! the guests can time each instruction from the state just before it.
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
-    deposit_message, monero::keys::Network, reserve_message, spend_message, Change, CollateralSpec, Context, DepositTerms, Instruction,
-    MarketParams, OutputClaim, OutputUse, Program, Returned,
+    deposit_message, monero::keys::Network, reserve_message, spend_message, Change, CollateralSpec, Context,
+    DepositTerms, Instruction, MarketParams, OutputClaim, OutputUse, Program, Returned, SpendOutputUse,
 };
 use zxmr_monero::{
     sim::{random_key_image, SimChain, SimTxBuilder, SimWallet, UncheckedPow},
@@ -192,10 +192,49 @@ pub fn steps() -> Vec<Step> {
         },
     ];
     let inclusion = r.sim.prove(&spend.hash);
+    // The one-message form, timed and then set aside.
+    let before = r.program.clone();
     r.run(
         Some("JustifySpend (payment + change)"),
         operator,
-        Instruction::JustifySpend { vault, tx: spend.evidence.clone(), inclusion, claims },
+        Instruction::JustifySpend {
+            vault,
+            tx: spend.evidence.clone(),
+            inclusion: inclusion.clone(),
+            claims: claims.clone(),
+        },
     );
+    r.program = before;
+
+    // The same, one output per message.
+    let tx = spend.evidence.clone();
+    r.run(Some("OpenJustification"), operator, Instruction::OpenJustification { vault, tx: tx.clone(), inclusion });
+    r.run(
+        Some("ClaimSpendOutput (payment)"),
+        operator,
+        Instruction::ClaimSpendOutput {
+            vault,
+            tx: tx.clone(),
+            output: claims[0].output,
+            used_for: SpendOutputUse::Redemption(redemption),
+        },
+    );
+    r.run(
+        Some("ClaimSpendOutput (change)"),
+        operator,
+        Instruction::ClaimSpendOutput { vault, tx, output: claims[1].output, used_for: SpendOutputUse::Change },
+    );
+    r.run(
+        Some("RegisterChangeKeyImage"),
+        operator,
+        Instruction::RegisterChangeKeyImage {
+            vault,
+            tx_hash: spend.hash,
+            index: 1,
+            key_image: change_image,
+            proof: change_proof,
+        },
+    );
+    r.run(Some("SettleJustification"), operator, Instruction::SettleJustification { vault, tx_hash: spend.hash });
     r.steps
 }

@@ -782,8 +782,9 @@ monero-wallet-rpc with the program in memory. See `module/README.md`.
 * Instructions that check Monero evidence, measured on LEZ beyond
   `RegisterVault` (3.2M of gas on a local sequencer). `ProveDeposit` and
   `RegisterDepositKeyImage` need 2.9M to 3.1M cycles in the executor;
-  `JustifySpend` with a redemption and change needs 8.8M, so it must be split
-  into a message per claimed output.
+  `JustifySpend` with a redemption and change needs 8.8M, so it also runs as
+  one message per claimed output (`OpenJustification`, `ClaimSpendOutput`,
+  `RegisterChangeKeyImage`, `SettleJustification`), each at most 3.1M.
 
 ### Reshaping for LEZ (next step)
 

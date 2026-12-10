@@ -145,6 +145,13 @@ pub enum Error {
     /// A period that needs Monero evidence, with its margin, outlasts the
     /// source's header retention.
     PeriodsOutlastEvidence,
+    /// A justification of this transaction is in progress: go on with it,
+    /// or cancel it.
+    JustificationOpen,
+    /// No justification of this transaction is in progress.
+    NoJustificationOpen,
+    /// A change output's key image is not registered yet.
+    KeyImageMissing,
 }
 
 impl From<zxmr_monero::Error> for Error {
