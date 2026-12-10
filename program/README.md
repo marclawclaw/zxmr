@@ -14,20 +14,20 @@ CLI or LEZ's wallet; the program does not depend on SPEL.
 >   timestamps and difficulty are still checked. The design target is header
 >   verification by LEZ nodes (RandomX is far beyond a program's cycle
 >   budget).
-> * **Internal ledger, not tokens.** zXMR and collateral are balances inside
->   the program's state (`Ledger`), and `Fund` mints collateral to anyone, as a
->   devnet faucet. The bridge's `Effect`s (mint, burn, lock, pay) move those
->   balances, all in `Ledger::apply`. Real token-program calls are not wired.
+> * **Token programs chosen at `Initialize`.** zXMR and collateral are tokens
+>   of LEZ's token program, and users hold them through the ATA program
+>   (`lez-programs` at `73b901e`, branch `refactor/lez-v0.4.x`). The admin
+>   names both programs once, and the program trusts them.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `zxmr_program_types/` | The message, the root, the state and its records, the ledger, the PDAs, the dry run. No LEZ or risc0 dependency (`no_std` + `alloc`; `std` adds the dry run), so a client such as the Logos core module builds and dry-runs messages with it alone. The guest uses it. |
+| `zxmr_program_types/` | The message, the root, the state and its records, the PDAs, the dry run, and the token calls of the bridge's effects (`tokens`). No LEZ or risc0 dependency (`no_std` + `alloc`; `std` adds the dry run), so a client such as the Logos core module builds and dry-runs messages with it alone. The guest uses it. |
 | `zxmr_program_core/` | `zxmr_program_types` re-exported, and `devnet`, a synthetic Monero chain, for host tools and tests. |
 | `methods/guest/src/bin/zxmr.rs` | The guest: `lee_core::actor_entrypoint!` over `Message`. |
 | `methods/` | Builds the guest with `risc0_build` (locally, no Docker). |
-| `smoke/` | Deploys the guest to a sequencer and drives it end to end, dry-running each message for its claims. |
+| `smoke/` | Deploys the guest with the token and ATA programs to a sequencer and drives it end to end, dry-running each message for its claims and token accounts. |
 | `examples/` (`zxmr_devnet`) | Encodes checkpoints, headers and instructions; derives the root account; decodes the root. |
 | `cycles/` | Times the Monero checks and each instruction, state handling included, in the RISC Zero executor. |
 | `zxmr-idl.json` | SPEL IDL of `Message` (`make idl`). |
@@ -51,7 +51,7 @@ The state is kept in many accounts, all public PDAs of the program, as
   **root**, so `root_mention` is its index in the account list.
 * each **record** (`record_account`), seed `SHA-256(key)`, holds one record:
   a market, a vault, a deposit, a registered output, a header, the main
-  chain's difficulty window, a balance... Its data is the record's borsh; an
+  chain's difficulty window... Its data is the record's borsh; an
   absent record has none. A record's *stored key* is its table's tag byte then
   the borsh of its key (tags in `zxmr_monero::chain::tags`,
   `zxmr_core::tags`, `zxmr_program_types::tags`).
@@ -103,9 +103,9 @@ fields:
 
 | Tag | Message | Fields |
 | --- | --- | --- |
-| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`: entries, seeds, `max_fork_depth: u64`), `admin: AccountId` |
+| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`: entries, seeds, `max_fork_depth: u64`), `admin: AccountId`, `tokens: TokenPrograms` (the token program's account, then the ATA program's) |
 | 1 | `Execute` | `caller: AccountId`, `now: u64` (ms), `ix: Vec<u8>` (borsh of `zxmr_core::Instruction`), `claims: Vec<Claim>` |
-| 2 | `Fund` | `caller: AccountId`, `token: AccountId`, `amount: u128`, `claims: Vec<Claim>` (devnet faucet) |
+| 2 | `CreateToken` | `market: u64`, `holding: AccountId`: create the market's zXMR token (see Tokens) |
 | 3 | `Apply` | `key: Vec<u8>`, `expect: Option<Vec<u8>>`, `write: Write`: from the root to a record only |
 
 `AccountId` is 32 bytes, `Vec<u8>` a `u32` LE length then the bytes, a
@@ -121,7 +121,7 @@ height index slot, the main window and the seeds.
 
 ### Signers
 
-The `caller` of `Execute` and `Fund`, and the `admin` of `Initialize`, must
+The `caller` of `Execute` and the `admin` of `Initialize` must
 sign the transaction, and their actor under this program,
 `(caller, program)`, must be in the access list as a signer
 (`Authority::Signer`): the guest checks that this actor is among the root
@@ -135,9 +135,65 @@ the one account that needs evidence, once, in `Initialize`, because it is the
 root of that transaction and nothing can grant its seed. Every record is
 admitted by the root's `Apply`, which grants the record's seed
 (`with_pda_seeds`), so a message that creates records needs them declared but
-carries no evidence. The `lez_core` module, which cannot attach evidence, can
-therefore send every message except `Initialize`; the smoke client sends all of
-them this way (checked on a local v0.4.1 sequencer).
+carries no evidence. The token accounts the program creates (a market's zXMR
+definition, its escrows, users' associated holdings) are admitted the same
+way, by the seed of the program that creates them. The `lez_core` module,
+which cannot attach evidence, can therefore send every message except
+`Initialize`; the smoke client sends all of them this way (checked on a local
+v0.4.1 sequencer).
+
+### Tokens
+
+The bridge's effects (`zxmr_core::Effect`) are carried out as synchronous
+messages from the root to the token and ATA programs of `lez-programs` at
+`73b901e` (`refactor/lez-v0.4.x`, LEZ v0.4.1), in the same transaction, after
+the records' `Apply` messages. `zxmr_program_types::tokens` holds the mapping
+(`TokenPrograms::effects`), the one place effects take hold, and mirrors the
+two programs' messages (checked byte for byte against `token_core` and
+`ata_core` in the tests).
+
+| Account | What | Created by |
+| --- | --- | --- |
+| zXMR definition of market `m` | `pda(program, SHA-256("zxmr/definition" ‖ m LE))`, its own mint authority, no initial supply | `CreateToken` |
+| escrow of market `m`, token `t` | `pda(program, SHA-256("zxmr/escrow" ‖ m LE ‖ t))`: the market's stakes, vault collateral and bonds in `t` | the first lock |
+| a user's holding of `t` | the ATA program's `pda(ata, SHA-256(token program ‖ user ‖ t))` | the user, or the program before crediting it |
+
+| Effect | Calls |
+| --- | --- |
+| `MintZxmr { market, to, amount }` | ATA `Create` for `to` (keeps an existing holding); token `Mint` to the market's definition with its seed, crediting `to`'s holding |
+| `BurnZxmr { market, from, amount }` | ATA `Burn` at `(from, ATA)`, lending it `from`'s grant |
+| `LockCollateral { market, token, from, amount }` | token `InitializeHolding` at the escrow with its seed (creates it once, then pins it into the transaction); ATA `Transfer` at `(from, ATA)` to the escrow, lending `from`'s grant |
+| `PayCollateral { market, token, to, amount }` | ATA `Create` for `to`; token `Transfer` from the escrow with its seed to `to`'s holding |
+
+A market pays only from its own escrows: the effects name the market, and the
+bridge's accounting never moves collateral between markets (the core tests
+run every flow on a ledger that keeps one escrow per market and token).
+
+Taking tokens from a user (a stake, collateral, a bond, zXMR to burn) needs
+the user's grant: the transaction marks `(user, ATA program)` as a signer
+(`Authority::Signer`) and the user signs, the root receives that grant, and
+lends it to the ATA's `Transfer` or `Burn`, which the ATA forwards to the
+user's holding on its own seed. The root lends it only to the calls of the
+transaction's effects, which take only from the caller. Crediting a user first
+creates their holding if missing (`Create` is open to anyone), so a credit to
+a third party (an operator's fee, a curator's stake, a reporter's reward)
+cannot fail for want of a holding; the tokens' async credits land in the same
+transaction because the transaction declares the recipient.
+
+`CreateToken { market, holding }` creates market `market`'s zXMR token. The
+token program creates a definition only with a first holding that authorizes
+it, and no program can authorize a PDA other than the one it addresses, so
+the sender names an empty account, `holding`, that signs with
+`(holding, token program)` marked as a signer: it becomes an empty zXMR
+holding. Anyone may send it, before the market's first deposit is minted; the
+token program refuses a second definition, and the definition's terms (no
+supply, its own mint authority, the name `zXMR market <m>`) are fixed by the
+program, so a market's identifier is all there is to choose.
+
+A client finds the token accounts to declare from the effects of its dry run:
+`TokenPrograms::effects(program, &outcome.effects).actors()`, each with
+whether it signs. With the root, the records and `(caller, program)`, that is
+the whole access list.
 
 ### Time
 
@@ -169,22 +225,58 @@ most 1,000,000 (`MAX_GAS_STOR`), so a transaction is under 1 MB. LEZ v0.4.1
 sets no limit on an account's size or on the accounts a transaction declares
 besides those.
 
-| Message | Records | Message bytes | Exec gas | Before the split |
-| --- | ---: | ---: | ---: | ---: |
-| `Initialize` (735-block checkpoint) | 5 | 47,125 | 1,362,769 | 2,898,423 |
-| `Execute` `SubmitHeader` | 4 | 12,033 | 924,843 | 3,750,754 |
-| `Fund` | 1 | 156 | 94,971 | 3,253,798 |
-| `Execute` `OpenMarket` | 3 | 431 | 213,977 | 3,265,682 |
-| `Execute` `Propose` (`ApproveOperator`) | 1 | 437 | 101,207 | 3,422,957 |
-| `Execute` `Execute` (the change) | 1 | 461 | 106,065 | 3,273,094 |
-| `Execute` `SetPrice` | 1 | 454 | 101,153 | 3,269,231 |
-| `Execute` `RegisterVault` | 6 | 862 | 3,182,856 | over 10,000,000: reverted |
+With the token programs (the smoke run, `lez-programs` `73b901e`, one
+transaction per row; token calls are the root's synchronous messages to the
+token and ATA programs, each with the messages they send on):
 
-"Before" is the single-state program, without accelerated curve arithmetic
-for `RegisterVault`. A message with one record costs about 100k in all, so
-an `Apply` costs some tens of thousands of cycles. A header carries the main
-chain's difficulty window (about 12 KB here, at most 14 KB) twice, in its
-claim and its write, so most of its gas goes to moving those bytes.
+| Message | Records | Token calls | Message bytes | Exec gas | Internal ledger | Before the split |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Initialize` (735-block checkpoint) | 5 | 0 | 47,198 | 1,382,167 | 1,362,769 | 2,898,423 |
+| `Execute` `SubmitHeader` | 4 | 0 | 12,033 | 946,935 | 924,843 | 3,750,754 |
+| `CreateToken` | 0 | 1 | 41 | 81,181 | — | — |
+| `Execute` `OpenMarket` (stake in) | 1 | 2 | 303 | 250,348 | 213,977 | 3,265,682 |
+| `Execute` `Propose` (`ApproveOperator`) | 1 | 0 | 526 | 111,014 | 101,207 | 3,422,957 |
+| `Execute` `Execute` (the change) | 1 | 0 | 550 | 115,830 | 106,065 | 3,273,094 |
+| `Execute` `SetPrice` | 1 | 0 | 543 | 111,950 | 101,153 | 3,269,231 |
+| `Execute` `RegisterVault` (collateral in) | 4 | 2 | 802 | 3,190,194 | 3,182,856 | over 10,000,000: reverted |
+| `Execute` `RequestDeposit` (bond in) | 4 | 2 | 858 | 468,382 | — | — |
+| `Execute` `CancelDeposit` (bond out) | 4 | 2 | 975 | 396,649 | — | — |
+| `Execute` `WithdrawCollateral` (collateral out) | 2 | 2 | 802 | 272,379 | — | — |
+
+The token programs on their own, each the root of a transaction:
+
+| Message | Exec gas |
+| --- | ---: |
+| token `NewDefinition` (and its first holding) | 33,242 |
+| ATA `Create` (a new holding: ATA, holding, definition, holding) | 55,684 |
+| token `Mint` through the authority's actor | 40,562 |
+| ATA `Transfer` (ATA, holding, credit) | 44,528 |
+| token `Transfer` (holding, credit) | 27,747 |
+| ATA `Burn` (ATA, holding, definition) | 42,703 |
+
+A plain transfer costs about 28k, 45k through the ATA. Inside a zxmr
+transaction an effect costs more, about 100k to 150k: `OpenMarket`'s stake
+(the escrow's `InitializeHolding`, which creates it, and the ATA transfer)
+adds about 140k to a one-record message, and a payment (the recipient's ATA
+`Create`, which keeps the holding, and the escrow's transfer) about 145k.
+The effects that carry the most calls are `RegisterDepositKeyImage` (a mint
+and two fees: six calls, roughly 0.45M on top of its 3.1M of checks),
+`RedeemLiquidated` (a burn and two payments: five), the default claims
+(`ClaimDepositDefault`, `ClaimRedemptionDefault`: up to two payments), and
+the settling of a spend that paid handovers (two calls per handover bond). All stay well under the 10M cap except the one-message
+`JustifySpend`, which already needs 8.8M with a redemption and change before
+any token call: each handover bond it pays adds about 0.15M, so a few push it
+over. Use the split form (`OpenJustification` ... `SettleJustification`).
+
+"Before the split" is the single-state program, without accelerated curve
+arithmetic for `RegisterVault`; "internal ledger" is the split program before
+the token programs, when stakes and collateral were balances in records (and
+before markets recorded their network and domain, which made their records
+about 90 bytes longer).
+A message with one record costs about 100k in all, so an `Apply` costs some
+tens of thousands of cycles. A header carries the main chain's difficulty
+window (about 12 KB here, at most 14 KB) twice, in its claim and its write, so
+most of its gas goes to moving those bytes.
 
 ### Cycles of the Monero checks (`cycles/`)
 
@@ -321,21 +413,34 @@ target/release/wallet account import public \
   --secret 10a26a9aec7d34b82364eeae45c5294dbb0a764b000b94eeb9b58511dc487c4d
 ```
 
+The token and ATA guests, from `logos-blockchain/lez-programs` at
+`73b901efa04129614f659b60445b2a787d6b6e6a` (`refactor/lez-v0.4.x`), built
+locally (its `make build-programs` needs Docker):
+
+```sh
+cargo build --release -p token-methods -p ata-methods
+```
+
 Then, from here:
 
 ```sh
-make smoke PAYER=7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain
+make smoke PAYER=7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain LEZ_PROGRAMS=<lez-programs checkout>
 ```
 
-It deploys the guest (about four minutes: one segment per 15 s block),
+It deploys the three guests (about six minutes: one segment per 15 s block),
 initializes from a synthetic checkpoint whose tip is the wall clock, submits
-two headers, funds collateral, opens a market, proposes and executes an
-operator approval, sets a price, registers a vault, and checks the records.
-Each message is dry-run first for its claims.
-`PROGRAM=<address>` skips the deploy, but a program initializes once, so
-the run then stops at `Initialize`.
+two headers, creates a collateral token and mints it to the payer through
+the token program, creates market 1's zXMR token, opens the market (stake
+in), proposes and executes an operator approval, sets a price, registers a
+vault (collateral in), requests a deposit (bond in), cancels it once it lapses
+(the bond out, to the operator), withdraws collateral (out), and checks the
+records and token balances. Each message is dry-run first for its claims and
+token accounts.
+`PROGRAMS="- <token> <ata>"` reuses the token programs and deploys a fresh
+zxmr: a program initializes once, so with its address the run stops at
+`Initialize`.
 
 `spel.toml` names the IDL and the binary for SPEL's `spel`; add the deployed
 `address` to it. Only `spel generate-idl` (`make idl`) has been run against
-this program so far. SPEL cannot describe `State` in the IDL: it does not
-model the ledger's `BTreeMap`.
+this program so far. `zxmr-idl.json` is kept by hand to match `Message`
+(SPEL is not installed here).

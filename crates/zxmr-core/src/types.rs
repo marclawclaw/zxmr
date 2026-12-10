@@ -66,8 +66,10 @@ pub enum Effect {
         /// The amount.
         amount: Piconero,
     },
-    /// Move a collateral token from an account into escrow.
+    /// Move a collateral token from an account into the market's escrow.
     LockCollateral {
+        /// The market whose escrow takes it.
+        market: MarketId,
         /// The token.
         token: AccountId,
         /// The payer.
@@ -75,8 +77,10 @@ pub enum Effect {
         /// The amount.
         amount: Collateral,
     },
-    /// Move a collateral token out of escrow to an account.
+    /// Move a collateral token out of the market's escrow to an account.
     PayCollateral {
+        /// The market whose escrow pays it.
+        market: MarketId,
         /// The token.
         token: AccountId,
         /// The recipient.

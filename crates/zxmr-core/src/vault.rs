@@ -113,7 +113,7 @@ impl Bridge {
                 paid_handovers: Vec::new(),
             },
         );
-        Ok(Outcome { value: id, effects: lock(token, ctx.caller, collateral) })
+        Ok(Outcome { value: id, effects: lock(market, token, ctx.caller, collateral) })
     }
 
     /// Change the bond and operator fee of new deposits (operator only). Deposits
@@ -148,7 +148,7 @@ impl Bridge {
     pub fn add_collateral(&mut self, ctx: &Context, vault: VaultId, amount: Collateral) -> Result<Outcome<()>, Error> {
         let v = self.operated(ctx, vault)?;
         let collateral = v.collateral.checked_add(amount).ok_or(Error::Overflow)?;
-        let token = self.token_of(v).expect("vault's token");
+        let (market, token) = (v.market, self.token_of(v).expect("vault's token"));
         let mut after = v.clone();
         after.collateral = collateral;
         let healthy = after.flagged_at.is_some() && self.below_liquidation_ratio(&after, ctx.now) == Ok(false);
@@ -157,7 +157,7 @@ impl Bridge {
         if healthy {
             v.flagged_at = None;
         }
-        Ok(Outcome { value: (), effects: lock(token, ctx.caller, amount) })
+        Ok(Outcome { value: (), effects: lock(market, token, ctx.caller, amount) })
     }
 
     /// Withdraw collateral (operator only), keeping the secure ratio over what
@@ -181,9 +181,9 @@ impl Bridge {
                 return Err(Error::InsufficientCollateral);
             }
         }
-        let token = self.token_of(v).expect("vault's token");
+        let (market, token) = (v.market, self.token_of(v).expect("vault's token"));
         self.vaults.get_mut(&vault).expect("checked").collateral = left;
-        Ok(Outcome { value: (), effects: pay(token, ctx.caller, amount) })
+        Ok(Outcome { value: (), effects: pay(market, token, ctx.caller, amount) })
     }
 
     /// Open or close a vault to new deposits (operator only). A vault that is
@@ -236,7 +236,7 @@ impl Bridge {
         if v.open_challenges > 0 {
             return Err(Error::OpenChallenge);
         }
-        let token = self.token_of(v).expect("vault's token");
+        let (market, token) = (v.market, self.token_of(v).expect("vault's token"));
         let spend_key = v.reserve_address.spend;
         self.release_all(vault);
         self.reserve_spend_keys.remove(&spend_key);
@@ -245,7 +245,7 @@ impl Bridge {
         v.held = 0;
         v.accepting_deposits = false;
         v.status = VaultStatus::Closed;
-        Ok(Outcome { value: amount, effects: pay(token, ctx.caller, amount) })
+        Ok(Outcome { value: amount, effects: pay(market, token, ctx.caller, amount) })
     }
 
     /// Stop watching a registered reserve output the vault does not need (operator only).

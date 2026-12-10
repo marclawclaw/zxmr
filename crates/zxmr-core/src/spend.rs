@@ -580,9 +580,9 @@ impl Bridge {
         self.spent_key_images.add_all(plan.inputs.into_iter().map(|ki| (attestation, ki)));
         self.justified.insert((vault, tx_hash), record);
         let mut effects = Vec::new();
-        let (operator, token) = {
+        let (market, operator, token) = {
             let v = &self.vaults[&vault];
-            (v.operator, self.token_of(v).expect("vault's token"))
+            (v.market, v.operator, self.token_of(v).expect("vault's token"))
         };
         for (id, output, moves) in plan.handed {
             let h = self.handovers[&id];
@@ -597,7 +597,7 @@ impl Bridge {
                 HandoverStatus::Stranded { to, output }
             };
             self.take_bond(token, h.bond);
-            effects.extend(pay(token, operator, h.bond));
+            effects.extend(pay(market, token, operator, h.bond));
             self.handovers.get_mut(&id).expect("planned").status = status;
         }
         let v = self.vaults.get_mut(&vault).expect("planned");
@@ -763,7 +763,7 @@ impl Bridge {
         debug_assert_eq!(v.status, VaultStatus::Active);
         let bps = self.params_of(v).expect("market").reporter_reward_bps;
         let reward = mul_div(v.collateral, u128::from(bps), 10_000, false).expect("bps <= 10_000");
-        let token = self.token_of(v).expect("vault's token");
+        let (market, token) = (v.market, self.token_of(v).expect("vault's token"));
         // A stale price must not stop a slash: the stake is then drawn later.
         let drawn = self.stake_to_draw(vault, v.collateral - reward, now);
         self.vaults.get_mut(&vault).expect("checked").collateral -= reward;
@@ -773,6 +773,6 @@ impl Bridge {
                 l.stake_pending = true;
             }
         }
-        (reward, pay(token, reporter, reward))
+        (reward, pay(market, token, reporter, reward))
     }
 }

@@ -5,7 +5,7 @@
     {
       "name": "Initialize",
       "tag": 0,
-      "docs": "Start the program, once: the light client from `checkpoint` (borsh of\n[`Checkpoint`]); `relayer` alone may submit headers; `admin` must sign.",
+      "docs": "Start the program, once: the light client from `checkpoint` (borsh of\n[`Checkpoint`]), calling the token programs `tokens`. `admin` must\nsign. The transaction declares the root, with the root PDA's\nevidence, and the accounts of [`State::records`] of the new state.",
       "fields": [
         {
           "name": "checkpoint",
@@ -15,21 +15,23 @@
           "docs": "Borsh of a [`Checkpoint`]."
         },
         {
-          "name": "relayer",
-          "type": "account_id",
-          "docs": "The only account that may submit headers."
-        },
-        {
           "name": "admin",
           "type": "account_id",
           "docs": "The initializing account; it signs."
+        },
+        {
+          "name": "tokens",
+          "type": {
+            "defined": "TokenPrograms"
+          },
+          "docs": "The token and ATA programs, fixed for the deployment."
         }
       ]
     },
     {
       "name": "Execute",
       "tag": 1,
-      "docs": "Run one bridge instruction (borsh of `zxmr_core::Instruction`) as\n`caller`, who signs, at time `now`.",
+      "docs": "Run one bridge instruction (borsh of `zxmr_core::Instruction`) as\n`caller`, who signs, at time `now`, on the records claimed.",
       "fields": [
         {
           "name": "caller",
@@ -47,28 +49,127 @@
             "vec": "u8"
           },
           "docs": "Borsh of a `zxmr_core::Instruction`."
+        },
+        {
+          "name": "claims",
+          "type": {
+            "vec": {
+              "defined": "Claim"
+            }
+          },
+          "docs": "The records the instruction uses, in key order."
         }
       ]
     },
     {
-      "name": "Fund",
+      "name": "CreateToken",
       "tag": 2,
-      "docs": "Dev faucet: credit `amount` of collateral `token` to `caller` in the\ninternal ledger. For devnets only.",
+      "docs": "Create `market`'s zXMR token: no supply, minted by its own definition\non this program's seed alone. Anyone may send it, once per market.\n`holding`'s token actor, which must be empty, signs and becomes an\nempty holding of the new token.",
       "fields": [
         {
-          "name": "caller",
-          "type": "account_id",
-          "docs": "The account credited; it signs."
+          "name": "market",
+          "type": "u64",
+          "docs": "The market, opened or not: a market's identifier names its token."
         },
+        {
+          "name": "holding",
+          "type": "account_id",
+          "docs": "The first holding's account; it signs."
+        }
+      ]
+    },
+    {
+      "name": "Apply",
+      "tag": 3,
+      "docs": "From the root to a record, in the same transaction: check the record\nholds `expect` and write it. Refused from anyone else.",
+      "fields": [
+        {
+          "name": "key",
+          "type": {
+            "vec": "u8"
+          },
+          "docs": "The record's stored key."
+        },
+        {
+          "name": "expect",
+          "type": {
+            "option": {
+              "vec": "u8"
+            }
+          },
+          "docs": "What it holds (`None`: nothing)."
+        },
+        {
+          "name": "write",
+          "type": {
+            "defined": "Write"
+          },
+          "docs": "What to do with it."
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "name": "Claim",
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "key",
+          "type": {
+            "vec": "u8"
+          },
+          "docs": "The stored key."
+        },
+        {
+          "name": "value",
+          "type": {
+            "option": {
+              "vec": "u8"
+            }
+          },
+          "docs": "The stored value."
+        }
+      ]
+    },
+    {
+      "name": "TokenPrograms",
+      "kind": "struct",
+      "fields": [
         {
           "name": "token",
           "type": "account_id",
-          "docs": "The collateral token."
+          "docs": "The token program."
         },
         {
-          "name": "amount",
-          "type": "u128",
-          "docs": "The amount."
+          "name": "ata",
+          "type": "account_id",
+          "docs": "The associated-holding (ATA) program."
+        }
+      ]
+    },
+    {
+      "name": "Write",
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "Keep",
+          "fields": []
+        },
+        {
+          "name": "Put",
+          "fields": [
+            {
+              "name": "0",
+              "type": {
+                "vec": "u8"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete",
+          "fields": []
         }
       ]
     }

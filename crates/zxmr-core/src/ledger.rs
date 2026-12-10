@@ -1,8 +1,9 @@
 //! A toy token ledger that executes [`Effect`]s, for tests and demos.
 //!
-//! On LEZ, zXMR would be a token whose mint authority is the bridge program and
-//! the collateral another token; the effects would become calls to the token
-//! program in the same transaction.
+//! On LEZ the effects become calls to the token program in the same
+//! transaction (`program/zxmr_program_types`): each market's zXMR is a token
+//! the program mints, and each market keeps its collateral in an escrow
+//! holding of its own, as this ledger does.
 
 use alloc::collections::BTreeMap;
 
@@ -15,8 +16,9 @@ pub struct Ledger {
     pub zxmr: BTreeMap<(MarketId, AccountId), Piconero>,
     /// Collateral balances outside the bridge, by token and holder.
     pub collateral: BTreeMap<(AccountId, AccountId), Collateral>,
-    /// Collateral held by the bridge, by token.
-    pub bridge_collateral: BTreeMap<AccountId, Collateral>,
+    /// Collateral held by the bridge, by market and token: each market's
+    /// escrow.
+    pub bridge_collateral: BTreeMap<(MarketId, AccountId), Collateral>,
     /// zXMR supply, by market.
     pub supply: BTreeMap<MarketId, Piconero>,
 }
@@ -36,9 +38,14 @@ impl Ledger {
         self.collateral.get(&(*token, *who)).copied().unwrap_or(0)
     }
 
-    /// The bridge's holding of `token`.
+    /// The bridge's holding of `token`, over all markets.
     pub fn held(&self, token: &AccountId) -> Collateral {
-        self.bridge_collateral.get(token).copied().unwrap_or(0)
+        self.bridge_collateral.iter().filter(|((_, t), _)| t == token).map(|(_, c)| c).sum()
+    }
+
+    /// `market`'s escrow of `token`.
+    pub fn held_in(&self, market: MarketId, token: &AccountId) -> Collateral {
+        self.bridge_collateral.get(&(market, *token)).copied().unwrap_or(0)
     }
 
     /// `market`'s zXMR supply.
@@ -60,13 +67,14 @@ impl Ledger {
                     *bal = bal.checked_sub(amount).ok_or(InsufficientBalance)?;
                     *next.supply.entry(market).or_default() -= amount;
                 }
-                Effect::LockCollateral { token, from, amount } => {
+                Effect::LockCollateral { market, token, from, amount } => {
                     let bal = next.collateral.entry((token, from)).or_default();
                     *bal = bal.checked_sub(amount).ok_or(InsufficientBalance)?;
-                    *next.bridge_collateral.entry(token).or_default() += amount;
+                    *next.bridge_collateral.entry((market, token)).or_default() += amount;
                 }
-                Effect::PayCollateral { token, to, amount } => {
-                    let held = next.bridge_collateral.entry(token).or_default();
+                Effect::PayCollateral { market, token, to, amount } => {
+                    // A market pays only from its own escrow.
+                    let held = next.bridge_collateral.entry((market, token)).or_default();
                     *held = held.checked_sub(amount).ok_or(InsufficientBalance)?;
                     *next.collateral.entry((token, to)).or_default() += amount;
                 }

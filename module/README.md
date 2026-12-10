@@ -70,8 +70,14 @@ LEZ 0.2 `lez_core` cannot be built by the current module builder.
   yet. Records a message creates need no admission evidence (the program
   grants their seeds), so `lez_core`'s public send suffices for everything
   but `Initialize`. See `program/README.md`.
-* The program is a prototype (no proof-of-work check, internal token
-  ledger): see `program/README.md`.
+* The program now moves zXMR and collateral with LEZ's token and ATA
+  programs: an `Execute` whose effects take tokens needs the caller's
+  `(caller, ATA program)` actor marked as a signer, and every token account
+  the effects reach declared. `zxmr_program_types` (no LEZ dependency) gives
+  the claims (`dry_run`) and those accounts
+  (`TokenPrograms::effects(..).actors()`); the module does not use it yet.
+* The program is a prototype (no proof-of-work check): see
+  `program/README.md`.
 
 ## Build and test
 

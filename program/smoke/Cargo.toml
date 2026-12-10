@@ -1,6 +1,6 @@
 [package]
 name = "zxmr-smoke"
-description = "Deploys the zxmr program to a LEZ v0.4.1 sequencer and drives it: initialize, headers, a market and a vault."
+description = "Deploys the zxmr program with the token and ATA programs to a LEZ v0.4.1 sequencer and drives it: tokens, initialize, headers, a market, a vault, a deposit request."
 version = "0.1.0"
 edition = "2021"
 publish = false
@@ -19,6 +19,7 @@ common = { git = "https://github.com/logos-blockchain/logos-execution-zone.git",
 wallet = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
 sequencer_service_rpc = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["client"] }
 program_loader_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
+token_core = { git = "https://github.com/logos-blockchain/lez-programs.git", rev = "73b901efa04129614f659b60445b2a787d6b6e6a" }
 risc0-binfmt = "3.0.6"
 borsh = "1.5"
 hex = "0.4"

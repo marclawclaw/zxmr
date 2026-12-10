@@ -544,6 +544,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ata_core"
+version = "0.1.0"
+source = "git+https://github.com/logos-blockchain/lez-programs.git?rev=73b901efa04129614f659b60445b2a787d6b6e6a#73b901efa04129614f659b60445b2a787d6b6e6a"
+dependencies = [
+ "borsh",
+ "lee_core",
+ "risc0-zkvm",
+]
+
+[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7886,6 +7896,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
+name = "token_core"
+version = "0.1.0"
+source = "git+https://github.com/logos-blockchain/lez-programs.git?rev=73b901efa04129614f659b60445b2a787d6b6e6a#73b901efa04129614f659b60445b2a787d6b6e6a"
+dependencies = [
+ "borsh",
+ "lee_core",
+ "risc0-zkvm",
+ "serde",
+]
+
+[[package]]
 name = "tokio"
 version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9512,6 +9533,7 @@ dependencies = [
  "rand 0.8.6",
  "risc0-binfmt",
  "sequencer_service_rpc",
+ "token_core",
  "tokio",
  "wallet",
  "zxmr-core",
@@ -9523,9 +9545,12 @@ dependencies = [
 name = "zxmr_program_core"
 version = "0.1.0"
 dependencies = [
+ "ata_core",
  "borsh",
  "lee_core",
  "monero-oxide",
+ "rand 0.8.6",
+ "token_core",
  "zxmr-core",
  "zxmr-monero",
  "zxmr_program_core",

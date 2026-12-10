@@ -45,11 +45,14 @@
 //!
 //! # Tokens
 //!
-//! This prototype does not call LEZ's token program. The bridge's
-//! [`Effect`]s move balances in an internal [`Ledger`], itself made of
-//! records: each market's zXMR, and collateral tokens credited by the
-//! dev-only [`Message::Fund`]. [`Ledger::apply`] is the one place effects
-//! take hold, which the token program's calls will replace.
+//! zXMR and collateral are tokens of LEZ's token program. The bridge's
+//! effects (`zxmr_core::Effect`) become synchronous calls from the root to
+//! the token and ATA programs in the same transaction ([`tokens`]): each
+//! market's zXMR is a token this program mints, each market's collateral sits
+//! in escrow holdings of its own, and users hold tokens in their associated
+//! holdings. [`tokens::TokenPrograms::effects`] is the one place effects take
+//! hold. A client declares the actors those calls reach
+//! ([`tokens::TokenPlan::actors`]), found from the effects of its dry run.
 //!
 //! # Proof of work: none
 //!
@@ -66,18 +69,20 @@
 
 extern crate alloc;
 
+pub mod tokens;
+
 use alloc::{collections::BTreeMap, vec::Vec};
 
 use borsh::{BorshDeserialize, BorshSerialize};
-use zxmr_core::{
-    Collateral, Context, Effect, Instruction, MarketId, Outcome, Piconero, Program, ProgramHead, Returned,
-};
+use zxmr_core::{Context, Instruction, MarketId, Outcome, Program, ProgramHead, Returned};
 use zxmr_monero::{
     chain::{CheckpointEntry, HeaderChain, PowVerifier},
     keys::Network,
-    store::{Misses, Partial, StoreError, StoredChange, StoredKey, Table},
+    store::{Misses, Partial, StoreError, StoredChange, StoredKey},
     Hash,
 };
+
+pub use tokens::TokenPrograms;
 
 /// A LEZ account id: the 32 bytes of `lee_core::account::AccountId`, which
 /// borsh encodes the same way.
@@ -96,13 +101,16 @@ pub const MAX_CLOCK_SKEW: u64 = 120_000;
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub enum Message {
     /// Start the program, once: the light client from `checkpoint` (borsh of
-    /// [`Checkpoint`]). `admin` must sign. The transaction declares the root
-    /// and the accounts of [`State::records`] of the new state.
+    /// [`Checkpoint`]), calling the token programs `tokens`. `admin` must
+    /// sign. The transaction declares the root, with the root PDA's
+    /// evidence, and the accounts of [`State::records`] of the new state.
     Initialize {
         /// Borsh of a [`Checkpoint`].
         checkpoint: Vec<u8>,
         /// The initializing account; it signs.
         admin: AccountId,
+        /// The token and ATA programs, fixed for the deployment.
+        tokens: TokenPrograms,
     },
     /// Run one bridge instruction (borsh of `zxmr_core::Instruction`) as
     /// `caller`, who signs, at time `now`, on the records claimed.
@@ -117,17 +125,18 @@ pub enum Message {
         /// The records the instruction uses, in key order.
         claims: Vec<Claim>,
     },
-    /// Dev faucet: credit `amount` of collateral `token` to `caller` in the
-    /// internal ledger. For devnets only.
-    Fund {
-        /// The account credited; it signs.
-        caller: AccountId,
-        /// The collateral token.
-        token: AccountId,
-        /// The amount.
-        amount: u128,
-        /// The records it uses, in key order.
-        claims: Vec<Claim>,
+    /// Create `market`'s zXMR token ([`tokens::zxmr_definition`]): no
+    /// supply, minted by its own definition on this program's seed alone.
+    /// Anyone may send it, once per market (the token program refuses a
+    /// second definition), and before the market's first deposit is minted.
+    /// The token program needs a first holding: `holding`'s token actor,
+    /// which must be empty, signs (the transaction marks it as a signer) and
+    /// becomes an empty holding of the new token.
+    CreateToken {
+        /// The market, opened or not: a market's identifier names its token.
+        market: MarketId,
+        /// The first holding's account; it signs.
+        holding: AccountId,
     },
     /// From the root to a record, in the same transaction: check the record
     /// holds `expect` and write it. Refused from anyone else.
@@ -169,6 +178,8 @@ pub struct Root {
     pub head: ProgramHead,
     /// The account that initialized the program.
     pub admin: [u8; 32],
+    /// The token and ATA programs the effects call.
+    pub tokens: TokenPrograms,
 }
 
 /// The light client's starting point, as [`Message::Initialize`] carries it.
@@ -192,225 +203,59 @@ impl Checkpoint {
     }
 }
 
-/// The program's state: the bridge with its light client, and the ledger.
-/// Complete in tests; partial, with the records a message claims, in the
-/// program.
+/// The program's state: the bridge with its light client. Complete in
+/// tests; partial, with the records a message claims, in the program.
 #[derive(Clone, Debug)]
 pub struct State {
     /// The bridge and its light client.
     pub program: Program,
-    /// Token balances.
-    pub ledger: Ledger,
-}
-
-/// Why a message was refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// The bridge refused the instruction.
-    Bridge(zxmr_core::Error),
-    /// The ledger refused its effects.
-    Ledger(LedgerError),
 }
 
 impl State {
     /// The state a program starts with from `checkpoint`.
     pub fn new(chain: HeaderChain) -> Self {
-        State { program: Program::new(chain, CLOCK_UNITS_PER_SECOND), ledger: Ledger::default() }
+        State { program: Program::new(chain, CLOCK_UNITS_PER_SECOND) }
     }
 
     /// A state holding only `head`, its records to be loaded.
     pub fn partial(head: ProgramHead) -> Self {
-        State { program: Program::partial(head), ledger: Ledger::partial() }
+        State { program: Program::partial(head) }
     }
 
     /// Every record, as stored keys and values.
     pub fn records(&self) -> Vec<StoredChange> {
-        let mut out = self.program.records();
-        self.ledger.records(&mut out);
-        out
+        self.program.records()
     }
 
-    /// Run `ix` as `caller` at `now`, and its effects on the ledger.
-    pub fn execute(&mut self, caller: [u8; 32], now: u64, ix: Instruction) -> Result<Outcome<Returned>, Refusal> {
+    /// Run `ix` as `caller` at `now`: what it returned and the token
+    /// effects to carry out ([`tokens::TokenPrograms::effects`]).
+    pub fn execute(
+        &mut self,
+        caller: [u8; 32],
+        now: u64,
+        ix: Instruction,
+    ) -> Result<Outcome<Returned>, zxmr_core::Error> {
         // `Program` fills in `monero_tip` from its light client.
         let ctx = Context { caller, now, monero_tip: None };
-        let out = self.program.execute(&ctx, ix, &UncheckedPow).map_err(Refusal::Bridge)?;
-        self.ledger.apply(&out.effects).map_err(Refusal::Ledger)?;
-        Ok(out)
-    }
-
-    /// Credit `amount` of `token` to `who` (the dev faucet).
-    pub fn fund(&mut self, token: [u8; 32], who: [u8; 32], amount: u128) -> Result<(), Refusal> {
-        self.ledger.fund(token, who, amount).map_err(Refusal::Ledger)
+        self.program.execute(&ctx, ix, &UncheckedPow)
     }
 }
 
 impl Partial for State {
     fn load(&mut self, key: &[u8], value: Option<&[u8]>) -> Result<(), StoreError> {
-        match key.first() {
-            Some(t) if *t >= tags::BALANCE => self.ledger.load(key, value),
-            _ => self.program.load(key, value),
-        }
+        self.program.load(key, value)
     }
 
     fn misses(&self, out: &mut Misses) {
         self.program.misses(out);
-        self.ledger.misses(out);
     }
 
     fn make_strict(&mut self) {
         self.program.make_strict();
-        self.ledger.make_strict();
     }
 
     fn changes(&self, out: &mut Vec<StoredChange>) {
         self.program.changes(out);
-        self.ledger.changes(out);
-    }
-}
-
-/// Table tags of the ledger's records (the bridge's and the light client's
-/// are below `0x20`).
-pub mod tags {
-    /// Balances, by asset and holder.
-    pub const BALANCE: u8 = 0x20;
-    /// Collateral the program holds, by token.
-    pub const ESCROW: u8 = 0x21;
-    /// zXMR supply, by market.
-    pub const SUPPLY: u8 = 0x22;
-}
-
-/// A balance's asset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, BorshSerialize, BorshDeserialize)]
-pub enum Asset {
-    /// A market's zXMR.
-    Zxmr(MarketId),
-    /// A collateral token.
-    Token([u8; 32]),
-}
-
-/// Balances of zXMR and collateral tokens, and what the program holds.
-///
-/// With LEZ's token program, each market's zXMR becomes a token whose mint
-/// authority is a PDA of this program, collateral moves between users'
-/// holdings and program-owned holding PDAs, and [`Ledger::apply`] becomes the
-/// calls that do so.
-#[derive(Clone, Debug, Default)]
-pub struct Ledger {
-    /// Balances by asset and holder.
-    pub balances: Table<(Asset, [u8; 32]), u128>,
-    /// Collateral the program holds (locked collateral and stakes), by token.
-    pub escrow: Table<[u8; 32], Collateral>,
-    /// zXMR supply, by market.
-    pub supply: Table<MarketId, Piconero>,
-}
-
-/// Why the ledger refused effects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LedgerError {
-    /// An account or the escrow holds less than an effect moves.
-    InsufficientBalance,
-    /// A balance would overflow.
-    Overflow,
-}
-
-impl Ledger {
-    /// A ledger whose records are to be loaded.
-    pub fn partial() -> Self {
-        Ledger { balances: Table::partial(), escrow: Table::partial(), supply: Table::partial() }
-    }
-
-    /// `who`'s balance of `asset`.
-    pub fn balance(&self, asset: Asset, who: &[u8; 32]) -> u128 {
-        self.balances.get(&(asset, *who)).copied().unwrap_or(0)
-    }
-
-    /// Add every record.
-    pub fn records(&self, out: &mut Vec<StoredChange>) {
-        self.balances.stored_records(tags::BALANCE, out);
-        self.escrow.stored_records(tags::ESCROW, out);
-        self.supply.stored_records(tags::SUPPLY, out);
-    }
-
-    fn credit(&mut self, asset: Asset, who: [u8; 32], amount: u128) -> Result<(), LedgerError> {
-        let b = self.balance(asset, &who).checked_add(amount).ok_or(LedgerError::Overflow)?;
-        self.balances.insert((asset, who), b);
-        Ok(())
-    }
-
-    fn debit(&mut self, asset: Asset, who: [u8; 32], amount: u128) -> Result<(), LedgerError> {
-        let b = self.balance(asset, &who).checked_sub(amount).ok_or(LedgerError::InsufficientBalance)?;
-        if b == 0 {
-            self.balances.remove(&(asset, who));
-        } else {
-            self.balances.insert((asset, who), b);
-        }
-        Ok(())
-    }
-
-    /// Credit `amount` of collateral `token` to `who` (the dev faucet).
-    pub fn fund(&mut self, token: [u8; 32], who: [u8; 32], amount: u128) -> Result<(), LedgerError> {
-        self.credit(Asset::Token(token), who, amount)
-    }
-
-    /// Execute `effects` in order: the one place the bridge's effects take
-    /// hold. On error the transaction fails, so the state is discarded.
-    pub fn apply(&mut self, effects: &[Effect]) -> Result<(), LedgerError> {
-        for e in effects {
-            match *e {
-                Effect::MintZxmr { market, to, amount } => {
-                    self.credit(Asset::Zxmr(market), to, u128::from(amount))?;
-                    let s = self.supply.get(&market).copied().unwrap_or(0);
-                    self.supply.insert(market, s.checked_add(amount).ok_or(LedgerError::Overflow)?);
-                }
-                Effect::BurnZxmr { market, from, amount } => {
-                    self.debit(Asset::Zxmr(market), from, u128::from(amount))?;
-                    let s = self.supply.get(&market).copied().unwrap_or(0);
-                    self.supply.insert(market, s.checked_sub(amount).ok_or(LedgerError::InsufficientBalance)?);
-                }
-                Effect::LockCollateral { token, from, amount } => {
-                    self.debit(Asset::Token(token), from, amount)?;
-                    let h = self.escrow.get(&token).copied().unwrap_or(0);
-                    self.escrow.insert(token, h.checked_add(amount).ok_or(LedgerError::Overflow)?);
-                }
-                Effect::PayCollateral { token, to, amount } => {
-                    let h = self.escrow.get(&token).copied().unwrap_or(0);
-                    self.escrow.insert(token, h.checked_sub(amount).ok_or(LedgerError::InsufficientBalance)?);
-                    self.credit(Asset::Token(token), to, amount)?;
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-impl Partial for Ledger {
-    fn load(&mut self, key: &[u8], value: Option<&[u8]>) -> Result<(), StoreError> {
-        let (tag, k) = key.split_first().ok_or(StoreError::Malformed)?;
-        match *tag {
-            tags::BALANCE => self.balances.load_stored(k, value),
-            tags::ESCROW => self.escrow.load_stored(k, value),
-            tags::SUPPLY => self.supply.load_stored(k, value),
-            _ => Err(StoreError::UnknownTag),
-        }
-    }
-
-    fn misses(&self, out: &mut Misses) {
-        self.balances.stored_misses(tags::BALANCE, out);
-        self.escrow.stored_misses(tags::ESCROW, out);
-        self.supply.stored_misses(tags::SUPPLY, out);
-    }
-
-    fn make_strict(&mut self) {
-        self.balances.make_strict(tags::BALANCE);
-        self.escrow.make_strict(tags::ESCROW);
-        self.supply.make_strict(tags::SUPPLY);
-    }
-
-    fn changes(&self, out: &mut Vec<StoredChange>) {
-        self.balances.stored_changes(tags::BALANCE, out);
-        self.escrow.stored_changes(tags::ESCROW, out);
-        self.supply.stored_changes(tags::SUPPLY, out);
     }
 }
 

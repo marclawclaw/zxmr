@@ -91,7 +91,7 @@ impl Bridge {
         // Rounded down while the bond rounds up, so the fee never exceeds it.
         let fee = mul_div(worth, u128::from(terms.operator_fee_bps), 10_000, false).ok_or(Error::Overflow)?;
         let curator_fee = mul_div(worth, u128::from(curator_fee_bps), 10_000, false).ok_or(Error::Overflow)?;
-        let token = c.spec.token;
+        let (market, token) = (v.market, c.spec.token);
         let deadline = ctx.now.saturating_add(m.params.deposit_period);
         self.add_bond(token, bond)?;
         let id = self.alloc_id();
@@ -111,7 +111,7 @@ impl Bridge {
                 status: DepositStatus::AwaitingPayment { deadline },
             },
         );
-        Ok(Outcome { value: id, effects: lock(token, ctx.caller, bond) })
+        Ok(Outcome { value: id, effects: lock(market, token, ctx.caller, bond) })
     }
 
     /// Step 2: prove the payment to the vault's reserve (anyone may submit it).
@@ -154,7 +154,7 @@ impl Bridge {
         let prorate = |f: u128| mul_div(f, u128::from(credit), u128::from(d.requested), false).ok_or(Error::Overflow);
         let (fee, curator_fee) = (prorate(d.fee)?, prorate(d.curator_fee)?);
         let (vault, user, back) = (d.vault, d.user, d.bond - fee - curator_fee);
-        let token = self.token_of(v).expect("vault's token");
+        let (market, token) = (v.market, self.token_of(v).expect("vault's token"));
         let deadline = ctx.now.saturating_add(params.key_image_period);
         let requested = d.requested;
         let late = match v.liquidation() {
@@ -176,7 +176,7 @@ impl Bridge {
             v.unpaid -= requested;
             v.collateral -= share;
             self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::Defaulted { paid: share };
-            return Ok(Outcome { value: 0, effects: pay(token, user, share + bond) });
+            return Ok(Outcome { value: 0, effects: pay(market, token, user, share + bond) });
         }
         self.take_bond(token, back);
         let v = self.vaults.get_mut(&vault).expect("checked");
@@ -194,7 +194,7 @@ impl Bridge {
             fee,
             curator_fee,
         };
-        Ok(Outcome { value: credit, effects: pay(token, user, back) })
+        Ok(Outcome { value: credit, effects: pay(market, token, user, back) })
     }
 
     /// Step 3 and 4: register the deposit output's key image, mint zXMR and
@@ -239,8 +239,8 @@ impl Bridge {
         self.deposits.get_mut(&deposit).expect("checked").status =
             DepositStatus::Minted { key_image: *key_image, credit, fee, curator_fee };
         let mut effects = vec![Effect::MintZxmr { market, to: user, amount: credit }];
-        effects.extend(pay(token, operator, fee));
-        effects.extend(pay(token, curator, curator_fee));
+        effects.extend(pay(market, token, operator, fee));
+        effects.extend(pay(market, token, curator, curator_fee));
         Ok(Outcome { value: (), effects })
     }
 
@@ -279,13 +279,13 @@ impl Bridge {
         let v = self.vault_ref(d.vault)?;
         self.check_deadline(ctx, v, deadline.saturating_add(self.params_of(v)?.payment_grace))?;
         let (vault, requested, bond) = (d.vault, d.requested, d.bond);
-        let (operator, token) = (v.operator, self.token_of(v).expect("vault's token"));
+        let (market, operator, token) = (v.market, v.operator, self.token_of(v).expect("vault's token"));
         self.take_bond(token, bond);
         let v = self.vaults.get_mut(&vault).expect("checked");
         v.to_be_issued -= requested;
         v.unpaid -= requested;
         self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::Cancelled;
-        Ok(Outcome { value: (), effects: pay(token, operator, bond) })
+        Ok(Outcome { value: (), effects: pay(market, token, operator, bond) })
     }
 
     /// Check an output pays `vault`'s reserve, is proven for `message`, and may be
