@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/zxmr-monero", "crates/zxmr-core"]
+members = ["crates/zxmr-monero", "crates/zxmr-core", "crates/zxmr-randomx"]
 
 [workspace.package]
 version = "0.1.0"

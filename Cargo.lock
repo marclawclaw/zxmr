@@ -883,3 +883,10 @@ dependencies = [
  "zeroize",
  "zxmr-monero",
 ]
+
+[[package]]
+name = "zxmr-randomx"
+version = "0.1.0"
+dependencies = [
+ "rand",
+]
