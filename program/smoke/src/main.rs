@@ -37,9 +37,7 @@ use zxmr_monero::{
     sim::SimWallet,
     store::{RunError, Table},
 };
-use zxmr_program_core::{
-    devnet, dry_run, record_account, state_seed, Claim, Message, Refusal, Root, State,
-};
+use zxmr_program_core::{devnet, dry_run, record_account, state_seed, Claim, Message, Refusal, Root, State};
 
 /// The collateral token of the smoke market (a name in the internal ledger).
 /// The smoke market's timelock (ms).
@@ -73,7 +71,7 @@ async fn main() -> Result<()> {
     let cp = devnet::checkpoint_from(now_s - blocks * devnet::BLOCK_TIME);
     let checkpoint = borsh::to_vec(&cp)?;
     let records: Vec<Vec<u8>> = State::new(cp.chain()?).records().into_iter().map(|(k, _)| k).collect();
-    let init = Message::Initialize { checkpoint, admin: payer };
+    let init = Message::Initialize { checkpoint, admin: *payer.value() };
     send(&w, program, payer, "initialize", &init, &records).await?;
     report_root(&w, program).await?;
 
@@ -84,7 +82,7 @@ async fn main() -> Result<()> {
     let amount = 1_000_000_000_000;
     let claims = claims(&w, program, |s| s.fund(TOKEN, me, amount)).await?;
     let keys: Vec<Vec<u8>> = claims.iter().map(|c| c.key.clone()).collect();
-    let fund = Message::Fund { caller: payer, token: AccountId::new(TOKEN), amount, claims };
+    let fund = Message::Fund { caller: *payer.value(), token: TOKEN, amount, claims };
     send(&w, program, payer, "fund", &fund, &keys).await?;
 
     let mut params = MarketParams::with_defaults(1000);
@@ -149,7 +147,7 @@ async fn execute(w: &Wallet, program: AccountId, payer: AccountId, what: &str, i
     let me = *payer.value();
     let claims = claims(w, program, |s| s.execute(me, now, ix.clone()).map(drop)).await?;
     let keys: Vec<Vec<u8>> = claims.iter().map(|c| c.key.clone()).collect();
-    let m = Message::Execute { caller: payer, now, ix: borsh::to_vec(&ix)?, claims };
+    let m = Message::Execute { caller: *payer.value(), now, ix: borsh::to_vec(&ix)?, claims };
     send(w, program, payer, what, &m, &keys).await?;
     Ok(now)
 }

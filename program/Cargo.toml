@@ -3,6 +3,7 @@
 # dependency versions; the guest (methods/guest) is a third, built for risc0.
 [workspace]
 members = [
+    "zxmr_program_types",
     "zxmr_program_core",
     "methods",
     "examples",

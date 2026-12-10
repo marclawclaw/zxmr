@@ -85,7 +85,7 @@ pub trait Lez {
 /// accepts it in blocks stamped within two minutes after that time.
 pub const CLOCK_MARGIN_MS: u64 = 5_000;
 
-/// The program's `Execute` message (`zxmr_program_core::Message`, borsh):
+/// The program's `Execute` message (`zxmr_program_types::Message`, borsh):
 /// tag 1, the caller, the time in milliseconds, then the instruction's borsh.
 pub fn execute_message(caller: &AccountId, now_ms: u64, ix: &Instruction) -> Result<Vec<u8>> {
     let ix = borsh::to_vec(ix).map_err(|e| e.to_string())?;

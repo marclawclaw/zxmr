@@ -21,10 +21,10 @@ guest:
 	@ls -l $(GUEST)
 
 test:
-	cargo test -p zxmr_program_core
+	cargo test -p zxmr_program_types -p zxmr_program_core
 
 idl:
-	$(SPEL) generate-idl zxmr_program_core --message Message > zxmr-idl.json
+	$(SPEL) generate-idl zxmr_program_types --message Message > zxmr-idl.json
 
 smoke: guest
 	@test -n "$(PAYER)" || { echo "PAYER=<funded public account of the wallet> is required"; exit 1; }

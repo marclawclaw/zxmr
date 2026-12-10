@@ -172,7 +172,7 @@ fn the_root_and_records_are_lezs_public_pdas() {
 /// The wire format: tag byte, then the fields in order.
 #[test]
 fn an_execute_message_is_tag_caller_now_ix_and_claims() {
-    let caller = AccountId::new([3; 32]);
+    let caller = [3; 32];
     let claims = vec![Claim { key: vec![0x10, 1], value: Some(vec![5]) }];
     let m = Message::Execute { caller, now: 0x0102, ix: vec![0xaa, 0xbb], claims };
     let mut expected = vec![1u8];
