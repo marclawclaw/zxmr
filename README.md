@@ -803,11 +803,9 @@ monero-wallet-rpc with the program in memory. See `module/README.md`.
 
 ### Not done
 
-* The module's `Zxmr::submit` does not yet send the claims and token
-  accounts the program needs (see `program/README.md`); it should take them
-  from `zxmr_program_types`. It also still submits headers to the bridge:
-  they now go to the market's attestation program, and an `Execute` carries
-  the attestation's claims.
+* The module against a LEZ sequencer: its regtest test runs both programs
+  in memory, checking the accounts, claims and token calls each message
+  declares.
 * A redemption through the token programs on a sequencer: the smoke run
   covers a full deposit (`ProveDeposit`, `RegisterDepositKeyImage`, zXMR
   minted) and stakes, collateral and bonds in and out, and the program tests
