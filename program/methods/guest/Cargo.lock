@@ -2433,7 +2433,7 @@ dependencies = [
  "lee_core",
  "risc0-zkvm",
  "zxmr-core",
- "zxmr_program_core",
+ "zxmr_program_types",
 ]
 
 [[package]]
@@ -2451,11 +2451,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "zxmr_program_core"
+name = "zxmr_program_types"
 version = "0.1.0"
 dependencies = [
  "borsh",
- "lee_core",
  "sha2",
  "zxmr-core",
  "zxmr-monero",

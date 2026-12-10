@@ -23,7 +23,8 @@ CLI or LEZ's wallet; the program does not depend on SPEL.
 
 | Path | What |
 | --- | --- |
-| `zxmr_program_core/` | The message, the root, the state and its records, the ledger, the PDAs, the dry run; `devnet` builds a synthetic Monero chain. Host and guest share it. |
+| `zxmr_program_types/` | The message, the root, the state and its records, the ledger, the PDAs, the dry run. No LEZ or risc0 dependency (`no_std` + `alloc`; `std` adds the dry run), so a client such as the Logos core module builds and dry-runs messages with it alone. The guest uses it. |
+| `zxmr_program_core/` | `zxmr_program_types` re-exported, and `devnet`, a synthetic Monero chain, for host tools and tests. |
 | `methods/guest/src/bin/zxmr.rs` | The guest: `lee_core::actor_entrypoint!` over `Message`. |
 | `methods/` | Builds the guest with `risc0_build` (locally, no Docker). |
 | `smoke/` | Deploys the guest to a sequencer and drives it end to end, dry-running each message for its claims. |
@@ -53,7 +54,7 @@ The state is kept in many accounts, all public PDAs of the program, as
   chain's difficulty window, a balance... Its data is the record's borsh; an
   absent record has none. A record's *stored key* is its table's tag byte then
   the borsh of its key (tags in `zxmr_monero::chain::tags`,
-  `zxmr_core::tags`, `zxmr_program_core::tags`).
+  `zxmr_core::tags`, `zxmr_program_types::tags`).
 
 An actor reads only its own state, so a message carries **claims**, the
 stored key and value of every record it uses, in key order. The root loads
@@ -66,7 +67,7 @@ transaction.
 
 A client finds the claims with a **dry run**: it runs the message on a
 partial state, fetching each record the run asks for from the sequencer, and
-again until it asks for nothing new (`zxmr_program_core::dry_run`, over
+again until it asks for nothing new (`zxmr_program_types::dry_run`, over
 `zxmr_monero::store::run_loading`); the records the last run used are the
 claims. The transaction declares the root, each claimed record's account
 (without authority, with `PublicAccountEvidence::Pda { program, seed }`) and
@@ -86,7 +87,7 @@ go.
 
 ### Messages
 
-The message is borsh of `zxmr_program_core::Message`, a `u8` tag then the
+The message is borsh of `zxmr_program_types::Message`, a `u8` tag then the
 fields:
 
 | Tag | Message | Fields |

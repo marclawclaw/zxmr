@@ -1,6 +1,6 @@
 //! The zXMR program on LEZ: the bonded-vault bridge of `zxmr-core`, its Monero
 //! light client, and an internal token ledger, kept in a root actor and one
-//! actor per record. See `zxmr_program_core` for the messages, the state, the
+//! actor per record. See `zxmr_program_types` for the messages, the state, the
 //! claims that carry records to the root, and the prototype's trust
 //! assumptions (no proof-of-work check, an internal ledger with a dev faucet).
 //!
@@ -12,7 +12,7 @@ use lee_core::{
 };
 use zxmr_core::monero::store::Partial;
 use zxmr_core::Instruction;
-use zxmr_program_core::{
+use zxmr_program_types::{
     applies, record_account, record_seed, state_seed, Checkpoint, Claim, Message, Root, State, Write, MAX_CLOCK_SKEW,
 };
 
@@ -28,11 +28,11 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
     match message {
         Message::Initialize { checkpoint, admin } => {
             assert!(input.pre_state.is_empty(), "zxmr: already initialized");
-            require_signer(input, admin);
+            require_signer(input, AccountId::new(admin));
             let checkpoint: Checkpoint = borsh::from_slice(&checkpoint).expect("zxmr: checkpoint encoding");
             let chain = checkpoint.chain().unwrap_or_else(|e| panic!("zxmr: checkpoint: {e:?}"));
             let state = State::new(chain);
-            let root = Root { head: state.program.head(), admin: *admin.value() };
+            let root = Root { head: state.program.head(), admin };
             let mut response = Response::set_state(borsh::to_vec(&root).expect("encodes"));
             for (key, value) in state.records() {
                 let write = value.map_or(Write::Delete, Write::Put);
@@ -41,18 +41,18 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
             response
         }
         Message::Execute { caller, now, ix, claims } => {
-            require_signer(input, caller);
+            require_signer(input, AccountId::new(caller));
             let ix: Instruction = borsh::from_slice(&ix).expect("zxmr: instruction encoding");
             let (root, mut state) = load(input, &claims);
-            state.execute(*caller.value(), now, ix).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
+            state.execute(caller, now, ix).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
             finish(program, root, &state, claims)
                 .try_timestamp_window(now..now.saturating_add(MAX_CLOCK_SKEW))
                 .expect("zxmr: time window")
         }
         Message::Fund { caller, token, amount, claims } => {
-            require_signer(input, caller);
+            require_signer(input, AccountId::new(caller));
             let (root, mut state) = load(input, &claims);
-            state.fund(*token.value(), *caller.value(), amount).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
+            state.fund(token, caller, amount).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
             finish(program, root, &state, claims)
         }
         Message::Apply { .. } => unreachable!("handled above"),

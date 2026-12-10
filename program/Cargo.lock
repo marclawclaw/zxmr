@@ -9526,8 +9526,18 @@ dependencies = [
  "borsh",
  "lee_core",
  "monero-oxide",
- "sha2 0.10.9",
  "zxmr-core",
  "zxmr-monero",
  "zxmr_program_core",
+ "zxmr_program_types",
+]
+
+[[package]]
+name = "zxmr_program_types"
+version = "0.1.0"
+dependencies = [
+ "borsh",
+ "sha2 0.10.9",
+ "zxmr-core",
+ "zxmr-monero",
 ]
