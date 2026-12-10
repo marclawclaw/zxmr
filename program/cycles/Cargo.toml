@@ -3,8 +3,9 @@
 # `cargo run --release -p zxmr-cycles` (needs the risc0 toolchain and r0vm).
 # Two guests run the same code (methods/cycles.rs), one with risc0's
 # accelerated curve25519-dalek, as the program's guest is built, and one
-# without.
+# without. A third (methods/randomx.rs) times the RandomX step machine's
+# one-step check: `cargo run --release -p zxmr-cycles --bin randomx`.
 [workspace]
 members = ["host", "methods"]
-exclude = ["methods/guest", "methods/guest-accel"]
+exclude = ["methods/guest", "methods/guest-accel", "methods/guest-randomx"]
 resolver = "2"

@@ -483,6 +483,43 @@ single payment); it is refused while the same justification is pending.
 A message that panics (a refused instruction) is charged the transaction's
 whole gas limit, not the cycles it used.
 
+### Cycles of the RandomX one-step check (`cycles/`)
+
+`cd cycles && cargo run --release -p zxmr-cycles --bin randomx` runs a real
+cache and a real hash through `zxmr_randomx::prover`, takes 897 witnesses
+across them (every kind of step, every VM instruction type in every
+rounding mode, `CBRANCH` taken and not) and times
+`zxmr_randomx::verified_step` on each in a third guest, built with risc0's
+SHA-256 (`sha2` patched to `risc0/RustCrypto-hashes`
+`sha2-v0.10.9-risczero.0`), which the step machine's Merkle trees and state
+roots use. The most per kind, against the 10,000,000-cycle cap and a
+transaction's 1,000,000 bytes (`MAX_GAS_STOR`; see
+[the design](../docs/fraud-proofs.md#measured)):
+
+| Step | Cycles | Of the cap | Witness bytes |
+| --- | ---: | ---: | ---: |
+| Argon2d block 0 or 1 (from `H0`) | 441,441 | 4.4% | 1,757 |
+| Argon2d block, pass 0 / passes 1-2 | 357,198 / 400,528 | 4.0% | 4,445 / 5,181 |
+| SuperscalarHash program generation | 975,596 | 9.8% | 650 |
+| `Hash512` of the input | 34,180 | 0.3% | 710 |
+| Fill chunk (256 lines) | 1,648,456 | 16.5% | 9,310 |
+| VM program generation | 191,372 | 1.9% | 3,194 |
+| Loop start | 148,311 | 1.5% | 4,220 |
+| VM instruction on registers (`FMUL_R`, `CBRANCH`, ...) | 95,117 | 1.0% | 3,194 |
+| `FSQRT_R` | 106,228 | 1.1% | 3,194 |
+| VM instruction with a memory operand / `FDIV_M` / `ISTORE` | 121,551 / 124,085 / 130,656 | 1.3% | 3,739 |
+| Loop end (dataset item, with the 31 KB of superscalar programs) | 1,068,064 | 10.7% | 40,184 |
+| `Hash512` between programs | 114,286 | 1.1% | 3,194 |
+| Hash chunk (256 lines) | 1,737,376 | 17.4% | 20,062 |
+| Finalize | 87,196 | 0.9% | 3,194 |
+| A halted state | 3,014 | 0.0% | 65 |
+
+Every step fits with room for the attestation's own work in the same
+transaction (loading the dispute and its claim, the message, the bonds), so
+the chunks stay at 256 lines. The attestation guest is not wired to the
+step machine yet: it will need the same `sha2` patch (which also changes
+its image id).
+
 ## Build and run
 
 Needs the RISC Zero toolchain (`rzup`; r0vm 3.x) for the guest. No Docker.

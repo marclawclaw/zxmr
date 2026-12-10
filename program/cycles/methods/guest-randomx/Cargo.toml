@@ -1,0 +1,23 @@
+[package]
+name = "cycles-randomx"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[[bin]]
+name = "cycles-randomx"
+path = "../randomx.rs"
+
+[dependencies]
+risc0-zkvm = { version = "3.1.0", default-features = false, features = ["std"] }
+zxmr-randomx = { path = "../../../../crates/zxmr-randomx" }
+borsh = { version = "1.5", features = ["derive"] }
+
+[profile.release]
+overflow-checks = true
+
+# risc0's SHA-256, whose compression function runs on the zkVM's SHA
+# accelerator: the step machine's Merkle trees and state roots use it.
+[patch.crates-io]
+sha2 = { git = "https://github.com/risc0/RustCrypto-hashes", tag = "sha2-v0.10.9-risczero.0" }

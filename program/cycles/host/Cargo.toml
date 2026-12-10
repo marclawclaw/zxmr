@@ -8,6 +8,7 @@ zxmr-cycles-methods = { path = "../methods" }
 risc0-zkvm = { version = "3.1.0" }
 zxmr-monero = { path = "../../../crates/zxmr-monero", features = ["sim"] }
 zxmr-core = { path = "../../../crates/zxmr-core", features = ["devnet"] }
+zxmr-randomx = { path = "../../../crates/zxmr-randomx" }
 monero-oxide = { version = "0.1", features = ["std"] }
 monero-address = "0.1"
 curve25519-dalek = "4.1.3"
