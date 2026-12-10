@@ -15,7 +15,7 @@
 use std::path::PathBuf;
 
 use serde_json::{json, Value};
-use zxmr_core::{monero::Hash, reserve_message, DepositTerms, Instruction};
+use zxmr_core::{monero::Hash, DepositTerms, Instruction};
 
 use crate::{wallet::Unsupported, Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
 
@@ -33,14 +33,16 @@ pub trait ZxmrModule: Send + 'static {
     fn reserve_message(&mut self, market: u64) -> String;
     /// A confirmed transaction with its inclusion proof.
     fn evidence(&mut self, txid: String) -> String;
-    /// A light-client checkpoint ending at height `top`, to start the program.
-    fn checkpoint(&mut self, top: u64) -> String;
+    /// A light-client checkpoint ending at height `top`, to start the
+    /// program, refusing forks deeper than `max_fork_depth` blocks: its tip,
+    /// and its borsh (hex), as `Initialize` carries it.
+    fn checkpoint(&mut self, top: u64, max_fork_depth: u64) -> String;
     /// Submit up to `max_blocks` block headers the program has not seen.
     fn relay(&mut self, max_blocks: u64) -> String;
 
     /// Open a vault with reserve address `reserve`. `collateral` is decimal;
     /// `terms_json` is `{ bond_bps, operator_fee_bps }`; `signature` is the
-    /// reserve wallet's `sign` of `reserve_message(market)`.
+    /// reserve wallet's `sign` of `reserve_message(market)`, or empty.
     fn register_vault(
         &mut self,
         market: u64,
@@ -72,12 +74,17 @@ pub trait ZxmrModule: Send + 'static {
     /// Report a spend of `vault`'s registered outputs.
     fn report_spend(&mut self, vault: u64, txid: String) -> String;
 
-    /// Submit any instruction, as JSON (`{ "op": "request_deposit", … }`).
+    /// Submit any instruction, as JSON (`{ "op": "request_deposit", … }`);
+    /// returns what the program returns.
     fn submit(&mut self, instruction_json: String) -> String;
     /// An instruction's borsh encoding, as hex.
     fn encode(&mut self, instruction_json: String) -> String;
-    /// The program's state, read from LEZ.
+    /// The program's root, read from LEZ: the light client's tip and the
+    /// bridge's globals.
     fn state(&mut self) -> String;
+    /// One of the program's records, read from LEZ: `kind` is `market`,
+    /// `vault`, `deposit`, `redemption` or `handover`; null if absent.
+    fn get(&mut self, kind: String, id: u64) -> String;
 
     fn on_context_ready(&mut self, _ctx: &RustModuleContext) {}
 }
@@ -163,7 +170,7 @@ impl Lez for LezClient {
     fn account(&self, id: &str) -> Result<Value> {
         let r = modules().lez_core.get_account_public(id).map_err(|e| format!("lez_core: {e}"))?;
         if r.is_empty() {
-            return Err(format!("no public account {id}"));
+            return Ok(Value::Null);
         }
         serde_json::from_str(&r).map_err(|e| e.to_string())
     }
@@ -219,6 +226,19 @@ impl ZxmrModuleImpl {
         let z = self.zxmr(None);
         reply(build(&z).and_then(|ix| z.submit(&ix)))
     }
+
+    fn get_record(&self, kind: &str, id: u64) -> Result<Value> {
+        let z = self.zxmr(None);
+        let json = |v: Option<Value>| v.unwrap_or(Value::Null);
+        Ok(match kind {
+            "market" => json(z.read(|p| p.bridge.market(id).and_then(|v| serde_json::to_value(v).ok()))?),
+            "vault" => json(z.read(|p| p.bridge.vault(id).and_then(|v| serde_json::to_value(v).ok()))?),
+            "deposit" => json(z.read(|p| p.bridge.deposit(id).and_then(|v| serde_json::to_value(v).ok()))?),
+            "redemption" => json(z.read(|p| p.bridge.redemption(id).and_then(|v| serde_json::to_value(v).ok()))?),
+            "handover" => json(z.read(|p| p.bridge.handover(id).and_then(|v| serde_json::to_value(v).ok()))?),
+            other => return Err(format!("unknown kind {other:?}")),
+        })
+    }
 }
 
 impl ZxmrModule for ZxmrModuleImpl {
@@ -263,21 +283,32 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn reserve_message(&mut self, market: u64) -> String {
-        reply(self.config.account_id().map(|a| reserve_message(market, &a)))
+        reply(self.zxmr(None).reserve_text(market))
     }
 
     fn evidence(&mut self, txid: String) -> String {
         reply(self.zxmr(None).evidence(&txid))
     }
 
-    fn checkpoint(&mut self, top: u64) -> String {
-        reply(self.zxmr(None).checkpoint(top))
+    fn checkpoint(&mut self, top: u64, max_fork_depth: u64) -> String {
+        let run = || -> Result<Value> {
+            let cp = self.zxmr(None).checkpoint(top, max_fork_depth)?;
+            let tip = cp.entries.last().ok_or("an empty checkpoint")?;
+            Ok(json!({
+                "height": tip.height,
+                "hash": hex::encode(tip.hash),
+                "network": format!("{:?}", cp.network),
+                "maxForkDepth": cp.max_fork_depth,
+                "borsh": hex::encode(borsh::to_vec(&cp).map_err(|e| e.to_string())?),
+            }))
+        };
+        reply(run())
     }
 
     fn relay(&mut self, max_blocks: u64) -> String {
         let z = self.zxmr(None);
         let run = || -> Result<Value> {
-            let from = z.state()?.chain.tip().height + 1;
+            let from = z.tip_height()? + 1;
             let to = z.height()?.min(from.saturating_add(max_blocks));
             for height in from..to {
                 z.submit(&z.header(height)?).map_err(|e| format!("header {height}: {e}"))?;
@@ -327,7 +358,7 @@ impl ZxmrModule for ZxmrModuleImpl {
         let z = self.zxmr(opt(&wallet_password).map(str::to_owned));
         let run = || {
             let payments: Vec<Payment> = serde_json::from_str(&payments_json).map_err(|e| format!("payments: {e}"))?;
-            z.submit(&z.justify_spend(vault, &txid, &payments, opt(&tx_key))?)
+            z.submit_all(&z.justify_spend(vault, &txid, &payments, opt(&tx_key))?)
         };
         reply(run())
     }
@@ -346,7 +377,11 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn state(&mut self) -> String {
-        reply(self.zxmr(None).state())
+        reply(self.zxmr(None).root().map(|r| r.head))
+    }
+
+    fn get(&mut self, kind: String, id: u64) -> String {
+        reply(self.get_record(&kind, id))
     }
 }
 
