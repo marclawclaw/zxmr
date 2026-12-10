@@ -6,9 +6,9 @@ use risc0_zkvm::{default_executor, ExecutorEnv};
 use zxmr_cycles_methods::{CYCLES_ACCEL_ELF, CYCLES_ELF};
 use zxmr_monero::sim::{SimChain, SimTxBuilder, SimWallet};
 
-mod lifecycle;
-
 include!("../../vectors.rs");
+
+mod lifecycle;
 
 fn vectors() -> Vectors {
     let mut rng = StdRng::seed_from_u64(7);

@@ -3,3 +3,8 @@
 [programs.zxmr]
 idl = "zxmr-idl.json"
 binary = "target/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/zxmr.bin"
+
+# The state attestation program (a Monero light client) markets name.
+[programs.attestation]
+idl = "attestation-idl.json"
+binary = "target/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/attestation.bin"

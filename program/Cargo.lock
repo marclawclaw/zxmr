@@ -9542,6 +9542,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zxmr_attestation_types"
+version = "0.1.0"
+dependencies = [
+ "borsh",
+ "sha2 0.10.9",
+ "zxmr-monero",
+]
+
+[[package]]
 name = "zxmr_program_core"
 version = "0.1.0"
 dependencies = [
@@ -9565,4 +9574,5 @@ dependencies = [
  "sha2 0.10.9",
  "zxmr-core",
  "zxmr-monero",
+ "zxmr_attestation_types",
 ]

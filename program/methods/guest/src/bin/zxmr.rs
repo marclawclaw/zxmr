@@ -1,9 +1,10 @@
-//! The zXMR program on LEZ: the bonded-vault bridge of `zxmr-core` and its
-//! Monero light client, kept in a root actor and one actor per record, moving
-//! zXMR and collateral with LEZ's token program. See `zxmr_program_types` for
-//! the messages, the state, the claims that carry records to the root, the
-//! token calls, and the prototype's trust assumptions (no proof-of-work
-//! check).
+//! The zXMR program on LEZ: the bonded-vault bridge of `zxmr-core`, kept in a
+//! root actor and one actor per record, moving zXMR and collateral with
+//! LEZ's token program, and reading Monero chain state from each market's
+//! attestation program (`attestation.rs`). See `zxmr_program_types` for the
+//! messages, the state, the claims that carry records to the root, the
+//! attestation reads, the token calls, and the prototype's trust assumptions
+//! (no proof-of-work check).
 //!
 //! A refused message panics: the transaction fails and changes nothing.
 
@@ -15,7 +16,8 @@ use zxmr_core::monero::store::Partial;
 use zxmr_core::Instruction;
 use zxmr_program_types::tokens::{ActorId, TokenPlan};
 use zxmr_program_types::{
-    applies, record_account, record_seed, state_seed, Checkpoint, Claim, Message, Root, State, Write, MAX_CLOCK_SKEW,
+    applies, attestation, record_account, record_seed, state_seed, AttestationClaims, AttestationMessage, Claim,
+    Message, Root, State, Write, MAX_CLOCK_SKEW,
 };
 
 lee_core::actor_entrypoint!(handle_message);
@@ -28,26 +30,19 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
     }
     assert_eq!(input.receiver, root_actor, "zxmr: messages go to the program's root actor");
     match message {
-        Message::Initialize { checkpoint, admin, tokens } => {
+        Message::Initialize { admin, tokens } => {
             assert!(input.pre_state.is_empty(), "zxmr: already initialized");
             require_signer(input, AccountId::new(admin));
-            let checkpoint: Checkpoint = borsh::from_slice(&checkpoint).expect("zxmr: checkpoint encoding");
-            let chain = checkpoint.chain().unwrap_or_else(|e| panic!("zxmr: checkpoint: {e:?}"));
-            let mut state = State::new(chain);
+            let mut state = State::new();
             // Markets' messages commit to this deployment.
             state.program.set_bridge_id(*program.value());
             let root = Root { head: state.program.head(), admin, tokens };
-            let mut response = Response::set_state(borsh::to_vec(&root).expect("encodes"));
-            for (key, value) in state.records() {
-                let write = value.map_or(Write::Delete, Write::Put);
-                response = response.send(apply_message(program, key, None, write));
-            }
-            response
+            Response::set_state(borsh::to_vec(&root).expect("encodes"))
         }
-        Message::Execute { caller, now, ix, claims } => {
+        Message::Execute { caller, now, ix, claims, attestation } => {
             require_signer(input, AccountId::new(caller));
             let ix: Instruction = borsh::from_slice(&ix).expect("zxmr: instruction encoding");
-            let (root, mut state) = load(input, &claims);
+            let (root, mut state) = load(input, &claims, attestation.as_ref());
             let out = state.execute(caller, now, ix).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
             let plan = root.tokens.effects(program.value(), &out.effects);
             // The bridge takes tokens only from its caller: never lend
@@ -56,7 +51,15 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
                 plan.calls.iter().all(|c| c.grant.is_none_or(|g| g.account == caller)),
                 "zxmr: an effect takes tokens from someone other than the caller"
             );
-            let response = finish(program, root, &state, claims);
+            let consulted = state.program.consulted();
+            let mut response = finish(program, root, &state, claims);
+            // The attestation state the run relied on must be that of the
+            // program the market names, which the bridge picked: check it
+            // there.
+            if let Some(att) = consulted {
+                let claims = attestation.expect("a run that consulted an attestation was given one");
+                response = response.send(expect_message(att, claims));
+            }
             send_all(input, response, plan)
                 .try_timestamp_window(now..now.saturating_add(MAX_CLOCK_SKEW))
                 .expect("zxmr: time window")
@@ -71,13 +74,16 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
     }
 }
 
-/// The root and a strict partial state holding the claimed records.
-fn load(input: &ReceiveInput, claims: &[Claim]) -> (Root, State) {
+/// The root and a strict partial state holding the claimed records, reading
+/// the claimed attestation state.
+fn load(input: &ReceiveInput, claims: &[Claim], attestation: Option<&AttestationClaims>) -> (Root, State) {
     assert!(!input.pre_state.is_empty(), "zxmr: not initialized");
     let root: Root = borsh::from_slice(&input.pre_state).expect("zxmr: root encoding");
-    let mut state = State::partial(root.head.clone());
+    let view = attestation.map(|a| a.view().unwrap_or_else(|e| panic!("zxmr: {e}")));
+    let mut state = State::partial(root.head.clone(), view);
     for (i, c) in claims.iter().enumerate() {
         assert!(i == 0 || claims[i - 1].key < c.key, "zxmr: claims must be in strictly increasing key order");
+        assert!(!zxmr_program_types::is_chain_key(&c.key), "zxmr: claim {i} is an attestation record");
         state.load(&c.key, c.value.as_deref()).unwrap_or_else(|e| panic!("zxmr: claim {i}: {e:?}"));
     }
     state.make_strict();
@@ -94,6 +100,13 @@ fn finish(program: AccountId, mut root: Root, state: &State, claims: Vec<Claim>)
         response = response.send(apply_message(program, key, expect, write));
     }
     response
+}
+
+/// The read-only check of `claims` against the attestation program
+/// `program`'s root, which checks its records in turn.
+fn expect_message(program: [u8; 32], claims: AttestationClaims) -> SyncMessage {
+    let to = Actor::new(AccountId::new(attestation::state_account(&program)), AccountId::new(program));
+    SyncMessage::new(to, &AttestationMessage::Expect { root: claims.root, claims: claims.claims })
 }
 
 /// The token calls of `plan`, after what `response` sends. A call lending a

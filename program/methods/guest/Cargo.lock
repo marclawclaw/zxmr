@@ -2433,6 +2433,8 @@ dependencies = [
  "lee_core",
  "risc0-zkvm",
  "zxmr-core",
+ "zxmr-monero",
+ "zxmr_attestation_types",
  "zxmr_program_types",
 ]
 
@@ -2451,6 +2453,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zxmr_attestation_types"
+version = "0.1.0"
+dependencies = [
+ "borsh",
+ "sha2",
+ "zxmr-monero",
+]
+
+[[package]]
 name = "zxmr_program_types"
 version = "0.1.0"
 dependencies = [
@@ -2458,4 +2469,5 @@ dependencies = [
  "sha2",
  "zxmr-core",
  "zxmr-monero",
+ "zxmr_attestation_types",
 ]

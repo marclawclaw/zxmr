@@ -1,19 +1,32 @@
-# zxmr: the LEZ program
+# zxmr: the LEZ programs
 
-The bridge (`zxmr_core::Program`: the `Bridge` state machine plus the Monero
-light client) as a LEZ v0.4.1 actor program. Clients use SPEL v0.8.1's `spel`
-CLI or LEZ's wallet; the program does not depend on SPEL.
+Two LEZ v0.4.1 actor programs, built from one guest crate. Clients use SPEL
+v0.8.1's `spel` CLI or LEZ's wallet; the programs do not depend on SPEL.
+
+* **`zxmr`, the bridge** (`zxmr_core::Program`: the `Bridge` state machine).
+  It holds markets, vaults, deposits and redemptions, and moves zXMR and
+  collateral through LEZ's token programs.
+* **`attestation`, a state attestation program**: a Monero light client
+  (`zxmr_monero::attestation::Attestation`). Anyone submits headers and the
+  heaviest chain wins; anyone prunes forks deeper than its bound. Each
+  market names one attestation program when it opens, for good; the bridge
+  reads the chain from it and from no other. Deploy as many as there are
+  configurations curators want; see
+  [the market's attestation](../docs/curated-markets.md#the-markets-attestation)
+  for what a curator checks.
 
 > **Prototype.** It differs from the design in the main README:
 >
-> * **No proof of work: insecure.** Anyone may submit headers
->   (`SubmitHeader`), and the heaviest chain wins, but their proof of work is
->   **not checked** (`UncheckedPow` accepts any). So anyone can forge a chain
->   heavier than Monero's, with blocks holding whatever transactions they like,
->   and mint zXMR against payments that never happened. Linkage, median
->   timestamps and difficulty are still checked. The design target is header
->   verification by LEZ nodes (RandomX is far beyond a program's cycle
->   budget).
+> * **No proof of work: insecure.** The attestation program is built with
+>   `PowMode::Unchecked` (fixed in its code and published in its config), so
+>   it does **not check** proofs of work. Anyone can forge a chain heavier
+>   than Monero's, with blocks holding whatever transactions they like, and
+>   mint zXMR against payments that never happened in every market that
+>   names it. Linkage, median timestamps and difficulty are still checked.
+>   The bridge accepts an `Unchecked` attestation only because its guest is
+>   built with `zxmr-core`'s `devnet` feature; without it, `OpenMarket`
+>   refuses one (`UncheckedPow`). The design target is header verification
+>   by LEZ nodes (RandomX is far beyond a program's cycle budget).
 > * **Token programs chosen at `Initialize`.** zXMR and collateral are tokens
 >   of LEZ's token program, and users hold them through the ATA program
 >   (`lez-programs` at `73b901e`, branch `refactor/lez-v0.4.x`). The admin
@@ -23,14 +36,16 @@ CLI or LEZ's wallet; the program does not depend on SPEL.
 
 | Path | What |
 | --- | --- |
-| `zxmr_program_types/` | The message, the root, the state and its records, the PDAs, the dry run, and the token calls of the bridge's effects (`tokens`). No LEZ or risc0 dependency (`no_std` + `alloc`; `std` adds the dry run), so a client such as the Logos core module builds and dry-runs messages with it alone. The guest uses it. |
+| `attestation_types/` | The attestation program's message, `Checkpoint`, claims, PDAs and dry run (`zxmr_attestation_types`). `no_std` + `alloc`. |
+| `zxmr_program_types/` | The bridge's message, the root, the state and its records, the dry run (bridge and attestation together), and the token calls of the bridge's effects (`tokens`); re-exports `zxmr_attestation_types` as `attestation`. No LEZ or risc0 dependency (`no_std` + `alloc`; `std` adds the dry run), so a client such as the Logos core module builds and dry-runs messages with it alone. Its `devnet` feature (`zxmr-core/devnet`) accepts `Unchecked` attestations, as the guest does: a client must enable it to dry-run against this guest. |
 | `zxmr_program_core/` | `zxmr_program_types` re-exported, and `devnet`, a synthetic Monero chain, for host tools and tests. |
-| `methods/guest/src/bin/zxmr.rs` | The guest: `lee_core::actor_entrypoint!` over `Message`. |
-| `methods/` | Builds the guest with `risc0_build` (locally, no Docker). |
-| `smoke/` | Deploys the guest with the token and ATA programs to a sequencer and drives it end to end, dry-running each message for its claims and token accounts. |
-| `examples/` (`zxmr_devnet`) | Encodes checkpoints, headers and instructions; derives the root account; decodes the root. |
+| `methods/guest/src/bin/zxmr.rs` | The bridge's guest: `lee_core::actor_entrypoint!` over `Message`. |
+| `methods/guest/src/bin/attestation.rs` | The attestation program's guest, over `AttestationMessage`. |
+| `methods/` | Builds both guests with `risc0_build` (locally, no Docker). |
+| `smoke/` | Deploys both guests with the token and ATA programs to a sequencer and drives them end to end, dry-running each message for its claims and token accounts. |
+| `examples/` (`zxmr_devnet`) | Encodes checkpoints, headers and instructions; derives the root accounts; decodes the roots. |
 | `cycles/` | Times the Monero checks and each instruction, state handling included, in the RISC Zero executor. |
-| `zxmr-idl.json` | SPEL IDL of `Message` (`make idl`). |
+| `zxmr-idl.json`, `attestation-idl.json` | SPEL IDLs of `Message` and `AttestationMessage` (`make idl`). |
 
 ## Interface
 
@@ -40,21 +55,24 @@ A program is addressed by its **program account**: the header account
 `spel deploy` (or the program loader) prints, not its ImageID. Each deploy is
 a new program with its own state.
 
-The state is kept in many accounts, all public PDAs of the program, as
-`SHA-256("/LEE/v0.2/AccountId/PDA/" ‖ [0u8; 8] ‖ program ‖ seed)`:
+Each program keeps its state in many accounts, all public PDAs of the
+program, as `SHA-256("/LEE/v0.2/AccountId/PDA/" ‖ [0u8; 8] ‖ program ‖ seed)`:
 
 * the **root** (`state_account`, `zxmr_devnet state-account <program>`),
-  seed `"state"` zero-padded to 32 bytes, holds the small `Root`: the light
-  client's tip and how far down its height index reaches, the bridge's next
-  identifier and the light client's stalls, and the admin. Every message from
-  a transaction goes to the actor `(root, program)`: it is the transaction's
-  **root**, so `root_mention` is its index in the account list.
+  seed `"state"` zero-padded to 32 bytes. The bridge's holds the small
+  `Root`: the bridge's next identifier and id, the admin and the token
+  programs. The attestation's holds its `AttestationHead`: the light
+  client's tip and how far down its height index reaches, its config and its
+  stall history. Every message from a transaction goes to the actor
+  `(root, program)`: it is the transaction's **root**, so `root_mention` is
+  its index in the account list.
 * each **record** (`record_account`), seed `SHA-256(key)`, holds one record:
-  a market, a vault, a deposit, a registered output, a header, the main
-  chain's difficulty window... Its data is the record's borsh; an
-  absent record has none. A record's *stored key* is its table's tag byte then
-  the borsh of its key (tags in `zxmr_monero::chain::tags`,
-  `zxmr_core::tags`, `zxmr_program_types::tags`).
+  a market, a vault, a deposit, a registered output (the bridge's); a
+  header, the main chain's difficulty window, an orphan marker (the
+  attestation's). Its data is the record's borsh; an absent record has none.
+  A record's *stored key* is its table's tag byte then the borsh of its key
+  (tags in `zxmr_monero::chain::tags`, below `0x10`, for the attestation;
+  `zxmr_core::tags` and `zxmr_program_types::tags` for the bridge).
 
 An actor reads only its own state, so a message carries **claims**, the
 stored key and value of every record it uses, in key order. The root loads
@@ -67,61 +85,112 @@ transaction.
 
 A client finds the claims with a **dry run**: it runs the message on a
 partial state, fetching each record the run asks for from the sequencer, and
-again until it asks for nothing new (`zxmr_program_types::dry_run`, over
-`zxmr_monero::store::run_loading`); the records the last run used are the
-claims. The transaction declares the root, each claimed record's account
-(without authority, with `PublicAccountEvidence::Pda { program, seed }`) and
-the caller. Anyone may thus submit headers, and a header needs only about
-four records: the main window, the new entry, the height index slot and a
-seed. The light client keeps 21,600 blocks (about 30 days) in its height
-index and prunes what falls below. Forks may start up to `max_fork_depth`
-blocks below the tip, set in the `Checkpoint` at `Initialize` and fixed for the
-deployment (the devnet uses 50); a header on a deeper fork is refused
-(`ForkTooDeep`). Anyone may then delete the fork's blocks with the
-`PruneFork { blocks }` instruction, sent through `Execute` like any other: it
-claims each block's entry and branch record, deletes both and writes a
-small marker record (its hash and height) for good, skips a hash already gone,
-and refuses (`NotPrunable`) a main-chain block or a fork still within the
-bound. Main-chain blocks are never pruned this way, and evidence must be in
-the main chain, so nothing a deposit or a justification needs can go; the
-marker keeps a pruned block reading as orphaned, which is what undoing a
-justified spend that a reorganisation replaced needs. A header timestamped
-more than two hours after the message's `now` is refused
-(`TimestampTooLate`).
+again until it asks for nothing new (`zxmr_program_types::dry_run`,
+`attestation::dry_run`, over `zxmr_monero::store::run_loading`); the records
+the last run used are the claims. The transaction declares the root, each
+claimed record's account (without authority, with
+`PublicAccountEvidence::Pda { program, seed }`) and the caller.
 
-The `Checkpoint` also names the Monero network; `OpenMarket` must declare the
-same (`WrongNetwork` otherwise). At `Initialize` the program sets the bridge's
-id to its own account, so every market's messages (`reserve_message`,
-`deposit_message`, `spend_message`, `surplus_message`) commit to this
-deployment, its network and the market (`zxmr_core::market_domain`); clients
-read a market's `domain` from its record or compute it.
-
-### Messages
-
-The message is borsh of `zxmr_program_types::Message`, a `u8` tag then the
-fields:
+### The attestation program
 
 | Tag | Message | Fields |
 | --- | --- | --- |
-| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`: entries, seeds, `max_fork_depth: u64`), `admin: AccountId`, `tokens: TokenPrograms` (the token program's account, then the ATA program's) |
-| 1 | `Execute` | `caller: AccountId`, `now: u64` (ms), `ix: Vec<u8>` (borsh of `zxmr_core::Instruction`), `claims: Vec<Claim>` |
+| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`: entries, seeds, `max_fork_depth: u64`, `network`), `now: u64` |
+| 1 | `Submit` | `now: u64`, `header: Vec<u8>`, `tx_root: [u8; 32]`, `tx_count: u64`, `claims: Vec<Claim>` |
+| 2 | `Prune` | `blocks: Vec<[u8; 32]>`, `claims: Vec<Claim>` |
+| 3 | `Expect` | `root: Vec<u8>` (borsh of `AttestationHead`), `claims: Vec<Claim>`: check, change nothing |
+| 4 | `Apply` | `key`, `expect`, `write`: from the root to a record only |
+| 5 | `Check` | `key`, `value`: from the root to a record only, for `Expect` |
+
+It has no admin and no setting anyone can change. `Initialize` (anyone,
+once) fixes everything into the **config**
+(`zxmr_monero::attestation::AttestationConfig`): the network, the checkpoint
+(height, hash, cumulative difficulty), `max_fork_depth`, the retention
+(21,600 blocks, about 30 days), the proof-of-work mode (the code's: `POW` in
+`attestation.rs`) and the clock's unit. The config's hash
+(`AttestationConfig::hash`, keccak of a tag and its borsh) is what a market
+names; `zxmr_devnet decode-attestation <hex>` prints it from the root. Deploy
+it immutable (`immutable` in the program header) and publish its image id:
+LEZ v0.4.1 gives programs no way to check either, so a curator checks them
+in the program loader (see the curated-markets document).
+
+A header (`Submit`) needs only about four records: the main window, the new
+entry, the height index slot and a seed. A header timestamped more than two
+hours after the message's `now` is refused (`TimestampTooLate`), and `now`
+is bounded by the transaction's validity window as for the bridge (see
+Time). Each header that advances the tip records, in the root's stall
+history, the LEZ time it did so and any catch-up after a stall, which is
+what the bridge's deadlines read. Forks may start up to `max_fork_depth`
+blocks below the tip; a header on a deeper fork is refused (`ForkTooDeep`).
+Anyone may then delete the fork's blocks with `Prune`: it claims each
+block's entry and branch record, deletes both and writes a small marker
+record (its hash and height) for good, skips a hash already gone, and
+refuses (`NotPrunable`) a main-chain block or a fork still within the
+bound. Main-chain blocks are never pruned this way, and evidence must be in
+the main chain, so nothing a deposit or a justification needs can go; the
+marker keeps a pruned block reading as orphaned.
+
+### How the bridge reads an attestation
+
+A bridge instruction that needs the chain (a proof's block, confirmations,
+the stall clock of a deadline) runs on a read-only copy of the market's
+attestation: `Execute.attestation` carries its root and the records the run
+reads (`AttestationClaims`), and the bridge loads them strictly as it loads
+its own. After the run, the bridge's root sends one synchronous message,
+`AttestationMessage::Expect { root, claims }`, to the actor
+`(state_account(p), p)`, where `p` is the program the **stored market**
+names (`ChainSource::program`), never one the message names. The
+attestation's root checks it holds `root`, then sends each claimed record a
+`Check { key, value }` with its seed, which also admits an absent record.
+Anything false fails the whole transaction. An instruction that did not
+consult the attestation ignores the field; a run that would read two
+attestations is refused (`MixedAttestations`).
+
+The client finds what to send with the same dry run: `dry_run(root,
+attestation_head, fetch, f)` routes keys below `0x10` to the attestation and
+returns `consulted` (the program read) and the attestation's claims. The
+transaction declares the attestation program's root and claimed records
+(no authority, no evidence) besides the bridge's accounts.
+
+The market's attestation is fixed: there is no instruction to change it.
+`OpenMarket` names it (`AttestationChoice { program, config, image_id,
+exposure_cap }`) and checks that the config it reads has that hash, that its
+network is the market's and that its proof-of-work mode is acceptable. The
+market's domain, which every operator's and user's signed or proven message
+commits to (`reserve_message`, `deposit_message`, `spend_message`,
+`surplus_message`), is a hash of the bridge's id (set at `Initialize` to its
+own account), the network, the market id and the attestation program and
+config (`zxmr_core::market_domain`); clients read a market's `domain` from
+its record or compute it. A deposit is refused when it would take the zXMR
+backed by the market's attestation program, over all markets, past the
+market's `exposure_cap` (`OverExposure`).
+
+### Messages
+
+The bridge's message is borsh of `zxmr_program_types::Message`, a `u8` tag
+then the fields:
+
+| Tag | Message | Fields |
+| --- | --- | --- |
+| 0 | `Initialize` | `admin: AccountId`, `tokens: TokenPrograms` (the token program's account, then the ATA program's) |
+| 1 | `Execute` | `caller: AccountId`, `now: u64` (ms), `ix: Vec<u8>` (borsh of `zxmr_core::Instruction`), `claims: Vec<Claim>`, `attestation: Option<AttestationClaims>` |
 | 2 | `CreateToken` | `market: u64`, `holding: AccountId`: create the market's zXMR token (see Tokens) |
 | 3 | `Apply` | `key: Vec<u8>`, `expect: Option<Vec<u8>>`, `write: Write`: from the root to a record only |
 
 `AccountId` is 32 bytes, `Vec<u8>` a `u32` LE length then the bytes, a
-`Claim` its `key: Vec<u8>` then `value: Option<Vec<u8>>`. So `Execute` is
+`Claim` its `key: Vec<u8>` then `value: Option<Vec<u8>>`, an
+`AttestationClaims` its `root: Vec<u8>` then `claims: Vec<Claim>`. So
+`Execute` is
 
 ```text
-0x01 ‖ caller (32) ‖ now (u64 LE) ‖ len(ix) (u32 LE) ‖ ix ‖ count (u32 LE) ‖ claims
+0x01 ‖ caller (32) ‖ now (u64 LE) ‖ len(ix) (u32 LE) ‖ ix ‖ count (u32 LE) ‖ claims ‖ (0x00 | 0x01 ‖ attestation)
 ```
 
-`Initialize` declares the root and the accounts of the records the
-checkpoint starts with (`State::new(chain).records()`): the tip's entry and
-height index slot, the main window and the seeds.
+`Initialize` declares the root, with its PDA evidence, and writes it alone.
 
 ### Signers
 
-The `caller` of `Execute` and the `admin` of `Initialize` must
+The `caller` of the bridge's `Execute` and the `admin` of its `Initialize` must
 sign the transaction, and their actor under this program,
 `(caller, program)`, must be in the access list as a signer
 (`Authority::Signer`): the guest checks that this actor is among the root
@@ -132,7 +201,8 @@ yet only if the account is *admitted*: it signed, the transaction carries
 evidence for it (`PublicAccountEvidence::Pda { program, seed }`), or the
 program sending the message granted a seed that derives it. The root PDA is
 the one account that needs evidence, once, in `Initialize`, because it is the
-root of that transaction and nothing can grant its seed. Every record is
+root of that transaction and nothing can grant its seed (the same holds for
+the attestation's root, at its `Initialize`). Every record is
 admitted by the root's `Apply`, which grants the record's seed
 (`with_pda_seeds`), so a message that creates records needs them declared but
 carries no evidence. The token accounts the program creates (a market's zXMR
@@ -140,7 +210,8 @@ definition, its escrows, users' associated holdings) are admitted the same
 way, by the seed of the program that creates them. The `lez_core` module,
 which cannot attach evidence, can therefore send every message except
 `Initialize`; the smoke client sends all of them this way (checked on a local
-v0.4.1 sequencer).
+v0.4.1 sequencer). An attestation's records are admitted the same way, by
+its root's `Apply` or `Check`.
 
 ### Tokens
 
@@ -205,15 +276,19 @@ since the Unix epoch) in `Execute`, and the program sets the transaction's
 validity window to blocks stamped in `[now, now + 120 s)`. The sequencer
 rejects the transaction outside it, so `now` is at most two minutes behind
 the block's time. Pick `now` a few seconds behind the wall clock. The bridge
-uses milliseconds throughout (`Program::new(chain, 1000)`): market
-timelocks, deadlines and Monero header timestamps (seconds × 1000).
+uses milliseconds throughout (`Program::new(1000)`): market timelocks,
+deadlines and Monero header timestamps (seconds × 1000). The attestation
+program takes `now` the same way, in `Initialize` and `Submit`, and its
+config records the unit; a market refuses an attestation whose unit is not
+the bridge's.
 
 ### State
 
-The root's actor state under the program is borsh of `Root`; each record's
-is borsh of the record. Read one with the sequencer's JSON-RPC `getAccount`
-(params `["<account, base58>"]`) or `getAccountView` on the actor
-`(account, program)`; `zxmr_devnet decode <hex>` summarizes the root.
+The bridge's root actor state is borsh of `Root`, the attestation's borsh of
+`AttestationHead`; each record's is borsh of the record. Read one with the
+sequencer's JSON-RPC `getAccount` (params `["<account, base58>"]`) or
+`getAccountView` on the actor `(account, program)`; `zxmr_devnet decode
+<hex>` and `decode-attestation <hex>` summarize the roots.
 
 ## Measured (LEZ v0.4.1, local standalone sequencer)
 
@@ -305,29 +380,39 @@ as the program is built, and one without.
 | Inclusion proof | 37,363 | 37,363 |
 
 Each instruction as the root runs it (accelerated guest): loading the
-records a dry run claimed into a strict partial state, `Program::execute`,
-and collecting the changed records and the new head. Before the split, the
-whole state (118 to 129 KB) was decoded and re-encoded instead:
+records a dry run claimed into a strict partial state (for a bridge
+instruction that reads the chain, the attestation's root and records too),
+running it, and collecting the changed records and the new head. The
+attestation's `Submit` and `Prune` run in its own program. Before the first
+split, the whole state (118 to 129 KB) was decoded and re-encoded instead:
 
-| Instruction | Records claimed | Load | Execute | Write back | Before: decode + encode |
+| Instruction | Records claimed (+ attestation's read) | Load | Execute | Write back | Before: decode + encode |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `SubmitHeader` | 4 (11.9 KB) | 68,086 | 102,223 | 52,043 | 2,408,823 (execute 502,499) |
-| `PruneFork` (3 fork blocks) | 9 (36.0 KB) | 204,236 | 45,133 | 4,031 | — |
-| `OpenMarket` | 1 | 5,218 | 2,724 | 2,976 | 2,412,526 |
-| `SetPrice` | 1 | 10,708 | 2,445 | 4,042 | 2,418,742 |
-| `RegisterVault` | 4 | 13,040 | 2,804,828 | 4,274 | 2,569,976 |
-| `RequestDeposit` | 4 | 17,656 | 78,543 | 6,418 | 2,424,646 |
-| `ProveDeposit` | 9 | 26,119 | 2,927,942 | 8,571 | 2,519,831 |
-| `RegisterDepositKeyImage` | 6 | 23,057 | 3,100,088 | 5,933 | 2,682,555 |
-| `RequestRedemption` | 4 | 18,089 | 1,925,347 | 6,008 | 2,682,523 |
-| `JustifySpend` (a redemption and change) | 14 | 40,333 | 8,803,975 | 14,959 | 2,620,844 |
-| `OpenJustification` | 6 | 25,544 | 123,702 | 3,072 | — |
-| `ClaimSpendOutput` (the redemption's payment proof) | 4 | 25,346 | 2,866,720 | 3,701 | — |
-| `ClaimSpendOutput` (the change's receiver proof) | 3 | 23,244 | 2,861,463 | 3,865 | — |
-| `RegisterChangeKeyImage` | 5 | 26,321 | 3,098,940 | 4,532 | — |
-| `SettleJustification` | 14 | 43,423 | 30,225 | 15,512 | — |
+| attestation `Submit` | 4 (11.9 KB) | 68,222 | 123,419 | 52,133 | 2,408,823 (execute 502,499) |
+| attestation `Prune` (3 fork blocks) | 12 (36.1 KB) | 207,614 | 50,255 | 6,375 | — |
+| `OpenMarket` | 1 | 9,964 | 21,927 | 2,990 | 2,412,526 |
+| `SetPrice` | 1 | 13,074 | 2,464 | 5,102 | 2,418,742 |
+| `RegisterVault` | 4 | 15,394 | 2,817,095 | 3,774 | 2,569,976 |
+| `RequestDeposit` | 5 | 20,968 | 79,836 | 7,357 | 2,424,646 |
+| `ProveDeposit` | 7 + 2 | 34,563 | 2,923,719 | 9,670 | 2,519,831 |
+| `RegisterDepositKeyImage` | 6 | 25,998 | 3,101,038 | 5,433 | 2,682,555 |
+| `RequestRedemption` | 5 | 21,691 | 1,926,962 | 6,768 | 2,682,523 |
+| `JustifySpend` (a redemption and change) | 12 + 2 | 44,575 | 8,815,644 | 14,209 | 2,620,844 |
+| `OpenJustification` | 4 + 2 | 29,823 | 124,123 | 2,194 | — |
+| `ClaimSpendOutput` (the redemption's payment proof) | 4 | 24,707 | 2,857,635 | 2,823 | — |
+| `ClaimSpendOutput` (the change's receiver proof) | 3 | 22,600 | 2,880,307 | 2,987 | — |
+| `RegisterChangeKeyImage` | 5 | 25,667 | 3,098,985 | 3,654 | — |
+| `SettleJustification` | 12 + 2 | 47,669 | 30,542 | 14,762 | — |
 
-`PruneFork` costs about 85k cycles a block, nearly all of it loading the
+A bridge instruction that reads the chain loads the attestation's root and
+about two records (the block's entry and the height index slot): some
+thousands of cycles more than when the bridge held the chain. `OpenMarket`
+now reads the attestation's config and records the exposure, about 20k
+more; `RequestDeposit` claims the exposure record too. The read's other
+cost, the `Expect` message and a `Check` per record in the attestation
+program, is in the gas measured on the sequencer.
+
+`Prune` costs about 85k cycles a block, nearly all of it loading the
 block's branch record (its 12 KB difficulty window) to read where the branch
 starts, so a call within the cap can prune about a hundred blocks.
 
@@ -388,7 +473,7 @@ whole gas limit, not the cycles it used.
 Needs the RISC Zero toolchain (`rzup`; r0vm 3.x) for the guest. No Docker.
 
 ```sh
-make guest   # target/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/zxmr.bin
+make guest   # target/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/{zxmr,attestation}.bin
 make test
 make idl     # needs SPEL v0.8.1's `spel` on PATH
 ```
@@ -427,20 +512,27 @@ Then, from here:
 make smoke PAYER=7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain LEZ_PROGRAMS=<lez-programs checkout>
 ```
 
-It deploys the three guests (about six minutes: one segment per 15 s block),
-initializes from a synthetic checkpoint whose tip is the wall clock, submits
-two headers, creates a collateral token and mints it to the payer through
-the token program, creates market 1's zXMR token, opens the market (stake
-in), proposes and executes an operator approval, sets a price, registers a
-vault (collateral in), requests a deposit (bond in), cancels it once it lapses
-(the bond out, to the operator), withdraws collateral (out), and checks the
-records and token balances. Each message is dry-run first for its claims and
-token accounts.
-`PROGRAMS="- <token> <ata>"` reuses the token programs and deploys a fresh
-zxmr: a program initializes once, so with its address the run stops at
-`Initialize`.
+It deploys the four guests immutable and reads back their image ids from
+the program loader, initializes the attestation from a synthetic checkpoint
+whose tip is the wall clock and submits headers to it, initializes the
+bridge, creates a collateral token and mints it to the payer through the
+token program, creates market 1's zXMR token, opens the market on the
+attestation (stake in, an exposure cap of 100 XMR), proposes and executes an
+operator approval, sets a price and registers a vault (collateral in). Then
+a full deposit: it requests one (bond in), pays the reserve on the simulated
+chain, submits the block holding the payment and one more, proves the
+payment (`ProveDeposit`, reading the attestation) and registers the key
+image (zXMR minted). A second deposit lapses: once the attestation's clock
+allows, it is cancelled (the bond out, to the operator), and collateral is
+withdrawn (out). It checks the records and token balances on the way. Each
+message is dry-run first for its claims, its attestation claims and token
+accounts.
+`PROGRAMS="- - <token> <ata>"` reuses the token programs and deploys fresh
+zxmr and attestation programs: a program initializes once, so with their
+addresses the run stops at `Initialize`.
 
-`spel.toml` names the IDL and the binary for SPEL's `spel`; add the deployed
-`address` to it. Only `spel generate-idl` (`make idl`) has been run against
-this program so far. `zxmr-idl.json` is kept by hand to match `Message`
-(SPEL is not installed here).
+`spel.toml` names the IDLs and the binaries for SPEL's `spel`; add the
+deployed `address`es to it. Only `spel generate-idl` (`make idl`) has been
+run against these programs so far. `zxmr-idl.json` and
+`attestation-idl.json` are kept by hand to match `Message` and
+`AttestationMessage` (SPEL is not installed here).

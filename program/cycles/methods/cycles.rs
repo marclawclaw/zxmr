@@ -88,49 +88,75 @@ fn main() {
         black_box(v.inclusion.block(&v.tx_hash).unwrap());
     });
 
-    // Whole instructions, as the program's root runs them: load the records
-    // claimed into a strict partial state, execute, and collect what changed
+    // Whole instructions, as each program's root runs them: load the
+    // records claimed into a strict partial state (for the bridge, the
+    // attestation's state it reads too), execute, and collect what changed
     // and the new head.
     let steps: Vec<u8> = env::read();
     let steps: Vec<Step> = borsh::from_slice(&steps).unwrap();
     for step in steps {
-        use zxmr_monero::store::Partial;
-        let mut program: Option<zxmr_core::Program> = None;
-        let bytes: usize = step.claims.iter().map(|(k, v)| k.len() + v.as_ref().map_or(0, Vec::len)).sum();
-        time(&format!("{}: load {} records ({} B)", step.name, step.claims.len(), bytes), &mut || {
-            let head: zxmr_core::ProgramHead = borsh::from_slice(&step.head).unwrap();
-            let mut p = zxmr_core::Program::partial(head);
-            for (k, v) in &step.claims {
-                p.load(k, v.as_deref()).unwrap();
+        use zxmr_monero::{attestation::Attestation, store::Partial};
+        let size = |c: &[(Vec<u8>, Option<Vec<u8>>)]| c.iter().map(|(k, v)| k.len() + v.as_ref().map_or(0, Vec::len)).sum::<usize>();
+        let read = step.attestation.as_ref().map_or(0, |(_, c)| c.len());
+        let bytes = size(&step.claims) + step.attestation.as_ref().map_or(0, |(h, c)| h.len() + size(c));
+        let label = format!("{}: load {} + {} records ({} B)", step.name, step.claims.len(), read, bytes);
+        let attestation = |head: &[u8], claims: &[(Vec<u8>, Option<Vec<u8>>)]| {
+            let mut a = Attestation::partial(borsh::from_slice(head).unwrap());
+            for (k, v) in claims {
+                a.load(k, v.as_deref()).unwrap();
             }
-            p.make_strict();
-            program = Some(p);
-        });
-        let mut program = program.unwrap();
-        let ix: zxmr_core::Instruction = borsh::from_slice(&step.instruction).unwrap();
-        let ctx = zxmr_core::Context { caller: step.caller, now: step.now, monero_tip: None };
-        let mut ix = Some(ix);
-        time(&format!("{}: execute", step.name), &mut || {
-            program.execute(&ctx, ix.take().unwrap(), &zxmr_monero::sim::UncheckedPow).unwrap();
-        });
-        let mut changed = 0;
-        time(&format!("{}: write back", step.name), &mut || {
-            let mut changes = Vec::new();
-            program.changes(&mut changes);
-            changed = changes.len();
-            black_box((changes, borsh::to_vec(&program.head()).unwrap()));
-        });
-        time(&format!("{}: {} of the records written", step.name, changed), &mut || {});
+            a.make_strict();
+            a
+        };
+        if step.kind == 0 {
+            let mut loaded: Option<(zxmr_core::Program, Option<Attestation>)> = None;
+            time(&label, &mut || {
+                let head: zxmr_core::ProgramHead = borsh::from_slice(&step.head).unwrap();
+                let mut p = zxmr_core::Program::partial(head);
+                for (k, v) in &step.claims {
+                    p.load(k, v.as_deref()).unwrap();
+                }
+                p.make_strict();
+                let view = step.attestation.as_ref().map(|(h, c)| attestation(h, c));
+                loaded = Some((p, view));
+            });
+            let (mut program, view) = loaded.unwrap();
+            let ix: zxmr_core::Instruction = borsh::from_slice(&step.instruction).unwrap();
+            let ctx = zxmr_core::Context { caller: step.caller, now: step.now };
+            let mut ix = Some(ix);
+            time(&format!("{}: execute", step.name), &mut || {
+                program.execute(&ctx, ix.take().unwrap(), view.as_ref()).unwrap();
+            });
+            let mut changed = 0;
+            time(&format!("{}: write back", step.name), &mut || {
+                let mut changes = Vec::new();
+                program.changes(&mut changes);
+                changed = changes.len();
+                black_box((changes, borsh::to_vec(&program.head()).unwrap()));
+            });
+            time(&format!("{}: {} of the records written", step.name, changed), &mut || {});
+        } else {
+            let mut loaded: Option<Attestation> = None;
+            time(&label, &mut || loaded = Some(attestation(&step.head, &step.claims)));
+            let mut att = loaded.unwrap();
+            time(&format!("{}: execute", step.name), &mut || {
+                if step.kind == 1 {
+                    let (header, root, count): (Vec<u8>, [u8; 32], u64) = borsh::from_slice(&step.instruction).unwrap();
+                    att.submit_header(&header, &root, count, step.now).unwrap();
+                } else {
+                    let blocks: Vec<[u8; 32]> = borsh::from_slice(&step.instruction).unwrap();
+                    att.prune_fork(&blocks).unwrap();
+                }
+            });
+            let mut changed = 0;
+            time(&format!("{}: write back", step.name), &mut || {
+                let mut changes = Vec::new();
+                att.changes(&mut changes);
+                changed = changes.len();
+                black_box((changes, borsh::to_vec(&att.head()).unwrap()));
+            });
+            time(&format!("{}: {} of the records written", step.name, changed), &mut || {});
+        }
     }
     env::commit(&out);
-}
-
-#[derive(borsh::BorshDeserialize)]
-struct Step {
-    name: String,
-    head: Vec<u8>,
-    claims: Vec<(Vec<u8>, Option<Vec<u8>>)>,
-    caller: [u8; 32],
-    now: u64,
-    instruction: Vec<u8>,
 }

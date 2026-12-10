@@ -11,7 +11,7 @@ default = []
 devnet = ["dep:monero-oxide"]
 
 [dependencies]
-zxmr_program_types = { path = "../zxmr_program_types" }
+zxmr_program_types = { path = "../zxmr_program_types", features = ["devnet"] }
 zxmr-core = { path = "../../crates/zxmr-core" }
 zxmr-monero = { path = "../../crates/zxmr-monero" }
 borsh = { version = "1.5", features = ["derive"] }
