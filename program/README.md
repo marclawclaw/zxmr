@@ -113,14 +113,19 @@ The `caller` of `Execute` and `Fund`, and the `admin` of `Initialize`, must
 sign the transaction, and their actor under this program,
 `(caller, program)`, must be in the access list as a signer
 (`Authority::Signer`): the guest checks that this actor is among the root
-grants. The root and the records are listed without authority, each with its
-PDA's admission evidence (`PublicAccountEvidence::Pda { program, seed }`),
-which a transaction needs for every PDA it creates.
+grants. The root and the records are listed without authority.
 
-The `lez_core` module's `send_generic_public_transaction` cannot attach PDA
-evidence, which a message needs for each record it creates (a new market,
-vault, request, header...). Until it can, such messages go through the smoke
-client's path (raw transactions) or SPEL.
+A transaction may deliver a message to a public account that does not exist
+yet only if the account is *admitted*: it signed, the transaction carries
+evidence for it (`PublicAccountEvidence::Pda { program, seed }`), or the
+program sending the message granted a seed that derives it. The root PDA is
+the one account that needs evidence, once, in `Initialize`, because it is the
+root of that transaction and nothing can grant its seed. Every record is
+admitted by the root's `Apply`, which grants the record's seed
+(`with_pda_seeds`), so a message that creates records needs them declared but
+carries no evidence. The `lez_core` module, which cannot attach evidence, can
+therefore send every message except `Initialize`; the smoke client sends all of
+them this way (checked on a local v0.4.1 sequencer).
 
 ### Time
 

@@ -211,11 +211,18 @@ async fn send(
     let root = Actor::new(state, program);
     let caller = Actor::new(payer, program);
     let mut actors = vec![(root, Authority::None), (caller, Authority::Signer)];
-    let mut evidence = vec![PublicAccountEvidence::Pda { program, seed: PdaSeed::new(state_seed()) }];
+    // Only the root PDA needs admission evidence, and only when `Initialize`
+    // creates it: it is the root of that transaction, which no seed grant can
+    // reach. The root admits each record it creates by granting the record's
+    // seed in its `Apply` message, so records need declaring, not evidence.
+    let evidence = if what == "initialize" {
+        vec![PublicAccountEvidence::Pda { program, seed: PdaSeed::new(state_seed()) }]
+    } else {
+        Vec::new()
+    };
     for key in records {
         let account = AccountId::new(record_account(program.value(), key));
         actors.push((Actor::new(account, program), Authority::None));
-        evidence.push(PublicAccountEvidence::Pda { program, seed: PdaSeed::new(record_seed(key)) });
     }
     let nonce = w.get_accounts_nonces(&[payer]).await?[0];
     let secret = w.storage().key_chain().pub_account_secret(payer).ok_or(anyhow!("payer key not in wallet"))?;
