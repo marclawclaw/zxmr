@@ -67,8 +67,9 @@ LEZ 0.2 `lez_core` cannot be built by the current module builder.
   record in its own account. The program now needs every `Execute` to carry
   the records it uses as claims, found by a dry run on records fetched from
   LEZ, and the record accounts declared; `submit` and `state` do not do that
-  yet. A message that creates a record also needs PDA admission evidence,
-  which `lez_core`'s public send cannot attach. See `program/README.md`.
+  yet. Records a message creates need no admission evidence (the program
+  grants their seeds), so `lez_core`'s public send suffices for everything
+  but `Initialize`. See `program/README.md`.
 * The program is a prototype (no proof-of-work check, internal token
   ledger): see `program/README.md`.
 

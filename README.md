@@ -751,8 +751,7 @@ monero-wallet-rpc with the program in memory. See `module/README.md`.
 * Token-program calls for the bridge's effects, in place of the internal
   ledger.
 * The module's `Zxmr::submit` does not yet send the claims the split
-  program needs, and `lez_core`'s public send cannot attach the PDA evidence
-  that a message creating a record needs (see `program/README.md`).
+  program needs (see `program/README.md`).
 * Loading the core module in Basecamp, and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
