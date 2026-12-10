@@ -60,7 +60,7 @@ impl Bridge {
                 operating_liable: 0,
             },
         );
-        Ok(Outcome { value: id, effects: lock(token, ctx.caller, stake) })
+        Ok(Outcome { value: id, effects: lock(id, token, ctx.caller, stake) })
     }
 
     /// Set the price of 1 XMR in collateral token `index` of `market` (that
@@ -153,7 +153,7 @@ impl Bridge {
                 next.stake = next.stake.checked_sub(amount).ok_or(Error::InsufficientStake)?;
                 self.check_stake(&next, 0, ctx.now)?;
                 let token = next.collaterals[usize::from(next.stake_index)].spec.token;
-                effects.extend(pay(token, next.curator, amount));
+                effects.extend(pay(market, token, next.curator, amount));
             }
         }
         self.markets.insert(market, next);
@@ -210,7 +210,7 @@ impl Bridge {
         let stake = m.stake.checked_add(amount).ok_or(Error::Overflow)?;
         let token = m.collaterals[usize::from(m.stake_index)].spec.token;
         self.markets.get_mut(&market).expect("checked").stake = stake;
-        Ok(Outcome { value: (), effects: lock(token, ctx.caller, amount) })
+        Ok(Outcome { value: (), effects: lock(market, token, ctx.caller, amount) })
     }
 
     /// Stop accepting a collateral token at once (curator only): its vaults
@@ -301,20 +301,20 @@ impl Bridge {
     }
 }
 
-/// Lock `amount` of `token` from `from`, if any.
-pub(crate) fn lock(token: AccountId, from: AccountId, amount: Collateral) -> Vec<Effect> {
+/// Lock `amount` of `token` from `from` into `market`'s escrow, if any.
+pub(crate) fn lock(market: MarketId, token: AccountId, from: AccountId, amount: Collateral) -> Vec<Effect> {
     if amount == 0 {
         Vec::new()
     } else {
-        vec![Effect::LockCollateral { token, from, amount }]
+        vec![Effect::LockCollateral { market, token, from, amount }]
     }
 }
 
-/// Pay `amount` of `token` to `to`, if any.
-pub(crate) fn pay(token: AccountId, to: AccountId, amount: Collateral) -> Vec<Effect> {
+/// Pay `amount` of `token` from `market`'s escrow to `to`, if any.
+pub(crate) fn pay(market: MarketId, token: AccountId, to: AccountId, amount: Collateral) -> Vec<Effect> {
     if amount == 0 {
         Vec::new()
     } else {
-        vec![Effect::PayCollateral { token, to, amount }]
+        vec![Effect::PayCollateral { market, token, to, amount }]
     }
 }

@@ -708,6 +708,7 @@ impl Bridge {
         let mut effects = alloc::vec::Vec::new();
         if paid.0 > 0 {
             effects.push(Effect::PayCollateral {
+                market: vault.market,
                 token: self.token_of(vault).expect("vault's token"),
                 to,
                 amount: paid.0,
@@ -716,7 +717,7 @@ impl Bridge {
         if paid.1 > 0 {
             let m = &self.markets[&vault.market];
             let token = m.collaterals[usize::from(m.stake_index)].spec.token;
-            effects.push(Effect::PayCollateral { token, to, amount: paid.1 });
+            effects.push(Effect::PayCollateral { market: vault.market, token, to, amount: paid.1 });
         }
         effects
     }

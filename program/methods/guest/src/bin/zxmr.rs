@@ -1,8 +1,9 @@
-//! The zXMR program on LEZ: the bonded-vault bridge of `zxmr-core`, its Monero
-//! light client, and an internal token ledger, kept in a root actor and one
-//! actor per record. See `zxmr_program_types` for the messages, the state, the
-//! claims that carry records to the root, and the prototype's trust
-//! assumptions (no proof-of-work check, an internal ledger with a dev faucet).
+//! The zXMR program on LEZ: the bonded-vault bridge of `zxmr-core` and its
+//! Monero light client, kept in a root actor and one actor per record, moving
+//! zXMR and collateral with LEZ's token program. See `zxmr_program_types` for
+//! the messages, the state, the claims that carry records to the root, the
+//! token calls, and the prototype's trust assumptions (no proof-of-work
+//! check).
 //!
 //! A refused message panics: the transaction fails and changes nothing.
 
@@ -12,6 +13,7 @@ use lee_core::{
 };
 use zxmr_core::monero::store::Partial;
 use zxmr_core::Instruction;
+use zxmr_program_types::tokens::{ActorId, TokenPlan};
 use zxmr_program_types::{
     applies, record_account, record_seed, state_seed, Checkpoint, Claim, Message, Root, State, Write, MAX_CLOCK_SKEW,
 };
@@ -26,7 +28,7 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
     }
     assert_eq!(input.receiver, root_actor, "zxmr: messages go to the program's root actor");
     match message {
-        Message::Initialize { checkpoint, admin } => {
+        Message::Initialize { checkpoint, admin, tokens } => {
             assert!(input.pre_state.is_empty(), "zxmr: already initialized");
             require_signer(input, AccountId::new(admin));
             let checkpoint: Checkpoint = borsh::from_slice(&checkpoint).expect("zxmr: checkpoint encoding");
@@ -34,7 +36,7 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
             let mut state = State::new(chain);
             // Markets' messages commit to this deployment.
             state.program.set_bridge_id(*program.value());
-            let root = Root { head: state.program.head(), admin };
+            let root = Root { head: state.program.head(), admin, tokens };
             let mut response = Response::set_state(borsh::to_vec(&root).expect("encodes"));
             for (key, value) in state.records() {
                 let write = value.map_or(Write::Delete, Write::Put);
@@ -46,16 +48,24 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
             require_signer(input, AccountId::new(caller));
             let ix: Instruction = borsh::from_slice(&ix).expect("zxmr: instruction encoding");
             let (root, mut state) = load(input, &claims);
-            state.execute(caller, now, ix).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
-            finish(program, root, &state, claims)
+            let out = state.execute(caller, now, ix).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
+            let plan = root.tokens.effects(program.value(), &out.effects);
+            // The bridge takes tokens only from its caller: never lend
+            // another signer's grant.
+            assert!(
+                plan.calls.iter().all(|c| c.grant.is_none_or(|g| g.account == caller)),
+                "zxmr: an effect takes tokens from someone other than the caller"
+            );
+            let response = finish(program, root, &state, claims);
+            send_all(input, response, plan)
                 .try_timestamp_window(now..now.saturating_add(MAX_CLOCK_SKEW))
                 .expect("zxmr: time window")
         }
-        Message::Fund { caller, token, amount, claims } => {
-            require_signer(input, AccountId::new(caller));
-            let (root, mut state) = load(input, &claims);
-            state.fund(token, caller, amount).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
-            finish(program, root, &state, claims)
+        Message::CreateToken { market, holding } => {
+            assert!(!input.pre_state.is_empty(), "zxmr: not initialized");
+            let root: Root = borsh::from_slice(&input.pre_state).expect("zxmr: root encoding");
+            let plan = root.tokens.create_token(program.value(), market, holding);
+            send_all(input, Response::keep_state(), plan)
         }
         Message::Apply { .. } => unreachable!("handled above"),
     }
@@ -84,6 +94,33 @@ fn finish(program: AccountId, mut root: Root, state: &State, claims: Vec<Claim>)
         response = response.send(apply_message(program, key, expect, write));
     }
     response
+}
+
+/// The token calls of `plan`, after what `response` sends. A call lending a
+/// grant needs the transaction to have given it to the root.
+fn send_all(input: &ReceiveInput, mut response: Response, plan: TokenPlan) -> Response {
+    for call in plan.calls {
+        let grants: Vec<Actor> = call.grant.iter().map(actor).collect();
+        for g in &grants {
+            assert!(
+                input.grants.contains(g),
+                "zxmr: {} must sign with its actor under {} marked",
+                g.account_id,
+                g.program_account_id
+            );
+        }
+        response = response.send(SyncMessage {
+            to: actor(&call.to),
+            message: call.message,
+            pda_seeds: call.seed.map(PdaSeed::new).into_iter().collect(),
+            grants: grants.into_iter().collect(),
+        });
+    }
+    response
+}
+
+fn actor(a: &ActorId) -> Actor {
+    Actor::new(AccountId::new(a.account), AccountId::new(a.program))
 }
 
 fn apply_message(program: AccountId, key: Vec<u8>, expect: Option<Vec<u8>>, write: Write) -> SyncMessage {

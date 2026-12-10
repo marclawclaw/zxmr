@@ -737,8 +737,10 @@ proof of work is checked only on the mainnet fixtures.
 [`program/`](program) wraps `zxmr_core::Program` as a LEZ v0.4.1 actor
 program, deployed and driven on a local sequencer by its smoke test. Its
 README gives the interface: the borsh messages (`Initialize`, `Execute` of a
-borsh `Instruction`, a devnet `Fund`), the accounts (a small root PDA, and one
-PDA per record: market, vault, request, header, balance), the claims a
+borsh `Instruction`, `CreateToken` for a market's zXMR), the accounts (a small
+root PDA, one PDA per record: market, vault, request, header; token
+definitions and escrows), the token-program calls of the bridge's effects, the
+claims a
 message carries for the records it uses, signers, time and measured gas. A
 client learns the claims by running the message first on records it fetches
 as the run asks for them (`zxmr_monero::store`). It is a prototype in three
@@ -750,8 +752,9 @@ ways:
   header verification by LEZ nodes. Fork blocks deeper than the deployment's
   `max_fork_depth` can be pruned by anyone (`PruneFork`), which bounds how
   long fake forks occupy storage, not how many can be submitted.
-* **Internal ledger.** zXMR and collateral are balances in the program's
-  state, with a faucet; no token-program calls.
+* **Trusted token programs.** zXMR and collateral are tokens of LEZ's token
+  program, held through its ATA program; the admin names both at
+  `Initialize`, and the program trusts them.
 * **The sender supplies the time**, bounded by the transaction's validity
   window, instead of the program reading LEZ's clock.
 
@@ -772,10 +775,13 @@ monero-wallet-rpc with the program in memory. See `module/README.md`.
 
 ### Not done
 
-* Token-program calls for the bridge's effects, in place of the internal
-  ledger.
-* The module's `Zxmr::submit` does not yet send the claims the split
-  program needs (see `program/README.md`).
+* The module's `Zxmr::submit` does not yet send the claims and token
+  accounts the program needs (see `program/README.md`); it should take them
+  from `zxmr_program_types`.
+* A full deposit (`ProveDeposit`, `RegisterDepositKeyImage`) and a
+  redemption through the token programs on a sequencer: the smoke run covers
+  stakes, collateral and bonds in and out, and the program tests cover minting
+  and burning on an emulated token program.
 * Loading the core module in Basecamp, and the UI.
 * Native Monero header verification in the LEZ node. The light client is the
   logic it would run, but RandomX is far beyond a program's cycle cap.
@@ -793,8 +799,8 @@ need:
 
 * Finished requests pruned. (The state is split into one PDA per record,
   and old headers are pruned: see `program/README.md`.)
-* A fixed mapping from `Effect` to token-program calls. The instructions
-  exist: `zxmr_core::Instruction`, one per operation plus header submission,
+* A fixed mapping from `Effect` to token-program calls (done:
+  `zxmr_program_types::tokens`). The instructions exist: `zxmr_core::Instruction`, one per operation plus header submission,
   run by `Program::execute` over the bridge and the light client, and encoded
   with borsh (or JSON through serde).
 * Addresses decoded once, at vault registration and redemption request, and

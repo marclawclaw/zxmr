@@ -115,7 +115,7 @@ impl Bridge {
             l.stake_pending = drawn.is_err();
             l.reporter = Some(reporter);
         }
-        (reward, pay(token, reporter, reward))
+        (reward, pay(market, token, reporter, reward))
     }
 
     /// Draw the first-loss stake for a slashed vault whose stake price was
@@ -339,6 +339,6 @@ impl Bridge {
             l.swept = true;
             self.markets.get_mut(&market).expect("market").stake += back;
         }
-        Ok(Outcome { value: amount, effects: pay(token, to, amount) })
+        Ok(Outcome { value: amount, effects: pay(market, token, to, amount) })
     }
 }

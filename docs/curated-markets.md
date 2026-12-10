@@ -351,9 +351,11 @@ liquidation into a theft liquidation, with no cap.
   and state size, and `validate` refuses only what breaks the accounting (see
   [No policy in the protocol](#a-market)). There is no admin, oracle account or treasury: each
   `CollateralSpec` names its own feed account.
-* Effects name their token and market: `LockCollateral { token, from, amount }`,
-  `MintZxmr { market, to, amount }`, and so on. On LEZ each market's token
-  definition would be a PDA seeded by the market id.
+* Effects name their market and token: `LockCollateral { market, token, from,
+  amount }`, `MintZxmr { market, to, amount }`, and so on. On LEZ each market's
+  zXMR definition is a PDA seeded by the market id, and each market keeps its
+  collateral in escrow holdings of its own, so a market pays only from what it
+  locked (`program/README.md`, Tokens).
 * Curator: `open_market` (anyone), `propose` and `cancel_change` (the curator
   only) and `execute` (anyone, after the timelock, until it expires) for a
   `Change`: `ApproveOperator` (also raises a

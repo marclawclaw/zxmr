@@ -19,4 +19,10 @@ monero-oxide = { version = "0.1", optional = true }
 
 [dev-dependencies]
 zxmr_program_core = { path = ".", features = ["devnet"] }
+zxmr-monero = { path = "../../crates/zxmr-monero", features = ["sim"] }
 lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["host"] }
+rand = "0.8"
+# The token and ATA programs' messages, to check the mirrors in
+# zxmr_program_types::tokens (same commit as tokens::LEZ_PROGRAMS_REV).
+token_core = { git = "https://github.com/logos-blockchain/lez-programs.git", rev = "73b901efa04129614f659b60445b2a787d6b6e6a" }
+ata_core = { git = "https://github.com/logos-blockchain/lez-programs.git", rev = "73b901efa04129614f659b60445b2a787d6b6e6a" }

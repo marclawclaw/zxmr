@@ -37,11 +37,11 @@ impl Bridge {
         // `amount` is part of `issued`, so `liable` is not zero.
         let backing = mul_div(v.collateral, u128::from(amount), v.liable(), true).ok_or(Error::Overflow)?;
         let bond = mul_div(backing, u128::from(params.handover_bond_bps), 10_000, true).ok_or(Error::Overflow)?;
-        let token = self.token_of(v).expect("vault's token");
+        let (market, token) = (v.market, self.token_of(v).expect("vault's token"));
         self.add_bond(token, bond)?;
         let id = self.alloc_id();
         self.handovers.insert(id, Handover { id, from: vault, amount, bond, status: HandoverStatus::Requested });
-        Ok(Outcome { value: id, effects: lock(token, ctx.caller, bond) })
+        Ok(Outcome { value: id, effects: lock(market, token, ctx.caller, bond) })
     }
 
     /// Take a requested handover into `vault` (its operator only).
@@ -115,7 +115,7 @@ impl Bridge {
     pub fn cancel_handover(&mut self, ctx: &Context, handover: HandoverId) -> Result<Outcome<Collateral>, Error> {
         let h = *self.handovers.get(&handover).ok_or(Error::UnknownHandover)?;
         let from = self.vault_ref(h.from)?;
-        let token = self.token_of(from).expect("vault's token");
+        let (market, token) = (from.market, self.token_of(from).expect("vault's token"));
         let from_active = from.status == VaultStatus::Active;
         let (accepted_by, recipient) = match h.status {
             HandoverStatus::Requested => {
@@ -157,7 +157,7 @@ impl Bridge {
         }
         self.take_bond(token, h.bond);
         self.handovers.get_mut(&handover).expect("checked").status = HandoverStatus::Cancelled;
-        Ok(Outcome { value: h.bond, effects: pay(token, recipient, h.bond) })
+        Ok(Outcome { value: h.bond, effects: pay(market, token, recipient, h.bond) })
     }
 
     /// Register the key image of the output that paid a handover into the
