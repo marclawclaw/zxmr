@@ -5,7 +5,7 @@
 //! zxmr_devnet header <n>                      hex of the n-th synthetic header instruction (from 1)
 //! zxmr_devnet ix '<json>'                     hex of any zxmr_core::Instruction given as JSON
 //! zxmr_devnet open-market <curator> <token>   OpenMarket: one collateral `token` priced by the curator
-//! zxmr_devnet register-vault <operator>       RegisterVault in market 0 with a synthetic reserve wallet
+//! zxmr_devnet register-vault <operator> <program>  RegisterVault in market 1 with a synthetic reserve wallet
 //! zxmr_devnet state-account <program>         the root actor's account (base58)
 //! zxmr_devnet hex <base58>                    an account id in hex
 //! zxmr_devnet now                             the current time in LEZ milliseconds
@@ -18,7 +18,9 @@
 //! Accounts are base58 (optionally `Public/`) or 64 hex characters.
 
 use rand::{rngs::StdRng, SeedableRng};
-use zxmr_core::{reserve_message, CollateralSpec, DepositTerms, Instruction, MarketParams};
+use zxmr_core::{
+    market_domain, monero::keys::Network, reserve_message, CollateralSpec, DepositTerms, Instruction, MarketParams,
+};
 use zxmr_monero::sim::SimWallet;
 use zxmr_program_core::{devnet, state_account, Root};
 
@@ -40,12 +42,19 @@ fn main() {
             params.timelock = 30_000;
             params.min_stake_bps = 0;
             let spec = CollateralSpec { token, feed: curator, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
-            print_ix(&Instruction::OpenMarket { params, collaterals: vec![spec], stake_index: 0, stake: 1_000_000 });
+            print_ix(&Instruction::OpenMarket {
+                network: Network::Mainnet,
+                params,
+                collaterals: vec![spec],
+                stake_index: 0,
+                stake: 1_000_000,
+            });
         }
         Some("register-vault") => {
-            let operator = account(arg(1));
+            let (operator, program) = (account(arg(1)), account(arg(2)));
             let wallet = SimWallet::random(&mut StdRng::seed_from_u64(7));
-            let ownership = wallet.sign(reserve_message(1, &operator).as_bytes(), &mut StdRng::seed_from_u64(8));
+            let domain = market_domain(&program, Network::Mainnet, 1);
+            let ownership = wallet.sign(reserve_message(&domain, &operator).as_bytes(), &mut StdRng::seed_from_u64(8));
             print_ix(&Instruction::RegisterVault {
                 market: 1, // the first market a fresh bridge opens
                 collateral_index: 0,

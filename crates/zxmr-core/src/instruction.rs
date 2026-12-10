@@ -21,7 +21,7 @@ use zxmr_monero::{
     block::InclusionProof,
     chain::{ChainHead, HeaderChain, PowVerifier},
     key_image::KeyImageProof,
-    keys::Address,
+    keys::{Address, Network},
     message::MessageSignature,
     payment::OutputProof,
     store::{Misses, Partial, StoreError, StoredChange},
@@ -30,9 +30,9 @@ use zxmr_monero::{
 };
 
 use crate::{
-    AccountId, Bridge, BridgeGlobals, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context,
-    DepositTerms, Effect, Error, HandoverId, MarketId, MarketParams, Outcome, OutputClaim, Piconero, RequestId, Time,
-    VaultId,
+    AccountId, Bridge, BridgeGlobals, ChainSource, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec,
+    Context, DepositTerms, Effect, Error, HandoverId, MarketId, MarketParams, Outcome, OutputClaim, Piconero,
+    RequestId, Time, VaultId,
 };
 
 /// One call into the program. Each variant names the [`Bridge`] operation of
@@ -54,7 +54,10 @@ pub enum Instruction {
         blocks: Vec<Hash>,
     },
 
+    /// Open a market on Monero network `network`, trusting the program's
+    /// light client: it must follow that network.
     OpenMarket {
+        network: Network,
         params: MarketParams,
         collaterals: Vec<CollateralSpec>,
         stake_index: CollateralIndex,
@@ -319,6 +322,13 @@ impl Program {
         }
     }
 
+    /// Set the bridge's identity, which every market's messages commit to
+    /// (see [`crate::market_domain`]): on LEZ, the program's account, set
+    /// when the program starts.
+    pub fn set_bridge_id(&mut self, id: Hash) {
+        self.bridge.set_bridge_id(id);
+    }
+
     /// Keep changes for [`Partial::changes`] until [`Program::settle`].
     pub fn track_changes(&mut self) {
         self.tracking = true;
@@ -363,7 +373,9 @@ impl Program {
         let before = self.tip_time();
         let ctx = &Context { monero_tip: Some(before), ..*ctx };
         if let I::SubmitHeader { header, tx_root, tx_count } = instruction {
-            let hash = self.chain.submit_header(&header, &tx_root, tx_count, pow)?;
+            // Monero's future-time limit, against LEZ time.
+            let now = ctx.now / self.second.max(1);
+            let hash = self.chain.submit_header_at(&header, &tx_root, tx_count, pow, now)?;
             let after = self.tip_time();
             self.bridge.chain_advanced(ctx.now, before, after);
             self.finish();
@@ -388,6 +400,7 @@ impl Program {
 
     fn dispatch(&mut self, ctx: &Context, instruction: Instruction) -> Result<Outcome<Returned>, Error> {
         use Instruction as I;
+        let source = ChainSource::of(&self.chain, self.second);
         let b = &mut self.bridge;
         let chain = &self.chain;
         fn out<T: Into<Returned>>(o: Outcome<T>) -> Outcome<Returned> {
@@ -395,8 +408,11 @@ impl Program {
         }
         Ok(match instruction {
             I::SubmitHeader { .. } | I::PruneFork { .. } => unreachable!("handled above"),
-            I::OpenMarket { params, collaterals, stake_index, stake } => {
-                out(b.open_market(ctx, params, collaterals, stake_index, stake)?)
+            I::OpenMarket { network, params, collaterals, stake_index, stake } => {
+                if network != source.network {
+                    return Err(Error::WrongNetwork);
+                }
+                out(b.open_market(ctx, source, params, collaterals, stake_index, stake)?)
             }
             I::SetPrice { market, index, collateral_per_xmr } => {
                 out(b.set_price(ctx, market, index, collateral_per_xmr)?)

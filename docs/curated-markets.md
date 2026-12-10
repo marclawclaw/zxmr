@@ -45,6 +45,9 @@ into the curator because they only ever lower risk.
 ```text
 Market {
     id, curator,           // the id also names the market's zXMR token
+    source: ChainSource { attestation, network, max_fork_depth, retention,
+                          block_time },  // fixed when it opens
+    domain,                // what its signed and proven messages commit to
     params: MarketParams { min_confirmations, penalty_bps, removal_penalty_bps,
                            reporter_reward_bps, curator_fee_bps, min_stake_bps,
                            max_bond_bps, handover_bond_bps, the periods,
@@ -358,7 +361,8 @@ liquidation into a theft liquidation, with no cap.
   `raise_min_stake`, `retire_collateral` and `remove_operator`. Anyone:
   `add_stake`, and `set_price` by each token's feed.
 * Operator: `register_vault` needs an approval and a spend-key signature of
-  `reserve_message(market, operator)`, and allows one open vault per market;
+  `reserve_message(domain, operator)` (the market's domain), and allows one
+  open vault per market;
   `leave`, `close_vault`, `settle_exit`; `request_handover`, `accept_handover`,
   `cancel_handover`, `register_handover_key_image`, with
   `OutputUse::Handover(id)` in `justify_spend`.

@@ -100,7 +100,7 @@ fn a_deposit_runs_through_instructions() {
     };
     let tx = w.pay_vault(XMR);
     let inclusion = w.confirm(&tx);
-    let output = tx.prove_output(0, &deposit_message(d), &mut w.rng);
+    let output = tx.prove_output(0, &deposit_message(&w.vault_domain(vault), d), &mut w.rng);
 
     // The block is not known to the program until a relay submits it.
     let prove = Instruction::ProveDeposit { deposit: d, tx: tx.evidence.clone(), inclusion: inclusion.clone(), output };

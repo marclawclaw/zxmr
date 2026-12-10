@@ -16,7 +16,7 @@ mod common;
 mod node;
 
 use common::{
-    acct, reserve_message, spec, ALICE, CAP, CURATOR, FEED, OPERATOR, PRICE, STAKE, TERMS, TOKEN, WATCHER, XMR,
+    acct, reserve_message, source, spec, ALICE, CAP, CURATOR, FEED, OPERATOR, PRICE, STAKE, TERMS, TOKEN, WATCHER, XMR,
 };
 use node::{Regtest, Wallet};
 use rand::{rngs::StdRng, SeedableRng};
@@ -106,7 +106,7 @@ fn bridge_round_trip_with_real_wallets() {
     }
     let mut h = Harness { bridge: Bridge::new(), ledger, chain: node.light_client(), now: 1_000_000 };
     let (market, _) =
-        h.run(CURATOR, |b, ctx, _| b.open_market(ctx, params, vec![spec(TOKEN, FEED)], 0, STAKE)).unwrap();
+        h.run(CURATOR, |b, ctx, c| b.open_market(ctx, source(c), params, vec![spec(TOKEN, FEED)], 0, STAKE)).unwrap();
     let approve = Change::ApproveOperator { operator: acct(OPERATOR), cap: CAP };
     let (change, _) = h.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve)).unwrap();
     h.now += timelock;
@@ -114,7 +114,8 @@ fn bridge_round_trip_with_real_wallets() {
     h.run(FEED, |b, ctx, _| b.set_price(ctx, market, 0, PRICE)).unwrap();
     let reserve_address = address(&reserve.address);
     // The reserve wallet proves it owns the address with the wallet RPC's `sign`.
-    let message = reserve_message(market, &acct(OPERATOR));
+    let domain = h.bridge.market(market).unwrap().domain;
+    let message = reserve_message(&domain, &acct(OPERATOR));
     let ownership = MessageSignature::parse(&reserve.sign(&message)).unwrap();
     let stranger = MessageSignature::parse(&user.sign(&message)).unwrap();
     assert_eq!(
@@ -141,15 +142,15 @@ fn bridge_round_trip_with_real_wallets() {
     assert_eq!(hex::encode(tx.hash), tx_hash);
     let (block, _) = node.block(height);
     let inclusion = InclusionProof::from_block(&block, &tx.hash).unwrap();
-    let out =
-        prove_payment(&tx, &tx_key, &reserve_address, &deposit_message(deposit), &mut rng).expect("pays the reserve");
+    let out = prove_payment(&tx, &tx_key, &reserve_address, &deposit_message(&domain, deposit), &mut rng)
+        .expect("pays the reserve");
     // A proof made for another deposit does not carry over.
     let stolen = OutputProof::prove_from_tx_key(
         &tx,
         out.index,
         &tx_key,
         &reserve_address,
-        &deposit_message(deposit + 1),
+        &deposit_message(&domain, deposit + 1),
         &mut rng,
     )
     .unwrap();
@@ -187,7 +188,7 @@ fn bridge_round_trip_with_real_wallets() {
     h.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault_id, chain, &spend, &inclusion)).unwrap();
 
     // The operator accounts for every output: the redemption and the change.
-    let msg = spend_message(vault_id, &parsed.hash);
+    let msg = spend_message(&domain, vault_id, &parsed.hash);
     let mut claims = Vec::new();
     for i in 0..parsed.outputs.len() as u32 {
         if let Ok(p) = OutputProof::prove_from_tx_key(&parsed, i, &spend_key, &user_address, &msg, &mut rng) {

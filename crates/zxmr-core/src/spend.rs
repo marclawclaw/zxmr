@@ -4,7 +4,7 @@ use borsh::{BorshDeserialize, BorshSerialize};
 use serde::{Deserialize, Serialize};
 use zxmr_monero::{
     block::InclusionProof,
-    chain::ChainView,
+    chain::{BlockStatus, ChainView},
     key_image::KeyImageProof,
     payment::{verify_payment_to_checked, OutputProof},
     tx::TxEvidence,
@@ -44,11 +44,13 @@ pub struct OutputClaim {
     pub used_for: OutputUse,
 }
 
-/// What the payment proofs of a spend from `vault`'s reserve commit to.
-pub fn spend_message(vault: VaultId, tx_hash: &Hash) -> Hash {
-    let mut data = [0u8; 40];
-    data[..8].copy_from_slice(&vault.to_le_bytes());
-    data[8..].copy_from_slice(tx_hash);
+/// What the payment proofs of a spend from `vault`'s reserve commit to, in a
+/// market of domain `domain` ([`crate::Market::domain`]).
+pub fn spend_message(domain: &Hash, vault: VaultId, tx_hash: &Hash) -> Hash {
+    let mut data = [0u8; 72];
+    data[..32].copy_from_slice(domain);
+    data[32..40].copy_from_slice(&vault.to_le_bytes());
+    data[40..].copy_from_slice(tx_hash);
     zxmr_monero::payment::message(b"zXMR spend", &data)
 }
 
@@ -73,6 +75,8 @@ struct SpendPlan {
     released: Piconero,
     /// Every key image the transaction spends.
     inputs: Vec<Hash>,
+    /// The market's attestation id.
+    attestation: Hash,
 }
 
 impl Bridge {
@@ -127,7 +131,8 @@ impl Bridge {
     ) -> Result<SpendPlan, Error> {
         let v = self.vault_ref(vault)?;
         let params = self.params_of(v)?;
-        let (parsed, at) = self.confirmed_tx(chain, tx, inclusion, params.min_confirmations)?;
+        let (parsed, at) = self.confirmed_tx(chain, v, tx, inclusion)?;
+        let attestation = self.attestation_of(v);
         // Its outputs would not be spendable at once.
         if parsed.timelocked {
             return Err(Error::Monero(zxmr_monero::Error::Timelocked));
@@ -159,7 +164,7 @@ impl Bridge {
             return Err(Error::FeeTooHigh);
         }
 
-        let message = spend_message(vault, &parsed.hash);
+        let message = spend_message(&self.domain_of(v), vault, &parsed.hash);
         let mut indices = BTreeSet::new();
         let mut requests = BTreeSet::new();
         let mut images = BTreeSet::new();
@@ -239,7 +244,7 @@ impl Bridge {
                     if !images.insert(key_image) {
                         return Err(Error::DuplicateClaim);
                     }
-                    self.check_key_image(&out.one_time_key, &key_image, &proof)?;
+                    self.check_key_image(v, &out.one_time_key, &key_image, &proof)?;
                     held = held.checked_add(out.amount).ok_or(Error::Overflow)?;
                     change.push((
                         key_image,
@@ -253,7 +258,7 @@ impl Bridge {
                     out.one_time_key
                 }
             };
-            if self.counted_output_keys.contains(&one_time_key) {
+            if self.counted_output_keys.contains(&(attestation, one_time_key)) {
                 return Err(Error::OutputAlreadyCounted);
             }
             counted.push(one_time_key);
@@ -271,6 +276,7 @@ impl Bridge {
             handed_amount,
             inputs: parsed.key_images.clone(),
             released,
+            attestation,
         })
     }
 
@@ -287,8 +293,9 @@ impl Bridge {
             self.redemptions.get_mut(&id).expect("planned").status = RedemptionStatus::Paid { tx_hash, index };
         }
         self.outputs.extend(plan.change);
-        self.counted_output_keys.add_all(plan.counted);
-        self.spent_key_images.add_all(plan.inputs);
+        let attestation = plan.attestation;
+        self.counted_output_keys.add_all(plan.counted.into_iter().map(|k| (attestation, k)));
+        self.spent_key_images.add_all(plan.inputs.into_iter().map(|ki| (attestation, ki)));
         self.justified.insert((vault, tx_hash), record);
         let mut effects = Vec::new();
         let (operator, token) = {
@@ -350,7 +357,8 @@ impl Bridge {
     ) -> Result<Outcome<()>, Error> {
         let v = self.active_vault(vault)?;
         let params = self.params_of(v)?;
-        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion, params.min_confirmations)?;
+        let (parsed, _) = self.confirmed_tx(chain, v, tx, inclusion)?;
+        let attestation = self.attestation_of(v);
         let deadline = ctx.now.saturating_add(params.justification_period);
         let key = (vault, parsed.hash);
         if self.justified.contains_key(&key) {
@@ -366,8 +374,16 @@ impl Bridge {
                 Some(o) if o.vault == vault && o.status == OutputStatus::Live => live = true,
                 Some(o) if o.vault == vault => {
                     if let OutputStatus::Spent { tx_hash, block } = o.status {
-                        if tx_hash != parsed.hash && !chain.is_on_main_chain(&block) {
-                            orphaned.insert(tx_hash);
+                        if tx_hash != parsed.hash {
+                            // Undone only on proof its block was orphaned;
+                            // a block forgotten proves nothing.
+                            match chain.block_status(&block) {
+                                BlockStatus::Orphaned => {
+                                    orphaned.insert(tx_hash);
+                                }
+                                BlockStatus::Unknown => return Err(Error::BlockUnknown),
+                                BlockStatus::Main => {}
+                            }
                         }
                     }
                 }
@@ -381,7 +397,7 @@ impl Bridge {
         for j in orphaned {
             self.undo_justification(vault, &j, redemption_deadline);
         }
-        self.spent_key_images.add_all(parsed.key_images.iter().copied());
+        self.spent_key_images.add_all(parsed.key_images.iter().map(|ki| (attestation, *ki)));
         self.challenges.insert(
             key,
             Challenge { vault, tx_hash: parsed.hash, reporter: ctx.caller, deadline, status: ChallengeStatus::Open },

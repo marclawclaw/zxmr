@@ -457,9 +457,12 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   enforce it: a curator that waits less exposes its own holders. A reorg can
   also replace a justified redemption payment with another spend of the same
   outputs. That spend can be reported: the bridge stores the block of each
-  justified spend, and once that block leaves the main chain the justification
-  is undone, its redemptions are owed again and the new spend must be
-  justified. Handovers it paid stay paid; the accepting vault answers for XMR
+  justified spend, and once the light client shows that block orphaned the
+  justification is undone, its redemptions are owed again and the new spend
+  must be justified. Only proof of orphaning undoes it: a block the client
+  has forgotten (older than its retention) proves nothing, so the report is
+  refused. A pruned fork block leaves a marker that keeps reading as
+  orphaned. Handovers it paid stay paid; the accepting vault answers for XMR
   it never received.
 * **The light client's liveness.** Deadlines run on LEZ time, while Monero
   evidence can only be shown once relays have submitted the headers. If
@@ -540,16 +543,29 @@ and build for the RISC Zero guest target with Rust 1.88:
     60-block median timestamp, the difficulty (recomputed by Monero's
     algorithm) and RandomX proof of work, the last through a `PowVerifier`
     trait. The `randomx` feature verifies with the reference C++ library on the
-    host. It does not check transaction validity or the future-timestamp limit.
-    A fork may start at most `max_fork_depth` blocks below the tip, a bound
+    host. It does not check transaction validity. Monero's future-timestamp
+    limit (two hours) is checked against LEZ time: a far-future tip would
+    otherwise make a stalled client look current and lift the stall guard.
+    The client follows one network and has an attestation id (by default a
+    hash of its network, fork bound and checkpoint). A fork may start at most `max_fork_depth` blocks below the tip, a bound
     fixed when the client starts (50 by default; Monero's deepest reorg was
     18). Deeper forks are refused, and anyone may delete their blocks with
-    `PruneFork`, so fake forks cost storage only until someone prunes them.
+    `PruneFork`, so fake forks cost storage only until someone prunes them
+    (each leaves a small marker, so it still reads as orphaned).
 * [`zxmr-core`](crates/zxmr-core) is the bridge as a state machine. Every
   operation takes the caller and the time, checks everything before changing
   anything, and returns token effects (mint or burn zXMR, lock or pay
   collateral) for the LEZ program to execute in the same transaction. Monero
   evidence is checked against a `ChainView`, which the light client implements.
+  A market names, when it opens and for good, its `ChainSource`: the
+  attestation id of the chain view it trusts and its Monero network. Evidence
+  from another source or network is refused (`WrongAttestation`,
+  `WrongNetwork`), and what evidence shows (key images spent, outputs
+  counted) is recorded per attestation id, so a market on an unsound source
+  cannot mark another market's outputs spent or payments counted. Signed and
+  proven messages (`reserve_message`, `deposit_message`, `spend_message`,
+  `surplus_message`) commit to the market's domain, a hash of the bridge's
+  id (on LEZ, the program's account), the network and the market id.
   It implements [curated markets](docs/curated-markets.md#in-the-library):
   anyone opens a market with a first-loss stake; its curator approves and caps
   operators, lists collateral tokens with their own price feeds, and changes
@@ -691,6 +707,14 @@ would run.
   | `max_chain_lag` | 2 h | a stalled light client |
   | `timelock` | 72 h | curator changes |
   | `max_spend_fee`, `min_amount` | 0.01 XMR, 0.001 XMR | reserve spends, dust |
+
+  Parameters must also suit the market's source (`validate_for`, at
+  `open_market` and on every change): `min_confirmations` below its fork bound
+  (`ConfirmationsPastForkDepth`), and the longest period that needs Monero
+  evidence (`deposit_period + payment_grace`, `redemption_period`,
+  `justification_period`, `handover_period`, `removal_notice`) plus about two
+  days (`EVIDENCE_MARGIN_BLOCKS`) within the source's header retention, about
+  30 days (`PeriodsOutlastEvidence`).
 * **Price:** each collateral token's feed account sets its price in the
   library; the program would read an oracle's account instead. The
   [`twap_oracle`](https://github.com/logos-blockchain/lez-programs) program is

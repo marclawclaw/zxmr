@@ -1,11 +1,12 @@
 use alloc::{collections::BTreeMap, vec, vec::Vec};
 
 use crate::{
+    market_domain,
     params::MAX_COLLATERALS,
     state::{done, value},
-    AccountId, Approval, Bridge, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context, Effect, Error,
-    Exit, ExitKind, Market, MarketCollateral, MarketId, MarketParams, Outcome, PendingChange, Piconero, Price, Time,
-    VaultStatus,
+    AccountId, Approval, Bridge, ChainSource, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context,
+    Effect, Error, Exit, ExitKind, Market, MarketCollateral, MarketId, MarketParams, Outcome, PendingChange, Piconero,
+    Price, Time, VaultStatus,
 };
 
 impl Bridge {
@@ -13,15 +14,21 @@ impl Bridge {
     /// accepts, and the curator's first-loss stake, locked from the caller in
     /// token `stake_index`. The caller becomes its curator. The market's
     /// id also names its zXMR token.
+    ///
+    /// `source` names the Monero chain state the market trusts and its
+    /// network, for good: evidence from any other source or network is
+    /// refused (see [`ChainSource`]), and the parameters must suit it
+    /// ([`MarketParams::validate_for`]).
     pub fn open_market(
         &mut self,
         ctx: &Context,
+        source: ChainSource,
         params: MarketParams,
         collaterals: Vec<CollateralSpec>,
         stake_index: CollateralIndex,
         stake: Collateral,
     ) -> Result<Outcome<MarketId>, Error> {
-        params.validate()?;
+        params.validate_for(&source)?;
         if collaterals.is_empty() || collaterals.len() > MAX_COLLATERALS {
             return Err(Error::InvalidParams);
         }
@@ -37,6 +44,8 @@ impl Bridge {
             id,
             Market {
                 id,
+                source,
+                domain: market_domain(&self.globals.bridge_id, source.network, id),
                 curator: ctx.caller,
                 params,
                 collaterals: collaterals
@@ -82,7 +91,7 @@ impl Bridge {
         let m = self.curated(ctx, market)?;
         match &change {
             Change::ApproveOperator { cap, .. } if *cap == 0 => return Err(Error::InvalidParams),
-            Change::SetParams(p) => p.validate()?,
+            Change::SetParams(p) => p.validate_for(&m.source)?,
             Change::ListCollateral(c) => c.validate()?,
             Change::SetFeed { index, .. } if usize::from(*index) >= m.collaterals.len() => {
                 return Err(Error::UnknownCollateral)
@@ -122,7 +131,7 @@ impl Bridge {
                 next.approvals.insert(operator, Approval { cap });
             }
             Change::SetParams(params) => {
-                params.validate()?;
+                params.validate_for(&next.source)?;
                 next.params = params;
             }
             Change::ListCollateral(spec) => {
@@ -182,7 +191,7 @@ impl Bridge {
         }
         let mut params = m.params.clone();
         params.min_stake_bps = min_stake_bps;
-        params.validate()?;
+        params.validate_for(&m.source)?;
         let m = self.markets.get_mut(&market).expect("checked");
         m.params = params;
         // A pending replacement of the parameters must not quietly undo it.

@@ -132,6 +132,19 @@ pub enum Error {
     BreachNotConfirmed,
     /// An amount overflowed.
     Overflow,
+    /// The evidence comes from a chain view other than the market's source
+    /// (another attestation id).
+    WrongAttestation,
+    /// The chain view or market follows another Monero network.
+    WrongNetwork,
+    /// A spend's justified block is neither on the main chain nor known to
+    /// be orphaned: it cannot be undone on this evidence.
+    BlockUnknown,
+    /// `min_confirmations` is not below the source's fork bound.
+    ConfirmationsPastForkDepth,
+    /// A period that needs Monero evidence, with its margin, outlasts the
+    /// source's header retention.
+    PeriodsOutlastEvidence,
 }
 
 impl From<zxmr_monero::Error> for Error {

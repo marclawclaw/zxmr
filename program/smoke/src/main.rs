@@ -31,9 +31,11 @@ use wallet::{max_fee_for, program_facades::program_loader::ProgramLoader, Wallet
 
 type Wallet = WalletCore<sequencer_service_rpc::SequencerClient>;
 use zxmr_core::{
-    reserve_message, tags, Change, CollateralSpec, DepositTerms, Instruction, Market, MarketParams, Vault,
+    market_domain, reserve_message, tags, Change, CollateralSpec, DepositTerms, Instruction, Market, MarketParams,
+    Vault,
 };
 use zxmr_monero::{
+    keys::Network,
     sim::SimWallet,
     store::{RunError, Table},
 };
@@ -89,7 +91,13 @@ async fn main() -> Result<()> {
     // A change can be executed for one timelock after it matures; blocks come every 15 s.
     params.timelock = TIMELOCK;
     let spec = CollateralSpec { token: TOKEN, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
-    let open = Instruction::OpenMarket { params, collaterals: vec![spec], stake_index: 0, stake: 1_000_000_000 };
+    let open = Instruction::OpenMarket {
+        network: Network::Mainnet,
+        params,
+        collaterals: vec![spec],
+        stake_index: 0,
+        stake: 1_000_000_000,
+    };
     // A fresh bridge numbers markets, changes and vaults from one counter
     // starting at 1.
     let (market, change, vault_id) = (1, 2, 3);
@@ -104,7 +112,8 @@ async fn main() -> Result<()> {
     let price = Instruction::SetPrice { market, index: 0, collateral_per_xmr: 300_000_000 };
     execute(&w, program, payer, "set price", price).await?;
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
-    let ownership = reserve.sign(reserve_message(market, &me).as_bytes(), &mut StdRng::seed_from_u64(8));
+    let domain = market_domain(program.value(), Network::Mainnet, market);
+    let ownership = reserve.sign(reserve_message(&domain, &me).as_bytes(), &mut StdRng::seed_from_u64(8));
     let register = Instruction::RegisterVault {
         market,
         collateral_index: 0,

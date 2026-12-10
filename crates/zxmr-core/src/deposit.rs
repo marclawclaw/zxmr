@@ -22,8 +22,12 @@ use crate::{
 /// The proof shows the payment without revealing the transaction secret key,
 /// and only for this deposit, so nobody who sees it can claim the payment for
 /// another deposit request.
-pub fn deposit_message(deposit: RequestId) -> Hash {
-    zxmr_monero::payment::message(b"zXMR deposit", &deposit.to_le_bytes())
+/// `domain` is the market's ([`crate::Market::domain`]).
+pub fn deposit_message(domain: &Hash, deposit: RequestId) -> Hash {
+    let mut data = [0u8; 40];
+    data[..32].copy_from_slice(domain);
+    data[32..].copy_from_slice(&deposit.to_le_bytes());
+    zxmr_monero::payment::message(b"zXMR deposit", &data)
 }
 
 impl Bridge {
@@ -142,8 +146,9 @@ impl Bridge {
         }
         let v = self.vault_ref(d.vault)?;
         let params = self.params_of(v)?;
-        let (parsed, _) = self.confirmed_tx(chain, tx, inclusion, params.min_confirmations)?;
-        let paid = self.check_incoming(v, &parsed, output, &deposit_message(deposit))?;
+        let (parsed, _) = self.confirmed_tx(chain, v, tx, inclusion)?;
+        let paid = self.check_incoming(v, &parsed, output, &deposit_message(&self.domain_of(v), deposit))?;
+        let attestation = self.attestation_of(v);
         let credit = paid.amount.min(d.requested);
         let release = d.requested - credit;
         let prorate = |f: u128| mul_div(f, u128::from(credit), u128::from(d.requested), false).ok_or(Error::Overflow);
@@ -162,8 +167,8 @@ impl Bridge {
             None => None,
         };
 
-        self.counted_output_keys.add(paid.one_time_key);
-        self.spent_key_images.add_all(parsed.key_images.iter().copied());
+        self.counted_output_keys.add((attestation, paid.one_time_key));
+        self.spent_key_images.add_all(parsed.key_images.iter().map(|ki| (attestation, *ki)));
         if let Some((share, bond)) = late {
             self.take_bond(token, bond);
             let v = self.vaults.get_mut(&vault).expect("checked");
@@ -212,7 +217,7 @@ impl Bridge {
         let m = self.market_ref(v.market)?;
         let (market, operator, curator) = (v.market, v.operator, m.curator);
         let token = self.token_of(v).expect("vault's token");
-        self.check_key_image(&output.one_time_key, key_image, proof)?;
+        self.check_key_image(v, &output.one_time_key, key_image, proof)?;
         let issued = v.issued.checked_add(credit).ok_or(Error::Overflow)?;
         let held = v.held.checked_add(output.amount).ok_or(Error::Overflow)?;
         let (vault, user) = (d.vault, d.user);
@@ -302,15 +307,17 @@ impl Bridge {
         if paid.amount == 0 {
             return Err(Error::ZeroAmount);
         }
-        if self.counted_output_keys.contains(&paid.one_time_key) {
+        if self.counted_output_keys.contains(&(self.attestation_of(vault), paid.one_time_key)) {
             return Err(Error::OutputAlreadyCounted);
         }
         Ok(paid)
     }
 
-    /// Check a key image may be registered for the output `one_time_key`.
+    /// Check a key image may be registered for the output `one_time_key`
+    /// of `vault`'s reserve.
     pub(crate) fn check_key_image(
         &self,
+        vault: &Vault,
         one_time_key: &Hash,
         key_image: &Hash,
         proof: &KeyImageProof,
@@ -318,7 +325,7 @@ impl Bridge {
         if self.outputs.contains_key(key_image) {
             return Err(Error::KeyImageAlreadyRegistered);
         }
-        if self.spent_key_images.contains(key_image) {
+        if self.spent_key_images.contains(&(self.attestation_of(vault), *key_image)) {
             return Err(Error::KeyImageSpent);
         }
         proof.verify(one_time_key, key_image)?;

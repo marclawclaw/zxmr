@@ -79,11 +79,22 @@ blocks below the tip, set in the `Checkpoint` at `Initialize` and fixed for the
 deployment (the devnet uses 50); a header on a deeper fork is refused
 (`ForkTooDeep`). Anyone may then delete the fork's blocks with the
 `PruneFork { blocks }` instruction, sent through `Execute` like any other: it
-claims each block's entry and branch record and deletes both, skips a hash
-already gone, and refuses (`NotPrunable`) a main-chain block or a fork still
-within the bound. Main-chain blocks are never pruned this way, and evidence
-must be in the main chain, so nothing a deposit or a justification needs can
-go.
+claims each block's entry and branch record, deletes both and writes a
+small marker record (its hash and height) for good, skips a hash already gone,
+and refuses (`NotPrunable`) a main-chain block or a fork still within the
+bound. Main-chain blocks are never pruned this way, and evidence must be in
+the main chain, so nothing a deposit or a justification needs can go; the
+marker keeps a pruned block reading as orphaned, which is what undoing a
+justified spend that a reorganisation replaced needs. A header timestamped
+more than two hours after the message's `now` is refused
+(`TimestampTooLate`).
+
+The `Checkpoint` also names the Monero network; `OpenMarket` must declare the
+same (`WrongNetwork` otherwise). At `Initialize` the program sets the bridge's
+id to its own account, so every market's messages (`reserve_message`,
+`deposit_message`, `spend_message`, `surplus_message`) commit to this
+deployment, its network and the market (`zxmr_core::market_domain`); clients
+read a market's `domain` from its record or compute it.
 
 ### Messages
 

@@ -1,5 +1,8 @@
 use rand::{rngs::StdRng, SeedableRng};
-use zxmr_core::{reserve_message, Change, CollateralSpec, Context, DepositTerms, Instruction, MarketParams, Program};
+use zxmr_core::{
+    monero::keys::Network, reserve_message, Change, CollateralSpec, Context, DepositTerms, Instruction, MarketParams,
+    Program,
+};
 use zxmr_monero::sim::SimWallet;
 use zxmr_program_core::UncheckedPow;
 use zxmr_program_core::{devnet, CLOCK_UNITS_PER_SECOND};
@@ -21,7 +24,13 @@ fn the_smoke_flow_registers_a_vault() {
     let spec = CollateralSpec { token: [9; 32], feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
     p.execute(
         &ctx,
-        Instruction::OpenMarket { params, collaterals: vec![spec], stake_index: 0, stake: 1_000_000_000 },
+        Instruction::OpenMarket {
+            network: Network::Mainnet,
+            params,
+            collaterals: vec![spec],
+            stake_index: 0,
+            stake: 1_000_000_000,
+        },
         &UncheckedPow,
     )
     .unwrap();
@@ -32,7 +41,8 @@ fn the_smoke_flow_registers_a_vault() {
     p.execute(&ctx, Instruction::SetPrice { market: 1, index: 0, collateral_per_xmr: 300_000_000 }, &UncheckedPow)
         .unwrap();
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
-    let ownership = reserve.sign(reserve_message(1, &me).as_bytes(), &mut StdRng::seed_from_u64(8));
+    let domain = p.bridge.market(1).unwrap().domain;
+    let ownership = reserve.sign(reserve_message(&domain, &me).as_bytes(), &mut StdRng::seed_from_u64(8));
     let o = p.execute(
         &ctx,
         Instruction::RegisterVault {

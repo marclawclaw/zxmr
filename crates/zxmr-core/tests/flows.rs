@@ -513,7 +513,7 @@ fn surplus_and_release() {
     let tx = w.pay_vault(XMR);
     let proof = w.confirm(&tx);
     let (ski, skp) = w.reserve_wallet.key_image_proof(&tx, 0, &mut w.rng);
-    let out = tx.prove_output(0, &zxmr_core::surplus_message(vault), &mut w.rng);
+    let out = tx.prove_output(0, &zxmr_core::surplus_message(&w.vault_domain(vault), vault), &mut w.rng);
     assert_eq!(
         w.run(ALICE, |b, ctx, chain| b.register_surplus_output(
             ctx,
@@ -695,7 +695,7 @@ fn a_released_input_does_not_block_justification() {
     let tx = w.pay_vault(XMR);
     let proof = w.confirm(&tx);
     let (ski, skp) = w.reserve_wallet.key_image_proof(&tx, 0, &mut w.rng);
-    let out = tx.prove_output(0, &zxmr_core::surplus_message(vault), &mut w.rng);
+    let out = tx.prove_output(0, &zxmr_core::surplus_message(&w.vault_domain(vault), vault), &mut w.rng);
     w.run(OPERATOR, |b, ctx, chain| {
         b.register_surplus_output(ctx, vault, chain, &tx.evidence, &proof, &out, &ski, &skp)
     })
@@ -937,7 +937,7 @@ fn deposit_terms_are_bounded_and_set_by_the_operator() {
     let (op2_wallet, address) = w.user_address();
     let market = w.market;
     let terms = DepositTerms { bond_bps: 10, operator_fee_bps: 20 };
-    let sig = op2_wallet.sign(reserve_message(market, &acct(OPERATOR2)).as_bytes(), &mut w.rng);
+    let sig = op2_wallet.sign(reserve_message(&w.domain(market), &acct(OPERATOR2)).as_bytes(), &mut w.rng);
     assert_eq!(
         w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, terms)),
         Err(Error::InvalidTerms)
