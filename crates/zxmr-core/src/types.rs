@@ -143,6 +143,7 @@ pub enum Change {
     /// Withdraw first-loss stake.
     Unstake {
         /// The amount, in the stake token.
+        #[serde(with = "crate::amount")]
         amount: Collateral,
     },
 }

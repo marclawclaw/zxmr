@@ -58,11 +58,13 @@ pub enum Instruction {
         params: MarketParams,
         collaterals: Vec<CollateralSpec>,
         stake_index: CollateralIndex,
+        #[serde(with = "crate::amount")]
         stake: Collateral,
     },
     SetPrice {
         market: MarketId,
         index: CollateralIndex,
+        #[serde(with = "crate::amount")]
         collateral_per_xmr: u128,
     },
     Propose {
@@ -88,6 +90,7 @@ pub enum Instruction {
     },
     AddStake {
         market: MarketId,
+        #[serde(with = "crate::amount")]
         amount: Collateral,
     },
     RetireCollateral {
@@ -104,6 +107,7 @@ pub enum Instruction {
         collateral_index: CollateralIndex,
         reserve_address: Address,
         ownership: MessageSignature,
+        #[serde(with = "crate::amount")]
         collateral: Collateral,
         terms: DepositTerms,
     },
@@ -113,10 +117,12 @@ pub enum Instruction {
     },
     AddCollateral {
         vault: VaultId,
+        #[serde(with = "crate::amount")]
         amount: Collateral,
     },
     WithdrawCollateral {
         vault: VaultId,
+        #[serde(with = "crate::amount")]
         amount: Collateral,
     },
     SetAcceptingDeposits {
