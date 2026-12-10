@@ -1,7 +1,8 @@
 //! The module end to end on a Monero regtest node: real `monerod` and
 //! `monero-wallet-rpc` stand in for `monero_node_module` and the wallet calls
-//! it is missing, and an in-memory [`Program`] stands in for LEZ, fed the
-//! borsh bytes the module would send.
+//! it is missing, and an in-memory LEZ stands in for the sequencer: it keeps
+//! the program's root and records as accounts, and runs the messages the
+//! module sends as the program would, checking the accounts each declares.
 //!
 //! Needs `monerod` and `monero-wallet-rpc` on `PATH`:
 //! `cargo test --no-default-features --test regtest -- --ignored`.
@@ -9,19 +10,20 @@
 #[path = "../../../crates/zxmr-core/tests/node/mod.rs"]
 mod node;
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 use node::{Regtest, Wallet as RpcWallet};
 use serde_json::{json, Value};
 use zxmr_core::{
-    monero::{chain::HeaderChain, sim::UncheckedPow},
-    AccountId, Change, CollateralSpec, Context, DepositTerms, Instruction, MarketParams, Program, RedemptionStatus,
-    Returned,
+    monero::{keys::Network, store::Partial},
+    AccountId, Change, CollateralSpec, DepositTerms, Instruction, MarketParams, Program, RedemptionStatus, Returned,
 };
 use zxmr_module::{wallet::Unsupported, Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
+use zxmr_program_types::{applies, record_account, state_account, Message, Root, State, TokenPrograms, Write};
 
 const XMR: u64 = 1_000_000_000_000;
-const PROGRAM: &str = "7a786d7270726f6772616d7a786d7270726f6772616d7a786d7270726f677261";
+const PROGRAM: AccountId = *b"zxmrprogramzxmrprogramzxmrprogra";
+const TOKENS: TokenPrograms = TokenPrograms { token: [0x70; 32], ata: [0x71; 32] };
 
 fn account(n: u8) -> AccountId {
     [n; 32]
@@ -75,12 +77,48 @@ impl Wallet for RpcWalletCalls {
     }
 }
 
-/// LEZ with the program running in memory: it decodes what the module sends
-/// and runs it as the signing account.
+/// LEZ with the program running in memory: its root and one account per
+/// record. It decodes what the module sends and runs it as the program
+/// would, refusing a message that leaves out an account it uses.
 #[derive(Clone)]
-struct MemoryLez(Rc<RefCell<Program>>);
+struct MemoryLez(Rc<RefCell<Accounts>>);
 
-const NOW: u64 = 1_000_000;
+struct Accounts {
+    root: Root,
+    records: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// Token actors the effects reached, over all messages.
+    token_actors: usize,
+    /// LEZ's time, in milliseconds: it moves only when [`MemoryLez::tick`]
+    /// sets it to the wall clock, so a timelock of 0 can pass.
+    clock: u64,
+}
+
+impl MemoryLez {
+    /// A program initialized with `state`.
+    fn new(state: State) -> Self {
+        let records = state.records().into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
+        let root = Root { head: state.program.head(), admin: [0; 32], tokens: TOKENS };
+        let lez = MemoryLez(Rc::new(RefCell::new(Accounts { root, records, token_actors: 0, clock: 0 })));
+        lez.tick();
+        lez
+    }
+
+    /// Set LEZ's time to the wall clock.
+    fn tick(&self) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        self.0.borrow_mut().clock = now.as_millis() as u64;
+    }
+
+    /// Read the whole state with `f`.
+    fn with<T>(&self, f: impl FnOnce(&Program) -> T) -> T {
+        let a = self.0.borrow();
+        let mut state = State::partial(a.root.head.clone());
+        for (k, v) in &a.records {
+            state.load(k, Some(v)).unwrap();
+        }
+        f(&state.program)
+    }
+}
 
 impl Lez for MemoryLez {
     fn send(
@@ -91,23 +129,76 @@ impl Lez for MemoryLez {
         message: Vec<u8>,
         actor_programs: Vec<String>,
     ) -> Result<Value> {
-        assert_eq!((root, signers), (0, vec![false, true]));
-        assert_eq!(actor_programs, [PROGRAM, PROGRAM]);
-        assert_eq!(accounts[0], hex_account(99));
-        let (caller, _, ix) = zxmr_module::decode_execute_message(&message)?;
-        assert_eq!(hex::encode(caller), accounts[1]);
-        let out = self
-            .0
-            .borrow_mut()
-            .execute(&Context { caller, now: NOW, monero_tip: None }, ix, &UncheckedPow)
-            .map_err(|e| format!("{e:?}"))?;
+        let program = hex::encode(PROGRAM);
+        assert_eq!(root, 0);
+        assert_eq!((accounts.len(), signers.len()), (actor_programs.len(), actor_programs.len()));
+        let Message::Execute { caller, now, ix, claims } = borsh::from_slice(&message).map_err(|e| e.to_string())?
+        else {
+            return Err("only Execute".into());
+        };
+        // The root, then the caller (signing), then each claimed record, all
+        // acting under the program.
+        assert_eq!(accounts[0], hex::encode(state_account(&PROGRAM)));
+        assert_eq!((accounts[1].as_str(), signers[1]), (hex::encode(caller).as_str(), true));
+        assert!(actor_programs[..2 + claims.len()].iter().all(|p| *p == program));
+        let mut a = self.0.borrow_mut();
+        for (i, c) in claims.iter().enumerate() {
+            assert_eq!(accounts[2 + i], hex::encode(record_account(&PROGRAM, &c.key)), "record not declared");
+            if c.value.as_ref() != a.records.get(&c.key) {
+                return Err(format!("claim on {:?} is stale", c.key));
+            }
+        }
+        // Run on the claims alone, as the program does.
+        let mut state = State::partial(a.root.head.clone());
+        for c in &claims {
+            state.load(&c.key, c.value.as_deref()).map_err(|e| format!("{e:?}"))?;
+        }
+        state.make_strict();
+        let ix = borsh::from_slice(&ix).map_err(|e| e.to_string())?;
+        let out = state.execute(caller, now, ix).map_err(|e| format!("{e:?}"))?;
+        // Every token actor the effects reach is declared, with its signer flag.
+        let plan = a.root.tokens.effects(&PROGRAM, &out.effects);
+        for d in plan.actors() {
+            let at = (2 + claims.len()..accounts.len())
+                .find(|&i| {
+                    accounts[i] == hex::encode(d.actor.account) && actor_programs[i] == hex::encode(d.actor.program)
+                })
+                .ok_or("a token actor is not declared")?;
+            assert_eq!(signers[at], d.signer);
+        }
+        a.token_actors += plan.actors().len();
+        for (key, _, write) in applies(&claims, &state).map_err(|k| format!("unclaimed record {k:?}"))? {
+            match write {
+                Write::Keep => {}
+                Write::Put(v) => {
+                    a.records.insert(key, v);
+                }
+                Write::Delete => {
+                    a.records.remove(&key);
+                }
+            }
+        }
+        a.root.head = state.program.head();
         Ok(serde_json::to_value(out.value).unwrap())
     }
 
+    fn now_ms(&self) -> Result<u64> {
+        Ok(self.0.borrow().clock)
+    }
+
     fn account(&self, id: &str) -> Result<Value> {
-        assert_eq!(id, hex_account(99));
-        let data = hex::encode(borsh::to_vec(&*self.0.borrow()).unwrap());
-        Ok(json!({ "nonce": "0", "actor_states": [{ "program": PROGRAM, "data": data }] }))
+        let a = self.0.borrow();
+        let data = if id == hex::encode(state_account(&PROGRAM)) {
+            Some(borsh::to_vec(&a.root).unwrap())
+        } else {
+            a.records.iter().find(|(k, _)| hex::encode(record_account(&PROGRAM, k)) == id).map(|(_, v)| v.clone())
+        };
+        Ok(match data {
+            Some(d) => {
+                json!({ "nonce": "0", "actor_states": [{ "program": hex::encode(PROGRAM), "data": hex::encode(d) }] })
+            }
+            None => Value::Null,
+        })
     }
 }
 
@@ -120,8 +211,8 @@ fn module(node: &Rc<Regtest>, wallet: Box<dyn Wallet>, lez: &MemoryLez, who: u8)
         lez: lez.clone(),
         config: Config {
             network: "regtest".into(),
-            program_id: PROGRAM.into(),
-            state_account: hex_account(99),
+            program_id: hex::encode(PROGRAM),
+            state_account: String::new(),
             account: hex_account(who),
         },
     }
@@ -129,14 +220,15 @@ fn module(node: &Rc<Regtest>, wallet: Box<dyn Wallet>, lez: &MemoryLez, who: u8)
 
 /// Submit every block the program's light client has not seen.
 fn relay(m: &Module, lez: &MemoryLez) {
-    let from = lez.0.borrow().chain.tip().height + 1;
+    lez.tick();
+    let from = lez.0.borrow().root.head.chain.tip.height + 1;
     for height in from..m.height().unwrap() {
         m.submit(&m.header(height).unwrap()).unwrap();
     }
 }
 
-fn id(v: Value) -> u64 {
-    match serde_json::from_value(v).unwrap() {
+fn id(r: Returned) -> u64 {
+    match r {
         Returned::Id(id) => id,
         other => panic!("expected an id, got {other:?}"),
     }
@@ -160,12 +252,10 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     let node = Rc::new(regtest);
 
     // The program starts from a checkpoint the module reads from the node.
-    let anyone = Zxmr { node: RpcNode(node.clone()), wallet: Unsupported, lez: NoLez, config: Config::default() };
-    let cp = anyone.checkpoint(anyone.height().unwrap() - 1).unwrap();
-    let lez = MemoryLez(Rc::new(RefCell::new(Program::new(
-        HeaderChain::from_checkpoint(&cp.entries, &cp.seeds).unwrap(),
-        1,
-    ))));
+    let config = Config { network: "regtest".into(), ..Config::default() };
+    let anyone = Zxmr { node: RpcNode(node.clone()), wallet: Unsupported, lez: NoLez, config };
+    let cp = anyone.checkpoint(anyone.height().unwrap() - 1, 50).unwrap();
+    let lez = MemoryLez::new(State::new(cp.chain().unwrap()));
 
     let curator = module(&node, Box::new(Unsupported), &lez, CURATOR);
     let operator = module(&node, Box::new(RpcWalletCalls(reserve.clone())), &lez, OPERATOR);
@@ -184,7 +274,13 @@ fn the_module_runs_a_deposit_and_a_redemption() {
         liquidation_ratio_bps: 12_000,
     };
     let market = id(curator
-        .submit(&Instruction::OpenMarket { params, collaterals: vec![spec], stake_index: 0, stake: 0 })
+        .submit(&Instruction::OpenMarket {
+            network: Network::Mainnet,
+            params,
+            collaterals: vec![spec],
+            stake_index: 0,
+            stake: 0,
+        })
         .unwrap());
     let change = id(curator
         .submit(&Instruction::Propose {
@@ -213,7 +309,9 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     relay(&alice, &lez);
     alice.submit(&alice.prove_deposit(deposit, &txid, &reserve.address, None).unwrap()).unwrap();
     operator.submit(&operator.register_deposit_key_image(deposit).unwrap()).unwrap();
-    assert_eq!(lez.0.borrow().bridge.vault(vault).unwrap().issued, amount);
+    assert_eq!(lez.with(|p| p.bridge.vault(vault).unwrap().issued), amount);
+    // The module reads records through LEZ, fetching only those it needs.
+    assert_eq!(alice.read(|p| p.bridge.vault(vault).map(|v| v.issued)).unwrap(), Some(amount));
 
     // She redeems 1 XMR; the operator pays from the reserve and justifies.
     let to = user.subaddress();
@@ -223,11 +321,19 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     node.mine(12, &miner.address);
     relay(&operator, &lez);
     let justify = operator.justify_spend(vault, &spend, &[Payment::Redemption(redemption)], None).unwrap();
-    operator.submit(&justify).unwrap();
-    let state = lez.0.borrow();
-    assert!(matches!(state.bridge.redemption(redemption).unwrap().status, RedemptionStatus::Paid { .. }));
-    assert_eq!(state.bridge.vault(vault).unwrap().issued, amount - XMR);
-    drop(state);
+    // Open, one claim per output (the payment and the change), the change's
+    // key image, settle.
+    assert!(matches!(justify.first(), Some(Instruction::OpenJustification { .. })));
+    assert!(matches!(justify.last(), Some(Instruction::SettleJustification { .. })));
+    assert_eq!(justify.iter().filter(|i| matches!(i, Instruction::ClaimSpendOutput { .. })).count(), 2);
+    assert_eq!(justify.iter().filter(|i| matches!(i, Instruction::RegisterChangeKeyImage { .. })).count(), 1);
+    operator.submit_all(&justify).unwrap();
+    lez.with(|p| {
+        assert!(matches!(p.bridge.redemption(redemption).unwrap().status, RedemptionStatus::Paid { .. }));
+        assert_eq!(p.bridge.vault(vault).unwrap().issued, amount - XMR);
+    });
+    // Collateral was locked, zXMR minted and burned: token calls were made.
+    assert!(lez.0.borrow().token_actors > 0);
 
     // A watcher reporting the justified spend is refused.
     let watcher = module(&node, Box::new(Unsupported), &lez, 12);

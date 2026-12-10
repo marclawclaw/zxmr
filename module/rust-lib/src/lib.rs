@@ -11,17 +11,17 @@
 //!   signature. The wallet module does not offer these yet
 //!   (logos-co/logos-monero-wallet-core-module#25), so [`wallet::Unsupported`]
 //!   stands in, and every builder that needs one also takes it as an argument;
-//! * to LEZ ([`Lez`], the `lez_core` module): borsh-encoded
-//!   [`Instruction`]s for the program, and its state.
+//! * to LEZ ([`Lez`], the `lez_core` module): [`Instruction`]s for the
+//!   program, sent with the records they claim and the token accounts they
+//!   reach ([`Zxmr::submit`]), and reads of its root and records.
 //!
 //! [`Zxmr`] holds the three and the [`Config`]. It is pure: the Logos glue
 //! (behind the default `logos_module` feature) implements the traits with the
 //! generated module clients, and the tests implement them with a regtest node,
-//! `monero-wallet-rpc` and an in-memory [`Program`].
+//! `monero-wallet-rpc` and the program's accounts held in memory.
 
 use std::collections::BTreeSet;
 
-use borsh::BorshDeserialize;
 use curve25519_dalek::Scalar;
 use rand::rngs::OsRng;
 
@@ -42,8 +42,10 @@ use zxmr_core::{
         Hash,
     },
     reserve_message, spend_message, AccountId, CollateralIndex, DepositTerms, HandoverId, Instruction, MarketId,
-    OutputClaim, OutputUse, Program, RequestId, VaultId,
+    Program, RequestId, Returned, SpendOutputUse, VaultId,
 };
+use zxmr_program_types::{dry_run, record_account, Claim, Message, State};
+pub use zxmr_program_types::{state_account, Checkpoint, Root};
 
 pub mod wallet;
 
@@ -77,46 +79,21 @@ pub trait Lez {
         actor_programs: Vec<String>,
     ) -> Result<Value>;
     /// A public account as `get_account_public` returns it:
-    /// `{ nonce, actor_states: [{ program, data }] }`, hex.
+    /// `{ nonce, actor_states: [{ program, data }] }`, hex. A missing account
+    /// is `Ok(Value::Null)`.
     fn account(&self, id: &str) -> Result<Value>;
+    /// The time to date a message with, in milliseconds: the wall clock
+    /// [`CLOCK_MARGIN_MS`] back, so the block that includes it is stamped
+    /// after it.
+    fn now_ms(&self) -> Result<u64> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?;
+        Ok(u64::try_from(now.as_millis()).map_err(|e| e.to_string())?.saturating_sub(CLOCK_MARGIN_MS))
+    }
 }
 
 /// How far behind the wall clock the module dates a message. The program
 /// accepts it in blocks stamped within two minutes after that time.
 pub const CLOCK_MARGIN_MS: u64 = 5_000;
-
-/// The program's `Execute` message (`zxmr_program_types::Message`, borsh):
-/// tag 1, the caller, the time in milliseconds, then the instruction's borsh.
-pub fn execute_message(caller: &AccountId, now_ms: u64, ix: &Instruction) -> Result<Vec<u8>> {
-    let ix = borsh::to_vec(ix).map_err(|e| e.to_string())?;
-    borsh::to_vec(&(1u8, caller, now_ms, ix)).map_err(|e| e.to_string())
-}
-
-/// The inverse of [`execute_message`]: the caller, the time and the instruction.
-pub fn decode_execute_message(message: &[u8]) -> Result<(AccountId, u64, Instruction)> {
-    let (tag, caller, now, ix): (u8, AccountId, u64, Vec<u8>) =
-        borsh::from_slice(message).map_err(|e| e.to_string())?;
-    if tag != 1 {
-        return Err(format!("not an Execute message (tag {tag})"));
-    }
-    Ok((caller, now, borsh::from_slice(&ix).map_err(|e| e.to_string())?))
-}
-
-/// The program's state account: its public PDA with seed `"state"`,
-/// `SHA-256("/LEE/v0.2/AccountId/PDA/" ‖ 8 zero bytes ‖ program ‖ seed)`
-/// with the seed zero-padded to 32 bytes.
-pub fn state_account(program: &AccountId) -> AccountId {
-    use sha2::{Digest, Sha256};
-    let mut prefix = [0u8; 32];
-    prefix[..24].copy_from_slice(b"/LEE/v0.2/AccountId/PDA/");
-    let mut seed = [0u8; 32];
-    seed[..5].copy_from_slice(b"state");
-    let mut h = Sha256::new();
-    h.update(prefix);
-    h.update(program);
-    h.update(seed);
-    h.finalize().into()
-}
 
 /// What the module is pointed at. Persisted by the glue.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,8 +104,8 @@ pub struct Config {
     pub network: String,
     /// The zXMR program, as hex.
     pub program_id: String,
-    /// The account holding the program's state, as hex; empty to derive it
-    /// from `program_id` ([`state_account`]).
+    /// The program's root account, as hex; empty to derive it from
+    /// `program_id` ([`state_account`]).
     pub state_account: String,
     /// The LEZ account this module acts as: it signs and pays, and it is the
     /// caller the program sees. Hex.
@@ -146,6 +123,11 @@ impl Config {
         }
     }
 
+    /// The chain network: regtest blocks count as mainnet's.
+    pub fn chain_network(&self) -> Result<Network> {
+        self.address_network()
+    }
+
     /// The caller's account id.
     pub fn account_id(&self) -> Result<AccountId> {
         hash(&self.account).map_err(|e| format!("account: {e}"))
@@ -156,8 +138,12 @@ impl Config {
         if !self.state_account.is_empty() {
             return Ok(self.state_account.clone());
         }
-        let program = hash(&self.program_id).map_err(|e| format!("program id: {e}"))?;
-        Ok(hex::encode(state_account(&program)))
+        Ok(hex::encode(state_account(&self.program()?)))
+    }
+
+    /// The program's account.
+    pub fn program(&self) -> Result<AccountId> {
+        hash(&self.program_id).map_err(|e| format!("program id: {e}"))
     }
 }
 
@@ -181,15 +167,6 @@ pub struct Evidence {
     pub inclusion: InclusionProof,
     /// The block's height.
     pub height: u64,
-}
-
-/// A starting point for the program's light client.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Checkpoint {
-    /// Consecutive blocks, oldest first.
-    pub entries: Vec<CheckpointEntry>,
-    /// RandomX seed blocks below the checkpoint the next headers need.
-    pub seeds: Vec<(u64, Hash)>,
 }
 
 /// The module's logic over a node, a wallet and LEZ.
@@ -248,8 +225,9 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         u64_field(&self.node.json_rpc("get_block_count", serde_json::json!({}))?, "count")
     }
 
-    /// A checkpoint ending at `top`, to start the program's light client.
-    pub fn checkpoint(&self, top: u64) -> Result<Checkpoint> {
+    /// A checkpoint ending at `top`, to start the program's light client on
+    /// the configured network, refusing forks deeper than `max_fork_depth`.
+    pub fn checkpoint(&self, top: u64, max_fork_depth: u64) -> Result<Checkpoint> {
         let count = DIFFICULTY_BLOCKS_COUNT as u64;
         let start = (top + 1).checked_sub(count).ok_or("not enough blocks for a checkpoint")?;
         let r = self
@@ -276,7 +254,7 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
             let r = self.node.json_rpc("get_block_header_by_height", serde_json::json!({ "height": h }))?;
             seeds.push((h, hash(str_field(&r["block_header"], "hash")?)?));
         }
-        Ok(Checkpoint { entries, seeds })
+        Ok(Checkpoint { entries, seeds, max_fork_depth, network: self.config.chain_network()? })
     }
 
     /// Prove a payment to the reserve at `reserve` for deposit `deposit`. The
@@ -290,21 +268,22 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         tx_key: Option<&str>,
     ) -> Result<Instruction> {
         let reserve = self.address(reserve)?;
+        let vault = self.read(|p| p.bridge.deposit(deposit).map(|d| d.vault))?.ok_or("unknown deposit")?;
+        let domain = self.vault_domain(vault)?;
         let evidence = self.evidence(txid)?;
         let key = match tx_key {
             Some(k) => hex::decode(k).map_err(|e| format!("tx key: {e}"))?,
             None => self.wallet.tx_key(txid)?,
         };
-        let output = prove_paid(&parse(&evidence.tx)?, &key, &reserve, &deposit_message(deposit))?;
+        let output = prove_paid(&parse(&evidence.tx)?, &key, &reserve, &deposit_message(&domain, deposit))?;
         Ok(Instruction::ProveDeposit { deposit, tx: evidence.tx, inclusion: evidence.inclusion, output })
     }
 
     /// Register the key image of the output that paid deposit `deposit` into
     /// the reserve, from the reserve wallet's signed key images.
     pub fn register_deposit_key_image(&self, deposit: RequestId) -> Result<Instruction> {
-        let state = self.state()?;
-        let d = state.bridge.deposit(deposit).ok_or("unknown deposit")?;
-        let zxmr_core::DepositStatus::AwaitingKeyImage { output, .. } = d.status else {
+        let status = self.read(|p| p.bridge.deposit(deposit).map(|d| d.status))?.ok_or("unknown deposit")?;
+        let zxmr_core::DepositStatus::AwaitingKeyImage { output, .. } = status else {
             return Err("the deposit is not awaiting its key image".into());
         };
         let (key_image, proof) = self.key_image_of(&output.one_time_key)?;
@@ -314,9 +293,8 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
     /// Register the key image of a handover's output in the acceptor's
     /// reserve, from the reserve wallet's signed key images.
     pub fn register_handover_key_image(&self, handover: HandoverId) -> Result<Instruction> {
-        let state = self.state()?;
-        let h = state.bridge.handover(handover).ok_or("unknown handover")?;
-        let zxmr_core::HandoverStatus::Paid { output, .. } = h.status else {
+        let status = self.read(|p| p.bridge.handover(handover).map(|h| h.status))?.ok_or("unknown handover")?;
+        let zxmr_core::HandoverStatus::Paid { output, .. } = status else {
             return Err("the handover is not paid".into());
         };
         let (key_image, proof) = self.key_image_of(&output.one_time_key)?;
@@ -340,7 +318,8 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
 
     /// Open a vault in `market` with the wallet's primary address as its
     /// reserve. The ownership signature comes from `signature` (the wallet
-    /// RPC's `sign` output for [`reserve_message`]) or else from the wallet.
+    /// RPC's `sign` output for [`reserve_message`] of the market's domain, as
+    /// [`Zxmr::reserve_text`] gives it) or else from the wallet.
     pub fn register_vault(
         &self,
         market: MarketId,
@@ -351,7 +330,7 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         signature: Option<&str>,
     ) -> Result<Instruction> {
         let reserve_address = self.address(reserve)?;
-        let message = reserve_message(market, &self.config.account_id()?);
+        let message = reserve_message(&self.domain(market)?, &self.config.account_id()?);
         let ownership = match signature {
             Some(s) => MessageSignature::parse(s).map_err(|e| format!("{e:?}"))?,
             None => {
@@ -362,71 +341,93 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         Ok(Instruction::RegisterVault { market, collateral_index, reserve_address, ownership, collateral, terms })
     }
 
-    /// Justify a spend of `vault`'s reserve that made `payments`. The module
-    /// finds which output pays each; every other output must be change to the
-    /// reserve, with its key image from the reserve wallet. Payment proofs
-    /// come from the transaction key (`tx_key`, or the reserve wallet's).
+    /// The text a reserve wallet signs to open a vault in `market` for the
+    /// configured account.
+    pub fn reserve_text(&self, market: MarketId) -> Result<String> {
+        Ok(reserve_message(&self.domain(market)?, &self.config.account_id()?))
+    }
+
+    /// Justify a spend of `vault`'s reserve that made `payments`: the
+    /// instructions to send, in order. The module finds which output pays
+    /// each payment; every other output must be change to the reserve, proven
+    /// with the reserve's view key, with its key image from the reserve
+    /// wallet. Payment proofs come from the transaction key (`tx_key`, or the
+    /// reserve wallet's).
+    ///
+    /// A spend is justified over several messages so that each fits LEZ's
+    /// cycle cap: [`Instruction::OpenJustification`], one
+    /// [`Instruction::ClaimSpendOutput`] per output, one
+    /// [`Instruction::RegisterChangeKeyImage`] per change output, then
+    /// [`Instruction::SettleJustification`].
     pub fn justify_spend(
         &self,
         vault: VaultId,
         txid: &str,
         payments: &[Payment],
         tx_key: Option<&str>,
-    ) -> Result<Instruction> {
-        let state = self.state()?;
-        let v = state.bridge.vault(vault).ok_or("unknown vault")?;
+    ) -> Result<Vec<Instruction>> {
+        // Where each payment must go, and the reserve's address and domain.
+        let (reserve, market, mut targets) = self
+            .read(|p| {
+                let v = p.bridge.vault(vault)?;
+                let targets: Option<Vec<(Address, SpendOutputUse)>> = payments
+                    .iter()
+                    .map(|pay| match *pay {
+                        Payment::Redemption(id) => {
+                            p.bridge.redemption(id).map(|r| (r.address, SpendOutputUse::Redemption(id)))
+                        }
+                        Payment::Handover(id) => match p.bridge.handover(id)?.status {
+                            zxmr_core::HandoverStatus::Accepted { to, .. } => {
+                                p.bridge.vault(to).map(|t| (t.reserve_address, SpendOutputUse::Handover(id)))
+                            }
+                            _ => None,
+                        },
+                    })
+                    .collect();
+                Some((v.reserve_address, v.market, targets?))
+            })?
+            .ok_or("unknown vault, or a payment that is not open or accepted")?;
+        let domain = self.domain(market)?;
         let evidence = self.evidence(txid)?;
         let tx = parse(&evidence.tx)?;
         let key = match tx_key {
             Some(k) => hex::decode(k).map_err(|e| format!("tx key: {e}"))?,
             None => self.wallet.tx_key(txid)?,
         };
-        let message = spend_message(vault, &tx.hash);
-        let mut targets = Vec::with_capacity(payments.len());
-        for p in payments {
-            targets.push(match *p {
-                Payment::Redemption(id) => {
-                    let r = state.bridge.redemption(id).ok_or("unknown redemption")?;
-                    (r.address, OutputUse::Redemption(id))
-                }
-                Payment::Handover(id) => {
-                    let h = state.bridge.handover(id).ok_or("unknown handover")?;
-                    let zxmr_core::HandoverStatus::Accepted { to, .. } = h.status else {
-                        return Err(format!("handover {id} is not accepted"));
-                    };
-                    (state.bridge.vault(to).ok_or("unknown vault")?.reserve_address, OutputUse::Handover(id))
-                }
-            });
-        }
-        let mut claims = Vec::with_capacity(tx.outputs.len());
+        let message = spend_message(&domain, vault, &tx.hash);
+        let mut steps =
+            vec![Instruction::OpenJustification { vault, tx: evidence.tx.clone(), inclusion: evidence.inclusion }];
+        let mut change = Vec::new();
         let mut view: Option<Result<Hash>> = None;
         for index in 0..tx.outputs.len() as u32 {
             let paid = targets
                 .iter()
                 .position(|(to, _)| prove_at(&tx, index, &key, to, &message).is_ok())
                 .map(|i| targets.swap_remove(i));
-            let claim = match paid {
-                Some((to, used_for)) => OutputClaim { output: prove_at(&tx, index, &key, &to, &message)?, used_for },
+            let (output, used_for) = match paid {
+                Some((to, used_for)) => (prove_at(&tx, index, &key, &to, &message)?, used_for),
                 None => {
                     // With the view key: the transaction key cannot prove the
                     // change of a payment to a single subaddress.
                     let view = view.get_or_insert_with(|| self.wallet.view_secret()).clone()?;
                     let view = Scalar::from_canonical_bytes(view).into_option().ok_or("bad view key")?;
-                    let output =
-                        OutputProof::prove_received(&tx, index, &view, &v.reserve_address, &message, &mut OsRng)
-                            .map_err(|e| {
-                                format!("output {index} pays neither a listed payment nor the reserve: {e:?}")
-                            })?;
-                    let (key_image, proof) = self.key_image_of(&tx.outputs[index as usize].key)?;
-                    OutputClaim { output, used_for: OutputUse::Change { key_image, proof } }
+                    let output = OutputProof::prove_received(&tx, index, &view, &reserve, &message, &mut OsRng)
+                        .map_err(|e| format!("output {index} pays neither a listed payment nor the reserve: {e:?}"))?;
+                    change.push(index);
+                    (output, SpendOutputUse::Change)
                 }
             };
-            claims.push(claim);
+            steps.push(Instruction::ClaimSpendOutput { vault, tx: evidence.tx.clone(), output, used_for });
         }
         if let Some((_, used_for)) = targets.first() {
             return Err(format!("no output pays {used_for:?}"));
         }
-        Ok(Instruction::JustifySpend { vault, tx: evidence.tx, inclusion: evidence.inclusion, claims })
+        for index in change {
+            let (key_image, proof) = self.key_image_of(&tx.outputs[index as usize].key)?;
+            steps.push(Instruction::RegisterChangeKeyImage { vault, tx_hash: tx.hash, index, key_image, proof });
+        }
+        steps.push(Instruction::SettleJustification { vault, tx_hash: tx.hash });
+        Ok(steps)
     }
 
     /// Report a confirmed spend of `vault`'s registered outputs.
@@ -435,39 +436,101 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         Ok(Instruction::ReportSpend { vault, tx: e.tx, inclusion: e.inclusion })
     }
 
-    /// Send `instruction` to the program, as the configured account.
+    /// Send `instruction` to the program, as the configured account, and
+    /// return what the dry run says it returns.
     ///
-    /// The message goes to the program's state account, acting under the
-    /// program; the caller signs, also acting under the program. It is dated
-    /// [`CLOCK_MARGIN_MS`] before the wall clock.
-    pub fn submit(&self, instruction: &Instruction) -> Result<Value> {
+    /// The module first runs the instruction on the records it fetches from
+    /// LEZ, as the program will: that gives the records the message must
+    /// claim (each with the value the program will check) and the token
+    /// effects, whose actors the transaction must declare. The message goes to
+    /// the program's root; the caller signs, acting under the program; the
+    /// records act under the program; the token actors under their programs.
+    /// New records and token accounts need no admission evidence: the program
+    /// grants their seeds.
+    pub fn submit(&self, instruction: &Instruction) -> Result<Returned> {
         let c = &self.config;
-        let now =
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis()
-                as u64;
-        let message = execute_message(&c.account_id()?, now.saturating_sub(CLOCK_MARGIN_MS), instruction)?;
+        let program = c.program()?;
+        let caller = c.account_id()?;
+        let now = self.lez.now_ms()?;
+        let root = self.root()?;
+        let (out, claims) = self.run(&root, |s| s.execute(caller, now, instruction.clone()))?;
+        let out = out.map_err(|e| format!("refused: {e:?}"))?;
+        let plan = root.tokens.effects(&program, &out.effects);
+        let records: Vec<AccountId> = claims.iter().map(|cl| record_account(&program, &cl.key)).collect();
+        let message =
+            Message::Execute { caller, now, ix: borsh::to_vec(instruction).map_err(|e| e.to_string())?, claims };
+        let mut actors: Vec<(AccountId, AccountId, bool)> =
+            vec![(state_account(&program), program, false), (caller, program, true)];
+        actors.extend(records.into_iter().map(|r| (r, program, false)));
+        actors.extend(plan.actors().into_iter().map(|d| (d.actor.account, d.actor.program, d.signer)));
         self.lez.send(
-            vec![c.state_account()?, c.account.clone()],
+            actors.iter().map(|a| hex::encode(a.0)).collect(),
             0,
-            vec![false, true],
-            message,
-            vec![c.program_id.clone(), c.program_id.clone()],
-        )
+            actors.iter().map(|a| a.2).collect(),
+            borsh::to_vec(&message).map_err(|e| e.to_string())?,
+            actors.iter().map(|a| hex::encode(a.1)).collect(),
+        )?;
+        Ok(out.value)
     }
 
-    /// The program's state, read from its account on LEZ.
-    pub fn state(&self) -> Result<Program> {
+    /// Send each instruction in turn, stopping at the first refusal.
+    pub fn submit_all(&self, instructions: &[Instruction]) -> Result<Vec<Returned>> {
+        instructions.iter().enumerate().map(|(i, ix)| self.submit(ix).map_err(|e| format!("step {i}: {e}"))).collect()
+    }
+
+    /// The program's root: its head (the light client's tip and the bridge's
+    /// globals), its admin and its token programs.
+    pub fn root(&self) -> Result<Root> {
         let c = &self.config;
-        let account = self.lez.account(&c.state_account()?)?;
-        let actor = account["actor_states"]
-            .as_array()
-            .and_then(|s| {
-                s.iter().find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&c.program_id)))
-            })
-            .ok_or("the state account holds nothing for the program")?;
-        let data = hex::decode(str_field(actor, "data")?).map_err(|e| e.to_string())?;
-        // The program's state comes first; its own config follows.
-        <Program as BorshDeserialize>::deserialize(&mut data.as_slice()).map_err(|e| format!("program state: {e}"))
+        let data = self.actor_state(&c.state_account()?)?.ok_or("the program is not initialized")?;
+        borsh::from_slice(&data).map_err(|e| format!("program root: {e}"))
+    }
+
+    /// The stored value of the record at `key`, if any.
+    pub fn record(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        self.actor_state(&hex::encode(record_account(&self.config.program()?, key)))
+    }
+
+    /// The program's state on `account`, if it has any.
+    fn actor_state(&self, account: &str) -> Result<Option<Vec<u8>>> {
+        let program = &self.config.program_id;
+        let a = self.lez.account(account)?;
+        let Some(states) = a["actor_states"].as_array() else { return Ok(None) };
+        let Some(state) =
+            states.iter().find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(program)))
+        else {
+            return Ok(None);
+        };
+        let data = hex::decode(str_field(state, "data")?).map_err(|e| e.to_string())?;
+        Ok((!data.is_empty()).then_some(data))
+    }
+
+    /// Run `f` on the program's state as it is on LEZ, fetching each record
+    /// the run needs: what `f` returned, and the records it used as claims.
+    pub fn run<T>(&self, root: &Root, f: impl FnMut(&mut State) -> T) -> Result<(T, Vec<Claim>)> {
+        dry_run(root, |key| self.record(key), f).map_err(|e| format!("dry run: {e:?}"))
+    }
+
+    /// Read the program's state with `f`, fetching only the records it needs.
+    pub fn read<T>(&self, mut f: impl FnMut(&Program) -> T) -> Result<T> {
+        let root = self.root()?;
+        Ok(self.run(&root, |s| f(&s.program))?.0)
+    }
+
+    /// The light client's tip height.
+    pub fn tip_height(&self) -> Result<u64> {
+        Ok(self.root()?.head.chain.tip.height)
+    }
+
+    /// A market's domain, which every message signed for it carries.
+    pub fn domain(&self, market: MarketId) -> Result<Hash> {
+        self.read(|p| p.bridge.market(market).map(|m| m.domain))?.ok_or_else(|| format!("unknown market {market}"))
+    }
+
+    /// The domain of the market `vault` is in.
+    pub fn vault_domain(&self, vault: VaultId) -> Result<Hash> {
+        let market = self.read(|p| p.bridge.vault(vault).map(|v| v.market))?.ok_or("unknown vault")?;
+        self.domain(market)
     }
 
     fn address(&self, s: &str) -> Result<Address> {
@@ -517,21 +580,6 @@ fn difficulty(h: &Value) -> Result<u128> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn execute_message_matches_the_program() {
-        // The example the program's README gives: Execute { market: 1,
-        // change: 2 } from 7VDm7YRP… at 1765281600000.
-        let caller = hash("6060d0087b51759e8a0c646ad897664728f32dbc1acde8f339e64c81d085890b").unwrap();
-        let ix = Instruction::Execute { market: 1, change: 2 };
-        let m = execute_message(&caller, 1_765_281_600_000, &ix).unwrap();
-        assert_eq!(
-            hex::encode(&m),
-            "016060d0087b51759e8a0c646ad897664728f32dbc1acde8f339e64c81d085890b0092fb029b0100001100000005\
-             01000000000000000200000000000000"
-        );
-        assert_eq!(decode_execute_message(&m).unwrap(), (caller, 1_765_281_600_000, ix));
-    }
 
     #[test]
     fn state_account_is_the_program_pda() {

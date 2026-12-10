@@ -15,11 +15,11 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 # The bridge library, pinned. The builder copies only this crate, so a path
 # dependency on ../../crates would not resolve in the Nix build.
-zxmr-core = { git = "https://github.com/marclawclaw/zxmr", rev = "9545d6d" }
-zxmr-monero = { git = "https://github.com/marclawclaw/zxmr", rev = "9545d6d" }
+zxmr-core = { git = "https://github.com/marclawclaw/zxmr", rev = "958054b" }
+zxmr-monero = { git = "https://github.com/marclawclaw/zxmr", rev = "958054b" }
+zxmr_program_types = { git = "https://github.com/marclawclaw/zxmr", rev = "958054b" }
 monero-oxide = { version = "0.1", features = ["std"] }
 curve25519-dalek = "4.1.3"
-sha2 = "0.10"
 borsh = "1.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -34,4 +34,4 @@ logos_module = ["dep:logos-rust-sdk"]
 
 [dev-dependencies]
 bs58 = "0.5"
-zxmr-monero = { git = "https://github.com/marclawclaw/zxmr", rev = "9545d6d", features = ["sim"] }
+zxmr-monero = { git = "https://github.com/marclawclaw/zxmr", rev = "958054b", features = ["sim"] }
