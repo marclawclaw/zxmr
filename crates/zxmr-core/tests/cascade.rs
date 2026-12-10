@@ -57,7 +57,7 @@ fn mine_stalled(w: &mut World, tx: &SimTx, n: u64) {
 fn relay(w: &mut World, tip: Time) {
     let before = w.monero_tip.expect("following a light client");
     w.monero_tip = Some(tip);
-    w.bridge.chain_advanced(w.now, before, tip);
+    w.stalls.advance(w.now, before, tip);
 }
 
 /// The operator moves output `ki` (worth `amount`) back to its own reserve

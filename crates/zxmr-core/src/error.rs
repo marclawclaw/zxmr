@@ -132,8 +132,7 @@ pub enum Error {
     BreachNotConfirmed,
     /// An amount overflowed.
     Overflow,
-    /// The evidence comes from a chain view other than the market's source
-    /// (another attestation id).
+    /// The chain view is not the market's attestation: another config.
     WrongAttestation,
     /// The chain view or market follows another Monero network.
     WrongNetwork,
@@ -152,6 +151,17 @@ pub enum Error {
     NoJustificationOpen,
     /// A change output's key image is not registered yet.
     KeyImageMissing,
+    /// The instruction needs the market's attestation state (its chain, or
+    /// its clock for a deadline), and none was given.
+    AttestationMissing,
+    /// The instruction would rely on two attestation programs.
+    MixedAttestations,
+    /// The attestation does not check proofs of work, and this bridge is not
+    /// built for a devnet (its `devnet` feature).
+    UncheckedPow,
+    /// The zXMR backed by the market's attestation would pass the market's
+    /// exposure cap.
+    OverExposure,
 }
 
 impl From<zxmr_monero::Error> for Error {

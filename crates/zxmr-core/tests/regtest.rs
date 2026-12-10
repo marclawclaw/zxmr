@@ -16,7 +16,8 @@ mod common;
 mod node;
 
 use common::{
-    acct, reserve_message, source, spec, ALICE, CAP, CURATOR, FEED, OPERATOR, PRICE, STAKE, TERMS, TOKEN, WATCHER, XMR,
+    acct, clock, reserve_message, source, spec, ALICE, CAP, CURATOR, FEED, OPERATOR, PRICE, STAKE, TERMS, TOKEN,
+    WATCHER, XMR,
 };
 use node::{Regtest, Wallet};
 use rand::{rngs::StdRng, SeedableRng};
@@ -70,7 +71,8 @@ impl Harness {
         who: u8,
         f: impl FnOnce(&mut Bridge, &Context, &HeaderChain) -> Result<Outcome<T>, Error>,
     ) -> Result<(T, Vec<Effect>), Error> {
-        let ctx = Context { caller: acct(who), now: self.now, monero_tip: None };
+        let ctx = Context { caller: acct(who), now: self.now };
+        self.bridge.set_clock(Some(clock(&self.chain, self.now, &Default::default())));
         let before = borsh::to_vec(&self.bridge).unwrap();
         match f(&mut self.bridge, &ctx, &self.chain) {
             Ok(out) => {
