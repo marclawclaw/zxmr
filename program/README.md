@@ -25,8 +25,9 @@ v0.8.1's `spel` CLI or LEZ's wallet; the programs do not depend on SPEL.
 >   names it. Linkage, median timestamps and difficulty are still checked.
 >   The bridge accepts an `Unchecked` attestation only because its guest is
 >   built with `zxmr-core`'s `devnet` feature; without it, `OpenMarket`
->   refuses one (`UncheckedPow`). The design target is header verification
->   by LEZ nodes (RandomX is far beyond a program's cycle budget).
+>   refuses one (`UncheckedPow`). RandomX is far beyond a program's cycle
+>   budget; the paths to a real check are in the top-level README's
+>   [proof-of-work gap](../README.md#the-proof-of-work-gap).
 > * **Token programs chosen at `Initialize`.** zXMR and collateral are tokens
 >   of LEZ's token program, and users hold them through the ATA program
 >   (`lez-programs` at `73b901e`, branch `refactor/lez-v0.4.x`). The admin
