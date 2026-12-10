@@ -888,5 +888,6 @@ dependencies = [
 name = "zxmr-randomx"
 version = "0.1.0"
 dependencies = [
+ "borsh",
  "rand",
 ]
