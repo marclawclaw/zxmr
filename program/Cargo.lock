@@ -9520,6 +9520,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zxmr-randomx"
+version = "0.1.0"
+dependencies = [
+ "borsh",
+ "sha2 0.10.9",
+ "zxmr-monero",
+]
+
+[[package]]
 name = "zxmr-smoke"
 version = "0.1.0"
 dependencies = [
@@ -9538,6 +9547,7 @@ dependencies = [
  "wallet",
  "zxmr-core",
  "zxmr-monero",
+ "zxmr-randomx",
  "zxmr_program_core",
 ]
 
