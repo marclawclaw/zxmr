@@ -19,7 +19,7 @@ use zxmr_core::{
     monero::{keys::Network, store::Partial},
     AccountId, Change, CollateralSpec, DepositTerms, Instruction, MarketParams, Program, RedemptionStatus, Returned,
 };
-use zxmr_module::{wallet::Unsupported, Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
+use zxmr_module::{Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
 use zxmr_program_types::{
     applies,
     attestation::{self, Attestation, AttestationHead, AttestationMessage, Checkpoint, PowMode},
@@ -74,12 +74,42 @@ impl Wallet for RpcWalletCalls {
         Ok(self.0.signed_key_images())
     }
 
-    fn sign_with_spend_key(&self, message: &str) -> Result<String> {
+    fn sign_with_spend_key(&self, _address: &str, message: &str) -> Result<String> {
+        // The reserves here are the wallets' primary addresses.
         Ok(self.0.sign(message))
     }
 
     fn view_secret(&self) -> Result<[u8; 32]> {
         zxmr_module::hash(self.0.rpc("query_key", json!({ "key_type": "view_key" }))["key"].as_str().unwrap())
+    }
+}
+
+/// No wallet: for the parts that need none (a curator, a price feed, a relayer).
+struct NoWallet;
+
+fn no_wallet<T>() -> Result<T> {
+    Err("no wallet".into())
+}
+
+impl Wallet for NoWallet {
+    fn tx_key(&self, _txid: &str) -> Result<Vec<u8>> {
+        no_wallet()
+    }
+
+    fn received_outputs(&self) -> Result<Vec<ReceivedOutput>> {
+        no_wallet()
+    }
+
+    fn signed_key_images(&self) -> Result<Vec<([u8; 32], [u8; 64])>> {
+        no_wallet()
+    }
+
+    fn sign_with_spend_key(&self, _address: &str, _message: &str) -> Result<String> {
+        no_wallet()
+    }
+
+    fn view_secret(&self) -> Result<[u8; 32]> {
+        no_wallet()
     }
 }
 
@@ -355,14 +385,14 @@ fn the_module_runs_a_deposit_and_a_redemption() {
 
     // The attestation starts from a checkpoint the module reads from the node.
     let config = Config { network: "regtest".into(), ..Config::default() };
-    let anyone = Zxmr { node: RpcNode(node.clone()), wallet: Unsupported, lez: NoLez, config };
+    let anyone = Zxmr { node: RpcNode(node.clone()), wallet: NoWallet, lez: NoLez, config };
     let cp = anyone.checkpoint(anyone.height().unwrap() - 1, 50).unwrap();
     let lez = MemoryLez::new(&cp);
 
-    let curator = module(&node, Box::new(Unsupported), &lez, CURATOR);
+    let curator = module(&node, Box::new(NoWallet), &lez, CURATOR);
     let operator = module(&node, Box::new(RpcWalletCalls(reserve.clone())), &lez, OPERATOR);
     let alice = module(&node, Box::new(RpcWalletCalls(user.clone())), &lez, ALICE);
-    let feed = module(&node, Box::new(Unsupported), &lez, FEED);
+    let feed = module(&node, Box::new(NoWallet), &lez, FEED);
 
     // A market with no timelock or stake, and an approved operator.
     let mut params = MarketParams::with_defaults(1);
@@ -399,12 +429,11 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     // The operator opens a vault; its wallet signs for the reserve.
     let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
     let vault = id(operator
-        .submit(&operator.register_vault(market, 0, &reserve.address, 10_000 * 1_000_000, terms, None).unwrap())
+        .submit(&operator.register_vault(market, 0, &reserve.address, 10_000 * 1_000_000, terms).unwrap())
         .unwrap());
-    // Without the wallet call, a stub explains what is missing.
-    let stub = module(&node, Box::new(Unsupported), &lez, OPERATOR);
-    let refused = stub.register_vault(market, 0, &reserve.address, 1, terms, None).unwrap_err();
-    assert!(refused.contains("issues/25"), "{refused}");
+    // Without the reserve's wallet, no vault.
+    let stranger = module(&node, Box::new(NoWallet), &lez, OPERATOR);
+    assert!(stranger.register_vault(market, 0, &reserve.address, 1, terms).is_err());
 
     // Alice deposits 1.5 XMR from a stock wallet.
     let amount = 3 * XMR / 2;
@@ -443,7 +472,7 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     assert!(lez.0.borrow().attested >= 3);
 
     // A watcher reporting the justified spend is refused.
-    let watcher = module(&node, Box::new(Unsupported), &lez, 12);
+    let watcher = module(&node, Box::new(NoWallet), &lez, 12);
     assert!(watcher.submit(&watcher.report_spend(vault, &spend).unwrap()).is_err());
 }
 

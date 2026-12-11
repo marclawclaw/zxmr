@@ -7,17 +7,19 @@
 //! accounts as hex.
 //!
 //! The adapters below implement [`Node`], [`Wallet`] and [`Lez`] with the
-//! generated clients of `monero_node_module`, `monero_wallet_core_module` and
-//! `lez_core`. The wallet calls the wallet module lacks stay unsupported
-//! (see [`crate::wallet`]); each builder that needs one takes the value as an
-//! argument instead, and an empty string means "ask the wallet".
+//! generated clients of `monero_node_module`, `monero_wallet_core_module` (marclawclaw's
+//! fork, which adds the transaction key, received outputs, signed key images
+//! and spend-key signatures) and `lez_core`. The wallet's sensitive calls
+//! take its password, which a method passes as `wallet_password`. The payment
+//! builders also take a transaction key as an argument (`tx_key`, for a
+//! payment from another wallet): an empty string means "ask the wallet".
 
 use std::path::PathBuf;
 
 use serde_json::{json, Value};
 use zxmr_core::{monero::Hash, DepositTerms, Instruction};
 
-use crate::{wallet::Unsupported, Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
+use crate::{wallet, Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
 
 pub trait ZxmrModule: Send + 'static {
     /// Store the module's config: `{ network, programId, stateAccount,
@@ -27,7 +29,8 @@ pub trait ZxmrModule: Send + 'static {
     fn configure(&mut self, config_json: String) -> String;
     /// The stored config.
     fn get_config(&mut self) -> String;
-    /// Which wallet calls the wallet module offers, and the issue asking for the rest.
+    /// Which wallet calls the wallet module offers (all, from marclawclaw's
+    /// fork 0.2.2).
     fn wallet_support(&mut self) -> String;
 
     /// The text a reserve wallet signs (wallet RPC `sign`, spend key) to open
@@ -52,9 +55,10 @@ pub trait ZxmrModule: Send + 'static {
     /// an optional `exposure_cap` (decimal, or empty for none).
     fn attestation_choice(&mut self, program: String, image_id: String, exposure_cap: String) -> String;
 
-    /// Open a vault with reserve address `reserve`. `collateral` is decimal;
-    /// `terms_json` is `{ bond_bps, operator_fee_bps }`; `signature` is the
-    /// reserve wallet's `sign` of `reserve_message(market)`, or empty.
+    /// Open a vault with reserve address `reserve`, one of the wallet
+    /// module's addresses: it signs `reserve_message(market)` with that
+    /// address's spend key, unlocked with `wallet_password`. `collateral` is
+    /// decimal; `terms_json` is `{ bond_bps, operator_fee_bps }`.
     fn register_vault(
         &mut self,
         market: u64,
@@ -62,19 +66,32 @@ pub trait ZxmrModule: Send + 'static {
         reserve: String,
         collateral: String,
         terms_json: String,
-        signature: String,
+        wallet_password: String,
     ) -> String;
     /// Prove the payment of deposit `deposit` into `reserve`, with the paying
-    /// wallet's `get_tx_key` output.
-    fn prove_deposit(&mut self, deposit: u64, txid: String, reserve: String, tx_key: String) -> String;
-    /// Register the key image of a deposit's output (the reserve wallet's).
-    fn register_deposit_key_image(&mut self, deposit: u64) -> String;
-    /// Register the key image of a handover's output (the acceptor's reserve wallet's).
-    fn register_handover_key_image(&mut self, handover: u64) -> String;
+    /// wallet's transaction key: `tx_key` (hex, as `get_tx_key` prints it) for
+    /// a payment from another wallet, or empty to ask the wallet module,
+    /// unlocked with `wallet_password`.
+    fn prove_deposit(
+        &mut self,
+        deposit: u64,
+        txid: String,
+        reserve: String,
+        tx_key: String,
+        wallet_password: String,
+    ) -> String;
+    /// Register the key image of a deposit's output, signed by the reserve
+    /// wallet (the wallet module, unlocked with `wallet_password`).
+    fn register_deposit_key_image(&mut self, deposit: u64, wallet_password: String) -> String;
+    /// Register the key image of a handover's output, signed by the
+    /// acceptor's reserve wallet (the wallet module, unlocked with `wallet_password`).
+    fn register_handover_key_image(&mut self, handover: u64, wallet_password: String) -> String;
     /// Justify a spend of `vault`'s reserve. `payments_json` lists what it
     /// paid, `[{ "redemption": id } | { "handover": id }]`; every other output
-    /// is change, proven with the reserve's view key (from the wallet module,
-    /// unlocked with `wallet_password`).
+    /// is change, proven with the reserve's view key and registered with its
+    /// signed key image. The payments are proven with the transaction key,
+    /// `tx_key` or, if empty, the wallet's. The wallet module, the reserve
+    /// wallet, is unlocked with `wallet_password`.
     fn justify_spend(
         &mut self,
         vault: u64,
@@ -125,35 +142,49 @@ impl Node for NodeClient {
     }
 }
 
-/// `monero_wallet_core_module`: the view key exists; the rest is missing.
+/// `monero_wallet_core_module` (marclawclaw's fork). The calls that reveal
+/// secrets or sign take the password.
 struct WalletClient {
     password: Option<String>,
 }
 
+impl WalletClient {
+    fn password(&self, what: &str) -> Result<&str> {
+        self.password.as_deref().ok_or_else(|| format!("the wallet password is needed for {what}"))
+    }
+}
+
+/// A wallet module reply: its result, or its error.
+fn wallet_reply(r: std::result::Result<Value, impl std::fmt::Display>) -> Result<Value> {
+    unwrap_ok(&r.map_err(|e| format!("monero_wallet_core_module: {e}"))?.to_string())
+        .map_err(|e| format!("monero_wallet_core_module: {e}"))
+}
+
 impl Wallet for WalletClient {
     fn tx_key(&self, txid: &str) -> Result<Vec<u8>> {
-        Unsupported.tx_key(txid)
+        let password = self.password("the transaction key")?;
+        wallet::parse_tx_key(&wallet_reply(modules().monero_wallet_core_module.reveal_tx_key(password, txid))?)
     }
 
     fn received_outputs(&self) -> Result<Vec<ReceivedOutput>> {
-        Unsupported.received_outputs()
+        wallet::parse_received_outputs(&wallet_reply(modules().monero_wallet_core_module.received_outputs())?)
     }
 
     fn signed_key_images(&self) -> Result<Vec<(Hash, [u8; 64])>> {
-        Unsupported.signed_key_images()
+        let password = self.password("the signed key images")?;
+        let r = modules().monero_wallet_core_module.export_signed_key_images(password, true);
+        wallet::parse_signed_key_images(&wallet_reply(r)?)
     }
 
-    fn sign_with_spend_key(&self, message: &str) -> Result<String> {
-        Unsupported.sign_with_spend_key(message)
+    fn sign_with_spend_key(&self, address: &str, message: &str) -> Result<String> {
+        let password = self.password("a spend-key signature")?;
+        let r = modules().monero_wallet_core_module.sign_message(password, message, address);
+        wallet::parse_signature(&wallet_reply(r)?)
     }
 
     fn view_secret(&self) -> Result<Hash> {
-        let password = self.password.clone().ok_or("the wallet password is needed for the view key")?;
-        let r = modules()
-            .monero_wallet_core_module
-            .reveal_view_key(&password)
-            .map_err(|e| format!("monero_wallet_core_module: {e}"))?;
-        let r = unwrap_ok(&r.to_string())?;
+        let password = self.password("the view key")?;
+        let r = wallet_reply(modules().monero_wallet_core_module.reveal_view_key(password))?;
         crate::hash(r["viewKey"].as_str().ok_or("no viewKey")?)
     }
 }
@@ -187,13 +218,17 @@ impl Lez for LezClient {
     }
 }
 
-/// `{ ok, result }` or `{ ok: false, error }` from a module that answers so.
+/// A module's answer: `{ ok, result }` or `{ ok: false, error }` (the Rust
+/// modules' JSON strings), `{ success, value, error }` (a C++ module's
+/// `LogosResult`, as the SDK hands it over), or anything else as it is.
 fn unwrap_ok(s: &str) -> Result<Value> {
     let v: Value = serde_json::from_str(s).map_err(|e| format!("bad reply: {e}"))?;
-    match v["ok"].as_bool() {
-        Some(true) => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
-        Some(false) => Err(v["error"].as_str().map(str::to_owned).unwrap_or_else(|| v["error"].to_string())),
-        None => Ok(v),
+    let error = |v: &Value| v["error"].as_str().map(str::to_owned).unwrap_or_else(|| v["error"].to_string());
+    match (v["ok"].as_bool(), v["success"].as_bool()) {
+        (Some(true), _) => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+        (None, Some(true)) => Ok(v.get("value").cloned().unwrap_or(Value::Null)),
+        (Some(false), _) | (None, Some(false)) => Err(error(&v)),
+        (None, None) => Ok(v),
     }
 }
 
@@ -234,7 +269,16 @@ impl ZxmrModuleImpl {
 
     /// Build an instruction and submit it.
     fn send(&self, build: impl FnOnce(&Zxmr<NodeClient, WalletClient, LezClient>) -> Result<Instruction>) -> String {
-        let z = self.zxmr(None);
+        self.send_with("", build)
+    }
+
+    /// [`Self::send`], with the wallet unlocked by `wallet_password` (if not empty).
+    fn send_with(
+        &self,
+        wallet_password: &str,
+        build: impl FnOnce(&Zxmr<NodeClient, WalletClient, LezClient>) -> Result<Instruction>,
+    ) -> String {
+        let z = self.zxmr(opt(wallet_password).map(str::to_owned));
         reply(build(&z).and_then(|ix| z.submit(&ix)))
     }
 
@@ -285,11 +329,10 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn wallet_support(&mut self) -> String {
         ok(json!({
             "viewKey": true,
-            "txKey": false,
-            "receivedOutputs": false,
-            "signedKeyImages": false,
-            "signWithSpendKey": false,
-            "issue": crate::wallet::ISSUE,
+            "txKey": true,
+            "receivedOutputs": true,
+            "signedKeyImages": true,
+            "signWithSpendKey": true,
         }))
     }
 
@@ -345,26 +388,33 @@ impl ZxmrModule for ZxmrModuleImpl {
         reserve: String,
         collateral: String,
         terms_json: String,
-        signature: String,
+        wallet_password: String,
     ) -> String {
-        self.send(|z| {
+        self.send_with(&wallet_password, |z| {
             let index = u16::try_from(collateral_index).map_err(|_| "collateral index out of range")?;
             let collateral: u128 = collateral.parse().map_err(|e| format!("collateral: {e}"))?;
             let terms: DepositTerms = serde_json::from_str(&terms_json).map_err(|e| format!("terms: {e}"))?;
-            z.register_vault(market, index, &reserve, collateral, terms, opt(&signature))
+            z.register_vault(market, index, &reserve, collateral, terms)
         })
     }
 
-    fn prove_deposit(&mut self, deposit: u64, txid: String, reserve: String, tx_key: String) -> String {
-        self.send(|z| z.prove_deposit(deposit, &txid, &reserve, opt(&tx_key)))
+    fn prove_deposit(
+        &mut self,
+        deposit: u64,
+        txid: String,
+        reserve: String,
+        tx_key: String,
+        wallet_password: String,
+    ) -> String {
+        self.send_with(&wallet_password, |z| z.prove_deposit(deposit, &txid, &reserve, opt(&tx_key)))
     }
 
-    fn register_deposit_key_image(&mut self, deposit: u64) -> String {
-        self.send(|z| z.register_deposit_key_image(deposit))
+    fn register_deposit_key_image(&mut self, deposit: u64, wallet_password: String) -> String {
+        self.send_with(&wallet_password, |z| z.register_deposit_key_image(deposit))
     }
 
-    fn register_handover_key_image(&mut self, handover: u64) -> String {
-        self.send(|z| z.register_handover_key_image(handover))
+    fn register_handover_key_image(&mut self, handover: u64, wallet_password: String) -> String {
+        self.send_with(&wallet_password, |z| z.register_handover_key_image(handover))
     }
 
     fn justify_spend(

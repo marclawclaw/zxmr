@@ -8,8 +8,10 @@
       url = "github:logos-co/logos-monero-node-module";
       inputs.logos-module-builder.follows = "logos-module-builder";
     };
+    # marclawclaw's fork: the transaction key, received outputs, signed key
+    # images and spend-key signatures (logos-co/logos-monero-wallet-core-module#25).
     monero_wallet_core_module = {
-      url = "github:logos-co/logos-monero-wallet-core-module";
+      url = "github:marclawclaw/logos-monero-wallet-core-module/9014f8c1c6fbb319bbc8124ed6528164f2247fba";
       inputs.logos-module-builder.follows = "logos-module-builder";
     };
     lez_core = {
