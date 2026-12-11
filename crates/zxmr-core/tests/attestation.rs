@@ -433,3 +433,29 @@ fn parameters_must_suit_the_source() {
         .validate_for(&ChainSource::of(&choice(&w.chain.chain), &w.chain.chain, 1000).unwrap())
         .is_ok());
 }
+
+/// A market may name an attestation that checks proofs of work by fraud
+/// proofs. (One that does not check them is refused unless the bridge is
+/// built with `devnet`, as these tests are, so they cannot show it.)
+#[test]
+fn a_fraud_proof_attestation_is_a_market_source() {
+    use zxmr_monero::{
+        attestation::PowMode,
+        fraud::{FraudProofParams, MAX_SPLIT},
+    };
+    let mut w = World::new();
+    let params = FraudProofParams {
+        machine: [7; 32],
+        challenge_window: 3600,
+        response_window: 600,
+        stake: 1_000,
+        burn_bps: 5_000,
+        withdraw_delay: 7200,
+        challenger_bond: 10,
+        split: MAX_SPLIT,
+    };
+    let fraud = ChainSource { pow: PowMode::FraudProof(params), ..source(&w.chain.chain) };
+    let (vault, _) = market_on(&mut w, CURATOR, fraud);
+    let d = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0));
+    assert!(d.is_ok(), "{d:?}");
+}

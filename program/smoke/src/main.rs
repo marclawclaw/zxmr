@@ -28,13 +28,19 @@
 //! ```text
 //! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> \
 //!     [<zxmr> <attestation> <token> <ata>]
+//! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke fraud <attestation.bin> <payer> [<attestation>]
 //! ```
+//!
+//! `fraud` drives an attestation in `FraudProof` mode instead: stakes,
+//! claims and real RandomX disputes (see the `fraud` module).
 //!
 //! `payer` is a funded public account of the wallet (base58); it signs every
 //! message and is the header submitter, curator, price feed, operator and
 //! depositor. With program addresses the programs are not deployed again;
 //! `-` for zxmr and the attestation deploys fresh ones (a program
 //! initializes once).
+
+mod fraud;
 
 use std::{collections::BTreeMap, time::Duration};
 
@@ -96,6 +102,9 @@ struct Smoke {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "fraud") {
+        return fraud::run(WalletCore::from_env()?, &args[1..]).await;
+    }
     let [zxmr_bin, att_bin, token_bin, ata_bin, payer, rest @ ..] = args.as_slice() else {
         bail!(
             "usage: zxmr_smoke <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> \
@@ -144,7 +153,7 @@ async fn main() -> Result<()> {
     let cp = devnet::checkpoint_from(now_s - blocks * devnet::BLOCK_TIME);
     let now = now_ms()? - LAG;
     let records: Vec<Vec<u8>> = cp.start(PowMode::Unchecked, now)?.records().into_iter().map(|(k, _)| k).collect();
-    let init = AttestationMessage::Initialize { checkpoint: borsh::to_vec(&cp)?, now };
+    let init = AttestationMessage::Initialize { checkpoint: borsh::to_vec(&cp)?, now, pow: PowMode::Unchecked };
     s.send_to("attestation: initialize", att, &init, &records, vec![], &TokenPlan::default(), true, &[]).await?;
     let head = s.att_root().await?;
     println!("attestation config {} hash {}", serde_like(&head), hex::encode(head.config.hash()));
@@ -554,12 +563,33 @@ impl Smoke {
         new: &[AccountId],
         pda: Option<PublicAccountEvidence>,
     ) -> Result<u64> {
+        let evidence: Vec<PublicAccountEvidence> = pda.into_iter().collect();
+        let (success, gas) = self.submit_raw(what, root, message, actors, signers, new, evidence).await?;
+        if !success {
+            bail!("{what} reverted");
+        }
+        Ok(gas)
+    }
+
+    /// Send `message` to `root`, as [`Smoke::submit_with`] does, with the
+    /// admission evidence `evidence`: whether it succeeded, and its
+    /// execution gas.
+    #[allow(clippy::too_many_arguments)]
+    async fn submit_raw(
+        &mut self,
+        what: &str,
+        root: Actor,
+        message: &impl borsh::BorshSerialize,
+        actors: Vec<(Actor, Authority)>,
+        signers: &[AccountId],
+        new: &[AccountId],
+        mut evidence: Vec<PublicAccountEvidence>,
+    ) -> Result<(bool, u64)> {
         let w = &self.w;
         let mut accounts = vec![self.payer];
         accounts.extend(signers.iter().filter(|a| **a != self.payer));
         let nonces = w.get_accounts_nonces(&accounts).await?;
         let mut keys = Vec::new();
-        let mut evidence: Vec<PublicAccountEvidence> = pda.into_iter().collect();
         for (account, nonce) in accounts.iter().zip(&nonces) {
             let secret = w.storage().key_chain().pub_account_secret(*account).ok_or(anyhow!("{account}: no key"))?;
             if new.contains(account) {
@@ -585,10 +615,7 @@ impl Smoke {
                     receipt.fee.gas_exec,
                     receipt.fee.gas_stor
                 );
-                if !receipt.success {
-                    bail!("{what} reverted");
-                }
-                return Ok(receipt.fee.gas_exec);
+                return Ok((receipt.success, receipt.fee.gas_exec));
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
