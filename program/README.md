@@ -508,7 +508,7 @@ transaction's 1,000,000 bytes (`MAX_GAS_STOR`; see
 | VM instruction on registers (`FMUL_R`, `CBRANCH`, ...) | 95,117 | 1.0% | 3,194 |
 | `FSQRT_R` | 106,228 | 1.1% | 3,194 |
 | VM instruction with a memory operand / `FDIV_M` / `ISTORE` | 121,551 / 124,085 / 130,656 | 1.3% | 3,739 |
-| Loop end (dataset item, with the 31 KB of superscalar programs) | 1,068,064 | 10.7% | 40,184 |
+| Loop end (dataset item; the 31 KB of programs decoded from the cache claim's record) | 1,071,081 | 10.7% | 9,507 |
 | `Hash512` between programs | 114,286 | 1.1% | 3,194 |
 | Hash chunk (256 lines) | 1,737,376 | 17.4% | 20,062 |
 | Finalize | 87,196 | 0.9% | 3,194 |

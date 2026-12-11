@@ -1,7 +1,8 @@
 //! The RandomX step machine's one-step check (`zxmr_randomx::verified_step`)
 //! in the RISC Zero executor: for each kind of step, witnesses taken from a
 //! real cache and a real hash (the costliest cases of each kind, and samples
-//! across the run), their cycles and their size.
+//! across the run), their cycles and their size. A loop end's programs come
+//! from outside its witness, as the attestation's cache claim stores them.
 //!
 //! `cargo run --release -p zxmr-cycles --bin randomx`
 use std::{collections::BTreeMap, sync::Arc, time::Instant};
@@ -162,6 +163,7 @@ fn main() {
     let t = Instant::now();
     let mut cases = Vec::new();
     let (sealed, cache_steps) = cache_cases(b"zXMR cycles key", &mut cases);
+    let programs = borsh::to_vec(&sealed.programs).unwrap();
     let hash_steps = hash_cases(sealed, &[0x5a; 76], &mut cases);
     println!(
         "{} witnesses from a cache ({cache_steps} steps) and a hash ({hash_steps} steps) in {:.1?}",
@@ -171,7 +173,7 @@ fn main() {
 
     let input: Vec<(String, [u8; 32], Vec<u8>, [u8; 32])> =
         cases.iter().map(|c| (c.group.clone(), c.root, c.witness.clone(), c.next)).collect();
-    let bytes = borsh::to_vec(&input).unwrap();
+    let bytes = borsh::to_vec(&(programs, input)).unwrap();
     let env = ExecutorEnv::builder().write_slice(&bytes).build().unwrap();
     let t = Instant::now();
     let info = default_executor().execute(env, CYCLES_RANDOMX_ELF).unwrap();
