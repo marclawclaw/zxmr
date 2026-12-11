@@ -6,11 +6,12 @@
 //! * from the node ([`Node`], the `monero_node_module`): transactions,
 //!   inclusion proofs, block headers for the light client, and a checkpoint to
 //!   start one;
-//! * from the wallet ([`Wallet`], the `monero_wallet_core_module`): transaction
-//!   keys for payment proofs, signed key images, and the reserve's spend-key
-//!   signature. The wallet module does not offer these yet
-//!   (logos-co/logos-monero-wallet-core-module#25), so [`wallet::Unsupported`]
-//!   stands in, and every builder that needs one also takes it as an argument;
+//! * from the wallet ([`Wallet`], the `monero_wallet_core_module`, in
+//!   marclawclaw's fork that adds what logos-co/logos-monero-wallet-core-module#25
+//!   asks for): transaction keys for payment proofs, received outputs and their
+//!   signed key images, the view key for change, and the reserve's spend-key
+//!   signature. The payment builders also take a transaction key as an
+//!   argument, for a payment from another wallet;
 //! * to LEZ ([`Lez`], the `lez_core` module): [`Instruction`]s for the
 //!   program, sent with the records they claim and the token accounts they
 //!   reach ([`Zxmr::submit`]), and reads of its root and records.
@@ -327,10 +328,9 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         Ok((out.key_image, proof))
     }
 
-    /// Open a vault in `market` with the wallet's primary address as its
-    /// reserve. The ownership signature comes from `signature` (the wallet
-    /// RPC's `sign` output for [`reserve_message`] of the market's domain, as
-    /// [`Zxmr::reserve_text`] gives it) or else from the wallet.
+    /// Open a vault in `market` with reserve address `reserve`, one of the
+    /// wallet's: it signs [`reserve_message`] of the market's domain (as
+    /// [`Zxmr::reserve_text`] gives it) with that address's spend key.
     pub fn register_vault(
         &self,
         market: MarketId,
@@ -338,16 +338,11 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         reserve: &str,
         collateral: u128,
         terms: DepositTerms,
-        signature: Option<&str>,
     ) -> Result<Instruction> {
         let reserve_address = self.address(reserve)?;
         let message = reserve_message(&self.domain(market)?, &self.config.account_id()?);
-        let ownership = match signature {
-            Some(s) => MessageSignature::parse(s).map_err(|e| format!("{e:?}"))?,
-            None => {
-                MessageSignature::parse(&self.wallet.sign_with_spend_key(&message)?).map_err(|e| format!("{e:?}"))?
-            }
-        };
+        let signature = self.wallet.sign_with_spend_key(reserve, &message)?;
+        let ownership = MessageSignature::parse(&signature).map_err(|e| format!("{e:?}"))?;
         ownership.verify(&reserve_address, message.as_bytes()).map_err(|e| format!("ownership: {e:?}"))?;
         Ok(Instruction::RegisterVault { market, collateral_index, reserve_address, ownership, collateral, terms })
     }

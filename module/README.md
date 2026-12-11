@@ -7,7 +7,7 @@ submits instructions to the program on LEZ.
 | Depends on | For |
 |---|---|
 | `monero_node_module` | transactions, blocks and headers from monerod (`raw_json_rpc`, `raw_endpoint`) |
-| `monero_wallet_core_module` | the reserve's view key (`revealViewKey`), to prove change; the calls below once they exist |
+| `monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
 | `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records |
 
 ## Contract
@@ -41,17 +41,42 @@ Large amounts cross as decimal strings, hashes and accounts as hex.
 * `state()`: the program's root (the bridge's globals); `get(kind, id)` for a `market`, `vault`, `deposit`, `redemption`
   or `handover`, read from its record's account (null if absent).
 
-## Stubbed: the wallet module's missing calls
+## The wallet module's calls
 
-`monero_wallet_core_module` keeps the keys but does not yet export the
-transaction key (`get_tx_key`), received outputs with key images
-(`incoming_transfers`), signed key images (`export_key_images`) or a spend-key
-signature (`sign`). They are requested in
-[logos-co/logos-monero-wallet-core-module#25](https://github.com/logos-co/logos-monero-wallet-core-module/issues/25).
-Until then `wallet::Unsupported` answers for them with an error naming the
-issue, and the builders take the values as arguments instead (`tx_key`,
-`signature`), as `monero-wallet-cli` or `monero-wallet-rpc` prints them. Key
-image registration has no such argument yet: it needs the wallet calls.
+Upstream `monero_wallet_core_module` (0.2.1) keeps the keys but does not
+export the transaction key (`get_tx_key`), received outputs with key images
+(`incoming_transfers`) or signed key images (`export_key_images`), requested in
+[logos-co/logos-monero-wallet-core-module#25](https://github.com/logos-co/logos-monero-wallet-core-module/issues/25),
+nor sign with the spend key (`sign`). The module depends on
+[marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)
+(0.2.2), which adds them:
+
+| call | wallet RPC | the module uses |
+|---|---|---|
+| `revealTxKey(password, txid)` | `get_tx_key` | `txKey`, the main key then any additional keys, for payment proofs |
+| `receivedOutputs()` | `incoming_transfers` | each output's `pubKey` (one-time key), `keyImage`, `amount`, `spent` |
+| `exportSignedKeyImages(password, all)` | `export_key_images` | each `keyImage` and its 64-byte `signature` (`c‖r`), for key image proofs |
+| `signMessage(password, message, address)` | `sign` (spend key) | `signature`, the reserve's `SigV2` ownership signature of `reserve_message` |
+
+Their formats are `monero-wallet-rpc`'s: the fork's `tools/wallet-proofs`
+checks on regtest that tx keys, outputs and key images are byte for byte the
+same, and that its signatures (randomised, so never equal) pass wallet2's own
+checks. The module's tests check that its key image signatures verify as key
+image proofs and its message signatures as reserve ownership proofs
+(`rust-lib/tests/data/wallet_module_export.json`). Signed key images need
+wallet2's own `export_key_images`, which `monero_c` exports only encrypted, so
+the fork also takes `monero_c` from
+[marclawclaw/logos-monero-nix](https://github.com/marclawclaw/logos-monero-nix),
+which adds `LOGOS_Wallet_exportSignedKeyImages` to it.
+
+The transaction key, the signed key images and signatures are what only the
+wallet's owner should give out, so the wallet module asks for its password:
+the methods that use them (`register_vault`, `prove_deposit`,
+`register_deposit_key_image`, `register_handover_key_image`, `justify_spend`)
+take `wallet_password`. `register_vault`'s reserve must be one of the wallet
+module's addresses: it signs for it. `prove_deposit` and `justify_spend` still
+take `tx_key` too, for a payment made from another wallet (a depositor's own
+`monero-wallet-cli`, say); empty means "ask the wallet module".
 
 ## The program it talks to
 

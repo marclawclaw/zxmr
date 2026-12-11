@@ -1036,13 +1036,16 @@ logos-module-builder. It reads transactions, blocks and headers from
 `monero_node_module`, turns them and the wallet's keys into the program's
 evidence (payment, inclusion and key image proofs, header submissions, spend
 justifications that prove change with the reserve's view key) and sends
-`Execute` messages through `lez_core`. The wallet calls that
+`Execute` messages through `lez_core`. The wallet calls that upstream
 `monero_wallet_core_module` lacks
-([logos-monero-wallet-core-module#25](https://github.com/logos-co/logos-monero-wallet-core-module/issues/25))
-are stubbed, with the transaction key and the reserve signature taken as
-arguments meanwhile. It builds with `nix build` in `module/`, and its regtest
-test runs a deposit and a redemption end to end against monerod and
-monero-wallet-rpc with the program in memory. See `module/README.md`.
+([logos-monero-wallet-core-module#25](https://github.com/logos-co/logos-monero-wallet-core-module/issues/25):
+the transaction key, received outputs, signed key images, and a spend-key
+signature for the reserve) come from
+[marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module),
+checked against monero-wallet-rpc on regtest. It builds with
+`nix build` in `module/`, and its regtest test runs a deposit and a
+redemption end to end against monerod and monero-wallet-rpc with the program
+in memory. See `module/README.md`.
 
 ### Not done
 
