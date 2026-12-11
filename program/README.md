@@ -7,8 +7,11 @@ v0.8.1's `spel` CLI or LEZ's wallet; the programs do not depend on SPEL.
   It holds markets, vaults, deposits and redemptions, and moves zXMR and
   collateral through LEZ's token programs.
 * **`attestation`, a state attestation program**: a Monero light client
-  (`zxmr_monero::attestation::Attestation`). Anyone submits headers and the
-  heaviest chain wins; anyone prunes forks deeper than its bound. Each
+  (`zxmr_monero::attestation::Attestation`). The heaviest chain wins;
+  anyone prunes forks deeper than its bound. Headers are either submitted
+  by anyone, unchecked (a devnet's), or claimed by staked relayers and
+  final unless shown false by a fraud proof on RandomX
+  ([fraud proofs](../docs/fraud-proofs.md)), chosen at `Initialize`. Each
   market names one attestation program when it opens, for good; the bridge
   reads the chain from it and from no other. Deploy as many as there are
   configurations curators want; see
@@ -17,17 +20,20 @@ v0.8.1's `spel` CLI or LEZ's wallet; the programs do not depend on SPEL.
 
 > **Prototype.** It differs from the design in the main README:
 >
-> * **No proof of work: insecure.** The attestation program is built with
->   `PowMode::Unchecked` (fixed in its code and published in its config), so
->   it does **not check** proofs of work. Anyone can forge a chain heavier
->   than Monero's, with blocks holding whatever transactions they like, and
->   mint zXMR against payments that never happened in every market that
->   names it. Linkage, median timestamps and difficulty are still checked.
->   The bridge accepts an `Unchecked` attestation only because its guest is
->   built with `zxmr-core`'s `devnet` feature; without it, `OpenMarket`
->   refuses one (`UncheckedPow`). RandomX is far beyond a program's cycle
->   budget; the paths to a real check are in the top-level README's
->   [proof-of-work gap](../README.md#the-proof-of-work-gap).
+> * **Proof of work: unchecked, or by fraud proofs with no watcher yet.** An
+>   attestation initialized `PowMode::Unchecked` does **not check** proofs
+>   of work: anyone can forge a chain heavier than Monero's, with blocks
+>   holding whatever transactions they like, and mint zXMR against payments
+>   that never happened in every market that names it. Linkage, median
+>   timestamps and difficulty are still checked. The bridge accepts an
+>   `Unchecked` attestation only because its guest is built with
+>   `zxmr-core`'s `devnet` feature; without it, `OpenMarket` refuses one
+>   (`UncheckedPow`). An attestation initialized `PowMode::FraudProof` takes
+>   headers as claims of staked relayers, which anyone may dispute down to
+>   one RandomX step ([below](#fraud-proofs-stakes-bonds-and-disputes)); it
+>   is only as safe as its watchers, and the watcher that follows Monero and
+>   challenges forged claims does not exist yet (stage 4 of
+>   [fraud proofs](../docs/fraud-proofs.md#stages)).
 > * **Token programs chosen at `Initialize`.** zXMR and collateral are tokens
 >   of LEZ's token program, and users hold them through the ATA program
 >   (`lez-programs` at `73b901e`, branch `refactor/lez-v0.4.x`). The admin
@@ -96,19 +102,35 @@ claimed record's account (without authority, with
 
 | Tag | Message | Fields |
 | --- | --- | --- |
-| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`: entries, seeds, `max_fork_depth: u64`, `network`), `now: u64` |
-| 1 | `Submit` | `now: u64`, `header: Vec<u8>`, `tx_root: [u8; 32]`, `tx_count: u64`, `claims: Vec<Claim>` |
+| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`: entries, seeds, `max_fork_depth: u64`, `network`), `now: u64`, `pow: PowMode` |
+| 1 | `Submit` | `now: u64`, `header: Vec<u8>`, `tx_root: [u8; 32]`, `tx_count: u64`, `claims: Vec<Claim>`: `Unchecked` only |
 | 2 | `Prune` | `blocks: Vec<[u8; 32]>`, `claims: Vec<Claim>` |
 | 3 | `Expect` | `root: Vec<u8>` (borsh of `AttestationHead`), `claims: Vec<Claim>`: check, change nothing |
 | 4 | `Apply` | `key`, `expect`, `write`: from the root to a record only |
 | 5 | `Check` | `key`, `value`: from the root to a record only, for `Expect` |
+| 6 | `Stake` | `relayer`, `now`, `claims`: the config's stake in (relayer signs, and its native actor) |
+| 7 | `Unstake` | `relayer`, `now`, `claims`: stop claiming (relayer signs) |
+| 8 | `Withdraw` | `relayer`, `now`, `claims`: the stake out, after the delay with no claim pending (anyone) |
+| 9 | `ClaimCache` | `claimant`, `now`, `work: CacheWork` (seed key, `CacheCommit`, steps), `programs: Vec<u8>`, `claims` (claimant signs) |
+| 10 | `ClaimHeader` | `claimant`, `now`, `header`, `tx_root`, `tx_count`, `work: HeaderWork` (`r`, steps, cache claim, parent claim), `claims` (claimant signs) |
+| 11 | `Challenge` | `challenger`, `now`, `claim`, `claims`: the bond in (challenger signs, and its native actor) |
+| 12 | `Bisect` | `caller`, `now`, `dispute: (claim, challenger)`, `roots: Vec<[u8; 32]>`, `claims` (claimant signs) |
+| 13 | `Choose` | `caller`, `now`, `dispute`, `index: u64`, `claims` (challenger signs) |
+| 14 | `OneStep` | `caller`, `now`, `dispute`, `witness: Vec<u8>` (borsh of `zxmr_randomx::Witness`), `claims` (claimant signs) |
+| 15 | `Concede` | `caller`, `now`, `dispute`, `claims` (the party giving up signs) |
+| 16 | `Timeout` | `now`, `dispute`, `claims` (anyone) |
+| 17 | `CloseDispute` | `dispute`, `claims`: on a claim closed meanwhile, the bond back (anyone) |
+| 18 | `Finalize` | `now`, `claim`, `claims` (anyone) |
+| 19 | `DropClaim` | `claim`, `claims`: a claim on a rejected one, or of a slashed relayer (anyone) |
 
 It has no admin and no setting anyone can change. `Initialize` (anyone,
 once) fixes everything into the **config**
 (`zxmr_monero::attestation::AttestationConfig`): the network, the checkpoint
 (height, hash, cumulative difficulty), `max_fork_depth`, the retention
-(21,600 blocks, about 30 days), the proof-of-work mode (the code's: `POW` in
-`attestation.rs`) and the clock's unit. The config's hash
+(21,600 blocks, about 30 days), the proof-of-work mode (with, for
+`FraudProof`, the step machine's id, which must be RandomX's, the windows,
+stake, burnt share, withdrawal delay, challenger bond and split) and the
+clock's unit. The config's hash
 (`AttestationConfig::hash`, keccak of a tag and its borsh) is what a market
 names; `zxmr_devnet decode-attestation <hex>` prints it from the root. Deploy
 it immutable (`immutable` in the program header) and publish its image id:
@@ -130,6 +152,60 @@ refuses (`NotPrunable`) a main-chain block or a fork still within the
 bound. Main-chain blocks are never pruned this way, and evidence must be in
 the main chain, so nothing a deposit or a justification needs can go; the
 marker keeps a pruned block reading as orphaned.
+
+### Fraud proofs: stakes, bonds and disputes
+
+In `FraudProof` mode (`zxmr_monero::fraud`; the design is
+[fraud proofs](../docs/fraud-proofs.md)), `Submit` is refused
+(`WrongPowMode`). A relayer stakes, then claims the seed epoch's cache
+(`ClaimCache`, with the 31 KB of superscalar programs, checked against the
+commitment and stored in a record of their own) and headers
+(`ClaimHeader`). A claim is final (`Finalize`) once its challenge window has
+run with no dispute open: a header then joins the chain from the entry the
+claim computed, without its checks run again (only that its parent is
+still in the chain and within the fork bound: everything else the checks
+depend on is fixed by the header's ancestry). Anyone may `Challenge` a
+pending claim; the claimant `Bisect`s, the challenger `Choose`s a part,
+until one step is left, which the claimant proves with `OneStep` (a loop end
+reads the programs from the cache claim's record). A party that misses its
+deadline loses (`Timeout`).
+
+* **Native token.** Stakes and bonds are LEZ's native token, held in the
+  native balance of the root PDA (the vault). `Stake` and `Challenge` pay in
+  by a native `Transfer` from the party's own balance: the party marks its
+  native actor `(party, 0…0)` as a signer and the root lends that grant
+  (`with_grants`), as LEZ's `sequencer_stake` funds stakes
+  (`lez/programs/sequencer_stake/src/main.rs`, `stake`). Payouts leave the
+  vault by `custody_transfer` under the root's seed
+  (`lee/state_machine/core/src/native_token.rs`); the transfer credits the
+  payee asynchronously, so the transaction declares the payee's native actor
+  (else it fails, `UnboundAsyncDestination`).
+* **Slashing and burning.** A challenger who wins takes its bond back and
+  the unburnt share of the claimant's whole stake; every pending claim of
+  the slashed relayer can then only be dropped. The burnt share goes to the
+  native balance of the program's PDA with seed `"burn"`. LEZ has no burn
+  primitive: the program never sends anything under that seed and a PDA has
+  no key, so those funds can never move, as `sequencer_stake` slashes to a
+  sink nothing debits (`slash_sink_account_id`, `lez/programs/
+  sequencer_stake/core/src/lib.rs`). The first transaction that burns
+  declares the sink's native actor with `PublicAccountEvidence::Pda {
+  program, seed: "burn" }`, as LEZ's slasher does for its sink.
+* **Who signs.** The relayer, the challenger and the party to move sign as
+  their actor under the program, as the bridge's callers do. `Withdraw`,
+  `Timeout`, `CloseDispute`, `Finalize` and `DropClaim` are open to anyone.
+* **Refusals are cheap.** A message the attestation refuses (a
+  `zxmr_monero::Error`: a witness that does not open the agreed root, a move
+  out of turn, a deadline) halts the guest with exit code `1 +` the error's
+  index; LEZ fails the transaction and charges only the cycles that ran
+  (`charged_cycles`, `lee/state_machine/src/validated_state_diff/mod.rs`),
+  where a panic pays the whole gas limit. Malformed messages and claims
+  still panic.
+* **Time.** Deadlines and windows are on the message's `now`, which the
+  transaction's validity window bounds: a mover may understate the time by
+  up to `MAX_CLOCK_SKEW` (two minutes) and so answer up to two minutes
+  late, and nobody can time a party out early. Windows should be far longer.
+
+`zxmr_smoke fraud` runs all of it on a sequencer ([measured](#fraud-proof-messages)).
 
 ### How the bridge reads an attestation
 
@@ -294,7 +370,7 @@ sequencer's JSON-RPC `getAccount` (params `["<account, base58>"]`) or
 ## Measured (LEZ v0.4.1, local standalone sequencer)
 
 The bridge's guest is deployed as 18 program-loader segments of 96 KiB, the
-attestation's as 7. Gas for
+attestation's as 14 (7 before it carried the RandomX step machine). Gas for
 execution is RISC Zero cycles, summed over the transaction's messages, the
 records' `Apply` messages included; a transaction may use at most 10,000,000
 (`MAX_GAS_EXEC`). Storage gas is the transaction's bytes; a block takes at
@@ -367,6 +443,60 @@ A message with one record costs about 100k in all, so an `Apply` costs some
 tens of thousands of cycles. A header carries the main chain's difficulty
 window (about 12 KB here, at most 14 KB) twice, in its claim and its write, so
 most of its gas goes to moving those bytes.
+
+### Fraud-proof messages
+
+`zxmr_smoke fraud` on the same sequencer (blocks every 3 s), an attestation
+in `FraudProof` mode on a synthetic checkpoint (difficulty 1), RandomX's
+real cache and hashes, a split of 16. The payer pays every fee, so the
+parties' native balances move only by stakes, bonds and payouts. One
+transaction per row; the fee at the floor is 8 × (exec gas + storage gas,
+the transaction's bytes).
+
+| Message | Message bytes | Exec gas | Fee at the floor |
+| --- | ---: | ---: | ---: |
+| `Initialize` (`FraudProof`, 735-block checkpoint) | 47,205 | 1,274,899 | 10.6M |
+| `Stake` (stake in) | 83 | 57,461 | 0.47M |
+| `ClaimCache` (31 KB of programs stored) | 31,118 | 1,252,045 | 10.3M |
+| `ClaimHeader` | 12,503 | 976,987 | 7.9M |
+| `ClaimHeader` on a pending parent | 13,034 | 1,020,706 | 8.3M |
+| `Challenge` a header claim / a cache claim (bond in) | 912 / 403 | 249,418 / 140,858 | 2.0M / 1.1M |
+| `Bisect` (15 roots) | 970 | 114,487 | 0.93M |
+| `Choose` | 974 | 123,925 | 1.0M |
+| `OneStep`, hash chunk, convicting (slash, payout, burn) | 32,755 | 2,488,294 | 20.2M |
+| `OneStep`, fill chunk | 9,799 | 1,812,627 | 14.6M |
+| `OneStep`, loop end (programs from the cache claim's record) | 40,703 | 2,118,119 | 17.3M |
+| `OneStep`, Argon2d block | 5,558 | 526,461 | 4.3M |
+| `OneStep` refused (witness not opening the root: exit code, not panic) | 5,558 | 134,096 | 1.1M |
+| `Timeout` (bond out) | 933 | 121,330 | 0.98M |
+| `CloseDispute` (bond back) | 290 | 87,122 | 0.70M |
+| `DropClaim` (a slashed relayer's header claim) | 12,475 | 574,481 | 4.7M |
+| `Finalize` a cache claim | 309 | 91,054 | 0.74M |
+| `Finalize` a header claim (joins the chain) | 24,460 | 1,266,098 | 10.3M |
+| `Unstake` / `Withdraw` (stake out) | 108 / 116 | 55,426 / 54,642 | 0.45M / 0.44M |
+
+What the run shows:
+
+* **The dispute.** L claimed a sibling of H's header with a forged `R`, its
+  run true up to step 4,237,441 of 4,237,560 (a hash chunk). W1 bisected
+  honestly, 6 rounds, and L's own witness of that step convicted it: W1 took
+  its bond back and half of L's 1,000,000 stake, 500,000 went to the burn
+  sink, L's child claim was dropped and W4's dispute closed with its bond
+  back. Steered disputes on true steps (a fill chunk, a loop end, an Argon2d
+  block) went to the claimant, and a challenger who never answered H's
+  bisection lost its bond by `Timeout`. H's header became the tip by
+  `Finalize`, and H withdrew its stake. The vault ended empty.
+* **A refused witness pays what ran.** The bad witness cost 134k, not the
+  gas limit: the guest exits with a code instead of panicking.
+* **Record bytes travel in the message.** A record a message reads is a
+  claim carrying its value, which the record's `Check` or `Apply` compares.
+  So a loop end's `OneStep` still carries the 31 KB of programs, as a claim
+  instead of in its 9.5 KB witness: storing them on chain checks them once,
+  at `ClaimCache`, but saves neither bytes nor cycles on a loop end.
+* **Finalizing moves windows, not checks.** `Finalize` of a header reruns
+  none of the header's checks; most of its 1.27M is moving two difficulty
+  windows (about 12 KB each): the pending block's, read and deleted, and the
+  main chain's, read and written. A claim carries one.
 
 ### Cycles of the Monero checks (`cycles/`)
 
@@ -516,9 +646,9 @@ transaction's 1,000,000 bytes (`MAX_GAS_STOR`; see
 
 Every step fits with room for the attestation's own work in the same
 transaction (loading the dispute and its claim, the message, the bonds), so
-the chunks stay at 256 lines. The attestation guest is not wired to the
-step machine yet: it will need the same `sha2` patch (which also changes
-its image id).
+the chunks stay at 256 lines. The attestation guest runs the step machine
+with the same `sha2` patch, which changed both guests' image ids; what a
+whole `OneStep` transaction costs is [measured](#fraud-proof-messages).
 
 ## Build and run
 
@@ -579,6 +709,20 @@ allows, it is cancelled (the bond out, to the operator), and collateral is
 withdrawn (out). It checks the records and token balances on the way. Each
 message is dry-run first for its claims, its attestation claims and token
 accounts.
+The fraud-proof run needs only the attestation guest:
+
+```sh
+cargo run --release -p zxmr-smoke -- fraud $ATTESTATION <payer> [<attestation>]
+```
+
+It deploys an attestation (or reuses one it initialized before), funds six
+new accounts from the payer, and plays the stakes, claims and disputes of
+[the table above](#fraud-proof-messages), checking every settlement and
+printing the balances and gas. It takes about 15 minutes with 3-second
+blocks (`block_create_timeout` in the sequencer home's config), most of it
+deploying and waiting out the challenge window (4 minutes) and a response
+window (2 minutes).
+
 `PROGRAMS="- - <token> <ata>"` reuses the token programs and deploys fresh
 zxmr and attestation programs: a program initializes once, so with their
 addresses the run stops at `Initialize`.
