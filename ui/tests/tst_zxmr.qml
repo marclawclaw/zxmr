@@ -30,6 +30,28 @@ Item {
             compare(Z.keccak256(bytes).length, 32)
         }
 
+        function test_header_rows() {
+            const tip = { height: 10, hash: "aa", prev: "99", timestamp: 1000 }
+            const headers = [8, 9, 10, 11, 12, 7].map(h => ({ height: h, hash: h === 9 ? "99" : h === 10 ? "aa" : "h" + h, timestamp: 900 + h }))
+            const placed = { "8": { blockHash: "h8" }, "7": { error: "the attestation does not place it: UnknownBlock" } }
+            const suspicious = [{ kind: "header", height: 12, blockHash: "ff", claimHash: "c1", challengeClaim: "c1", reason: "invalid_pow", windowEndsAt: 5000 },
+                                { kind: "cache", height: null, claimHash: "c2" }]
+            const rows = Z.headerRows(headers, tip, 7000, placed, suspicious, true)
+            compare(rows.map(r => r.height), [12, 11, 10, 9, 8, 7])
+            compare(rows.map(r => r.state), ["flagged", "pending", "match", "match", "match", "differs"])
+            compare(rows[0].attestedHash, "ff")
+            compare(rows[0].claim, "c1")
+            compare(rows[2].attestedAt, 7000)
+            compare(rows[2].mined, 910000)
+            // A tip that is not Monero's block at its height.
+            compare(Z.headerRows([{ height: 10, hash: "bb", timestamp: 1 }], tip, 0, {}, [], false)[0].state, "differs")
+            // place could not be asked: not read, never "match".
+            compare(Z.headerRows([{ height: 5, hash: "h5", timestamp: 1 }], tip, 0, { "5": { error: "lez_core: timeout" } }, [], false)[0].state, "unread")
+            compare(Z.headerRange(3412091, 10), { start_height: 3412081, end_height: 3412090 })
+            compare(Z.headerRange(3, 10), { start_height: 0, end_height: 2 })
+            compare(Z.headerRange(0, 10), null)
+        }
+
         // Addresses from the repository's own tests: their checksums are
         // Monero's, so a wrong Keccak or base58 cannot pass.
         function test_addresses_data() {
@@ -221,8 +243,9 @@ Item {
                 "zxmr_module.wallet_automation", "zxmr_module.verification", "zxmr_module.configure", "zxmr_module.submit", "zxmr_module.prove_deposit",
                 "monero_attestation_module.get_config", "monero_attestation_module.attestation",
                 "monero_attestation_module.suspicious_headers", "monero_attestation_module.disputes",
-                "monero_attestation_module.configure", "monero_attestation_module.challenge",
-                "monero_node_module.get_node_config", "monero_node_module.set_node_config", "monero_node_module.get_info"
+                "monero_attestation_module.configure", "monero_attestation_module.challenge", "monero_attestation_module.place",
+                "monero_node_module.get_node_config", "monero_node_module.set_node_config", "monero_node_module.get_info",
+                "monero_node_module.raw_json_rpc"
             ]
             function callModule(callId, module, method, argsJson, timeoutMs) {
                 sent = sent.concat([{ id: callId, module: module, method: method, args: JSON.parse(argsJson), timeoutMs: timeoutMs }])
@@ -236,6 +259,7 @@ Item {
                     v = method === "token" ? fixture.calls.token[String(args[0])] : fixture.calls[method]
                 else
                     v = (fixture.modules[module] || {})[method]
+                if (v && v.byArg !== undefined && v.answers) v = v.answers[String(args[v.byArg])]
                 if (method === "configure") v = null
                 if (v === undefined) return JSON.stringify({ ok: false, error: "not in the fixture" })
                 return JSON.stringify({ ok: true, result: v })
@@ -379,7 +403,7 @@ Item {
             c.readNode("regtest", () => read = true)
             tryVerify(() => read, 1000)
             compare(c.node.url, "http://127.0.0.1:18081")
-            compare(c.nodeInfo.height, 1342)
+            compare(c.nodeInfo.height, 3412091)
             let done = null
             c.setNode("regtest", "http://127.0.0.1:28081", e => done = e)
             tryVerify(() => done !== null, 1000)
@@ -469,7 +493,7 @@ Item {
                     compare(view.sideShown, width === 1280)
                     compare(findChild(view, "sidebar").visible, width === 1280)
                     compare(findChild(view, "switcher").visible, width !== 1280)
-                    for (const s of ["markets", "market/1", "market/8", "deposits", "deposit/14", "deposit/15", "redeem", "tokens", "operate", "curate", "relay", "settings"]) {
+                    for (const s of ["markets", "market/1", "market/8", "deposits", "deposit/14", "deposit/15", "redeem", "tokens", "operate", "curate", "relay", "disputes", "settings"]) {
                         view.show(s)
                         wait(20)
                     }
@@ -504,8 +528,13 @@ Item {
             mouseClick(findChild(view, "sideRole3"))
             compare(view.role, 3)
             compare(screens.currentIndex, 3)
-            compare(view.pages.length, 1)
-            tryVerify(() => findChild(view, "sidePage1") === null, 1000)
+            compare(view.pages.map(p => p.title), ["Headers", "Disputes"])
+            tryVerify(() => findChild(view, "sidePage2") === null, 1000)
+            clickPage(view, "sidePage1")
+            compare(view.page, 1)
+            verify(findChild(view, "disputesState").visible)
+            clickPage(view, "sidePage0")
+            compare(view.page, 0)
             mouseClick(findChild(view, "sideSettings"))
             compare(screens.currentIndex, 4)
             verify(!findChild(view, "sidePage0").current)
@@ -638,6 +667,97 @@ Item {
             verify(!findChild(view, "disputesCard").visible)
             verify(calls.indexOf("monero_attestation_module.suspicious_headers") < 0)
             verify(calls.indexOf("monero_attestation_module.disputes") < 0)
+            // Said as a test mode, neutrally, on both pages.
+            tryVerify(() => findChild(view, "verificationText").visible, 1000)
+            compare(findChild(view, "verificationText").text,
+                    "Proof of work isn't verified on this test attestation; production attestations verify it with fraud proofs.")
+            view.show("disputes")
+            const state = findChild(view, "disputesState")
+            tryVerify(() => state.visible, 1000)
+            compare(state.title, "Devnet mode")
+            verify(state.message.indexOf("production attestations verify it with fraud proofs") >= 0, state.message)
+        }
+
+        // Headers: Monero's tip from the node, the attested tip and when it
+        // moved on LEZ, and the last ten heights side by side.
+        function test_headers_page() {
+            const calls = []
+            const view = loaded(top.loadFixture())
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            view.show("relay")
+            tryVerify(() => view.client.moneroHeaders.length === 10, 2000)
+            tryVerify(() => Object.keys(view.client.placed).length === 4, 2000)
+            const range = calls.find(c => c[0] === "monero_node_module.raw_json_rpc")
+            compare(range[1].slice(0, 2), ["regtest", "get_block_headers_range"])
+            compare(JSON.parse(range[1][2]), { start_height: 3412081, end_height: 3412090 })
+            // place for the blocks below the tip's parent only, by their miner transactions.
+            compare(calls.filter(c => c[0] === "monero_attestation_module.place").length, 4)
+
+            const line = text => findChild(findChild(view, text), "lineText").text
+            compare(line("moneroTipLine"), "Monero chain tip: 3,412,090, mined ")
+            compare(findChild(view, "moneroTipLine").when, "33 s ago")
+            compare(line("attestedTipLine"), "Attested tip: 3,412,086, included ")
+            compare(findChild(view, "attestedTipLine").when, "4 min ago")
+            verify(findChild(view, "attestedTipLine").caption.indexOf("4 blocks behind Monero.") === 0)
+
+            const rows = findChild(view, "headersTable").model
+            compare(rows.count, 10)
+            compare(rows.get(0).height, "3,412,090")
+            const states = []
+            for (let i = 0; i < rows.count; ++i) states.push(rows.get(i).state)
+            compare(states, ["pending", "pending", "pending", "pending", "match", "match", "match", "match", "match", "match"])
+            compare(rows.get(0).stateText, "Not attested yet")
+            compare(rows.get(4).attested, "4 min ago")
+            compare(rows.get(5).attested, "Final")
+
+            compare(line("forkDepthLine"), "Deepest reorg followed: 60 blocks")
+            verify(findChild(view, "forkDepthLine").caption.indexOf("more than 60 blocks below the attested tip is never followed") > 0)
+            verify(findChild(view, "relayGapsCard").visible)
+        }
+
+        // Rows the attestation, or a pending claim, disagrees with: red, and
+        // a link to the claim's entry on Disputes.
+        function test_headers_flag_what_differs() {
+            const f = fraudFixture()
+            // The attestation holds another block at 3,412,082.
+            const h82 = f.modules.monero_node_module.raw_json_rpc.headers.find(h => h.height === 3412082)
+            f.modules.monero_attestation_module.place.answers[h82.miner_tx_hash] = { error: "the attestation does not place it: UnknownBlock" }
+            f.modules.monero_attestation_module.attestation.stalls.stalls = []
+            const view = loaded(f)
+            view.show("headers")
+            tryVerify(() => Object.keys(view.client.placed).length === 4, 2000)
+            const rows = findChild(view, "headersTable").model
+            const at = height => { for (let i = 0; i < rows.count; ++i) if (rows.get(i).height === Z.group(String(height))) return rows.get(i) }
+            compare(at(3412082).state, "differs")
+            compare(at(3412082).attestedHash, "another block")
+            compare(at(3412088).state, "flagged")
+            compare(at(3412088).stateText, "Forged claim")
+            compare(at(3412088).claim, "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6")
+            compare(at(3412089).stateText, "Claim off Monero's chain")
+            compare(at(3412090).stateText, "Not final yet")
+            compare(findChild(view, "verificationLine").children[0].text, "Verified optimistically, by fraud proofs")
+            verify(findChild(view, "verificationText").text.indexOf("Challenge window 1 h") === 0)
+            // No gaps recorded: the section is not shown.
+            verify(!findChild(view, "relayGapsCard").visible)
+            compare(view.pages[1].title, "Disputes · 3")
+
+            // A flagged row opens its claim on Disputes.
+            findChild(view, "headersTable").rowClicked(0, at(3412088))
+            compare(view.role, 3)
+            compare(view.page, 1)
+            const entry = findChild(view, "suspicious0")
+            tryVerify(() => entry.visible && entry.focused, 1000)
+            verify(!findChild(view, "suspicious1").focused)
+        }
+
+        // Disputes: open ones, then past outcomes apart.
+        function test_disputes_ongoing_and_past() {
+            const view = loaded(fraudFixture())
+            view.show("disputes")
+            const ongoing = view.client.disputes.filter(d => d.outcome === "open").length
+            tryVerify(() => findChild(view, "ongoingCard").visible, 1000)
+            compare(findChild(view, "disputeList").count, ongoing)
+            compare(findChild(view, "pastList").count, view.client.disputes.length - ongoing)
         }
 
         // A FraudProof attestation: what the module finds false and the
@@ -646,7 +766,7 @@ Item {
         // bond and what loses it was confirmed.
         function test_relay_disputes() {
             const view = loaded(fraudFixture())
-            view.show("relay")
+            view.show("disputes")
             const card = findChild(view, "disputesCard")
             tryVerify(() => card.visible, 1000)
             compare(view.client.suspicious.length, 3)
@@ -964,7 +1084,7 @@ Item {
             view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
             const field = findChild(view, "nodeUrlField")
             tryVerify(() => field.text === "http://127.0.0.1:18081", 2000)
-            tryVerify(() => findChild(view, "nodeStatus").text === "Reached: height 1342.", 2000)
+            tryVerify(() => findChild(view, "nodeStatus").text === "Reached: height 3412091.", 2000)
             verify(findChild(view, "lezWalletCard").visible)
             field.text = "http://127.0.0.1:28081"
             const save = findChild(view, "saveNodeButton")

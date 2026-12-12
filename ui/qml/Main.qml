@@ -45,9 +45,11 @@ Rectangle {
             return myVaults.length > 1 ? myVaults.map(v => ({ title: qsTr("Vault %1").arg(v.id) })) : [{ title: qsTr("My vault") }]
         if (role === 2)
             return myMarkets.length > 1 ? myMarkets.map(m => ({ title: qsTr("Market %1").arg(m.id) })) : [{ title: qsTr("My market") }]
-        return [{ title: qsTr("Headers and disputes"), short: qsTr("Headers") }]
+        return [{ title: qsTr("Headers") },
+                { title: client.suspicious.length > 0 ? qsTr("Disputes · %1").arg(client.suspicious.length) : qsTr("Disputes"),
+                  short: qsTr("Disputes") }]
     }
-    readonly property int page: role === 0 ? useView.section : role === 1 ? operatePage : role === 2 ? curatePage : 0
+    readonly property int page: role === 0 ? useView.section : role === 1 ? operatePage : role === 2 ? curatePage : relayView.section
 
     // Nothing but Settings until the module knows which bridge and account.
     readonly property bool navEnabled: client.configured
@@ -78,6 +80,7 @@ Rectangle {
         if (role === 0) useView.show(useKeys[i], -1)
         else if (role === 1) operatePage = i
         else if (role === 2) curatePage = i
+        else relayView.show(i === 1 ? "disputes" : "headers")
     }
 
     function openSettings() {
@@ -85,7 +88,8 @@ Rectangle {
     }
 
     // Open a screen by name: "markets", "market/<id>", "deposits",
-    // "deposit/<id>", "redeem", "tokens", "operate", "curate", "relay",
+    // "deposit/<id>", "redeem", "tokens", "operate", "curate", "relay" (or
+    // "headers"), "disputes" (or "disputes/<claim>", that claim first),
     // "settings". For the harness, and for links between screens.
     function show(screen) {
         const parts = String(screen).split("/")
@@ -95,6 +99,9 @@ Rectangle {
         if (use.indexOf(parts[0]) >= 0) {
             role = 0
             useView.show(parts[0], parts.length > 1 ? Number(parts[1]) : -1)
+        } else if (["relay", "headers", "disputes"].indexOf(parts[0]) >= 0) {
+            role = 3
+            relayView.show(parts[0] === "disputes" ? "disputes" : "headers", parts.length > 1 ? parts[1] : "")
         } else {
             role = ["use", "operate", "curate", "relay"].indexOf(parts[0])
         }
@@ -139,7 +146,7 @@ Rectangle {
                 UseView { id: useView; client: client }
                 OperateView { client: client; picked: root.operatePage }
                 CurateView { client: client; picked: root.curatePage }
-                RelayView { objectName: "relayView"; client: client; onSettingsRequested: root.openSettings() }
+                RelayView { id: relayView; objectName: "relayView"; client: client; onSettingsRequested: root.openSettings() }
                 SettingsPage {
                     client: client
                     onDone: root.settingsOpen = false

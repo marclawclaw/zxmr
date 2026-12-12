@@ -269,6 +269,87 @@ function relative(when, now) {
     return dt >= 0 ? "in " + duration(dt) : duration(-dt) + " ago"
 }
 
+// The local date and time of `ms`, for a tooltip beside a relative one.
+function absolute(ms) {
+    var d = new Date(num(ms))
+    var two = function (n) { return (n < 10 ? "0" : "") + n }
+    return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate())
+        + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds())
+}
+
+// ── Headers: Monero's chain beside the attestation's ────────────────────
+
+// The heights the Headers table shows: the last `count` below the node's
+// height (`get_info`'s, one past its top block), as `get_block_headers_range`
+// takes them, or null with no block yet.
+function headerRange(nodeHeight, count) {
+    var top = num(nodeHeight) - 1
+    if (!(top >= 0)) return null
+    return { start_height: Math.max(0, top - count + 1), end_height: top }
+}
+
+// One row per Monero block of `headers` (monero_node_module's
+// `get_block_headers_range`: { height, hash, timestamp, miner_tx_hash }),
+// newest first, beside what the attestation holds at that height:
+//
+// * `tip`: the attestation's tip ({ height, hash, prev, timestamp }), and
+//   `advancedAt` (ms, its clock): when the tip last moved on LEZ;
+// * `placed`: by height, monero_attestation_module's `place` of the block's
+//   miner transaction ({ blockHash } or { error }), for heights below the
+//   tip's parent;
+// * `suspicious`: the pending claims the module finds false;
+// * `fraud`: whether the attestation is a FraudProof one.
+//
+// `state`: "match" (the attested hash is Monero's), "differs" (the
+// attestation holds another block at that height), "flagged" (a pending
+// claim at that height the module finds false: Challenge is for it),
+// "pending" (not final on LEZ yet: under FraudProof, claimed headers wait
+// out the challenge window) or "unread".
+function headerRows(headers, tip, advancedAt, placed, suspicious, fraud) {
+    var rows = []
+    var list = (headers || []).slice().sort(function (a, b) { return num(b.height) - num(a.height) })
+    var tipHeight = tip ? num(tip.height) : -1
+    for (var i = 0; i < list.length; ++i) {
+        var h = list[i]
+        var height = num(h.height)
+        var mine = hex(h.hash)
+        var row = { height: height, moneroHash: mine, mined: num(h.timestamp) * 1000,
+                    attestedHash: "", attestedAt: 0, state: "pending", claim: "", reason: "", windowEndsAt: 0, note: "" }
+        if (tip && height === tipHeight) {
+            row.attestedHash = hex(tip.hash)
+            row.attestedAt = num(advancedAt)
+            row.state = row.attestedHash === mine ? "match" : "differs"
+        } else if (tip && height === tipHeight - 1) {
+            row.attestedHash = hex(tip.prev)
+            row.state = row.attestedHash === mine ? "match" : "differs"
+        } else if (tip && height < tipHeight) {
+            var p = (placed || {})[String(height)]
+            if (p && p.blockHash) {
+                row.attestedHash = hex(p.blockHash)
+                row.state = row.attestedHash === mine ? "match" : "differs"
+            } else if (p && p.error && String(p.error).indexOf("does not place") >= 0) {
+                // Its main chain has another block here: Monero's is not on it.
+                row.state = "differs"
+                row.note = String(p.error)
+            } else {
+                row.state = "unread"
+                row.note = p && p.error ? String(p.error) : ""
+            }
+        }
+        var claims = (suspicious || []).filter(function (c) { return c.kind !== "cache" && num(c.height) === height })
+        if (claims.length > 0) {
+            var c = claims[0]
+            row.state = "flagged"
+            row.claim = c.challengeClaim ? hex(c.challengeClaim) : hex(c.claimHash)
+            row.reason = String(c.reason || "")
+            row.windowEndsAt = c.windowEndsAt ? num(c.windowEndsAt) : 0
+            if (!row.attestedHash) row.attestedHash = c.blockHash ? hex(c.blockHash) : ""
+        }
+        rows.push(row)
+    }
+    return rows
+}
+
 // ── The bridge's arithmetic, as zxmr_core does it ───────────────────────
 
 // A collateral's price, or null: `{ collateral_per_xmr, updated_at }`.

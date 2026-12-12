@@ -56,6 +56,13 @@ QtObject {
     property string disputesError: ""
     readonly property bool fraudProof: attestation !== null && attestation.config !== undefined
                                        && Z.tag(attestation.config.pow) === "FraudProof"
+    // A FraudProof attestation's parameters, or null; its clock's units as
+    // milliseconds (its config's `second` units a second).
+    readonly property var fraudParams: fraudProof ? Z.body(attestation.config.pow) : null
+    function attestationMs(units) {
+        const second = attestation && attestation.config ? Z.num(attestation.config.second || 1000) : 1000
+        return Z.num(units) * 1000 / second
+    }
     property var markets: []
     property var vaults: []
     property var deposits: []
@@ -284,7 +291,9 @@ QtObject {
     function fixtureReply(module, method, args) {
         if (method === "configure") return [null, null]
         if (module !== "zxmr_module") {
-            const v = ((fixture.modules || {})[module] || {})[method]
+            let v = ((fixture.modules || {})[module] || {})[method]
+            // A reply that depends on an argument: `{ byArg: i, answers: { <args[i]>: reply } }`.
+            if (v && v.byArg !== undefined && v.answers) v = v.answers[String(args[v.byArg])]
             if (v === undefined) return [qsTr("Fixture mode: %1.%2 is not called.").arg(module).arg(method), null]
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
@@ -337,7 +346,10 @@ QtObject {
             callModule(attestationModule, "attestation", [""], function (err2, att) {
                 client.attestation = err2 ? null : att
                 client.attestationError = err2 || ""
-                readDisputes(function () { readVerification(then) })
+                readDisputes(function () {
+                    if (headersWanted) readHeaders(function () { readVerification(then) })
+                    else readVerification(then)
+                })
             })
         })
     }
@@ -468,6 +480,62 @@ QtObject {
         callModule(nodeModule, "set_node_config", [network, JSON.stringify({ url: url })], function (err) {
             readNode(network, function () { done(err || "") })
         })
+    }
+
+    // ── Headers: Monero's chain beside the attestation's ────────────────
+
+    // Read while the Headers page shows (`headersWanted`): the node's last
+    // blocks (monero_node_module `get_info`, then `get_block_headers_range`
+    // through its `raw_json_rpc`), and where the attestation places each
+    // block below its tip's parent (`place` of its miner transaction).
+    property bool headersWanted: false
+    readonly property int headerCount: 10
+    property var moneroHeaders: []
+    property var placed: ({})
+    property string headersError: ""
+    property bool headersReading: false
+    readonly property var moneroTop: moneroHeaders.length > 0
+        ? moneroHeaders.reduce((a, b) => Z.num(b.height) > Z.num(a.height) ? b : a) : null
+    readonly property string headersNetwork: attestationConfig.network || config.network || ""
+
+    onHeadersWantedChanged: if (headersWanted) readHeaders()
+
+    function readHeaders(then) {
+        const done = function (err) {
+            client.headersError = err || ""
+            client.headersReading = false
+            if (then) then()
+        }
+        if (headersReading || !headersNetwork || !attestation) { if (then) then(); return }
+        client.headersReading = true
+        const network = headersNetwork
+        callModule(nodeModule, "get_info", [network], function (err, info) {
+            if (err) { client.moneroHeaders = []; done(qsTr("monero_node_module: %1").arg(err)); return }
+            const range = Z.headerRange(info ? info.height : 0, headerCount)
+            if (!range) { client.moneroHeaders = []; done(""); return }
+            callModule(nodeModule, "raw_json_rpc", [network, "get_block_headers_range", JSON.stringify(range)], function (err2, r) {
+                if (err2) { client.moneroHeaders = []; done(qsTr("monero_node_module: %1").arg(err2)); return }
+                const headers = (r && r.headers) || []
+                client.moneroHeaders = headers
+                readPlaced(headers, function () { done("") })
+            }, 20000)
+        }, 20000)
+    }
+
+    // `place` for each block below the attestation's tip's parent: the tip
+    // and its parent's hashes are in its root already.
+    function readPlaced(headers, then) {
+        const tip = attestation && attestation.chain ? Z.num(attestation.chain.tip.height) : -1
+        const below = headers.filter(h => Z.num(h.height) < tip - 1 && h.miner_tx_hash)
+        const found = ({})
+        let left = below.length
+        if (left === 0) { client.placed = found; then(); return }
+        for (const h of below) {
+            callModule(attestationModule, "place", ["", Z.hex(h.miner_tx_hash)], function (err, p) {
+                found[String(Z.num(h.height))] = err ? { error: err } : (p || { error: qsTr("no answer") })
+                if (--left === 0) { client.placed = found; then() }
+            })
+        }
     }
 
     // ── Lookups ─────────────────────────────────────────────────────────

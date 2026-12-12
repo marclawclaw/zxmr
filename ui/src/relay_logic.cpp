@@ -37,6 +37,24 @@ bool readCount(const QJsonValue &v, qulonglong *out)
 
 }  // namespace
 
+QString readHeaderRange(const QString &rpcMethod, const QString &paramsJson)
+{
+    if (rpcMethod != QStringLiteral("get_block_headers_range"))
+        return QStringLiteral("only get_block_headers_range goes out, not %1").arg(rpcMethod);
+    const QJsonDocument doc = QJsonDocument::fromJson(paramsJson.toUtf8());
+    if (!doc.isObject()) return QStringLiteral("its parameters are not a JSON object");
+    const QJsonObject o = doc.object();
+    if (o.size() != 2 || !o.contains(QStringLiteral("start_height")) || !o.contains(QStringLiteral("end_height")))
+        return QStringLiteral("its parameters are start_height and end_height, nothing else");
+    qulonglong start = 0, end = 0;
+    if (!o.value(QStringLiteral("start_height")).isDouble() || !readCount(o.value(QStringLiteral("start_height")), &start)
+        || !o.value(QStringLiteral("end_height")).isDouble() || !readCount(o.value(QStringLiteral("end_height")), &end))
+        return QStringLiteral("its heights are not whole numbers");
+    if (end < start || end - start + 1 > kMaxHeaderRange)
+        return QStringLiteral("it reads 1 to %1 headers, not %2 to %3").arg(kMaxHeaderRange).arg(start).arg(end);
+    return QString();
+}
+
 const QList<Method> &allowed()
 {
     using A = Arg;
@@ -58,10 +76,14 @@ const QList<Method> &allowed()
         {kAttestation, QStringLiteral("disputes"), {}},
         {kAttestation, QStringLiteral("configure"), {A::Text}},
         {kAttestation, QStringLiteral("challenge"), {A::Text, A::Text}},
+        // Where the attestation places a block's miner transaction: the Headers table.
+        {kAttestation, QStringLiteral("place"), {A::Text, A::Text}},
         // monero_node_module: the node a network's Monero reads go to (Settings).
         {kNode, QStringLiteral("get_node_config"), {A::Text}},
         {kNode, QStringLiteral("set_node_config"), {A::Text, A::Text}},
         {kNode, QStringLiteral("get_info"), {A::Text}},
+        // Its escape hatch, for one read only: the last blocks' headers (readHeaderRange).
+        {kNode, QStringLiteral("raw_json_rpc"), {A::Text, A::Text, A::Text}},
     };
     return list;
 }
@@ -105,6 +127,14 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
                 return call;
             }
             call.args << args[i].toString();
+        }
+    }
+    if (module == kNode && method == QStringLiteral("raw_json_rpc")) {
+        const QString why = readHeaderRange(call.args[1].toString(), call.args[2].toString());
+        if (!why.isEmpty()) {
+            call.error = QStringLiteral("%1: %2").arg(name, why);
+            call.args.clear();
+            return call;
         }
     }
     if (module == kZxmr && method == QStringLiteral("prove_deposit") && !call.args[4].toString().isEmpty()) {

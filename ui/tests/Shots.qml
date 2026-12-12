@@ -47,7 +47,8 @@ Window {
     // Every screen at a desktop width beside the sidebar, and at a phone's
     // (390, the switcher over the content); a few at a tablet's (700). `setup`
     // renders with no config stored, `noAttestation` with none configured,
-    // `fraud` with a FraudProof attestation (its Disputes section),
+    // `fraud` with a FraudProof attestation (forged claims flagged on
+    // Headers, and the Disputes page),
     // `pay` with that step of paying from the Monero wallet app, `manual`
     // with the reserve wallet not automated.
     readonly property var screens: [
@@ -64,9 +65,11 @@ Window {
         { name: "operate", screen: "operate", persona: "operate", height: 1500 },
         { name: "operate-manual", screen: "operate", persona: "operate", manual: true, height: 1500 },
         { name: "curate", screen: "curate", persona: "curate", height: 1400 },
-        { name: "relay", screen: "relay", height: 1100 },
-        { name: "relay-unset", screen: "relay", noAttestation: true, height: 700 },
-        { name: "relay-disputes", screen: "relay", fraud: true, height: 2000 },
+        { name: "relay", screen: "headers", height: 2100 },
+        { name: "relay-unset", screen: "headers", noAttestation: true, height: 700 },
+        { name: "relay-headers-fraud", screen: "headers", fraud: true, height: 2100 },
+        { name: "relay-disputes", screen: "disputes", fraud: true, height: 2100 },
+        { name: "relay-disputes-devnet", screen: "disputes", height: 700 },
         { name: "settings", screen: "settings", height: 900 },
         { name: "setup", screen: "markets", setup: true, height: 900 },
         { name: "use-markets-tablet", screen: "markets", height: 1300, width: 700 },
@@ -83,8 +86,9 @@ Window {
         { name: "operate-phone", screen: "operate", persona: "operate", height: 3200, width: 390 },
         { name: "operate-manual-phone", screen: "operate", persona: "operate", manual: true, height: 3300, width: 390 },
         { name: "curate-phone", screen: "curate", persona: "curate", height: 3000, width: 390 },
-        { name: "relay-phone", screen: "relay", height: 2000, width: 390 },
-        { name: "relay-disputes-phone", screen: "relay", fraud: true, height: 3100, width: 390 },
+        { name: "relay-phone", screen: "headers", height: 3600, width: 390 },
+        { name: "relay-headers-fraud-phone", screen: "headers", fraud: true, height: 3600, width: 390 },
+        { name: "relay-disputes-phone", screen: "disputes", fraud: true, height: 3300, width: 390 },
         { name: "settings-phone", screen: "settings", height: 1300, width: 390 },
         { name: "setup-phone", screen: "markets", setup: true, height: 1300, width: 390 }
     ]
