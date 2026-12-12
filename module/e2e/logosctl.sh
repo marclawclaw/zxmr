@@ -15,10 +15,12 @@
 #   images).
 # The LEZ part (ZXMR_E2E_LEZ=1):
 #   `zxmr_smoke setup` deploys the bridge, attestation (logos-monero-attestation's
-#   guest), token and ATA programs, initializes the attestation from
+#   guest), token, ATA and price-feed programs, initializes the attestation from
 #   monero_attestation_module's checkpoint and the bridge (what the modules
-#   cannot send); then zxmr_module opens market 1 on it, approves an
-#   operator, sets a price, registers a vault (the reserve wallet signs) and
+#   cannot send); then zxmr_module creates the payer's price feeds (XMR in
+#   the token, XMR in LGO: the testnet's manual feed), opens market 1 on it
+#   naming them, approves an operator, posts the prices to the feeds,
+#   registers a vault (the reserve wallet signs) and
 #   requests a deposit; monero_attestation_module relays the headers and
 #   places the payment; zxmr_module proves the payment (its evidence from
 #   monero_attestation_module, the depositor wallet's transaction key) and
@@ -224,7 +226,8 @@ if setup:
         "sequencer": "http://127.0.0.1:${SEQ_PORT:-}",
         "lezWallet": {"home": "${LEE_WALLET_HOME_DIR:-}", "password": ""},
         "account": "${ME:-}",
-        "programs": {k: setup[k] for k in ("zxmr", "attestation", "token", "ata") if k in setup},
+        "programs": {k: setup[k] for k in ("zxmr", "attestation", "token", "ata", "feed") if k in setup},
+        "feedImageId": setup.get("feedImageId"),
         "attestationImageId": setup.get("attestationImageId"),
         "attestationConfig": setup.get("attestationConfig"),
         "market": 1, "vault": int("${VAULT:-0}"), "deposit": int("${DEPOSIT:-0}"),
@@ -242,7 +245,9 @@ if setup:
                          "redemption": int("${REDEMPTION2:-0}"), "escrow": setup.get("nativeEscrow2"),
                          "price": setup.get("nativePrice")},
         "zxmrModuleConfig": {"network": "regtest", "programId": setup["zxmr"], "stateAccount": "",
-                             "account": "${ME:-}", "expectedImageId": setup.get("zxmrImageId", "")},
+                             "account": "${ME:-}", "expectedImageId": setup.get("zxmrImageId", ""),
+                             "feedProgram": setup.get("feed", ""),
+                             "expectedFeedImageId": setup.get("feedImageId", "")},
         "pow": setup.get("pow", "Unchecked"),
         "smoke": "${SMOKE:-}",
         # The relayer's daemon (this one): the payer relays on its own.
@@ -471,7 +476,7 @@ EOF
   # Both programs are this run's local builds, deployed immutable: the
   # modules check them against those image ids (expectedImageId), not the
   # reviewed Docker builds they ship with.
-  call zxmr_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","programId":r["zxmr"],"stateAccount":"","account":r["payer"],"expectedImageId":r["zxmrImageId"]})')" > /dev/null
+  call zxmr_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","programId":r["zxmr"],"stateAccount":"","account":r["payer"],"expectedImageId":r["zxmrImageId"],"feedProgram":r["feed"],"expectedFeedImageId":r["feedImageId"]})')" > /dev/null
   call monero_attestation_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","account":r["payer"],"attestation":r["attestation"],"expectedImageId":r["attestationImageId"]})')" > /dev/null
   check "monero_attestation_module verified the attestation" "$(att program_check)" 'r["ok"] and r["immutable"] and r["expectedFrom"] == "override"'
   head=$(att attestation str:)
@@ -491,6 +496,18 @@ EOF
   fi
   state=$(zxmr state)
   check "the bridge is initialized" "$state" 'r is not None'
+
+  log "zxmr_module: price feeds first (testnet's manual feed): XMR in the token, XMR in LGO"
+  check "no feed yet" "$(zxmr oracle_status)" 'r["feeds"] == [] and r["program"] == '"'$(get "$setup" 'r["feed"]')'"
+  feed1=$(zxmr feed_create "str:$(get "$setup" 'r["collateral"]')")
+  check "the token's feed, at the account the market names" "$feed1" \
+    "r['account'] == '$(get "$setup" 'r["feedToken"]')' and r['baseIsXmr'] and r['mine'] and r['state'] == 'no_price'"
+  feed2=$(zxmr feed_create str:native)
+  check "the native token's feed" "$feed2" "r['account'] == '$(get "$setup" 'r["feedNative"]')' and r['asset'] == {'kind': 'native'}"
+  FEED1=$(get "$feed1" 'r["account"]')
+  FEED2=$(get "$feed2" 'r["account"]')
+  check "a feed is checked against its token, by id" "$(zxmr feed_check "str:$FEED1" str:native)" 'not r["ok"] and r["code"] == "wrong_quote"'
+  check "the token is a definition" "$(zxmr token_info "str:$(get "$setup" 'r["collateral"]')")" 'r["exists"] and r["decimals"] is None'
 
   log "zxmr_module: market 1 on the attestation"
   choice=$(zxmr attestation_choice "$(get "$setup" 'r["attestation"]')" "$(get "$setup" 'r["attestationImageId"]')" \
@@ -526,13 +543,18 @@ EOF
   while [ $(($(date +%s%3N) - 5000)) -le $((ready + 5000)) ]; do sleep 1; done
   zxmr submit "str:{\"op\":\"execute\",\"market\":1,\"change\":$CHANGE}" > /dev/null
   zxmr submit "str:{\"op\":\"execute\",\"market\":2,\"change\":$CHANGE2}" > /dev/null
-  zxmr submit 'str:{"op":"set_price","market":1,"index":0,"collateral_per_xmr":"300000000"}' > /dev/null
-  # Market 1's native collateral, priced as market 2's.
-  zxmr submit "str:{\"op\":\"set_price\",\"market\":1,\"index\":1,\"collateral_per_xmr\":\"$NATIVE_PRICE\"}" > /dev/null
-  zxmr submit "str:{\"op\":\"set_price\",\"market\":2,\"index\":0,\"collateral_per_xmr\":\"$NATIVE_PRICE\"}" > /dev/null
+  # The prices, posted to the feeds (the native one serves both markets).
+  zxmr feed_post "str:$FEED1" str:300000000 > /dev/null
+  zxmr feed_post "str:$FEED2" "str:$NATIVE_PRICE" > /dev/null
+  # Kept fresh by the daemon's module (oracle.auto: the account signs by
+  # itself, a hot account), so that a demo left running still prices.
+  check "kept fresh" "$(zxmr oracle_keep_fresh "str:$FEED1" str:)" 'r["auto"] and r["feeds"][0]["keepFresh"]'
+  check "both kept fresh" "$(zxmr oracle_keep_fresh "str:$FEED2" str:)" 'all(f["keepFresh"] for f in r["feeds"])'
   market=$(zxmr get market 1)
-  check "operator approved" "$market" 'len(r["approvals"]) == 1 and r["collaterals"][1]["price"] is not None'
-  check "operator approved in market 2" "$(zxmr get market 2)" 'len(r["approvals"]) == 1 and r["collaterals"][0]["price"] is not None'
+  check "operator approved" "$market" 'len(r["approvals"]) == 1'
+  check "operator approved in market 2" "$(zxmr get market 2)" 'len(r["approvals"]) == 1'
+  check "both feeds fresh, the native one named by both markets" "$(zxmr oracle_status)" \
+    "[f['state'] for f in r['feeds']] == ['fresh', 'fresh'] and r['feeds'][0]['price'] == '300000000' and sorted((u['market'], u['collateral']) for u in r['feeds'][1]['usedBy']) == [(1, 1), (2, 0)]"
 
   log "zxmr_module: a vault, the reserve wallet signing"
   wallet_close

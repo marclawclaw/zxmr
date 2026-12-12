@@ -39,8 +39,8 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
    `DIR/monero` (signature-checked).
 2. `tools/lez-build.sh` builds, once, into `DIR/build`: LEZ v0.4.1's
    `sequencer_service` (`--features standalone`: no Bedrock node) and `wallet`
-   from source, the four guests with risc0's local toolchain (the bridge from
-   `program/`, logos-monero-attestation v0.3.1's attestation, lez-programs'
+   from source, the five guests with risc0's local toolchain (the bridge and
+   the manual price feed from `program/`, logos-monero-attestation v0.3.1's attestation, lez-programs'
    token and ATA), and `zxmr_smoke`. Needs cargo, rzup's toolchain (`rust`,
    `cpp`, `cargo-risczero`) and `r0vm` 3.1 on `PATH`; no Docker. Local image
    ids differ from CI's; the run reads them back from the program loader.
@@ -70,7 +70,7 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
      checks the claimed RandomX hash against it, so the node's must be
      Monero's: with `--fixed-difficulty 1`, blocks mined in a burst give a
      difficulty in the thousands that their hashes do not meet;
-   - `zxmr_smoke setup` deploys the four programs (immutable) and
+   - `zxmr_smoke setup` deploys the five programs (immutable) and
      initializes the attestation from `monero_attestation_module`'s
      checkpoint in `FraudProof` mode (challenge window 2 min, response
      window 1 min, relayer stake 10 LGO, challenger bond 1 LGO; flags
@@ -82,13 +82,18 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
      the node's new headers (`ClaimHeaders`, its seed's cache claimed
      first) and finalizes them (`FinalizeAll`) once their challenge window
      has run; payments are proven once the headers they need are final;
-   - through `zxmr_module`: market 1 opened on the attestation, listing the
+   - through `zxmr_module`, the price feeds first (the testnet's manual
+     feed, the account their poster): XMR in the setup's token and XMR in
+     LGO (`feed_create`), checked against their tokens by id
+     (`feed_check`); then market 1 opened on the attestation, listing the
      setup's token (index 0, the stake's) and LEZ's native token (index 1);
      market 2 opened beside it with the native token its only collateral,
      its stake (50 LGO) from the account's native balance into the market's
      native escrow; the operator approved in both (after the 30 s
-     timelock), prices set (market 1's token 300000000 units per XMR; the
-     native token 100 LGO per XMR in both);
+     timelock), prices posted to the feeds (`feed_post`: the token
+     300000000 units per XMR; LGO 100 per XMR, the one feed both markets'
+     native collateral names) and kept fresh by the daemon's module
+     (`oracle_keep_fresh`: it posts again at half of `max_price_age`);
    - market 1: a vault registered in the token (the reserve wallet signs;
      vault 5), a deposit of 1.5 XMR requested (deposit 7), paid from the
      depositor wallet, relayed, proven, and its key image registered: 1.5
@@ -150,14 +155,19 @@ place of the button: the claim was listed within a round of the watcher
 ### `--bare`: the chains and the programs only
 
 `tools/demo-up.sh --bare` stops after the programs: monerod and the
-sequencer, the four programs deployed immutable, the FraudProof
+sequencer, the five programs deployed immutable (the price feed's with no
+feed in it), the FraudProof
 attestation and the bridge initialized, the account (LEZ genesis funds
 it) and the second one funded with native tokens, regtest XMR in the
 depositor wallet (800 blocks) and the reserve wallet (70), and a block
-every `--interval` seconds. No relaying, no market, vault or deposit: the
-user does those from the app (Relay: stake and push headers or turn on
-automatic pushing; Curate: open a market; Operate: open a vault; Use:
-mint and redeem). It prints the program ids, both image ids and where the
+every `--interval` seconds. No relaying, no price feed, market, vault or
+deposit: the user does those from the app, in this order: Relay →
+Headers (stake and push headers, or turn on automatic pushing); Relay →
+Oracle (create a feed of XMR in LGO or in a token, post its price, keep it
+fresh: testnet only); Curate → Open a market (a wizard: the collaterals,
+each a token and its feed; rates and fees; the first-loss stake and the
+attestation exposure cap, shown in XMR at the feed's price); Operate: open
+a vault; Use: mint and redeem). It prints the program ids, both image ids and where the
 wallet files are; `demo.json`'s `attestationModuleConfig` is the
 account's, with nothing automatic on.
 
@@ -270,7 +280,7 @@ What the run leaves, and so what the app should show by role (read from
 - **Use**: Markets has market 1, "zXMR market 1", collateral "token … ,
   LGO (native)", and market 2, collateral "LGO (native)", each with one
   approved operator (cap 1,000 XMR); market 1's token priced at 300000000
-  units per XMR, the native token at 100 LGO per XMR. zXMR Balances, 1.0 zXMR-1
+  units per XMR, the native token at 100 LGO per XMR, by their feeds. zXMR Balances, 1.0 zXMR-1
   and 0.5 zXMR-2; Mint, deposits 7 (1.5 XMR) and 8 (1 XMR),
   `Minted`, their key images registered. Minting in market 2 quotes the
   bond in LGO and shows the account's LGO balance. A new deposit from the
@@ -288,7 +298,9 @@ What the run leaves, and so what the app should show by role (read from
   and LGO (native) (liquidation at 120 %, secure at 150 %), the stake in
   the token, 1.0 XMR liable, the approved operator, no changes pending (the
   approval executed). Market 2: the stake 50 LGO, 0.5 XMR liable.
-- **Relay**: the attested tip about a challenge window and a round behind
+- **Relay**: Oracle lists the two feeds (XMR / the token, XMR / LGO),
+  fresh, kept fresh, posted by the account, and the markets naming each;
+  the attested tip about a challenge window and a round behind
   monerod (2 to 3 minutes; newer headers are claimed and in their window),
   proof of work verified optimistically, by fraud proofs, the challenge
   window 2 min; one won dispute in the watcher's daemon; a claim made with

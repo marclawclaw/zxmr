@@ -37,6 +37,7 @@ use zxmr_core::{
 };
 use zxmr_module::oracle::{FeedState, OracleConfig};
 use zxmr_module::{Chain, Config, Evidence, Kind, Lez, Payment, ReceivedOutput, Result, TokenState, Wallet, Zxmr};
+use zxmr_program_types::feed::{self, FeedMessage, FeedRoot, PriceAccount, XMR_ASSET_ID};
 use zxmr_program_types::{
     applies,
     attestation::{self, Attestation, AttestationHead, AttestationMessage, Checkpoint, PowMode},
@@ -49,6 +50,7 @@ const XMR: u64 = 1_000_000_000_000;
 const PROGRAM: AccountId = *b"zxmrprogramzxmrprogramzxmrprogra";
 const ATTESTATION: AccountId = *b"attestationattestationattestatio";
 const TOKENS: TokenPrograms = TokenPrograms { token: [0x70; 32], ata: [0x71; 32] };
+const FEEDS: AccountId = *b"feedprogramfeedprogramfeedprogra";
 
 fn account(n: u8) -> AccountId {
     [n; 32]
@@ -253,7 +255,7 @@ impl Store {
     /// Check that `claims` hold what the store does and that each is
     /// declared, under `program`, among `declared`.
     fn check(&self, program: &AccountId, claims: &[Claim], declared: &[(String, String)]) -> Result<()> {
-        for c in claims {
+        for c in claims.iter().filter(|c| !feed::is_feed_key(&c.key)) {
             let at = (hex::encode(record_account(program, &c.key)), hex::encode(program));
             if !declared.contains(&at) {
                 return Err(format!("record {:02x?} not declared", c.key));
@@ -283,6 +285,9 @@ impl Store {
 struct Accounts {
     bridge: Store,
     attestation: Store,
+    /// The price-feed program: its root's list, and each feed's account.
+    feed_root: FeedRoot,
+    feeds: BTreeMap<AccountId, Vec<u8>>,
     /// The token program's state, by account: what the test puts there.
     tokens: BTreeMap<AccountId, Vec<u8>>,
     /// Token actors the effects reached, over all messages.
@@ -301,6 +306,8 @@ impl MemoryLez {
         let lez = MemoryLez(Rc::new(RefCell::new(Accounts {
             bridge: Store::default(),
             attestation: Store::default(),
+            feed_root: FeedRoot::default(),
+            feeds: BTreeMap::new(),
             tokens: BTreeMap::new(),
             token_actors: 0,
             attested: 0,
@@ -347,6 +354,17 @@ impl MemoryLez {
         assert_eq!(declared[1], (hex::encode(caller), hex::encode(PROGRAM)));
         assert!(signers[1], "the caller signs");
         a.bridge.check(&PROGRAM, &claims, declared)?;
+        // Each price feed read, declared under its program and checked as
+        // the feed program's Expect does.
+        for (program, account, data) in zxmr_program_types::feed_reads(&claims) {
+            if !declared.contains(&(hex::encode(account), hex::encode(program))) {
+                return Err("a feed read is not declared under its program".into());
+            }
+            let held = if program == FEEDS { a.feeds.get(&account) } else { None };
+            if held != data.as_ref() {
+                return Err("feed: the account does not hold what was read".into());
+            }
+        }
         // The attestation the bridge reads, checked as Expect does.
         let view = match &attestation {
             Some(read) => {
@@ -393,6 +411,42 @@ impl MemoryLez {
         Ok(serde_json::to_value(out.value).unwrap())
     }
 
+    /// The feed program, as `feed.rs` runs it.
+    fn feed(&self, a: &mut Accounts, declared: &[(String, String)], signers: &[bool], m: FeedMessage) -> Result<Value> {
+        match m {
+            FeedMessage::Create { creator, base, quote } => {
+                assert_eq!(declared[0], (hex::encode(creator), hex::encode(FEEDS)), "create goes to the creator");
+                assert!(signers[0], "the creator signs");
+                let account = feed::feed_account(&FEEDS, &creator, &base, &quote);
+                for at in [state_account(&FEEDS), account] {
+                    if !declared.contains(&(hex::encode(at), hex::encode(FEEDS))) {
+                        return Err("the feed's root or account is not declared".into());
+                    }
+                }
+                if a.feeds.contains_key(&account) {
+                    return Err("feed: this feed exists".into());
+                }
+                a.feed_root.feeds.push(account);
+                let data = PriceAccount { base_asset: base, ..PriceAccount::new_xmr(quote, creator) };
+                a.feeds.insert(account, borsh::to_vec(&data).unwrap());
+            }
+            FeedMessage::Post { poster, now, price, confidence } => {
+                let account: AccountId = hex::decode(&declared[0].0).unwrap().try_into().unwrap();
+                assert_eq!(declared[1], (hex::encode(poster), hex::encode(FEEDS)));
+                assert!(signers[1], "the poster signs");
+                let mut data: PriceAccount =
+                    borsh::from_slice(a.feeds.get(&account).ok_or("feed: no such feed")?).unwrap();
+                if data.source_id != poster || price == 0 || now < data.timestamp {
+                    return Err("feed: refused".into());
+                }
+                (data.price, data.timestamp, data.confidence_interval) = (price, now, confidence);
+                a.feeds.insert(account, borsh::to_vec(&data).unwrap());
+            }
+            _ => return Err("the module sends only Create and Post to the feed program".into()),
+        }
+        Ok(Value::Null)
+    }
+
     fn submit_header(&self, a: &mut Accounts, declared: &[(String, String)], m: AttestationMessage) -> Result<Value> {
         let AttestationMessage::Submit { now, header, tx_root, tx_count, claims } = m else {
             return Err("the attestation module sends only Submit to the attestation".into());
@@ -429,6 +483,8 @@ impl Lez for MemoryLez {
             self.execute(&mut a, &declared, &signers, borsh::from_slice(&message).map_err(|e| e.to_string())?)
         } else if declared[0] == (hex::encode(state_account(&ATTESTATION)), hex::encode(ATTESTATION)) {
             self.submit_header(&mut a, &declared, borsh::from_slice(&message).map_err(|e| e.to_string())?)
+        } else if declared[0].1 == hex::encode(FEEDS) {
+            self.feed(&mut a, &declared, &signers, borsh::from_slice(&message).map_err(|e| e.to_string())?)
         } else {
             Err("no program at that root".into())
         }
@@ -455,6 +511,14 @@ impl Lez for MemoryLez {
                 states.push(json!({ "program": hex::encode(program), "data": hex::encode(d) }));
             }
         }
+        if id == hex::encode(state_account(&FEEDS)) {
+            states.push(
+                json!({ "program": hex::encode(FEEDS), "data": hex::encode(borsh::to_vec(&a.feed_root).unwrap()) }),
+            );
+        }
+        if let Some((_, d)) = a.feeds.iter().find(|(k, _)| hex::encode(k) == id) {
+            states.push(json!({ "program": hex::encode(FEEDS), "data": hex::encode(d) }));
+        }
         if let Some((_, d)) = a.tokens.iter().find(|(k, _)| hex::encode(k) == id) {
             states.push(json!({ "program": hex::encode(TOKENS.token), "data": hex::encode(d) }));
         }
@@ -474,6 +538,7 @@ fn module(node: &Rc<Regtest>, wallet: Box<dyn Wallet>, lez: &MemoryLez, who: u8)
             program_id: hex::encode(PROGRAM),
             state_account: String::new(),
             account: hex_account(who),
+            feed_program: hex::encode(FEEDS),
             ..Config::default()
         },
     }
@@ -531,9 +596,25 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     params.min_confirmations = 10;
     params.timelock = 0;
     params.min_stake_bps = 0;
+    // The feed first: XMR in the token, posted by FEED, before any market.
+    lez.0.borrow_mut().tokens.insert(
+        account(TOKEN),
+        borsh::to_vec(&TokenState::Definition { name: "TST".into(), total_supply: 1, authority: None }).unwrap(),
+    );
+    let made = feed.feed_create(account(TOKEN)).unwrap();
+    assert_eq!((made.base_is_xmr, made.quote, made.mine, made.state), (true, account(TOKEN), true, FeedState::NoPrice));
+    assert!(feed.feed_create(account(TOKEN)).is_err(), "one feed per poster and pair");
+    feed.feed_post(&made.account, 300_000_000).unwrap();
+    // The wizard's checks: the token is a definition, the feed prices XMR in it.
+    assert!(curator.token_info(account(TOKEN)).unwrap().exists);
+    assert!(!curator.token_info(account(OPERATOR)).unwrap().exists);
+    assert!(curator.feed_check(&made.account, &account(TOKEN)).unwrap().ok);
+    assert_eq!(curator.feed_check(&made.account, &zxmr_core::NATIVE_TOKEN).unwrap().code, "wrong_quote");
+    assert_eq!(curator.feed_check(&account(TOKEN), &account(TOKEN)).unwrap().code, "not_found");
     let spec = CollateralSpec {
         token: account(TOKEN),
-        feed: account(FEED),
+        feed: made.account,
+        feed_program: FEEDS,
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
     };
@@ -556,7 +637,6 @@ fn the_module_runs_a_deposit_and_a_redemption() {
         })
         .unwrap());
     curator.submit(&Instruction::Execute { market, change }).unwrap();
-    feed.submit(&Instruction::SetPrice { market, index: 0, collateral_per_xmr: 300_000_000 }).unwrap();
 
     // The operator opens a vault; its wallet signs for the reserve.
     let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
@@ -635,46 +715,50 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     let watcher = module(&node, Box::new(NoWallet), &lez, 12);
     assert!(watcher.submit(&watcher.report_spend(vault, &spend).unwrap()).is_err());
 
-    // The testnet oracle: the feed account posts the market's price and, with
+    // The testnet oracle: the feed's poster posts its price and, with
     // `auto` on, again once it is half as old as the market allows (this
     // market's max_price_age is 3600 clock units). The clock is LEZ's.
     let mut oracle = module(&node, Box::new(NoWallet), &lez, FEED);
-    let key = format!("{market}/0");
+    let key = hex::encode(made.account);
     oracle.config.oracle = OracleConfig { auto: true, prices: [(key.clone(), 310_000_000)].into(), refresh_secs: 0 };
-    let on_lez = || lez.with(|p| p.bridge.market(market).unwrap().collaterals[0].price.unwrap());
-    // Only the feed's account has a feed to post for.
-    assert!(alice.oracle_status().unwrap().feeds.is_empty());
-    assert!(alice.oracle_post(market, 0, 5).is_err());
-    assert!(oracle.oracle_post(market, 1, 5).is_err(), "no such collateral");
-    assert!(oracle.oracle_post(market, 0, 0).is_err());
+    let on_lez = || {
+        let d: PriceAccount = borsh::from_slice(&lez.0.borrow().feeds[&made.account]).unwrap();
+        zxmr_core::feed::collateral_per_xmr(d.price).unwrap()
+    };
+    // Everyone sees the feed; only its poster posts.
+    let seen = alice.oracle_status().unwrap();
+    assert_eq!((seen.feeds.len(), seen.feeds[0].mine, seen.xmr_asset_id), (1, false, XMR_ASSET_ID));
+    assert!(alice.feed_post(&made.account, 5).is_err());
+    assert!(oracle.feed_post(&account(1), 5).is_err(), "no such feed");
+    assert!(oracle.feed_post(&made.account, 0).is_err());
     lez.tick();
-    oracle.oracle_post(market, 0, 305_000_000).unwrap();
-    assert_eq!(on_lez().collateral_per_xmr, 305_000_000);
+    oracle.feed_post(&made.account, 305_000_000).unwrap();
+    assert_eq!(on_lez(), 305_000_000);
     let status = oracle.oracle_status().unwrap();
-    assert_eq!(status.feeds.len(), 1);
-    let feed = &status.feeds[0];
-    assert_eq!((feed.market, feed.collateral, feed.state), (market, 0, FeedState::Fresh));
-    assert_eq!(
-        (feed.price, feed.max_price_age_ms, feed.configured_price),
-        (Some(305_000_000), 3_600, Some(310_000_000))
-    );
+    let f = &status.feeds[0];
+    assert_eq!((f.used_by[0].market, f.used_by[0].collateral, f.state), (market, 0, FeedState::Fresh));
+    assert_eq!((f.price, f.max_price_age_ms, f.configured_price), (Some(305_000_000), 3_600, Some(310_000_000)));
     // Fresh: nothing to post. Past half of its max age: the configured price.
     assert!(oracle.oracle_refresh().unwrap().is_empty());
     lez.0.borrow_mut().clock += 2_000;
     let posted = oracle.oracle_refresh().unwrap();
     assert_eq!((posted.len(), posted[0].price, posted[0].error.clone()), (1, 310_000_000, None));
-    assert_eq!(on_lez().collateral_per_xmr, 310_000_000);
-    // Left alone past its max age, a price is stale; the next refresh sets it.
+    assert_eq!(on_lez(), 310_000_000);
+    // Left alone past its max age, a price is stale and deposits wait; the
+    // next refresh sets it.
     lez.0.borrow_mut().clock += 4_000;
     assert_eq!(oracle.oracle_status().unwrap().feeds[0].state, FeedState::Stale);
+    let stale = alice.submit(&Instruction::RequestDeposit { vault, amount: XMR, terms, curator_fee_bps: 0 });
+    assert!(stale.unwrap_err().contains("StalePrice"));
     assert_eq!(oracle.oracle_refresh().unwrap().len(), 1);
     assert_eq!(oracle.oracle_status().unwrap().feeds[0].state, FeedState::Fresh);
     // Turning it off: no more posts, and the last feed off turns auto off.
-    let off = oracle.oracle_keep_fresh(market, 0, false, None).unwrap();
+    let off = oracle.oracle_keep_fresh(&made.account, false, None).unwrap();
     assert!(!off.auto && off.prices.is_empty());
-    let on = oracle.oracle_keep_fresh(market, 0, true, Some(7)).unwrap();
+    let on = oracle.oracle_keep_fresh(&made.account, true, Some(7)).unwrap();
     assert!(on.auto);
     assert_eq!(on.prices.get(&key), Some(&7));
+    assert!(alice.oracle_keep_fresh(&made.account, true, Some(7)).is_err(), "not her feed");
     oracle.config.oracle = OracleConfig { auto: false, ..on };
     lez.0.borrow_mut().clock += 8_000;
     assert!(oracle.oracle_refresh().unwrap().is_empty());

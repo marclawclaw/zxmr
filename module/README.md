@@ -23,33 +23,43 @@ any client, JavaScript included (`rust-lib/src/view.rs`): `u128` amounts
 (accounts, hashes, keys, blobs) hex, map keys included, and Monero addresses
 their strings on the configured network. `u64`s stay numbers.
 
-* Config: `configure({ network, programId, stateAccount, account })` (ids in
-  hex; `stateAccount` may be empty), `get_config`, `wallet_support`,
+* Config: `configure({ network, programId, stateAccount, account,
+  feedProgram })` (ids in hex; `stateAccount` and `feedProgram` may be
+  empty), `get_config`, `wallet_support`,
   `wallet_automation` (the reserve wallet's automation grant, below). The
   attestation headers are relayed to is `monero_attestation_module`'s config,
   not this module's.
-* Testnet oracle (**testnet only**; `rust-lib/src/oracle.rs`): the account
-  this module acts as may be the price feed a curator named for some market's
-  collateral, and then it posts that collateral's price with `SetPrice`. The
-  price is typed in by the feed's operator, not a market's: a market of value
-  needs a real oracle. `oracle_status()` lists each market and collateral
-  whose feed is this account: `{ account, now, auto, refreshSecs, feeds: [{
-  market, collateral, asset, retired, source ("manual"), price (decimal
-  string, base units of the collateral per XMR), updatedAt, ageMs,
-  maxPriceAgeMs, state (fresh|stale|no_price), configuredPrice, keepFresh,
-  refreshAfterMs }] }`; no feeds when the account is no market's.
-  `oracle_post(market, collateral, price)` posts a price (a decimal string).
-  `oracle_keep_fresh(market, collateral, price)` and
-  `oracle_stop_keeping(market, collateral)` set or clear the price the module
-  posts again by itself, saved in the config's `oracle`: `{ auto, prices: {
-  "<market>/<collateral>": "<price>" }, refreshSecs }` (settable with
-  `configure` too; a config without `oracle` leaves it as it is). With `auto`
-  on, a worker looks every 15 s and posts a feed's configured price once the
-  one on LEZ is half of the market's `max_price_age` old (`refreshSecs`, if
-  set, can only make that sooner), so deposits are not refused. `auto` is off
-  by default, and while it is on the module signs by itself, as a hot account
-  does. Where a feed's price comes from is a small `PriceSource` interface;
-  `manual` is the only one. Prices always go on LEZ as `SetPrice`.
+* Price feeds (`rust-lib/src/oracle.rs`; [docs/oracle-feeds.md](../docs/oracle-feeds.md)):
+  a market's collateral names a price feed, an account of a feed program in
+  RFP-019's `OraclePriceAccount` format (XMR's price in the collateral, by
+  asset id). This module reads and writes the repository's **manual feed**
+  (**testnet only**: its prices are typed in by its poster, not taken from
+  a market; a market of value needs a real oracle), the program `feedProgram`
+  in the config names, else the one deployed from here. `oracle_status()`
+  lists every feed of that program: `{ program, account, now, auto,
+  refreshSecs, xmrAssetId, feeds: [{ account, program, base, baseIsXmr,
+  quote, asset, source (its poster), mine, kind ("manual"), price (decimal
+  string, base units of the quote per XMR), priceQ64, timestamp, ageMs,
+  maxPriceAgeMs (the smallest `max_price_age` of the markets naming it, else
+  an hour), state (fresh|stale|no_price), usedBy: [{ market, collateral,
+  retired }], configuredPrice, keepFresh, refreshAfterMs }] }`.
+  `feed_create(quote)` (`native` or a token definition, hex) creates the
+  account's feed of XMR in that token, with no price yet; `feed_post(feed,
+  price)` posts a price (a decimal string) to one of its feeds.
+  `oracle_keep_fresh(feed, price)` and `oracle_stop_keeping(feed)` set or
+  clear the price the module posts again by itself, saved in the config's
+  `oracle`: `{ auto, prices: { "<feed account hex>": "<price>" }, refreshSecs
+  }` (settable with `configure` too; a config without `oracle` leaves it as
+  it is). With `auto` on, a worker looks every 15 s and posts a feed's
+  configured price once the one on LEZ is half of its `maxPriceAgeMs` old
+  (`refreshSecs`, if set, can only make that sooner), so deposits are not
+  refused. `auto` is off by default, and while it is on the module signs by
+  itself, as a hot account does. For the market wizard: `token_info(token)`
+  (`{ id, asset, exists, name, decimals, totalSupply, authority, error }`:
+  whether an account is a token definition, and what it says) and
+  `feed_check(feed, token)` (`{ ok, code (ok|no_feed_program|not_found|
+  not_a_price_account|not_xmr|wrong_quote), reason, feed }`: whether a feed
+  prices that collateral, compared by asset id, never by name).
 * Verification: `configure` also takes `expectedImageId` (hex, a devnet's
   own build of the zXMR program; empty for the reviewed build the module
   ships, `ZXMR_IMAGE_ID`) and `allowMutable` (a devnet), and returns the
@@ -80,8 +90,9 @@ their strings on the configured network. `u64`s stay numbers.
   field of an `OpenMarket`: the program, the hash of the config it publishes,
   and the image id as its deployer published it, which no program can check.
 * Deploying and starting the programs (the app's Deploy page):
-  `deploy_status()` (which of `zxmr`, `attestation`, `token`, `ata` are on
-  LEZ, from the chain: a loader header on the program's account, its image
+  `deploy_status()` (which of `zxmr`, `attestation`, `token`, `ata` and
+  `feed` (the manual price feed, `feed.bin`, checked against
+  `FEED_IMAGE_ID` or the config's `expectedFeedImageId`) are on LEZ, from the chain: a loader header on the program's account, its image
   id against the one expected, immutable or not, whether the two with state
   hold it; the module's own record `deploy.json` only adds what is being
   uploaded, from which file, and why one stopped), `deploy(program, path)`

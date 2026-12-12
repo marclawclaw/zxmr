@@ -170,34 +170,53 @@ pub trait ZxmrModule: Send + 'static {
     /// are `lez_core`'s `get_balance`.
     fn collateral(&mut self, market: u64, index: u64, holder: String) -> String;
 
-    /// **Testnet only.** The testnet price oracle (`oracle.rs`): the feeds the
-    /// configured account posts for, that is the collateral of every market
-    /// whose price feed it is: `{ account, now, auto, refreshSecs, feeds: [{
-    /// market, collateral, asset, retired, price, updatedAt, ageMs,
-    /// maxPriceAgeMs, state (fresh|stale|no_price), configuredPrice,
-    /// keepFresh, refreshAfterMs }] }`, times in milliseconds, `price` in the
-    /// collateral's base units per XMR. No feeds when the account is no
-    /// market's. The prices are typed in by the feed's operator, not taken
-    /// from a market.
+    /// The price feeds (`oracle.rs`): every feed of the price-feed program
+    /// (`feedProgram`, else the one deployed here): `{ program, account, now,
+    /// auto, refreshSecs, xmrAssetId, feeds: [{ account, program, base,
+    /// baseIsXmr, quote, asset ({ kind: "native" } or { kind: "token",
+    /// definition }), source (its poster), mine (the configured account
+    /// posts it), kind ("manual"), price (the quote's base units per XMR),
+    /// priceQ64, timestamp, ageMs, maxPriceAgeMs, state
+    /// (fresh|stale|no_price), usedBy: [{ market, collateral, retired }],
+    /// configuredPrice, keepFresh, refreshAfterMs }] }`, times in
+    /// milliseconds. **The manual feed is testnet only**: its prices are
+    /// typed in by its poster, not taken from a market.
     fn oracle_status(&mut self) -> String;
+    /// **Testnet only.** Create the configured account's feed of XMR in
+    /// `quote` (`native` for LEZ's native token, else a token definition,
+    /// hex) on the price-feed program, with no price yet. Returns the feed,
+    /// as `oracle_status` lists it.
+    fn feed_create(&mut self, quote: String) -> String;
     /// **Testnet only.** Post `price` (a decimal string: base units of the
-    /// collateral per XMR) as the configured account, which must be the price
-    /// feed of `market`'s collateral `collateral` (`SetPrice`). Returns
-    /// `{ market, collateral, price }`.
-    fn oracle_post(&mut self, market: u64, collateral: u64, price: String) -> String;
-    /// **Testnet only.** Keep a feed fresh: the module posts `price` (a
-    /// decimal string; empty for the one configured, else the one on LEZ)
+    /// feed's quote token per XMR) to the feed `feed` (hex), whose poster
+    /// must be the configured account. Returns `{ feed, price }`.
+    fn feed_post(&mut self, feed: String, price: String) -> String;
+    /// **Testnet only.** Keep the feed `feed` fresh: the module posts `price`
+    /// (a decimal string; empty for the one configured, else the one on LEZ)
     /// again before it goes stale, and saves it in the config's `oracle`.
     /// Turns `oracle.auto` on. Returns `oracle_status()`. The module signs by
     /// itself while it is on, as a hot account does.
-    fn oracle_keep_fresh(&mut self, market: u64, collateral: u64, price: String) -> String;
-    /// **Testnet only.** Stop keeping a feed fresh: forget its price in the
-    /// config's `oracle`; the last one turns `oracle.auto` off. Returns
-    /// `oracle_status()`.
-    fn oracle_stop_keeping(&mut self, market: u64, collateral: u64) -> String;
+    fn oracle_keep_fresh(&mut self, feed: String, price: String) -> String;
+    /// **Testnet only.** Stop keeping the feed `feed` fresh: forget its price
+    /// in the config's `oracle`; the last one turns `oracle.auto` off.
+    /// Returns `oracle_status()`.
+    fn oracle_stop_keeping(&mut self, feed: String) -> String;
+    /// What the token `token` is (`native`, or a token definition, hex):
+    /// `{ id, asset, exists, name, decimals (9 for the native token; null
+    /// for a token, whose definition has none), totalSupply, authority, error
+    /// }`. `exists` is false, with `error` saying why, when the account holds
+    /// no token definition. Names are display only: tokens are told apart by
+    /// id.
+    fn token_info(&mut self, token: String) -> String;
+    /// Whether the feed `feed` (hex) can price the collateral `token`
+    /// (`native` or a definition, hex) in a market: `{ ok, code (ok |
+    /// no_feed_program | not_found | not_a_price_account | not_xmr |
+    /// wrong_quote), reason, feed }`, compared by asset id. A missing or
+    /// stale price is shown in `feed`, not refused.
+    fn feed_check(&mut self, feed: String, token: String) -> String;
     /// Which programs are deployed, and what starts them: `{ ready: { ok,
     /// reason }, account, programs: [{ name (zxmr | attestation | token |
-    /// ata), label, state (not_deployed | deploying | interrupted | failed |
+    /// ata | feed), label, state (not_deployed | deploying | interrupted | failed |
     /// deployed), program (the header account, hex, once there is one),
     /// segments, path, elapsedMs (while deploying), error, check: { ok
     /// (null when no image id is expected), code (ok | unchecked |
@@ -207,7 +226,7 @@ pub trait ZxmrModule: Send + 'static {
     /// image id this module expects; deploys are this module's own record
     /// (`deploy.json`).
     fn deploy_status(&mut self) -> String;
-    /// Deploy `program` (`zxmr`, `attestation`, `token` or `ata`) from the
+    /// Deploy `program` (`zxmr`, `attestation`, `token`, `ata` or `feed`) from the
     /// RISC Zero program binary at `path` (a file on this machine), immutable,
     /// paid by the configured account: the module makes the program's accounts
     /// with `lez_core` and uploads in the background, one transaction a
@@ -699,10 +718,8 @@ fn spawn_oracle(
                 Ok(posted) => {
                     for p in &posted {
                         match &p.error {
-                            None => {
-                                eprintln!("zxmr_module: oracle posted {} for {}/{}", p.price, p.market, p.collateral)
-                            }
-                            Some(e) => eprintln!("zxmr_module: oracle: {}/{}: {e}", p.market, p.collateral),
+                            None => eprintln!("zxmr_module: oracle posted {} to {}", p.price, hex::encode(p.feed)),
+                            Some(e) => eprintln!("zxmr_module: oracle: {}: {e}", hex::encode(p.feed)),
                         }
                     }
                     posted.iter().filter_map(|p| p.error.clone()).collect::<Vec<_>>().join("; ")
@@ -726,22 +743,25 @@ impl ZxmrModuleImpl {
         ensure_check(&self.config, &self.check)
     }
 
+    /// The module's logic, on the config with the price-feed program filled
+    /// in from this module's deploy when the config names none.
     fn zxmr(&self, password: Option<String>) -> Zxmr<ChainClient, WalletClient, LezClient> {
-        zxmr_for(&self.config, &self.check, password)
+        let mut z = zxmr_for(&self.config, &self.check, password);
+        if z.config.feed_program.is_empty() {
+            if let Some(a) = self.deploys.lock().ok().and_then(|d| deploy::account_of(&d.records, Program::Feed)) {
+                z.config.feed_program = hex::encode(a);
+            }
+        }
+        z
     }
 
-    /// Keep a feed fresh (`keep`) or not, save the config, and answer with
-    /// the oracle's status.
-    fn oracle_keep(
-        &mut self,
-        market: u64,
-        collateral: u64,
-        keep: bool,
-        price: Option<u128>,
-    ) -> Result<crate::oracle::OracleStatus> {
-        let index = u16::try_from(collateral).map_err(|_| format!("no collateral {collateral}"))?;
-        let oracle = self.zxmr(None).oracle_keep_fresh(market, index, keep, price)?;
-        self.keep_config(Config { oracle, ..self.config.clone() })?;
+    /// Keep a feed fresh (`keep`) or not, save the config (with the feed
+    /// program it used, for the worker), and answer with the oracle's status.
+    fn oracle_keep(&mut self, feed: &str, keep: bool, price: Option<u128>) -> Result<crate::oracle::OracleStatus> {
+        let feed = crate::hash(feed).map_err(|e| format!("feed: {e}"))?;
+        let z = self.zxmr(None);
+        let oracle = z.oracle_keep_fresh(&feed, keep, price)?;
+        self.keep_config(Config { oracle, feed_program: z.config.feed_program.clone(), ..self.config.clone() })?;
         self.zxmr(None).oracle_status()
     }
 
@@ -834,6 +854,13 @@ impl ZxmrModuleImpl {
                 let configured = configured.or_else(|| records.get("attestation").map(|r| r.header.clone()));
                 (configured, expected)
             }
+            Program::Feed => {
+                let (want, from) = verify::feed_expected(&self.config)?;
+                let configured = Some(self.config.feed_program.clone())
+                    .filter(|p| !p.is_empty())
+                    .or_else(|| records.get("feed").map(|r| r.header.clone()));
+                (configured, Some((hex::encode(want), from)))
+            }
             Program::Token | Program::Ata => {
                 // The bridge names its token programs once it is initialized.
                 let named = self
@@ -860,7 +887,7 @@ impl ZxmrModuleImpl {
                     .find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&hex::encode(id))));
                 Some(state.is_some_and(|s| s["data"].as_str().is_some_and(|d| !d.is_empty())))
             }
-            Program::Token | Program::Ata => None,
+            Program::Token | Program::Ata | Program::Feed => None,
         }
     }
 
@@ -1213,24 +1240,42 @@ impl ZxmrModule for ZxmrModuleImpl {
         self.view_reply(self.zxmr(None).oracle_status())
     }
 
-    fn oracle_post(&mut self, market: u64, collateral: u64, price: String) -> String {
+    fn feed_create(&mut self, quote: String) -> String {
+        let run = || self.zxmr(None).feed_create(crate::oracle::parse_asset(&quote)?);
+        self.view_reply(run())
+    }
+
+    fn feed_post(&mut self, feed: String, price: String) -> String {
         let run = || {
-            let index = u16::try_from(collateral).map_err(|_| format!("no collateral {collateral}"))?;
+            let feed = crate::hash(&feed).map_err(|e| format!("feed: {e}"))?;
             let price: u128 = price.trim().parse().map_err(|e| format!("price: {e}"))?;
-            self.zxmr(None).oracle_post(market, index, price)
+            self.zxmr(None).feed_post(&feed, price)
         };
         self.view_reply(run())
     }
 
-    fn oracle_keep_fresh(&mut self, market: u64, collateral: u64, price: String) -> String {
+    fn oracle_keep_fresh(&mut self, feed: String, price: String) -> String {
         let price = opt(price.trim()).map(|p| p.parse::<u128>().map_err(|e| format!("price: {e}"))).transpose();
-        let r = price.and_then(|price| self.oracle_keep(market, collateral, true, price));
+        let r = price.and_then(|price| self.oracle_keep(&feed, true, price));
         self.view_reply(r)
     }
 
-    fn oracle_stop_keeping(&mut self, market: u64, collateral: u64) -> String {
-        let r = self.oracle_keep(market, collateral, false, None);
+    fn oracle_stop_keeping(&mut self, feed: String) -> String {
+        let r = self.oracle_keep(&feed, false, None);
         self.view_reply(r)
+    }
+
+    fn token_info(&mut self, token: String) -> String {
+        let run = || self.zxmr(None).token_info(crate::oracle::parse_asset(&token)?);
+        self.view_reply(run())
+    }
+
+    fn feed_check(&mut self, feed: String, token: String) -> String {
+        let run = || {
+            let feed = crate::hash(&feed).map_err(|e| format!("feed: {e}"))?;
+            self.zxmr(None).feed_check(&feed, &crate::oracle::parse_asset(&token)?)
+        };
+        self.view_reply(run())
     }
 }
 

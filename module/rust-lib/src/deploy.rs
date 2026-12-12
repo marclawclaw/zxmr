@@ -1,4 +1,5 @@
-//! Deploying the four programs zXMR runs on, and starting the two that keep
+//! Deploying the programs zXMR runs on (the bridge, the attestation, the two
+//! token programs and the testnet price feed), and starting the two that keep
 //! state: what `deploy_status`, `deploy` and `initialize` do, without the
 //! Logos glue.
 //!
@@ -41,16 +42,19 @@ pub enum Program {
     Token,
     /// lez-programs' associated token account program.
     Ata,
+    /// The manual price feed (testnet only): the accounts markets read the
+    /// price of XMR from.
+    Feed,
 }
 
 impl Program {
-    pub const ALL: [Program; 4] = [Program::Zxmr, Program::Attestation, Program::Token, Program::Ata];
+    pub const ALL: [Program; 5] = [Program::Zxmr, Program::Attestation, Program::Token, Program::Ata, Program::Feed];
 
     pub fn parse(s: &str) -> Result<Program> {
         Program::ALL
             .into_iter()
             .find(|p| p.name() == s)
-            .ok_or_else(|| format!("no program {s:?}: one of zxmr, attestation, token, ata"))
+            .ok_or_else(|| format!("no program {s:?}: one of zxmr, attestation, token, ata, feed"))
     }
 
     /// The name the calls and the records use.
@@ -60,6 +64,7 @@ impl Program {
             Program::Attestation => "attestation",
             Program::Token => "token",
             Program::Ata => "ata",
+            Program::Feed => "feed",
         }
     }
 
@@ -70,6 +75,7 @@ impl Program {
             Program::Attestation => "Monero attestation",
             Program::Token => "Token program",
             Program::Ata => "Associated token account program",
+            Program::Feed => "Price feed (manual, testnet only)",
         }
     }
 }
@@ -509,7 +515,7 @@ mod tests {
         // Nothing read yet: every program from the records alone.
         let v = while_uploading(None, Program::Attestation, &records, 1010);
         let states: Vec<_> = v["programs"].as_array().unwrap().iter().map(|p| p["state"].as_str().unwrap()).collect();
-        assert_eq!(states, ["not_deployed", "deploying", "not_deployed", "not_deployed"]);
+        assert_eq!(states, ["not_deployed", "deploying", "not_deployed", "not_deployed", "not_deployed"]);
         assert_eq!(
             (v["busy"].as_str(), v["programs"][1]["elapsedMs"].as_u64(), v["programs"][1]["segments"].as_u64()),
             (Some("attestation"), Some(1000), Some(4))

@@ -513,7 +513,9 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   claims fall back on the last price (capped at the vault's collateral),
   handover bonds need no price, and the curator can point the token at a new
   feed through the timelock. Liquidation still needs a fresh price.
-  For a testnet, `zxmr_module` can post a price its operator types in
+  A feed is a price account in RFP-019's format, read by the bridge
+  ([docs/oracle-feeds.md](docs/oracle-feeds.md)). For a testnet, this
+  repository's manual feed program holds prices one person types in
   (testnet only, not a market price).
 * **Cost.** With risc0's accelerated curve arithmetic, a payment proof costs
   about 2.7M cycles in the RISC Zero executor and a key image proof 3.1M,
@@ -627,7 +629,7 @@ about 10 GB of RAM (a laptop CPU, measured).
 | `RequestRedemption` (address decode) | redeemer | ~19M (est.) | ~8M (est., not built) |
 | Justifying a redemption with change | operator | ~90M, as five messages (est.) | ~18M, as one `JustifySpend`, two-phase (est.) |
 | `OpenMarket`, `WithdrawCollateral` | curator, operator | ~2.3M | not worth it |
-| `Propose`, `Execute`, `SetPrice` | curator, price feed | ~0.9M | not worth it |
+| `Propose`, `Execute` | curator | ~0.9M | not worth it |
 | `ClaimHeader` + `Finalize` (one header) | relayer | 7.9M + 10.3M = 18.2M | not worth it: the bytes must be stored |
 | `ClaimCache` (once per 2048 blocks, about 2.8 days) | relayer | 10.3M | not worth it |
 | `Stake`, `Challenge`, `Bisect`, `Choose` | relayer, watcher | 0.47M to 2.0M | not worth it |
@@ -929,13 +931,15 @@ logic it runs.
   at the vault's collateral. If the feed has gone quiet, the last price it set
   is used: a dead feed must not let an operator ignore what it owes.
 * **A testnet price feed (testnet only):** there is no XMR price feed on LEZ
-  yet, so `zxmr_module` has a small one whose operator types the price in. An
-  account the curator named as a collateral's feed can post its price
-  (`SetPrice`) from the app's Relay → Oracle page, and let the module post it
-  again before it goes stale (by default at half of `max_price_age`). The
-  price is whatever its operator typed, not a market's, so it suits a devnet
-  or a testnet and nothing that holds value: a mainnet market needs a real
-  oracle, which is an open question (below).
+  yet, so this repository has a small feed program (`feed.bin`) whose poster
+  types the price in. Anyone creates a feed of XMR in LGO or in a token from
+  the app's Relay → Oracle page, posts its price there, and may let the
+  module post it again before it goes stale (at half of the smallest
+  `max_price_age` of the markets naming it); a curator then names the feed
+  for a collateral when opening a market. The price is whatever its poster
+  typed, not a market's, so it suits a devnet or a testnet and nothing that
+  holds value: a mainnet market needs a real oracle, which is an open
+  question (below).
 * **Surplus:** the operator may register reserve outputs that are not
   deposits (to cover fees), and release outputs while the rest still hold what
   the vault owes.
@@ -968,10 +972,12 @@ logic it runs.
   `justification_period`, `handover_period`, `removal_notice`) plus about two
   days (`EVIDENCE_MARGIN_BLOCKS`) within the source's header retention, about
   30 days (`PeriodsOutlastEvidence`).
-* **Price:** each collateral token's feed account sets its price in the
-  library; the program would read an oracle's account instead. The
+* **Price:** each collateral listing names a feed, an `OraclePriceAccount`
+  (RFP-019) of XMR in that token, by account and owning program; the bridge
+  reads it, with its base, quote and age checked, at every use
+  ([docs/oracle-feeds.md](docs/oracle-feeds.md)). The
   [`twap_oracle`](https://github.com/logos-blockchain/lez-programs) program is
-  a candidate source for tokens traded on LEZ.
+  a candidate source for the collateral leg of tokens traded on LEZ.
 
 ### Tested against real wallets
 
@@ -1065,8 +1071,10 @@ program is known (startup, `configure`), `zxmr_module` reads its header
 from LEZ's program loader and passes it only if its image id is the
 reviewed build's it ships with (`verify::ZXMR_IMAGE_ID`, the reproducible
 risc0 Docker build of `program/methods/guest` that CI's `guest-docker`
-job checks: `e87fc5bd23a44e1b0d0d834f6edb8dd60bb16557ae923ae52c19d770f041eacf`
-as of `Initialize` through the admin's own actor) and it is immutable; until it passes, the module sends
+job checks: `92e044f1e94e0a09c33df56dd804d8ad5528ee4499bd8214b4320d293be63810`
+as of the price feeds read from their own accounts; the manual feed's,
+`verify::FEED_IMAGE_ID`, is
+`286488543d80b2c9c304818c23545ddc76a08db82fe90cbd292958548a374be2`) and it is immutable; until it passes, the module sends
 nothing and says why. `monero_attestation_module` does the same for the
 attestation (logos-monero-attestation's
 [How to verify the attestation program on LEZ](https://github.com/marclawclaw/logos-monero-attestation#how-to-verify-the-attestation-program-on-lez)).

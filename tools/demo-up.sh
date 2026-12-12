@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # A local zXMR stack for playing with the app: regtest monerod, a standalone
-# LEZ v0.4.1 sequencer, the bridge and the attestation deployed and
-# configured, market 1 (collateral a token or LEZ's native token) with an
+# LEZ v0.4.1 sequencer, the bridge, the attestation and the price-feed
+# program deployed and configured, the account's price feeds (XMR in the
+# token, XMR in LGO; the testnet's manual feed, kept fresh by the daemon's
+# module) created before the markets that name them, market 1 (collateral a token or LEZ's native token) with an
 # operator's vault and a minted deposit, market 2 (collateral LEZ's native
 # token only) with a second vault and a minted deposit, a miner that keeps
 # adding blocks and doing both vaults' duties, the relayer (the daemon's
@@ -18,12 +20,14 @@
 #
 # Usage: tools/demo-up.sh [--dir DIR] [--fresh] [--bare] [--interval SECONDS]
 #   --bare     only the chains and the programs, for doing the rest from the
-#              app: monerod and the sequencer, the four programs deployed
-#              (immutable), the FraudProof attestation initialized and the
-#              bridge too, the LEZ account and a second one funded with
+#              app: monerod and the sequencer, the five programs deployed
+#              (immutable; the price feed's too, with no feed in it), the
+#              FraudProof attestation initialized and the bridge too, the LEZ account and a second one funded with
 #              native tokens, regtest XMR in the depositor and reserve
 #              wallets, a block every --interval seconds. No relaying (start
-#              it from the Relay pages), no market, vault or deposit.
+#              it from the Relay pages), no price feed, market, vault or
+#              deposit: in the app, relay headers, create a feed (Relay →
+#              Oracle), then open a market naming it (Curate).
 #   DIR        default ${TMPDIR:-/tmp}/zxmr-demo; holds build/ (kept between
 #              runs), monero/, lgx/ and run/ (this run's state and logs)
 #   --fresh    remove an earlier, stopped run/ first (a run cannot be resumed)
@@ -130,6 +134,7 @@ zXMR devnet (bare) up in {sys.argv[2]} s ({d['dir']}): the chains and the progra
   zxmr program       {d['programs']['zxmr']}  (image id {d['zxmrModuleConfig']['expectedImageId']})
   attestation        {d['programs']['attestation']}  (image id {d['attestationImageId']}; FraudProof)
   token / ata        {d['programs']['token']} / {d['programs']['ata']}
+  price feed         {d['programs'].get('feed')}  (image id {d.get('feedImageId')}; manual, testnet only; no feed yet)
   monerod (regtest)  {d['monerod']}, a block every 20 s
   Monero wallets     password "{w['password']}", in {d['logosctlConfigDir']}/data/monero_wallet_core_module/<id>/wallets/
                      depositor {w['depositor']['address']}
@@ -138,9 +143,11 @@ zXMR devnet (bare) up in {sys.argv[2]} s ({d['dir']}): the chains and the progra
   zxmr_module configure        {json.dumps(d['zxmrModuleConfig'])}
   monero_attestation_module    {json.dumps(d['attestationModuleConfig'])}
 
-  Next, in the app: Relay (push missing headers, or push them automatically;
-  stake first), Curate (open a market),
-  Operate (open a vault), Use (mint, redeem). See docs/demo.md.
+  Next, in the app: Relay → Headers (push missing headers, or push them
+  automatically; stake first), Relay → Oracle (create a feed: XMR in LGO or
+  in a token, and post a price), Curate (open a market: its collaterals and
+  their feeds, rates, stake), Operate (open a vault), Use (mint, redeem).
+  See docs/demo.md.
 
   mine:  tools/demo-mine.sh --dir {base} N
   stop:  tools/demo-down.sh --dir {base}
@@ -164,6 +171,7 @@ zXMR demo up in {sys.argv[2]} s ({d['dir']})
   zxmr program       {d['programs']['zxmr']}
   attestation        {d['programs']['attestation']}  (image id {d['attestationImageId']})
   token / ata        {d['programs']['token']} / {d['programs']['ata']}
+  price feed         {d['programs'].get('feed')}  (manual, testnet only: XMR in the token and in LGO, kept fresh)
   monerod (regtest)  {d['monerod']}
   Monero wallets     reserve and reserve2 (operator), depositor (user); password "{w['password']}"
                      reserve   {w['reserve']['address']}

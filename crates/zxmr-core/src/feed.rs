@@ -95,6 +95,8 @@ mod tests {
 
     #[test]
     fn prices_round_trip_between_per_xmr_and_q64_per_piconero() {
+        // docs/oracle-feeds.md's test vector: 3 tokens of 8 decimals per XMR.
+        assert_eq!(price_of(300_000_000), Some(5_534_023_222_112_866));
         for per_xmr in [1u128, 7, 300_000_000, 100_000_000_000, 165_800_000, 10u128.pow(30)] {
             let q = price_of(per_xmr).unwrap();
             assert_eq!(collateral_per_xmr(q), Some(per_xmr), "{per_xmr}");
