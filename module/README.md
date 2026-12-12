@@ -35,7 +35,10 @@ their strings on the configured network. `u64`s stay numbers.
   the zXMR program's check (`{ program, ok, code (ok|not_a_program|
   wrong_image_id|mutable|unreadable), reason, imageId, expected,
   expectedFrom (shipped|override), immutable, allowMutable }`; until it is
-  `ok` every transaction is refused with `reason`),
+  `ok` every transaction is refused with `reason`; `unreadable`, which is
+  also what an empty answer from lez_core gives, as it answers while no LEZ
+  wallet is open, is checked again on each call, so a check made before the
+  wallet is unlocked passes once it is),
   `monero_attestation_module`'s `program_check()` (or `attestationError`),
   and each market's `{ market, ok, code (ok|attestation_unverified|
   other_attestation|wrong_image_id), reason, attestation, imageId }`: a
