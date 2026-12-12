@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import QtQuick.Layouts
 
 import Logos.Theme
@@ -331,7 +332,7 @@ Page {
     LogosWarningDialog {
         id: confirmPost
         objectName: "confirmOraclePost"
-        parent: page
+        parent: QQC.Overlay.overlay
         title: qsTr("Post this price?")
         message: page.postTarget === null ? "" : qsTr(
             "This sets the price of 1 XMR in %1 for market %2 to %3 %4 (%5 base units), signed from your account %6, and costs a LEZ fee. "

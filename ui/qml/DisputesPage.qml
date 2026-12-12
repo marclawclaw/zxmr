@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import QtQuick.Layouts
 
 import Logos.Theme
@@ -366,7 +367,7 @@ Page {
     LogosWarningDialog {
         id: confirmChallenge
         objectName: "confirmChallenge"
-        parent: page
+        parent: QQC.Overlay.overlay
         accentColor: Theme.palette.error
         title: qsTr("Challenge this header?")
         message: page.challengeTarget === null ? "" : qsTr(
