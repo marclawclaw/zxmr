@@ -616,6 +616,11 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("challenge")) return m.challengeAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("place")) return m.placeAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("initialize")) return m.initializeAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("headers"))
+            return m.headersAsyncResult(text(0), count(1), count(2), done, timeout);
+        if (method == QStringLiteral("push_headers")) return m.push_headersAsyncResult(count(0), done, timeout);
+        if (method == QStringLiteral("relayer")) return m.relayerAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("stake")) return m.stakeAsyncResult(done, timeout);
     } else if (module == QStringLiteral("monero_node_module")) {
         auto &n = modules().monero_node_module;
         if (method == QStringLiteral("get_node_config")) return n.get_node_configAsyncResult(text(0), done, timeout);
