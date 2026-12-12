@@ -342,4 +342,6 @@ section: the crates, `module/flake.lock`, `tools/lez-build.sh`'s
    since the commit that marks this item; see "What `demo-up` does", "A
    dispute" and "Deposit to mint, measured" above. Relaying on a sequencer
    needs logos-monero-attestation v0.3.3 (the module paid no fees for
-   `FinalizeAll` and `Timeout`, which no account signs).
+   `FinalizeAll` and `Timeout`, which no account signs), and a dispute
+   v0.3.6 (a module asked for a dispute's status while its own duties were
+   sending locked up for good).

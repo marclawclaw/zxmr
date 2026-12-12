@@ -236,6 +236,11 @@ jobs:
           PACKAGES: ""
           ZXMR_E2E_LEZ: "1"
           ZXMR_E2E_KEEP: "1"
+          # The FraudProof attestation's windows, shorter than the demo's
+          # (2 min, 1 min): each header is final a challenge window after
+          # its claim, and the e2e waits for it three times.
+          CHALLENGE_WINDOW_MS: "60000"
+          RESPONSE_WINDOW_MS: "30000"
         run: |
           ATTESTATION_LGX=$HOME/e2e/attestation/monero_attestation_module.lgx \
           ZXMR_LGX=$HOME/e2e/zxmr/zxmr_module.lgx \
