@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # zxmr_module end to end inside a real Logos core: every step is a `logosctl`
 # call into a daemon that loads zxmr_module with monero_attestation_module
-# (logos-monero-attestation v0.1.0; it brings monero_node_module and
+# (logos-monero-attestation v0.3.0; it brings monero_node_module and
 # tor_module), monero_wallet_core_module (marclawclaw's fork) and lez_core,
 # against a regtest monerod and, with ZXMR_E2E_LEZ=1, a local LEZ v0.4.1
 # sequencer.
@@ -38,7 +38,7 @@
 #               lez_core and monero_wallet_core_module); then the .lgx files in PACKAGES;
 #               then ATTESTATION_LGX (monero_attestation_module, built with
 #               `nix build "$ATTESTATION_MODULE#lgx-portable"` if unset, ATTESTATION_MODULE
-#               defaulting to github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module);
+#               defaulting to github:marclawclaw/logos-monero-attestation/v0.3.0?dir=module);
 #               then ZXMR_LGX (built with `nix build ./module#lgx-portable` if unset).
 #               CI: CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json
 #               CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1
@@ -144,7 +144,7 @@ if [ -n "${MODULES:-}" ]; then
   [ -d "$MODULES/modules/zxmr_module" ] || die "no zxmr_module in $MODULES/modules"
 else
   if [ -z "${ATTESTATION_LGX:-}" ]; then
-    ATTESTATION_MODULE=${ATTESTATION_MODULE:-github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module}
+    ATTESTATION_MODULE=${ATTESTATION_MODULE:-github:marclawclaw/logos-monero-attestation/v0.3.0?dir=module}
     log "building monero_attestation_module (nix build $ATTESTATION_MODULE#lgx-portable)"
     ATTESTATION_LGX=$(echo "$(nix build "$ATTESTATION_MODULE#lgx-portable" --accept-flake-config --no-link --print-out-paths)"/*.lgx)
   fi

@@ -5,7 +5,7 @@
 **Status: a design, with a Rust library, a prototype LEZ program, a Logos
 core module and a Basecamp app implementing it.** Monero's light client, the
 state attestation program and the module that relays to it are
-[logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s, at v0.1.0. They are tested against
+[logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s, at v0.3.0. They are tested against
 synthetic Monero transactions, real mainnet blocks and real Monero wallets,
 and run end to end on a local LEZ sequencer, but nothing is audited and
 none of it is safe for real funds. Monero's proof of work is verified
@@ -538,12 +538,16 @@ a 256 MiB cache and roughly a billion cycles or more per header (an
 estimate), 100 to 1,000 times a LEZ program's 10M cap, and LEZ sequencers
 will not verify Monero headers.
 
-Where it stands: the on-chain half (claims, bisection disputes, the
-one-step check, slashing) is built and has run on a sequencer; the watcher
-comes with logos-monero-attestation v0.3.0. Until then markets run on a
+Where it stands: both halves are built. The on-chain half (claims,
+bisection disputes, the one-step check, slashing) has run on a sequencer.
+The off-chain half is logos-monero-attestation v0.3.0's module, which zXMR
+depends on: it relays on a stake, defends its claims, flags a forged
+header, and plays a dispute to the end once a person has started it from
+the app's Relay page; it is tested in process with the real program. No
+`FraudProof` attestation is deployed yet: the demo and the e2e run use a
 devnet attestation (`PowMode::Unchecked`, published in its config), which
-skips the proof of work, and the bridge accepts one only when built with
-its `devnet` feature.
+skips the proof of work and holds nothing of value, and the bridge accepts
+one only when built with its `devnet` feature.
 
 The design is in
 [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#how-headers-are-verified-optimistically-with-fraud-proofs),
@@ -563,7 +567,7 @@ curator names when opening a market, and neither changes the bridge.
   a challenge window; a dispute bisects its RandomX computation, written as a
   step machine, down to one step that the program checks. One honest, funded
   watcher that LEZ does not censor is enough. The design, its attacks and
-  stages are in [its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md); which of its messages to send
+  stages are in [its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.3.0/docs/fraud-proofs.md); which of its messages to send
   privately, in [docs/gas.md](docs/gas.md).
 
 | | Path 1: header zone | Path 2: fraud proofs |
@@ -590,7 +594,7 @@ the floor**, `8 × (exec gas + bytes)`, measured on a local LEZ v0.4.1
 sequencer unless marked "est."; at other fee levels multiply by base fee ÷ 8.
 The details, and the measurements behind them, are in
 [docs/gas.md](docs/gas.md), logos-monero-attestation's
-[fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md#economics)
+[fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.3.0/docs/fraud-proofs.md#economics)
 and [program/README.md](program/README.md#measured-lez-v041-local-standalone-sequencer).
 The relaying and dispute messages are the attestation program's, measured
 here before it moved; the move changed only its config hash's domain tag.
@@ -709,7 +713,7 @@ crates (v0.1.0, by git tag). Built without default features, it is `no_std`
 (with `alloc`) and builds for the RISC Zero guest target with Rust 1.88, as
 they do:
 
-* [`monero-lightclient`](https://github.com/marclawclaw/logos-monero-attestation/tree/v0.1.0/crates/monero-lightclient)
+* [`monero-lightclient`](https://github.com/marclawclaw/logos-monero-attestation/tree/v0.3.0/crates/monero-lightclient)
   (with `monero-evidence`, which it re-exports) checks Monero evidence:
   * **Transactions** are submitted pruned (prefix and RingCT base) with the
     hash of their prunable part. The transaction hash commits to both, so the
@@ -789,10 +793,10 @@ they do:
   transaction's proof: a checked payment or key image result binds everything
   the check covered, and the bridge takes it in place of that check only
   (see [Costs](#costs)).
-* [`monero-randomx`](https://github.com/marclawclaw/logos-monero-attestation/tree/v0.1.0/crates/monero-randomx) (logos-monero-attestation)
+* [`monero-randomx`](https://github.com/marclawclaw/logos-monero-attestation/tree/v0.3.0/crates/monero-randomx) (logos-monero-attestation)
   is RandomX light mode as a step machine with software floats, bit-exact
   with the reference library, and the one-step check a fraud-proof dispute
-  ends in ([its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md#stages), stages 1 and 2). zXMR uses it
+  ends in ([its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.3.0/docs/fraud-proofs.md#stages), stages 1 and 2). zXMR uses it
   only to measure the step's cycles (`program/cycles`).
 
 ### Architecture
@@ -1010,7 +1014,7 @@ logos-module-builder. It turns the wallet's keys and Monero's chain into the
 program's evidence (payment and key image proofs, spend justifications that
 prove change with the reserve's view key) and sends `Execute` messages
 through `lez_core`. Monero's chain comes from `monero_attestation_module`
-(logos-monero-attestation v0.1.0), which reads monerod through
+(logos-monero-attestation v0.3.0), which reads monerod through
 `monero_node_module`: for each proof, `zxmr_module` calls its
 `evidence(txid)` (the pruned transaction, its inclusion proof, height, block
 hash and confirmations, as borsh) through the SDK's inter-module calls. The
@@ -1093,11 +1097,11 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
 * The app against a live bridge: Basecamp loads the app and the module
   together, but the screens are tested against a fixture, and owner and
   curator actions are listed, not offered.
-* The fraud-proof watcher: the attestation's disputes ran on a sequencer
-  (from this repository, before it moved), but the watcher that follows
-  Monero and lets a person challenge a forged header comes with
-  logos-monero-attestation v0.3.0, and the app's Disputes section with it
-  ([how Monero is verified](#how-monero-is-verified-optimistically-with-fraud-proofs)).
+* The fraud-proof watcher against a live bridge: logos-monero-attestation
+  v0.3.0's module relays on a stake, detects forged headers and plays the
+  disputes a person starts, and the app's Relay page has a Disputes
+  section for it, but the demo and the e2e run use an `Unchecked`
+  attestation ([what the demo needs for a `FraudProof` one](docs/demo.md#for-logos-monero-attestation-v030)).
 * Relayer links: which relayers serve a curator's or an operator's markets,
   a link both sides make. They belong in `monero_attestation_module`, which
   does not have them yet, and the app's Relay page would show them.
@@ -1194,8 +1198,8 @@ and the app's tests and screenshots.
   a LEZ token sale for XMR, on the attestation (the design is
   [docs/xmr-sale.md](docs/xmr-sale.md)). Its sale logic, program types and
   core module are built and tested, in memory and on regtest; its guest
-  builds and is measured but has not run on a sequencer. Like zXMR, it is on
-  logos-monero-attestation v0.1.0's crates.
+  builds and is measured but has not run on a sequencer. It is on
+  logos-monero-attestation v0.1.0's crates (zXMR on v0.3.0's).
 * [marclawclaw/logos-monero-wallet-core-module](https://github.com/marclawclaw/logos-monero-wallet-core-module):
   the fork of the Monero wallet module with the calls the bridge needs
   (transaction keys, received outputs, signed key images, the reserve's

@@ -233,7 +233,7 @@ nix flake check ./ui            # the same, as a check
 
 `nix run ./ui` (Basecamp's `dev` build, with the QML inspector on port
 3768) loads the view and `zxmr_module` from this tree, with every module it
-needs: `monero_attestation_module` (logos-monero-attestation v0.1.0, a
+needs: `monero_attestation_module` (logos-monero-attestation v0.3.0, a
 `module/flake.nix` input) and `tor_module` included (the flakes name it for
 `monero_node_module`, whose flake does not publish its dependencies). A local
 nix build needs a working host store.

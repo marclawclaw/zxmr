@@ -31,7 +31,7 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
 2. `tools/lez-build.sh` builds, once, into `DIR/build`: LEZ v0.4.1's
    `sequencer_service` (`--features standalone`: no Bedrock node) and `wallet`
    from source, the four guests with risc0's local toolchain (the bridge from
-   `program/`, logos-monero-attestation v0.1.0's attestation, lez-programs'
+   `program/`, logos-monero-attestation v0.3.0's attestation, lez-programs'
    token and ATA), and `zxmr_smoke`. Needs cargo, rzup's toolchain (`rust`,
    `cpp`, `cargo-risczero`) and `r0vm` 3.1 on `PATH`; no Docker. Local image
    ids differ from CI's; the run reads them back from the program loader.
@@ -133,3 +133,40 @@ What the run leaves, and so what the app should show by role (read from
 
 Basecamp's relaying, operating and curating stay in the demo's own daemon
 (`tools/demo-relay.sh`): the app shows their status.
+
+## For logos-monero-attestation v0.3.0
+
+zXMR pins logos-monero-attestation v0.3.0 since the commit that adds this
+section: the crates, `module/flake.lock`, `tools/lez-build.sh`'s
+`ATTESTATION_TAG` and `module/e2e/logosctl.sh`'s default. What
+`tools/demo-up.sh` needs (its owner's to change; this file only lists it):
+
+1. **A redeploy.** v0.2 changed the attestation's record layout, so a v0.1
+   attestation's state does not decode under v0.3: `demo-up --fresh`.
+   `lez-build.sh` skips a piece whose output exists, whatever the tag, so
+   remove the v0.1 builds first: `DIR/build/guests/attestation.bin`,
+   `DIR/build/guests/zxmr.bin` (the bridge's guest carries the
+   attestation's types) and `DIR/build/smoke/zxmr_smoke`. The lgx comes
+   from `module/flake.lock`, so it follows by itself.
+2. **Unchecked keeps working as it is.** `zxmr_smoke setup` initializes
+   the attestation `Unchecked` and `demo-relay.sh` calls `relay`, which
+   v0.3 keeps. The Relay page's Disputes section stays empty: an
+   `Unchecked` attestation takes no challenges.
+3. **For disputes, a `FraudProof` attestation**, a second setup:
+   * `zxmr_smoke setup` initializes with `PowMode::FraudProof` (its
+     challenge window, response window, relayer stake and challenger bond;
+     minutes, not hours, for a demo) and opens market 1 on it. The bridge
+     takes a `FraudProof` attestation without its `devnet` feature.
+   * The relayer stakes (`monero_attestation_module` `stake`, or
+     `autoRelay` in its config with a batch size) and relays with
+     `ClaimHeaders` and `FinalizeAll` in place of `relay`'s `Submit`;
+     `demo-relay.sh`'s `relay` call becomes the module's own loop.
+   * A second account runs the module with `autoWatch` on: it checks
+     each pending claim against RandomX (regtest blocks carry real RandomX
+     hashes) and lists a forged one in `suspicious_headers`. It never
+     challenges by itself: the app's Challenge button does, and the module
+     then plays the rounds, so that node must stay up for the dispute.
+   * To have something to challenge, a forged claim: `attestation_smoke
+     duties` in logos-monero-attestation shows how one is made.
+   * Deposits wait for the challenge window of the last header they need
+     before they can be proven, so the demo's minting slows by that much.

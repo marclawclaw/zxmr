@@ -9,12 +9,12 @@ depend on SPEL.
   zXMR and collateral through LEZ's token programs.
 * **`attestation`, a state attestation program**: a Monero light client
   (`monero_lightclient::attestation::Attestation`), from
-  [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation) v0.1.0, which zXMR
+  [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation) v0.3.0, which zXMR
   deploys from that repository ([below](#the-attestation-program)). The
   heaviest chain wins; anyone prunes forks deeper than its bound. Headers are
   either submitted by anyone, unchecked (a devnet's), or claimed by staked
   relayers and final unless shown false by a fraud proof on RandomX
-  ([its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md)), chosen at
+  ([its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.3.0/docs/fraud-proofs.md)), chosen at
   `Initialize`. Each market names one attestation program when it opens, for
   good; the bridge reads the chain from it and from no other. Deploy as many
   as there are configurations curators want; see
@@ -36,7 +36,7 @@ depend on SPEL.
 >   one RandomX step ([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#how-headers-are-verified-optimistically-with-fraud-proofs));
 >   it is only as safe as its watchers, and the watcher that follows Monero
 >   and challenges forged claims does not exist yet (stage 4 of
->   [its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md#stages)).
+>   [its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.3.0/docs/fraud-proofs.md#stages)).
 > * **Token programs chosen at `Initialize`.** zXMR and collateral are tokens
 >   of LEZ's token program, and users hold them through the ATA program
 >   (`lez-programs` at `73b901e`, branch `refactor/lez-v0.4.x`). The admin
@@ -101,7 +101,7 @@ claimed record's account (without authority, with
 
 ### The attestation program
 
-The attestation program is [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s, at v0.1.0:
+The attestation program is [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s, at v0.3.0:
 its README documents its messages (`AttestationMessage`: `Initialize`,
 `Submit`, `Prune`, `Expect` and the fraud-proof messages), its accounts and
 its limits, and its `program/` builds and deploys it. zXMR's crates use its
@@ -120,7 +120,7 @@ attestation config v1"` and its borsh) is what a market names;
 `zxmr_devnet decode-attestation <hex>` prints it from the root. The tag was
 `"zXMR attestation config v1"` while the attestation lived here, so every
 config hash changed with the move: a market opened before names a hash no
-v0.1.0 attestation publishes. Deploy the attestation immutable (`immutable`
+attestation since v0.1.0 publishes. Deploy the attestation immutable (`immutable`
 in the program header) and publish its image id: LEZ v0.4.1 gives programs
 no way to check either, so a curator checks them in the program loader (see
 the curated-markets document).
@@ -514,7 +514,7 @@ SHA-256 (`sha2` patched to `risc0/RustCrypto-hashes`
 `sha2-v0.10.9-risczero.0`), which the step machine's Merkle trees and state
 roots use. The most per kind, against the 10,000,000-cycle cap and a
 transaction's 1,000,000 bytes (`MAX_GAS_STOR`; see
-[the design](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md#measured)):
+[the design](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.3.0/docs/fraud-proofs.md#measured)):
 
 | Step | Cycles | Of the cap | Witness bytes |
 | --- | ---: | ---: | ---: |
@@ -560,11 +560,11 @@ repository's crates, its new config-hash tag included).
 ### The attestation program
 
 zXMR deploys [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s attestation guest, built
-from a checkout of it at `v0.1.0` (the tag the crates pin), next to this
+from a checkout of it at `v0.3.0` (the tag the crates pin), next to this
 repository:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/marclawclaw/logos-monero-attestation ../logos-monero-attestation
+git clone --branch v0.3.0 https://github.com/marclawclaw/logos-monero-attestation ../logos-monero-attestation
 (cd ../logos-monero-attestation/program && make guest)
 # ../logos-monero-attestation/program/target/riscv-guest/monero-attestation-methods/monero-attestation-guest/riscv32im-risc0-zkvm-elf/release/attestation.bin
 ```
