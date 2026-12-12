@@ -396,12 +396,12 @@ fn a_stale_stake_price_blocks_a_liquidation_with_a_shortfall() {
     let v2 = w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 1, address, &sig, COLLATERAL, TERMS)).unwrap();
     w.deposit_at(v2, &wallet, ALICE, 30 * XMR);
     w.advance(w.params().max_price_age + 1);
-    w.run(FEED2, |b, ctx, _| b.set_price(ctx, market, 1, 3 * PRICE / 2)).unwrap();
+    w.post(FEED2, TOKEN2, 3 * PRICE / 2);
     assert_eq!(w.run(CURATOR, |b, ctx, _| b.flag_undercollateralized(ctx, v2)), Ok(true));
     w.advance(w.params().liquidation_delay);
-    w.run(FEED2, |b, ctx, _| b.set_price(ctx, market, 1, 3 * PRICE / 2)).unwrap();
+    w.post(FEED2, TOKEN2, 3 * PRICE / 2);
     assert_eq!(w.run(CURATOR, |b, ctx, _| b.liquidate_undercollateralized(ctx, v2)), Err(Error::StalePrice));
-    w.run(FEED, |b, ctx, _| b.set_price(ctx, market, 0, PRICE)).unwrap();
+    w.post(FEED, TOKEN, PRICE);
     w.run(CURATOR, |b, ctx, _| b.liquidate_undercollateralized(ctx, v2)).unwrap();
     assert_eq!(w.bridge.vault(v2).unwrap().liquidation().unwrap().stake_drawn, STAKE);
     w.check_books();

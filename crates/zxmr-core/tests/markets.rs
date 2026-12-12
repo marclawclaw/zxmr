@@ -47,7 +47,7 @@ fn anyone_opens_a_market_with_its_own_token() {
         .unwrap();
     w.advance(w.params().timelock);
     w.run(WATCHER, |b, ctx, _| b.execute(ctx, other, id)).unwrap();
-    w.run(FEED, |b, ctx, _| b.set_price(ctx, other, 0, PRICE)).unwrap();
+    // The feed is the same account as market 1's: one price serves both.
     w.set_price(PRICE);
     let sig = wallet.sign(reserve_message(&w.domain(other), &acct(OPERATOR2)).as_bytes(), &mut w.rng);
     let vault =
@@ -490,4 +490,42 @@ fn a_silent_operator_earns_neither_fee() {
     assert_eq!(w.balance(ALICE) - alice, paid);
     assert_eq!(w.balance(CURATOR), curator);
     w.check_books();
+}
+
+/// A market reads each price from the feed account its listing names, owned
+/// by the program it names, and only if that account prices XMR in the
+/// listed token, recently.
+#[test]
+fn prices_come_from_the_named_feed_of_xmr_in_that_token() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let deposit = |w: &mut World| w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).map(|_| ());
+    assert_eq!(deposit(&mut w), Ok(()));
+    // The feed's account priced in another token (TOKEN2's quote): refused.
+    let wrong_quote = feed_data(acct(TOKEN2), PRICE, w.now);
+    w.bridge.put_feed(acct(FEED_PROGRAM), acct(FEED), wrong_quote);
+    assert_eq!(deposit(&mut w), Err(Error::WrongFeed));
+    // Another base than XMR: refused.
+    let wrong_base = zxmr_core::PriceAccount { base_asset: [9; 32], ..feed_data(acct(TOKEN), PRICE, w.now) };
+    w.bridge.put_feed(acct(FEED_PROGRAM), acct(FEED), wrong_base);
+    assert_eq!(deposit(&mut w), Err(Error::WrongFeed));
+    // The same account under another program is not the feed: no price.
+    let mut other = World::new();
+    let v = other.vault;
+    other.bridge.put_feed(
+        acct(FEED_PROGRAM),
+        acct(FEED),
+        zxmr_core::PriceAccount { price: 0, ..feed_data(acct(TOKEN), PRICE, other.now) },
+    );
+    other.bridge.put_feed(acct(WATCHER), acct(FEED), feed_data(acct(TOKEN), PRICE, other.now));
+    assert_eq!(other.run(ALICE, |b, ctx, _| b.request_deposit(ctx, v, XMR, TERMS, 0)), Err(Error::NoPrice));
+    // A price older than max_price_age, or dated further ahead: stale.
+    w.post(FEED, TOKEN, PRICE);
+    w.advance(w.params().max_price_age + 1);
+    assert_eq!(deposit(&mut w), Err(Error::StalePrice));
+    let ahead = feed_data(acct(TOKEN), PRICE, w.now + w.params().max_price_age + 1);
+    w.bridge.put_feed(acct(FEED_PROGRAM), acct(FEED), ahead);
+    assert_eq!(deposit(&mut w), Err(Error::StalePrice));
+    w.post(FEED, TOKEN, PRICE);
+    assert_eq!(deposit(&mut w), Ok(()));
 }

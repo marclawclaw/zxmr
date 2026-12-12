@@ -162,6 +162,9 @@ pub enum Error {
     /// The zXMR backed by the market's attestation would pass the market's
     /// exposure cap.
     OverExposure,
+    /// The price feed's account is not XMR priced in the collateral's
+    /// token (its base or quote asset differs).
+    WrongFeed,
 }
 
 impl From<monero_lightclient::Error> for Error {

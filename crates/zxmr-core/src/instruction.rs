@@ -56,12 +56,6 @@ pub enum Instruction {
         #[serde(with = "crate::amount")]
         stake: Collateral,
     },
-    SetPrice {
-        market: MarketId,
-        index: CollateralIndex,
-        #[serde(with = "crate::amount")]
-        collateral_per_xmr: u128,
-    },
     Propose {
         market: MarketId,
         change: Change,
@@ -462,9 +456,6 @@ impl Program {
                 b.consult(&source)?;
                 out(b.open_market(ctx, source, params, collaterals, stake_index, stake)?)
             }
-            I::SetPrice { market, index, collateral_per_xmr } => {
-                out(b.set_price(ctx, market, index, collateral_per_xmr)?)
-            }
             I::Propose { market, change } => out(b.propose(ctx, market, change)?),
             I::CancelChange { market, change } => out(b.cancel_change(ctx, market, change)?),
             I::Execute { market, change } => out(b.execute(ctx, market, change)?),
@@ -581,8 +572,7 @@ impl Bridge {
         let market = match instruction {
             I::OpenMarket { attestation, .. } => return Some(attestation.program),
             I::ReleaseOutput { .. } => return None,
-            I::SetPrice { market, .. }
-            | I::Propose { market, .. }
+            I::Propose { market, .. }
             | I::CancelChange { market, .. }
             | I::Execute { market, .. }
             | I::LowerCap { market, .. }

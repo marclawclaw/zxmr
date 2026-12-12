@@ -41,7 +41,7 @@ fn market_on(w: &mut World, who: u8, source: ChainSource) -> (u64, SimWallet) {
     let approve = Change::ApproveOperator { operator: acct(who), cap: CAP };
     let change = w.run(who, |b, ctx, _| b.propose(ctx, market, approve)).unwrap();
     w.run(who, |b, ctx, _| b.execute(ctx, market, change)).unwrap();
-    w.run(FEED, |b, ctx, _| b.set_price(ctx, market, 0, PRICE)).unwrap();
+    w.post(FEED, TOKEN, PRICE);
     let wallet = SimWallet::random(&mut w.rng);
     let sig = wallet.sign(reserve_message(&w.domain(market), &acct(who)).as_bytes(), &mut w.rng);
     let address = wallet.address();

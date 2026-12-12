@@ -22,7 +22,13 @@ fn the_smoke_flow_registers_a_vault() {
     }
     let mut params = MarketParams::with_defaults(1000);
     params.timelock = 30_000;
-    let spec = CollateralSpec { token: [9; 32], feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+    let spec = CollateralSpec {
+        token: [9; 32],
+        feed: [0xfe; 32],
+        feed_program: [0xf0; 32],
+        secure_ratio_bps: 15_000,
+        liquidation_ratio_bps: 12_000,
+    };
     let choice =
         AttestationChoice { program: [0xa5; 32], config: att.config_hash(), image_id: [0; 32], exposure_cap: None };
     let a = Some(&att);
@@ -43,7 +49,12 @@ fn the_smoke_flow_registers_a_vault() {
     p.execute(&ctx, Instruction::Propose { market: 1, change }, None).unwrap();
     let ctx = Context { now: ctx.now + 31_000, ..ctx };
     p.execute(&ctx, Instruction::Execute { market: 1, change: 2 }, None).unwrap();
-    p.execute(&ctx, Instruction::SetPrice { market: 1, index: 0, collateral_per_xmr: 300_000_000 }, None).unwrap();
+    let price = zxmr_core::PriceAccount {
+        price: zxmr_core::feed::price_of(300_000_000).unwrap(),
+        timestamp: ctx.now,
+        ..zxmr_core::PriceAccount::new_xmr([9; 32], me)
+    };
+    p.bridge.put_feed([0xf0; 32], [0xfe; 32], price);
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
     let domain = p.bridge.market(1).unwrap().domain;
     let ownership = reserve.sign(reserve_message(&domain, &me).as_bytes(), &mut StdRng::seed_from_u64(8));

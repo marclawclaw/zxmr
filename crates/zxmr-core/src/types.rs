@@ -149,22 +149,12 @@ pub struct Outcome<T> {
     pub effects: Vec<Effect>,
 }
 
-/// The price of XMR in a collateral token.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
-pub struct Price {
-    /// Collateral units per 1 XMR (10^12 piconero).
-    pub collateral_per_xmr: u128,
-    /// When the feed set it.
-    pub updated_at: Time,
-}
-
-/// A collateral token as a market holds it: its spec and its last price.
+/// A collateral token as a market holds it. Its price is not kept here: it
+/// is read from its feed's account at every use ([`crate::feed`]).
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct MarketCollateral {
     /// The token, feed and ratios.
     pub spec: crate::CollateralSpec,
-    /// The last price its feed set.
-    pub price: Option<Price>,
     /// Retired by the curator: its vaults take no more deposits, and no new
     /// vault may post it.
     pub retired: bool,
@@ -196,8 +186,10 @@ pub enum Change {
     SetFeed {
         /// The token's place in the market's list.
         index: CollateralIndex,
-        /// The new feed.
+        /// The new feed's account.
         feed: AccountId,
+        /// The oracle program that owns it.
+        feed_program: AccountId,
     },
     /// Withdraw first-loss stake.
     Unstake {

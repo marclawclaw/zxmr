@@ -16,8 +16,8 @@ use zxmr_core::monero::store::Partial;
 use zxmr_core::Instruction;
 use zxmr_program_types::tokens::{ActorId, TokenPlan};
 use zxmr_program_types::{
-    applies, attestation, record_account, record_seed, state_seed, AttestationClaims, AttestationMessage, Claim,
-    Message, Root, State, Write, MAX_CLOCK_SKEW, MAX_PROVING_SKEW,
+    applies, attestation, feed::FeedMessage, feed_reads, record_account, record_seed, state_seed, AttestationClaims,
+    AttestationMessage, Claim, Message, Root, State, Write, MAX_CLOCK_SKEW, MAX_PROVING_SKEW,
 };
 
 lee_core::actor_entrypoint!(handle_message);
@@ -148,14 +148,20 @@ fn load(input: &ReceiveInput, claims: &[Claim], attestation: Option<&Attestation
     (root, state)
 }
 
-/// The new root, and an `Apply` to every claimed record: each checks its
-/// claim and stores what the run left.
+/// The new root, an `Apply` to every claimed record (each checks its claim
+/// and stores what the run left), and an `Expect` to every price feed read:
+/// the feed's actor under the oracle program the market names (the claim's
+/// key, which the run looked up from the market) checks the copy.
 fn finish(program: AccountId, mut root: Root, state: &State, claims: Vec<Claim>) -> Response {
     root.head = state.program.head();
     let mut response = Response::set_state(borsh::to_vec(&root).expect("encodes"));
     let writes = applies(&claims, state).unwrap_or_else(|k| panic!("zxmr: changed record {k:02x?} not claimed"));
     for (key, expect, write) in writes {
         response = response.send(apply_message(program, key, expect, write));
+    }
+    for (feed_program, feed, data) in feed_reads(&claims) {
+        let to = Actor::new(AccountId::new(feed), AccountId::new(feed_program));
+        response = response.send(SyncMessage::new(to, &FeedMessage::Expect { data }));
     }
     response
 }

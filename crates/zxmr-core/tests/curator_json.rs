@@ -76,10 +76,6 @@ fn the_curator_pages_instructions_read_back() {
             Instruction::CancelChange { market: 1, change: 23 },
         ),
         (r#"{"op":"execute","market":1,"change":24}"#.into(), Instruction::Execute { market: 1, change: 24 }),
-        (
-            r#"{"op":"set_price","market":1,"index":0,"collateral_per_xmr":170500000}"#.into(),
-            Instruction::SetPrice { market: 1, index: 0, collateral_per_xmr: 170_500_000 },
-        ),
         (r#"{"op":"flag_undercollateralized","vault":11}"#.into(), Instruction::FlagUndercollateralized { vault: 11 }),
         (
             r#"{"op":"liquidate_undercollateralized","vault":11}"#.into(),
@@ -111,7 +107,7 @@ fn a_proposal_of_parameters_carries_every_one() {
 fn a_listing_reads_back() {
     let (token, feed) = ("11".repeat(32), "22".repeat(32));
     let json = format!(
-        r#"{{"op":"propose","market":1,"change":{{"ListCollateral":{{"token":"{token}","feed":"{feed}","secure_ratio_bps":16000,"liquidation_ratio_bps":12500}}}}}}"#
+        r#"{{"op":"propose","market":1,"change":{{"ListCollateral":{{"token":"{token}","feed":"{feed}","feed_program":"{feed}","secure_ratio_bps":16000,"liquidation_ratio_bps":12500}}}}}}"#
     );
     let Instruction::Propose { change: Change::ListCollateral(spec), .. } = parse(&json) else {
         panic!("not a listing")
@@ -120,10 +116,15 @@ fn a_listing_reads_back() {
         (spec.secure_ratio_bps, spec.liquidation_ratio_bps, spec.token, spec.feed),
         (16000, 12500, account(0x11), account(0x22))
     );
-    let json = format!(r#"{{"op":"propose","market":1,"change":{{"SetFeed":{{"index":1,"feed":"{feed}"}}}}}}"#);
+    let json = format!(
+        r#"{{"op":"propose","market":1,"change":{{"SetFeed":{{"index":1,"feed":"{feed}","feed_program":"{feed}"}}}}}}"#
+    );
     assert_eq!(
         parse(&json),
-        Instruction::Propose { market: 1, change: Change::SetFeed { index: 1, feed: account(0x22) } }
+        Instruction::Propose {
+            market: 1,
+            change: Change::SetFeed { index: 1, feed: account(0x22), feed_program: account(0x22) }
+        }
     );
 }
 
@@ -136,7 +137,7 @@ fn open_market_reads_back() {
     let p = MarketParams::with_defaults(1000);
     let params = serde_json::to_value(&p).unwrap();
     let json = format!(
-        r#"{{"op":"open_market","attestation":{{"program":"{program}","config":"{config}","image_id":"{image}","exposure_cap":null}},"network":"Mainnet","params":{params},"collaterals":[{{"token":"{token}","feed":"{feed}","secure_ratio_bps":15000,"liquidation_ratio_bps":12000}}],"stake_index":0,"stake":50000000000}}"#
+        r#"{{"op":"open_market","attestation":{{"program":"{program}","config":"{config}","image_id":"{image}","exposure_cap":null}},"network":"Mainnet","params":{params},"collaterals":[{{"token":"{token}","feed":"{feed}","feed_program":"{feed}","secure_ratio_bps":15000,"liquidation_ratio_bps":12000}}],"stake_index":0,"stake":50000000000}}"#
     );
     let Instruction::OpenMarket { attestation, network, params, collaterals, stake_index, stake } = parse(&json) else {
         panic!("not OpenMarket")

@@ -52,6 +52,17 @@
 //! bridge's (light-client keys have tags below 0x10, [`is_chain_key`]), and
 //! declares the attestation's root and records too.
 //!
+//! # Price feeds
+//!
+//! A market's collateral names its price feed: an account of an oracle
+//! program (`zxmr_core::CollateralSpec::feed` and `feed_program`). A run
+//! that needs a price reads a copy of that account from the claims, keyed
+//! [`feed::feed_key`]; the root sends the feed's actor, under that program,
+//! a [`feed::FeedMessage::Expect`] with the copy, instead of an `Apply`
+//! ([`applies`] skips them, [`feed_reads`] lists them). A client's
+//! [`dry_run`] fetches them as it does records, and declares each feed's
+//! account under its program.
+//!
 //! # Callers and time
 //!
 //! A message names its `caller`; the transaction must be signed by that
@@ -93,6 +104,7 @@
 
 extern crate alloc;
 
+pub mod feed;
 pub mod tokens;
 
 use alloc::vec::Vec;
@@ -315,7 +327,15 @@ impl Partial for State {
 pub fn applies(claims: &[Claim], state: &State) -> Result<Vec<Apply>, StoredKey> {
     let mut changes = Vec::new();
     state.changes(&mut changes);
-    monero_attestation_types::applies(claims, changes)
+    let records: Vec<Claim> = claims.iter().filter(|c| !feed::is_feed_key(&c.key)).cloned().collect();
+    monero_attestation_types::applies(&records, changes)
+}
+
+/// The price feeds a message's claims carry, as `(program, account,
+/// data)`: each is checked with a [`feed::FeedMessage::Expect`] to the
+/// actor `(account, program)`.
+pub fn feed_reads(claims: &[Claim]) -> Vec<(AccountId, AccountId, Option<Vec<u8>>)> {
+    claims.iter().filter_map(|c| feed::parse_feed_key(&c.key).map(|(p, a)| (p, a, c.value.clone()))).collect()
 }
 
 /// A client's dry run: what `f` returned, and what a message running it

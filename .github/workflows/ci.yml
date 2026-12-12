@@ -54,8 +54,9 @@ jobs:
   guest-docker:
     # The reproducible build of the bridge's guest: risc0's pinned Docker
     # image, from the repository root, so its image id does not depend on
-    # the machine or the checkout's path. zxmr_module ships this image id
-    # (ZXMR_IMAGE_ID) and checks the deployed program against it.
+    # the machine or the checkout's path. zxmr_module ships its image ids
+    # (ZXMR_IMAGE_ID, and FEED_IMAGE_ID for the manual price feed) and checks
+    # the deployed programs against them.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,11 +76,16 @@ jobs:
           RISC0_USE_DOCKER: "1"
         run: |
           cargo build --release --locked -p zxmr-methods
-          id=$(target/release/image_id)
-          echo "reproducible image id: $id" | tee -a "$GITHUB_STEP_SUMMARY"
-          shipped=$(sed -n 's/^pub const ZXMR_IMAGE_ID: &str = "\([0-9a-f]*\)";/\1/p' ../module/rust-lib/src/verify.rs)
-          echo "zxmr_module ships: $shipped" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$id" = "$shipped" ] || { echo "::error::module/rust-lib/src/verify.rs ZXMR_IMAGE_ID is not this build's"; exit 1; }
+          ok=1
+          for g in zxmr feed; do
+            const=$(echo "$g" | tr a-z A-Z)_IMAGE_ID
+            id=$(target/release/image_id "$g")
+            echo "$g: reproducible image id $id" | tee -a "$GITHUB_STEP_SUMMARY"
+            shipped=$(sed -n "s/^pub const $const: &str = \"\([0-9a-f]*\)\";/\1/p" ../module/rust-lib/src/verify.rs)
+            echo "$g: zxmr_module ships $shipped" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$id" = "$shipped" ] || { echo "::error::module/rust-lib/src/verify.rs $const is not this build's ($id)"; ok=0; }
+          done
+          [ "$ok" = 1 ]
 
   no-std:
     # zxmr-core must build without std to run in a RISC Zero guest (LEZ

@@ -194,7 +194,7 @@ impl Bridge {
             if ctx.now > t.saturating_add(delay.saturating_mul(2)) {
                 return Err(Error::NotFlagged);
             }
-            let set = self.collateral_of(v)?.price.ok_or(Error::NoPrice)?.updated_at;
+            let (_, set) = self.last_vault_price(v)?;
             if set <= t {
                 return Err(Error::BreachNotConfirmed);
             }

@@ -16,8 +16,8 @@ mod common;
 mod node;
 
 use common::{
-    acct, clock, reserve_message, source, spec, ALICE, CAP, CURATOR, FEED, OPERATOR, PRICE, STAKE, TERMS, TOKEN,
-    WATCHER, XMR,
+    acct, clock, feed_data, reserve_message, source, spec, ALICE, CAP, CURATOR, FEED, FEED_PROGRAM, OPERATOR, PRICE,
+    STAKE, TERMS, TOKEN, WATCHER, XMR,
 };
 use monero_lightclient::{
     block::InclusionProof,
@@ -113,7 +113,7 @@ fn bridge_round_trip_with_real_wallets() {
     let (change, _) = h.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve)).unwrap();
     h.now += timelock;
     h.run(WATCHER, |b, ctx, _| b.execute(ctx, market, change)).unwrap();
-    h.run(FEED, |b, ctx, _| b.set_price(ctx, market, 0, PRICE)).unwrap();
+    h.bridge.put_feed(acct(FEED_PROGRAM), acct(FEED), feed_data(acct(TOKEN), PRICE, h.now));
     let reserve_address = address(&reserve.address);
     // The reserve wallet proves it owns the address with the wallet RPC's `sign`.
     let domain = h.bridge.market(market).unwrap().domain;

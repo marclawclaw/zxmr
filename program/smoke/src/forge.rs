@@ -53,7 +53,7 @@ pub async fn run(args: &[String]) -> Result<()> {
     let seed_hash = hex32(seed_hash).context("seed hash")?;
     let w = WalletCore::from_env()?;
     let tokens = TokenPrograms { token: [0; 32], ata: [0; 32] };
-    let mut s = Smoke { w, payer, zxmr: att, att, tokens };
+    let mut s = Smoke { w, payer, zxmr: att, att, tokens, feed: att };
     let PowMode::FraudProof(params) = s.att_root().await?.config.pow else {
         bail!("the attestation is not in FraudProof mode: nothing to challenge");
     };
