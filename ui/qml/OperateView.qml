@@ -16,6 +16,7 @@ Page {
     required property ZxmrClient client
 
     readonly property var mine: client.mine(client.vaults, "operator")
+    // Which of them, when there are several: chosen in the sidebar.
     property int picked: 0
     readonly property var vault: mine.length > 0 ? mine[Math.min(picked, mine.length - 1)] : null
     readonly property var market: vault ? client.market(vault.market) : null
@@ -41,15 +42,6 @@ Page {
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
         title: page.client.loading ? qsTr("Reading the bridge") : qsTr("This account operates no vault")
         message: page.client.loading ? "" : qsTr("An operator approved by a market's curator opens a vault with register_vault, signed by its reserve wallet. Its node then runs the vault's duties.")
-    }
-
-    LogosTabBar {
-        visible: page.mine.length > 1
-        Repeater {
-            model: page.mine
-            delegate: LogosTabButton { required property var modelData; text: qsTr("Vault %1").arg(modelData.id) }
-        }
-        onCurrentIndexChanged: page.picked = currentIndex
     }
 
     LogosCardGrid {

@@ -117,7 +117,7 @@ Page {
         onRowClicked: (index, row) => page.marketOpened(row.marketId)
         columns: [
             LogosTableColumn {
-                title: qsTr("Market"); role: "name"; minWidth: 150; preferredWidth: 240
+                title: qsTr("Market"); role: "name"; minWidth: 150; preferredWidth: 200
                 cellDelegate: TwoLines { first: rowItem ? rowItem.name : ""; second: rowItem ? rowItem.curator : "" }
             },
             LogosTableColumn {

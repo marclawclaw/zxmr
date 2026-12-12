@@ -16,6 +16,7 @@ Page {
     required property ZxmrClient client
 
     readonly property var mine: client.mine(client.markets, "curator")
+    // Which of them, when there are several: chosen in the sidebar.
     property int picked: 0
     readonly property var market: mine.length > 0 ? mine[Math.min(picked, mine.length - 1)] : null
     readonly property var vaults: market ? client.marketVaults(market.id) : []
@@ -32,15 +33,6 @@ Page {
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
         title: page.client.loading ? qsTr("Reading the bridge") : qsTr("This account curates no market")
         message: page.client.loading ? "" : qsTr("A curator opens a market with OpenMarket, staking first-loss collateral, and approves its operators.")
-    }
-
-    LogosTabBar {
-        visible: page.mine.length > 1
-        Repeater {
-            model: page.mine
-            delegate: LogosTabButton { required property var modelData; text: qsTr("Market %1").arg(modelData.id) }
-        }
-        onCurrentIndexChanged: page.picked = currentIndex
     }
 
     LogosCardGrid {

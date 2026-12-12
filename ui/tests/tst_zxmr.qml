@@ -229,18 +229,147 @@ Item {
             compare(ix.address, f.extras.redeemAddress)
         }
 
+        // Every screen, as each persona, beside the sidebar (1280) and under
+        // the switcher (700, 390), without a QML warning (init).
         function test_every_screen_loads() {
             const f = top.loadFixture()
-            for (const persona of [null, "operate", "curate"]) {
-                const fx = JSON.parse(JSON.stringify(f))
-                if (persona) fx.calls.get_config.account = fx.personas[persona]
-                const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: 1280, height: 1000 })
-                tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
-                for (const s of ["markets", "market/1", "market/8", "deposits", "deposit/14", "deposit/15", "redeem", "tokens", "operate", "curate", "relay", "settings"]) {
-                    view.show(s)
-                    wait(20)
+            for (const width of [1280, 700, 390]) {
+                for (const persona of [null, "operate", "curate"]) {
+                    const fx = JSON.parse(JSON.stringify(f))
+                    if (persona) fx.calls.get_config.account = fx.personas[persona]
+                    const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: width, height: 1000 })
+                    tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+                    compare(view.sideShown, width === 1280)
+                    compare(findChild(view, "sidebar").visible, width === 1280)
+                    compare(findChild(view, "switcher").visible, width !== 1280)
+                    for (const s of ["markets", "market/1", "market/8", "deposits", "deposit/14", "deposit/15", "redeem", "tokens", "operate", "curate", "relay", "settings"]) {
+                        view.show(s)
+                        wait(20)
+                    }
                 }
             }
+        }
+
+        // Click a page of the sidebar or the switcher once its row has been
+        // laid out: a role's pages are made anew when the role changes.
+        function clickPage(view, name) {
+            const item = findChild(view, name)
+            verify(item)
+            waitForItemPolished(item.parent)
+            mouseClick(item)
+        }
+
+        function loaded(fx, width) {
+            const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: width || 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            return view
+        }
+
+        // The sidebar's roles and pages open what they name; Settings is a
+        // page of its own, and a page takes the app back from it.
+        function test_sidebar_opens_pages() {
+            const view = loaded(top.loadFixture())
+            const screens = findChild(view, "screens")
+            compare(screens.currentIndex, 0)
+            clickPage(view, "sidePage1")
+            compare(view.page, 1)
+            verify(findChild(view, "sidePage1").current)
+            mouseClick(findChild(view, "sideRole3"))
+            compare(view.role, 3)
+            compare(screens.currentIndex, 3)
+            compare(view.pages.length, 1)
+            tryVerify(() => findChild(view, "sidePage1") === null, 1000)
+            mouseClick(findChild(view, "sideSettings"))
+            compare(screens.currentIndex, 4)
+            verify(!findChild(view, "sidePage0").current)
+            clickPage(view, "sidePage0")
+            compare(screens.currentIndex, 3)
+            // Markets from an open market goes back to the list.
+            view.show("market/1")
+            mouseClick(findChild(view, "sideRole0"))
+            clickPage(view, "sidePage0")
+            compare(view.page, 0)
+            verify(findChild(view, "marketsTable").visible)
+        }
+
+        // On a phone the same choices are over the content.
+        function test_phone_switcher() {
+            const view = loaded(top.loadFixture(), 390)
+            verify(!view.sideShown)
+            const screens = findChild(view, "screens")
+            clickPage(view, "topPage3")
+            compare(view.page, 3)
+            mouseClick(findChild(view, "topRole2"))
+            compare(screens.currentIndex, 2)
+            // One page: no row of pages.
+            verify(!findChild(view, "topPage0").parent.visible)
+            mouseClick(findChild(view, "topSettings"))
+            compare(screens.currentIndex, 4)
+            mouseClick(findChild(view, "topSettings"))
+            compare(screens.currentIndex, 2)
+        }
+
+        // Before setup the roles and pages are disabled and say why; a click
+        // on one leaves Settings open (it used to move the highlight alone).
+        function test_setup_disables_navigation_data() {
+            return [{ tag: "sidebar", width: 1280, prefix: "side" }, { tag: "phone", width: 390, prefix: "top" }]
+        }
+
+        function test_setup_disables_navigation(row) {
+            const f = top.loadFixture()
+            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "", attestation: "" }
+            const view = loaded(f, row.width)
+            const screens = findChild(view, "screens")
+            compare(screens.currentIndex, 4)
+            const operate = findChild(view, row.prefix + "Role1")
+            verify(!operate.enabled)
+            verify(!operate.current)
+            mouseClick(operate)
+            compare(view.role, 0)
+            compare(screens.currentIndex, 4)
+            verify(findChild(view, row.prefix + "SetupNote").visible)
+            if (row.prefix === "side") {
+                verify(!findChild(view, "sidePage1").enabled)
+                verify(findChild(view, "sideSettings").current)
+            }
+        }
+
+        // No attestation configured: a plain empty state, never the spinner,
+        // even while the rest of the bridge is being read.
+        function test_relay_without_attestation() {
+            const f = top.loadFixture()
+            f.calls.get_config.attestation = ""
+            f.calls.attestation = { error: "no attestation program configured" }
+            const view = loaded(f)
+            view.show("relay")
+            const state = findChild(view, "relayState")
+            verify(state.visible)
+            compare(state.title, "No attestation configured")
+            verify(!state.spinnerItem.visible)
+            view.client.loading = true
+            compare(state.title, "No attestation configured")
+            verify(!state.spinnerItem.visible)
+            view.client.loading = false
+            mouseClick(findChild(view, "relaySettingsButton"))
+            compare(findChild(view, "screens").currentIndex, 4)
+        }
+
+        // A click on a field focuses its editor, and keys typed then land in
+        // it. (The QML inspector's qml_send_keys sends to the application's
+        // focus widget, which is none while Basecamp's window is inactive:
+        // README, "Driving it with the QML inspector".)
+        function test_fields_take_focus_and_keys() {
+            const view = loaded(top.loadFixture())
+            view.show("settings")
+            const field = findChild(view, "programIdField")
+            tryVerify(() => field.visible, 1000)
+            mouseClick(field)
+            verify(field.textInput.activeFocus)
+            field.text = ""
+            keyClick(Qt.Key_A)
+            keyClick(Qt.Key_B)
+            keyClick(Qt.Key_1)
+            compare(field.text, "ab1")
         }
 
         function init() {

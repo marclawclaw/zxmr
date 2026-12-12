@@ -48,7 +48,7 @@ Page {
                 label: qsTr("Bridge program id")
                 help: qsTr("The zXMR program's account on LEZ, hex.")
                 error: programId.text !== "" && !page.isHex32(programId.text) ? qsTr("32 bytes of hex") : ""
-                LogosTextField { id: programId; placeholderText: "ab12…" }
+                LogosTextField { id: programId; objectName: "programIdField"; placeholderText: "ab12…" }
             }
             LogosFormField {
                 label: qsTr("Bridge root account")

@@ -4,71 +4,56 @@ import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
 
-// Use: for anyone holding or minting zXMR.
+// Use: for anyone holding or minting zXMR. Its pages (Markets, My zXMR, My
+// deposits, Redeem) are chosen in the sidebar; `section` is the one shown.
 Item {
     id: view
 
     required property ZxmrClient client
-    signal settingsRequested()
 
+    // 0 Markets, 1 My zXMR, 2 My deposits, 3 Redeem.
+    property int section: 0
     property int openMarket: -1
     property int openDeposit: -1
 
+    // A page by name; `id` opens a market or a deposit, -1 their list.
     function show(screen, id) {
         if (screen === "markets" || screen === "market") {
-            sections.currentIndex = 0
+            section = 0
             openMarket = screen === "market" ? id : -1
         } else if (screen === "tokens") {
-            sections.currentIndex = 1
+            section = 1
         } else if (screen === "deposits" || screen === "deposit") {
-            sections.currentIndex = 2
-            if (screen === "deposit") openDeposit = id
+            section = 2
+            openDeposit = screen === "deposit" ? id : -1
         } else if (screen === "redeem") {
-            sections.currentIndex = 3
+            section = 3
         }
     }
 
-    ColumnLayout {
+    StackLayout {
         anchors.fill: parent
-        spacing: 0
+        currentIndex: view.section === 0 && view.openMarket >= 0 ? 4 : view.section
 
-        LogosTabBar {
-            id: sections
-            objectName: "useTabs"
-            Layout.preferredWidth: Math.min(4 * 112, view.width - 2 * Theme.pageMargin(view.width))
-            Layout.leftMargin: Theme.pageMargin(view.width)
-            Layout.topMargin: Theme.spacing.small
-            LogosTabButton { text: qsTr("Markets") }
-            LogosTabButton { text: qsTr("My zXMR") }
-            LogosTabButton { text: qsTr("My deposits") }
-            LogosTabButton { text: qsTr("Redeem") }
+        MarketsPage {
+            client: view.client
+            onMarketOpened: id => view.openMarket = id
         }
-
-        StackLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            currentIndex: sections.currentIndex === 0 && view.openMarket >= 0 ? 4 : sections.currentIndex
-
-            MarketsPage {
-                client: view.client
-                onMarketOpened: id => view.openMarket = id
-            }
-            TokensPage { client: view.client }
-            DepositPage {
-                client: view.client
-                depositId: view.openDeposit
-                onDepositOpened: id => view.openDeposit = id
-                onMarketsRequested: view.show("markets", -1)
-            }
-            RedeemPage { client: view.client }
-            MarketPage {
-                client: view.client
-                marketId: view.openMarket
-                onBackRequested: view.openMarket = -1
-                onDepositRequested: id => {
-                    view.openMarket = -1
-                    view.show("deposit", id)
-                }
+        TokensPage { client: view.client }
+        DepositPage {
+            client: view.client
+            depositId: view.openDeposit
+            onDepositOpened: id => view.openDeposit = id
+            onMarketsRequested: view.show("markets", -1)
+        }
+        RedeemPage { client: view.client }
+        MarketPage {
+            client: view.client
+            marketId: view.openMarket
+            onBackRequested: view.openMarket = -1
+            onDepositRequested: id => {
+                view.openMarket = -1
+                view.show("deposit", id)
             }
         }
     }
