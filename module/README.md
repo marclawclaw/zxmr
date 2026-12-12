@@ -4,12 +4,12 @@ The zXMR bridge client as a Logos core module, written in Rust. It turns what
 a Monero wallet and Monero's chain say into the evidence the zXMR program
 checks, and submits instructions to the program on LEZ. Monero's chain comes
 through `monero_attestation_module`
-([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation) v0.1.0), which reads monerod through
+([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation) v0.3.0), which reads monerod through
 `monero_node_module`, relays headers to attestation programs and reads them.
 
 | Depends on | For |
 |---|---|
-| `monero_attestation_module` (logos-monero-attestation v0.1.0) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); it brings `monero_node_module` and `tor_module` |
+| `monero_attestation_module` (logos-monero-attestation v0.3.0) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); it brings `monero_node_module` and `tor_module` |
 | `monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
 | `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records |
 | `monero_wallet_backend` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation), optional, called by name: not listed) | the same wallet calls without the password, on the reserve wallet its owner granted `zxmr_module` automation on (see Automation) |
@@ -268,7 +268,7 @@ since the official catalogue has upstream's wallet module and `lez_core`
 
 ```sh
 nix build .#lgx-portable -o zxmr-lgx
-nix build 'github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module#lgx-portable' -o att-lgx
+nix build 'github:marclawclaw/logos-monero-attestation/v0.3.0?dir=module#lgx-portable' -o att-lgx
 CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
 CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1 marclawclaw-modules:lez_core:0.8.1" \
 PACKAGES= ATTESTATION_LGX=$(echo att-lgx/*.lgx) ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
@@ -284,7 +284,7 @@ four guests and `zxmr_smoke` built by `../tools/lez-build.sh` and cached
 running, is the local demo: `../tools/demo-up.sh` ([../docs/demo.md](../docs/demo.md)).
 
 `flake.nix` takes `monero_attestation_module` from
-`github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module`, its
+`github:marclawclaw/logos-monero-attestation/v0.3.0?dir=module`, its
 builder, `monero_node_module` and `lez_core` following this flake's. It adds
 `tor_module` to the module's dependencies for bundling (`configFor`;
 `tor_module` follows `monero_node_module`'s): the node module needs it but its
@@ -324,7 +324,7 @@ nix build
 ```
 
 The crate depends on `zxmr-core` and `zxmr_program_types` by git revision,
-and on logos-monero-attestation's `monero-lightclient` by its `v0.1.0` tag, as
+and on logos-monero-attestation's `monero-lightclient` by its `v0.3.0` tag, as
 `zxmr-core` does (one source, so the types agree): the builder compiles only
 `rust-lib/`, so a path dependency on `../../crates` would not resolve. Bump
 the `rev` in `rust-lib/Cargo.toml` after changing the library. The generated
