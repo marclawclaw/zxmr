@@ -29,6 +29,21 @@ Page {
     property string sendError: ""
     property bool busy: false
 
+    // Choosing the address in the Monero wallet app (monero.wallet.receive_address,
+    // through zxmr_ui's backend): its answer is used once, if it was asked here.
+    property bool askedWallet: false
+    property string walletNote: ""
+    property bool walletNoteIsError: false
+    readonly property var chosen: client.chosenAddress
+    onChosenChanged: {
+        if (!askedWallet || !chosen || chosen.state === "asking") return
+        askedWallet = false
+        const r = Z.walletAddress(chosen, client.config.network || "", market ? market.source.network : client.config.network)
+        walletNote = r.note
+        walletNoteIsError = r.error
+        if (r.address !== "") addressField.text = r.address
+    }
+
     function balanceOf(m) {
         const t = balances ? balances[String(m.id)] : null
         return t && t.balance !== undefined ? Z.xmr(t.balance, 6) : ""
@@ -90,6 +105,26 @@ Page {
                 text: page.address && page.address.error ? page.address.error : ""
                 color: Theme.palette.error
                 font.pixelSize: Theme.typography.secondaryText
+            }
+            LogosButton {
+                objectName: "chooseAddressButton"
+                Layout.fillWidth: true
+                text: page.chosen && page.chosen.state === "asking" && page.askedWallet ? qsTr("Choose in the Monero wallet app…")
+                                                                                       : qsTr("Choose in my Monero wallet")
+                enabled: page.client.backendReady && !(page.askedWallet && page.chosen && page.chosen.state === "asking")
+                onClicked: {
+                    page.walletNote = ""
+                    page.askedWallet = page.client.chooseAddress("zXMR redemption")
+                }
+            }
+            LogosText {
+                objectName: "walletAddressNote"
+                Layout.fillWidth: true
+                visible: page.walletNote !== ""
+                text: page.walletNote
+                color: page.walletNoteIsError ? Theme.palette.error : Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
             }
 
             LogosText { text: qsTr("Redeem against"); color: Theme.palette.textSecondary }

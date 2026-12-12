@@ -1,0 +1,44 @@
+// zxmr_ui's backend: what the view cannot do from QML. It asks the Monero wallet app through
+// intents_module (only modules ask; Basecamp opens a request just after a click in the asking
+// app's screen) and prepares the send review_send hands over (the module that prepares a send must
+// be the one that hands it over). Everything else, the view still calls zxmr_module for.
+//
+// No wallet password crosses here: the wallet app asks for it, in its own sheets. The transaction
+// key monero.wallet.tx_key answers stays in this backend, which hands it to zxmr_module's
+// prove_deposit; it is never a PROP. Everything crosses as a JSON string; "" is "nothing yet".
+class ZxmrUi
+{
+    // Paying a deposit from the Monero wallet app, and proving it:
+    // { deposit, step: "unlock" | "prepare" | "review" | "txkey" | "prove" | "done",
+    //   state: "working" | "waiting" | "ok" | "cancelled" | "failed" | "uncertain" | "needs_wallet",
+    //   wallet, requestId, txid, error, keyHeld }
+    // `waiting`: on the person, in the wallet app. `uncertain`: the payment may have gone out
+    // (review_send's failed is no proof nothing was sent): check before paying again.
+    // `keyHeld`: this backend holds the transaction key, so proving again asks nobody.
+    PROP(QString payJson="" READONLY)
+    // monero.wallet.receive_address's answer: { state: "asking" | "ok" | "cancelled" | "failed",
+    //   address, wallet, network, label, error }.
+    PROP(QString addressJson="" READONLY)
+    // monero.accounts.manage's answer: { state: "asking" | "ok" | "failed", error }.
+    PROP(QString manageJson="" READONLY)
+
+    // `orderJson`: { deposit, reserve, amount (piconero, decimal), network (the bridge's), wallet? }.
+    // Unlock if needed, prepare_send the exact amount to the reserve, review_send it, ask
+    // monero.wallet.tx_key for its key, then zxmr_module.prove_deposit. One at a time.
+    SLOT(void payDeposit(QString orderJson))
+    // A payment the person already made (from this wallet, before): ask the wallet app for the key
+    // of `txid`, then prove. `orderJson` as payDeposit's.
+    SLOT(void proveTxid(QString orderJson, QString txid))
+    // Ask for the key again (after it was declined), or prove again with the one held.
+    SLOT(void askTxKey())
+    SLOT(void prove())
+    // An uncertain payment: read send_status again.
+    SLOT(void checkSend())
+    // Forget a flow that has ended (not one waiting on the person or a call).
+    SLOT(void dismissPay())
+
+    // monero.wallet.receive_address { label, fresh: true }.
+    SLOT(void chooseAddress(QString label))
+    // monero.accounts.manage: the wallet app, to open a wallet or grant or revoke automation.
+    SLOT(void manageWallets())
+}

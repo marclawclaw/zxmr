@@ -13,6 +13,12 @@ import "Zxmr.js" as Z
 // access deprecated; when it goes, `call` is the one function to move into
 // a backend (README, "How it calls zxmr_module").
 //
+// What QML cannot do goes through the app's backend module, zxmr_ui
+// (src/zxmr_ui.rep, `backend` here): the Monero wallet app's intents, which
+// only a module may raise, and the send they hand over, which the module that
+// raises review_send must have prepared itself. Its state comes back as
+// `pay`, `chosenAddress` and `walletApp`.
+//
 // `fixture` replaces the modules for tests and screenshots: its `calls` are
 // zxmr_module's replies, `modules.<name>` another module's, its `extras` what
 // no call gives yet (README, "Gaps"). Nothing sets it in Basecamp.
@@ -68,6 +74,95 @@ QtObject {
     // The module Monero's chain is read through: headers relayed, attestations
     // read, evidence built (logos-monero-attestation's).
     readonly property string attestationModule: "monero_attestation_module"
+
+    // ── zxmr_ui's backend: the Monero wallet app ────────────────────────
+
+    // Basecamp's replica of the backend, once it is ready; the fake below in
+    // fixtures, whose JSON a test or the harness sets.
+    property var backend: fixtureMode ? fakeBackend : null
+    property bool backendReady: fixtureMode
+    // { deposit, step, state, wallet, requestId, txid, error, keyHeld }: the
+    // pay-and-prove flow (zxmr_ui.rep).
+    readonly property var pay: Z.parseOr(backend && backendReady ? backend.payJson : "", null)
+    // monero.wallet.receive_address's answer.
+    readonly property var chosenAddress: Z.parseOr(backend && backendReady ? backend.addressJson : "", null)
+    // monero.accounts.manage's answer.
+    readonly property var walletApp: Z.parseOr(backend && backendReady ? backend.manageJson : "", null)
+
+    // zxmr_module's wallet_automation(): the reserve wallet's grant in
+    // monero_wallet_backend, read for operators only. null until read.
+    property var automation: null
+    property string automationError: ""
+
+    readonly property QtObject fakeBackend: QtObject {
+        property string payJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.pay
+                                 ? JSON.stringify(client.fixture.walletApp.pay) : ""
+        property string addressJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.address
+                                     ? JSON.stringify(client.fixture.walletApp.address) : ""
+        property string manageJson: ""
+        function payDeposit(order) { client.calling("zxmr_ui.payDeposit", [order]) }
+        function proveTxid(order, txid) { client.calling("zxmr_ui.proveTxid", [order, txid]) }
+        function askTxKey() { client.calling("zxmr_ui.askTxKey", []) }
+        function prove() { client.calling("zxmr_ui.prove", []) }
+        function checkSend() { client.calling("zxmr_ui.checkSend", []) }
+        function dismissPay() { client.calling("zxmr_ui.dismissPay", []); payJson = "" }
+        function chooseAddress(label) { client.calling("zxmr_ui.chooseAddress", [label]); addressJson = JSON.stringify({ state: "asking" }) }
+        function manageWallets() { client.calling("zxmr_ui.manageWallets", []); manageJson = JSON.stringify({ state: "asking" }) }
+    }
+
+    // In Basecamp: the backend's replica, once its module is ready.
+    Component.onCompleted: {
+        if (fixtureMode || !bridged || typeof logos.module !== "function") return
+        client.backend = logos.module("zxmr_ui")
+        client.backendReady = client.backend !== null && logos.isViewModuleReady("zxmr_ui")
+    }
+    readonly property Connections backendWatch: Connections {
+        target: client.bridged && !client.fixtureMode ? logos : null
+        ignoreUnknownSignals: true
+        function onViewModuleReadyChanged(moduleName, isReady) {
+            if (moduleName === "zxmr_ui") client.backendReady = isReady && client.backend !== null
+        }
+    }
+
+    // What the backend asks for: an order is `{ deposit, reserve, amount,
+    // network, wallet? }` (piconero as a decimal string). Each goes out from a
+    // click, so Basecamp opens the wallet app's sheet at once.
+    function payOrder(depositId, reserve, amount) {
+        return { deposit: Z.num(depositId), reserve: reserve, amount: String(amount),
+                 network: config.network || "", wallet: pay && pay.wallet ? pay.wallet : "" }
+    }
+    function payDeposit(depositId, reserve, amount) {
+        if (!backend || !backendReady) return false
+        backend.payDeposit(JSON.stringify(payOrder(depositId, reserve, amount)))
+        return true
+    }
+    function proveTxid(depositId, reserve, amount, txid) {
+        if (!backend || !backendReady) return false
+        backend.proveTxid(JSON.stringify(payOrder(depositId, reserve, amount)), txid)
+        return true
+    }
+    function askTxKey() { if (backend && backendReady) backend.askTxKey() }
+    function proveAgain() { if (backend && backendReady) backend.prove() }
+    function checkSend() { if (backend && backendReady) backend.checkSend() }
+    function dismissPay() { if (backend && backendReady) backend.dismissPay() }
+    function chooseAddress(label) {
+        if (!backend || !backendReady) return false
+        backend.chooseAddress(label)
+        return true
+    }
+    function manageWallets() {
+        if (!backend || !backendReady) return false
+        backend.manageWallets()
+        return true
+    }
+
+    function readAutomation(then) {
+        call("wallet_automation", [], function (err, a) {
+            client.automation = err ? null : a
+            client.automationError = err || ""
+            if (then) then()
+        })
+    }
 
     // ── Transport ───────────────────────────────────────────────────────
 
@@ -185,7 +280,7 @@ QtObject {
         const found = ({})
         const ids = markets.map(m => Z.num(m.id))
         let left = ids.length, failed = ""
-        if (left === 0) { client.tokens = found; client.tokensError = ""; finish(""); return }
+        if (left === 0) { client.tokens = found; client.tokensError = ""; readOperatorWallet(); return }
         for (const id of ids) {
             call("token", [id, ""], function (err, t) {
                 if (err) failed = failed || err
@@ -193,10 +288,22 @@ QtObject {
                 if (--left === 0) {
                     client.tokens = found
                     client.tokensError = failed
-                    finish("")
+                    readOperatorWallet()
                 }
             })
         }
+    }
+
+    // An operator's reserve wallet: is it automated (wallet_automation)? Read
+    // only for an account that operates a vault; an error leaves the rest.
+    function readOperatorWallet() {
+        if (mine(vaults, "operator").length === 0) {
+            client.automation = null
+            client.automationError = ""
+            finish("")
+            return
+        }
+        readAutomation(function () { finish("") })
     }
 
     // ── Lookups ─────────────────────────────────────────────────────────
@@ -295,8 +402,10 @@ QtObject {
         }, 0)
     }
 
-    function proveDeposit(depositId, txid, reserve, txKey, password, done) {
-        call("prove_deposit", [depositId, txid, reserve, txKey, password], function (err, result) {
+    // A payment from another wallet, proven with its transaction key. No
+    // wallet password crosses zXMR: the last argument stays empty.
+    function proveDeposit(depositId, txid, reserve, txKey, done) {
+        call("prove_deposit", [depositId, txid, reserve, txKey, ""], function (err, result) {
             if (!err) {
                 submitted("prove_deposit", result)
                 refresh()

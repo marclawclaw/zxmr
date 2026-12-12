@@ -42,6 +42,60 @@ function unwrap(payload) {
     return { error: null, result: v }
 }
 
+// A backend PROP's JSON ("" until set), or `fallback`.
+function parseOr(json, fallback) {
+    if (typeof json !== "string" || json === "") return fallback
+    try { return JSON.parse(json) } catch (e) { return fallback }
+}
+
+// The pay-and-prove flow (zxmr_ui's payJson) as the deposit tracker shows
+// it: a row per step, each "done", "now", "todo", "failed" or "wait" (on the
+// person), and what the person can do next. `p` is the flow or null.
+function payRows(p) {
+    var steps = ["unlock", "prepare", "review", "txkey", "prove"]
+    var at = p ? steps.indexOf(p.step) : -1
+    if (p && p.step === "done") at = steps.length
+    var rows = []
+    for (var i = 0; i < steps.length; ++i) {
+        var st = i < at ? "done" : i > at ? "todo"
+               : p.state === "waiting" ? "wait"
+               : p.state === "working" ? "now"
+               : p.state === "ok" ? "done" : "failed"
+        rows.push({ step: steps[i], state: st })
+    }
+    return rows
+}
+
+// What the person may do with a flow that stopped: "pay" (again: nothing
+// was sent), "check" (it may have gone out), "key" (paid; ask for the key
+// again), "prove" (prove again with the key held), "manage" (open a wallet
+// in the wallet app, then pay), or "" (nothing: it is running or done).
+function payNext(p) {
+    if (!p) return "pay"
+    if (p.state === "working" || p.state === "waiting" || p.state === "ok") return ""
+    if (p.state === "uncertain") return "check"
+    if (p.state === "needs_wallet") return "manage"
+    if (p.step === "txkey") return "key"
+    if (p.step === "prove") return p.keyHeld ? "prove" : "key"
+    return "pay"
+}
+
+// monero.wallet.receive_address's answer `a` for a redemption on `network`
+// (the bridge's: mainnet, stagenet, testnet or regtest; `addressNetwork`
+// what its addresses use): `{ address, note, error }`, the address "" when
+// it cannot be used.
+function walletAddress(a, network, addressNetwork) {
+    if (!a) return { address: "", note: "", error: false }
+    if (a.state === "cancelled") return { address: "", note: "Declined in the Monero wallet app.", error: false }
+    if (a.state !== "ok") return { address: "", note: "The Monero wallet app did not give an address (" + (a.error || "failed") + ").", error: true }
+    if (a.network !== network)
+        return { address: "", note: "That address is on " + a.network + "; this bridge is on " + network + ". Choose one in a " + network + " wallet.", error: true }
+    var parsed = parseAddress(a.address || "", addressNetwork)
+    if (parsed.error !== undefined) return { address: "", note: "The wallet's address cannot be used: " + parsed.error + ".", error: true }
+    var where = a.wallet ? a.wallet + (a.addressIndex > 0 ? ", subaddress " + a.addressIndex : ", primary address") : ""
+    return { address: a.address, note: "From " + where + (a.label ? " (\"" + a.label + "\")" : "") + ".", error: false }
+}
+
 function errorText(e) {
     if (e === undefined || e === null) return "failed"
     return typeof e === "string" ? e : JSON.stringify(e)

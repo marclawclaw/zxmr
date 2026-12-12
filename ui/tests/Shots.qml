@@ -31,31 +31,55 @@ Window {
     // Optional: only the screens whose name matches this pattern.
     readonly property var only: args.length > 2 ? new RegExp(args[2]) : null
 
+    // Paying deposit 17 from the Monero wallet app, as zxmr_ui's backend
+    // reports it (payJson): waiting on the person's review, a payment that
+    // may have gone out, paid with its key declined, paid with the proof
+    // refused.
+    readonly property string paidTx: "4a1f0c6f6b2d8e3a9c5b7d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a"
+    readonly property var pays: ({
+        review: { deposit: 17, step: "review", state: "waiting", wallet: "main", requestId: "s4", txid: "", error: "", keyHeld: false },
+        uncertain: { deposit: 17, step: "review", state: "uncertain", wallet: "main", requestId: "s4", txid: "", error: "the send is committing", keyHeld: false },
+        key: { deposit: 17, step: "txkey", state: "cancelled", wallet: "main", requestId: "s4", txid: paidTx, error: "cancelled", keyHeld: false },
+        prove: { deposit: 17, step: "prove", state: "failed", wallet: "main", requestId: "s4", txid: paidTx, keyHeld: true,
+                 error: "monero_attestation_module: the transaction has 3 confirmations, 10 needed" }
+    })
+
     // Every screen at a desktop width beside the sidebar, and at a phone's
     // (390, the switcher over the content); a few at a tablet's (700). `setup`
-    // renders with no config stored, `noAttestation` with none configured.
+    // renders with no config stored, `noAttestation` with none configured,
+    // `pay` with that step of paying from the Monero wallet app, `manual`
+    // with the reserve wallet not automated.
     readonly property var screens: [
         { name: "use-markets", screen: "markets", height: 900 },
         { name: "use-market", screen: "market/1", height: 1000 },
-        { name: "use-deposit", screen: "deposit/17", height: 1000 },
+        { name: "use-deposit", screen: "deposit/17", height: 1100 },
+        { name: "use-deposit-review", screen: "deposit/17", pay: "review", height: 1200 },
+        { name: "use-deposit-uncertain", screen: "deposit/17", pay: "uncertain", height: 1300 },
+        { name: "use-deposit-key", screen: "deposit/17", pay: "key", height: 1300 },
+        { name: "use-deposit-prove", screen: "deposit/17", pay: "prove", height: 1300 },
         { name: "use-deposits", screen: "deposits", height: 700 },
         { name: "use-redeem", screen: "redeem", height: 1000 },
         { name: "use-tokens", screen: "tokens", height: 900 },
-        { name: "operate", screen: "operate", persona: "operate", height: 1300 },
+        { name: "operate", screen: "operate", persona: "operate", height: 1500 },
+        { name: "operate-manual", screen: "operate", persona: "operate", manual: true, height: 1500 },
         { name: "curate", screen: "curate", persona: "curate", height: 1400 },
         { name: "relay", screen: "relay", height: 1100 },
         { name: "relay-unset", screen: "relay", noAttestation: true, height: 700 },
         { name: "settings", screen: "settings", height: 900 },
         { name: "setup", screen: "markets", setup: true, height: 900 },
         { name: "use-markets-tablet", screen: "markets", height: 1300, width: 700 },
-        { name: "operate-tablet", screen: "operate", persona: "operate", height: 2000, width: 700 },
+        { name: "operate-tablet", screen: "operate", persona: "operate", height: 2400, width: 700 },
         { name: "use-markets-phone", screen: "markets", height: 1700, width: 390 },
         { name: "use-market-phone", screen: "market/1", height: 2300, width: 390 },
-        { name: "use-deposit-phone", screen: "deposit/17", height: 2000, width: 390 },
+        { name: "use-deposit-phone", screen: "deposit/17", height: 2400, width: 390 },
+        { name: "use-deposit-review-phone", screen: "deposit/17", pay: "review", height: 2700, width: 390 },
+        { name: "use-deposit-uncertain-phone", screen: "deposit/17", pay: "uncertain", height: 2700, width: 390 },
+        { name: "use-deposit-key-phone", screen: "deposit/17", pay: "key", height: 2700, width: 390 },
         { name: "use-deposits-phone", screen: "deposits", height: 1000, width: 390 },
-        { name: "use-redeem-phone", screen: "redeem", height: 1900, width: 390 },
+        { name: "use-redeem-phone", screen: "redeem", height: 2000, width: 390 },
         { name: "use-tokens-phone", screen: "tokens", height: 1800, width: 390 },
-        { name: "operate-phone", screen: "operate", persona: "operate", height: 2600, width: 390 },
+        { name: "operate-phone", screen: "operate", persona: "operate", height: 3200, width: 390 },
+        { name: "operate-manual-phone", screen: "operate", persona: "operate", manual: true, height: 3300, width: 390 },
         { name: "curate-phone", screen: "curate", persona: "curate", height: 3000, width: 390 },
         { name: "relay-phone", screen: "relay", height: 2000, width: 390 },
         { name: "settings-phone", screen: "settings", height: 1300, width: 390 },
@@ -83,6 +107,9 @@ Window {
             att.get_config.attestation = ""
             att.attestation = { error: "no attestation program configured" }
         }
+        if (s.pay) f.walletApp = { pay: pays[s.pay] }
+        if (s.manual) f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null,
+                                                    error: "zxmr_module has no automation grant in monero_wallet_backend" }
         if (gaps) delete f.extras
         return f
     }
