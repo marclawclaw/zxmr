@@ -138,7 +138,8 @@ zXMR devnet (bare) up in {sys.argv[2]} s ({d['dir']}): the chains and the progra
   zxmr_module configure        {json.dumps(d['zxmrModuleConfig'])}
   monero_attestation_module    {json.dumps(d['attestationModuleConfig'])}
 
-  Next, in the app: Relay (stake, start relaying), Curate (open a market),
+  Next, in the app: Relay (push missing headers, or push them automatically;
+  stake first), Curate (open a market),
   Operate (open a vault), Use (mint, redeem). See docs/demo.md.
 
   mine:  tools/demo-mine.sh --dir {base} N
