@@ -122,6 +122,8 @@ claimed record's account (without authority, with
 | 17 | `CloseDispute` | `dispute`, `claims`: on a claim closed meanwhile, the bond back (anyone) |
 | 18 | `Finalize` | `now`, `claim`, `claims` (anyone) |
 | 19 | `DropClaim` | `claim`, `claims`: a claim on a rejected one, or of a slashed relayer (anyone) |
+| 20 | `ProveStep` | `caller`, `now`, `dispute`, `from: [u8; 32]`, `witness`, `programs: Option<(CacheCommit, Vec<u8>)>`, `claims`: to the mover's **private** actor under this program, which checks the step and sends the root `StepVerdict` ([private messages](../docs/gas.md)) |
+| 21 | `StepVerdict` | `caller`, `now`, `dispute`, `verdict: StepVerdict` (`machine`, `from`, `to`, `cache`), `claims`: settles as `OneStep` would; the root takes it only from another actor of its own program; valid for `MAX_PROVING_SKEW` (1 hour) |
 
 It has no admin and no setting anyone can change. `Initialize` (anyone,
 once) fixes everything into the **config**
@@ -253,6 +255,8 @@ then the fields:
 | 1 | `Execute` | `caller: AccountId`, `now: u64` (ms), `ix: Vec<u8>` (borsh of `zxmr_core::Instruction`), `claims: Vec<Claim>`, `attestation: Option<AttestationClaims>` |
 | 2 | `CreateToken` | `market: u64`, `holding: AccountId`: create the market's zXMR token (see Tokens) |
 | 3 | `Apply` | `key: Vec<u8>`, `expect: Option<Vec<u8>>`, `write: Write`: from the root to a record only |
+| 4 | `ProveChecks` | `checks: Vec<CheckRequest>`, then `Execute`'s fields: to the caller's **private** actor under this program, which makes the payment and key image proof checks and sends the root `ExecuteChecked` ([private messages](../docs/gas.md)) |
+| 5 | `ExecuteChecked` | `Execute`'s fields, then `checked: Checked`: runs the instruction with the checked results in place of the checks they name; the root takes it only from another actor of its own program; valid for `MAX_PROVING_SKEW` (1 hour) |
 
 `AccountId` is 32 bytes, `Vec<u8>` a `u32` LE length then the bytes, a
 `Claim` its `key: Vec<u8>` then `value: Option<Vec<u8>>`, an
@@ -722,6 +726,25 @@ printing the balances and gas. It takes about 15 minutes with 3-second
 blocks (`block_create_timeout` in the sequencer home's config), most of it
 deploying and waiting out the challenge window (4 minutes) and a response
 window (2 minutes).
+
+Private transactions ([docs/gas.md](../docs/gas.md)) need a private
+account of the wallet with native balance (`wallet account new private`,
+then `wallet auth-transfer send` from the payer to it, a shielding
+transfer). Each proof takes about 10 GB of RAM and 15 to 26 minutes on a
+laptop CPU:
+
+```sh
+cargo run --release -p zxmr-smoke -- private-step $ATTESTATION <payer> <private account> [<attestation>]
+ZXMR_PRIVATE=<private account> make smoke PAYER=... LEZ_PROGRAMS=...
+```
+
+`private-step` deploys an attestation, has a relayer claim a forged header
+and two challengers bisect it to a loop end and to the convicting hash
+chunk; the claimant answers each with `ProveStep` from its private actor.
+With `ZXMR_PRIVATE`, the main run sends `ProveDeposit` and
+`RegisterDepositKeyImage` as `ProveChecks` from that account's private
+actor. Both print the private transactions' gas, bytes, fee and proving
+time.
 
 `PROGRAMS="- - <token> <ata>"` reuses the token programs and deploys fresh
 zxmr and attestation programs: a program initializes once, so with their

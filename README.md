@@ -616,7 +616,8 @@ It is fast: a header is usable as soon as LEZ applies the zone's message.
 ### Path 2: optimistic headers with fraud proofs
 
 This is the path being built. The design, its attacks and its stages are in
-[docs/fraud-proofs.md](docs/fraud-proofs.md).
+[docs/fraud-proofs.md](docs/fraud-proofs.md); which of its messages to send
+privately, in [docs/gas.md](docs/gas.md).
 
 The attestation program stays on LEZ and stays permissionless, but it
 stops checking proof of work itself. It accepts a header on a bond and
@@ -1028,6 +1029,15 @@ ways:
   `Initialize`, and the program trusts them.
 * **The sender supplies the time**, bounded by the transaction's validity
   window, instead of the program reading LEZ's clock.
+
+Which messages are cheaper sent as LEZ privacy-preserving transactions,
+with the proof checks made in the proof and only their results settled
+publicly, is measured and recommended in [docs/gas.md](docs/gas.md): a
+private one-step costs a half to a third of a public one, and a private
+deposit proof or key image registration about a third (about half in the
+two-phase form a live chain needs, as the single-phase prototype's
+attestation read goes stale while it proves), at 15 to 26 minutes of
+proving and about 10 GB of RAM per transaction.
 
 ### The Logos core module
 
