@@ -1,11 +1,13 @@
 //! `zxmr_module`: the Logos core module for zXMR.
 //!
-//! It turns what a Monero wallet and node know into the evidence the zXMR
-//! program checks, and submits instructions to the program on LEZ:
+//! It turns what a Monero wallet and Monero's chain say into the evidence the
+//! zXMR program checks, and submits instructions to the program on LEZ:
 //!
-//! * from the node ([`Node`], the `monero_node_module`): transactions,
-//!   inclusion proofs, block headers for the light client, and a checkpoint to
-//!   start one;
+//! * from the chain ([`Chain`], the `monero_attestation_module` of
+//!   logos-monero-attestation, which reads its node): a transaction and its
+//!   inclusion proof. That module also relays headers to attestation
+//!   programs, reads them and builds the checkpoints that start them; this
+//!   one only reads attestations' roots and records, for its dry runs;
 //! * from the wallet ([`Wallet`], the `monero_wallet_core_module`, in
 //!   marclawclaw's fork that adds what logos-co/logos-monero-wallet-core-module#25
 //!   asks for): transaction keys for payment proofs, received outputs and their
@@ -18,10 +20,9 @@
 //!
 //! [`Zxmr`] holds the three and the [`Config`]. It is pure: the Logos glue
 //! (behind the default `logos_module` feature) implements the traits with the
-//! generated module clients, and the tests implement them with a regtest node,
-//! `monero-wallet-rpc` and the program's accounts held in memory.
-
-use std::collections::BTreeSet;
+//! generated module clients, and the tests implement them with
+//! `monero_attestation_module`'s core on a regtest node, `monero-wallet-rpc`
+//! and the programs' accounts held in memory.
 
 use curve25519_dalek::Scalar;
 use rand::rngs::OsRng;
@@ -32,11 +33,8 @@ use zxmr_core::{
     deposit_message,
     monero::{
         block::InclusionProof,
-        chain::{seed_height, CheckpointEntry},
-        difficulty::DIFFICULTY_BLOCKS_COUNT,
         key_image::KeyImageProof,
         keys::{Address, Network},
-        merkle,
         message::MessageSignature,
         payment::OutputProof,
         tx::{Tx, TxEvidence},
@@ -46,15 +44,11 @@ use zxmr_core::{
     HandoverId, Instruction, Market, MarketId, Program, Redemption, RequestId, Returned, SpendOutputUse, Vault,
     VaultId,
 };
+pub use zxmr_program_types::{attestation::AttestationHead, state_account, DryRun, Root};
 use zxmr_program_types::{
-    attestation::{self, AttestationMessage},
     dry_run, is_chain_key, record_account,
     tokens::{zxmr_definition, zxmr_name},
     Message, State,
-};
-pub use zxmr_program_types::{
-    attestation::{AttestationHead, Checkpoint},
-    state_account, DryRun, Root,
 };
 
 pub mod view;
@@ -68,12 +62,11 @@ pub use wallet::{ReceivedOutput, Wallet};
 /// Errors cross the module boundary as text.
 pub type Result<T> = std::result::Result<T, String>;
 
-/// A monerod, through `monero_node_module`'s escape hatches.
-pub trait Node {
-    /// A `/json_rpc` method; returns its `result`.
-    fn json_rpc(&self, method: &str, params: Value) -> Result<Value>;
-    /// Another endpoint (`/get_transactions`, say); returns the reply.
-    fn endpoint(&self, path: &str, body: Value) -> Result<Value>;
+/// Monero's chain, through `monero_attestation_module`.
+pub trait Chain {
+    /// A confirmed transaction with its inclusion proof, as the module's
+    /// `evidence(txid)` gives it from its node ([`Evidence::from_reply`]).
+    fn evidence(&self, txid: &str) -> Result<Evidence>;
 }
 
 /// LEZ, through the `lez_core` module.
@@ -119,12 +112,10 @@ pub struct Config {
     /// `program_id` ([`state_account`]).
     pub state_account: String,
     /// The LEZ account this module acts as: it signs and pays, and it is the
-    /// caller the program sees. Hex.
+    /// caller the program sees. Hex. Each market names the attestation it
+    /// reads; which one headers are relayed to is `monero_attestation_module`'s
+    /// config.
     pub account: String,
-    /// The attestation program the module relays headers to, as hex; empty
-    /// if it relays none. Each market names its own: the module reads that
-    /// one for the market's instructions, whatever this says.
-    pub attestation: String,
 }
 
 impl Config {
@@ -160,14 +151,6 @@ impl Config {
     pub fn program(&self) -> Result<AccountId> {
         hash(&self.program_id).map_err(|e| format!("program id: {e}"))
     }
-
-    /// The attestation program the module relays headers to.
-    pub fn attestation(&self) -> Result<AccountId> {
-        if self.attestation.is_empty() {
-            return Err("no attestation program configured".into());
-        }
-        hash(&self.attestation).map_err(|e| format!("attestation: {e}"))
-    }
 }
 
 /// A payment a spend of a reserve made, as the operator states it to justify
@@ -181,8 +164,9 @@ pub enum Payment {
     Handover(HandoverId),
 }
 
-/// A transaction and the proof that it is in a block.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A transaction and the proof that it is in a block: `monero_attestation_module`'s
+/// `Evidence`, as its `evidence` call encodes it (borsh).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, borsh::BorshSerialize, borsh::BorshDeserialize)]
 pub struct Evidence {
     /// The pruned transaction.
     pub tx: TxEvidence,
@@ -190,6 +174,24 @@ pub struct Evidence {
     pub inclusion: InclusionProof,
     /// The block's height.
     pub height: u64,
+    /// The block's hash.
+    pub block_hash: Hash,
+    /// Blocks on the node's main chain from this block to its tip, inclusive.
+    pub confirmations: u64,
+}
+
+impl Evidence {
+    /// The evidence in a reply of `monero_attestation_module.evidence` (its
+    /// `result`): the `borsh` field, hex. The transaction's hash is checked
+    /// against `txid`.
+    pub fn from_reply(reply: &Value, txid: &str) -> Result<Evidence> {
+        let bytes = hex::decode(str_field(reply, "borsh")?).map_err(|e| format!("evidence: {e}"))?;
+        let e: Evidence = borsh::from_slice(&bytes).map_err(|e| format!("evidence: {e}"))?;
+        if parse(&e.tx)?.hash != hash(txid)? {
+            return Err("monero_attestation_module returned another transaction's evidence".into());
+        }
+        Ok(e)
+    }
 }
 
 /// Every record of the bridge, by kind, each list in id order.
@@ -299,10 +301,10 @@ pub enum TokenState {
     },
 }
 
-/// The module's logic over a node, a wallet and LEZ.
-pub struct Zxmr<N, W, L> {
-    /// The Monero node.
-    pub node: N,
+/// The module's logic over Monero's chain, a wallet and LEZ.
+pub struct Zxmr<C, W, L> {
+    /// Monero's chain.
+    pub chain: C,
     /// The wallet: the reserve's for an operator, the user's for a depositor.
     pub wallet: W,
     /// LEZ.
@@ -311,73 +313,11 @@ pub struct Zxmr<N, W, L> {
     pub config: Config,
 }
 
-impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
-    /// A confirmed transaction with its inclusion proof.
+impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
+    /// A confirmed transaction with its inclusion proof, from
+    /// `monero_attestation_module`.
     pub fn evidence(&self, txid: &str) -> Result<Evidence> {
-        let tx_hash = hash(txid)?;
-        let r = self.node.endpoint("/get_transactions", serde_json::json!({ "txs_hashes": [txid] }))?;
-        let t = r["txs"].get(0).ok_or_else(|| format!("transaction {txid} not found"))?;
-        if t["in_pool"].as_bool() == Some(true) {
-            return Err(format!("transaction {txid} is not in a block yet"));
-        }
-        let blob = hex::decode(str_field(t, "as_hex")?).map_err(|e| e.to_string())?;
-        let tx = TxEvidence::from_full_tx(&blob).map_err(|e| format!("{e:?}"))?;
-        if parse(&tx)?.hash != tx_hash {
-            return Err("the node returned another transaction".into());
-        }
-        let height = u64_field(t, "block_height")?;
-        let (header, leaves) = self.block(height)?;
-        let inclusion =
-            InclusionProof::from_leaves(header, &leaves, &tx_hash).ok_or("the transaction is not in its block")?;
-        Ok(Evidence { tx, inclusion, height })
-    }
-
-    /// The header of the block at `height` and its transaction hashes, miner
-    /// transaction first.
-    fn block(&self, height: u64) -> Result<(Vec<u8>, Vec<Hash>)> {
-        let r = self.node.json_rpc("get_block", serde_json::json!({ "height": height }))?;
-        let blob = hex::decode(str_field(&r, "blob")?).map_err(|e| e.to_string())?;
-        let block = monero_oxide::block::Block::read(&mut blob.as_slice()).map_err(|e| e.to_string())?;
-        let mut leaves = vec![block.miner_transaction().hash()];
-        leaves.extend_from_slice(&block.transactions);
-        Ok((block.header.serialize(), leaves))
-    }
-
-    /// The node's height: the number of blocks.
-    pub fn height(&self) -> Result<u64> {
-        u64_field(&self.node.json_rpc("get_block_count", serde_json::json!({}))?, "count")
-    }
-
-    /// A checkpoint ending at `top`, to start an attestation program on the
-    /// configured network, refusing forks deeper than `max_fork_depth`.
-    pub fn checkpoint(&self, top: u64, max_fork_depth: u64) -> Result<Checkpoint> {
-        let count = DIFFICULTY_BLOCKS_COUNT as u64;
-        let start = (top + 1).checked_sub(count).ok_or("not enough blocks for a checkpoint")?;
-        let r = self
-            .node
-            .json_rpc("get_block_headers_range", serde_json::json!({ "start_height": start, "end_height": top }))?;
-        let entries = r["headers"]
-            .as_array()
-            .ok_or("no headers")?
-            .iter()
-            .map(|h| {
-                Ok(CheckpointEntry {
-                    height: u64_field(h, "height")?,
-                    hash: hash(str_field(h, "hash")?)?,
-                    timestamp: u64_field(h, "timestamp")?,
-                    cumulative_difficulty: difficulty(h)?,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        // The seeds of the next epochs' headers that fall below the checkpoint.
-        let heights: BTreeSet<u64> =
-            [top + 1, top + 1 + 2048].iter().map(|&h| seed_height(h)).filter(|&h| h < start).collect();
-        let mut seeds = Vec::new();
-        for h in heights {
-            let r = self.node.json_rpc("get_block_header_by_height", serde_json::json!({ "height": h }))?;
-            seeds.push((h, hash(str_field(&r["block_header"], "hash")?)?));
-        }
-        Ok(Checkpoint { entries, seeds, max_fork_depth, network: self.config.chain_network()? })
+        self.chain.evidence(txid)
     }
 
     /// Prove a payment to the reserve at `reserve` for deposit `deposit`. The
@@ -605,40 +545,6 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         instructions.iter().enumerate().map(|(i, ix)| self.submit(ix).map_err(|e| format!("step {i}: {e}"))).collect()
     }
 
-    /// Submit the block header at `height` to the configured attestation
-    /// program: anyone may. Returns the block's hash.
-    pub fn submit_header(&self, height: u64) -> Result<Hash> {
-        let attestation = self.config.attestation()?;
-        let (header, leaves) = self.block(height)?;
-        let tx_root = merkle::root(&leaves).ok_or("a block has a miner transaction")?;
-        let tx_count = leaves.len() as u64;
-        let now = self.lez.now_ms()?;
-        let head = self.attestation_head(&attestation)?;
-        let (out, _, claims) = attestation::dry_run(
-            &head,
-            |key| self.record_of(&attestation, key),
-            |a| a.submit_header(&header, &tx_root, tx_count, now),
-        )
-        .map_err(|e| format!("dry run: {e:?}"))?;
-        let hash = out.map_err(|e| format!("refused: {e:?}"))?;
-        let mut actors =
-            vec![(state_account(&attestation), attestation, false), (self.config.account_id()?, attestation, true)];
-        actors.extend(claims.iter().map(|cl| (record_account(&attestation, &cl.key), attestation, false)));
-        self.send(actors, &AttestationMessage::Submit { now, header, tx_root, tx_count, claims })?;
-        Ok(hash)
-    }
-
-    /// Submit the blocks the configured attestation has not seen, up to
-    /// `max_blocks` of them: the heights sent, `[from, to)`.
-    pub fn relay(&self, max_blocks: u64) -> Result<(u64, u64)> {
-        let from = self.tip_height()? + 1;
-        let to = self.height()?.min(from.saturating_add(max_blocks)).max(from);
-        for height in from..to {
-            self.submit_header(height).map_err(|e| format!("header {height}: {e}"))?;
-        }
-        Ok((from, to))
-    }
-
     /// Send `message` to the actor `actors[0]`, declaring each actor as
     /// `(account, program, signs)`.
     fn send(&self, actors: Vec<(AccountId, AccountId, bool)>, message: &impl borsh::BorshSerialize) -> Result<Value> {
@@ -731,11 +637,6 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
     pub fn read<T>(&self, mut f: impl FnMut(&Program) -> T) -> Result<T> {
         let root = self.root()?;
         Ok(self.run(&root, None, |s| f(&s.program))?.out)
-    }
-
-    /// The configured attestation's tip height.
-    pub fn tip_height(&self) -> Result<u64> {
-        Ok(self.attestation_head(&self.config.attestation()?)?.chain.tip.height)
     }
 
     /// A market's domain, which every message signed for it carries.
@@ -915,19 +816,6 @@ fn str_field<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     v[key].as_str().ok_or_else(|| format!("missing {key}"))
 }
 
-fn u64_field(v: &Value, key: &str) -> Result<u64> {
-    v[key].as_u64().ok_or_else(|| format!("missing {key}"))
-}
-
-/// A header's cumulative difficulty: monerod gives the low 64 bits, and the
-/// whole value as hex in `wide_cumulative_difficulty`.
-fn difficulty(h: &Value) -> Result<u128> {
-    match h["wide_cumulative_difficulty"].as_str() {
-        Some(w) => u128::from_str_radix(w.trim_start_matches("0x"), 16).map_err(|e| e.to_string()),
-        None => u64_field(h, "cumulative_difficulty").map(u128::from),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -998,6 +886,27 @@ mod tests {
             borsh::from_slice::<TokenState>(&definition).unwrap(),
             TokenState::Definition { name: "zXMR market ".into(), total_supply: 7, authority: Some([2; 32]) }
         );
+    }
+
+    #[test]
+    fn evidence_comes_from_the_attestation_modules_borsh() {
+        use zxmr_core::monero::sim::{random_key_image, SimTxBuilder, SimWallet};
+        let wallet = SimWallet::random(&mut OsRng);
+        let tx = SimTxBuilder::new().spend(random_key_image(&mut OsRng)).pay(wallet.address(), 5).build(&mut OsRng);
+        let txid = hex::encode(tx.hash);
+        let e = Evidence {
+            tx: tx.evidence,
+            inclusion: InclusionProof { header: vec![5; 40], tx_count: 3, tx_index: 1, branch: vec![[6; 32]] },
+            height: 7,
+            block_hash: [8; 32],
+            confirmations: 9,
+        };
+        // As monero_attestation_module's `evidence` replies: its fields as
+        // JSON, and the whole as borsh.
+        let reply = serde_json::json!({ "height": 7, "borsh": hex::encode(borsh::to_vec(&e).unwrap()) });
+        assert_eq!(Evidence::from_reply(&reply, &txid), Ok(e));
+        assert!(Evidence::from_reply(&reply, &"00".repeat(32)).is_err());
+        assert!(Evidence::from_reply(&serde_json::json!({ "height": 7 }), &txid).is_err());
     }
 
     #[test]

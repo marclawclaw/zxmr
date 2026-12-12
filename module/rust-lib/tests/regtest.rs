@@ -1,9 +1,12 @@
-//! The module end to end on a Monero regtest node: real `monerod` and
-//! `monero-wallet-rpc` stand in for `monero_node_module` and the wallet calls
-//! it is missing, and an in-memory LEZ stands in for the sequencer: it keeps
-//! the roots and records of the bridge and of an attestation program as
-//! accounts, and runs the messages the module sends as the programs would,
-//! checking the accounts each declares.
+//! The module end to end on a Monero regtest node. A real `monerod` behind
+//! [`AttestationModule`] stands in for `monero_attestation_module`
+//! (logos-monero-attestation v0.1.0), doing what it does: the checkpoint,
+//! relaying the headers, and each transaction's evidence, which reaches this
+//! module as that module's `evidence` call sends it (borsh, in hex).
+//! `monero-wallet-rpc` stands in for the wallet calls, and an in-memory LEZ
+//! for the sequencer: it keeps the roots and records of the bridge and of an
+//! attestation program as accounts, and runs the messages both modules send
+//! as the programs would, checking the accounts each declares.
 //!
 //! Needs `monerod` and `monero-wallet-rpc` on `PATH`:
 //! `cargo test --no-default-features --test regtest -- --ignored`.
@@ -11,15 +14,28 @@
 #[path = "../../../crates/zxmr-core/tests/node/mod.rs"]
 mod node;
 
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 use node::{Regtest, Wallet as RpcWallet};
 use serde_json::{json, Value};
 use zxmr_core::{
-    monero::{keys::Network, store::Partial},
+    monero::{
+        block::InclusionProof,
+        chain::{seed_height, CheckpointEntry},
+        difficulty::DIFFICULTY_BLOCKS_COUNT,
+        keys::Network,
+        merkle,
+        store::Partial,
+        tx::TxEvidence,
+        Hash,
+    },
     AccountId, Change, CollateralSpec, DepositTerms, Instruction, MarketParams, Program, RedemptionStatus, Returned,
 };
-use zxmr_module::{Config, Kind, Lez, Node, Payment, ReceivedOutput, Result, TokenState, Wallet, Zxmr};
+use zxmr_module::{Chain, Config, Evidence, Kind, Lez, Payment, ReceivedOutput, Result, TokenState, Wallet, Zxmr};
 use zxmr_program_types::{
     applies,
     attestation::{self, Attestation, AttestationHead, AttestationMessage, Checkpoint, PowMode},
@@ -41,16 +57,119 @@ fn hex_account(n: u8) -> String {
     hex::encode(account(n))
 }
 
-/// monerod over RPC, as `monero_node_module` would reach it.
-struct RpcNode(Rc<Regtest>);
+/// `monero_attestation_module` on monerod, as the module does it from
+/// `monero_node_module`'s replies, relaying to [`ATTESTATION`] on the
+/// in-memory LEZ as [`RELAYER`].
+struct AttestationModule {
+    node: Rc<Regtest>,
+    lez: Option<MemoryLez>,
+}
 
-impl Node for RpcNode {
-    fn json_rpc(&self, method: &str, params: Value) -> Result<Value> {
-        Ok(self.0.rpc(method, params))
+impl AttestationModule {
+    /// The node's height: its number of blocks.
+    fn height(&self) -> u64 {
+        self.node.rpc("get_block_count", json!({}))["count"].as_u64().unwrap()
     }
 
-    fn endpoint(&self, path: &str, body: Value) -> Result<Value> {
-        self.0.endpoint(path, body)
+    /// The header of the block at `height` and its transactions' hashes,
+    /// miner transaction first.
+    fn block(&self, height: u64) -> (Vec<u8>, Vec<Hash>) {
+        let r = self.node.rpc("get_block", json!({ "height": height }));
+        let blob = hex::decode(r["blob"].as_str().unwrap()).unwrap();
+        let block = monero_oxide::block::Block::read(&mut blob.as_slice()).unwrap();
+        let mut leaves = vec![block.miner_transaction().hash()];
+        leaves.extend_from_slice(&block.transactions);
+        (block.header.serialize(), leaves)
+    }
+
+    /// `evidence(txid)`: the transaction, its inclusion proof, its block's
+    /// height and hash, and its confirmations on the node.
+    fn evidence(&self, txid: &str) -> Result<Evidence> {
+        let r = self.node.endpoint("/get_transactions", json!({ "txs_hashes": [txid] }))?;
+        let t = &r["txs"][0];
+        if t["in_pool"].as_bool() != Some(false) {
+            return Err(format!("transaction {txid} is not in a block"));
+        }
+        let tx = TxEvidence::from_full_tx(&hex::decode(t["as_hex"].as_str().unwrap()).unwrap()).unwrap();
+        let height = t["block_height"].as_u64().unwrap();
+        let (header, leaves) = self.block(height);
+        let tx_hash = zxmr_module::hash(txid)?;
+        let inclusion = InclusionProof::from_leaves(header, &leaves, &tx_hash).ok_or("not in its block")?;
+        let block_hash = inclusion.block(&tx_hash).map_err(|e| format!("{e:?}"))?.hash;
+        let confirmations = self.height() - height;
+        Ok(Evidence { tx, inclusion, height, block_hash, confirmations })
+    }
+
+    /// `checkpoint(top, max_fork_depth)`.
+    fn checkpoint(&self, top: u64, max_fork_depth: u64) -> Checkpoint {
+        let start = top + 1 - DIFFICULTY_BLOCKS_COUNT as u64;
+        let r = self.node.rpc("get_block_headers_range", json!({ "start_height": start, "end_height": top }));
+        let entries = r["headers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| CheckpointEntry {
+                height: h["height"].as_u64().unwrap(),
+                hash: zxmr_module::hash(h["hash"].as_str().unwrap()).unwrap(),
+                timestamp: h["timestamp"].as_u64().unwrap(),
+                cumulative_difficulty: u128::from(h["cumulative_difficulty"].as_u64().unwrap()),
+            })
+            .collect();
+        let heights: BTreeSet<u64> =
+            [top + 1, top + 1 + 2048].iter().map(|&h| seed_height(h)).filter(|&h| h < start).collect();
+        let seeds = heights
+            .into_iter()
+            .map(|h| {
+                let r = self.node.rpc("get_block_header_by_height", json!({ "height": h }));
+                (h, zxmr_module::hash(r["block_header"]["hash"].as_str().unwrap()).unwrap())
+            })
+            .collect();
+        Checkpoint { entries, seeds, max_fork_depth, network: Network::Mainnet }
+    }
+
+    /// `relay(max_blocks)`, unbounded: a `Submit` for every block the
+    /// attestation lacks, each dry-run on its records for its claims.
+    fn relay(&self) -> (u64, u64) {
+        let lez = self.lez.as_ref().expect("a LEZ to relay to");
+        let from = lez.tip() + 1;
+        let to = self.height();
+        for height in from..to {
+            let (header, leaves) = self.block(height);
+            let tx_root = merkle::root(&leaves).unwrap();
+            let now = Lez::now_ms(lez).unwrap();
+            let head: AttestationHead = borsh::from_slice(&lez.0.borrow().attestation.root).unwrap();
+            let records = lez.0.borrow().attestation.records.clone();
+            let (out, _, claims) = attestation::dry_run(
+                &head,
+                |key| Ok::<_, String>(records.get(key).cloned()),
+                |a| a.submit_header(&header, &tx_root, leaves.len() as u64, now),
+            )
+            .unwrap();
+            out.unwrap();
+            let mut actors =
+                vec![(state_account(&ATTESTATION), ATTESTATION, false), (account(RELAYER), ATTESTATION, true)];
+            actors.extend(claims.iter().map(|c| (record_account(&ATTESTATION, &c.key), ATTESTATION, false)));
+            let m = AttestationMessage::Submit { now, header, tx_root, tx_count: leaves.len() as u64, claims };
+            lez.send(
+                actors.iter().map(|a| hex::encode(a.0)).collect(),
+                0,
+                actors.iter().map(|a| a.2).collect(),
+                borsh::to_vec(&m).unwrap(),
+                actors.iter().map(|a| hex::encode(a.1)).collect(),
+            )
+            .unwrap();
+        }
+        (from, to)
+    }
+}
+
+/// zxmr_module's [`Chain`]: [`AttestationModule::evidence`], as the module's
+/// `evidence` call replies (`{ …, borsh }`).
+impl Chain for AttestationModule {
+    fn evidence(&self, txid: &str) -> Result<Evidence> {
+        let e = AttestationModule::evidence(self, txid)?;
+        let reply = json!({ "height": e.height, "borsh": hex::encode(borsh::to_vec(&e).unwrap()) });
+        Evidence::from_reply(&reply, txid)
     }
 }
 
@@ -275,7 +394,7 @@ impl MemoryLez {
 
     fn submit_header(&self, a: &mut Accounts, declared: &[(String, String)], m: AttestationMessage) -> Result<Value> {
         let AttestationMessage::Submit { now, header, tx_root, tx_count, claims } = m else {
-            return Err("the module sends only Submit to the attestation".into());
+            return Err("the attestation module sends only Submit to the attestation".into());
         };
         a.attestation.check(&ATTESTATION, &claims, declared)?;
         let mut att = Attestation::partial(borsh::from_slice(&a.attestation.root).unwrap());
@@ -342,11 +461,11 @@ impl Lez for MemoryLez {
     }
 }
 
-type Module = Zxmr<RpcNode, Box<dyn Wallet>, MemoryLez>;
+type Module = Zxmr<AttestationModule, Box<dyn Wallet>, MemoryLez>;
 
 fn module(node: &Rc<Regtest>, wallet: Box<dyn Wallet>, lez: &MemoryLez, who: u8) -> Module {
     Zxmr {
-        node: RpcNode(node.clone()),
+        chain: AttestationModule { node: node.clone(), lez: Some(lez.clone()) },
         wallet,
         lez: lez.clone(),
         config: Config {
@@ -354,18 +473,22 @@ fn module(node: &Rc<Regtest>, wallet: Box<dyn Wallet>, lez: &MemoryLez, who: u8)
             program_id: hex::encode(PROGRAM),
             state_account: String::new(),
             account: hex_account(who),
-            attestation: hex::encode(ATTESTATION),
         },
     }
 }
 
-/// Submit every block the attestation has not seen.
-fn relay(m: &Module, lez: &MemoryLez) {
+/// Submit every block the attestation has not seen, as a relayer's
+/// `monero_attestation_module` does.
+fn relay(node: &Rc<Regtest>, lez: &MemoryLez) {
     lez.tick();
-    let (from, to) = m.relay(u64::MAX).unwrap();
-    assert_eq!((lez.tip() + 1, m.height().unwrap()), (to, to));
+    let relayer = AttestationModule { node: node.clone(), lez: Some(lez.clone()) };
+    let (from, to) = relayer.relay();
+    assert_eq!((lez.tip() + 1, relayer.height()), (to, to));
     assert!(from < to);
 }
+
+/// The account `monero_attestation_module` relays headers as.
+const RELAYER: u8 = 30;
 
 fn id(r: Returned) -> u64 {
     match r {
@@ -391,11 +514,10 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     regtest.mine(700, &miner.address);
     let node = Rc::new(regtest);
 
-    // The attestation starts from a checkpoint the module reads from the node.
-    let config = Config { network: "regtest".into(), ..Config::default() };
-    let anyone = Zxmr { node: RpcNode(node.clone()), wallet: NoWallet, lez: NoLez, config };
-    let cp = anyone.checkpoint(anyone.height().unwrap() - 1, 50).unwrap();
-    let lez = MemoryLez::new(&cp);
+    // The attestation starts from a checkpoint the attestation module reads
+    // from the node, carried as borsh (the `Initialize` message's).
+    let anyone = AttestationModule { node: node.clone(), lez: None };
+    let lez = MemoryLez::new(&anyone.checkpoint(anyone.height() - 1, 50));
 
     let curator = module(&node, Box::new(NoWallet), &lez, CURATOR);
     let operator = module(&node, Box::new(RpcWalletCalls(reserve.clone())), &lez, OPERATOR);
@@ -448,7 +570,7 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     let deposit = id(alice.submit(&Instruction::RequestDeposit { vault, amount, terms, curator_fee_bps: 0 }).unwrap());
     let (txid, _) = user.transfer(&[(&reserve.address, amount)]);
     node.mine(12, &miner.address);
-    relay(&alice, &lez);
+    relay(&node, &lez);
     alice.submit(&alice.prove_deposit(deposit, &txid, &reserve.address, None).unwrap()).unwrap();
     operator.submit(&operator.register_deposit_key_image(deposit).unwrap()).unwrap();
     assert_eq!(lez.with(|p| p.bridge.vault(vault).unwrap().issued), amount);
@@ -489,7 +611,7 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     let redemption = id(alice.submit(&Instruction::RequestRedemption { vault, amount: XMR, address }).unwrap());
     let (spend, _) = reserve.transfer(&[(&to, XMR)]);
     node.mine(12, &miner.address);
-    relay(&operator, &lez);
+    relay(&node, &lez);
     let justify = operator.justify_spend(vault, &spend, &[Payment::Redemption(redemption)], None).unwrap();
     // Open, one claim per output (the payment and the change), the change's
     // key image, settle.
@@ -510,17 +632,4 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     // A watcher reporting the justified spend is refused.
     let watcher = module(&node, Box::new(NoWallet), &lez, 12);
     assert!(watcher.submit(&watcher.report_spend(vault, &spend).unwrap()).is_err());
-}
-
-/// No LEZ: for reads from the node only.
-struct NoLez;
-
-impl Lez for NoLez {
-    fn send(&self, _: Vec<String>, _: u64, _: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
-        unreachable!("reads only")
-    }
-
-    fn account(&self, _: &str) -> Result<Value> {
-        unreachable!("reads only")
-    }
 }

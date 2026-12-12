@@ -7,10 +7,12 @@
 //! hex, Monero addresses as their strings on the configured network.
 //! Instructions are read back the same way ([`crate::instruction_from_json`]).
 //!
-//! The adapters below implement [`Node`], [`Wallet`] and [`Lez`] with the
-//! generated clients of `monero_node_module`, `monero_wallet_core_module` (marclawclaw's
-//! fork, which adds the transaction key, received outputs, signed key images
-//! and spend-key signatures) and `lez_core`. The wallet's sensitive calls
+//! The adapters below implement [`Chain`], [`Wallet`] and [`Lez`] with the
+//! generated clients of `monero_attestation_module` (logos-monero-attestation's:
+//! transactions' inclusion evidence, from its node), `monero_wallet_core_module`
+//! (marclawclaw's fork, which adds the transaction key, received outputs,
+//! signed key images and spend-key signatures) and `lez_core`. Checkpoints,
+//! relaying and attestation reads are `monero_attestation_module`'s own calls. The wallet's sensitive calls
 //! take its password, which a method passes as `wallet_password`. The payment
 //! builders also take a transaction key as an argument (`tx_key`, for a
 //! payment from another wallet): an empty string means "ask the wallet".
@@ -20,13 +22,13 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 use zxmr_core::{monero::Hash, DepositTerms, Instruction};
 
-use crate::{view, wallet, Config, Kind, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
+use crate::{view, wallet, Chain, Config, Evidence, Kind, Lez, Payment, ReceivedOutput, Result, Wallet, Zxmr};
 
 pub trait ZxmrModule: Send + 'static {
     /// Store the module's config: `{ network, programId, stateAccount,
-    /// account, attestation }` (network `mainnet`|`stagenet`|`testnet`|
-    /// `regtest`; the rest hex; `attestation` is the attestation program
-    /// `relay` feeds, and may be empty).
+    /// account }` (network `mainnet`|`stagenet`|`testnet`|`regtest`; the
+    /// rest hex). `monero_attestation_module` has its own: its node's network,
+    /// and the attestation it relays to.
     fn configure(&mut self, config_json: String) -> String;
     /// The stored config.
     fn get_config(&mut self) -> String;
@@ -37,19 +39,6 @@ pub trait ZxmrModule: Send + 'static {
     /// The text a reserve wallet signs (wallet RPC `sign`, spend key) to open
     /// a vault in `market` for the configured account.
     fn reserve_message(&mut self, market: u64) -> String;
-    /// A confirmed transaction with its inclusion proof.
-    fn evidence(&mut self, txid: String) -> String;
-    /// A light-client checkpoint ending at height `top`, to start an
-    /// attestation program, refusing forks deeper than `max_fork_depth`
-    /// blocks: its tip, and its borsh (hex), as the attestation program's
-    /// `Initialize` carries it.
-    fn checkpoint(&mut self, top: u64, max_fork_depth: u64) -> String;
-    /// Submit up to `max_blocks` block headers the configured attestation
-    /// program has not seen: `{ from, to }`, the heights sent.
-    fn relay(&mut self, max_blocks: u64) -> String;
-    /// The configured attestation program's root: its tip, its published
-    /// config and its stall history.
-    fn attestation(&mut self) -> String;
     /// How `OpenMarket` names attestation program `program` (hex), as JSON
     /// for its `attestation` field: the program, the hash of its published
     /// config, `image_id` (hex, as its deployer published it: verify it) and
@@ -131,26 +120,21 @@ pub trait ZxmrModule: Send + 'static {
 
 include!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/provider_gen.rs"));
 
-/// `monero_node_module`, for the configured network.
-struct NodeClient {
-    network: String,
-}
+/// How long `monero_attestation_module` may take to build a transaction's
+/// evidence: three node calls.
+const CHAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-impl Node for NodeClient {
-    fn json_rpc(&self, method: &str, params: Value) -> Result<Value> {
-        let r = modules()
-            .monero_node_module
-            .raw_json_rpc(&self.network, method, &params.to_string())
-            .map_err(|e| format!("monero_node_module: {e}"))?;
-        unwrap_ok(&r)
-    }
+/// `monero_attestation_module`, on its own config's node.
+struct ChainClient;
 
-    fn endpoint(&self, path: &str, body: Value) -> Result<Value> {
+impl Chain for ChainClient {
+    fn evidence(&self, txid: &str) -> Result<Evidence> {
         let r = modules()
-            .monero_node_module
-            .raw_endpoint(&self.network, path.trim_start_matches('/'), &body.to_string())
-            .map_err(|e| format!("monero_node_module: {e}"))?;
-        unwrap_ok(&r)
+            .monero_attestation_module
+            .evidence_with_timeout(txid, CHAIN_TIMEOUT)
+            .map_err(|e| format!("monero_attestation_module: {e}"))?;
+        let reply = unwrap_ok(&r).map_err(|e| format!("monero_attestation_module: {e}"))?;
+        Evidence::from_reply(&reply, txid)
     }
 }
 
@@ -310,17 +294,12 @@ struct ZxmrModuleImpl {
 }
 
 impl ZxmrModuleImpl {
-    fn zxmr(&self, password: Option<String>) -> Zxmr<NodeClient, WalletClient, LezClient> {
-        Zxmr {
-            node: NodeClient { network: self.config.network.clone() },
-            wallet: WalletClient { password },
-            lez: LezClient,
-            config: self.config.clone(),
-        }
+    fn zxmr(&self, password: Option<String>) -> Zxmr<ChainClient, WalletClient, LezClient> {
+        Zxmr { chain: ChainClient, wallet: WalletClient { password }, lez: LezClient, config: self.config.clone() }
     }
 
     /// Build an instruction and submit it.
-    fn send(&self, build: impl FnOnce(&Zxmr<NodeClient, WalletClient, LezClient>) -> Result<Instruction>) -> String {
+    fn send(&self, build: impl FnOnce(&Zxmr<ChainClient, WalletClient, LezClient>) -> Result<Instruction>) -> String {
         self.send_with("", build)
     }
 
@@ -328,7 +307,7 @@ impl ZxmrModuleImpl {
     fn send_with(
         &self,
         wallet_password: &str,
-        build: impl FnOnce(&Zxmr<NodeClient, WalletClient, LezClient>) -> Result<Instruction>,
+        build: impl FnOnce(&Zxmr<ChainClient, WalletClient, LezClient>) -> Result<Instruction>,
     ) -> String {
         let z = self.zxmr(opt(wallet_password).map(str::to_owned));
         reply(build(&z).and_then(|ix| z.submit(&ix)))
@@ -402,34 +381,6 @@ impl ZxmrModule for ZxmrModuleImpl {
 
     fn reserve_message(&mut self, market: u64) -> String {
         reply(self.zxmr(None).reserve_text(market))
-    }
-
-    fn evidence(&mut self, txid: String) -> String {
-        self.view_reply(self.zxmr(None).evidence(&txid))
-    }
-
-    fn checkpoint(&mut self, top: u64, max_fork_depth: u64) -> String {
-        let run = || -> Result<Value> {
-            let cp = self.zxmr(None).checkpoint(top, max_fork_depth)?;
-            let tip = cp.entries.last().ok_or("an empty checkpoint")?;
-            Ok(json!({
-                "height": tip.height,
-                "hash": hex::encode(tip.hash),
-                "network": format!("{:?}", cp.network),
-                "maxForkDepth": cp.max_fork_depth,
-                "borsh": hex::encode(borsh::to_vec(&cp).map_err(|e| e.to_string())?),
-            }))
-        };
-        reply(run())
-    }
-
-    fn relay(&mut self, max_blocks: u64) -> String {
-        reply(self.zxmr(None).relay(max_blocks).map(|(from, to)| json!({ "from": from, "to": to })))
-    }
-
-    fn attestation(&mut self) -> String {
-        let z = self.zxmr(None);
-        self.view_reply(self.config.attestation().and_then(|a| z.attestation_head(&a)))
     }
 
     fn attestation_choice(&mut self, program: String, image_id: String, exposure_cap: String) -> String {
