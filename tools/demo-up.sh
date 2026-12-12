@@ -3,15 +3,27 @@
 # LEZ v0.4.1 sequencer, the bridge and the attestation deployed and
 # configured, market 1 (collateral a token or LEZ's native token) with an
 # operator's vault and a minted deposit, market 2 (collateral LEZ's native
-# token only) with a second vault and a minted deposit, and a relayer that
-# keeps mining blocks, relaying them and doing both vaults' duties. Everything is left
-# running; tools/demo-down.sh stops it. See docs/demo.md.
+# token only) with a second vault and a minted deposit, a miner that keeps
+# adding blocks and doing both vaults' duties, the relayer (the daemon's
+# monero_attestation_module, `autoRelay`) and a watcher (a second daemon,
+# `autoWatch`). The attestation verifies proofs of work optimistically, by
+# fraud proofs, with a devnet's windows (2 minutes to challenge a claim, 1
+# for each move of a dispute). Everything is left running;
+# tools/demo-down.sh stops it; tools/demo-forge.sh makes a false claim to
+# challenge. See docs/demo.md.
 #
 # It is module/e2e/logosctl.sh with ZXMR_E2E_LEZ=1 and ZXMR_E2E_DEMO=1 (the
 # same run as CI's lez-e2e workflow, left running), the pieces built by
 # tools/lez-build.sh, then tools/demo-relay.sh in the background.
 #
-# Usage: tools/demo-up.sh [--dir DIR] [--fresh] [--interval SECONDS]
+# Usage: tools/demo-up.sh [--dir DIR] [--fresh] [--bare] [--interval SECONDS]
+#   --bare     only the chains and the programs, for doing the rest from the
+#              app: monerod and the sequencer, the four programs deployed
+#              (immutable), the FraudProof attestation initialized and the
+#              bridge too, the LEZ account and a second one funded with
+#              native tokens, regtest XMR in the depositor and reserve
+#              wallets, a block every --interval seconds. No relaying (start
+#              it from the Relay pages), no market, vault or deposit.
 #   DIR        default ${TMPDIR:-/tmp}/zxmr-demo; holds build/ (kept between
 #              runs), monero/, lgx/ and run/ (this run's state and logs)
 #   --fresh    remove an earlier, stopped run/ first (a run cannot be resumed)
@@ -21,16 +33,20 @@
 #              works, else the e2e-lgx artifact of the newest green lez-e2e run on
 #              master (gh run download), or LGX_RUN=<run id>'s.
 #   MONEROD_PORT (default 18081), SEQ_PORT (default 3040)
+#   ZXMR_E2E_POW=unchecked  a test attestation that takes headers as relayed
+#   CHALLENGE_WINDOW_MS, RESPONSE_WINDOW_MS  the attestation's windows
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir=${TMPDIR:-/tmp}/zxmr-demo
 fresh=0
+bare=0
 interval=20
 while [ $# -gt 0 ]; do
   case $1 in
     --dir) dir=$2; shift 2 ;;
     --fresh) fresh=1; shift ;;
+    --bare) bare=1; shift ;;
     --interval) interval=$2; shift 2 ;;
     *) echo "usage: $0 [--dir DIR] [--fresh] [--interval SECONDS]" >&2; exit 2 ;;
   esac
@@ -84,7 +100,7 @@ fi
 
 log "module/e2e/logosctl.sh, left running"
 b=$dir/build
-ZXMR_E2E_LEZ=1 ZXMR_E2E_DEMO=1 ZXMR_E2E_DIR=$run \
+ZXMR_E2E_LEZ=1 ZXMR_E2E_DEMO=1 ZXMR_E2E_BARE=$bare ZXMR_E2E_DIR=$run \
   MONEROD_PORT=${MONEROD_PORT:-18081} SEQ_PORT=${SEQ_PORT:-3040} \
   CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
   CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1 marclawclaw-modules:lez_core:0.8.1" \
@@ -94,9 +110,43 @@ ZXMR_E2E_LEZ=1 ZXMR_E2E_DEMO=1 ZXMR_E2E_DIR=$run \
   TOKEN_BIN=$b/guests/token.bin ATA_BIN=$b/guests/ata.bin \
   "$root/module/e2e/logosctl.sh"
 
-log "the relayer and the operator: a block every ${interval}s, relayed, then each vault's duties (tools/demo-relay.sh)"
-setsid "$root/tools/demo-relay.sh" "$run" "$interval" > "$run/relay.log" 2>&1 < /dev/null &
+log "the miner and the operator: a block every ${interval}s, then each vault's duties (tools/demo-relay.sh)"
+OPERATOR=$((1 - bare)) setsid "$root/tools/demo-relay.sh" "$run" "$interval" > "$run/relay.log" 2>&1 < /dev/null &
 echo $! > "$run/relay.pid"
+
+if [ "$bare" = 1 ]; then
+  python3 - "$run/demo.json" "$(($(date +%s) - start))" << 'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+w, a = d["moneroWallets"], d.get("secondAccount") or {}
+base = d["dir"].rsplit("/run", 1)[0]
+print(f"""
+zXMR devnet (bare) up in {sys.argv[2]} s ({d['dir']}): the chains and the programs, nothing else
+
+  LEZ sequencer      {d['sequencer']}
+  LEZ wallet         {d['lezWallet']['home']}  (wallet_config.json, storage.json; empty password)
+  LEZ account        {d['account']}  (funded by LEZ's genesis: yours)
+  second account     {a.get('account')}  ({a.get('role')})
+  zxmr program       {d['programs']['zxmr']}  (image id {d['zxmrModuleConfig']['expectedImageId']})
+  attestation        {d['programs']['attestation']}  (image id {d['attestationImageId']}; FraudProof)
+  token / ata        {d['programs']['token']} / {d['programs']['ata']}
+  monerod (regtest)  {d['monerod']}, a block every 20 s
+  Monero wallets     password "{w['password']}", in {d['logosctlConfigDir']}/data/monero_wallet_core_module/<id>/wallets/
+                     depositor {w['depositor']['address']}
+                     reserve   {w['reserve']['address']}
+
+  zxmr_module configure        {json.dumps(d['zxmrModuleConfig'])}
+  monero_attestation_module    {json.dumps(d['attestationModuleConfig'])}
+
+  Next, in the app: Relay (stake, start relaying), Curate (open a market),
+  Operate (open a vault), Use (mint, redeem). See docs/demo.md.
+
+  mine:  tools/demo-mine.sh --dir {base} N
+  stop:  tools/demo-down.sh --dir {base}
+""")
+EOF
+  exit 0
+fi
 
 python3 - "$run/demo.json" "$(($(date +%s) - start))" << 'EOF'
 import json, sys
@@ -125,9 +175,17 @@ zXMR demo up in {sys.argv[2]} s ({d['dir']})
   deposit {n.get('deposit')} (native bond, 1 zXMR-2 minted), redemption {n.get('redemption')} (0.5 zXMR-2, paid and justified)
   market 2's native escrow     {n.get('escrow')}
 
+  proof of work      {"verified optimistically, by fraud proofs (FraudProof)" if d.get('pow') == 'FraudProof' else "devnet mode (Unchecked): headers taken as relayed"}
+  relayer            the account, in the daemon (autoRelay){'' if not d.get('watcher') else f'''
+  watcher            {d['watcher']['account']}  (a second daemon, autoWatch)
+                     LOGOSCTL_CONFIG_DIR={d['watcher']['logosctlConfigDir']} HOME={d['watcher']['home']}'''}
+
   zxmr_module configure        {json.dumps(d['zxmrModuleConfig'])}
   monero_attestation_module    {json.dumps(d['attestationModuleConfig'])}
+                               (Basecamp's: the watcher's account; the daemon relays with {json.dumps(d.get('relayerModuleConfig'))})
   logosctl                     LOGOSCTL_CONFIG_DIR={d['logosctlConfigDir']} HOME={d['home']} {d['logosctl']}
+
+  a false claim to challenge:  tools/demo-forge.sh --dir {d['dir'].rsplit('/run', 1)[0]}
 
   mine:  tools/demo-mine.sh --dir {d['dir'].rsplit('/run', 1)[0]} N
   stop:  tools/demo-down.sh --dir {d['dir'].rsplit('/run', 1)[0]}
