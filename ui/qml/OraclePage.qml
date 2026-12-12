@@ -144,7 +144,7 @@ Page {
     LogosText {
         objectName: "oracleUnread"
         Layout.fillWidth: true
-        visible: page.unread && page.client.oracleError === ""
+        visible: page.unread && page.client.oracleError === "" && page.client.setup === ""
         text: page.client.loading ? qsTr("Reading the oracle…") : qsTr("Not read yet: refresh to read it.")
         color: Theme.palette.textTertiary
     }

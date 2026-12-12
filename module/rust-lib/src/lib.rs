@@ -65,6 +65,30 @@ pub use wallet::{ReceivedOutput, Wallet};
 /// Errors cross the module boundary as text.
 pub type Result<T> = std::result::Result<T, String>;
 
+/// The codes an error starts with (`<code>: <text>`) when a program has no
+/// state on LEZ yet. They are states to set up, not failures, and the app
+/// shows a setup card for them instead of an error: the code is the
+/// interface, the text after it is for people.
+///
+/// The program is not on LEZ at the configured id (a fresh devnet, or
+/// settings that name a program of an older one).
+pub const NOT_DEPLOYED: &str = "not_deployed";
+/// The program is deployed, but nobody has initialized it.
+pub const NOT_INITIALIZED: &str = "not_initialized";
+/// LEZ answers nothing, for the program and for the configured account
+/// alike: no LEZ wallet is open in `lez_core`.
+pub const WALLET_CLOSED: &str = "wallet_closed";
+
+/// The code of an error that says a program is not set up yet, if it is one:
+/// `not_deployed`, `not_initialized`, `wallet_closed`, or
+/// `attestation_not_deployed` and `attestation_not_initialized` for the
+/// attestation program.
+pub fn absent_code(error: &str) -> Option<&str> {
+    let code = error.split_once(": ")?.0;
+    let base = code.strip_prefix("attestation_").unwrap_or(code);
+    [NOT_DEPLOYED, NOT_INITIALIZED, WALLET_CLOSED].contains(&base).then_some(code)
+}
+
 /// Monero's chain, through `monero_attestation_module`.
 pub trait Chain {
     /// A confirmed transaction with its inclusion proof, as the module's
@@ -695,19 +719,40 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     }
 
     /// The program's root: the bridge's globals, its admin and its token
-    /// programs.
+    /// programs. A program with none yet answers with an error that starts
+    /// with a code ([`absent_code`]): a state to set up, not a failure.
     pub fn root(&self) -> Result<Root> {
         let program = self.config.program()?;
-        let data = self.actor_state(&state_account(&program), &program)?.ok_or("the program is not initialized")?;
+        let data = self
+            .actor_state(&state_account(&program), &program)?
+            .ok_or_else(|| self.absent(&program, "the zXMR program", ""))?;
         borsh::from_slice(&data).map_err(|e| format!("program root: {e}"))
     }
 
+    /// The error for a program whose root holds no state: `<code>: <text>`,
+    /// with `prefix` before `not_deployed` and `not_initialized` (the
+    /// attestation's are `attestation_not_deployed`, ...). The code says
+    /// whether the program is not on LEZ, is there but not initialized, or
+    /// whether LEZ answers nothing at all (no wallet open): see
+    /// [`deploy::absent`].
+    fn absent(&self, program: &AccountId, what: &str, prefix: &str) -> String {
+        let id = hex::encode(program);
+        let code = deploy::absent(&self.lez, program, &self.config.account);
+        match code {
+            NOT_DEPLOYED => format!("{prefix}{code}: no program is deployed at {id}"),
+            NOT_INITIALIZED => format!("{prefix}{code}: {what} {id} is deployed but not initialized"),
+            _ => format!("{code}: LEZ gave no account at {id}: is the LEZ wallet open and synced?"),
+        }
+    }
+
     /// The root of the attestation program `attestation`: its chain's tip,
-    /// its published config and its stall history.
+    /// its published config and its stall history. One that is not deployed
+    /// or not initialized answers with an error that starts with a code
+    /// (`attestation_not_deployed`, `attestation_not_initialized`).
     pub fn attestation_head(&self, attestation: &AccountId) -> Result<AttestationHead> {
         let data = self
             .actor_state(&state_account(attestation), attestation)?
-            .ok_or_else(|| format!("attestation {} is not initialized", hex::encode(attestation)))?;
+            .ok_or_else(|| self.absent(attestation, "the attestation", "attestation_"))?;
         borsh::from_slice(&data).map_err(|e| format!("attestation root: {e}"))
     }
 
@@ -1011,6 +1056,8 @@ fn str_field<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -1019,6 +1066,116 @@ mod tests {
         let program: AccountId =
             bs58::decode("EwornqWAmnEj7yDozvNjSASzFdUmsmCZ5gBxen8JTUPu").into_vec().unwrap().try_into().unwrap();
         assert_eq!(bs58::encode(state_account(&program)).into_string(), "CuK5Qyh8oYUPTbTmN6Ji51Ah5qDkmucB8gFG32wjN9jX");
+    }
+
+    /// LEZ as the tests of "not set up yet" need it: the accounts it holds,
+    /// and nothing at all (as lez_core answers) for any other.
+    struct Accounts(std::collections::BTreeMap<String, Value>);
+
+    impl Lez for Accounts {
+        fn send(&self, _: Vec<String>, _: u64, _: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
+            Err("no sends".into())
+        }
+        fn account(&self, id: &str) -> Result<Value> {
+            Ok(self.0.get(id).cloned().unwrap_or(Value::Null))
+        }
+    }
+
+    struct Nothing;
+    impl Chain for Nothing {
+        fn evidence(&self, _: &str) -> Result<Evidence> {
+            Err("no chain".into())
+        }
+    }
+    impl Wallet for Nothing {
+        fn tx_key(&self, _: &str) -> Result<Vec<u8>> {
+            Err("no wallet".into())
+        }
+        fn received_outputs(&self) -> Result<Vec<ReceivedOutput>> {
+            Err("no wallet".into())
+        }
+        fn signed_key_images(&self) -> Result<Vec<(Hash, [u8; 64])>> {
+            Err("no wallet".into())
+        }
+        fn sign_with_spend_key(&self, _: &str, _: &str) -> Result<String> {
+            Err("no wallet".into())
+        }
+        fn view_secret(&self) -> Result<Hash> {
+            Err("no wallet".into())
+        }
+    }
+
+    /// A program that is not deployed, one deployed and not initialized, and
+    /// no wallet open each answer with a code of their own: states to set up,
+    /// told apart from a failure by the code alone.
+    #[test]
+    fn a_program_that_is_not_set_up_says_which_way() {
+        let program = [0x5a; 32];
+        let attestation = [0x6b; 32];
+        let me = hex::encode([0x71; 32]);
+        let loader = hex::encode(monero_attestation_types::loader::PROGRAM_LOADER);
+        let mut header = vec![0u8];
+        header.extend_from_slice(&[9; 32]);
+        header.extend_from_slice(&[7; 32]);
+        header.push(1);
+        let funded = json!({ "nonce": "0", "actor_states": [] });
+        let module = |accounts: &[(String, Value)]| Zxmr {
+            chain: Nothing,
+            wallet: Nothing,
+            lez: Accounts(accounts.iter().cloned().collect()),
+            config: Config { program_id: hex::encode(program), account: me.clone(), ..Config::default() },
+        };
+        let code = |e: Result<Root>| absent_code(&e.expect_err("an error")).map(str::to_owned);
+        let code_att = |m: &Zxmr<Nothing, Nothing, Accounts>| {
+            absent_code(&m.attestation_head(&attestation).expect_err("an error")).map(str::to_owned)
+        };
+
+        // A fresh devnet, or settings naming an old program: the wallet is
+        // open (LEZ answers for the account) and nothing is at the program.
+        let m = module(&[(me.clone(), funded.clone())]);
+        assert_eq!(code(m.root()).as_deref(), Some("not_deployed"));
+        assert_eq!(code_att(&m).as_deref(), Some("attestation_not_deployed"));
+        // An account there that is no program is not one either.
+        let m = module(&[
+            (hex::encode(program), json!({ "nonce": "0", "actor_states": [] })),
+            (me.clone(), funded.clone()),
+        ]);
+        assert_eq!(code(m.root()).as_deref(), Some("not_deployed"));
+
+        // The program's header is on LEZ, its root holds nothing.
+        let deployed = json!({ "nonce": "0", "actor_states": [{ "program": loader, "data": hex::encode(&header) }] });
+        let m = module(&[
+            (hex::encode(program), deployed.clone()),
+            (hex::encode(attestation), deployed),
+            (me.clone(), funded),
+        ]);
+        let e = m.root().err().unwrap();
+        assert!(e.starts_with("not_initialized: "), "{e}");
+        assert!(e.contains(&hex::encode(program)), "{e}");
+        assert_eq!(code_att(&m).as_deref(), Some("attestation_not_initialized"));
+
+        // LEZ answers nothing for anything: no wallet is open.
+        let m = module(&[]);
+        assert_eq!(code(m.root()).as_deref(), Some("wallet_closed"));
+        assert_eq!(code_att(&m).as_deref(), Some("wallet_closed"));
+    }
+
+    #[test]
+    fn only_the_codes_are_states_to_set_up() {
+        for e in [
+            "not_deployed: no program is deployed at ab",
+            "not_initialized: the zXMR program ab is deployed but not initialized",
+            "wallet_closed: LEZ gave no account",
+            "attestation_not_deployed: no program is deployed at ab",
+            "attestation_not_initialized: the attestation ab is deployed but not initialized",
+        ] {
+            assert!(absent_code(e).is_some(), "{e}");
+        }
+        for e in
+            ["program root: bad", "refused: Unauthorized", "the program is not initialized", "lez_core: timeout: x", ""]
+        {
+            assert_eq!(absent_code(e), None, "{e}");
+        }
     }
 
     #[test]

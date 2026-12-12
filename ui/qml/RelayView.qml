@@ -13,6 +13,7 @@ Item {
 
     required property ZxmrClient client
     signal settingsRequested()
+    signal deployRequested()
 
     // 0 Headers, 1 Disputes, 2 Oracle.
     property int section: 0
@@ -43,6 +44,7 @@ Item {
         HeadersPage {
             client: view.client
             onSettingsRequested: view.settingsRequested()
+            onDeployRequested: view.deployRequested()
             onDisputeRequested: claim => view.show("disputes", claim)
         }
         DisputesPage {
@@ -50,6 +52,7 @@ Item {
             client: view.client
             focusClaim: view.focusClaim
             onSettingsRequested: view.settingsRequested()
+            onDeployRequested: view.deployRequested()
         }
         OraclePage {
             id: oracle

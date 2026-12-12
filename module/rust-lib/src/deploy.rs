@@ -119,9 +119,32 @@ pub fn segments_of(binary: &[u8]) -> Result<usize> {
 }
 
 /// A program's id on the chain: its header, if the account holds one.
-fn header_on_chain(lez: &impl Lez, account: &str) -> Result<Option<monero_attestation_types::loader::ProgramHeader>> {
+pub(crate) fn header_on_chain(
+    lez: &impl Lez,
+    account: &str,
+) -> Result<Option<monero_attestation_types::loader::ProgramHeader>> {
     let data = verify::loader_state(lez, &hash(account)?)?;
     Ok(program_header(&data))
+}
+
+/// Why `program`'s root account holds no state: [`crate::NOT_INITIALIZED`]
+/// when its header is on LEZ (it is deployed), [`crate::NOT_DEPLOYED`] when
+/// LEZ has an account there that is no program, or nothing there while it
+/// does answer for `account`, and [`crate::WALLET_CLOSED`] when it answers
+/// for neither (lez_core answers nothing while no wallet is open, and for an
+/// account it does not hold alike: the wallet's own account tells them
+/// apart).
+pub fn absent(lez: &impl Lez, program: &AccountId, account: &str) -> &'static str {
+    match header_on_chain(lez, &hex::encode(program)) {
+        Ok(Some(_)) => crate::NOT_INITIALIZED,
+        Ok(None) => crate::NOT_DEPLOYED,
+        Err(_) => match hash(account) {
+            Ok(a) if lez.account(&hex::encode(a)).map_or(true, |v| v.is_null()) => crate::WALLET_CLOSED,
+            // LEZ answers for the account (the wallet is open), or there is
+            // no account configured to ask about: nothing at the program.
+            _ => crate::NOT_DEPLOYED,
+        },
+    }
 }
 
 /// Make the accounts of a deploy of `program` from the file `path` and keep

@@ -20,6 +20,7 @@ Page {
     // A claim (hex) to show first: from a flagged row of the Headers table.
     property string focusClaim: ""
     signal settingsRequested()
+    signal deployRequested()
 
     readonly property bool unset: !client.attestationProgram && client.attestationError === ""
     readonly property var head: client.attestation
@@ -79,11 +80,25 @@ Page {
     property string challengeError: ""
     property bool challenging: false
 
+    // The attestation program is not deployed or initialized: a state to
+    // set up, not an error. (No LEZ wallet open is the app-wide card's.)
+    SetupCard {
+        objectName: "attestationSetup"
+        visible: page.client.attestationSetup !== "" && !page.unset
+        client: page.client
+        attestation: true
+        code: page.client.attestationSetup
+        program: page.client.attestationProgram
+        onSettingsRequested: page.settingsRequested()
+        onDeployRequested: page.deployRequested()
+        onRetryRequested: page.client.refresh()
+    }
+
     LogosStateView {
         objectName: "disputesState"
         Layout.fillWidth: true
         Layout.preferredHeight: 240
-        visible: page.fraud === null
+        visible: page.fraud === null && page.client.attestationNeeds === ""
         kind: page.head === null && !page.unset && page.client.attestationError !== "" ? LogosStateView.Error : LogosStateView.Empty
         title: page.unset ? qsTr("No attestation configured")
              : page.head === null ? (page.client.attestationError !== "" ? qsTr("Could not read the attestation") : qsTr("Not read yet"))
