@@ -24,7 +24,14 @@
 #   monero_attestation_module, the depositor wallet's transaction key) and
 #   registers its key image (the reserve wallet's signed key image): zXMR is
 #   minted. Then it lists the records (`records`, `list`) and reads the token
-#   and the depositor's balance (`token`).
+#   and the depositor's balance (`token`). Then a redemption: the depositor
+#   asks for 0.5 XMR to the depositor wallet (`request_redemption`: 0.5 zXMR
+#   burned), and a round of tools/demo-operator.sh, the operator's node, pays
+#   it from the reserve wallet; once relayed with the market's confirmations,
+#   the next round justifies the spend (`justify_spend`: OpenJustification,
+#   ClaimSpendOutput for the payment and the change, RegisterChangeKeyImage,
+#   SettleJustification); the redemption is Paid and the depositor wallet
+#   holds the output.
 #
 # Inputs (environment). The modules come one of two ways:
 #   MODULES     a modules tree (`nix build ./module#e2e`: zxmr_module and its dependencies,
@@ -59,6 +66,9 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+# log, die, call, get, check, zxmr, att, job, wallet_open/_synced/_close, mine.
+# shellcheck source=module/e2e/lib.sh
+. "$here/lib.sh"
 root=$(cd "$here/../.." && pwd)
 if [ -n "${ZXMR_E2E_DIR:-}" ]; then
   mkdir -p "$ZXMR_E2E_DIR"
@@ -71,8 +81,6 @@ DEMO=${ZXMR_E2E_DEMO:-0}
 PW=pw
 pids=()
 
-log() { printf '\n== %s\n' "$*" >&2; }
-die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 cleanup() {
   status=$?
@@ -158,84 +166,6 @@ export LOGOSCTL_CONFIG_DIR=$work/session
 export HOME=$work/home   # the daemon's package downloader keeps state in $HOME
 mkdir -p "$LOGOSCTL_CONFIG_DIR" "$HOME"
 C=$LOGOSCTL
-
-# call <module> <method> [args...]: the method's result, a module's JSON
-# string parsed, on stdout; a refusal (exit 4) or an { ok: false } reply fails.
-call() {
-  local out
-  out=$("$C" --json --timeout "${CALL_TIMEOUT:-60000}" call "$@" 2>&1) || die "call $*: $out"
-  python3 -c '
-import json, sys
-out = json.loads(sys.argv[1])
-r = out.get("result", out)
-if isinstance(r, str):
-    try:
-        r = json.loads(r)
-    except ValueError:
-        pass
-if isinstance(r, dict) and (r.get("ok") is False or r.get("success") is False):
-    sys.exit("refused: " + json.dumps(r))
-print(json.dumps(r))
-' "$out" || die "call $*: $out"
-}
-
-# get <json> <python expression on r>
-get() { python3 -c 'import json,sys; r=json.loads(sys.argv[1]); v=eval(sys.argv[2]); print(v if isinstance(v,str) else json.dumps(v))' "$1" "$2"; }
-
-check() { # check <what> <json> <python condition on r>
-  python3 -c 'import json,sys; r=json.loads(sys.argv[1]); sys.exit(0 if eval(sys.argv[2]) else 1)' "$2" "$3" \
-    || die "$1: $3 does not hold for $2"
-  echo "ok: $1" >&2
-}
-
-# zxmr <method> [args...]: a zxmr_module result (`{ ok, result }` unwrapped).
-zxmr() { get "$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} call zxmr_module "$@")" 'r["result"]'; }
-
-# att <method> [args...]: a monero_attestation_module result, likewise.
-att() { get "$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} call monero_attestation_module "$@")" 'r["result"]'; }
-
-# job <kind> <params json>: run a wallet module job to the end; its result.
-job() {
-  local j id rc s
-  j=$(call monero_wallet_core_module startJob "$1" "json:$2")
-  id=$(get "$j" 'r["value"]["jobId"]'); rc=$(get "$j" 'r["value"]["receipt"]')
-  for _ in $(seq 300); do
-    s=$(call monero_wallet_core_module jobStatus "$id" "$rc")
-    case $(get "$s" 'r["state"]') in done) break ;; failed) die "job $1: $s" ;; esac
-    sleep 1
-  done
-  [ "$(get "$s" 'r["state"]')" = done ] || die "job $1 did not finish: $s"
-  get "$(call monero_wallet_core_module jobResult "$id" "$rc")" 'r.get("value")'
-}
-
-wallet_open() { # wallet_open <name>, waiting until it has synced to the node's height
-  job open_wallet "{\"name\":\"$1\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
-  wallet_synced
-}
-
-wallet_synced() {
-  local h st
-  h=$(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')
-  for _ in $(seq 120); do
-    st=$(call monero_wallet_core_module status)
-    if [ "$(get "$st" 'r.get("synchronized", False) and r.get("walletHeight", 0) >= '"$h")" = true ]; then
-      return 0
-    fi
-    sleep 1
-  done
-  die "wallet not synced to $h: $st"
-}
-
-wallet_close() { job close_wallet '{}' > /dev/null; }
-
-mine() { # mine <blocks> <address>, in batches the node module's request timeout allows
-  local left=$1 n
-  while [ "$left" -gt 0 ]; do
-    n=$((left < 50 ? left : 50))
-    call monero_node_module generateblocks regtest "$2" "$n" > /dev/null
-    left=$((left - n))
-  done
-}
 
 # ------------------------------------------------------------------ monerod
 log "regtest monerod"
@@ -342,7 +272,8 @@ for f in home.glob("*.json"):
         c["block_create_timeout"] = "2s"
         f.write_text(json.dumps(c, indent=2))
 EOF
-  spawn sequencer "$SEQUENCER" start "$work/seq" --rpc-listen-address "127.0.0.1:$SEQ_PORT"
+  spawn sequencer "$SEQUENCER" start "$work/seq" --rpc-listen-address "127.0.0.1:$SEQ_PORT" \
+    --metrics-listen-address "127.0.0.1:${SEQ_METRICS_PORT:-$(free_port)}"
   wait_for sequencer 60 curl -fs -X POST -H 'content-type: application/json' \
     -d '{"jsonrpc":"2.0","id":1,"method":"getLastBlockId","params":[]}' "http://127.0.0.1:$SEQ_PORT"
 
@@ -474,6 +405,32 @@ if [ "$LEZ" = 1 ]; then
   check "list vault" "$(zxmr list vault)" "[v['id'] for v in r] == [$VAULT] and r[0]['reserve_address'] == '$RESERVE' and r[0]['operator'] == '$ME'"
   token=$(zxmr token 1 str:)
   check "the depositor holds 1.5 zXMR-1" "$token" "r['holdingExists'] and r['balance'] == '1500000000000' and r['supply'] == '1500000000000' and r['name'] == 'zXMR market 1'"
+
+  log "zxmr_module: a redemption of 0.5 zXMR-1 to the depositor wallet (the zXMR burned)"
+  REDEEM=500000000000
+  red=$(zxmr submit "str:{\"op\":\"request_redemption\",\"vault\":$VAULT,\"amount\":\"$REDEEM\",\"address\":\"$DEPOSITOR\"}")
+  check "redemption requested" "$red" '"id" in r'
+  REDEMPTION=$(get "$red" 'r["id"]')
+  check "0.5 zXMR-1 burned" "$(zxmr token 1 str:)" "r['balance'] == '1000000000000' and r['supply'] == '1000000000000'"
+
+  log "the operator's duties (tools/demo-operator.sh): pay it from the reserve, then justify the spend"
+  export C PW OPERATOR_VAULT=$VAULT OPERATOR_RESERVE=$RESERVE OPERATOR_STATE=$work/operator-state.json
+  mine 10 "$DEPOSITOR" # the reserve's output unlocks after 10 blocks
+  "$root/tools/demo-operator.sh" >&2
+  PAYTX=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$OPERATOR_STATE" "$REDEMPTION")
+  [ -n "$PAYTX" ] || die "the operator did not pay redemption $REDEMPTION"
+  echo "ok: the reserve paid redemption $REDEMPTION in $PAYTX" >&2
+  mine 3 "$DEPOSITOR"
+  check "headers relayed" "$(CALL_TIMEOUT=1800000 att relay 50)" "r['to'] == $(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')"
+  "$root/tools/demo-operator.sh" >&2
+  check "redemption paid and justified" "$(zxmr get redemption "$REDEMPTION")" "'Paid' in r['status']"
+  check "the vault owes nothing and holds the change" "$(zxmr get vault "$VAULT")" "int(r['to_be_redeemed']) == 0 and int(r['issued']) == 1000000000000 and 0 < int(r['held']) < 1000000000000"
+
+  log "wallet module: the depositor wallet received the redemption"
+  wallet_close
+  wallet_open depositor
+  outs=$(call monero_wallet_core_module receivedOutputs)
+  check "depositor output of 0.5 XMR" "$outs" 'any(o["amount"] == "'"$REDEEM"'" and o["txid"] == "'"$PAYTX"'" for o in r["value"])'
 fi
 
 log "all checks passed"
@@ -505,6 +462,7 @@ if setup:
         "attestationImageId": setup.get("attestationImageId"),
         "attestationConfig": setup.get("attestationConfig"),
         "market": 1, "vault": int("${VAULT:-0}"), "deposit": int("${DEPOSIT:-0}"),
+        "redemption": int("${REDEMPTION:-0}"),
         "zxmrModuleConfig": {"network": "regtest", "programId": setup["zxmr"], "stateAccount": "",
                              "account": "${ME:-}"},
         "attestationModuleConfig": {"network": "regtest", "account": "${ME:-}",

@@ -92,7 +92,7 @@ ZXMR_E2E_LEZ=1 ZXMR_E2E_DEMO=1 ZXMR_E2E_DIR=$run \
   TOKEN_BIN=$b/guests/token.bin ATA_BIN=$b/guests/ata.bin \
   "$root/module/e2e/logosctl.sh"
 
-log "the relayer: a block every ${interval}s, relayed (tools/demo-relay.sh)"
+log "the relayer and the operator: a block every ${interval}s, relayed, then the vault's duties (tools/demo-relay.sh)"
 setsid "$root/tools/demo-relay.sh" "$run" "$interval" > "$run/relay.log" 2>&1 < /dev/null &
 echo $! > "$run/relay.pid"
 
@@ -113,7 +113,8 @@ zXMR demo up in {sys.argv[2]} s ({d['dir']})
   Monero wallets     reserve (operator), depositor (user); password "{w['password']}"
                      reserve   {w['reserve']['address']}
                      depositor {w['depositor']['address']}
-  market 1, vault {d['vault']}, deposit {d['deposit']} (1.5 zXMR-1 minted to the account)
+  market 1, vault {d['vault']}, deposit {d['deposit']} (1.5 zXMR-1 minted to the account),
+  redemption {d.get('redemption')} (0.5 zXMR-1 burned, paid to the depositor wallet and justified)
 
   zxmr_module configure        {json.dumps(d['zxmrModuleConfig'])}
   monero_attestation_module    {json.dumps(d['attestationModuleConfig'])}

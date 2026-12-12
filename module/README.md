@@ -298,10 +298,12 @@ for the attestation module and the e2e trees.
 * Basecamp loads it with the zXMR app (`nix run ../ui`), but the app has
   not run against a deployed bridge in Basecamp: `../tools/demo-up.sh` now
   runs one locally ([../docs/demo.md](../docs/demo.md)).
-* `justify_spend` and `report_spend` call `monero_attestation_module.evidence`
-  only in the regtest test's stand-in for that module (the same calls on
-  monerod, the evidence passed as its borsh); `prove_deposit` calls the real
-  one in `lez-e2e`.
+* `report_spend` calls `monero_attestation_module.evidence` only in the
+  regtest test's stand-in for that module (the same calls on monerod, the
+  evidence passed as its borsh); `prove_deposit` and `justify_spend` call the
+  real one in `lez-e2e`, whose run goes on to a redemption paid from the
+  reserve wallet and justified by `../tools/demo-operator.sh`, the operator's
+  duties as a node would do them.
 * Relayer links (which relayers serve a curator's or an operator's markets),
   a watcher and fraud-proof reads come in logos-monero-attestation, not
   here.

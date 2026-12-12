@@ -1083,10 +1083,6 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
 
 ### Not done
 
-* A redemption through the token programs on a sequencer: the smoke run and
-  the module's end-to-end run cover a full deposit (`ProveDeposit`,
-  `RegisterDepositKeyImage`, zXMR minted) and stakes, collateral and bonds in
-  and out, and the program tests cover burning on an emulated token program.
 * The on-chain check of the attestation's image id: the bridge records it
   as the curator declared it. The curator checks it off-chain before
   opening a market, and anyone can re-check it: the program header (image
