@@ -6,6 +6,7 @@ import Logos.Controls
 import Logos.Layouts
 
 import "Zxmr.js" as Z
+import "Stakes.js" as S
 
 // Relay · Headers: Monero's chain tip beside the one attested on LEZ, the
 // last heights as a double list (Monero's block, and what LEZ holds there
@@ -22,6 +23,8 @@ Page {
     required property ZxmrClient client
     signal settingsRequested()
     signal deployRequested()
+    // The Stakes page, from the push controls when they wait for a stake.
+    signal stakesRequested()
     // A flagged row's claim (hex): its entry on Disputes.
     signal disputeRequested(string claim)
 
@@ -255,7 +258,7 @@ Page {
         sourceComponent: LogosToolTip { text: parent ? parent.text : ""; visible: true; openOnLongPress: false }
     }
 
-    PushCard { client: page.client }
+    PushCard { client: page.client; onStakesRequested: page.stakesRequested(); onSettingsRequested: page.settingsRequested() }
 
     Card {
         objectName: "headersCard"
@@ -409,7 +412,7 @@ Page {
         Field {
             visible: page.fraud !== null
             label: qsTr("Relayer stake")
-            value: page.fraud ? qsTr("%1 native units; a challenger's bond %2").arg(Z.group(String(page.fraud.stake))).arg(Z.group(String(page.fraud.challenger_bond))) : ""
+            value: page.fraud ? qsTr("%1; a challenger's bond %2 each").arg(S.lgo(page.fraud.stake)).arg(S.lgo(page.fraud.challenger_bond)) : ""
         }
         Field {
             visible: page.fraud !== null

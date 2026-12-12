@@ -73,10 +73,13 @@ QList<Method> core()
         {kAttestation, QStringLiteral("place"), {A::Text, A::Text}},
         // v0.3.4: what the attestation holds at each height (at most 32).
         {kAttestation, QStringLiteral("headers"), {A::Text, A::Count, A::Count}},
-        // Relay · Headers: pushing headers by hand, and the stake it needs.
+        // Relay · Headers: pushing headers by hand, and the stake it needs (Stakes manages it).
         {kAttestation, QStringLiteral("push_headers"), {A::Count}},
         {kAttestation, QStringLiteral("relayer"), {A::Text, A::Text}},
         {kAttestation, QStringLiteral("stake"), {}},
+        // Relay · Stakes: start leaving (no new claims), then take the stake back once the wait has run.
+        {kAttestation, QStringLiteral("unstake"), {}},
+        {kAttestation, QStringLiteral("withdraw"), {}},
         // lez_core, reads only: the wallet's accounts, for the account picker (a role's own
         // account) and each one's balance (account hex, is_public). It never signs or sends here.
         {kLez, QStringLiteral("list_accounts"), {}},

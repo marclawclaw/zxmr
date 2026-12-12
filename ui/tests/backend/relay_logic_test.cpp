@@ -120,6 +120,10 @@ private slots:
         QVERIFY(!read(kAtt, QStringLiteral("push_headers"), QStringLiteral("[-1]")).error.isEmpty());
         QVERIFY(read(kAtt, QStringLiteral("relayer"), QStringLiteral("[\"\", \"\"]")).error.isEmpty());
         QVERIFY(read(kAtt, QStringLiteral("stake"), QStringLiteral("[]")).error.isEmpty());
+        // The Stakes page: leaving, then withdrawing; neither takes an argument.
+        QVERIFY(read(kAtt, QStringLiteral("unstake"), QStringLiteral("[]")).error.isEmpty());
+        QVERIFY(read(kAtt, QStringLiteral("withdraw"), QStringLiteral("[]")).error.isEmpty());
+        QVERIFY(!read(kAtt, QStringLiteral("withdraw"), QStringLiteral("[\"x\"]")).error.isEmpty());
         const Call range = read(kNode, QStringLiteral("raw_json_rpc"),
                                 QStringLiteral("[\"regtest\", \"get_block_headers_range\", "
                                                "\"{\\\"start_height\\\":3412081,\\\"end_height\\\":3412090}\"]"));
@@ -192,8 +196,7 @@ private slots:
             {kZxmr, QStringLiteral("justify_spend")},
             {kZxmr, QStringLiteral("get")},                     // real, but not one the view makes
             {kAtt, QStringLiteral("relay")},
-            {kAtt, QStringLiteral("unstake")},                  // not offered yet
-            {kAtt, QStringLiteral("withdraw")},
+            {kAtt, QStringLiteral("set_acts_for")},             // not offered yet
             {kNode, QStringLiteral("generateblocks")},
             {QStringLiteral("lez_core"), QStringLiteral("open")},
             // lez_core is read only here: it never creates accounts, signs or sends.
