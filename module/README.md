@@ -154,7 +154,7 @@ installable where the module is, and
 
 * the backend's fork is in no catalogue: CI's `logosctl` job installs
   `monero_wallet_core_module` 0.0.1 and `lez_core` from the
-  fryorcraken-modules catalogue, which has no `monero_wallet_backend`, so
+  marclawclaw-modules catalogue, which has no `monero_wallet_backend`, so
   listing it would stop that core from loading this module;
 * the backend's fork needs `monero_wallet_core_module` at the fork's
   `automation` branch (`0e0664f`, version 0.0.2, which adds the
@@ -260,8 +260,8 @@ Or, as CI's `logosctl` job does, with only this module and
 `monero_attestation_module` built: the script installs `monero_node_module`
 and `tor_module` from the official catalogue, the wallet fork (0.0.1) and
 `lez_core` 0.8.1 from
-[fryorcraken's catalogue](https://github.com/fryorcraken/logos-modules)
-(downloaded with `logosctl package download --catalog fryorcraken-modules`,
+[marclawclaw's catalogue](https://github.com/marclawclaw/logos-modules)
+(downloaded with `logosctl package download --catalog marclawclaw-modules`,
 since the official catalogue has upstream's wallet module and `lez_core`
 0.8.0 under the same names), then those two (no catalogue has
 `monero_attestation_module` yet):
@@ -269,8 +269,8 @@ since the official catalogue has upstream's wallet module and `lez_core`
 ```sh
 nix build .#lgx-portable -o zxmr-lgx
 nix build 'github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module#lgx-portable' -o att-lgx
-CATALOGS=https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json \
-CATALOG_DOWNLOADS="fryorcraken-modules:monero_wallet_core_module:0.0.1 fryorcraken-modules:lez_core:0.8.1" \
+CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
+CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1 marclawclaw-modules:lez_core:0.8.1" \
 PACKAGES= ATTESTATION_LGX=$(echo att-lgx/*.lgx) ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
 ```
 

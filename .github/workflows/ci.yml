@@ -102,7 +102,7 @@ jobs:
     # zxmr_module inside a real Logos core (module/e2e/logosctl.sh): logosctl
     # 0.4.0 (release, checked against its SHA-256) installs monero_node_module
     # and tor_module from the official catalogue, monero_wallet_core_module
-    # 0.0.1 (marclawclaw's fork) and lez_core 0.8.1 from the fryorcraken-modules
+    # 0.0.1 (marclawclaw's fork) and lez_core 0.8.1 from the marclawclaw-modules
     # catalogue, then monero_attestation_module (logos-monero-attestation
     # v0.1.0, the rev module/flake.lock pins) and zxmr_module, built here and
     # cached on their sources (nix is installed only on a miss), against
@@ -144,10 +144,10 @@ jobs:
       - run: tools/install-monero.sh "$HOME/monero" && echo "$HOME/monero" >> "$GITHUB_PATH"
       - name: End to end through logosctl
         env:
-          CATALOGS: https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json
+          CATALOGS: https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json
           CATALOG_DOWNLOADS: >-
-            fryorcraken-modules:monero_wallet_core_module:0.0.1
-            fryorcraken-modules:lez_core:0.8.1
+            marclawclaw-modules:monero_wallet_core_module:0.0.1
+            marclawclaw-modules:lez_core:0.8.1
           PACKAGES: ""
         run: |
           ATTESTATION_LGX=$HOME/e2e/attestation/monero_attestation_module.lgx \
