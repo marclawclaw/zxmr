@@ -332,7 +332,9 @@ EOF
   log "zxmr_module: a vault, the reserve wallet signing"
   wallet_close
   wallet_open reserve
-  check "reserve message names the market" "$(zxmr reserve_message 1)" '"market" in r or len(r) > 20'
+  msg=$(zxmr reserve_message 1)
+  [[ $msg == *"$ME"* ]] || die "the reserve message does not name the operator: $msg"
+  echo "ok: reserve message: $msg" >&2
   vault=$(zxmr register_vault 1 0 "$RESERVE" str:10000000000 'str:{"bond_bps":100,"operator_fee_bps":0}' "$PW")
   check "vault registered" "$vault" '"id" in r'
   VAULT=$(get "$vault" 'r["id"]')
@@ -361,7 +363,7 @@ check "evidence for the payment" "$ev" 'r is not None'
 
 if [ "$LEZ" = 1 ]; then
   log "zxmr_module: relay the headers, prove the deposit"
-  relayed=$(zxmr relay 50)
+  relayed=$(CALL_TIMEOUT=1800000 zxmr relay 50)   # a message per header
   check "headers relayed" "$relayed" "r['to'] == $(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')"
   check "deposit proven" "$(zxmr prove_deposit "$DEPOSIT" "$TXID" "$RESERVE" str: "$PW")" 'r is not None'
 fi
