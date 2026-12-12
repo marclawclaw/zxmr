@@ -1,6 +1,7 @@
 import QtQuick
 
 import "Zxmr.js" as Z
+import "Stakes.js" as S
 
 // Every call the view makes to zxmr_module and monero_attestation_module
 // goes through here, and what it read is kept here: the modules' configs, the
@@ -420,13 +421,16 @@ QtObject {
                 readVerification(then)
                 return
             }
-            callModule(attestationModule, "attestation", [""], function (err2, att) {
-                client.attestation = err2 ? null : att
-                setAttestationError(err2)
-                readDisputes(function () {
-                    readStanding(function () {
-                    if (headersWanted) readHeaders(function () { readVerification(then) })
-                    else readVerification(then)
+            // Watching is always on; then the attestation, its disputes and the stake.
+            ensureWatching(function () {
+                callModule(attestationModule, "attestation", [""], function (err2, att) {
+                    client.attestation = err2 ? null : att
+                    setAttestationError(err2)
+                    readDisputes(function () {
+                        readStanding(function () {
+                            if (headersWanted) readHeaders(function () { readVerification(then) })
+                            else readVerification(then)
+                        })
                     })
                 })
             })
@@ -435,15 +439,30 @@ QtObject {
 
     // The configured account's stake on a FraudProof attestation
     // (`relayer("", "")`: { staked, amount, status, pending, … }); null on
-    // an Unchecked one, or without an account.
+    // an Unchecked one, or without an account. And the account's native
+    // balance (lez_core, read only), which stakes and bonds are paid from:
+    // null until read.
     property var standing: null
+    property var accountBalance: null
     function readStanding(then) {
-        if (!fraudProof || !attestationConfig.account) { client.standing = null; then(); return }
+        if (!fraudProof || !attestationConfig.account) { client.standing = null; client.accountBalance = null; then(); return }
         callModule(attestationModule, "relayer", ["", ""], function (err, r) {
             client.standing = err ? null : r
-            then()
+            callModule("lez_core", "get_balance", [attestationConfig.account, true], function (err2, b) {
+                client.accountBalance = err2 || b === null || b === undefined ? null : String(b)
+                then()
+            })
         })
     }
+
+    // The stake and the readiness the Relay pages share (Stakes.js).
+    readonly property var stakeState: S.stakeState(standing, fraudParams, now, attestationMs)
+    readonly property var readiness: ({
+        account: attestationConfig.account || "", fraud: fraudParams, standing: stakeState,
+        balance: accountBalance, autoRelay: autoRelay
+    })
+    readonly property var pushReady: S.pushReadiness(readiness)
+    readonly property var challengeReady: S.challengeReadiness(readiness)
 
     // ── Pushing headers (Relay) ──────────────────────────────────────────
 
@@ -456,11 +475,48 @@ QtObject {
     readonly property bool needsStake: fraudProof && !(standing && standing.staked && standing.status === "active")
     property bool pushing: false
 
+    // Watching for forged claims is always on: checking a claim costs
+    // nothing (the module compares it with its own Monero node and checks the
+    // proof of work itself), only challenging costs a bond, and that stays a
+    // person's action. So the module's `autoWatch` is switched on whenever an
+    // attestation is configured, once for each program (a refused change is
+    // kept in `watchError`, not tried again in a loop).
+    property string watchEnsured: ""
+    property string watchError: ""
+    function ensureWatching(then) {
+        const program = attestationProgram
+        if (!program || attestationConfig.autoWatch === true || watchEnsured === program) { then(); return }
+        watchEnsured = program
+        const att = Object.assign({}, attestationConfig, { autoWatch: true })
+        callModule(attestationModule, "configure", [JSON.stringify(att)], function (err) {
+            client.watchError = err || ""
+            if (!err) client.attestationConfig = att
+            then()
+        })
+    }
+
     // Stake the configured account (a person's decision: the page confirms
     // the amount first): `stake()`, `{ amount }`.
     function stake(done) {
         callModule(attestationModule, "stake", [], function (err, r) {
             if (!err) submitted("stake", r)
+            readStanding(function () { done(err, r) })
+        }, 0)
+    }
+
+    // Start leaving (a person's decision): no new claims; the stake can be
+    // withdrawn once the wait has run and no claim of the account is pending.
+    function unstake(done) {
+        callModule(attestationModule, "unstake", [], function (err, r) {
+            if (!err) submitted("unstake", r)
+            readStanding(function () { done(err, r) })
+        }, 0)
+    }
+
+    // Withdraw the stake back to the account: `{ amount }`.
+    function withdraw(done) {
+        callModule(attestationModule, "withdraw", [], function (err, r) {
+            if (!err) submitted("withdraw", r)
             readStanding(function () { done(err, r) })
         }, 0)
     }
@@ -481,7 +537,7 @@ QtObject {
     }
 
     // Turn the module's own loops on or off, keeping its other settings:
-    // `{ autoRelay }` or `{ autoWatch }`.
+    // `{ autoRelay }`.
     function setAuto(change, done) {
         const att = Object.assign({}, attestationConfig, change)
         callModule(attestationModule, "configure", [JSON.stringify(att)], function (err) {

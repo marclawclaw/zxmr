@@ -7,13 +7,17 @@ import Logos.Controls
 import Logos.Layouts
 
 import "Zxmr.js" as Z
+import "Stakes.js" as S
 
 // Relay · Disputes, a FraudProof attestation's: headers are verified
-// optimistically, and a watcher (monero_attestation_module with autoWatch)
-// checks every pending claim against RandomX and its node's chain and lists
-// the false ones (`suspicious_headers("")`). It never challenges on its own:
-// a person does, here, and from then on the module plays every round
-// (`disputes()`); a round missed loses the bond.
+// optimistically, and the module's watcher (autoWatch, always on while an
+// attestation is configured: ZxmrClient.ensureWatching) checks every pending
+// claim against RandomX and its node's chain and lists the false ones
+// (`suspicious_headers("")`). Checking costs nothing; challenging posts a
+// bond, so it never challenges on its own: a person does, here, and from then
+// on the module plays every round (`disputes()`); a round missed loses the
+// bond. Without the balance for a bond the Challenge button is greyed out,
+// with why and a link to Stakes.
 Page {
     id: page
 
@@ -22,6 +26,8 @@ Page {
     property string focusClaim: ""
     signal settingsRequested()
     signal deployRequested()
+    // The Stakes page, when a challenge waits for the bond.
+    signal stakesRequested()
 
     readonly property bool unset: !client.attestationProgram && client.attestationError === ""
     readonly property var head: client.attestation
@@ -70,7 +76,6 @@ Page {
     function outcomeTone(d) {
         return d.outcome === "won" ? "ok" : d.outcome === "lost" ? "bad" : d.outcome === "closed" ? "info" : "wait"
     }
-    function units(v) { return Z.group(String(v || "0")) }
     function mine(claim) {
         return page.client.disputes.some(d => Z.hex(d.claim) === Z.hex(claim) && d.role === "challenger")
     }
@@ -126,38 +131,41 @@ Page {
 
     // ── Suspicious claims ────────────────────────────────────────────────
 
-    // The module's own watcher: it checks every pending claim and lists the
-    // false ones here; challenging stays a person's decision.
+    // The module's own watcher: it is always on, not a choice. It checks
+    // every pending claim and lists the false ones here; challenging stays a
+    // person's decision.
     Card {
         objectName: "watchCard"
         visible: page.fraud !== null
-        property string error: ""
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.spacing.medium
-            LogosSwitch {
-                objectName: "autoWatchSwitch"
-                checked: page.client.autoWatch
-                onToggled: {
-                    const on = checked
-                    checked = Qt.binding(() => page.client.autoWatch)
-                    page.client.setAuto({ autoWatch: on }, function (err) { watchError.text = err || "" })
-                }
+            Tone {
+                objectName: "watchTone"
+                text: page.client.watchError !== "" ? qsTr("Not watching") : qsTr("Watching")
+                tone: page.client.watchError !== "" ? "bad" : "ok"
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
-                LogosText { text: qsTr("Watch for forged claims"); font.weight: Theme.typography.weightBold }
+                LogosText { text: qsTr("Your node checks every header claim"); font.weight: Theme.typography.weightBold }
                 LogosText {
                     Layout.fillWidth: true
-                    text: qsTr("Your node checks every pending header claim against your Monero node and RandomX, and lists the false ones below. It never challenges on its own: you do.")
+                    text: qsTr("It compares each pending claim with your Monero node and checks its proof of work with RandomX, and lists the false ones below. Checking costs nothing; only a challenge posts a bond, and you start each challenge yourself.")
                     color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
                 }
             }
         }
-        LogosText { id: watchError; Layout.fillWidth: true; visible: text !== ""; color: Theme.palette.error; wrapMode: Text.Wrap }
+        LogosText {
+            objectName: "watchError"
+            Layout.fillWidth: true
+            visible: page.client.watchError !== ""
+            text: qsTr("Watching could not be switched on in monero_attestation_module: %1").arg(page.client.watchError)
+            color: Theme.palette.error
+            wrapMode: Text.Wrap
+        }
     }
 
     Card {
@@ -247,10 +255,9 @@ Page {
                         spacing: Theme.spacing.medium
                         LogosButton {
                             objectName: "challengeButton" + entry.index
-                            enabled: !entry.started && !page.challenging && page.client.attestationConfig.account !== undefined
-                                     && page.client.attestationConfig.account !== ""
+                            enabled: !entry.started && !page.challenging && page.client.challengeReady.ok
                             text: entry.started ? qsTr("Challenged")
-                                : qsTr("Challenge · bond %1").arg(page.units(entry.modelData.challengeBond))
+                                : qsTr("Challenge · bond %1").arg(S.lgo(entry.modelData.challengeBond))
                             onClicked: {
                                 page.challengeTarget = entry.modelData
                                 page.challengeError = ""
@@ -264,6 +271,32 @@ Page {
                             color: Theme.palette.textTertiary
                             font.pixelSize: Theme.typography.secondaryText
                             wrapMode: Text.Wrap
+                        }
+                    }
+                    // Why Challenge is greyed out, and where to go about it.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: entry.challengeable && !entry.started && !page.client.challengeReady.ok
+                        spacing: Theme.spacing.small
+                        LogosText {
+                            objectName: "challengeBlocked" + entry.index
+                            Layout.fillWidth: true
+                            text: page.client.challengeReady.text
+                            color: Theme.palette.textTertiary
+                            font.pixelSize: Theme.typography.secondaryText
+                            wrapMode: Text.Wrap
+                        }
+                        LogosLink {
+                            objectName: "goToStakesLink" + entry.index
+                            visible: page.client.challengeReady.action === "stakes"
+                            text: qsTr("Go to Stakes ›")
+                            onActivated: page.stakesRequested()
+                        }
+                        LogosLink {
+                            objectName: "challengeSettingsLink" + entry.index
+                            visible: page.client.challengeReady.action === "settings"
+                            text: qsTr("Open Settings ›")
+                            onActivated: page.settingsRequested()
                         }
                     }
                 }
@@ -319,7 +352,7 @@ Page {
                 label: dispute.modelData.turn === "ours" ? qsTr("Our move, due") : qsTr("Their move, due")
                 value: dispute.modelData.deadline ? Z.relative(Z.num(dispute.modelData.deadline), page.client.now) : ""
             }
-            Field { label: qsTr("Bond"); value: page.units(dispute.modelData.bond) }
+            Field { label: qsTr("Bond"); value: S.lgo(dispute.modelData.bond) }
             Field { visible: !!dispute.modelData.reason; label: qsTr("Why"); value: page.reasonText(dispute.modelData.reason) }
             Field { label: qsTr("Last"); value: String(dispute.modelData.note || "") }
         }
@@ -371,10 +404,10 @@ Page {
         accentColor: Theme.palette.error
         title: qsTr("Challenge this header?")
         message: page.challengeTarget === null ? "" : qsTr(
-            "This posts a bond of %1 native units from your account %2. Your node then plays every round of the dispute for you, each within %3. "
+            "This posts a bond of %1 from your account %2. Your node then plays every round of the dispute for you, each within %3. "
             + "Keep it running until the dispute ends: if a round's deadline passes while it is stopped or offline, you lose the bond. "
             + "If the header turns out to be true, you lose the bond too. If it is forged, you get the bond back and part of the relayer's stake.")
-            .arg(page.units(page.challengeTarget.challengeBond))
+            .arg(S.lgo(page.challengeTarget.challengeBond))
             .arg(Z.short(page.client.attestationConfig.account || ""))
             .arg(page.fraud ? Z.duration(page.client.attestationMs(page.fraud.response_window)) : "")
         body: LogosText {

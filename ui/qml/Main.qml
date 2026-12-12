@@ -51,6 +51,7 @@ Rectangle {
         return [{ title: qsTr("Headers") },
                 { title: client.suspicious.length > 0 ? qsTr("Disputes · %1").arg(client.suspicious.length) : qsTr("Disputes"),
                   short: qsTr("Disputes") },
+                { title: qsTr("Stakes") },
                 { title: qsTr("Oracle") }]
     }
     readonly property int page: role === 0 ? useView.section : role === 1 ? operatePage : role === 2 ? curatePage : relayView.section
@@ -88,7 +89,7 @@ Rectangle {
         if (role === 0) useView.show(useKeys[i], -1)
         else if (role === 1) operatePage = i
         else if (role === 2) curatePage = i
-        else relayView.show(i === 2 ? "oracle" : i === 1 ? "disputes" : "headers")
+        else relayView.show(i === 3 ? "oracle" : i === 2 ? "stakes" : i === 1 ? "disputes" : "headers")
     }
 
     function openSettings() {
@@ -104,7 +105,7 @@ Rectangle {
     // "deposit/<id>", "redeem", "tokens", "operate" (or "operate/activities", "operate/parameters",
     // "operate/balances", "operate/open" for Open a vault), "curate",
     // "curate/operators", "curate/parameters", "curate/balances", "relay" (or "headers"), "disputes" (or
-    // "disputes/<claim>", that claim first), "oracle",
+    // "disputes/<claim>", that claim first), "stakes", "oracle",
     // "settings". For the harness, and for links between screens.
     function show(screen) {
         const parts = String(screen).split("/")
@@ -116,9 +117,9 @@ Rectangle {
         if (use.indexOf(parts[0]) >= 0) {
             role = 0
             useView.show(parts[0], parts.length > 1 ? Number(parts[1]) : -1)
-        } else if (["relay", "headers", "disputes", "oracle"].indexOf(parts[0]) >= 0) {
+        } else if (["relay", "headers", "disputes", "stakes", "oracle"].indexOf(parts[0]) >= 0) {
             role = 3
-            relayView.show(parts[0] === "disputes" || parts[0] === "oracle" ? parts[0] : "headers", parts.length > 1 ? parts[1] : "")
+            relayView.show(["disputes", "stakes", "oracle"].indexOf(parts[0]) >= 0 ? parts[0] : "headers", parts.length > 1 ? parts[1] : "")
         } else {
             role = ["use", "operate", "curate", "relay"].indexOf(parts[0])
             // "curate/operators": the role's page by name.

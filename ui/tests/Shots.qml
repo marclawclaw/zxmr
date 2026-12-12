@@ -48,7 +48,8 @@ Window {
     // (390, the switcher over the content); a few at a tablet's (700). `setup`
     // renders with no config stored, `noAttestation` with none configured,
     // `fraud` with a FraudProof attestation (forged claims flagged on
-    // Headers, and the Disputes page),
+    // Headers, and the Disputes page; `stake`: the account's stake active,
+    // leaving or slashed, for Stakes),
     // `pay` with that step of paying from the Monero wallet app, `manual`
     // with the reserve wallet not automated.
     readonly property var screens: [
@@ -79,6 +80,10 @@ Window {
         { name: "relay-headers-fraud", screen: "headers", fraud: true, height: 2100 },
         { name: "relay-disputes", screen: "disputes", fraud: true, height: 2100 },
         { name: "relay-disputes-devnet", screen: "disputes", height: 700 },
+        { name: "relay-stakes", screen: "stakes", fraud: true, height: 1500 },
+        { name: "relay-stakes-active", screen: "stakes", fraud: true, stake: "active", height: 1700 },
+        { name: "relay-stakes-leaving", screen: "stakes", fraud: true, stake: "leaving", height: 1700 },
+        { name: "relay-stakes-devnet", screen: "stakes", height: 700 },
         { name: "relay-oracle", screen: "oracle", persona: "feed", height: 1500 },
         { name: "relay-oracle-none", screen: "oracle", height: 800 },
         { name: "settings", screen: "settings", height: 900 },
@@ -104,6 +109,7 @@ Window {
         { name: "relay-phone", screen: "headers", height: 3600, width: 390 },
         { name: "relay-headers-fraud-phone", screen: "headers", fraud: true, height: 3600, width: 390 },
         { name: "relay-disputes-phone", screen: "disputes", fraud: true, height: 3300, width: 390 },
+        { name: "relay-stakes-phone", screen: "stakes", fraud: true, stake: "active", height: 3000, width: 390 },
         { name: "relay-oracle-phone", screen: "oracle", persona: "feed", height: 3200, width: 390 },
         { name: "settings-phone", screen: "settings", height: 1300, width: 390 },
         { name: "setup-phone", screen: "markets", setup: true, height: 1300, width: 390 }
@@ -131,6 +137,15 @@ Window {
         att.headers = f.fraudProof.headers
         att.relayer = f.fraudProof.relayer
         att.stake = f.fraudProof.stake
+        // The account holds 20 LGO: enough to stake and to post bonds.
+        f.modules.lez_core.get_balance.answers[att.get_config.account] = "20000000000"
+    }
+
+    // The relayer's stake as `status` says (active, leaving, slashed): what Stakes shows.
+    function staked(f, status) {
+        f.modules.monero_attestation_module.relayer = { relayer: f.modules.monero_attestation_module.get_config.account, staked: true,
+            amount: "3200000000", status: status, pending: status === "active" ? 2 : 0, claimed: 7, finalized: 5, actsFor: null,
+            since: f.now - 20 * 3600 * 1000 }
     }
 
     function fixtureFor(s) {
@@ -143,6 +158,7 @@ Window {
             att.attestation = { error: "no attestation program configured" }
         }
         if (s.fraud) fraudProof(f)
+        if (s.stake) staked(f, s.stake)
         if (s.pay) f.walletApp = { pay: pays[s.pay] }
         if (s.manual) f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null,
                                                     error: "zxmr_module has no automation grant in monero_wallet_backend" }
