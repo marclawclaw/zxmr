@@ -71,6 +71,24 @@ their strings on the configured network. `u64`s stay numbers.
 * `attestation_choice(program, image_id, exposure_cap)`: the `attestation`
   field of an `OpenMarket`: the program, the hash of the config it publishes,
   and the image id as its deployer published it, which no program can check.
+* Deploying and starting the programs (the app's Deploy page):
+  `deploy_status()` (which of `zxmr`, `attestation`, `token`, `ata` are on
+  LEZ, from the chain: a loader header on the program's account, its image
+  id against the one expected, immutable or not, whether the two with state
+  hold it; the module's own record `deploy.json` only adds what is being
+  uploaded, from which file, and why one stopped), `deploy(program, path)`
+  (the RISC Zero binary at `path` on this machine, immutable; a background
+  thread makes the accounts with `lez_core`, uploads in 96 KiB segments and
+  writes the header last; `deploy_status` shows it `deploying` with the
+  elapsed time, `lez_core` taking the upload as one call that serves nothing
+  else, which `deploy_status` answers from its last read meanwhile; a deploy
+  that stopped is made again, with new accounts, because a segment is
+  written once), `initialize(token, ata)` (starts the bridge: the configured
+  account becomes its admin; empty token programs are the ones this module
+  deployed) and `create_token(market)` (a market's zXMR token, made before
+  `OpenMarket` for the id the market will take, with a fresh account of the
+  wallet as its first holding). Each `send` is refused until the program's
+  check passes, as every send is; `deploy` is not.
 * Monero's chain is `monero_attestation_module`'s: `evidence(txid)`,
   `checkpoint(top, max_fork_depth)`, `attestation(program)` (an
   attestation's tip, config, stall history and config hash), `place(program,
