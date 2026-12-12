@@ -132,6 +132,29 @@ run have since moved to [logos-monero-attestation](https://github.com/marclawcla
 (`attestation_smoke private-step`), unchanged but for the config hash's
 domain tag.
 
+### Native-token collateral
+
+A market's collateral may be LEZ's native token instead of a token
+(`program/README.md`, Tokens). Measured in one `zxmr_smoke` run on a local
+LEZ v0.4.1 sequencer, the same messages in a token market and a native one
+(public, exec gas; fee at the floor is `8 × (exec + storage)`):
+
+| Message | Token | Native | Native − token |
+| --- | ---: | ---: | ---: |
+| `OpenMarket` (stake in) | 225,454 | 133,894 | −91,560 |
+| `RegisterVault` (collateral in) | 3,048,593 | 2,971,880 | −76,713 |
+| `RequestDeposit` (bond in) | 357,692 | 296,743 | −60,949 |
+| `ProveDeposit` (bond back) | 3,347,695 | 3,290,888 | −56,807 |
+| `RegisterDepositKeyImage` (zXMR minted) | 3,437,091 | 3,433,364 | −3,727 |
+| `CancelDeposit` (bond out) | 320,368 | 256,823 | −63,545 |
+| `WithdrawCollateral` (collateral out) | 199,771 | 135,754 | −64,017 |
+
+A native lock or payout is one or two native transfers where a token's is
+an `InitializeHolding` or ATA `Create` and a transfer through the ATA: 55k
+to 90k fewer cycles, and fewer bytes (no holdings). The heavy messages are
+the Monero proofs either way, so the recommendations below hold for both;
+a native market's small messages are cheaper still to send publicly.
+
 ## The design: check privately, settle publicly
 
 A heavy check is a pure function of its inputs: whether a witness moves

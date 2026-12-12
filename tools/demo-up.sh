@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # A local zXMR stack for playing with the app: regtest monerod, a standalone
 # LEZ v0.4.1 sequencer, the bridge and the attestation deployed and
-# configured, market 1 with an operator's vault and a minted deposit, and a
-# relayer that keeps mining blocks and relaying them. Everything is left
+# configured, market 1 (collateral a token or LEZ's native token) with an
+# operator's vault and a minted deposit, market 2 (collateral LEZ's native
+# token only) with a second vault and a minted deposit, and a relayer that
+# keeps mining blocks, relaying them and doing both vaults' duties. Everything is left
 # running; tools/demo-down.sh stops it. See docs/demo.md.
 #
 # It is module/e2e/logosctl.sh with ZXMR_E2E_LEZ=1 and ZXMR_E2E_DEMO=1 (the
@@ -92,7 +94,7 @@ ZXMR_E2E_LEZ=1 ZXMR_E2E_DEMO=1 ZXMR_E2E_DIR=$run \
   TOKEN_BIN=$b/guests/token.bin ATA_BIN=$b/guests/ata.bin \
   "$root/module/e2e/logosctl.sh"
 
-log "the relayer and the operator: a block every ${interval}s, relayed, then the vault's duties (tools/demo-relay.sh)"
+log "the relayer and the operator: a block every ${interval}s, relayed, then each vault's duties (tools/demo-relay.sh)"
 setsid "$root/tools/demo-relay.sh" "$run" "$interval" > "$run/relay.log" 2>&1 < /dev/null &
 echo $! > "$run/relay.pid"
 
@@ -100,21 +102,28 @@ python3 - "$run/demo.json" "$(($(date +%s) - start))" << 'EOF'
 import json, sys
 d = json.load(open(sys.argv[1]))
 w = d["moneroWallets"]
+n = d.get("nativeMarket") or {}
+v2 = (d.get("vaults") or [{}, {}])[1]
 print(f"""
 zXMR demo up in {sys.argv[2]} s ({d['dir']})
 
   LEZ sequencer      {d['sequencer']}
-  LEZ account        {d['account']}  (curator of market 1, operator of vault {d['vault']}, depositor)
+  LEZ account        {d['account']}  (curator of markets 1 and 2, operator of vaults {d['vault']} and {v2.get('vault')}, depositor)
   LEZ wallet         {d['lezWallet']['home']}  (wallet_config.json, storage.json; empty password)
   zxmr program       {d['programs']['zxmr']}
   attestation        {d['programs']['attestation']}  (image id {d['attestationImageId']})
   token / ata        {d['programs']['token']} / {d['programs']['ata']}
   monerod (regtest)  {d['monerod']}
-  Monero wallets     reserve (operator), depositor (user); password "{w['password']}"
+  Monero wallets     reserve and reserve2 (operator), depositor (user); password "{w['password']}"
                      reserve   {w['reserve']['address']}
+                     reserve2  {w.get('reserve2', {}).get('address')}
                      depositor {w['depositor']['address']}
-  market 1, vault {d['vault']}, deposit {d['deposit']} (1.5 zXMR-1 minted to the account),
+  market 1 (collateral: the token, or LEZ's native token, LGO), vault {d['vault']} (token collateral),
+  deposit {d['deposit']} (1.5 zXMR-1 minted to the account),
   redemption {d.get('redemption')} (0.5 zXMR-1 burned, paid to the depositor wallet and justified)
+  market 2 (collateral: LEZ's native token only), vault {n.get('vault')} (400 LGO after a 100 LGO withdrawal),
+  deposit {n.get('deposit')} (native bond, 1 zXMR-2 minted), redemption {n.get('redemption')} (0.5 zXMR-2, paid and justified)
+  market 2's native escrow     {n.get('escrow')}
 
   zxmr_module configure        {json.dumps(d['zxmrModuleConfig'])}
   monero_attestation_module    {json.dumps(d['attestationModuleConfig'])}

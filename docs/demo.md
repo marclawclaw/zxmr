@@ -2,9 +2,12 @@
 
 A live local bridge to try the app against, before any public testnet:
 regtest Monero, a standalone LEZ v0.4.1 sequencer, the bridge and
-logos-monero-attestation's attestation deployed on it, market 1 with an
-operator's vault and a deposit already minted, and a relayer that keeps
-mining Monero blocks and relaying their headers.
+logos-monero-attestation's attestation deployed on it, two markets, each
+with an operator's vault and a deposit already minted, and a relayer that
+keeps mining Monero blocks and relaying their headers. Market 1 takes a
+token or LEZ's native token as collateral (its vault is in the token);
+market 2 takes LEZ's native token only, and its vault, stake and bonds are
+in it.
 
 Run in the development pod on 2026-12-12: `demo-up` took 8 min with the
 builds done (`build/` kept), about 35 min from nothing (the builds, in
@@ -44,8 +47,9 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
    - a logosctl daemon (logoscore 0.4.0) with `zxmr_module`,
      `monero_attestation_module`, `monero_node_module` (+ `tor_module`), the
      wallet fork and `lez_core` 0.8.1;
-   - Monero wallets `reserve` (the operator's vault reserve) and `depositor`
-     (the user, mined to), password `pw`;
+   - Monero wallets `reserve` and `reserve2` (the reserves of the operator's
+     two vaults: a reserve backs one vault) and `depositor` (the user, mined
+     to), password `pw`;
    - the sequencer from LEZ's `local.json` genesis, blocks every 2 s; the
      LEZ wallet (polling every second: the debug config's 30 s made each
      transaction take 30 s) imports the genesis-funded test account
@@ -54,25 +58,42 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
    - `zxmr_smoke setup` deploys the four programs and initializes the
      attestation (Unchecked: no proof of work) from
      `monero_attestation_module`'s checkpoint, and the bridge;
-   - through `zxmr_module`: market 1 opened on the attestation, the operator
-     approved (after the 30 s timelock), a price set, a vault registered (the
-     reserve wallet signs; vault 3), a deposit of 1.5 XMR requested (deposit
-     4), paid from the depositor wallet, relayed, proven, and its key image
-     registered: 1.5 zXMR-1 minted;
-   - a redemption of 0.5 XMR to the depositor wallet (redemption 5: 0.5
-     zXMR-1 burned), paid from the reserve wallet and justified by a round
-     of `tools/demo-operator.sh`; the depositor wallet holds the output.
+   - through `zxmr_module`: market 1 opened on the attestation, listing the
+     setup's token (index 0, the stake's) and LEZ's native token (index 1);
+     market 2 opened beside it with the native token its only collateral,
+     its stake (50 LGO) from the account's native balance into the market's
+     native escrow; the operator approved in both (after the 30 s
+     timelock), prices set (market 1's token 300000000 units per XMR; the
+     native token 100 LGO per XMR in both);
+   - market 1: a vault registered in the token (the reserve wallet signs;
+     vault 5), a deposit of 1.5 XMR requested (deposit 7), paid from the
+     depositor wallet, relayed, proven, and its key image registered: 1.5
+     zXMR-1 minted;
+   - market 2: a vault registered with 500 LGO of native collateral
+     (reserve2 signs; vault 6), a deposit of 1 XMR (deposit 8) whose 1 LGO
+     bond is locked from the native balance, paid to reserve2, proven (the
+     bond paid back from the escrow), its key image registered: 1 zXMR-2
+     minted;
+   - a redemption of 0.5 XMR in each (redemptions 9 and 10: 0.5 zXMR-1 and
+     0.5 zXMR-2 burned), paid from each reserve and justified by rounds of
+     `tools/demo-operator.sh`; the depositor wallet holds both outputs;
+   - vault 6 withdraws 100 LGO of collateral, paid back from market 2's
+     native escrow (`zxmr_module.collateral` reads the escrow's balance
+     before and after, through `lez_core`).
 5. `tools/demo-relay.sh` in the background, every `--interval` seconds (20):
    a block to the depositor, `monero_attestation_module.relay`, then a round
-   of the operator's duties (`tools/demo-operator.sh`; `OPERATOR=0` turns it
-   off), all in one process, as the relayer and the operator sign as the
-   same LEZ account.
+   of the operator's duties for each vault in `demo.json`'s `vaults`
+   (`tools/demo-operator.sh --demo <run> <n>`; `OPERATOR=0` turns it off),
+   all in one process, as the relayer and the operator sign as the same LEZ
+   account.
 
 ### The operator node
 
-`tools/demo-operator.sh` does, each round, what the vault's operator node
+`tools/demo-operator.sh` does, each round, what a vault's operator node
 would, through the demo daemon's `zxmr_module`, `monero_attestation_module`
-and wallet module, with the reserve wallet open (it opens it if another is):
+and wallet module, with the vault's reserve wallet open (it opens it if
+another is): `reserve` for vault 5, `reserve2` for vault 6, each with its
+own state file (`run/operator-state.json`, `run/operator-state-2.json`):
 
 - a deposit of the vault awaiting its key image: `register_deposit_key_image`
   (the reserve wallet's signed key image), once the wallet has the output;
@@ -105,10 +126,14 @@ setsid tools/demo-relay.sh "$D" 20 >> "$D/relay.log" 2>&1 < /dev/null &
 echo $! > "$D/relay.pid"
 ```
 
-The LEZ account is one account in every role: it is the curator of market 1,
-the operator of the vault and the depositor that holds the zXMR. Monero's
-side has separate wallets for the operator (reserve) and the user
-(depositor).
+The LEZ account is one account in every role: it is the curator of both
+markets, the operator of both vaults and the depositor that holds the zXMR.
+Monero's side has separate wallets for the operator (reserve, reserve2) and
+the user (depositor).
+
+A demo started before market 2 (its `demo.json` has no `vaults`) keeps
+working with these scripts: the relayer's operator rounds serve its one
+vault.
 
 `demo-up` prints what a client needs (`run/demo.json` has it as JSON): the
 sequencer URL, the LEZ account and wallet directory, the program ids, the
@@ -145,7 +170,8 @@ Then, with the values `demo-up` printed:
 2. Monero: point `monero_node_module` at the demo's monerod
    (`set_node_config("regtest", {"url": "http://127.0.0.1:18081"})`), and give
    the wallet module the demo's wallets: copy `reserve`, `reserve.keys`,
-   `depositor` and `depositor.keys` from the demo daemon's wallets directory,
+   `reserve2`, `reserve2.keys`, `depositor` and `depositor.keys` from the
+   demo daemon's wallets directory,
    `DIR/run/session/data/monero_wallet_core_module/<id>/wallets/`, into
    Basecamp's, or create new ones and mine to them with
    `tools/demo-mine.sh N <address>`.
@@ -161,20 +187,27 @@ What the run leaves, and so what the app should show by role (read from
 `zxmr_module`'s `records` and `token` and `monero_attestation_module`'s
 `attestation` after a run; not yet seen in Basecamp):
 
-- **Use**: Markets has market 1, "zXMR market 1", with one approved
-  operator (cap 1,000 XMR) and a price of 300000000 collateral units per
-  XMR; zXMR Balances, 1.0 zXMR-1 (the supply too); Mint, deposit 4 of
-  1.5 XMR, `Minted`, its key image registered. A new deposit from the mint
-  form advances as the relayer (or `demo-mine.sh`) adds confirmations, and
-  the operator registers its key image. Redeem: redemption 5 `Paid`; a new
-  one is paid to its address by the operator's next rounds.
-- **Operate**: vault 3, `Active`, accepting deposits: collateral
-  10000000000, 1.0 XMR issued, about 1 XMR held (the change of the
-  redemption's payment, its key image registered), the reserve's address,
-  terms of 1 % bond and no fee.
-- **Curate**: market 1: the account as curator, one collateral (liquidation
-  at 120 %, secure at 150 %), 1.0 XMR liable, the approved operator, no
-  changes pending (the approval executed).
+- **Use**: Markets has market 1, "zXMR market 1", collateral "token … ,
+  LGO (native)", and market 2, collateral "LGO (native)", each with one
+  approved operator (cap 1,000 XMR); market 1's token priced at 300000000
+  units per XMR, the native token at 100 LGO per XMR. zXMR Balances, 1.0 zXMR-1
+  and 0.5 zXMR-2; Mint, deposits 7 (1.5 XMR) and 8 (1 XMR),
+  `Minted`, their key images registered. Minting in market 2 quotes the
+  bond in LGO and shows the account's LGO balance. A new deposit from the
+  mint form advances as the relayer (or `demo-mine.sh`) adds
+  confirmations, and the operator registers its key image. Redeem:
+  redemptions 9 and 10 `Paid`; a new one is paid to its address by the
+  operator's next rounds.
+- **Operate**: vault 5, `Active`, accepting deposits: collateral
+  10000000000 units of the token, 1.0 XMR issued, about 1 XMR held (the
+  change of the redemption's payment, its key image registered), the
+  reserve's address, terms of 1 % bond and no fee. Vault 6 the same in
+  market 2: collateral 400 LGO, 0.5 XMR issued, reserve2's address; its
+  "Add or withdraw collateral" shows the account's LGO balance beside it.
+- **Curate**: market 1: the account as curator, two collaterals, the token
+  and LGO (native) (liquidation at 120 %, secure at 150 %), the stake in
+  the token, 1.0 XMR liable, the approved operator, no changes pending (the
+  approval executed). Market 2: the stake 50 LGO, 0.5 XMR liable.
 - **Relay**: the attestation's tip, one block behind monerod at most and at
   most an interval old (the relayer's log shows `relay` from height to
   height+1 every 20 s), proof of work Unchecked, config hash as printed.

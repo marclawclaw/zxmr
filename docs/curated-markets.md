@@ -17,7 +17,8 @@ Monero: adding and removing operators.
   setting belongs to a market and its curator, and the program only bounds
   them so its arithmetic stays in range. Holders judge markets by their rules.
 * **Several collateral tokens per market,** to spread risk across assets. Each
-  has its own price feed and ratios, and each vault posts one of them.
+  has its own price feed and ratios, and each vault posts one of them. LEZ's
+  native token is one of the options, beside tokens of LEZ's token program.
 * **The curator sets its first-loss minimum.**
 * **The curator charges its own fee,** a share of each deposit's value, kept
   from the depositor's bond beside the operator's fee.
@@ -80,6 +81,18 @@ Market {
   with the failed vault's rate. A basket per vault would spread risk
   further but needs a combined valuation and a liquidation order; one token per
   vault is enough to start.
+* **LEZ's native token as collateral.** A curator may list the chain's own
+  token as a collateral, alone or beside tokens, with its own feed and ratios
+  like any other. It is named by the native token program's id (all zeros),
+  so the library treats it as any other collateral id: stakes, vault
+  collateral, bonds, handover bonds, liquidations, slashing and fees all work
+  the same. What differs is on LEZ: every account already holds it, so
+  posting it needs no token program and no associated token account, only a
+  transfer from the balance the account pays its fees from, under its
+  signature; the market's escrow of it is a PDA of the bridge whose native
+  balance is the escrow. Its price risk is LEZ's own, so a curator who wants
+  collateral that does not fall with LEZ lists a token (a stablecoin, for
+  instance) beside it, and each operator picks.
 * **Price feeds.** The curator names each token's price feed when adding it:
   an oracle program's price account, read by the program. Holders trust the
   curator's choice of feed as they trust its choice of operators. A token's
@@ -499,7 +512,9 @@ liquidation into a theft liquidation, with no cap.
   amount }`, `MintZxmr { market, to, amount }`, and so on. On LEZ each market's
   zXMR definition is a PDA seeded by the market id, and each market keeps its
   collateral in escrow holdings of its own, so a market pays only from what it
-  locked (`program/README.md`, Tokens).
+  locked (`program/README.md`, Tokens). `token` is `NATIVE_TOKEN` (`[0; 32]`)
+  for LEZ's native token; `CollateralSpec::asset` and `CollateralAsset` give it
+  as `Native` or `Token { definition }` for clients.
 * Curator: `open_market` (anyone), `propose` and `cancel_change` (the curator
   only) and `execute` (anyone, after the timelock, until it expires) for a
   `Change`: `ApproveOperator` (also raises a
