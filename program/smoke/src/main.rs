@@ -15,7 +15,11 @@
 //!    minted);
 //! 5. request a second deposit, cancel it once it lapses (a deadline: the
 //!    attestation's clock is read; the bond out to the operator) and
-//!    withdraw some collateral (out).
+//!    withdraw some collateral (out);
+//! 6. steps 3 to 5 again in market 2, whose only collateral is LEZ's native
+//!    token: the stake, the vault's collateral and the bonds go from the
+//!    payer's native balance into the market's native escrow and back out,
+//!    through the native token program (no token or ATA call).
 //!
 //! Each message is first run here on records fetched from the sequencer as
 //! the run asks for them (a dry run); it is sent with the records it uses as
@@ -78,7 +82,7 @@ use monero_lightclient::{
 };
 use zxmr_core::{
     deposit_message, market_domain, reserve_message, tags, AttestationChoice, ChainSource, Change, CheckRequest,
-    Checked, CollateralSpec, DepositTerms, Instruction, Market, MarketParams, Outcome, Returned, Vault,
+    Checked, CollateralSpec, DepositTerms, Instruction, Market, MarketParams, Outcome, Returned, Vault, NATIVE_TOKEN,
 };
 use zxmr_program_core::{
     attestation::{self, Attestation, AttestationHead, PowMode},
@@ -225,7 +229,7 @@ async fn main() -> Result<()> {
     let open = Instruction::OpenMarket {
         attestation: choice,
         network: Network::Mainnet,
-        params,
+        params: params.clone(),
         collaterals: vec![spec],
         stake_index: 0,
         stake,
@@ -315,8 +319,92 @@ async fn main() -> Result<()> {
     assert_eq!(s.balance(escrow).await?, stake + vault_collateral - withdrawn);
     assert_eq!(s.balance(mine).await?, MINTED - stake - vault_collateral + withdrawn);
 
+    // Market 2, in LEZ's native token alone: the same steps, through the
+    // native token program. The payer pays the fees from the same native
+    // balance, so the escrow's balance is what is checked.
+    let (market2, change2, vault2, deposit2, lapsed2) = (6, 7, 8, 9, 10);
+    let first_holding = s.w.create_new_account_public(None).0;
+    s.w.store_persistent_data()?;
+    let create = Message::CreateToken { market: market2, holding: *first_holding.value() };
+    let plan = tokens.create_token(zxmr.value(), market2, *first_holding.value());
+    s.send_to("create token (market 2)", zxmr, &create, &[], vec![], &plan, false, &[first_holding]).await?;
+    let native_escrow = AccountId::new(zxmr_program_core::tokens::escrow(zxmr.value(), market2, &NATIVE_TOKEN));
+    println!("native: payer holds {}, market 2's escrow {native_escrow}", s.native_balance(payer).await?);
+    let spec =
+        CollateralSpec { token: NATIVE_TOKEN, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+    // 100 native units (10^9 base units each) per XMR; the stake covers 10%
+    // of 5 XMR.
+    let (native_price, stake2, collateral2) = (100_000_000_000u128, 50_000_000_000u128, 500_000_000_000u128);
+    let open = Instruction::OpenMarket {
+        attestation: choice,
+        network: Network::Mainnet,
+        params,
+        collaterals: vec![spec],
+        stake_index: 0,
+        stake: stake2,
+    };
+    s.execute("open market (native stake in)", open).await?;
+    assert_eq!(s.native_balance(native_escrow).await?, stake2);
+    let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    let proposed =
+        s.execute("propose approval (market 2)", Instruction::Propose { market: market2, change: approve }).await?;
+    while now_ms()? < proposed + TIMELOCK + LAG + 1_000 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    s.execute("execute approval (market 2)", Instruction::Execute { market: market2, change: change2 }).await?;
+    let price = Instruction::SetPrice { market: market2, index: 0, collateral_per_xmr: native_price };
+    s.execute("set price (market 2)", price).await?;
+    let reserve2 = SimWallet::random(&mut StdRng::seed_from_u64(17));
+    let domain2 = market_domain(zxmr.value(), &source, market2);
+    let ownership = reserve2.sign(reserve_message(&domain2, &me).as_bytes(), &mut StdRng::seed_from_u64(18));
+    let register = Instruction::RegisterVault {
+        market: market2,
+        collateral_index: 0,
+        reserve_address: reserve2.address(),
+        ownership,
+        collateral: collateral2,
+        terms,
+    };
+    s.execute("register vault (native collateral in)", register).await?;
+    assert_eq!(s.native_balance(native_escrow).await?, stake2 + collateral2);
+    let request = Instruction::RequestDeposit { vault: vault2, amount: XMR, terms, curator_fee_bps: 0 };
+    s.execute("request deposit (native bond in)", request).await?;
+    let bond2 = s.native_balance(native_escrow).await? - stake2 - collateral2;
+    assert_eq!(bond2, native_price / 100, "1% of 1 XMR");
+    let tx = SimTxBuilder::new().spend(random_key_image(&mut rng)).pay(reserve2.address(), XMR).build(&mut rng);
+    let h = relay.next(&[tx.hash]);
+    let block = relay.last;
+    s.submit_header("header with the payment (market 2)", &h).await?;
+    let h = relay.next(&[]);
+    s.submit_header("header confirming it", &h).await?;
+    let inclusion = relay.prove_in(&block, &tx.hash).ok_or(anyhow!("payment not in its block"))?;
+    let output = tx.prove_output(0, &deposit_message(&domain2, deposit2), &mut rng);
+    let prove = Instruction::ProveDeposit { deposit: deposit2, tx: tx.evidence.clone(), inclusion, output };
+    s.execute("prove deposit (native bond back)", prove).await?;
+    assert_eq!(s.native_balance(native_escrow).await?, stake2 + collateral2, "the native bond came back");
+    let (key_image, proof) = reserve2.key_image_proof(&tx, 0, &mut rng);
+    let register = Instruction::RegisterDepositKeyImage { deposit: deposit2, key_image, proof };
+    s.execute("register key image (market 2, zXMR minted)", register).await?;
+    let zxmr2 = AccountId::new(zxmr_definition(zxmr.value(), market2));
+    assert_eq!(s.balance(s.ata_holding(&payer, &zxmr2)).await?, u128::from(XMR), "market 2's deposit is minted");
+    let request = Instruction::RequestDeposit { vault: vault2, amount: XMR, terms, curator_fee_bps: 0 };
+    let requested = s.execute("request deposit (native bond in)", request).await?;
+    while now_ms()? < requested + 2 * DEPOSIT_PERIOD + LAG + 1_000 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    s.execute("cancel deposit (native bond out)", Instruction::CancelDeposit { deposit: lapsed2 }).await?;
+    assert_eq!(s.native_balance(native_escrow).await?, stake2 + collateral2, "the lapsed bond went to the operator");
+    let withdraw = Instruction::WithdrawCollateral { vault: vault2, amount: withdrawn };
+    s.execute("withdraw collateral (native out)", withdraw).await?;
+    assert_eq!(s.native_balance(native_escrow).await?, stake2 + collateral2 - withdrawn);
+    println!(
+        "ok: market 2's native escrow {} (stake + collateral), payer's native balance {}",
+        s.native_balance(native_escrow).await?,
+        s.native_balance(payer).await?
+    );
+
     let head = s.att_root().await?;
-    assert_eq!(head.chain.tip.height, devnet::BASE + 735 + 3);
+    assert_eq!(head.chain.tip.height, devnet::BASE + 735 + 5);
     let m: Market =
         s.record(zxmr, Table::<u64, Market>::stored_key(tags::MARKET, &market)).await?.ok_or(anyhow!("no market"))?;
     assert!(m.approvals.contains_key(&me));
@@ -753,6 +841,16 @@ impl Smoke {
         let view =
             self.w.client_owned().get_account_view(Actor::new(account, token)).await.map_err(|e| anyhow!("{e}"))?;
         Ok(view.and_then(|a| TokenState::decode(a.data.actor_state(token))))
+    }
+
+    /// `account`'s balance of LEZ's native token.
+    async fn native_balance(&self, account: AccountId) -> Result<u128> {
+        let view =
+            self.w.client_owned().get_account_view(Actor::native_balance(account)).await.map_err(|e| anyhow!("{e}"))?;
+        Ok(match view {
+            Some(a) => a.data.native_balance().map_err(|e| anyhow!("{account}: {e}"))?,
+            None => 0,
+        })
     }
 
     /// A holding's balance (0 if none).

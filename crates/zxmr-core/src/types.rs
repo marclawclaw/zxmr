@@ -21,6 +21,61 @@ pub type HandoverId = u64;
 pub type ChangeId = u64;
 /// A collateral token's place in its market's list.
 pub type CollateralIndex = u16;
+
+/// LEZ's native token, as a collateral `token` ([`crate::CollateralSpec::token`],
+/// [`Effect::LockCollateral`], [`Effect::PayCollateral`]): the account of
+/// LEZ's native token program (`lee_core::native_token::NATIVE_TOKEN_PROGRAM_ID`,
+/// all zeros), which no token definition can be.
+///
+/// The bridge treats it as it treats any token: a market lists it with a feed
+/// and ratios, its vaults post it, its curator stakes it, and every rule
+/// (prices, ratios, caps, retirement, liquidation) is the same. Only the
+/// program that carries the effects out tells the two apart
+/// ([`CollateralAsset::of`]): a token moves through LEZ's token program, the
+/// native token through the native token program, as an account's own
+/// balance, with no token program and no associated holding.
+pub const NATIVE_TOKEN: AccountId = [0; 32];
+
+/// What a collateral `token` id stands for: LEZ's native token
+/// ([`NATIVE_TOKEN`]) or a token of LEZ's token program, by its definition.
+/// Not stored: the id is ([`CollateralAsset::id`]), so markets, vaults and
+/// effects keep the layout they had. Its JSON is `{ "kind": "native" }` or
+/// `{ "kind": "token", "definition": … }`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum CollateralAsset {
+    /// LEZ's native token.
+    Native,
+    /// A token of LEZ's token program.
+    Token {
+        /// Its definition account.
+        definition: AccountId,
+    },
+}
+
+impl CollateralAsset {
+    /// What the collateral id `token` stands for.
+    pub fn of(token: &AccountId) -> Self {
+        if *token == NATIVE_TOKEN {
+            CollateralAsset::Native
+        } else {
+            CollateralAsset::Token { definition: *token }
+        }
+    }
+
+    /// Its collateral id: [`NATIVE_TOKEN`] or the token's definition.
+    pub fn id(&self) -> AccountId {
+        match self {
+            CollateralAsset::Native => NATIVE_TOKEN,
+            CollateralAsset::Token { definition } => *definition,
+        }
+    }
+
+    /// LEZ's native token.
+    pub fn is_native(&self) -> bool {
+        matches!(self, CollateralAsset::Native)
+    }
+}
 /// A deposit or redemption request's identifier.
 pub type RequestId = u64;
 /// An amount of XMR or zXMR, in piconero.
@@ -65,7 +120,7 @@ pub enum Effect {
     LockCollateral {
         /// The market whose escrow takes it.
         market: MarketId,
-        /// The token.
+        /// The token ([`NATIVE_TOKEN`] for LEZ's native token).
         token: AccountId,
         /// The payer.
         from: AccountId,
@@ -76,7 +131,7 @@ pub enum Effect {
     PayCollateral {
         /// The market whose escrow pays it.
         market: MarketId,
-        /// The token.
+        /// The token ([`NATIVE_TOKEN`] for LEZ's native token).
         token: AccountId,
         /// The recipient.
         to: AccountId,

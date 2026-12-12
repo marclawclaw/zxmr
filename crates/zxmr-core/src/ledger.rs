@@ -3,7 +3,8 @@
 //! On LEZ the effects become calls to the token program in the same
 //! transaction (`program/zxmr_program_types`): each market's zXMR is a token
 //! the program mints, and each market keeps its collateral in an escrow
-//! holding of its own, as this ledger does.
+//! holding of its own, as this ledger does. LEZ's native token is one more
+//! token here, under its id [`crate::NATIVE_TOKEN`].
 
 use alloc::collections::BTreeMap;
 

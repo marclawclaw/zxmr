@@ -200,7 +200,8 @@ impl MarketParams {
 /// A collateral token a market accepts, with its price feed and ratios.
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct CollateralSpec {
-    /// The token (on LEZ, its definition account).
+    /// The token: on LEZ, a token program token's definition account, or
+    /// [`crate::NATIVE_TOKEN`] for LEZ's native token ([`CollateralSpec::asset`]).
     pub token: AccountId,
     /// The account allowed to set its price. On LEZ, the program would read
     /// an oracle's price account instead.
@@ -213,6 +214,11 @@ pub struct CollateralSpec {
 }
 
 impl CollateralSpec {
+    /// What the token is: LEZ's native token or a token program token.
+    pub fn asset(&self) -> crate::CollateralAsset {
+        crate::CollateralAsset::of(&self.token)
+    }
+
     /// Check the ratios are ordered and bounded.
     pub fn validate(&self) -> Result<(), Error> {
         if self.secure_ratio_bps >= self.liquidation_ratio_bps && self.secure_ratio_bps <= MAX_RATIO_BPS {

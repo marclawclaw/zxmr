@@ -64,12 +64,15 @@
 //!
 //! # Tokens
 //!
-//! zXMR and collateral are tokens of LEZ's token program. The bridge's
-//! effects (`zxmr_core::Effect`) become synchronous calls from the root to
-//! the token and ATA programs in the same transaction ([`tokens`]): each
-//! market's zXMR is a token this program mints, each market's collateral sits
-//! in escrow holdings of its own, and users hold tokens in their associated
-//! holdings. [`tokens::TokenPrograms::effects`] is the one place effects take
+//! zXMR is a token of LEZ's token program; collateral is either such a token
+//! or LEZ's native token (`zxmr_core::NATIVE_TOKEN`), as each market lists
+//! it. The bridge's effects (`zxmr_core::Effect`) become synchronous calls
+//! from the root to the token and ATA programs, or to the native token
+//! program, in the same transaction ([`tokens`]): each market's zXMR is a
+//! token this program mints, each market's collateral sits in escrows of its
+//! own (a token holding per token, a native balance for the native token),
+//! and users hold tokens in their associated holdings and the native token
+//! in their accounts. [`tokens::TokenPrograms::effects`] is the one place effects take
 //! hold. A client declares the actors those calls reach
 //! ([`tokens::TokenPlan::actors`]), found from the effects of its dry run.
 //!

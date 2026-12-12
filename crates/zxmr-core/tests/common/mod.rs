@@ -24,8 +24,20 @@ pub const COLLATERAL: u128 = 10_000 * 1_000_000;
 /// Deposit terms of the test vaults: a 1% bond and no fee.
 pub const TERMS: DepositTerms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
 
+/// Test account `n`. In the `native` test crate (`tests/native.rs`, which
+/// runs the flows again), `TOKEN`, the market's first collateral and the
+/// stake's, is LEZ's native token.
 pub fn acct(n: u8) -> AccountId {
-    [n; 32]
+    if n == TOKEN && native() {
+        zxmr_core::NATIVE_TOKEN
+    } else {
+        [n; 32]
+    }
+}
+
+/// Whether this is the `native` test crate.
+pub fn native() -> bool {
+    module_path!().starts_with("native::")
 }
 
 /// The attestation a test market names for a test chain: the chain's

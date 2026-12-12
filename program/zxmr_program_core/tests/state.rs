@@ -5,7 +5,7 @@ use monero_lightclient::{sim::SimWallet, store::Partial, store::StoredKey};
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
     market_domain, monero::keys::Network, reserve_message, AttestationChoice, ChainSource, Change, CollateralSpec,
-    DepositTerms, Effect, Instruction, MarketParams, Outcome, Returned,
+    DepositTerms, Effect, Instruction, MarketParams, Outcome, Returned, NATIVE_TOKEN,
 };
 use zxmr_program_core::{
     applies,
@@ -13,8 +13,8 @@ use zxmr_program_core::{
     devnet::{self, Header, Relay},
     dry_run, is_chain_key, pda, record_account, record_seed, state_account, state_seed,
     tokens::{
-        ata_seed, definition_seed, escrow, escrow_seed, zxmr_definition, zxmr_name, ActorId, AtaMessage, TokenMessage,
-        TokenPlan, TokenPrograms,
+        ata_seed, definition_seed, escrow, escrow_seed, zxmr_definition, zxmr_name, ActorId, AtaMessage, NativeMessage,
+        TokenMessage, TokenPlan, TokenPrograms, NATIVE_TOKEN_PROGRAM,
     },
     AttestationClaims, AttestationMessage, Claim, Message, Root, State, Write,
 };
@@ -34,13 +34,19 @@ enum Tok {
     Holding { definition: [u8; 32], balance: u128 },
 }
 
-/// LEZ's token and ATA programs as this program uses them, strict about
-/// declarations: a call that reaches an actor the plan does not declare,
-/// lends a grant nobody gave, or names a seed that is not the receiver's,
-/// fails, and the whole plan with it.
+/// LEZ's token, ATA and native token programs as this program uses them,
+/// strict about declarations: a call that reaches an actor the plan does not
+/// declare, lends a grant nobody gave, or names a seed that is not the
+/// receiver's, fails, and the whole plan with it. A native credit, which LEZ
+/// delivers asynchronously, also needs its account admitted: existing,
+/// signing, or reached earlier in the transaction on a seed.
 #[derive(Clone, Debug, Default)]
 struct TokenWorld {
     state: BTreeMap<[u8; 32], Tok>,
+    /// Native balances, by account.
+    native: BTreeMap<[u8; 32], u128>,
+    /// Accounts LEZ holds (besides those with token state).
+    exists: BTreeSet<[u8; 32]>,
 }
 
 impl TokenWorld {
@@ -58,11 +64,16 @@ impl TokenWorld {
         }
     }
 
+    fn native_balance(&self, account: &[u8; 32]) -> u128 {
+        self.native.get(account).copied().unwrap_or(0)
+    }
+
     /// Run `plan` for a transaction signed by `signed`, all or nothing.
     fn run(&mut self, plan: &TokenPlan, signed: &[[u8; 32]]) -> Result<(), String> {
         let declared: BTreeMap<ActorId, bool> = plan.actors().into_iter().map(|d| (d.actor, d.signer)).collect();
         let mut next = self.clone();
         let mut touched = BTreeSet::new();
+        let mut admitted: BTreeSet<[u8; 32]> = signed.iter().copied().collect();
         for call in &plan.calls {
             touched.insert(call.to);
             if let Some(g) = call.grant {
@@ -75,7 +86,23 @@ impl TokenWorld {
                 return Err("seed does not derive the receiver".into());
             }
             let authorized = seeded || call.grant == Some(call.to);
-            if call.to.program == TOKENS.token {
+            if seeded {
+                admitted.insert(call.to.account);
+            }
+            if call.to.program == NATIVE_TOKEN_PROGRAM {
+                let NativeMessage::Transfer { to, amount } = borsh::from_slice(&call.message).unwrap();
+                if !authorized {
+                    return Err("native transfer not authorized".into());
+                }
+                let from = next.native.entry(call.to.account).or_default();
+                *from = from.checked_sub(amount).ok_or("insufficient native balance")?;
+                touched.insert(ActorId { account: to, program: NATIVE_TOKEN_PROGRAM });
+                if !admitted.contains(&to) && !next.exists.contains(&to) {
+                    return Err(format!("native credit to {to:02x?}, not admitted"));
+                }
+                *next.native.entry(to).or_default() += amount;
+                next.exists.insert(to);
+            } else if call.to.program == TOKENS.token {
                 next.token(
                     call.to.account,
                     authorized,
@@ -331,6 +358,12 @@ impl Emulated {
     fn choice(&self, program: [u8; 32]) -> AttestationChoice {
         let config = self.attestations[&program].root.chain.attestation;
         AttestationChoice { program, config, image_id: [0x1d; 32], exposure_cap: None }
+    }
+
+    /// Give `owner` `amount` of LEZ's native token.
+    fn fund_native(&mut self, owner: [u8; 32], amount: u128) {
+        self.tokens.native.insert(owner, amount);
+        self.tokens.exists.insert(owner);
     }
 
     /// Give `owner` `amount` of collateral in their associated holding.
@@ -724,6 +757,145 @@ fn a_change_to_a_record_not_claimed_is_refused() {
     let claims: Vec<Claim> = changes.iter().map(|(k, _)| Claim { key: k.clone(), value: None }).collect();
     assert!(attestation::applies(&claims[..1], changes.clone()).is_err());
     assert_eq!(attestation::applies(&claims, changes.clone()).unwrap().len(), changes.len());
+}
+
+/// The token flow's bridge steps with LEZ's native token as the market's
+/// collateral: the stake, the vault's collateral and the deposit's bond go
+/// from the caller's native balance into the market's native escrow, and the
+/// cancelled deposit's bond and the withdrawal out of it, through native
+/// transfers alone (no token or ATA call).
+#[test]
+fn stakes_collateral_and_bonds_move_through_the_native_token_program() {
+    let mut lez = Emulated::initialize();
+    let me = [7u8; 32];
+    lez.fund_native(me, 1_000_000_000_000);
+    let market = 1;
+    let escrow = escrow(&PROGRAM, market, &NATIVE_TOKEN);
+
+    let mut params = MarketParams::with_defaults(1000);
+    params.timelock = 0;
+    params.deposit_period = 5_000;
+    params.payment_grace = 5_000;
+    let spec =
+        CollateralSpec { token: NATIVE_TOKEN, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+    let stake = 50_000_000_000;
+    let mut now = 1_000;
+    let choice = lez.choice(ATT);
+    let open = Instruction::OpenMarket {
+        attestation: choice,
+        network: Network::Mainnet,
+        params,
+        collaterals: vec![spec],
+        stake_index: 0,
+        stake,
+    };
+    let (out, _, _) = lez.send(me, Some(ATT), |s| s.execute(me, now, open.clone())).unwrap();
+    let plan = TOKENS.effects(&PROGRAM, &out.effects);
+    assert!(plan.calls.iter().all(|c| c.to.program == NATIVE_TOKEN_PROGRAM), "native calls only");
+    assert_eq!(lez.tokens.native_balance(&escrow), stake);
+    assert_eq!(lez.tokens.native_balance(&me), 1_000_000_000_000 - stake);
+
+    let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
+    lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
+    // 100 native units (10^9 each) per XMR.
+    lez.execute(me, now, Instruction::SetPrice { market, index: 0, collateral_per_xmr: 100_000_000_000 }).unwrap();
+    let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
+    let source = ChainSource::of(&choice, &Attestation::partial(lez.att().root.clone()), 1000).unwrap();
+    let domain = market_domain(&PROGRAM, &source, market);
+    let ownership = reserve.sign(reserve_message(&domain, &me).as_bytes(), &mut StdRng::seed_from_u64(8));
+    let collateral = 500_000_000_000;
+    let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
+    let register = Instruction::RegisterVault {
+        market,
+        collateral_index: 0,
+        reserve_address: reserve.address(),
+        ownership,
+        collateral,
+        terms,
+    };
+    lez.execute(me, now, register).unwrap();
+    assert_eq!(lez.tokens.native_balance(&escrow), stake + collateral);
+
+    let depositor = [8u8; 32];
+    lez.fund_native(depositor, 10_000_000_000);
+    let request = Instruction::RequestDeposit { vault: 3, amount: 1_000_000_000_000, terms, curator_fee_bps: 0 };
+    lez.execute(depositor, now, request).unwrap();
+    let bond = 10_000_000_000 - lez.tokens.native_balance(&depositor);
+    assert_eq!(bond, 1_000_000_000, "1% of 1 XMR at 100 per XMR");
+    assert_eq!(lez.tokens.native_balance(&escrow), stake + collateral + bond);
+
+    // Cancelled once lapsed, by anyone: the bond to the operator.
+    now += 10_001;
+    let before = lez.tokens.native_balance(&me);
+    lez.execute([9; 32], now, Instruction::CancelDeposit { deposit: 4 }).unwrap();
+    assert_eq!(lez.tokens.native_balance(&me), before + bond);
+    assert_eq!(lez.tokens.native_balance(&escrow), stake + collateral);
+    lez.execute(me, now, Instruction::WithdrawCollateral { vault: 3, amount: 1_000 }).unwrap();
+    assert_eq!(lez.tokens.native_balance(&me), before + bond + 1_000);
+    assert_eq!(lez.tokens.native_balance(&escrow), stake + collateral - 1_000);
+
+    // A caller who did not sign cannot have its native balance taken.
+    let plan =
+        TOKENS.effects(&PROGRAM, &[Effect::LockCollateral { market, token: NATIVE_TOKEN, from: depositor, amount: 1 }]);
+    assert!(lez.tokens.run(&plan, &[me]).is_err());
+}
+
+/// A native credit lands only in an account the transaction admits: a new
+/// escrow is admitted by its own transfer of nothing on its seed, which a
+/// lock sends first.
+#[test]
+fn a_native_lock_admits_its_escrow_on_the_seed() {
+    let mut lez = Emulated::initialize();
+    let me = [7u8; 32];
+    lez.fund_native(me, 100);
+    let lock =
+        TOKENS.effects(&PROGRAM, &[Effect::LockCollateral { market: 1, token: NATIVE_TOKEN, from: me, amount: 60 }]);
+    let mut unadmitted = lock.clone();
+    unadmitted.calls.remove(0);
+    let refused = lez.tokens.clone().run(&unadmitted, &[me]).unwrap_err();
+    assert!(refused.contains("not admitted"), "{refused}");
+    lez.tokens.run(&lock, &[me]).unwrap();
+    assert_eq!(lez.tokens.native_balance(&escrow(&PROGRAM, 1, &NATIVE_TOKEN)), 60);
+    assert_eq!(lez.tokens.native_balance(&me), 40);
+    // The native token is no token: its "definition" holds no token state.
+    assert!(!lez.tokens.state.contains_key(&NATIVE_TOKEN));
+}
+
+/// A market pays only from its own native escrow, as from its token escrows.
+#[test]
+fn a_market_cannot_pay_from_another_markets_native_escrow() {
+    let mut lez = Emulated::initialize();
+    let me = [7u8; 32];
+    lez.fund_native(me, 100);
+    lez.fund(me, 100);
+    let lock = |token| TOKENS.effects(&PROGRAM, &[Effect::LockCollateral { market: 1, token, from: me, amount: 60 }]);
+    lez.tokens.run(&lock(NATIVE_TOKEN), &[me]).unwrap();
+    lez.tokens.run(&lock(COLLATERAL), &[me]).unwrap();
+    let pay = |market, token| TOKENS.effects(&PROGRAM, &[Effect::PayCollateral { market, token, to: me, amount: 10 }]);
+    assert!(lez.tokens.run(&pay(2, NATIVE_TOKEN), &[]).is_err());
+    lez.tokens.run(&pay(1, NATIVE_TOKEN), &[]).unwrap();
+    lez.tokens.run(&pay(1, COLLATERAL), &[]).unwrap();
+    // Each kind from its own escrow: the native one's native balance, the
+    // token's holding.
+    assert_eq!(lez.tokens.native_balance(&escrow(&PROGRAM, 1, &NATIVE_TOKEN)), 50);
+    assert_eq!(lez.tokens.balance(&escrow(&PROGRAM, 1, &COLLATERAL)), 50);
+    assert_eq!(lez.tokens.native_balance(&me), 50);
+}
+
+/// The native token program's account and message are LEZ v0.4.1's, and
+/// the native escrow is the program's PDA.
+#[test]
+fn native_messages_and_escrows_match_lez() {
+    use lee_core::native_token;
+    assert_eq!(NATIVE_TOKEN_PROGRAM, *native_token::NATIVE_TOKEN_PROGRAM_ID.value());
+    assert_eq!(NATIVE_TOKEN, NATIVE_TOKEN_PROGRAM);
+    let ours = borsh::to_vec(&NativeMessage::Transfer { to: [4; 32], amount: 9 }).unwrap();
+    let theirs = borsh::to_vec(&native_token::Message::Transfer { to: AccountId::new([4; 32]), amount: 9 }).unwrap();
+    assert_eq!(ours, theirs);
+    let program = AccountId::new([9u8; 32]);
+    let lez = AccountId::for_public_pda(&program, &PdaSeed::new(escrow_seed(3, &NATIVE_TOKEN)));
+    assert_eq!(escrow(program.value(), 3, &NATIVE_TOKEN), *lez.value());
 }
 
 #[test]

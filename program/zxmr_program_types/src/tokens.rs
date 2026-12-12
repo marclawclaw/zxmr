@@ -1,11 +1,14 @@
-//! The bridge's [`Effect`]s as messages to LEZ's token program, and the
-//! accounts they touch: the one place effects take hold.
+//! The bridge's [`Effect`]s as messages to LEZ's token program and native
+//! token program, and the accounts they touch: the one place effects take
+//! hold.
 //!
 //! The token and ATA programs are those of `lez-programs` at
-//! [`LEZ_PROGRAMS_REV`] (branch `refactor/lez-v0.4.x`, LEZ v0.4.1). Their
-//! messages are mirrored here ([`TokenMessage`], [`AtaMessage`]) so that this
-//! crate needs no LEZ dependency; borsh encodes them identically (tested
-//! against `token_core` and `ata_core` in `zxmr_program_core`).
+//! [`LEZ_PROGRAMS_REV`] (branch `refactor/lez-v0.4.x`, LEZ v0.4.1); the
+//! native token program is LEZ v0.4.1's own ([`NATIVE_TOKEN_PROGRAM`]).
+//! Their messages are mirrored here ([`TokenMessage`], [`AtaMessage`],
+//! [`NativeMessage`]) so that this crate needs no LEZ dependency; borsh
+//! encodes them identically (tested against `token_core`, `ata_core` and
+//! `lee_core::native_token` in `zxmr_program_core`).
 //!
 //! # Accounts
 //!
@@ -27,6 +30,31 @@
 //!   existing holding), so a credit to a third party (an operator's fee, a
 //!   curator's stake) cannot fail for want of a holding.
 //!
+//!
+//! # LEZ's native token
+//!
+//! A market may list LEZ's native token as collateral, beside tokens or
+//! alone: its collateral id is [`zxmr_core::NATIVE_TOKEN`], the native token
+//! program's account. It is the chain's own asset, an account's own balance
+//! (its actor state under the native token program), so it needs no token
+//! program, no definition and no associated holding; the effects naming it
+//! become native `Transfer`s instead (the pattern of
+//! logos-monero-attestation's native stakes and bonds):
+//!
+//! * the market's native escrow is the native balance of the same PDA a
+//!   token's escrow would be ([`escrow`] of [`zxmr_core::NATIVE_TOKEN`]);
+//! * to take it from a user (a stake, collateral, a bond), the transaction
+//!   marks the user's native balance actor `(user, native token program)` as
+//!   a signer, and the program lends that grant to a native `Transfer` from
+//!   it to the escrow. A native `Transfer` credits its recipient
+//!   asynchronously, and a credit reaches only an account the transaction
+//!   admits, which a new escrow is not: so first the escrow sends itself a
+//!   `Transfer` of nothing on its seed, which admits it;
+//! * to pay out, the escrow sends a native `Transfer` to the recipient on
+//!   its seed. The recipient's native balance actor is declared for the
+//!   credit; every recipient (a depositor, an operator, a curator, a
+//!   reporter) has signed a transaction before, so its account exists.
+//!
 //! Every account the calls reach must be declared by the transaction
 //! ([`TokenPlan::actors`]); a client finds them by dry-running the message
 //! for its effects.
@@ -35,7 +63,7 @@ use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use sha2::{Digest, Sha256};
-use zxmr_core::{Effect, MarketId};
+use zxmr_core::{Effect, MarketId, NATIVE_TOKEN};
 
 use crate::{pda, AccountId};
 
@@ -133,6 +161,25 @@ pub enum AtaMessage {
     },
 }
 
+/// LEZ's native token program's account (`lee_core::native_token::NATIVE_TOKEN_PROGRAM_ID`,
+/// all zeros), which is also the native token's collateral id
+/// ([`zxmr_core::NATIVE_TOKEN`]).
+pub const NATIVE_TOKEN_PROGRAM: AccountId = NATIVE_TOKEN;
+
+/// `lee_core::native_token::Message`, up to the last variant this program
+/// sends.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub enum NativeMessage {
+    /// Move `amount` from the receiving (authorized) account's native
+    /// balance to `to`'s, credited asynchronously.
+    Transfer {
+        /// The recipient account.
+        to: AccountId,
+        /// The amount.
+        amount: u128,
+    },
+}
+
 /// An actor: an account under a program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ActorId {
@@ -194,6 +241,11 @@ impl TokenPlan {
     }
 }
 
+/// `account`'s native balance actor.
+fn native_actor(account: AccountId) -> ActorId {
+    ActorId { account, program: NATIVE_TOKEN_PROGRAM }
+}
+
 fn hash(parts: &[&[u8]]) -> [u8; 32] {
     let mut h = Sha256::new();
     for p in parts {
@@ -215,7 +267,8 @@ pub fn zxmr_definition(program_account: &AccountId, market: MarketId) -> Account
 }
 
 /// The seed of `market`'s escrow of `token`: `SHA-256("zxmr/escrow" ‖
-/// market as u64 LE ‖ token)`.
+/// market as u64 LE ‖ token)`. The native token's escrow
+/// ([`zxmr_core::NATIVE_TOKEN`]) is the same account's native balance.
 pub fn escrow_seed(market: MarketId, token: &AccountId) -> [u8; 32] {
     hash(&[b"zxmr/escrow", &market.to_le_bytes(), token])
 }
@@ -282,6 +335,21 @@ impl TokenPrograms {
     fn effect(&self, program: &AccountId, effect: &Effect, plan: &mut TokenPlan) {
         let t = self.token;
         match *effect {
+            Effect::LockCollateral { market, token, from, amount } if token == NATIVE_TOKEN => {
+                // Admits the escrow, which may not exist yet, so the
+                // transfer's credit lands: a transfer of nothing to itself,
+                // on its seed.
+                let (escrow, seed) = (escrow(program, market, &token), escrow_seed(market, &token));
+                let admit = NativeMessage::Transfer { to: escrow, amount: 0 };
+                plan.call(native_actor(escrow), &admit, Some(seed), None);
+                let owner = native_actor(from);
+                plan.call(owner, &NativeMessage::Transfer { to: escrow, amount }, None, Some(owner));
+            }
+            Effect::PayCollateral { market, token, to, amount } if token == NATIVE_TOKEN => {
+                let (escrow, seed) = (escrow(program, market, &token), escrow_seed(market, &token));
+                plan.call(native_actor(escrow), &NativeMessage::Transfer { to, amount }, Some(seed), None);
+                plan.declare(to, NATIVE_TOKEN_PROGRAM, false);
+            }
             Effect::MintZxmr { market, to, amount } => {
                 let definition = zxmr_definition(program, market);
                 let holding = self.credit(plan, to, definition);
@@ -345,5 +413,47 @@ mod tests {
         assert_eq!(plan.calls[1].grant, Some(owner));
         let signers: Vec<_> = plan.actors().into_iter().filter(|d| d.signer).map(|d| d.actor).collect();
         assert_eq!(signers, vec![owner]);
+    }
+
+    #[test]
+    fn a_native_lock_admits_the_escrow_then_lends_the_signers_native_grant() {
+        let tokens = TokenPrograms { token: [1; 32], ata: [2; 32] };
+        let program = [3; 32];
+        let effects = [Effect::LockCollateral { market: 1, token: NATIVE_TOKEN, from: [5; 32], amount: 7 }];
+        let plan = tokens.effects(&program, &effects);
+        let escrow = escrow(&program, 1, &NATIVE_TOKEN);
+        let owner = ActorId { account: [5; 32], program: NATIVE_TOKEN_PROGRAM };
+        let at_escrow = ActorId { account: escrow, program: NATIVE_TOKEN_PROGRAM };
+        assert_eq!(plan.calls.len(), 2);
+        assert_eq!(
+            (plan.calls[0].to, plan.calls[0].seed, plan.calls[0].grant),
+            (at_escrow, Some(escrow_seed(1, &NATIVE_TOKEN)), None)
+        );
+        let admit: NativeMessage = borsh::from_slice(&plan.calls[0].message).unwrap();
+        assert_eq!(admit, NativeMessage::Transfer { to: escrow, amount: 0 });
+        assert_eq!((plan.calls[1].to, plan.calls[1].seed, plan.calls[1].grant), (owner, None, Some(owner)));
+        let take: NativeMessage = borsh::from_slice(&plan.calls[1].message).unwrap();
+        assert_eq!(take, NativeMessage::Transfer { to: escrow, amount: 7 });
+        let declared: Vec<_> = plan.actors().into_iter().map(|d| (d.actor, d.signer)).collect();
+        assert_eq!(declared.len(), 2);
+        assert!(declared.contains(&(owner, true)) && declared.contains(&(at_escrow, false)));
+        // No token or ATA program is reached.
+        assert!(plan.calls.iter().all(|c| c.to.program == NATIVE_TOKEN_PROGRAM));
+    }
+
+    #[test]
+    fn a_native_payout_leaves_the_escrow_on_its_seed() {
+        let tokens = TokenPrograms { token: [1; 32], ata: [2; 32] };
+        let program = [3; 32];
+        let effects = [Effect::PayCollateral { market: 1, token: NATIVE_TOKEN, to: [6; 32], amount: 7 }];
+        let plan = tokens.effects(&program, &effects);
+        let escrow = escrow(&program, 1, &NATIVE_TOKEN);
+        assert_eq!(plan.calls.len(), 1);
+        assert_eq!(plan.calls[0].to, ActorId { account: escrow, program: NATIVE_TOKEN_PROGRAM });
+        assert_eq!((plan.calls[0].seed, plan.calls[0].grant), (Some(escrow_seed(1, &NATIVE_TOKEN)), None));
+        let pay: NativeMessage = borsh::from_slice(&plan.calls[0].message).unwrap();
+        assert_eq!(pay, NativeMessage::Transfer { to: [6; 32], amount: 7 });
+        let payee = ActorId { account: [6; 32], program: NATIVE_TOKEN_PROGRAM };
+        assert!(plan.actors().iter().any(|d| d.actor == payee && !d.signer));
     }
 }
