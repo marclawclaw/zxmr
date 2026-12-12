@@ -58,9 +58,49 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
      approved (after the 30 s timelock), a price set, a vault registered (the
      reserve wallet signs; vault 3), a deposit of 1.5 XMR requested (deposit
      4), paid from the depositor wallet, relayed, proven, and its key image
-     registered: 1.5 zXMR-1 minted.
-5. `tools/demo-relay.sh` in the background: a block to the depositor every
-   `--interval` seconds (20), then `monero_attestation_module.relay`.
+     registered: 1.5 zXMR-1 minted;
+   - a redemption of 0.5 XMR to the depositor wallet (redemption 5: 0.5
+     zXMR-1 burned), paid from the reserve wallet and justified by a round
+     of `tools/demo-operator.sh`; the depositor wallet holds the output.
+5. `tools/demo-relay.sh` in the background, every `--interval` seconds (20):
+   a block to the depositor, `monero_attestation_module.relay`, then a round
+   of the operator's duties (`tools/demo-operator.sh`; `OPERATOR=0` turns it
+   off), all in one process, as the relayer and the operator sign as the
+   same LEZ account.
+
+### The operator node
+
+`tools/demo-operator.sh` does, each round, what the vault's operator node
+would, through the demo daemon's `zxmr_module`, `monero_attestation_module`
+and wallet module, with the reserve wallet open (it opens it if another is):
+
+- a deposit of the vault awaiting its key image: `register_deposit_key_image`
+  (the reserve wallet's signed key image), once the wallet has the output;
+- a pending redemption of the vault: pay exactly its amount to its address
+  from the reserve wallet (`create_transaction`, `commit_transaction`),
+  remembered in `run/operator-state.json`; then, once the attestation places
+  the payment with the market's `min_confirmations` (2),
+  `justify_spend(vault, txid, [{redemption}], "", password)`:
+  `OpenJustification`, a `ClaimSpendOutput` for the payment and for the
+  change, `RegisterChangeKeyImage`, `SettleJustification`.
+
+So a redemption asked for in the app is paid in the round after its block
+(within an interval), the XMR is in the payout wallet a block later and
+spendable after Monero's 10, and the redemption is `Paid` about three
+rounds (a minute) after the payment. A failed duty is logged in
+`run/relay.log` and tried again next round. The reserve must have an
+unlocked output that covers the payment and the fee: the run leaves one of
+about 1 XMR.
+
+To add the operator to a demo started before it (its relayer only relays),
+from a checkout that has it, without stopping anything else:
+
+```sh
+D=DIR/run
+kill "$(cat "$D/relay.pid")"
+setsid tools/demo-relay.sh "$D" 20 >> "$D/relay.log" 2>&1 < /dev/null &
+echo $! > "$D/relay.pid"
+```
 
 The LEZ account is one account in every role: it is the curator of market 1,
 the operator of the vault and the depositor that holds the zXMR. Monero's
@@ -116,16 +156,17 @@ What the run leaves, and so what the app should show by role (read from
 
 - **Use**: Markets has market 1, "zXMR market 1", with one approved
   operator (cap 1,000 XMR) and a price of 300000000 collateral units per
-  XMR; My zXMR, 1.5 zXMR-1 (the supply too); My deposits, deposit 4 of
+  XMR; My zXMR, 1.0 zXMR-1 (the supply too); My deposits, deposit 4 of
   1.5 XMR, `Minted`, its key image registered. A new deposit from the mint
-  form advances as the relayer (or `demo-mine.sh`) adds confirmations.
-  Redeem takes a payout address; nothing pays it in the demo (the operator's
-  payout is not automated).
+  form advances as the relayer (or `demo-mine.sh`) adds confirmations, and
+  the operator registers its key image. Redeem: redemption 5 `Paid`; a new
+  one is paid to its address by the operator's next rounds.
 - **Operate**: vault 3, `Active`, accepting deposits: collateral
-  10000000000, 1.5 XMR held and issued, one live output, the reserve's
-  address, terms of 1 % bond and no fee.
+  10000000000, 1.0 XMR issued, about 1 XMR held (the change of the
+  redemption's payment, its key image registered), the reserve's address,
+  terms of 1 % bond and no fee.
 - **Curate**: market 1: the account as curator, one collateral (liquidation
-  at 120 %, secure at 150 %), 1.5 XMR liable, the approved operator, no
+  at 120 %, secure at 150 %), 1.0 XMR liable, the approved operator, no
   changes pending (the approval executed).
 - **Relay**: the attestation's tip, one block behind monerod at most and at
   most an interval old (the relayer's log shows `relay` from height to

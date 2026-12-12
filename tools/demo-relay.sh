@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# The demo's relayer (tools/demo-up.sh starts it): every INTERVAL seconds it
-# mines a regtest block to the depositor and has monero_attestation_module
-# relay the new headers to the attestation (Unchecked: no proof of work), so
-# the attestation's clock and confirmations keep up with Monero.
+# The demo's relayer and operator node (tools/demo-up.sh starts it): every
+# INTERVAL seconds it mines a regtest block to the depositor, has
+# monero_attestation_module relay the new headers to the attestation
+# (Unchecked: no proof of work), so the attestation's clock and confirmations
+# keep up with Monero, then runs a round of the vault operator's duties
+# (tools/demo-operator.sh: key images, redemptions paid and justified). One
+# process, so the relayer and the operator, who sign as the same LEZ account,
+# never send at once.
 #
 # Usage: tools/demo-relay.sh <run dir> [INTERVAL]
+#   OPERATOR=0  relay only
 set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
 
 run=${1:?run dir}
 interval=${2:-20}
@@ -23,5 +30,6 @@ while true; do
     > /dev/null || echo "$(date -Is) mining failed"
   out=$("$ctl" --json --timeout 600000 call monero_attestation_module relay 50 2>&1)
   echo "$(date -Is) relay: $out"
+  [ "${OPERATOR:-1}" = 0 ] || "$here/demo-operator.sh" --demo "$run" 2>&1 | grep -v '^$'
   sleep "$interval"
 done
