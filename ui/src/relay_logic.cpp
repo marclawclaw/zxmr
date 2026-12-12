@@ -36,30 +36,11 @@ bool readCount(const QJsonValue &v, qulonglong *out)
     return false;
 }
 
-}  // namespace
-
-QString readHeaderRange(const QString &rpcMethod, const QString &paramsJson)
-{
-    if (rpcMethod != QStringLiteral("get_block_headers_range"))
-        return QStringLiteral("only get_block_headers_range goes out, not %1").arg(rpcMethod);
-    const QJsonDocument doc = QJsonDocument::fromJson(paramsJson.toUtf8());
-    if (!doc.isObject()) return QStringLiteral("its parameters are not a JSON object");
-    const QJsonObject o = doc.object();
-    if (o.size() != 2 || !o.contains(QStringLiteral("start_height")) || !o.contains(QStringLiteral("end_height")))
-        return QStringLiteral("its parameters are start_height and end_height, nothing else");
-    qulonglong start = 0, end = 0;
-    if (!o.value(QStringLiteral("start_height")).isDouble() || !readCount(o.value(QStringLiteral("start_height")), &start)
-        || !o.value(QStringLiteral("end_height")).isDouble() || !readCount(o.value(QStringLiteral("end_height")), &end))
-        return QStringLiteral("its heights are not whole numbers");
-    if (end < start || end - start + 1 > kMaxHeaderRange)
-        return QStringLiteral("it reads 1 to %1 headers, not %2 to %3").arg(kMaxHeaderRange).arg(start).arg(end);
-    return QString();
-}
-
-const QList<Method> &allowed()
+// The calls ZxmrClient.qml makes, but the oracle's.
+QList<Method> core()
 {
     using A = Arg;
-    static const QList<Method> list{
+    return QList<Method>{
         // zxmr_module (module/rust-lib/src/glue.rs).
         {kZxmr, QStringLiteral("get_config"), {}},
         {kZxmr, QStringLiteral("state"), {}},
@@ -93,6 +74,58 @@ const QList<Method> &allowed()
         // Its escape hatch, for one read only: the last blocks' headers (readHeaderRange).
         {kNode, QStringLiteral("raw_json_rpc"), {A::Text, A::Text, A::Text}},
     };
+}
+
+// The testnet price oracle's calls (zxmr_module's oracle.rs), grouped apart: the oracle is to
+// become an app of its own, and these go with it.
+QList<Method> oracleCalls()
+{
+    using A = Arg;
+    return {
+        {kZxmr, QStringLiteral("oracle_status"), {}},
+        {kZxmr, QStringLiteral("oracle_post"), {A::Count, A::Count, A::Text}},
+        {kZxmr, QStringLiteral("oracle_keep_fresh"), {A::Count, A::Count, A::Text}},
+        {kZxmr, QStringLiteral("oracle_stop_keeping"), {A::Count, A::Count}},
+    };
+}
+
+// A price: base units of a collateral per XMR, a decimal number of at most 39 digits (a u128),
+// more than zero. `emptyOk`: oracle_keep_fresh keeps the price already configured when it is empty.
+bool isPrice(const QString &s, bool emptyOk)
+{
+    if (s.isEmpty()) return emptyOk;
+    static const QRegularExpression digits(QStringLiteral("^[0-9]{1,39}$"));
+    static const QRegularExpression zero(QStringLiteral("^0+$"));
+    return digits.match(s).hasMatch() && !zero.match(s).hasMatch();
+}
+
+}  // namespace
+
+QString readHeaderRange(const QString &rpcMethod, const QString &paramsJson)
+{
+    if (rpcMethod != QStringLiteral("get_block_headers_range"))
+        return QStringLiteral("only get_block_headers_range goes out, not %1").arg(rpcMethod);
+    const QJsonDocument doc = QJsonDocument::fromJson(paramsJson.toUtf8());
+    if (!doc.isObject()) return QStringLiteral("its parameters are not a JSON object");
+    const QJsonObject o = doc.object();
+    if (o.size() != 2 || !o.contains(QStringLiteral("start_height")) || !o.contains(QStringLiteral("end_height")))
+        return QStringLiteral("its parameters are start_height and end_height, nothing else");
+    qulonglong start = 0, end = 0;
+    if (!o.value(QStringLiteral("start_height")).isDouble() || !readCount(o.value(QStringLiteral("start_height")), &start)
+        || !o.value(QStringLiteral("end_height")).isDouble() || !readCount(o.value(QStringLiteral("end_height")), &end))
+        return QStringLiteral("its heights are not whole numbers");
+    if (end < start || end - start + 1 > kMaxHeaderRange)
+        return QStringLiteral("it reads 1 to %1 headers, not %2 to %3").arg(kMaxHeaderRange).arg(start).arg(end);
+    return QString();
+}
+
+const QList<Method> &allowed()
+{
+    static const QList<Method> list = [] {
+        QList<Method> l = core();
+        l += oracleCalls();
+        return l;
+    }();
     return list;
 }
 
@@ -150,6 +183,12 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
             call.args.clear();
             return call;
         }
+    }
+    if (module == kZxmr && (method == QStringLiteral("oracle_post") || method == QStringLiteral("oracle_keep_fresh"))
+        && !isPrice(call.args[2].toString(), method == QStringLiteral("oracle_keep_fresh"))) {
+        call.error = QStringLiteral("%1: the price is a whole number of base units, more than zero").arg(name);
+        call.args.clear();
+        return call;
     }
     if (module == kZxmr && method == QStringLiteral("prove_deposit") && !call.args[4].toString().isEmpty()) {
         call.error = QStringLiteral("%1: no wallet password crosses zXMR's view").arg(name);

@@ -524,7 +524,9 @@ Item {
                 "monero_attestation_module.suspicious_headers", "monero_attestation_module.disputes",
                 "monero_attestation_module.configure", "monero_attestation_module.challenge", "monero_attestation_module.place",
                 "monero_node_module.get_node_config", "monero_node_module.set_node_config", "monero_node_module.get_info",
-                "monero_node_module.raw_json_rpc"
+                "monero_node_module.raw_json_rpc",
+                // The testnet oracle's group.
+                "zxmr_module.oracle_status", "zxmr_module.oracle_post", "zxmr_module.oracle_keep_fresh", "zxmr_module.oracle_stop_keeping"
             ]
             function callModule(callId, module, method, argsJson, timeoutMs) {
                 sent = sent.concat([{ id: callId, module: module, method: method, args: JSON.parse(argsJson), timeoutMs: timeoutMs }])
@@ -537,6 +539,8 @@ Item {
                 if (module === "zxmr_module")
                     v = method === "token" ? fixture.calls.token[String(args[0])]
                       : method === "collateral" ? (fixture.calls.collateral[String(args[0])] || {})[String(args[1])]
+                      : method === "oracle_status" && fixture.calls.oracle_status.byAccount
+                        ? fixture.calls.oracle_status.byAccount[fixture.calls.get_config.account] || fixture.calls.oracle_status.byAccount["*"]
                       : fixture.calls[method]
                 else
                     v = (fixture.modules[module] || {})[method]
@@ -769,7 +773,7 @@ Item {
         function test_every_screen_loads() {
             const f = top.loadFixture()
             for (const width of [1280, 700, 390]) {
-                for (const persona of [null, "operate", "curate"]) {
+                for (const persona of [null, "operate", "curate", "feed"]) {
                     const fx = JSON.parse(JSON.stringify(f))
                     if (persona) fx.calls.get_config.account = fx.personas[persona]
                     const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: width, height: 1000 })
@@ -777,7 +781,7 @@ Item {
                     compare(view.sideShown, width === 1280)
                     compare(findChild(view, "sidebar").visible, width === 1280)
                     compare(findChild(view, "switcher").visible, width !== 1280)
-                    for (const s of ["markets", "market/1", "market/8", "deposits", "deposit/14", "deposit/15", "redeem", "tokens", "operate", "curate", "relay", "disputes", "settings"]) {
+                    for (const s of ["markets", "market/1", "market/8", "deposits", "deposit/14", "deposit/15", "redeem", "tokens", "operate", "curate", "relay", "disputes", "oracle", "settings"]) {
                         view.show(s)
                         wait(20)
                     }
@@ -900,8 +904,8 @@ Item {
             mouseClick(findChild(view, "sideRole3"))
             compare(view.role, 3)
             compare(screens.currentIndex, 3)
-            compare(view.pages.map(p => p.title), ["Headers", "Disputes"])
-            tryVerify(() => findChild(view, "sidePage2") === null, 1000)
+            compare(view.pages.map(p => p.title), ["Headers", "Disputes", "Oracle"])
+            tryVerify(() => findChild(view, "sidePage3") === null, 1000)
             clickPage(view, "sidePage1")
             compare(view.page, 1)
             verify(findChild(view, "disputesState").visible)
@@ -1171,6 +1175,215 @@ Item {
             tryVerify(() => !dialog.visible, 2000)
             // Then the disputes are read again.
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.disputes"), 2000)
+        }
+
+        // ── The testnet oracle (Relay · Oracle) ─────────────────────────
+
+        function oracleView(persona) {
+            const f = top.loadFixture()
+            if (persona) f.calls.get_config.account = f.personas[persona]
+            const view = loaded(f)
+            view.show("oracle")
+            return view
+        }
+
+        // The sidebar's third Relay page opens it, and only it reads the feeds.
+        function test_oracle_is_a_relay_page() {
+            const view = loaded(top.loadFixture())
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push(m))
+            mouseClick(findChild(view, "sideRole3"))
+            compare(view.client.oracle, null)
+            verify(calls.indexOf("oracle_status") < 0, "not read while another page shows")
+            clickPage(view, "sidePage2")
+            compare(view.page, 2)
+            verify(findChild(view, "sidePage2").current)
+            tryVerify(() => calls.indexOf("oracle_status") >= 0, 2000)
+            verify(findChild(view, "oracleBanner").visible)
+        }
+
+        // Testnet only, said before anything else, whatever the account.
+        function test_oracle_says_testnet_only_data() { return [{ tag: "feed", persona: "feed" }, { tag: "not a feed", persona: null }] }
+        function test_oracle_says_testnet_only(row) {
+            const view = oracleView(row.persona)
+            const banner = findChild(view, "oracleBanner")
+            tryVerify(() => banner.visible, 1000)
+            compare(banner.title, "Testnet only")
+            verify(banner.message.indexOf("typed in by the feed's operator") >= 0, banner.message)
+            verify(banner.message.indexOf("not market prices") >= 0, banner.message)
+            verify(banner.message.indexOf("real price oracle") >= 0, banner.message)
+        }
+
+        // An account that is no market's feed: said so, and why.
+        function test_oracle_account_is_no_feed() {
+            const view = oracleView(null)
+            tryVerify(() => view.client.oracle !== null, 2000)
+            const card = findChild(view, "oracleNoFeeds")
+            tryVerify(() => card.visible, 1000)
+            verify(card.title.indexOf("no market's price feed") >= 0)
+            verify(card.subtitle.indexOf("curator names the price feed") >= 0, card.subtitle)
+            verify(!findChild(view, "oracleFeedsCard").visible)
+            verify(!findChild(view, "oraclePostCard").visible)
+        }
+
+        // The feeds an account posts for: one row each, with the price, its age and its state.
+        function test_oracle_lists_the_feeds() {
+            const view = oracleView("feed")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            verify(findChild(view, "oracleFeedsCard").visible)
+            verify(!findChild(view, "oracleNoFeeds").visible)
+            compare(findChild(view, "oracleFeedList").count, 5)
+            const f = page.feeds
+            compare(page.priceText(f[0]), "165.8 USDL")
+            compare(page.priceText(f[1]), "412 LGO")
+            compare(page.priceText(f[4]), "—")
+            compare(page.ageText(f[0]), "2 min ago")
+            compare(page.ageText(f[4]), "never set")
+            compare(page.stateText(f[0]), "Fresh")
+            compare(page.stateText(f[4]), "No price: deposits refused")
+            compare(page.collateralName(f[0]), "USDL")
+            compare(page.collateralName(f[1]), "LGO (native)")
+            compare(findChild(view, "oracleTable").model.count, 5)
+        }
+
+        // Past max_price_age a feed is stale, and says deposits are refused.
+        function test_oracle_stale_feed() {
+            const f = top.loadFixture()
+            f.calls.get_config.account = f.personas.feed
+            const byAccount = f.calls.oracle_status.byAccount
+            const feed = byAccount[f.personas.feed].feeds[0]
+            feed.state = "stale"
+            feed.ageMs = 3 * 3600000
+            const view = loaded(f)
+            view.show("oracle")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            compare(page.ageText(page.feeds[0]), "3 h ago")
+            compare(page.stateText(page.feeds[0]), "Stale: deposits refused")
+            compare(page.stateTone(page.feeds[0]), "bad")
+            compare(page.stateTone(page.feeds[1]), "ok")
+        }
+
+        function test_oracle_amounts() {
+            const view = oracleView("feed")
+            const page = findChild(view, "oraclePage")
+            compare(page.toBase("165.8", 6), "165800000")
+            compare(page.toBase("0.000001", 6), "1")
+            compare(page.toBase("1,200", 6), "1200000000")
+            compare(page.toBase("165800000", 0), "165800000")
+            compare(page.toBase("0", 6), null)
+            compare(page.toBase("0.0000001", 6), null, "more places than the token has")
+            compare(page.toBase("1.5", 0), null)
+            compare(page.toBase("", 6), null)
+            compare(page.toBase(".", 6), null)
+            compare(page.toBase("-1", 6), null)
+            compare(page.toBase("1e3", 6), null)
+            compare(page.toBase("1" + "0".repeat(39), 0), null, "past a u128's digits")
+            compare(page.fromBase("165800000", 6), "165.8")
+            compare(page.fromBase("1", 6), "0.000001")
+            compare(page.fromBase("412000000000", 9), "412")
+            compare(page.fromBase("165800000", 0), "165,800,000")
+        }
+
+        // Post price: edit, confirm, then the call, with the price in base units.
+        function test_oracle_post() {
+            const view = oracleView("feed")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            const field = findChild(view, "oraclePrice0")
+            const post = findChild(view, "oraclePost0")
+            // The price the feed has, to edit.
+            compare(field.text, "165.8")
+            verify(post.enabled)
+            field.text = "abc"
+            verify(!post.enabled)
+            field.text = ""
+            verify(!post.enabled)
+            field.text = "170.5"
+            verify(post.enabled)
+
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            post.clicked()
+            const dialog = findChild(view, "relayView").oracleDialog
+            tryVerify(() => dialog.opened, 2000)
+            verify(dialog.message.indexOf("170.5 USDL") >= 0, dialog.message)
+            verify(dialog.message.indexOf("170,500,000 base units") >= 0, dialog.message)
+            verify(dialog.message.indexOf("market 1") >= 0, dialog.message)
+            verify(dialog.message.indexOf("not a market's") >= 0, dialog.message)
+            compare(calls.filter(c => c[0] === "oracle_post").length, 0, "nothing is sent before the person confirms")
+            dialog.rightActions[0].clicked()
+            tryVerify(() => calls.some(c => c[0] === "oracle_post"), 2000)
+            compare(calls.filter(c => c[0] === "oracle_post")[0][1], [1, 0, "170500000"])
+            tryVerify(() => !dialog.visible, 2000)
+            // The feeds are read again.
+            tryVerify(() => calls.filter(c => c[0] === "oracle_status").length > 0, 2000)
+        }
+
+        // A refused post stays in the dialog, with the module's reason.
+        function test_oracle_post_refused() {
+            const f = top.loadFixture()
+            f.calls.get_config.account = f.personas.feed
+            f.calls.oracle_post = { error: "refused: Unauthorized" }
+            const view = loaded(f)
+            view.show("oracle")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            findChild(view, "oraclePost1").clicked()
+            const dialog = findChild(view, "relayView").oracleDialog
+            tryVerify(() => dialog.opened, 2000)
+            dialog.rightActions[0].clicked()
+            tryVerify(() => page.postError === "refused: Unauthorized", 2000)
+            verify(dialog.opened)
+            verify(dialog.message.indexOf("412 LGO") >= 0, dialog.message)
+        }
+
+        // Keep fresh automatically: on with a typed price, off for one that is on.
+        function test_oracle_keep_fresh() {
+            const view = oracleView("feed")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            const off = findChild(view, "oracleKeep0")
+            const on = findChild(view, "oracleKeep1")
+            verify(!off.checked)
+            verify(on.checked)
+            // Turned on at the price in the field.
+            findChild(view, "oraclePrice0").text = "171"
+            off.checked = true
+            off.toggled()
+            tryVerify(() => calls.some(c => c[0] === "oracle_keep_fresh"), 2000)
+            compare(calls.filter(c => c[0] === "oracle_keep_fresh")[0][1], [1, 0, "171000000"])
+            // Turned off.
+            on.checked = false
+            on.toggled()
+            tryVerify(() => calls.some(c => c[0] === "oracle_stop_keeping"), 2000)
+            compare(calls.filter(c => c[0] === "oracle_stop_keeping")[0][1], [1, 1])
+            // With no price typed, it is the module's to choose (the one it keeps, else LEZ's).
+            wait(50)
+            tryVerify(() => findChild(view, "oracleKeep2") !== null, 2000)
+            findChild(view, "oraclePrice2").text = ""
+            const third = findChild(view, "oracleKeep2")
+            third.checked = true
+            third.toggled()
+            tryVerify(() => calls.filter(c => c[0] === "oracle_keep_fresh").length === 2, 2000)
+            compare(calls.filter(c => c[0] === "oracle_keep_fresh")[1][1], [5, 0, ""])
+        }
+
+        // A module without the oracle says so; the banner stays.
+        function test_oracle_error() {
+            const f = top.loadFixture()
+            f.calls.get_config.account = f.personas.feed
+            f.calls.oracle_status = { error: "no such method: oracle_status" }
+            const view = loaded(f)
+            view.show("oracle")
+            const err = findChild(view, "oracleError")
+            tryVerify(() => err.visible, 2000)
+            compare(err.message, "no such method: oracle_status")
+            verify(findChild(view, "oracleBanner").visible)
+            verify(!findChild(view, "oracleNoFeeds").visible)
         }
 
         // A click on a field focuses its editor, and keys typed then land in

@@ -100,6 +100,61 @@ private slots:
                      QStringLiteral("[\"regtest\", \"{\\\"url\\\":\\\"http://127.0.0.1:18081\\\"}\"]")).error.isEmpty());
     }
 
+    // The testnet oracle's group: its status, a post, keeping a feed fresh or not.
+    void the_oracles_calls_are_allowed() {
+        const Call status = read(kZxmr, QStringLiteral("oracle_status"), QStringLiteral("[]"));
+        QVERIFY2(status.error.isEmpty(), qPrintable(status.error));
+        const Call post = read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, 0, \"165800000\"]"));
+        QVERIFY2(post.error.isEmpty(), qPrintable(post.error));
+        QCOMPARE(post.args.size(), 3);
+        QCOMPARE(post.args.at(0).typeId(), QMetaType::ULongLong);
+        QCOMPARE(post.args.at(1).toULongLong(), 0ULL);
+        QCOMPARE(post.args.at(2).toString(), QStringLiteral("165800000"));
+        // A u128's worth of digits.
+        QVERIFY(read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, 0, \"340282366920938463463374607431768211455\"]")).error.isEmpty());
+        // Keep fresh: at a price, or at the one configured (empty).
+        QVERIFY(read(kZxmr, QStringLiteral("oracle_keep_fresh"), QStringLiteral("[2, 1, \"412000000000\"]")).error.isEmpty());
+        QVERIFY(read(kZxmr, QStringLiteral("oracle_keep_fresh"), QStringLiteral("[2, 1, \"\"]")).error.isEmpty());
+        const Call stop = read(kZxmr, QStringLiteral("oracle_stop_keeping"), QStringLiteral("[2, 1]"));
+        QVERIFY2(stop.error.isEmpty(), qPrintable(stop.error));
+        QCOMPARE(stop.args.size(), 2);
+        // Every oracle call is on the list once, and none of them is a password-taking duty.
+        int n = 0;
+        for (const Method &m : allowed())
+            if (m.method.startsWith(QStringLiteral("oracle_"))) {
+                QCOMPARE(m.module, kZxmr);
+                ++n;
+            }
+        QCOMPARE(n, 4);
+    }
+
+    // A price is digits, more than zero, as many as a u128 has; a post needs one.
+    void the_oracles_prices_are_checked() {
+        const QStringList bad{QStringLiteral("0"), QStringLiteral("000"), QStringLiteral("-5"), QStringLiteral("1.5"),
+                              QStringLiteral("1e6"), QStringLiteral("0x10"), QStringLiteral(" 5"), QStringLiteral("1,000"),
+                              QStringLiteral("1234567890123456789012345678901234567890"), QStringLiteral("abc")};
+        for (const QString &p : bad) {
+            const QString args = QStringLiteral("[1, 0, \"%1\"]").arg(p);
+            const Call post = read(kZxmr, QStringLiteral("oracle_post"), args);
+            QVERIFY2(!post.error.isEmpty(), qPrintable(p));
+            QVERIFY(post.args.isEmpty());
+            QVERIFY2(!read(kZxmr, QStringLiteral("oracle_keep_fresh"), args).error.isEmpty(), qPrintable(p));
+        }
+        // A post has no "keep the configured one".
+        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, 0, \"\"]")).error.isEmpty());
+        // Types and counts, as any call's.
+        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, 0, 5]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, \"165\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[\"x\", 0, \"5\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[-1, 0, \"5\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("oracle_stop_keeping"), QStringLiteral("[2]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("oracle_status"), QStringLiteral("[1]")).error.isEmpty());
+        // Nothing else of the oracle's goes out.
+        for (const QString &m : {QStringLiteral("oracle_set_config"), QStringLiteral("oracle_refresh"), QStringLiteral("oracle")})
+            QVERIFY(!read(kZxmr, m, QStringLiteral("[]")).error.isEmpty());
+        QVERIFY(!read(kAtt, QStringLiteral("oracle_status"), QStringLiteral("[]")).error.isEmpty());
+    }
+
     // Anything else is refused, and nothing goes out.
     void unknown_calls_are_refused() {
         const QList<QPair<QString, QString>> calls{
