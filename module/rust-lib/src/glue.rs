@@ -28,11 +28,14 @@
 //! (`verification`).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use zxmr_core::{monero::Hash, DepositTerms, Instruction};
+use zxmr_program_types::tokens::TokenPrograms;
 
 use crate::{
+    deploy::{self, Program},
     verify::{self, MarketCheck, ProgramCheck},
     view,
     wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
@@ -192,6 +195,36 @@ pub trait ZxmrModule: Send + 'static {
     /// config's `oracle`; the last one turns `oracle.auto` off. Returns
     /// `oracle_status()`.
     fn oracle_stop_keeping(&mut self, market: u64, collateral: u64) -> String;
+    /// Which programs are deployed, and what starts them: `{ ready: { ok,
+    /// reason }, account, programs: [{ name (zxmr | attestation | token |
+    /// ata), label, state (not_deployed | deploying | interrupted | failed |
+    /// deployed), program (the header account, hex, once there is one),
+    /// segments, path, elapsedMs (while deploying), error, check: { ok
+    /// (null when no image id is expected), code (ok | unchecked |
+    /// wrong_image_id | mutable), imageId, immutable, expected, expectedFrom
+    /// }, initialized (zxmr and attestation) }] }`. The chain says what is
+    /// deployed (a header on the program's account) and whether it is the
+    /// image id this module expects; deploys are this module's own record
+    /// (`deploy.json`).
+    fn deploy_status(&mut self) -> String;
+    /// Deploy `program` (`zxmr`, `attestation`, `token` or `ata`) from the
+    /// RISC Zero program binary at `path` (a file on this machine), immutable,
+    /// paid by the configured account: the module makes the program's accounts
+    /// with `lez_core` and uploads in the background, one transaction a
+    /// 96 KiB segment and one for the header; `deploy_status` shows it
+    /// `deploying`, then `deployed` with the program's id. Refused while
+    /// another upload runs and for a program that is deployed. A deploy that
+    /// stopped (`failed`, `interrupted`) is made again with new accounts.
+    /// Returns `{ program, header, segments }`.
+    fn deploy(&mut self, program: String, path: String) -> String;
+    /// Start the configured bridge, once: the configured account becomes its
+    /// admin. `token` and `ata` (hex) name the token programs it calls; empty
+    /// takes the ones this module deployed. Refused until the program passes
+    /// its check, as every send is.
+    fn initialize(&mut self, token: String, ata: String) -> String;
+    /// Create market `market`'s zXMR token, before the market is opened.
+    /// Returns `{ market, definition, holding, tokenProgram }`.
+    fn create_token(&mut self, market: u64) -> String;
 
     fn on_context_ready(&mut self, _ctx: &RustModuleContext) {}
 }
@@ -360,6 +393,10 @@ impl Wallet for WalletClient {
 /// see it in a block.
 const LEZ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
+/// How long `lez_core` may take to upload a whole program: its segments one
+/// by one, each waited for.
+const UPLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
+
 /// `lez_core`. `refuse`: why nothing may be sent (the zXMR program failed
 /// its check), if so.
 struct LezClient {
@@ -413,6 +450,49 @@ impl Lez for LezClient {
             return Err(format!("lez_core: transaction {hash} reverted: {}", tx["receipt"]));
         }
         Ok(sent)
+    }
+
+    fn new_account(&self) -> Result<String> {
+        let id = modules().lez_core.create_account_public().map_err(|e| format!("lez_core: {e}"))?;
+        // Empty when the wallet could not make one: none is open.
+        if id.is_empty() {
+            return Err("lez_core made no account: is the LEZ wallet open?".into());
+        }
+        Ok(id)
+    }
+
+    fn persist(&self) -> Result<()> {
+        match modules().lez_core.save().map_err(|e| format!("lez_core: {e}"))? {
+            0 => Ok(()),
+            code => Err(format!("lez_core could not save the wallet (error {code})")),
+        }
+    }
+
+    fn upload(&self, header: &str, segments: &[String], binary: &[u8], payer: &str) -> Result<()> {
+        let lez = &modules().lez_core;
+        let r = lez
+            .send_program_deployment_transaction_with_timeout(
+                header,
+                segments,
+                binary,
+                true,
+                payer,
+                "",
+                false,
+                UPLOAD_TIMEOUT,
+            )
+            .map_err(|e| format!("lez_core: {e}"))?;
+        let sent: Value = serde_json::from_str(&r).map_err(|e| format!("lez_core: bad reply {r:?}: {e}"))?;
+        match (sent["success"].as_bool(), sent["tx_hash"].as_str()) {
+            (Some(true), Some(hash)) if !hash.is_empty() => {
+                if lez.poll_transaction_status_with_timeout(hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))? {
+                    Ok(())
+                } else {
+                    Err(format!("lez_core: the header's transaction {hash} was not included"))
+                }
+            }
+            _ => Err(format!("lez_core: not deployed: {}", sent["error"].as_str().unwrap_or(&r))),
+        }
     }
 
     fn account(&self, id: &str) -> Result<Value> {
@@ -478,6 +558,30 @@ fn opt(s: &str) -> Option<&str> {
     (!s.is_empty()).then_some(s)
 }
 
+/// The deploys: each program's accounts (`deploy.json`) and the upload that
+/// is running, if any.
+#[derive(Default)]
+struct DeployState {
+    records: deploy::Records,
+    running: Option<deploy::Program>,
+    path: Option<PathBuf>,
+    /// The last status read from LEZ: `lez_core` serves nothing else while
+    /// it uploads a program, so a status asked for then is this one, with
+    /// the upload marked.
+    last: Option<Value>,
+}
+
+impl DeployState {
+    fn save(&self) {
+        if let Some(path) = &self.path {
+            let json = serde_json::to_string_pretty(&self.records).expect("serializable");
+            if let Err(e) = std::fs::write(path, json) {
+                eprintln!("zxmr_module: cannot save {}: {e}", path.display());
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct ZxmrModuleImpl {
     config: Config,
@@ -488,19 +592,31 @@ struct ZxmrModuleImpl {
     shared: std::sync::Arc<std::sync::Mutex<Config>>,
     /// The oracle's worker runs.
     worker: bool,
+    deploys: Arc<Mutex<DeployState>>,
 }
 
-/// `monero_attestation_module.program_check()`, called by name (a module
-/// built before it has the call answers with an error).
-fn attestation_check() -> Result<Value> {
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// `monero_attestation_module`'s `method`, called by name (a module built
+/// before it has the call answers with an error).
+fn attestation_call(method: &str) -> Result<Value> {
     let v = logos_rust_sdk::LogosModuleSDK::new()
         .plugin("monero_attestation_module")
-        .call_json_with_timeout("program_check", &Value::Array(Vec::new()), CHAIN_TIMEOUT)
+        .call_json_with_timeout(method, &Value::Array(Vec::new()), CHAIN_TIMEOUT)
         .map_err(|e| format!("monero_attestation_module: {e}"))?;
     match v {
         Value::String(s) => unwrap_ok(&s).map_err(|e| format!("monero_attestation_module: {e}")),
         v => Ok(v),
     }
+}
+
+/// `monero_attestation_module.program_check()`.
+fn attestation_check() -> Result<Value> {
+    attestation_call("program_check")
 }
 
 /// The zXMR program's check: the kept one in `slot` if it is for `config` and
@@ -687,6 +803,151 @@ impl ZxmrModuleImpl {
         Ok(records.get(0).cloned().unwrap_or(Value::Null))
     }
 
+    /// The program the config names for `program`, and which image id it must
+    /// have.
+    fn known(
+        &self,
+        program: Program,
+        records: &deploy::Records,
+    ) -> Result<(Option<String>, Option<(String, &'static str)>)> {
+        Ok(match program {
+            Program::Zxmr => {
+                let (want, from) = verify::expected(&self.config)?;
+                (Some(self.config.program_id.clone()).filter(|p| !p.is_empty()), Some((hex::encode(want), from)))
+            }
+            Program::Attestation => {
+                let configured = attestation_call("get_config")
+                    .ok()
+                    .and_then(|c| c["attestation"].as_str().map(str::to_owned))
+                    .filter(|a| !a.is_empty());
+                // The module's check says which image id it expects, for the
+                // attestation it is pointed at.
+                let expected = attestation_check().ok().and_then(|c| {
+                    let same = c["program"]
+                        .as_str()
+                        .zip(configured.as_deref())
+                        .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
+                    let id = c["expected"].as_str()?;
+                    let from = if c["expectedFrom"] == "override" { "override" } else { "shipped" };
+                    same.then(|| (id.to_owned(), from))
+                });
+                let configured = configured.or_else(|| records.get("attestation").map(|r| r.header.clone()));
+                (configured, expected)
+            }
+            Program::Token | Program::Ata => {
+                // The bridge names its token programs once it is initialized.
+                let named = self
+                    .zxmr(None)
+                    .root()
+                    .ok()
+                    .map(|r| hex::encode(if program == Program::Token { r.tokens.token } else { r.tokens.ata }));
+                (named, None)
+            }
+        })
+    }
+
+    /// Whether `program`'s root account holds state, for the two programs
+    /// that have one.
+    fn is_initialized(&self, program: Program, account: Option<&str>) -> Option<bool> {
+        let id = crate::hash(account?).ok()?;
+        match program {
+            Program::Zxmr | Program::Attestation => {
+                let lez = LezClient { refuse: None };
+                let a = lez.account(&hex::encode(zxmr_program_types::state_account(&id))).ok()?;
+                let state = a["actor_states"]
+                    .as_array()?
+                    .iter()
+                    .find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&hex::encode(id))));
+                Some(state.is_some_and(|s| s["data"].as_str().is_some_and(|d| !d.is_empty())))
+            }
+            Program::Token | Program::Ata => None,
+        }
+    }
+
+    fn deploy_status_json(&self) -> Result<Value> {
+        {
+            let d = self.deploys.lock().map_err(|e| e.to_string())?;
+            if let Some(busy) = d.running {
+                return Ok(deploy::while_uploading(d.last.as_ref(), busy, &d.records, now_ms()));
+            }
+        }
+        let status = self.read_deploy_status()?;
+        self.deploys.lock().map_err(|e| e.to_string())?.last = Some(status.clone());
+        Ok(status)
+    }
+
+    fn read_deploy_status(&self) -> Result<Value> {
+        let lez = LezClient { refuse: None };
+        let ready = deploy::readiness(&self.config, &lez);
+        let (records, running) = {
+            let d = self.deploys.lock().map_err(|e| e.to_string())?;
+            (d.records.clone(), d.running)
+        };
+        let now = now_ms();
+        let mut programs = Vec::new();
+        for program in Program::ALL {
+            let (configured, expected) = self.known(program, &records)?;
+            let record = records.get(program.name());
+            let known = deploy::Known {
+                program,
+                initialized: None,
+                configured,
+                expected,
+                allow_mutable: self.config.allow_mutable && program == Program::Zxmr,
+                running: running == Some(program),
+                record,
+            };
+            let mut s = deploy::status(&lez, &known, now);
+            let initialized = self.is_initialized(program, s["program"].as_str());
+            s["initialized"] = initialized.map_or(Value::Null, Value::Bool);
+            programs.push(s);
+        }
+        Ok(json!({ "ready": ready, "account": self.config.account, "programs": programs }))
+    }
+
+    /// Make a program's accounts and upload it in the background.
+    fn start_deploy(&self, program: &str, path: &str) -> Result<Value> {
+        let program = Program::parse(program)?;
+        let ready = deploy::readiness(&self.config, &LezClient { refuse: None });
+        if !ready.ok {
+            return Err(ready.reason);
+        }
+        let payer = self.config.account.clone();
+        let (record, binary) = {
+            let mut d = self.deploys.lock().map_err(|e| e.to_string())?;
+            if let Some(busy) = d.running {
+                return Err(format!("{} is being deployed: one at a time", busy.name()));
+            }
+            let (record, binary) = deploy::prepare(&LezClient { refuse: None }, program, path, &d.records, now_ms())?;
+            d.records.insert(program.name().to_owned(), record.clone());
+            d.running = Some(program);
+            d.save();
+            (record, binary)
+        };
+        let summary = json!({ "program": program.name(), "header": record.header, "segments": record.segments.len() });
+        let deploys = Arc::clone(&self.deploys);
+        std::thread::spawn(move || {
+            eprintln!(
+                "zxmr_module: deploying {} at {} in {} segments",
+                program.name(),
+                record.header,
+                record.segments.len()
+            );
+            let outcome = LezClient { refuse: None }.upload(&record.header, &record.segments, &binary, &payer);
+            match &outcome {
+                Ok(()) => eprintln!("zxmr_module: deployed {} at {}", program.name(), record.header),
+                Err(e) => eprintln!("zxmr_module: deploying {} failed: {e}", program.name()),
+            }
+            let finished = deploy::finished(record, outcome, now_ms());
+            if let Ok(mut d) = deploys.lock() {
+                d.records.insert(program.name().to_owned(), finished);
+                d.running = None;
+                d.save();
+            }
+        });
+        Ok(summary)
+    }
+
     fn instruction(&self, json: &str) -> Result<Instruction> {
         crate::instruction_from_json(json, self.config.address_network()?)
     }
@@ -701,6 +962,13 @@ impl ZxmrModule for ZxmrModuleImpl {
         self.path = Some(path);
         if let Ok(mut shared) = self.shared.lock() {
             *shared = self.config.clone();
+        }
+        let deploys = PathBuf::from(&ctx.instance_persistence_path).join("deploy.json");
+        if let Ok(mut d) = self.deploys.lock() {
+            if let Some(r) = std::fs::read_to_string(&deploys).ok().and_then(|s| serde_json::from_str(&s).ok()) {
+                d.records = r;
+            }
+            d.path = Some(deploys);
         }
         // The program's check, once LEZ answers (again on each call until
         // it does).
@@ -899,6 +1167,37 @@ impl ZxmrModule for ZxmrModuleImpl {
             self.zxmr(None).token(market, holder)
         };
         self.view_reply(run())
+    }
+
+    fn deploy_status(&mut self) -> String {
+        reply_value(self.deploy_status_json())
+    }
+
+    fn deploy(&mut self, program: String, path: String) -> String {
+        reply_value(self.start_deploy(&program, &path))
+    }
+
+    fn initialize(&mut self, token: String, ata: String) -> String {
+        let run = || {
+            let from = |given: &str, program: Program| -> Result<[u8; 32]> {
+                match opt(given) {
+                    Some(h) => crate::hash(h).map_err(|e| format!("{}: {e}", program.name())),
+                    None => self
+                        .deploys
+                        .lock()
+                        .map_err(|e| e.to_string())
+                        .map(|d| deploy::account_of(&d.records, program))?
+                        .ok_or_else(|| format!("no {} program is deployed here: give its id", program.name())),
+                }
+            };
+            let tokens = TokenPrograms { token: from(&token, Program::Token)?, ata: from(&ata, Program::Ata)? };
+            self.zxmr(None).initialize(tokens)
+        };
+        reply(run())
+    }
+
+    fn create_token(&mut self, market: u64) -> String {
+        reply_value(self.zxmr(None).create_token(market))
     }
 
     fn collateral(&mut self, market: u64, index: u64, holder: String) -> String {

@@ -47,10 +47,11 @@ use zxmr_core::{
 pub use zxmr_program_types::{attestation::AttestationHead, state_account, DryRun, Root};
 use zxmr_program_types::{
     dry_run, is_chain_key, record_account,
-    tokens::{escrow, zxmr_definition, zxmr_name, NATIVE_TOKEN_PROGRAM},
+    tokens::{escrow, zxmr_definition, zxmr_name, TokenPrograms, NATIVE_TOKEN_PROGRAM},
     Message, State,
 };
 
+pub mod deploy;
 pub mod oracle;
 pub mod verify;
 pub mod view;
@@ -96,6 +97,23 @@ pub trait Lez {
     /// `get_balance`.
     fn native_balance(&self, id: &str) -> Result<u128> {
         native_balance_of(&self.account(id)?)
+    }
+    /// A new public account of the LEZ wallet, hex: the wallet holds its key.
+    /// For the accounts of a program deploy and the first holding of a token.
+    fn new_account(&self) -> Result<String> {
+        Err("this LEZ client makes no accounts".into())
+    }
+    /// Keep the LEZ wallet's keys (after [`Lez::new_account`]).
+    fn persist(&self) -> Result<()> {
+        Ok(())
+    }
+    /// Deploy `binary` (a RISC Zero program binary) as an immutable program
+    /// at `header`, its segments at `segments` (accounts made with
+    /// [`Lez::new_account`]), `payer` (hex) paying: the whole upload, one
+    /// transaction a segment and one for the header, returning once the
+    /// header is in a block. Takes minutes.
+    fn upload(&self, _header: &str, _segments: &[String], _binary: &[u8], _payer: &str) -> Result<()> {
+        Err("this LEZ client deploys no programs".into())
     }
     /// The time to date a message with, in milliseconds: the wall clock
     /// [`CLOCK_MARGIN_MS`] back, so the block that includes it is stamped
@@ -612,6 +630,56 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// Send each instruction in turn, stopping at the first refusal.
     pub fn submit_all(&self, instructions: &[Instruction]) -> Result<Vec<Returned>> {
         instructions.iter().enumerate().map(|(i, ix)| self.submit(ix).map_err(|e| format!("step {i}: {e}"))).collect()
+    }
+
+    /// Start the program, once: the configured account becomes its admin and
+    /// `tokens` its token programs. The account's own actor takes the
+    /// message and hands it to the root by naming the root's seed, which
+    /// admits the root: `lez_core`'s generic send cannot attach the root
+    /// PDA's evidence the program would otherwise need.
+    pub fn initialize(&self, tokens: TokenPrograms) -> Result<()> {
+        let program = self.config.program()?;
+        let admin = self.config.account_id()?;
+        let root = state_account(&program);
+        if self.actor_state(&root, &program)?.is_some() {
+            return Err(format!("the program {} is initialized already", hex::encode(program)));
+        }
+        self.send(vec![(admin, program, true), (root, program, false)], &Message::Initialize { admin, tokens })?;
+        Ok(())
+    }
+
+    /// Create `market`'s zXMR token (before the market is opened: the token
+    /// is named by the id the market will take). The token program needs a
+    /// first holding, a fresh account of the wallet that signs; the caller
+    /// pays. Returns the token's definition and that holding, hex.
+    pub fn create_token(&self, market: MarketId) -> Result<Value> {
+        let program = self.config.program()?;
+        let caller = self.config.account_id()?;
+        let root = self.root()?;
+        let definition = zxmr_definition(&program, market);
+        if self.account_exists(&definition)? {
+            return Err(format!("market {market}'s token exists already"));
+        }
+        let holding = hash(&self.lez.new_account()?)?;
+        self.lez.persist()?;
+        let plan = root.tokens.create_token(&program, market, holding);
+        let mut actors = vec![(state_account(&program), program, false), (caller, program, true)];
+        actors.extend(plan.actors().into_iter().map(|d| (d.actor.account, d.actor.program, d.signer)));
+        self.send(actors, &Message::CreateToken { market, holding })?;
+        Ok(serde_json::json!({
+            "market": market,
+            "definition": hex::encode(definition),
+            "holding": hex::encode(holding),
+            "tokenProgram": hex::encode(root.tokens.token),
+        }))
+    }
+
+    /// Whether LEZ has an account at `id` that holds any state.
+    fn account_exists(&self, id: &AccountId) -> Result<bool> {
+        let a = self.lez.account(&hex::encode(id))?;
+        Ok(a["actor_states"]
+            .as_array()
+            .is_some_and(|s| s.iter().any(|s| s["data"].as_str().is_some_and(|d| !d.is_empty()))))
     }
 
     /// Send `message` to the actor `actors[0]`, declaring each actor as

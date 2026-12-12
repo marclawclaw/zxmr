@@ -83,7 +83,7 @@ pub fn expected(config: &Config) -> Result<(Hash, &'static str)> {
 /// none). An error if LEZ gave no account: lez_core answers nothing both for
 /// an account it does not hold and for any failed read (no wallet open yet,
 /// a wallet error), so nothing is never taken as "no program there".
-fn loader_state(lez: &impl Lez, program: &AccountId) -> Result<Vec<u8>> {
+pub(crate) fn loader_state(lez: &impl Lez, program: &AccountId) -> Result<Vec<u8>> {
     let a = lez.account(&hex::encode(program))?;
     if a.is_null() {
         return Err(format!(
