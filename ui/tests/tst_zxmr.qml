@@ -94,7 +94,7 @@ Item {
         // The mock's numbers: 2.5 XMR at 165.80 USDL, bond 5%, fees 0.3% and 0.1%.
         function test_deposit_quote() {
             const f = top.loadFixture()
-            const m = f.calls.get.market["1"], v = f.calls.get.vault["4"]
+            const m = f.calls.records.market.find(r => r.id === 1), v = f.calls.records.vault.find(r => r.id === 4)
             const q = Z.depositQuote("2500000000000", v, m)
             compare(q.bond, 20725000)          // 20.725 USDL, rounded up
             compare(q.fee, 1243500)
@@ -122,11 +122,28 @@ Item {
             compare(c.deposits.map(d => d.id), [14, 15, 17, 18])
             compare(c.redemptions.length, 4)
             compare(c.mine(c.deposits, "user").length, 3)
-            compare(calls.slice(0, 3), ["get_config", "state", "attestation"])
-            // Every id below next_id (24) is read, as each kind until one answers.
-            verify(calls.indexOf("get market 23") >= 0)
-            verify(calls.indexOf("get handover 23") >= 0)
-            verify(calls.indexOf("get vault 1") < 0)
+            // One call lists every record; then each market's token.
+            compare(calls.slice(0, 4), ["get_config", "state", "attestation", "records"])
+            compare(calls.slice(4).sort(), ["token 1 ", "token 5 ", "token 6 ", "token 8 "])
+            compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
+            verify(c.tokenOfMarket(1).holdingExists)
+            compare(Z.xmr(c.tokenOfMarket(1).balance, 2), "4.75")
+            // Records as the module writes them: hex accounts, amounts above
+            // 2^53 exact as strings.
+            compare(typeof c.vaults[0].operator, "string")
+            compare(typeof c.vaults[0].collateral, "string")
+        }
+
+        function test_token_error_is_kept_apart() {
+            const f = top.loadFixture()
+            delete f.calls.token["6"]
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            compare(c.error, "")
+            compare(c.tokensError, "unknown market 6")
+            compare(c.tokenOfMarket(6), null)
+            verify(c.tokenOfMarket(5) !== null)
         }
 
         function test_unconfigured_reads_nothing_more() {
@@ -190,9 +207,26 @@ Item {
             const v = view.client.vault(4)
             const shown = findChild(field, "fieldValue").text
             compare(shown.length, 95)
-            const back = Z.parseAddress(shown, "Mainnet")
-            compare(Z.hex(back.spend), Z.hex(v.reserve_address.spend))
-            compare(Z.hex(back.view), Z.hex(v.reserve_address.view))
+            compare(shown, v.reserve_address)
+            compare(Z.parseAddress(shown, "Mainnet").error, undefined)
+        }
+
+        function test_redeem_sends_the_address_string() {
+            const f = top.loadFixture()
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            const sent = []
+            view.client.calling.connect((m, a) => { if (m === "submit") sent.push(a[0]) })
+            view.show("redeem")
+            const button = findChild(view, "burnButton")
+            verify(button)
+            tryVerify(() => button.visible && button.enabled, 2000)
+            mouseClick(button)
+            tryVerify(() => sent.length === 1, 2000)
+            const ix = JSON.parse(sent[0].replace(/"amount":(\d+)/, '"amount":"$1"'))
+            compare(ix.op, "request_redemption")
+            compare(ix.amount, "1200000000000")
+            compare(ix.address, f.extras.redeemAddress)
         }
 
         function test_every_screen_loads() {

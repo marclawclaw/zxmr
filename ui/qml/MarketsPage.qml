@@ -99,7 +99,7 @@ Page {
         Layout.preferredHeight: 240
         visible: rows.count === 0
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-        title: page.client.loading ? qsTr("Reading the bridge (%1 of %2 ids)").arg(page.client.scanned).arg(page.client.toScan)
+        title: page.client.loading ? qsTr("Reading the bridge")
                                    : qsTr("No markets yet")
         message: page.client.loading ? "" : qsTr("A curator opens a market with OpenMarket; it appears here once it is on LEZ.")
     }

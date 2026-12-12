@@ -3,12 +3,13 @@
 // What the view needs from zxmr_module's JSON, with nothing of Qt in it so
 // the tests can call it directly.
 //
-// Records come from `get(kind, id)` as serde's JSON of zxmr_core's types:
-// accounts and hashes are arrays of 32 numbers, enums are externally tagged
-// (`"Active"`, `{ "AwaitingPayment": { "deadline": … } }`), amounts are
-// numbers (piconero, u64; collateral, u128) except the few the module sends
-// as decimal strings. JavaScript reads numbers as doubles: exact to 2^53, so
-// collateral above that is shown rounded (README, "Gaps").
+// Records come from `records()` (or `get(kind, id)`) as serde's JSON of
+// zxmr_core's types, written for JavaScript: accounts and hashes are hex,
+// Monero addresses their strings, u128 amounts (collateral, stake, supply,
+// prices) decimal strings; enums are externally tagged (`"Active"`,
+// `{ "AwaitingPayment": { "deadline": … } }`). u64 amounts (piconero) are
+// numbers, exact as doubles up to 2^53 (about 9,007 XMR). Arithmetic on
+// amounts here uses doubles, for display.
 
 var PICONERO = 1e12
 var DECIMALS = 12
@@ -453,16 +454,18 @@ function unbase58(s) {
 }
 
 // zxmr_monero's Address, `{ spend, view, subaddress }`, as the string a
-// wallet pays to, on `network` (`Mainnet`, `stagenet`, …).
+// wallet pays to, on `network` (`Mainnet`, `stagenet`, …). zxmr_module
+// already writes addresses as strings: those pass through.
 function addressString(addr, network) {
+    if (typeof addr === "string") return addr
     var p = PREFIXES[networkKey(network)]
     if (!p || !addr || !addr.spend || !addr.view) return ""
     var data = [addr.subaddress ? p[1] : p[0]].concat(bytesOfHex(hex(addr.spend)), bytesOfHex(hex(addr.view)))
     return base58(data.concat(keccak256(data).slice(0, 4)))
 }
 
-// A standard address or subaddress on `network` as zxmr_monero's Address
-// (what `request_redemption` takes), or `{ error }`. Integrated addresses are
+// A standard address or subaddress on `network` as zxmr_monero's Address,
+// or `{ error }`: the view checks what a redeemer types before sending it. Integrated addresses are
 // refused, as the bridge refuses them.
 function parseAddress(s, network) {
     var p = PREFIXES[networkKey(network)]
