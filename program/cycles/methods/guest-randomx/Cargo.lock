@@ -800,7 +800,7 @@ dependencies = [
 [[package]]
 name = "monero-randomx"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.1.0#7a5d57b5ed62b58f202f428e983840dbde5a0900"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.0#d00449897f326baa880c6d909fb5899b19912442"
 dependencies = [
  "borsh",
  "sha2",

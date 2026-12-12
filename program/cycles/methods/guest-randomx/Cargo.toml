@@ -11,7 +11,7 @@ path = "../randomx.rs"
 
 [dependencies]
 risc0-zkvm = { version = "3.1.0", default-features = false, features = ["std"] }
-monero-randomx = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.1.0" }
+monero-randomx = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.0" }
 borsh = { version = "1.5", features = ["derive"] }
 
 [profile.release]

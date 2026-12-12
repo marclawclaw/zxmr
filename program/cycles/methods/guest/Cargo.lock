@@ -765,12 +765,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6fe2267d4ed49bc07b63801559be28c718ea06c4738b7a03c94df7386d2cde46"
 
 [[package]]
-name = "hex-literal"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e712f64ec3850b98572bffac52e2c6f282b29fe6c5fa6d42334b30be438d95c1"
-
-[[package]]
 name = "include_bytes_aligned"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -987,7 +981,7 @@ dependencies = [
 [[package]]
 name = "monero-evidence"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.1.0#7a5d57b5ed62b58f202f428e983840dbde5a0900"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.0#d00449897f326baa880c6d909fb5899b19912442"
 dependencies = [
  "borsh",
  "curve25519-dalek",
@@ -1011,7 +1005,7 @@ dependencies = [
 [[package]]
 name = "monero-lightclient"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.1.0#7a5d57b5ed62b58f202f428e983840dbde5a0900"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.0#d00449897f326baa880c6d909fb5899b19912442"
 dependencies = [
  "borsh",
  "monero-evidence",
@@ -1040,7 +1034,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34ea5d3fd87ca6106220a281213ae2f8c9dd0e29e6363b888de68b3b29e193d0"
 dependencies = [
  "curve25519-dalek",
- "hex-literal 1.1.0",
+ "hex-literal",
  "monero-borromean",
  "monero-bulletproofs",
  "monero-clsag",
@@ -1412,7 +1406,7 @@ dependencies = [
  "cfg-if",
  "digest",
  "hex",
- "hex-literal 0.4.1",
+ "hex-literal",
  "metal",
  "paste",
  "rand_core 0.9.5",
