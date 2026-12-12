@@ -42,6 +42,24 @@ function unwrap(payload) {
     return { error: null, result: v }
 }
 
+// Why a program cannot be read yet, from an error text: "not_deployed" (no
+// program at the configured id), "not_initialized" (deployed, no root yet) or
+// "wallet_closed" (no LEZ wallet open, so LEZ answers nothing); "" for any
+// other error. These are states to set up, not failures. zxmr_module starts
+// such an error with the code (`<code>: <text>`, `attestation_<code>` for the
+// attestation program); older texts are matched too: monero_attestation_module's
+// own ("attestation <id> is not initialized"), an older zxmr_module's, and
+// lez_core's "Null wallet handle".
+function setupCode(error) {
+    if (typeof error !== "string" || error === "") return ""
+    var m = /^(?:attestation_)?(not_deployed|not_initialized|wallet_closed)(?:: |$)/.exec(error)
+    if (m) return m[1]
+    if (/^attestation [0-9a-f]{64} is not initialized$/i.test(error)) return "not_initialized"
+    if (/^the program is not initialized$/.test(error)) return "not_initialized"
+    if (/null wallet handle/i.test(error)) return "wallet_closed"
+    return ""
+}
+
 // A backend PROP's JSON ("" until set), or `fallback`.
 function parseOr(json, fallback) {
     if (typeof json !== "string" || json === "") return fallback

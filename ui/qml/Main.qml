@@ -161,6 +161,24 @@ Rectangle {
                 message: client.error
             }
 
+            // The bridge program is not deployed or initialized, or no LEZ
+            // wallet is open: a state to set up (the pages show their empty
+            // states), not an error. Settings and Deploy are where to fix it.
+            SetupCard {
+                objectName: "setupNotice"
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.pageMargin(width)
+                Layout.rightMargin: Theme.pageMargin(width)
+                Layout.topMargin: Theme.spacing.large
+                visible: client.setup !== "" && !root.settingsShown
+                client: client
+                code: client.setup
+                program: client.config.programId || ""
+                onSettingsRequested: root.openSettings()
+                onDeployRequested: root.openDeploy()
+                onRetryRequested: client.refresh()
+            }
+
             StackLayout {
                 objectName: "screens"
                 Layout.fillWidth: true
@@ -170,7 +188,7 @@ Rectangle {
                 UseView { id: useView; client: client }
                 OperateView { id: operateView; client: client; picked: root.operatePage }
                 CurateView { objectName: "curateView"; client: client; section: root.curatePage }
-                RelayView { id: relayView; objectName: "relayView"; client: client; onSettingsRequested: root.openSettings() }
+                RelayView { id: relayView; objectName: "relayView"; client: client; onSettingsRequested: root.openSettings(); onDeployRequested: root.openDeploy() }
                 SettingsPage {
                     client: client
                     onDone: root.settingsOpen = false

@@ -262,6 +262,17 @@ instruction it names.
 | Settings | what every role shares: network, bridge program and root account, the attestation program, a devnet's own builds (each module's `expectedImageId`), the Monero node. Not the account | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
 | Settings · Deploy | the four programs on the LEZ network the wallet is connected to: state, id, whether it is the reviewed build, Deploy, Use in Settings, Initialize (the bridge, the attestation from a checkpoint with a proof-of-work mode); each button greyed out with its reason | `deploy_status` (read every 2.5 s while an upload runs), `deploy(program, folder/<program>.bin)`, `initialize("", "")`, `configure` (the ids of what was deployed, and a devnet's own image id); `monero_attestation_module.initialize(checkpoint, pow)` | per-segment progress (`lez_core` uploads in one call: the segments and the elapsed time are shown) |
 
+A program that is not there yet is a state to set up, not an error. When
+`state` answers `not_deployed: …`, `not_initialized: …` or `wallet_closed: …`
+(`attestation_not_deployed` and `attestation_not_initialized` for the
+attestation; the codes are zxmr_module's, `absent_code`), the app shows a
+neutral card (`SetupCard.qml`) in place of the red banner: the program Settings
+names (short), *Open Settings* and *Deploy / initialize*, or, with no LEZ wallet
+open, "Open your LEZ wallet in the LEZ Wallet app" and *Check again*. The
+bridge's card is above every page, which show their empty states; the
+attestation's is on Relay · Headers and Disputes. Any other error is still the
+red banner.
+
 Deadlines and ages compare the program's clock (milliseconds) with this
 device's.
 
@@ -369,7 +380,7 @@ With a LEZ sequencer, the bridge deployed and a regtest monerod (as
    sequencer), password empty; *Open Wallet*. Use a copy: the app saves to
    it. One wallet per `lez_core`: to switch, restart Basecamp. After a
    restart the app remembers the files and asks only *Unlock*; until then
-   zXMR's pages say "the program is not initialized".
+   zXMR shows a neutral card, "Open your LEZ wallet" (*Check again* reads once more).
 2. **zXMR** tab, **Settings**: network `regtest`, the bridge program id
    (`programs.zxmr`), the attestation program (`programs.attestation`) and each program's image id
    (`zxmrModuleConfig.expectedImageId`,

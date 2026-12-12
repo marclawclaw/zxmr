@@ -21,6 +21,7 @@ Page {
 
     required property ZxmrClient client
     signal settingsRequested()
+    signal deployRequested()
     // A flagged row's claim (hex): its entry on Disputes.
     signal disputeRequested(string claim)
 
@@ -71,11 +72,25 @@ Page {
         return ""
     }
 
+    // The attestation program is not deployed or initialized: a state to
+    // set up, not an error. (No LEZ wallet open is the app-wide card's.)
+    SetupCard {
+        objectName: "attestationSetup"
+        visible: page.client.attestationSetup !== "" && !page.unset
+        client: page.client
+        attestation: true
+        code: page.client.attestationSetup
+        program: page.client.attestationProgram
+        onSettingsRequested: page.settingsRequested()
+        onDeployRequested: page.deployRequested()
+        onRetryRequested: page.client.refresh()
+    }
+
     LogosStateView {
         objectName: "relayState"
         Layout.fillWidth: true
         Layout.preferredHeight: 240
-        visible: page.head === null
+        visible: page.head === null && page.client.attestationNeeds === ""
         kind: page.unset ? LogosStateView.Empty
             : page.client.attestationError !== "" ? LogosStateView.Error
             : page.client.loading ? LogosStateView.Loading : LogosStateView.Empty

@@ -31,6 +31,24 @@ Item {
             compare(Z.keccak256(bytes).length, 32)
         }
 
+        // A program that is not there yet is told from a failure by the code
+        // zxmr_module starts the error with.
+        function test_setup_code() {
+            compare(Z.setupCode("not_deployed: no program is deployed at ab"), "not_deployed")
+            compare(Z.setupCode("not_initialized: the zXMR program ab is deployed but not initialized"), "not_initialized")
+            compare(Z.setupCode("wallet_closed: LEZ gave no account at ab: is the LEZ wallet open and synced?"), "wallet_closed")
+            compare(Z.setupCode("attestation_not_deployed: no program is deployed at ab"), "not_deployed")
+            compare(Z.setupCode("attestation_not_initialized: the attestation ab is deployed but not initialized"), "not_initialized")
+            // The texts of modules that predate the codes, and lez_core's own.
+            compare(Z.setupCode("attestation " + "ab".repeat(32) + " is not initialized"), "not_initialized")
+            compare(Z.setupCode("the program is not initialized"), "not_initialized")
+            compare(Z.setupCode("Null wallet handle"), "wallet_closed")
+            // Failures are not states to set up.
+            for (const e of ["lez_core: connection refused", "program root: bad", "refused: Unauthorized", "", null, undefined,
+                             "the deploy is not initialized", "not_deployed_at_all: x"])
+                compare(Z.setupCode(e), "", String(e))
+        }
+
         function test_header_rows() {
             const tip = { height: 10, hash: "aa", prev: "99", timestamp: 1000 }
             const headers = [8, 9, 10, 11, 12, 7].map(h => ({ height: h, hash: h === 9 ? "99" : h === 10 ? "aa" : "h" + h, timestamp: 900 + h }))
@@ -569,6 +587,89 @@ Item {
             compare(calls, ["get_config"])
         }
 
+        // The bridge not deployed or not initialized, or no wallet open, is a
+        // state to set up: no error, nothing of the bridge held, and the
+        // attestation still read.
+        function test_a_program_not_set_up_is_no_error_data() {
+            return [
+                { tag: "not deployed", text: "not_deployed: no program is deployed at ab", code: "not_deployed" },
+                { tag: "not initialized", text: "not_initialized: the zXMR program ab is deployed but not initialized", code: "not_initialized" },
+                { tag: "no wallet", text: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet open and synced?", code: "wallet_closed" }
+            ]
+        }
+
+        function test_a_program_not_set_up_is_no_error(data) {
+            const f = top.loadFixture()
+            f.calls.state = { error: data.text }
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            compare(c.error, "")
+            compare(c.setup, data.code)
+            compare(c.setupDetail, data.text)
+            compare(c.head, null)
+            compare(c.markets, [])
+            compare(c.vaults, [])
+            compare(c.deposits, [])
+            compare(c.tokens, {})
+            // The attestation is read all the same.
+            verify(c.attestation !== null)
+            compare(c.attestationSetup, "")
+            compare(c.attestationNeeds, data.code === "wallet_closed" ? "wallet_closed" : "")
+            // Set up since: the next read says nothing of it.
+            c.fixture.calls.state = top.loadFixture().calls.state
+            c.refresh()
+            tryVerify(() => !c.loading && c.head !== null, 5000)
+            compare(c.setup, "")
+            compare(c.setupDetail, "")
+            compare(c.error, "")
+            compare(c.markets.length, 4)
+        }
+
+        function test_an_attestation_not_set_up_is_no_error() {
+            const f = top.loadFixture()
+            f.modules.monero_attestation_module.attestation = { error: "attestation_not_initialized: the attestation " + "ab".repeat(32) + " is deployed but not initialized" }
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            compare(c.attestation, null)
+            compare(c.attestationSetup, "not_initialized")
+            compare(c.attestationNeeds, "not_initialized")
+            compare(c.attestationError, "")
+            // The bridge reads on.
+            compare(c.error, "")
+            compare(c.setup, "")
+            compare(c.markets.length, 4)
+            // monero_attestation_module's own words for it, from its own module.
+            c.fixture.modules.monero_attestation_module.attestation = top.loadFixture().modules.monero_attestation_module.attestation
+            c.refresh()
+            tryVerify(() => !c.loading && c.attestation !== null, 5000)
+            compare(c.attestationSetup, "")
+            c.fixture.modules.monero_attestation_module.attestation = { error: "attestation " + "ab".repeat(32) + " is not initialized" }
+            c.refresh()
+            tryVerify(() => !c.loading && c.attestationSetup === "not_initialized", 5000)
+            compare(c.attestationError, "")
+            // Another failure stays one.
+            c.fixture.modules.monero_attestation_module.attestation = { error: "lez_core: connection refused" }
+            c.refresh()
+            tryVerify(() => !c.loading && c.attestationError !== "", 5000)
+            compare(c.attestationSetup, "")
+            compare(c.attestationError, "lez_core: connection refused")
+        }
+
+        function test_no_wallet_is_no_error_in_the_account_list() {
+            const f = top.loadFixture()
+            f.modules.lez_core.list_accounts = { error: "Null wallet handle" }
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.readWalletAccounts()
+            tryVerify(() => c.walletAccountsRead && !c.walletAccountsReading, 2000)
+            compare(c.walletAccountsError, "")
+            compare(c.walletAccounts, [])
+            c.fixture.modules.lez_core.list_accounts = { error: "lez_core: connection refused" }
+            c.readWalletAccounts()
+            tryVerify(() => c.walletAccountsError !== "", 2000)
+        }
+
         function test_module_error_is_shown() {
             const f = top.loadFixture()
             f.calls.state = { error: "lez_core: connection refused" }
@@ -802,6 +903,117 @@ Item {
                 if (r) return r
             }
             return null
+        }
+
+        function findAll(item, name, found) {
+            found = found || []
+            if (item.objectName === name) found.push(item)
+            for (let i = 0; i < item.children.length; ++i) findAll(item.children[i], name, found)
+            return found
+        }
+
+        // The bridge not deployed or initialized: a neutral setup card in place
+        // of the red error, pages in their empty states, and the card's
+        // buttons go to Settings and to Deploy.
+        function test_a_program_not_set_up_shows_a_setup_card_not_an_error_data() {
+            return [
+                { tag: "not deployed", text: "not_deployed: no program is deployed at ab", title: /isn't deployed yet/, body: /isn't deployed on this LEZ/ },
+                { tag: "not initialized", text: "not_initialized: the zXMR program ab is deployed but not initialized", title: /isn't initialized yet/, body: /deployed on this LEZ, but not initialized/ }
+            ]
+        }
+
+        function test_a_program_not_set_up_shows_a_setup_card_not_an_error(data) {
+            const f = top.loadFixture()
+            f.calls.state = { error: data.text }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            const card = findChild(view, "setupNotice")
+            verify(card)
+            tryVerify(() => card.visible, 2000)
+            verify(!findChild(view, "errorNotice").visible)
+            verify(data.title.test(card.title), card.title)
+            verify(data.body.test(findChild(card, "setupMessage").text), findChild(card, "setupMessage").text)
+            // The configured program, short.
+            compare(findChild(findChild(card, "setupProgram"), "fieldValue").text, Z.short(f.calls.get_config.programId, 8))
+            verify(findChild(card, "setupSettings").visible)
+            verify(findChild(card, "setupDeploy").visible)
+            verify(!findChild(card, "setupRetry").visible)
+            // The pages that need the bridge are empty, not failing.
+            view.show("markets")
+            const empty = findChild(view, "marketsEmpty")
+            verify(empty)
+            tryVerify(() => empty.visible, 2000)
+            compare(empty.title, "No markets yet")
+            // Open Settings.
+            mouseClick(findChild(card, "setupSettings"))
+            verify(view.settingsShown)
+            verify(!view.deployShown)
+            tryVerify(() => !card.visible, 2000)
+            view.settingsOpen = false
+            tryVerify(() => card.visible, 2000)
+            // Deploy / initialize.
+            mouseClick(findChild(card, "setupDeploy"))
+            verify(view.deployShown)
+            tryVerify(() => !card.visible, 2000)
+        }
+
+        function test_no_wallet_open_asks_to_open_it_not_an_error() {
+            const f = top.loadFixture()
+            f.calls.state = { error: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet open and synced?" }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            const card = findChild(view, "setupNotice")
+            tryVerify(() => card.visible, 2000)
+            verify(!findChild(view, "errorNotice").visible)
+            compare(card.title, "Open your LEZ wallet")
+            verify(/Open your LEZ wallet in the LEZ Wallet app/.test(findChild(card, "setupMessage").text))
+            verify(!findChild(card, "setupSettings").visible)
+            verify(!findChild(card, "setupDeploy").visible)
+            // Check again reads once more, with the wallet open now.
+            const retry = findChild(card, "setupRetry")
+            verify(retry.visible)
+            view.client.fixture.calls.state = top.loadFixture().calls.state
+            mouseClick(retry)
+            tryVerify(() => view.client.head !== null, 5000)
+            tryVerify(() => !card.visible, 2000)
+        }
+
+        function test_a_real_error_is_still_an_error() {
+            const f = top.loadFixture()
+            f.calls.state = { error: "lez_core: connection refused" }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            const notice = findChild(view, "errorNotice")
+            tryVerify(() => notice.visible, 2000)
+            compare(notice.message, "lez_core: connection refused")
+            verify(!findChild(view, "setupNotice").visible)
+        }
+
+        // The attestation not initialized: a neutral card on Relay's pages,
+        // pointing to Settings and Deploy, in place of the error state.
+        function test_an_attestation_not_set_up_shows_a_setup_card_on_relay() {
+            const f = top.loadFixture()
+            f.modules.monero_attestation_module.attestation = { error: "attestation_not_initialized: the attestation " + "ef".repeat(32) + " is deployed but not initialized" }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            verify(!findChild(view, "errorNotice").visible)
+            verify(!findChild(view, "setupNotice").visible)
+            const relay = findChild(view, "relayView")
+            const cards = findAll(relay, "attestationSetup")
+            compare(cards.length, 2)
+            compare(view.client.attestationSetup, "not_initialized")
+            ;["headers", "disputes"].forEach(function (screen, i) {
+                view.show(screen)
+                const card = cards[i]
+                tryVerify(() => card.visible, 2000)
+                verify(/attestation program isn't initialized yet/.test(card.title), card.title)
+                verify(findChild(card, "setupSettings").visible)
+                verify(findChild(card, "setupDeploy").visible)
+                verify(!findChild(relay, screen === "headers" ? "relayState" : "disputesState").visible, screen)
+            })
+            // Deploy / initialize goes to the Deploy page.
+            mouseClick(findChild(cards[1], "setupDeploy"))
+            verify(view.deployShown)
         }
 
         function test_mint_submits_request_deposit() {

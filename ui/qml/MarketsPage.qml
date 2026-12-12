@@ -18,7 +18,7 @@ Page {
 
     readonly property var head: client.attestation
     readonly property string chainLine: {
-        if (!head || !head.chain) return client.attestationError !== "" ? qsTr("Monero headers: %1").arg(client.attestationError) : ""
+        if (!head || !head.chain) return client.attestationError !== "" && client.attestationNeeds === "" ? qsTr("Monero headers: %1").arg(client.attestationError) : ""
         const pow = head.config ? head.config.pow : null
         const fraud = Z.tag(pow) === "FraudProof" ? Z.body(pow) : null
         const window = fraud ? qsTr("verified optimistically by fraud proofs, challenge window %1").arg(Z.duration(client.attestationMs(fraud.challenge_window)))
@@ -95,6 +95,7 @@ Page {
     }
 
     LogosStateView {
+        objectName: "marketsEmpty"
         Layout.fillWidth: true
         Layout.preferredHeight: 240
         visible: rows.count === 0

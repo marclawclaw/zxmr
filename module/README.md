@@ -66,6 +66,14 @@ their strings on the configured network. `u64`s stay numbers.
   other_attestation|wrong_image_id), reason, attestation, imageId }`: a
   market is verified when its `ChainSource` names the attestation that
   module verified, with its image id.
+* A program with no state on LEZ answers with an error that starts with a
+  code, `<code>: <text>`, which the app tells from a failure: `not_deployed`
+  (no program at the configured id), `not_initialized` (deployed, no root),
+  `wallet_closed` (LEZ answers nothing for the program and the configured
+  account alike: no LEZ wallet open), and for the attestation program
+  `attestation_not_deployed` and `attestation_not_initialized`
+  (`absent_code`). The header on LEZ, as `deploy_status` reads it, says
+  deployed or not.
 * `reserve_message(market)`: the text the reserve wallet signs, which names
   the market's bridge, network, attestation and market.
 * `attestation_choice(program, image_id, exposure_cap)`: the `attestation`

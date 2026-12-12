@@ -43,6 +43,12 @@ QtObject {
     property var attestationConfig: ({})
     property var attestation: null
     property string attestationError: ""
+    // The same for the attestation: its program is not deployed or not
+    // initialized (`attestationError` stays empty), as `setup` for the bridge.
+    property string attestationSetup: ""
+    // What keeps the attestation from being read that is a state to set up:
+    // its own, or no LEZ wallet open (which the bridge's read found).
+    readonly property string attestationNeeds: attestationSetup !== "" ? attestationSetup : setup === "wallet_closed" ? "wallet_closed" : ""
     // On a FraudProof attestation (monero_attestation_module v0.3.0): the
     // pending claims the module finds false (`suspicious_headers("")`) and
     // the disputes its account is party to (`disputes()`). Empty otherwise.
@@ -78,6 +84,12 @@ QtObject {
 
     property bool loading: false
     property string error: ""
+    // Why the bridge cannot be read yet, when that is a state to set up and
+    // not a failure (`error` stays empty then): "not_deployed",
+    // "not_initialized" or "wallet_closed" (Z.setupCode), with zxmr_module's
+    // text in `setupDetail`. Nothing of the bridge is held meanwhile.
+    property string setup: ""
+    property string setupDetail: ""
     property real refreshedAt: 0
     // The program's clock is milliseconds, as Date.now(). A fixture fixes it.
     property real now: fixtureMode && fixture.now ? fixture.now : Date.now()
@@ -388,6 +400,8 @@ QtObject {
             client.config = cfg || {}
             if (!configured) { client.head = null; finish(""); return }
             call("state", [], function (err2, st) {
+                // Not set up: the attestation is still read, for Relay.
+                if (err2 && Z.setupCode(err2) !== "") { readAttestation(function () { finish(err2) }); return }
                 if (err2) { finish(err2); return }
                 client.head = st
                 readAttestation(readRecords)
@@ -402,13 +416,13 @@ QtObject {
             client.attestationConfig = err ? ({}) : (cfg || {})
             if (err || !attestationProgram) {
                 client.attestation = null
-                client.attestationError = err || ""
+                setAttestationError(err)
                 readVerification(then)
                 return
             }
             callModule(attestationModule, "attestation", [""], function (err2, att) {
                 client.attestation = err2 ? null : att
-                client.attestationError = err2 || ""
+                setAttestationError(err2)
                 readDisputes(function () {
                     readStanding(function () {
                     if (headersWanted) readHeaders(function () { readVerification(then) })
@@ -513,8 +527,37 @@ QtObject {
         })
     }
 
+    // An error reading the attestation: a state to set up, or a failure.
+    function setAttestationError(err) {
+        const code = Z.setupCode(err)
+        client.attestationSetup = code
+        client.attestationError = code === "" ? (err || "") : ""
+    }
+
+    // What the bridge held, once it cannot be read (its program is not set
+    // up): nothing stale stays on screen.
+    function forgetBridge() {
+        client.head = null
+        client.markets = []
+        client.vaults = []
+        client.deposits = []
+        client.redemptions = []
+        client.handovers = []
+        client.tokens = ({})
+        client.tokensError = ""
+        client.collaterals = ({})
+        client.oracle = null
+        client.oracleError = ""
+        client.automation = null
+        client.automationError = ""
+    }
+
     function finish(err) {
-        client.error = err || ""
+        const code = Z.setupCode(err)
+        client.setup = code
+        client.setupDetail = code !== "" ? err : ""
+        if (code !== "") forgetBridge()
+        client.error = code !== "" ? "" : (err || "")
         client.loading = false
         client.refreshedAt = Date.now()
         if (!fixtureMode) client.now = Date.now()
@@ -721,7 +764,8 @@ QtObject {
     function readOracle(then) {
         call("oracle_status", [], function (err, st) {
             client.oracle = err ? null : st
-            client.oracleError = err || ""
+            // Not set up: the setup card says so, not an error here.
+            client.oracleError = Z.setupCode(err) !== "" ? "" : (err || "")
             if (then) then()
         })
     }
@@ -892,7 +936,8 @@ QtObject {
         const finish = function (accounts, err) {
             if (!life.alive) return
             walletAccounts = accounts
-            walletAccountsError = err
+            // No wallet open is no failure: the picker says to open one.
+            walletAccountsError = Z.setupCode(err) === "wallet_closed" ? "" : err
             walletAccountsReading = false
             walletAccountsRead = true
             if (then) then()
