@@ -1,7 +1,10 @@
 # zxmr_ui
 
 zXMR in Logos Basecamp: a `ui_qml` module, a QML view over
-[`zxmr_module`](../module/README.md), styled with the
+[`zxmr_module`](../module/README.md) and, for Monero's chain,
+`monero_attestation_module`
+([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)),
+styled with the
 [Logos design system](https://github.com/logos-co/logos-design-system)
 (`Logos.Theme`, `Logos.Controls`, `Logos.Layouts`).
 
@@ -12,13 +15,16 @@ One app, a role for each kind of user, chosen in a sidebar:
 | **Use** | Markets, My zXMR, My deposits, Redeem | anyone holding or minting zXMR | Markets, a market's operators and the mint form, My deposits (each as five steps), Redeem, My zXMR (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
 | **Operate** | My vault (Vault N each, with several) | an operator | its vault as the program holds it: ratio, what it owes, collateral, cap, what is due on chain, its reserve | nothing yet |
 | **Curate** | My market (Market N each, with several) | a curator | its market: supply, backing, stake, every vault, changes on the timelock, approved operators | nothing yet |
-| **Relay** | Headers and disputes | a relayer | the configured attestation: tip, when it last advanced, proof-of-work mode, catch-ups | nothing yet |
+| **Relay** | Headers and disputes | a relayer | the attestation `monero_attestation_module` is configured with: tip, when it last advanced, proof-of-work mode, config hash, catch-ups | nothing yet |
 
 Operators, curators and relayers run nodes on their own servers that do their
 duties; the UI shows status and, later, only what the owner's key signs. Remote
 control of a server's Logos core is planned by Logos and not built here.
 **Settings** holds `zxmr_module`'s config (network, bridge program, your LEZ
-account, attestation); with none stored the app opens there.
+account) and the attestation program `monero_attestation_module` relays to and
+reads (its config, shared with other apps that read Monero through it; its
+relaying account is kept, or set to yours if it has none); with no
+`zxmr_module` config stored the app opens there.
 
 ## Layout
 
@@ -52,19 +58,23 @@ From QML, with Basecamp's `logos.callModuleAsync("zxmr_module", method, args,
 callback)`: there is no C++ backend. `zxmr_module` already speaks JSON
 (`{ ok, result | error }`), so a `.rep` backend would only pass strings
 through, and a QML-only module needs no compilation. Every call goes through
-one function, `ZxmrClient.call` (`qml/ZxmrClient.qml`), which also unwraps the
-reply (`Zxmr.unwrap`: the module's JSON string arrives JSON-encoded once more,
-and the bridge's own failures are `{ error, message }`).
+one function, `ZxmrClient.callModule` (`qml/ZxmrClient.qml`; `call` is
+zxmr_module's), which also unwraps the reply (`Zxmr.unwrap`: the module's JSON
+string arrives JSON-encoded once more, and the bridge's own failures are
+`{ error, message }`). `monero_attestation_module` answers the same way; it is
+loaded as `zxmr_module`'s dependency.
 
 Basecamp marks QML's core access deprecated ("QML will lose core access in
 the next breaking release", logos-module-builder's `create-qml-module.md`).
 When that lands, this module needs a backend (`"backend": "module"`, a `.rep`
-with one slot that forwards a call); `ZxmrClient.call` is the only function
-that changes.
+with one slot that forwards a call); `ZxmrClient.callModule` is the only
+function that changes.
 
-Reads go to the module on start and on ⟳: `get_config`, `state`,
-`attestation`, `records` (every market, vault, deposit, redemption and
-handover, in one call), then `token(market, "")` for each market. Records
+Reads go to the modules on start and on ⟳: `get_config`, `state`, then
+`monero_attestation_module`'s `get_config` and, with an attestation
+configured there, `attestation("")` (its root, `program` and `configHash`),
+then `records` (every market, vault, deposit, redemption and handover, in one
+call), then `token(market, "")` for each market. Records
 come with accounts and hashes in hex, Monero addresses as strings and u128
 amounts as decimal strings; a redemption's address goes back as the string
 typed (checked here first). Writes wait for their block, then the view reads
@@ -74,15 +84,15 @@ again.
 
 | Role · page | Screen | zxmr_module calls | From the fixture only (Gaps) |
 |---|---|---|---|
-| Use · Markets | every market | `state`, `attestation`, `records` (markets, vaults) | relaying column |
+| Use · Markets | every market | `state`, `records` (markets, vaults); `monero_attestation_module.attestation("")` for the header status | relaying column |
 | Use · Markets | a market: choose an operator, mint | `records`; `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
 | Use · My zXMR | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
 | Use · My deposits | the list, and a deposit's tracker | `records` (deposits, vaults, markets); `prove_deposit` (txid, optional tx key, wallet password); `submit` `claim_deposit_default` once the operator is late | — |
 | Use · Redeem | burn for XMR | `records`, `token` (your balance); `submit` `request_redemption` (the address as typed, checked here); `submit` `claim_redemption_default` | — |
 | Operate · My vault | your vault | `records` (your vaults, their requests) | node log, gas, duty key |
 | Curate · My market | your market | `records` (your markets, vaults, pending changes) | node status, relaying, fees earned |
-| Relay · Headers and disputes | the attestation; with none configured, an empty state and Open Settings | `attestation` | disputes, relayers, stakes |
-| Settings | the config | `get_config`, `configure` | — |
+| Relay · Headers and disputes | the attestation; with none configured, an empty state and Open Settings | `monero_attestation_module`: `get_config`, `attestation("")` | disputes, relayers, stakes |
+| Settings | the config | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
 
 Deadlines and ages compare the program's clock (milliseconds) with this
 device's.
@@ -131,8 +141,10 @@ nix flake check ./ui            # the same, as a check
 
 `nix run ./ui` (Basecamp's `dev` build, with the QML inspector on port
 3768) loads the view and `zxmr_module` from this tree, with every module it
-needs, `tor_module` included (`module/flake.nix` names it for
-`monero_node_module`, whose flake does not publish its dependencies).
+needs: `monero_attestation_module` (logos-monero-attestation v0.1.0, a
+`module/flake.nix` input) and `tor_module` included (the flakes name it for
+`monero_node_module`, whose flake does not publish its dependencies). A local
+nix build needs a working host store.
 
 With no config stored, the view opens on Settings, filled from the real
 module's `get_config`; the other screens need a LEZ sequencer with the bridge
@@ -168,7 +180,9 @@ design system's icons (copy, refresh, the notices' glyphs) are blank in the
 PNGs, Basecamp's own offscreen included, and drawn on a real display.
 
 The fixture is a module's worth of replies in their real shapes (`calls`,
-generated from `zxmr_core`'s types), the accounts the Operate and Curate
+generated from `zxmr_core`'s types; `modules.monero_attestation_module`, that
+module's `get_config` and `attestation("")`, whose `configHash` the markets'
+`source.config` names), the accounts the Operate and Curate
 shots act as (`personas`), and `extras` for the gaps. It is loaded only by
 the tests and the harness, which set `Main.fixture`; it is not in the
 package (`lib/qml` holds only `qml/`).

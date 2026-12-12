@@ -34,7 +34,7 @@ Item {
         // Monero's, so a wrong Keccak or base58 cannot pass.
         function test_addresses_data() {
             return [
-                { tag: "mainnet standard (crates/zxmr-monero/tests/payment.rs)", network: "Mainnet", sub: false,
+                { tag: "mainnet standard (logos-monero-attestation: crates/monero-evidence/tests/payment.rs)", network: "Mainnet", sub: false,
                   s: "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A" },
                 { tag: "regtest standard (module/rust-lib/tests/data)", network: "regtest", sub: false,
                   s: "41jZTxZwkdXPMNcvBEMFTwBupMzLKzoMxBxsNzdKvu4wfDRffcAF6GU2vzWDqLa4gxgeMkdqkRNFj85fc3Ts6dJZPuoydKm" },
@@ -123,8 +123,12 @@ Item {
             compare(c.redemptions.length, 4)
             compare(c.mine(c.deposits, "user").length, 3)
             // One call lists every record; then each market's token.
-            compare(calls.slice(0, 4), ["get_config", "state", "attestation", "records"])
-            compare(calls.slice(4).sort(), ["token 1 ", "token 5 ", "token 6 ", "token 8 "])
+            // The attestation from monero_attestation_module, as it is configured.
+            compare(calls.slice(0, 5), ["get_config", "state", "monero_attestation_module.get_config",
+                                        "monero_attestation_module.attestation ", "records"])
+            compare(calls.slice(5).sort(), ["token 1 ", "token 5 ", "token 6 ", "token 8 "])
+            compare(c.attestationProgram, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
+            compare(c.attestation.chain.tip.height, 3412086)
             compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
             verify(c.tokenOfMarket(1).holdingExists)
             compare(Z.xmr(c.tokenOfMarket(1).balance, 2), "4.75")
@@ -132,6 +136,29 @@ Item {
             // 2^53 exact as strings.
             compare(typeof c.vaults[0].operator, "string")
             compare(typeof c.vaults[0].collateral, "string")
+        }
+
+        // Settings stores the bridge in zxmr_module and the attestation in
+        // monero_attestation_module, keeping that module's relaying account.
+        function test_configure_sets_both_modules() {
+            const c = createTemporaryObject(clientComponent, top, { fixture: top.loadFixture() })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            const calls = []
+            c.calling.connect((m, a) => calls.push([m, a]))
+            let done = null
+            const cfg = { network: "stagenet", programId: "ab".repeat(32), stateAccount: "", account: "cd".repeat(32) }
+            c.configure(cfg, "ef".repeat(32), e => done = e)
+            tryVerify(() => done !== null, 5000)
+            compare(done, "")
+            compare(calls[0][0], "configure")
+            compare(JSON.parse(calls[0][1][0]), cfg)
+            compare(calls[1][0], "monero_attestation_module.configure")
+            compare(JSON.parse(calls[1][1][0]), {
+                network: "stagenet",
+                account: "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+                attestation: "ef".repeat(32)
+            })
         }
 
         function test_token_error_is_kept_apart() {
@@ -317,7 +344,7 @@ Item {
 
         function test_setup_disables_navigation(row) {
             const f = top.loadFixture()
-            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "", attestation: "" }
+            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
             const view = loaded(f, row.width)
             const screens = findChild(view, "screens")
             compare(screens.currentIndex, 4)
@@ -338,8 +365,7 @@ Item {
         // even while the rest of the bridge is being read.
         function test_relay_without_attestation() {
             const f = top.loadFixture()
-            f.calls.get_config.attestation = ""
-            f.calls.attestation = { error: "no attestation program configured" }
+            f.modules.monero_attestation_module.get_config.attestation = ""
             const view = loaded(f)
             view.show("relay")
             const state = findChild(view, "relayState")

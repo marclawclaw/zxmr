@@ -453,7 +453,7 @@ function unbase58(s) {
     return out
 }
 
-// zxmr_monero's Address, `{ spend, view, subaddress }`, as the string a
+// monero_lightclient's Address, `{ spend, view, subaddress }`, as the string a
 // wallet pays to, on `network` (`Mainnet`, `stagenet`, …). zxmr_module
 // already writes addresses as strings: those pass through.
 function addressString(addr, network) {
@@ -464,7 +464,7 @@ function addressString(addr, network) {
     return base58(data.concat(keccak256(data).slice(0, 4)))
 }
 
-// A standard address or subaddress on `network` as zxmr_monero's Address,
+// A standard address or subaddress on `network` as monero_lightclient's Address,
 // or `{ error }`: the view checks what a redeemer types before sending it. Integrated addresses are
 // refused, as the bridge refuses them.
 function parseAddress(s, network) {
