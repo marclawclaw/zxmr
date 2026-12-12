@@ -356,8 +356,12 @@ EOF
 
   log "programs: deploy and initialize (zxmr_smoke setup, from the module's checkpoint)"
   CHECKPOINT=$(get "$cp" 'r["borsh"]')
-  "$SMOKE" setup "$ZXMR_BIN" "$ATTESTATION_BIN" "$TOKEN_BIN" "$ATA_BIN" "$PAYER" "$CHECKPOINT" \
-    > "$work/setup.log" 2>&1 || { tail -n 40 "$work/setup.log" >&2; die "zxmr_smoke setup"; }
+  timeout "${SETUP_TIMEOUT:-900}" "$SMOKE" setup "$ZXMR_BIN" "$ATTESTATION_BIN" "$TOKEN_BIN" "$ATA_BIN" \
+    "$PAYER" "$CHECKPOINT" > "$work/setup.log" 2>&1 || {
+    echo "--- setup.log (tail)" >&2; tail -n 40 "$work/setup.log" >&2
+    echo "--- sequencer.log (tail)" >&2; tail -n 60 "$work/sequencer.log" >&2
+    die "zxmr_smoke setup"
+  }
   setup=$(sed -n 's/^setup: //p' "$work/setup.log")
   [ -n "$setup" ] || die "no setup output"
   ME=$(get "$setup" 'r["payer"]')
