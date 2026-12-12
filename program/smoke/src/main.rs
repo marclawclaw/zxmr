@@ -45,6 +45,7 @@
 //! initializes once).
 
 mod fraud;
+mod proven;
 mod setup;
 
 use std::{collections::BTreeMap, time::Duration};
@@ -64,12 +65,17 @@ use program_loader_core::{LoaderEntry, MAX_SEGMENT_DATA_LEN};
 use rand::{rngs::StdRng, SeedableRng};
 use sequencer_service_rpc::RpcClient as _;
 use token_core::TokenState;
-use wallet::{max_fee_for, program_facades::program_loader::ProgramLoader, WalletCore};
+use wallet::{
+    max_fee_for, program_facades::program_loader::ProgramLoader, AccountIdentity, AccountMention, WalletCore,
+};
 
 type Wallet = WalletCore<sequencer_service_rpc::SequencerClient>;
+use std::borrow::Cow;
+
+use lee::{privacy_preserving_transaction::circuit::ProgramCatalog, program::Program};
 use zxmr_core::{
-    deposit_message, market_domain, reserve_message, tags, AttestationChoice, ChainSource, Change, CollateralSpec,
-    DepositTerms, Instruction, Market, MarketParams, Outcome, Returned, Vault,
+    deposit_message, market_domain, reserve_message, tags, AttestationChoice, ChainSource, Change, CheckRequest,
+    Checked, CollateralSpec, DepositTerms, Instruction, Market, MarketParams, Outcome, Returned, Vault,
 };
 use zxmr_monero::{
     keys::Network,
@@ -110,6 +116,9 @@ async fn main() -> Result<()> {
     if args.first().is_some_and(|a| a == "fraud") {
         return fraud::run(WalletCore::from_env()?, &args[1..]).await;
     }
+    if args.first().is_some_and(|a| a == "private-step") {
+        return fraud::private::run(WalletCore::from_env()?, &args[1..]).await;
+    }
     if args.first().is_some_and(|a| a == "setup") {
         return setup::run(&args[1..]).await;
     }
@@ -141,6 +150,22 @@ async fn main() -> Result<()> {
         _ => bail!("give all four program addresses or none"),
     };
     println!("programs: zxmr {zxmr} attestation {att} token {token} ata {ata}");
+    // With `ZXMR_PRIVATE=<a private account of the wallet>`, the deposit's
+    // payment and key image proofs are checked in privacy-preserving
+    // transactions, which prove every program the simulation runs.
+    let private: Option<AccountId> = match std::env::var("ZXMR_PRIVATE") {
+        Ok(p) => Some(p.trim_start_matches("Private/").parse().map_err(|e| anyhow!("ZXMR_PRIVATE: {e:?}"))?),
+        Err(_) => None,
+    };
+    let mut catalog = ProgramCatalog::default();
+    if private.is_some() {
+        for (program, bin) in [(zxmr, zxmr_bin), (att, att_bin), (token, token_bin), (ata, ata_bin)] {
+            let elf = std::fs::read(bin).with_context(|| bin.to_string())?;
+            let p = Program::new(Cow::Owned(elf)).map_err(|e| anyhow!("{bin}: {e}"))?;
+            catalog = catalog_with(catalog, program, p);
+        }
+    }
+    let mut proven: Vec<proven::Proven> = Vec::new();
     let tokens = TokenPrograms { token: *token.value(), ata: *ata.value() };
     let mut s = Smoke { w, payer, zxmr, att, tokens };
     let (_, zxmr_immutable) = s.program_header(zxmr).await?;
@@ -255,9 +280,26 @@ async fn main() -> Result<()> {
     let inclusion = relay.prove_in(&block, &tx.hash).ok_or(anyhow!("payment not in its block"))?;
     let output = tx.prove_output(0, &deposit_message(&domain, deposit), &mut rng);
     let prove = Instruction::ProveDeposit { deposit, tx: tx.evidence.clone(), inclusion, output };
-    s.execute("prove deposit", prove).await?;
+    let payment = CheckRequest::Payment {
+        tx: tx.evidence.clone(),
+        output,
+        to: reserve.address(),
+        message: deposit_message(&domain, deposit),
+    };
+    let one_time_key = Checked::check(std::slice::from_ref(&payment))?.payments[0].paid.one_time_key;
+    match private {
+        Some(p) => proven.push(s.execute_private(p, &catalog, "prove deposit (private)", prove, vec![payment]).await?),
+        None => _ = s.execute("prove deposit", prove).await?,
+    }
     let (key_image, proof) = reserve.key_image_proof(&tx, 0, &mut rng);
-    s.execute("register key image", Instruction::RegisterDepositKeyImage { deposit, key_image, proof }).await?;
+    let register = Instruction::RegisterDepositKeyImage { deposit, key_image, proof };
+    match private {
+        Some(p) => {
+            let check = CheckRequest::KeyImage { one_time_key, key_image, proof };
+            proven.push(s.execute_private(p, &catalog, "register key image (private)", register, vec![check]).await?)
+        }
+        None => _ = s.execute("register key image", register).await?,
+    }
     let my_zxmr = s.ata_holding(&payer, &zxmr_token);
     assert_eq!(s.balance(my_zxmr).await?, u128::from(XMR), "the deposit is minted");
     assert_eq!(s.supply(zxmr_token).await?, u128::from(XMR));
@@ -297,8 +339,17 @@ async fn main() -> Result<()> {
         s.balance(mine).await?,
         s.supply(zxmr_token).await?
     );
+    if !proven.is_empty() {
+        proven::print(&proven);
+    }
     println!("done");
     Ok(())
+}
+
+fn catalog_with(catalog: ProgramCatalog, program: AccountId, p: Program) -> ProgramCatalog {
+    let mut entries: Vec<(AccountId, Program)> = catalog.programs.into_iter().map(|(a, d)| (a, d.program)).collect();
+    entries.push((program, p));
+    entries.into_iter().collect()
 }
 
 /// The config, briefly.
@@ -443,6 +494,65 @@ impl Smoke {
         let zxmr = self.zxmr;
         self.send_to(what, zxmr, &m, &keys, extra, &plan, false, &[]).await?;
         Ok(now)
+    }
+
+    /// [`Smoke::execute`] with the proof checks `checks` made by the
+    /// wallet's private account `private`'s actor under the bridge, in a
+    /// privacy-preserving transaction (`ProveChecks`): the root runs the
+    /// instruction on their results (`ExecuteChecked`). The payer signs as
+    /// the caller; the fee is paid inside the proof.
+    async fn execute_private(
+        &mut self,
+        private: AccountId,
+        catalog: &ProgramCatalog,
+        what: &str,
+        ix: Instruction,
+        checks: Vec<CheckRequest>,
+    ) -> Result<proven::Proven> {
+        let now = now_ms()? - LAG;
+        let me = *self.payer.value();
+        let checked = Checked::check(&checks).map_err(|e| anyhow!("{what}: {e:?}"))?;
+        let (out, claims, attestation) =
+            self.dry_run(|s| s.execute_checked(me, now, ix.clone(), checked.clone())).await?;
+        let (zxmr, att) = (self.zxmr, self.att);
+        let plan = self.tokens.effects(zxmr.value(), &out.effects);
+        let root = AccountId::for_public_pda(&zxmr, &PdaSeed::new(state_seed()));
+        let mut actors: Vec<(Actor, bool)> =
+            vec![(Actor::new(self.payer, zxmr), true), (Actor::new(root, zxmr), false)];
+        for c in &claims {
+            actors.push((Actor::new(AccountId::new(record_account(zxmr.value(), &c.key)), zxmr), false));
+        }
+        if let Some(a) = &attestation {
+            actors.push((Actor::new(AccountId::new(attestation::state_account(att.value())), att), false));
+            for c in &a.claims {
+                actors.push((Actor::new(AccountId::new(record_account(att.value(), &c.key)), att), false));
+            }
+        }
+        for d in plan.actors() {
+            let actor = Actor::new(AccountId::new(d.actor.account), AccountId::new(d.actor.program));
+            actors.push((actor, d.signer));
+        }
+        let mut mentions: Vec<AccountMention> =
+            vec![AccountIdentity::PrivateOwned(private).select_program_actor_state(zxmr)];
+        let mut seen = std::collections::BTreeSet::new();
+        for (actor, signs) in actors {
+            if seen.insert(actor) {
+                let who = if signs {
+                    AccountIdentity::Public(actor.account_id)
+                } else {
+                    AccountIdentity::PublicNoSign(actor.account_id)
+                };
+                mentions.push(who.select_program_actor_state(actor.program_account_id));
+            }
+        }
+        println!(
+            "{what}: {} records, attestation read {}, {} token calls",
+            claims.len(),
+            attestation.as_ref().map_or(0, |a| a.claims.len() + 1),
+            plan.calls.len()
+        );
+        let m = Message::ProveChecks { checks, caller: me, now, ix: borsh::to_vec(&ix)?, claims, attestation };
+        self.send_private(what, mentions, borsh::to_vec(&m)?, catalog).await
     }
 
     /// Dry-run `f` on the deployed records, the attestation's included,

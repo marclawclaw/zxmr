@@ -17,7 +17,7 @@ use zxmr_core::Instruction;
 use zxmr_program_types::tokens::{ActorId, TokenPlan};
 use zxmr_program_types::{
     applies, attestation, record_account, record_seed, state_seed, AttestationClaims, AttestationMessage, Claim,
-    Message, Root, State, Write, MAX_CLOCK_SKEW,
+    Message, Root, State, Write, MAX_CLOCK_SKEW, MAX_PROVING_SKEW,
 };
 
 lee_core::actor_entrypoint!(handle_message);
@@ -25,9 +25,19 @@ lee_core::actor_entrypoint!(handle_message);
 fn handle_message(input: &ReceiveInput, message: Message) -> Response {
     let program = input.receiver.program_account_id;
     let root_actor = Actor::new(AccountId::for_public_pda(&program, &PdaSeed::new(state_seed())), program);
-    if let Message::Apply { key, expect, write } = message {
-        return apply(input, root_actor, &key, expect, write);
-    }
+    let message = match message {
+        Message::Apply { key, expect, write } => return apply(input, root_actor, &key, expect, write),
+        Message::ProveChecks { checks, caller, now, ix, claims, attestation } => {
+            // Off the root (the caller's private actor): the proof checks,
+            // then the root's run with their results.
+            assert_ne!(input.receiver, root_actor, "zxmr: checks are made off the root");
+            let checked = zxmr_core::Checked::check(&checks).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
+            let party = Actor::new(AccountId::new(caller), program);
+            let m = Message::ExecuteChecked { caller, now, ix, claims, attestation, checked };
+            return Response::keep_state().send(SyncMessage::new(root_actor, &m).with_grants([party]));
+        }
+        m => m,
+    };
     assert_eq!(input.receiver, root_actor, "zxmr: messages go to the program's root actor");
     match message {
         Message::Initialize { admin, tokens } => {
@@ -40,28 +50,22 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
             Response::set_state(borsh::to_vec(&root).expect("encodes"))
         }
         Message::Execute { caller, now, ix, claims, attestation } => {
-            require_signer(input, AccountId::new(caller));
-            let ix: Instruction = borsh::from_slice(&ix).expect("zxmr: instruction encoding");
-            let (root, mut state) = load(input, &claims, attestation.as_ref());
-            let out = state.execute(caller, now, ix).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
-            let plan = root.tokens.effects(program.value(), &out.effects);
-            // The bridge takes tokens only from its caller: never lend
-            // another signer's grant.
-            assert!(
-                plan.calls.iter().all(|c| c.grant.is_none_or(|g| g.account == caller)),
-                "zxmr: an effect takes tokens from someone other than the caller"
-            );
-            let consulted = state.program.consulted();
-            let mut response = finish(program, root, &state, claims);
-            // The attestation state the run relied on must be that of the
-            // program the market names, which the bridge picked: check it
-            // there.
-            if let Some(att) = consulted {
-                let claims = attestation.expect("a run that consulted an attestation was given one");
-                response = response.send(expect_message(att, claims));
-            }
-            send_all(input, response, plan)
+            execute(input, program, caller, now, ix, claims, attestation, zxmr_core::Checked::default())
                 .try_timestamp_window(now..now.saturating_add(MAX_CLOCK_SKEW))
+                .expect("zxmr: time window")
+        }
+        Message::ExecuteChecked { caller, now, ix, claims, attestation, checked } => {
+            // Only this program's code sends checked results, and only after
+            // making the checks (`ProveChecks`): on any of its actors, a
+            // private one included, whose run the transaction's proof
+            // attests against the program's image.
+            let sender = input.from.expect("zxmr: checked results come from an actor, not the author");
+            assert!(
+                sender.program_account_id == program && sender != root_actor,
+                "zxmr: checked results come from another actor of this program"
+            );
+            execute(input, program, caller, now, ix, claims, attestation, checked)
+                .try_timestamp_window(now..now.saturating_add(MAX_PROVING_SKEW))
                 .expect("zxmr: time window")
         }
         Message::CreateToken { market, holding } => {
@@ -70,8 +74,45 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
             let plan = root.tokens.create_token(program.value(), market, holding);
             send_all(input, Response::keep_state(), plan)
         }
-        Message::Apply { .. } => unreachable!("handled above"),
+        Message::Apply { .. } | Message::ProveChecks { .. } => unreachable!("handled above"),
     }
+}
+
+/// Run `ix` as `caller` (who signed) at `now` on the claimed records, taking
+/// the proof checks `checked`: the new root, the records' writes, the
+/// attestation read and the token calls.
+#[allow(clippy::too_many_arguments)]
+fn execute(
+    input: &ReceiveInput,
+    program: AccountId,
+    caller: [u8; 32],
+    now: u64,
+    ix: Vec<u8>,
+    claims: Vec<Claim>,
+    attestation: Option<AttestationClaims>,
+    checked: zxmr_core::Checked,
+) -> Response {
+    require_signer(input, AccountId::new(caller));
+    let ix: Instruction = borsh::from_slice(&ix).expect("zxmr: instruction encoding");
+    let (root, mut state) = load(input, &claims, attestation.as_ref());
+    let out = state.execute_checked(caller, now, ix, checked).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
+    let plan = root.tokens.effects(program.value(), &out.effects);
+    // The bridge takes tokens only from its caller: never lend
+    // another signer's grant.
+    assert!(
+        plan.calls.iter().all(|c| c.grant.is_none_or(|g| g.account == caller)),
+        "zxmr: an effect takes tokens from someone other than the caller"
+    );
+    let consulted = state.program.consulted();
+    let mut response = finish(program, root, &state, claims);
+    // The attestation state the run relied on must be that of the
+    // program the market names, which the bridge picked: check it
+    // there.
+    if let Some(att) = consulted {
+        let claims = attestation.expect("a run that consulted an attestation was given one");
+        response = response.send(expect_message(att, claims));
+    }
+    send_all(input, response, plan)
 }
 
 /// The root and a strict partial state holding the claimed records, reading

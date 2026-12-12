@@ -54,6 +54,7 @@
 extern crate alloc;
 
 mod amount;
+pub mod checked;
 mod deposit;
 mod error;
 mod handover;
@@ -69,6 +70,7 @@ mod state;
 mod types;
 mod vault;
 
+pub use checked::{CheckRequest, Checked, CheckedKeyImage, CheckedPayment};
 pub use deposit::deposit_message;
 pub use error::Error;
 pub use instruction::{Instruction, Program, ProgramHead, Returned};

@@ -5,8 +5,8 @@ mod common;
 use common::*;
 use curve25519_dalek::constants::EIGHT_TORSION;
 use zxmr_core::{
-    ChallengeStatus, Change, DepositStatus, DepositTerms, Error, LiquidationReason, OutputClaim, OutputStatus,
-    OutputUse, RedemptionStatus, VaultStatus,
+    deposit_message, ChallengeStatus, Change, CheckRequest, Checked, CheckedKeyImage, CheckedPayment, DepositStatus,
+    DepositTerms, Error, LiquidationReason, OutputClaim, OutputStatus, OutputUse, RedemptionStatus, VaultStatus,
 };
 use zxmr_monero::{
     keys::decode_point,
@@ -67,6 +67,79 @@ fn deposit_then_redeem() {
         Err(Error::AlreadyJustified)
     );
     w.check_books();
+}
+
+/// Proof checks made away from the bridge (by a private actor, in the LEZ
+/// program) stand in for the bridge's own only when they name exactly what
+/// it would check: the transaction, output proof, address and message of a
+/// payment; the one-time key and key image of a key image proof.
+#[test]
+fn checks_made_elsewhere_stand_in_only_for_what_they_name() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
+    let tx = w.pay_vault(XMR);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, id);
+    let to = w.bridge.vault(vault).unwrap().reserve_address;
+    let message = deposit_message(&w.vault_domain(vault), id);
+    // Made elsewhere, the check gives what the bridge's would, and refuses
+    // what it would.
+    let request = CheckRequest::Payment { tx: tx.evidence.clone(), output: out, to, message };
+    let checked = Checked::check(&[request]).unwrap();
+    assert_eq!((checked.payments[0].paid.amount, checked.payments[0].tx), (XMR, tx.hash));
+    let wrong = CheckRequest::Payment { tx: tx.evidence.clone(), output: out, to, message: [0; 32] };
+    assert_eq!(Checked::check(&[wrong]), Err(Error::Monero(MoneroError::BadPaymentProof)));
+
+    // A result for a forged proof stands in for the check only if it names
+    // the vault's address and this deposit's message: the bridge trusts
+    // whoever made it, which the program restricts to its own code.
+    let forged = zxmr_monero::payment::OutputProof { s: [1; 32], ..out };
+    let paid = checked.payments[0].paid;
+    let result = |to, message| Checked {
+        payments: vec![CheckedPayment { tx: tx.hash, output: forged, to, message, paid }],
+        key_images: vec![],
+    };
+    let other = SimWallet::random(&mut w.rng).address();
+    for c in [result(other, message), result(to, [0; 32])] {
+        assert_eq!(
+            w.run(ALICE, |b, ctx, chain| {
+                b.set_checked(c.clone());
+                let r = b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &forged);
+                b.set_checked(Checked::default());
+                r
+            }),
+            Err(Error::Monero(MoneroError::BadPaymentProof))
+        );
+    }
+    let c = result(to, message);
+    w.run(ALICE, |b, ctx, chain| {
+        b.set_checked(c.clone());
+        let r = b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &forged);
+        b.set_checked(Checked::default());
+        r
+    })
+    .unwrap();
+
+    // The key image: a checked result stands in for its proof, for that
+    // one-time key and key image only; the key image must still be free.
+    let (ki, ki_proof) = w.reserve_wallet.key_image_proof(&tx, 0, &mut w.rng);
+    let otk = paid.one_time_key;
+    let bad = zxmr_monero::key_image::KeyImageProof { c: [1; 32], ..ki_proof };
+    let with = |checked: Checked| {
+        move |b: &mut zxmr_core::Bridge, ctx: &zxmr_core::Context, _: &zxmr_monero::chain::HeaderChain| {
+            b.set_checked(checked.clone());
+            let r = b.register_deposit_key_image(ctx, id, &ki, &bad);
+            b.set_checked(Checked::default());
+            r
+        }
+    };
+    let other_ki =
+        Checked { payments: vec![], key_images: vec![CheckedKeyImage { one_time_key: otk, key_image: [9; 32] }] };
+    assert!(w.run(OPERATOR, with(other_ki)).is_err());
+    let right = Checked { payments: vec![], key_images: vec![CheckedKeyImage { one_time_key: otk, key_image: ki }] };
+    w.run(OPERATOR, with(right)).unwrap();
+    assert!(matches!(w.bridge.deposit(id).unwrap().status, DepositStatus::Minted { .. }));
 }
 
 #[test]
