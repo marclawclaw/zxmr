@@ -966,6 +966,22 @@
   }
  },
  "modules": {
+  "lez_core": {
+   "list_accounts": [
+    { "account_id": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "is_public": true },
+    { "account_id": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f", "is_public": true },
+    { "account_id": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba", "is_public": true },
+    { "account_id": "1111111111111111111111111111111111111111111111111111111111111111", "is_public": false }
+   ],
+   "get_balance": {
+    "byArg": 0,
+    "answers": {
+     "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0": "1250000",
+     "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f": "40000",
+     "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba": "0"
+    }
+   }
+  },
   "monero_node_module": {
    "get_node_config": { "url": "http://127.0.0.1:18081", "source": "external", "mode": "remote", "trusted": false, "timeoutSecs": 30 },
    "get_info": { "height": 3412091, "nettype": "fakechain", "status": "OK", "synchronized": true },

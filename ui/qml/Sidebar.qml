@@ -112,7 +112,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.margins: Theme.spacing.small
             visible: !bar.app.navEnabled && bar.client.refreshedAt > 0
-            text: qsTr("Set up the bridge first: these open once Settings is saved.")
+            text: qsTr("Set up the bridge first: these open once Settings is saved and an account is chosen below.")
             color: Theme.palette.warning
             font.pixelSize: Theme.typography.secondaryText
             wrapMode: Text.Wrap
@@ -120,30 +120,12 @@ Rectangle {
 
         Item { Layout.fillHeight: true }
 
-        // Whose account, on which network.
-        ColumnLayout {
+        // Whose account, on which network: the account is chosen here.
+        AccountPicker {
+            objectName: "accountPicker"
             Layout.fillWidth: true
             Layout.margins: Theme.spacing.small
-            spacing: 2
-            LogosText {
-                text: qsTr("LEZ account")
-                color: Theme.palette.textTertiary
-                font.pixelSize: Theme.typography.secondaryText
-            }
-            LogosText {
-                objectName: "accountLabel"
-                Layout.fillWidth: true
-                text: bar.client.configured ? Z.short(bar.client.account) : qsTr("Not set")
-                font.family: bar.client.configured ? Theme.typography.mono : Theme.typography.publicSans
-                color: bar.client.configured ? Theme.palette.text : Theme.palette.textTertiary
-                elide: Text.ElideRight
-            }
-            LogosText {
-                visible: bar.client.configured
-                text: qsTr("Monero %1").arg(bar.client.config.network || "")
-                color: Theme.palette.textTertiary
-                font.pixelSize: Theme.typography.secondaryText
-            }
+            client: bar.client
         }
 
         NavButton {

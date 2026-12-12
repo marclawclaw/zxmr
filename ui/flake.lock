@@ -5332,6 +5332,10 @@
     },
     "root": {
       "inputs": {
+        "lez_core": [
+          "zxmr_module",
+          "lez_core"
+        ],
         "lez_wallet_ui": "lez_wallet_ui",
         "logos-design-system": "logos-design-system",
         "logos-intents-module": "logos-intents-module",
