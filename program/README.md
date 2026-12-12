@@ -400,16 +400,22 @@ program's root and a `Check` per record it read):
 | `Execute` `SetPrice` | 1 | — | 0 | 626 | 111,486 | 111,950 | 3,269,231 |
 | `Execute` `RegisterVault` (collateral in) | 4 | — | 2 | 885 | 3,178,904 | 3,190,194 | over 10,000,000: reverted |
 | `Execute` `RequestDeposit` (bond in) | 5 | — | 2 | 979 | 522,783 | 468,382 | — |
-| `Execute` `ProveDeposit` | 7 | root + 2 | 2 | 2,156 | 3,649,408 | — | — |
-| `Execute` `RegisterDepositKeyImage` (zXMR minted, bond back) | 6 | — | 2 | 1,378 | 3,641,060 | — | — |
+| `Execute` `ProveDeposit` | 7 | root + 2 | 2 | 2,156 | 3,344,124 | — | — |
+| `Execute` `RegisterDepositKeyImage` (zXMR minted, bond back) | 6 | — | 2 | 1,378 | 3,435,543 | — | — |
 | `Execute` `CancelDeposit` (bond out) | 5 | root | 2 | 1,443 | 487,779 | 396,649 | — |
 | `Execute` `WithdrawCollateral` (collateral out) | 2 | — | 2 | 917 | 282,830 | 272,379 | — |
+
+`ProveDeposit` and `RegisterDepositKeyImage` are from the later build with
+private proof checks (`eee7c1b`), sent publicly, as measured for
+[docs/gas.md](../docs/gas.md) (3,649,408 and 3,641,060 before it). That
+document also puts `RegisterVault` at 3.04M in that build. The other rows
+are from the earlier run and were not measured again.
 
 Reading the attestation costs little: `CancelDeposit` reads only the
 attestation's root (its stall clock) and claims one more record (the
 exposure), about 90k more than when the bridge held the chain; `ProveDeposit`
 reads the root and two records (the block's entry and the height index
-slot) and spends about 0.7M beyond its 2.9M of checks, on its records, the
+slot) and spends about 0.4M beyond its 2.9M of checks, on its records, the
 read and two token calls. `RequestDeposit` claims the exposure record
 (about 55k). A header costs what it did, now in its own program.
 
@@ -430,7 +436,7 @@ transaction an effect costs more, about 100k to 150k: `OpenMarket`'s stake
 adds about 140k to a one-record message, and a payment (the recipient's ATA
 `Create`, which keeps the holding, and the escrow's transfer) about 145k.
 The effects that carry the most calls are `RegisterDepositKeyImage` (a mint
-and two fees: six calls, roughly 0.45M on top of its 3.1M of checks),
+and two fees: six calls, roughly 0.35M on top of its 3.1M of checks),
 `RedeemLiquidated` (a burn and two payments: five), the default claims
 (`ClaimDepositDefault`, `ClaimRedemptionDefault`: up to two payments), and
 the settling of a spend that paid handovers (two calls per handover bond). All stay well under the 10M cap except the one-message

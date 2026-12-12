@@ -1,9 +1,11 @@
 # zXMR: a bonded-vault Monero bridge for LEZ
 
-**Status: a design sketch with a Rust library implementing it.** The library
-is tested against synthetic Monero transactions, real mainnet blocks and real
-Monero wallets, but it is not audited, not run on LEZ, and not safe for real
-funds. See [Implementation](#implementation).
+**Status: a design, with a Rust library, a prototype LEZ program, a Logos
+core module and a Basecamp app implementing it.** They are tested against
+synthetic Monero transactions, real mainnet blocks and real Monero wallets,
+and run end to end on a local LEZ sequencer, but nothing is audited, no
+Monero proof of work is checked on LEZ yet, and none of it is safe for real
+funds. See [Implementation](#implementation) and [Costs](#costs).
 
 zXMR brings XMR to LEZ (Logos Execution Zone) as tokens issued by
 **curators**. There is no single zXMR: each curator runs a **market** with its
@@ -493,7 +495,7 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   about 2.7M cycles in the RISC Zero executor and a key image proof 3.1M,
   against a cap of 10M per transaction (`program/README.md`, "Cycles of the
   Monero checks"). Each fits in its own message; a spend with several outputs
-  does not fit in one.
+  does not fit in one. What each party pays in fees is in [Costs](#costs).
 * **Privacy.** Vault amounts and spends become public.
 * **Curators.** A curator that admits careless operators, or names a bad price
   feed, puts its market's holders at risk. Its stake and the timelock limit the
@@ -743,6 +745,108 @@ trusted, and anyone can submit or challenge.
 The two paths combine: the zone can be the submitter in path 2, so its
 headers are fast in the usual case and still disputable.
 
+## Costs
+
+LEZ charges a transaction for its execution (RISC Zero cycles, "exec gas")
+and its bytes, each times a base fee. Both base fees have a floor of 8 and
+rise by up to an eighth per full block. The figures below are **fee units at
+the floor**, `8 × (exec gas + bytes)`, measured on a local LEZ v0.4.1
+sequencer unless marked "est."; at other fee levels multiply by base fee ÷ 8.
+The details, and the measurements behind them, are in
+[docs/gas.md](docs/gas.md), [docs/fraud-proofs.md](docs/fraud-proofs.md#economics)
+and [program/README.md](program/README.md#measured-lez-v041-local-standalone-sequencer).
+
+### Per message
+
+A **private** transaction (LEZ's privacy-preserving kind) is proven by its
+sender: the heavy check runs in the proof and the sequencer settles only the
+result. It costs a fixed 409,764 cycles and 223 KB for the proof, about 5.2M
+at the floor before it does anything, and 15 to 26 minutes of proving with
+about 10 GB of RAM (a laptop CPU, measured).
+
+| Message | Sent by | Public | Private |
+|---|---|---:|---|
+| `RequestDeposit` (bond in) | depositor | ~4.2M | not worth it |
+| `ProveDeposit` (payment proof, reads the attestation) | depositor | 26.8M | 9.87M single-phase (goes stale, see below); ~11.5M two-phase (est.) |
+| `RegisterDepositKeyImage` (zXMR minted) | operator | 27.5M | 7.90M |
+| `RegisterVault` (address and reserve signature) | operator | 24.3M | ~9M (est., not built) |
+| `RequestRedemption` (address decode) | redeemer | ~19M (est.) | ~8M (est., not built) |
+| Justifying a redemption with change | operator | ~90M, as five messages (est.) | ~18M, as one `JustifySpend`, two-phase (est.) |
+| `OpenMarket`, `WithdrawCollateral` | curator, operator | ~2.3M | not worth it |
+| `Propose`, `Execute`, `SetPrice` | curator, price feed | ~0.9M | not worth it |
+| `ClaimHeader` + `Finalize` (one header) | relayer | 7.9M + 10.3M = 18.2M | not worth it: the bytes must be stored |
+| `ClaimCache` (once per 2048 blocks, about 2.8 days) | relayer | 10.3M | not worth it |
+| `Stake`, `Challenge`, `Bisect`, `Choose` | relayer, watcher | 0.47M to 2.0M | not worth it |
+| `OneStep`, the costliest (a hash chunk) | relayer in a dispute | 20.2M | 10.4M |
+
+**Rule of thumb.** At equal base fees, a message is worth sending privately
+when it spends more than about 0.65M cycles on a pure check. In zXMR that is
+every Monero proof (2.7M to 3.1M cycles each) and the large RandomX steps,
+and nothing else. Keep public what must be stored anyway (headers, claims,
+programs) and every small move. Fall back to public when storage costs
+several times more than execution, when no prover is at hand, or when the
+message must land within minutes.
+
+### Relaying
+
+Under fraud proofs a relayer claims each header and later finalizes it:
+about **18.2M per header** (claim 7.9M, finalize 10.3M), so **about 13.1G a
+day** for Monero's 720 blocks, plus 10.3M per seed epoch for the cache
+claim. That is about 4% of LEZ's target throughput per relayer. Nothing pays
+relayers yet.
+
+### Who pays what
+
+| Party | Pays | Locks | Earns |
+|---|---|---|---|
+| Depositor | `RequestDeposit` and `ProveDeposit`: about 31M per deposit, about 16M with a two-phase private proof (est.) | a bond, returned less both fees once the payment is proven | |
+| Operator | `RegisterVault` once; `RegisterDepositKeyImage` per deposit (27.5M, or 7.9M privately); a justification per Monero spend | collateral above the secure ratio | the operator fee, from each deposit's bond |
+| Curator | `OpenMarket` and each change (about 1M to 2.3M) | the first-loss stake | the curator fee, from each deposit's bond |
+| Relayer | 18.2M per header, about 13.1G a day | a stake, slashed on a lie (about 3.2G, sized for fees 100 times the floor) | nothing yet: operators and curators need headers, so they are the natural relayers; a share of the operator fee could pay them |
+| Watcher | in a dispute, about 8M of moves | a challenger bond (about 5.2G, or 3.2G once claimants answer privately) | part of a lying relayer's stake |
+
+Redeemers pay `RequestRedemption`. A party that misses a deadline pays in
+collateral, not fees: see [Flows](#flows).
+
+**In dollars, as an assumption.** LEZ fees have no price yet. If a
+transaction of 0.45M fee units (a `Stake`, about the smallest program call)
+cost **$0.01** (an assumption, not a price), a header would cost about
+$0.40, relaying about $290 a day, and a public deposit about $0.70 for the
+depositor and $0.60 for the operator. Priced off a public native transfer
+(about 7,000 fee units) instead, every figure would be about 64 times
+higher.
+
+### Known limits
+
+* **Private reads go stale.** A bridge message that reads Monero
+  (`ProveDeposit`, `JustifySpend`, `OpenJustification`) carries the
+  attestation's root, and the attestation's `Expect` refuses unless the
+  live root matches it byte for byte. The root changes with every header
+  that joins the chain, about every 2 minutes, and proving takes 15 to 26,
+  so the measured single-phase private `ProveDeposit` would nearly always
+  fail at settlement on a live chain, and still be charged. It passed only
+  because no relayer was running. The fix is two phases: prove the check
+  privately into a fact record that touches no live state, then consume it
+  in a cheap public message. **It is not built**, nor is the alternative,
+  a monotone attestation read (`ExpectAtLeast`).
+* Private messages that read only bridge records (`RegisterDepositKeyImage`)
+  go stale too when another message changes those records first, such as
+  another deposit on the same vault. The two-phase form fixes this as well.
+
+### Not measured yet
+
+* **Header batching, and difficulty windows stored as deltas.** Most of a
+  header's cost is moving its 12 KB difficulty window, twice when it is
+  finalized. Claiming several headers per message and storing each window as
+  a delta to its parent's are planned, and **estimated** at roughly 3 times
+  cheaper per header. Neither is built or measured.
+* **On-demand range claims**, relaying a range of headers only when someone
+  needs one: the research found they save little, because checking the
+  difficulty needs every header in the range anyway.
+* Spend justifications, `RequestRedemption` and the private `RegisterVault`
+  on a sequencer: the figures above are estimates from the RISC Zero
+  executor. Proving on a GPU.
+
 ## Open questions
 
 * Which collateral tokens and price feeds will exist on LEZ? The only oracle
@@ -758,8 +862,9 @@ headers are fast in the usual case and still disputable.
 
 ## Implementation
 
-Two crates. Built without default features, both are `no_std` (with `alloc`)
-and build for the RISC Zero guest target with Rust 1.88:
+Three crates. Built without default features, `zxmr-monero` and `zxmr-core`
+are `no_std` (with `alloc`) and build for the RISC Zero guest target with
+Rust 1.88; `zxmr-randomx` is `no_std` too:
 
 * [`zxmr-monero`](crates/zxmr-monero) checks Monero evidence:
   * **Transactions** are submitted pruned (prefix and RingCT base) with the
@@ -835,12 +940,20 @@ and build for the RISC Zero guest target with Rust 1.88:
   operators, lists collateral tokens with their own price feeds, and changes
   its rules through a timelock; operators leave, are removed, hand obligations
   over and close their vaults.
+  Its `checked` module lets a proof check run elsewhere, in a private
+  transaction's proof: a checked payment or key image result binds everything
+  the check covered, and the bridge takes it in place of that check only
+  (see [Costs](#costs)).
+* [`zxmr-randomx`](crates/zxmr-randomx) is RandomX light mode as a step
+  machine with software floats, bit-exact with the reference library, and the
+  one-step check a fraud-proof dispute ends in
+  ([docs/fraud-proofs.md](docs/fraud-proofs.md#stages), stages 1 and 2).
 
 ### Architecture
 
-The two crates exist in this repository, and a prototype of the program that
-wraps them (see [below](#the-lez-program-prototype)). Dashed boxes are the
-next phase.
+The crates exist in this repository, with a prototype of the programs that
+wrap them (see [below](#the-lez-program-prototype)), the core module and the
+Basecamp app. The dashed box is still missing.
 
 ```mermaid
 flowchart LR
@@ -876,7 +989,7 @@ flowchart LR
     CORE -->|effects to mint, burn, lock, pay| TK
     OR -->|prices| CORE
     classDef planned stroke-dasharray: 5 5
-    class UI,CM,RL,TK,OR planned
+    class OR planned
 ```
 
 The program runs `zxmr-core`, which returns token effects for the program to
@@ -1055,39 +1168,82 @@ signature for the reserve) come from
 checked against monero-wallet-rpc on regtest. It builds with
 `nix build` in `module/`, and its regtest test runs a deposit and a
 redemption end to end against monerod and monero-wallet-rpc with the program
-in memory. See `module/README.md`.
+in memory.
+
+Its calls, besides the operations that build evidence and submit
+(`register_vault`, `prove_deposit`, `register_deposit_key_image`,
+`justify_spend`, `report_spend`, `relay` for headers, and `submit` for any
+other instruction):
+
+* `list(kind)` and `records()`: every market, vault, deposit, redemption
+  and handover, read record by record from LEZ (the bridge keeps no index);
+* `token(market, holder)`: a market's zXMR token id, its token and ATA
+  programs, its supply, and a holder's holding and balance;
+* `state()`, `get(kind, id)`, `attestation()`, `evidence(txid)`,
+  `checkpoint(...)` and the config calls.
+
+Replies are JSON any client can read, JavaScript included: accounts, hashes
+and keys in hex, Monero addresses as their strings, 128-bit amounts as
+decimal strings. `submit` takes the same shapes back.
+
+`module/e2e/logosctl.sh` runs the module in a Logos core (`logosctl`,
+logoscore 0.4.0) with the node module, the wallet fork and `lez_core`,
+driving it only through `logosctl call`. CI runs its Monero part, with the
+wallet fork and `lez_core` 0.8.1 installed from a module catalogue; locally,
+with `ZXMR_E2E_LEZ=1`, it continues on a local LEZ sequencer through a
+whole deposit to zXMR minted. The relaying and attestation code is moving to
+[logos-monero-attestation](#related-repositories). See
+[module/README.md](module/README.md).
 
 ### The Basecamp app
 
 `ui/` is zXMR's app for Logos Basecamp, a QML module over `zxmr_module` with
 a tab for each role: Use (markets, minting, deposits, redemptions, token
-details), Operate, Curate and Relay (status from the program's state). It is
-tested and screenshotted against a fixture; what it still needs from the
-module is listed in [ui/README.md](ui/README.md#gaps).
+details), Operate, Curate and Relay (status from the program's state). It
+reads everything with two module calls, `records` and then `token` per
+market, and writes through `submit` and `prove_deposit`. Operators,
+curators and relayers are meant to run nodes that do their duties; their
+tabs show status only.
+
+`nix run ./ui` starts Basecamp's dev build with the app, `zxmr_module` and
+every module they need. CI builds the package, runs the QML tests and
+renders a screenshot of every screen against a fixture. Without a sequencer
+running the bridge, only Settings shows real data. What the app still needs
+(token symbols, names, a price feed, relaying status, nodes, paying from the
+app) is listed in [ui/README.md](ui/README.md#gaps).
 
 ### Not done
 
-* The module against a LEZ sequencer: its regtest test runs both programs
-  in memory, checking the accounts, claims and token calls each message
-  declares.
-* A redemption through the token programs on a sequencer: the smoke run
-  covers a full deposit (`ProveDeposit`, `RegisterDepositKeyImage`, zXMR
-  minted) and stakes, collateral and bonds in and out, and the program tests
-  cover burning on an emulated token program.
+* The module on a sequencer in CI: `module/e2e/logosctl.sh` runs it on a
+  local LEZ sequencer through a deposit to zXMR minted, but CI runs only its
+  Monero part, as the LEZ part needs a sequencer and the guests built.
+* A redemption through the token programs on a sequencer: the smoke run and
+  the module's end-to-end run cover a full deposit (`ProveDeposit`,
+  `RegisterDepositKeyImage`, zXMR minted) and stakes, collateral and bonds in
+  and out, and the program tests cover burning on an emulated token program.
 * A way for a program to check another program's image id and immutability
   on LEZ: the bridge records the attestation's image id as the curator
   declared it.
-* Loading the core module and the UI in Basecamp together: the UI is tested
-  against a fixture.
+* The app against a live bridge: Basecamp loads the app and the module
+  together, but the screens are tested against a fixture, and owner and
+  curator actions are listed, not offered.
 * A proof-of-work check: an attestation fed by a Monero header zone or a
   fraud-proof attestation (see [the proof-of-work gap](#the-proof-of-work-gap)).
+  The fraud-proof attestation runs disputes on a sequencer; the watcher that
+  follows Monero and challenges forged headers is not built.
+* The two-phase private messages (see [Costs](#costs)): the private paths
+  built are single-phase, and the address checks (`RegisterVault`,
+  `RequestRedemption`) and the reserve signature have no private form.
+* Header batching and difficulty windows stored as deltas.
 * Spend justifications measured on LEZ. On a local sequencer
-  `RegisterVault` takes 3.2M of gas, and `ProveDeposit` (reading the
-  market's attestation) and `RegisterDepositKeyImage` (minting zXMR) 3.6M
-  each. In the executor, `JustifySpend` with a redemption and change needs
+  `RegisterVault` takes about 3.0M of gas, `ProveDeposit` (reading the
+  market's attestation) 3.3M and `RegisterDepositKeyImage` (minting zXMR)
+  3.4M. In the executor, `JustifySpend` with a redemption and change needs
   8.8M cycles, so it also runs as
   one message per claimed output (`OpenJustification`, `ClaimSpendOutput`,
   `RegisterChangeKeyImage`, `SettleJustification`), each at most 3.1M.
+* Moving the attestation program, the light client and the relaying code to
+  [logos-monero-attestation](#related-repositories): under way.
 
 ### Reshaping for LEZ (next step)
 
@@ -1104,8 +1260,8 @@ need:
   stored decoded, rather than on every payment proof.
 * Host helpers for the module: parsing `get_tx_key` and `export_key_images`
   output, building headers from block blobs, and encoding addresses.
-* A JSON shape for the UI: hashes as hex, and 64- and 128-bit amounts as
-  decimal strings.
+* A JSON shape for the UI (done in the module: hashes and accounts as hex,
+  addresses as strings, 128-bit amounts as decimal strings).
 
 ### Build and test
 
@@ -1120,16 +1276,49 @@ tools/fetch_fixtures.py 3800000 > crates/zxmr-monero/tests/fixtures/mainnet-3800
 ```
 
 The LEZ program is a separate workspace; see [program/README.md](program/README.md)
-for running a local sequencer and the smoke test:
+for running a local sequencer, the smoke test and its private runs:
 
 ```sh
 cd program
 make guest test                 # the guest (RISC Zero toolchain, no Docker) and its tests
 make smoke PAYER=<funded account>
+ZXMR_PRIVATE=<private account> make smoke PAYER=<funded account>  # deposit proofs sent privately
 ```
 
-Related: [lez-xmr-swap-poc](https://github.com/marclawclaw/lez-xmr-swap-poc), an
-atomic swap demo between LEZ and XMR.
+The core module and the app build with Nix; see
+[module/README.md](module/README.md) and [ui/README.md](ui/README.md):
+
+```sh
+(cd module && nix build)        # zxmr_module
+cargo test --manifest-path module/rust-lib/Cargo.toml --no-default-features  # its core, without the SDK
+MODULES=... module/e2e/logosctl.sh   # in a Logos core; ZXMR_E2E_LEZ=1 adds a local sequencer
+nix build ./ui#screenshots      # the app's QML tests and a PNG of every screen
+nix run ./ui                    # Basecamp with the app and zxmr_module
+```
+
+CI runs formatting, clippy, the tests with RandomX, the regtest wallets, the
+`no_std` and MSRV builds, the module's tests, the `logosctl` run and the
+app's tests and screenshots.
+
+## Related repositories
+
+* [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation):
+  the state attestation program, the Monero light client and the core module
+  that relays headers. The code is being moved there from this repository;
+  until the move is finished, it lives here.
+* [logos-xmr-fundraise](https://github.com/marclawclaw/logos-xmr-fundraise):
+  a LEZ token sale for XMR, built on the attestation. Its sale logic and
+  program types are built.
+* [marclawclaw/logos-monero-wallet-core-module](https://github.com/marclawclaw/logos-monero-wallet-core-module):
+  the fork of the Monero wallet module with the calls the bridge needs
+  (transaction keys, received outputs, signed key images, the reserve's
+  signature).
+* [lez-xmr-swap-poc](https://github.com/marclawclaw/lez-xmr-swap-poc): an
+  atomic swap demo between LEZ and XMR.
+
+**Other uses of the attestation.** The light client is not tied to zXMR:
+[docs/xmr-sale.md](docs/xmr-sale.md) sells a LEZ token for XMR directly
+against it, and compares that with selling through zXMR.
 
 ## License
 
