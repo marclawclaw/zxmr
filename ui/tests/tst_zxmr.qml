@@ -2942,11 +2942,70 @@ Item {
             compare(ix.params.timelock, 259200000)
             compare(ix.params.min_amount, 1000000000)
             verify(d.effectItem.text.indexOf("at once") > 0)
+            // The token is named by the id the market takes: made first.
+            verify(d.shown.createToken)
+            verify(d.shown.caveats.some(c => c.indexOf("token is created first") >= 0))
+            const order = []
+            view.client.calling.connect((m, a) => { if (["state", "create_token", "submit"].indexOf(m) >= 0) order.push([m, m === "submit" ? "" : a]) })
             mouseClick(d.sendButton)
             tryVerify(() => sent.length === 1, 2000)
+            compare(order.map(o => o[0]).slice(0, 3), ["state", "create_token", "submit"])
+            compare(order[1][1], [24])
             verify(sent[0].indexOf('"op":"open_market"') === 1)
             verify(sent[0].indexOf('"min_amount":1000000000') > 0)
             closeDialog(d)
+        }
+
+        function openedMarketDialog(view) {
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            tryVerify(() => page.dialog.opened, 2000)
+            const d = page.dialog
+            d.field("c1_token").text = "00".repeat(32)
+            d.field("stake").text = "50000000000"
+            d.nextButton.clicked()
+            tryVerify(() => d.step === "confirm", 2000)
+            return d
+        }
+
+        // A token that was made already (a market that did not open, or another
+        // curator's) is used; any other refusal stops before the market is sent.
+        function test_open_a_market_token_errors() {
+            const f = fixtureFor("curate")
+            f.calls.create_token = { error: "market 24's token exists already" }
+            const view = loaded(f)
+            view.show("curate")
+            const sent = submits(view)
+            let d = openedMarketDialog(view)
+            mouseClick(d.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            d.close()
+
+            const g = fixtureFor("curate")
+            g.calls.create_token = { error: "lez_core: the account holds no LEZ" }
+            const view2 = loaded(g)
+            view2.show("curate")
+            const sent2 = submits(view2)
+            d = openedMarketDialog(view2)
+            mouseClick(d.sendButton)
+            tryVerify(() => d.sendError !== "", 2000)
+            compare(d.sendError, "The market's token was not created: lez_core: the account holds no LEZ")
+            compare(sent2.length, 0)
+            verify(!d.sending)
+            d.close()
+        }
+
+        // Another market took the id in between: said, with what to do.
+        function test_open_a_market_took_another_id() {
+            const f = fixtureFor("curate")
+            f.calls.submit = { id: 25 }
+            const view = loaded(f)
+            view.show("curate")
+            const d = openedMarketDialog(view)
+            mouseClick(d.sendButton)
+            tryVerify(() => d.step === "sent", 2000)
+            verify(d.sentNote.indexOf("The market took id 25, but its token was made for market 24") === 0)
+            d.close()
         }
 
         function test_open_a_market_refusals() {
@@ -2983,6 +3042,252 @@ Item {
             xhr.open("GET", Qt.resolvedUrl("../qml/Curate.js"), false)
             xhr.send()
             compare(xhr.responseText.match(/^\.import .*$/gm), [".import \"Zxmr.js\" as Z"])
+        }
+
+        function init() {
+            failOnWarning(/.*/)
+        }
+    }
+    // The Deploy page: which programs are on LEZ, what each can do now and
+    // why not, and the calls its buttons make. A page of its own under
+    // Settings, outside the four roles.
+    TestCase {
+        name: "Deploy"
+        when: windowShown
+
+        function findChild(item, name) {
+            if (item.objectName === name) return item
+            for (let i = 0; i < item.children.length; ++i) {
+                const r = findChild(item.children[i], name)
+                if (r) return r
+            }
+            return null
+        }
+
+        // A fixture whose programs are in `states` ({ name: { ...fields } }),
+        // the rest not deployed.
+        function fixtureWith(states, ready) {
+            const f = top.loadFixture()
+            const base = f.calls.deploy_status
+            const labels = { zxmr: "zXMR bridge", attestation: "Monero attestation", token: "Token program", ata: "Associated token account program" }
+            base.ready = ready || { ok: true, reason: "" }
+            base.programs = ["zxmr", "attestation", "token", "ata"].map(n => Object.assign({
+                name: n, label: labels[n], state: "not_deployed", program: null, segments: null, path: null,
+                elapsedMs: null, error: null, readError: null, check: null, initialized: null
+            }, states[n] || {}))
+            return f
+        }
+
+        function deployed(program, extra) {
+            return Object.assign({ state: "deployed", program: program, segments: 15,
+                                   check: { ok: true, code: "ok", imageId: "ab".repeat(32), immutable: true }, initialized: false }, extra || {})
+        }
+
+        function opened(fx) {
+            const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: 1280, height: 1600 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            view.show("deploy")
+            const page = findChild(view, "deployPage")
+            tryVerify(() => page.status !== null, 2000)
+            return { view: view, page: page }
+        }
+
+        function row(o, name) { return findChild(o.page, "deployRow_" + name) }
+        function button(o, name, which) { return findChild(row(o, name), which) }
+
+        function record(o) {
+            const calls = []
+            o.view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            return calls
+        }
+
+        function test_lists_the_four_programs_under_settings() {
+            const o = opened(fixtureWith({}))
+            compare(findChild(o.view, "screens").currentIndex, 5)
+            verify(findChild(o.view, "sideSettings").current)
+            compare(o.page.programs.map(p => p.name), ["zxmr", "attestation", "token", "ata"])
+            for (const n of ["zxmr", "attestation", "token", "ata"]) verify(row(o, n) !== null, n)
+            // Only the two with state start.
+            verify(button(o, "zxmr", "initializeButton").visible)
+            verify(button(o, "attestation", "initializeButton").visible)
+            verify(!button(o, "token", "initializeButton").visible)
+            verify(!button(o, "ata", "useButton").visible)
+        }
+
+        function test_settings_opens_it_and_saves_without_a_bridge() {
+            const f = fixtureWith({})
+            f.calls.get_config.programId = ""
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1600 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            // No bridge yet: Settings is the page, and it saves with an account alone.
+            verify(view.settingsShown)
+            const save = findChild(view, "settingsPage")
+            verify(save.visible)
+            mouseClick(findChild(view, "openDeployButton"))
+            verify(view.deployShown)
+            compare(findChild(view, "screens").currentIndex, 5)
+            // Settings in the sidebar takes the app back to it.
+            mouseClick(findChild(view, "sideSettings"))
+            verify(!view.deployShown)
+        }
+
+        function test_deploy_needs_the_folder_the_account_and_one_upload_at_a_time() {
+            const o = opened(fixtureWith({ token: deployed("b1".repeat(32)) }))
+            const b = name => button(o, name, "deployButton")
+            compare(b("zxmr").reason, "Enter the folder with the program binaries.")
+            compare(b("token").reason, "Already deployed.")
+            findChild(o.page, "deployFolderField").text = "/guests/"
+            compare(b("zxmr").reason, "")
+            compare(b("ata").reason, "")
+            verify(b("zxmr").possible)
+            compare(b("token").reason, "Already deployed.")
+            // Another program is uploading.
+            o.view.client.fixture.calls.deploy_status.programs[3] = { name: "ata", label: "Associated token account program", state: "deploying",
+                program: "b2".repeat(32), segments: 2, elapsedMs: 4500, error: null, readError: null, check: null, initialized: null }
+            o.page.read()
+            tryVerify(() => o.page.anyDeploying, 2000)
+            compare(b("zxmr").reason, "A program is uploading: one at a time.")
+            compare(findChild(row(o, "ata"), "deployProgress").text.indexOf("Uploading 2 segments, 5 s so far") === 0, true)
+            // No funds, no wallet: the module's reason.
+            const no = opened(fixtureWith({}, { ok: false, reason: "the account holds no LEZ to pay fees with" }))
+            findChild(no.page, "deployFolderField").text = "/guests"
+            compare(button(no, "zxmr", "deployButton").reason, "the account holds no LEZ to pay fees with")
+            compare(findChild(no.page, "deployReady").text, "the account holds no LEZ to pay fees with")
+        }
+
+        function test_deploy_sends_the_programs_file() {
+            const o = opened(fixtureWith({}))
+            const calls = record(o)
+            findChild(o.page, "deployFolderField").text = "/guests/"
+            const b = button(o, "ata", "deployButton")
+            verify(b.possible)
+            b.clicked()
+            tryVerify(() => calls.some(c => c.m === "deploy"), 2000)
+            const d = calls.find(c => c.m === "deploy")
+            compare(d.a, ["ata", "/guests/ata.bin"])
+            tryVerify(() => findChild(o.page, "deployMessage").visible, 2000)
+            compare(findChild(o.page, "deployMessage").title, "Associated token account program: uploading 2 segments.")
+            // A failed deploy is offered again, and says why.
+            o.view.client.fixture.calls.deploy_status.programs[0] = { name: "zxmr", label: "zXMR bridge", state: "failed", program: "c1".repeat(32),
+                segments: 40, elapsedMs: null, error: "lez_core: no answer", readError: null, check: null, initialized: null }
+            o.page.read()
+            tryVerify(() => button(o, "zxmr", "deployButton").text === "Deploy again", 2000)
+            verify(button(o, "zxmr", "deployButton").possible)
+            compare(findChild(row(o, "zxmr"), "deployState").text, "Failed")
+        }
+
+        function test_a_deploy_error_is_shown() {
+            const f = fixtureWith({})
+            f.calls.deploy = { error: "ata: cannot read /guests/ata.bin: No such file or directory" }
+            const o = opened(f)
+            findChild(o.page, "deployFolderField").text = "/guests"
+            button(o, "ata", "deployButton").clicked()
+            tryVerify(() => findChild(o.page, "deployError").visible, 2000)
+            compare(findChild(o.page, "deployError").message, "ata: cannot read /guests/ata.bin: No such file or directory")
+            verify(!findChild(o.page, "deployMessage").visible)
+        }
+
+        function test_initialize_waits_for_what_it_needs() {
+            const cfg = top.loadFixture().calls.get_config
+            const o = opened(fixtureWith({ zxmr: deployed(cfg.programId) }))
+            const init = () => button(o, "zxmr", "initializeButton")
+            compare(init().reason, "Deploy the token and associated token programs first: the bridge calls them.")
+            // The programs are there, but Settings holds another bridge.
+            const f = fixtureWith({ zxmr: deployed("c1".repeat(32)), token: deployed("b1".repeat(32)), ata: deployed("b2".repeat(32)) })
+            const p = opened(f)
+            compare(button(p, "zxmr", "initializeButton").reason, "Use it in Settings first: the bridge in Settings is the one that is started.")
+            compare(button(p, "zxmr", "useButton").reason, "")
+            // Settings hold it: it starts, with the programs this module deployed.
+            const q = opened(fixtureWith({ zxmr: deployed(cfg.programId), token: deployed("b1".repeat(32)), ata: deployed("b2".repeat(32)) }))
+            const calls = record(q)
+            compare(button(q, "zxmr", "initializeButton").reason, "")
+            compare(button(q, "zxmr", "useButton").reason, "Settings already hold it.")
+            button(q, "zxmr", "initializeButton").clicked()
+            tryVerify(() => calls.some(c => c.m === "initialize"), 2000)
+            compare(calls.find(c => c.m === "initialize").a, ["", ""])
+            tryVerify(() => findChild(q.page, "deployMessage").visible, 2000)
+            compare(findChild(q.page, "deployMessage").title, "zXMR bridge is started.")
+            // Started already.
+            const r = opened(fixtureWith({ zxmr: Object.assign(deployed(cfg.programId), { initialized: true }), token: deployed("b1".repeat(32)), ata: deployed("b2".repeat(32)) }))
+            compare(button(r, "zxmr", "initializeButton").reason, "Already started.")
+            compare(findChild(row(r, "zxmr"), "deployState").text, "Deployed, started")
+        }
+
+        function test_the_attestation_starts_from_a_checkpoint() {
+            const cfg = top.loadFixture().modules.monero_attestation_module.get_config
+            const o = opened(fixtureWith({ attestation: deployed(cfg.attestation) }))
+            const calls = record(o)
+            const card = findChild(o.page, "attestationStart")
+            verify(card.visible)
+            compare(button(o, "attestation", "initializeButton").reason, "")
+            button(o, "attestation", "initializeButton").clicked()
+            tryVerify(() => calls.some(c => c.m === "monero_attestation_module.initialize"), 2000)
+            compare(calls.find(c => c.m === "monero_attestation_module.initialize").a, ["", "unchecked"])
+            tryVerify(() => findChild(o.page, "deployMessage").visible, 2000)
+            // Fraud proofs need their parameters as JSON.
+            findChild(o.page, "powMode").currentIndex = 1
+            compare(button(o, "attestation", "initializeButton").reason, "The fraud-proof parameters are not JSON.")
+            findChild(o.page, "powJson").text = "{ \"FraudProof\": {} }"
+            compare(button(o, "attestation", "initializeButton").reason, "")
+            findChild(o.page, "checkpointField").text = " 0a0b "
+            button(o, "attestation", "initializeButton").clicked()
+            tryVerify(() => calls.filter(c => c.m === "monero_attestation_module.initialize").length === 2, 2000)
+            compare(calls.filter(c => c.m === "monero_attestation_module.initialize")[1].a, ["0a0b", "{ \"FraudProof\": {} }"])
+            // Started: no card.
+            const done = opened(fixtureWith({ attestation: deployed(cfg.attestation, { initialized: true }) }))
+            verify(!findChild(done.page, "attestationStart").visible)
+            // Not the attestation Settings hold.
+            const other = opened(fixtureWith({ attestation: deployed("d1".repeat(32)) }))
+            compare(button(other, "attestation", "initializeButton").reason, "Use it in Settings first: the attestation in Settings is the one that is started.")
+        }
+
+        // A devnet's own build is used under its own image id, which Settings then hold.
+        function test_use_in_settings_takes_a_devnets_own_image_id() {
+            const own = { check: { ok: false, code: "wrong_image_id", imageId: "9f".repeat(32), immutable: true, expected: "ab".repeat(32) } }
+            const o = opened(fixtureWith({ zxmr: deployed("c1".repeat(32), own), attestation: deployed("d1".repeat(32), own) }))
+            const calls = record(o)
+            compare(findChild(row(o, "zxmr"), "deployState").text, "Deployed")
+            verify(o.page.checkLine(o.page.byName("zxmr")).text.indexOf("Not the reviewed build: a devnet's own, image id 9f9f9f") === 0)
+            button(o, "zxmr", "useButton").clicked()
+            tryVerify(() => calls.some(c => c.m === "configure"), 2000)
+            const z = JSON.parse(calls.find(c => c.m === "configure").a[0])
+            compare(z.programId, "c1".repeat(32))
+            compare(z.expectedImageId, "9f".repeat(32))
+            tryVerify(() => calls.some(c => c.m === "monero_attestation_module.configure"), 2000)
+            button(o, "attestation", "useButton").clicked()
+            tryVerify(() => calls.filter(c => c.m === "monero_attestation_module.configure").length === 2, 2000)
+            const a = JSON.parse(calls.filter(c => c.m === "monero_attestation_module.configure")[1].a[0])
+            compare(a.attestation, "d1".repeat(32))
+            compare(a.expectedImageId, "9f".repeat(32))
+        }
+
+        // The id of a program whose upload this page followed to the end goes to Settings by itself.
+        function test_a_finished_upload_fills_settings() {
+            const f = fixtureWith({ zxmr: { state: "deploying", program: "c1".repeat(32), segments: 40, elapsedMs: 1000 } })
+            const o = opened(f)
+            const calls = record(o)
+            verify(o.page.anyDeploying)
+            o.view.client.fixture.calls.deploy_status.programs[0] = Object.assign({ name: "zxmr", label: "zXMR bridge" }, deployed("c1".repeat(32), { check: { ok: false, code: "wrong_image_id", imageId: "9f".repeat(32), immutable: true } }))
+            o.page.read()
+            tryVerify(() => calls.some(c => c.m === "configure"), 3000)
+            const z = JSON.parse(calls.find(c => c.m === "configure").a[0])
+            compare([z.programId, z.expectedImageId], ["c1".repeat(32), "9f".repeat(32)])
+            // A program that was deployed before the page opened is not touched.
+            const p = opened(fixtureWith({ zxmr: deployed("c2".repeat(32)) }))
+            const more = record(p)
+            p.page.read()
+            wait(300)
+            compare(more.filter(c => c.m === "configure").length, 0)
+        }
+
+        // The page is its own component: no other view, no role's page.
+        function test_deploy_names_no_role() {
+            const xhr = new XMLHttpRequest()
+            xhr.open("GET", Qt.resolvedUrl("../qml/DeployPage.qml"), false)
+            xhr.send()
+            const code = xhr.responseText.replace(/^\s*\/\/.*$/gm, "")
+            verify(code.length > 1000)
+            verify(!/\b(UseView|OperateView|CurateView|RelayView|MarketsPage|MarketPage|DepositPage|RedeemPage|TokensPage|SettingsPage)\b/.test(code))
         }
 
         function init() {

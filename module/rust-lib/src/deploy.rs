@@ -191,7 +191,7 @@ pub struct Readiness {
 pub fn readiness(config: &Config, lez: &impl Lez) -> Readiness {
     let no = |reason: &str| Readiness { ok: false, reason: reason.into() };
     if config.account.is_empty() || config.account.chars().all(|c| c == '0') {
-        return no("no LEZ account is configured: the account that signs and pays (Settings)");
+        return no("no LEZ account is configured: the account that signs and pays (choose it in the sidebar)");
     }
     match lez.native_balance(&config.account) {
         Ok(0) => no("the account holds no LEZ to pay fees with"),

@@ -60,6 +60,8 @@ QList<Method> core()
         // The operator's duty the person may do by hand: register a deposit's key image, signed by
         // the reserve wallet through its automation grant (the password stays empty).
         {kZxmr, QStringLiteral("register_deposit_key_image"), {A::Count, A::Text}},
+        // A market's zXMR token, made before its OpenMarket (Curate · Dashboard, Open a market).
+        {kZxmr, QStringLiteral("create_token"), {A::Count}},
         // monero_attestation_module (logos-monero-attestation v0.3.x, module/rust-lib/src/glue.rs).
         {kAttestation, QStringLiteral("get_config"), {}},
         {kAttestation, QStringLiteral("attestation"), {A::Text}},
@@ -85,6 +87,20 @@ QList<Method> core()
         {kNode, QStringLiteral("get_info"), {A::Text}},
         // Its escape hatch, for one read only: the last blocks' headers (readHeaderRange).
         {kNode, QStringLiteral("raw_json_rpc"), {A::Text, A::Text, A::Text}},
+    };
+}
+
+// The Deploy page's calls (qml/DeployPage.qml), grouped apart: it is outside the four roles. Which
+// programs are on LEZ, deploying one from a file on this machine, starting the bridge, and starting
+// the attestation from a checkpoint (hex, or empty for Monero's last block) with a proof-of-work mode.
+QList<Method> deployCalls()
+{
+    using A = Arg;
+    return {
+        {kZxmr, QStringLiteral("deploy_status"), {}},
+        {kZxmr, QStringLiteral("deploy"), {A::Text, A::Text}},
+        {kZxmr, QStringLiteral("initialize"), {A::Text, A::Text}},
+        {kAttestation, QStringLiteral("initialize"), {A::Text, A::Text}},
     };
 }
 
@@ -136,6 +152,7 @@ const QList<Method> &allowed()
     static const QList<Method> list = [] {
         QList<Method> l = core();
         l += oracleCalls();
+        l += deployCalls();
         return l;
     }();
     return list;

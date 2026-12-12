@@ -90,6 +90,21 @@ private slots:
         for (const QString &m : {QStringLiteral("attestation"), QStringLiteral("suspicious_headers"), QStringLiteral("configure")})
             QVERIFY(read(kAtt, m, QStringLiteral("[\"\"]")).error.isEmpty());
         QVERIFY(read(kAtt, QStringLiteral("challenge"), QStringLiteral("[\"\", \"{}\"]")).error.isEmpty());
+        // The Deploy page: status, a program from a file, starting the bridge and the attestation, a market's token.
+        const Call status = read(kZxmr, QStringLiteral("deploy_status"), QStringLiteral("[]"));
+        QVERIFY2(status.error.isEmpty(), qPrintable(status.error));
+        const Call deploy = read(kZxmr, QStringLiteral("deploy"), QStringLiteral("[\"ata\", \"/guests/ata.bin\"]"));
+        QVERIFY2(deploy.error.isEmpty(), qPrintable(deploy.error));
+        QCOMPARE(deploy.args.at(1).toString(), QStringLiteral("/guests/ata.bin"));
+        QVERIFY(!read(kZxmr, QStringLiteral("deploy"), QStringLiteral("[\"ata\"]")).error.isEmpty());
+        QVERIFY(read(kZxmr, QStringLiteral("initialize"), QStringLiteral("[\"\", \"\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("initialize"), QStringLiteral("[]")).error.isEmpty());
+        const Call createToken = read(kZxmr, QStringLiteral("create_token"), QStringLiteral("[3]"));
+        QVERIFY2(createToken.error.isEmpty(), qPrintable(createToken.error));
+        QCOMPARE(createToken.args.at(0).typeId(), QMetaType::ULongLong);
+        QVERIFY(!read(kZxmr, QStringLiteral("create_token"), QStringLiteral("[\"three\"]")).error.isEmpty());
+        QVERIFY(read(kAtt, QStringLiteral("initialize"), QStringLiteral("[\"\", \"unchecked\"]")).error.isEmpty());
+        QVERIFY(!read(kAtt, QStringLiteral("initialize"), QStringLiteral("[\"\"]")).error.isEmpty());
         QVERIFY(read(kNode, QStringLiteral("get_node_config"), QStringLiteral("[\"regtest\"]")).error.isEmpty());
         QVERIFY(read(kNode, QStringLiteral("get_info"), QStringLiteral("[\"regtest\"]")).error.isEmpty());
         const Call place = read(kAtt, QStringLiteral("place"), QStringLiteral("[\"\", \"%1\"]").arg(kTx));

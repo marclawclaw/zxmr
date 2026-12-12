@@ -19,6 +19,7 @@ Page {
 
     required property ZxmrClient client
     signal done()
+    signal deployRequested()
 
     readonly property var networks: ["regtest", "stagenet", "testnet", "mainnet"]
     property string saveError: ""
@@ -78,7 +79,7 @@ Page {
             }
             LogosFormField {
                 label: qsTr("Bridge program id")
-                help: qsTr("The zXMR program's account on LEZ, hex.")
+                help: qsTr("The zXMR program's account on LEZ, hex. Empty until it is deployed (below).")
                 error: programId.text !== "" && !page.isHex32(programId.text) ? qsTr("32 bytes of hex") : ""
                 LogosTextField { id: programId; objectName: "programIdField"; placeholderText: "ab12…" }
             }
@@ -109,7 +110,7 @@ Page {
                     objectName: "saveSettingsButton"
                     text: page.saving ? qsTr("Saving…") : qsTr("Save")
                     variant: LogosButton.Variant.Primary
-                    enabled: !page.saving && page.isHex32(programId.text)
+                    enabled: !page.saving && (programId.text.trim() === "" || page.isHex32(programId.text))
                              && (zxmrImage.text === "" || page.isHex32(zxmrImage.text))
                              && (attestationImage.text === "" || page.isHex32(attestationImage.text))
                     onClicked: {
@@ -182,6 +183,18 @@ Page {
                   : ""
             color: page.nodeError !== "" || (!page.client.nodeInfo && page.client.nodeInfoError !== "") ? Theme.palette.error : Theme.palette.textSecondary
             visible: text !== ""
+        }
+    }
+
+    Card {
+        objectName: "deployCard"
+        Layout.maximumWidth: 760
+        title: qsTr("No bridge yet?")
+        subtitle: qsTr("Deploy the zXMR programs to the LEZ network your wallet is connected to, and start them. Their ids come back here.")
+        LogosButton {
+            objectName: "openDeployButton"
+            text: qsTr("Deploy programs…")
+            onClicked: page.deployRequested()
         }
     }
 

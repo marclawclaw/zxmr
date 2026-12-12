@@ -87,7 +87,7 @@ Rectangle {
                 compact: true
                 variant: bar.app.settingsShown ? LogosButton.Variant.Primary : LogosButton.Variant.Secondary
                 onClicked: {
-                    if (bar.app.settingsShown && bar.app.navEnabled) bar.app.settingsOpen = false
+                    if (bar.app.settingsShown && bar.app.navEnabled) { bar.app.settingsOpen = false; bar.app.deployOpen = false }
                     else bar.app.openSettings()
                 }
             }

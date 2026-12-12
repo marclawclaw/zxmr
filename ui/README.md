@@ -73,7 +73,8 @@ generic call):
 
 | Module | Methods |
 |---|---|
-| `zxmr_module` | `get_config`, `state`, `records`, `token`, `collateral`, `wallet_automation`, `verification`, `configure`, `submit`, `prove_deposit` (its wallet password empty) |
+| `zxmr_module` | `get_config`, `state`, `records`, `token`, `collateral`, `wallet_automation`, `verification`, `configure`, `submit`, `prove_deposit` (its wallet password empty), `create_token` (a market's token, before its OpenMarket: Curate) |
+| `zxmr_module` and `monero_attestation_module`, the Deploy page's group (`deployCalls`) | `zxmr_module`: `deploy_status`, `deploy(program, path)`, `initialize(token, ata)`; `monero_attestation_module`: `initialize(checkpoint, pow)` |
 | `zxmr_module`, the testnet oracle's group (`oracleCalls`) | `oracle_status`, `oracle_post`, `oracle_keep_fresh`, `oracle_stop_keeping` (a price is digits, more than zero) |
 | `monero_attestation_module` (v0.3.4) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge`; Headers: `headers` (each height's final block and pending claims), `place` (where it places a block's miner transaction: from a module without `headers`), `push_headers`, `relayer` (the configured account's stake), `stake` |
 | `monero_node_module` | `get_node_config`, `set_node_config`, `get_info` (Settings, the Monero node; Headers); `raw_json_rpc` for `get_block_headers_range` only, `{ start_height, end_height }`, at most 20 headers (Headers) |
@@ -216,6 +217,20 @@ What several roles use is shared: `Card`, `Field`, `Page`, `Gap`, `Tone`,
 `EditRow`, `ActionButton` (an action that is always listed, greyed out with its
 reason while it cannot be done), `ZxmrClient` and `Zxmr.js`.
 
+`DeployPage` is a page of its own, under Settings (a button there opens it):
+outside the four roles, it names none of their views and calls only
+`zxmr_module` and `monero_attestation_module` through the client. Deploying
+needs a LEZ account with funds and the program binaries in one folder
+(`zxmr.bin`, `attestation.bin`, `token.bin`, `ata.bin`); a program that is not
+the reviewed build is accepted under its own image id, which Settings then
+holds, and the page says so.
+
+Opening a market sends the market's token first: `zxmr_module.create_token`
+for the id the bridge gives out next (read again just before), then the
+`OpenMarket`. A token that exists already is the one the market takes; if
+another market took the id in between, the confirmation says which token
+belongs to which.
+
 A curator's change is a small form, a confirmation that says what the program
 will do and when (at once, or proposed on the timelock with when it becomes
 executable and when it expires) and shows the exact JSON given to
@@ -245,6 +260,7 @@ instruction it names.
 | Relay · Oracle (**testnet only**) | a "Testnet only" banner (the prices are typed in by the feed's operator, not a market's; a mainnet market needs a real oracle); the feeds this account posts for (the collateral whose feed it is): market, collateral, price, age, the age allowed and status (fresh, stale, or no price: deposits refused); per feed an editable price with **Post price** behind a confirmation, and a **Keep fresh automatically** switch; for an account that is no market's feed, an explanation that the curator names the feed when it lists a collateral | `zxmr_module`: `oracle_status()`, `oracle_post(market, collateral, price)`, `oracle_keep_fresh(market, collateral, price)`, `oracle_stop_keeping(market, collateral)` (its own group on the allow-list, and `OraclePage.qml`, so it can become an app of its own) | any price that is not typed in |
 | Sidebar · LEZ account | the open LEZ wallet's public accounts with their balances; choosing one acts as it. With no wallet open: an empty state pointing to the LEZ Wallet app | `lez_core`: `list_accounts`, `get_balance` (public accounts; reads only, through the backend's allow-list); `configure` (the config with the account changed, the rest kept) | — |
 | Settings | what every role shares: network, bridge program and root account, the attestation program, a devnet's own builds (each module's `expectedImageId`), the Monero node. Not the account | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
+| Settings · Deploy | the four programs on the LEZ network the wallet is connected to: state, id, whether it is the reviewed build, Deploy, Use in Settings, Initialize (the bridge, the attestation from a checkpoint with a proof-of-work mode); each button greyed out with its reason | `deploy_status` (read every 2.5 s while an upload runs), `deploy(program, folder/<program>.bin)`, `initialize("", "")`, `configure` (the ids of what was deployed, and a devnet's own image id); `monero_attestation_module.initialize(checkpoint, pow)` | per-segment progress (`lez_core` uploads in one call: the segments and the elapsed time are shown) |
 
 Deadlines and ages compare the program's clock (milliseconds) with this
 device's.
