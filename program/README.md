@@ -1,20 +1,23 @@
-# zxmr: the LEZ programs
+# zxmr: the LEZ program
 
-Two LEZ v0.4.1 actor programs, built from one guest crate. Clients use SPEL
-v0.8.1's `spel` CLI or LEZ's wallet; the programs do not depend on SPEL.
+The bridge, a LEZ v0.4.1 actor program, and the Monero light client it reads.
+Clients use SPEL v0.8.1's `spel` CLI or LEZ's wallet; the program does not
+depend on SPEL.
 
-* **`zxmr`, the bridge** (`zxmr_core::Program`: the `Bridge` state machine).
-  It holds markets, vaults, deposits and redemptions, and moves zXMR and
-  collateral through LEZ's token programs.
+* **`zxmr`, the bridge** (`zxmr_core::Program`: the `Bridge` state machine),
+  built here. It holds markets, vaults, deposits and redemptions, and moves
+  zXMR and collateral through LEZ's token programs.
 * **`attestation`, a state attestation program**: a Monero light client
-  (`zxmr_monero::attestation::Attestation`). The heaviest chain wins;
-  anyone prunes forks deeper than its bound. Headers are either submitted
-  by anyone, unchecked (a devnet's), or claimed by staked relayers and
-  final unless shown false by a fraud proof on RandomX
-  ([fraud proofs](../docs/fraud-proofs.md)), chosen at `Initialize`. Each
-  market names one attestation program when it opens, for good; the bridge
-  reads the chain from it and from no other. Deploy as many as there are
-  configurations curators want; see
+  (`monero_lightclient::attestation::Attestation`), from
+  [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation) v0.1.0, which zXMR
+  deploys from that repository ([below](#the-attestation-program)). The
+  heaviest chain wins; anyone prunes forks deeper than its bound. Headers are
+  either submitted by anyone, unchecked (a devnet's), or claimed by staked
+  relayers and final unless shown false by a fraud proof on RandomX
+  ([its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md)), chosen at
+  `Initialize`. Each market names one attestation program when it opens, for
+  good; the bridge reads the chain from it and from no other. Deploy as many
+  as there are configurations curators want; see
   [the market's attestation](../docs/curated-markets.md#the-markets-attestation)
   for what a curator checks.
 
@@ -30,10 +33,10 @@ v0.8.1's `spel` CLI or LEZ's wallet; the programs do not depend on SPEL.
 >   `zxmr-core`'s `devnet` feature; without it, `OpenMarket` refuses one
 >   (`UncheckedPow`). An attestation initialized `PowMode::FraudProof` takes
 >   headers as claims of staked relayers, which anyone may dispute down to
->   one RandomX step ([below](#fraud-proofs-stakes-bonds-and-disputes)); it
->   is only as safe as its watchers, and the watcher that follows Monero and
->   challenges forged claims does not exist yet (stage 4 of
->   [fraud proofs](../docs/fraud-proofs.md#stages)).
+>   one RandomX step ([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#checking-moneros-proof-of-work-fraud-proofs-or-a-zone));
+>   it is only as safe as its watchers, and the watcher that follows Monero
+>   and challenges forged claims does not exist yet (stage 4 of
+>   [its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md#stages)).
 > * **Token programs chosen at `Initialize`.** zXMR and collateral are tokens
 >   of LEZ's token program, and users hold them through the ATA program
 >   (`lez-programs` at `73b901e`, branch `refactor/lez-v0.4.x`). The admin
@@ -43,16 +46,14 @@ v0.8.1's `spel` CLI or LEZ's wallet; the programs do not depend on SPEL.
 
 | Path | What |
 | --- | --- |
-| `attestation_types/` | The attestation program's message, `Checkpoint`, claims, PDAs and dry run (`zxmr_attestation_types`). `no_std` + `alloc`. |
-| `zxmr_program_types/` | The bridge's message, the root, the state and its records, the dry run (bridge and attestation together), and the token calls of the bridge's effects (`tokens`); re-exports `zxmr_attestation_types` as `attestation`. No LEZ or risc0 dependency (`no_std` + `alloc`; `std` adds the dry run), so a client such as the Logos core module builds and dry-runs messages with it alone. Its `devnet` feature (`zxmr-core/devnet`) accepts `Unchecked` attestations, as the guest does: a client must enable it to dry-run against this guest. |
-| `zxmr_program_core/` | `zxmr_program_types` re-exported, and `devnet`, a synthetic Monero chain, for host tools and tests. |
+| `zxmr_program_types/` | The bridge's message, the root, the state and its records, the dry run (bridge and attestation together), and the token calls of the bridge's effects (`tokens`); re-exports `monero_attestation_types` (logos-monero-attestation's: the attestation program's message, `Checkpoint`, claims, PDAs and dry run) as `attestation`. No LEZ or risc0 dependency (`no_std` + `alloc`; `std` adds the dry run), so a client such as the Logos core module builds and dry-runs messages with it alone. Its `devnet` feature (`zxmr-core/devnet`) accepts `Unchecked` attestations, as the guest does: a client must enable it to dry-run against this guest. |
+| `zxmr_program_core/` | `zxmr_program_types` re-exported, and `devnet`, a synthetic Monero chain (`monero_attestation_types::devnet`), for host tools and tests. |
 | `methods/guest/src/bin/zxmr.rs` | The bridge's guest: `lee_core::actor_entrypoint!` over `Message`. |
-| `methods/guest/src/bin/attestation.rs` | The attestation program's guest, over `AttestationMessage`. |
-| `methods/` | Builds both guests with `risc0_build` (locally, no Docker). |
-| `smoke/` | Deploys both guests with the token and ATA programs to a sequencer and drives them end to end, dry-running each message for its claims and token accounts. |
+| `methods/` | Builds the guest with `risc0_build` (locally, no Docker). |
+| `smoke/` | Deploys the bridge's guest, logos-monero-attestation's attestation guest and the token and ATA programs to a sequencer and drives them end to end, dry-running each message for its claims and token accounts. |
 | `examples/` (`zxmr_devnet`) | Encodes checkpoints, headers and instructions; derives the root accounts; decodes the roots. |
 | `cycles/` | Times the Monero checks and each instruction, state handling included, in the RISC Zero executor. |
-| `zxmr-idl.json`, `attestation-idl.json` | SPEL IDLs of `Message` and `AttestationMessage` (`make idl`). |
+| `zxmr-idl.json` | SPEL IDL of `Message` (`make idl`); the attestation's is logos-monero-attestation's `program/attestation-idl.json`. |
 
 ## Interface
 
@@ -78,7 +79,7 @@ program, as `SHA-256("/LEE/v0.2/AccountId/PDA/" ‖ [0u8; 8] ‖ program ‖ see
   header, the main chain's difficulty window, an orphan marker (the
   attestation's). Its data is the record's borsh; an absent record has none.
   A record's *stored key* is its table's tag byte then the borsh of its key
-  (tags in `zxmr_monero::chain::tags`, below `0x10`, for the attestation;
+  (tags in `monero_lightclient::chain::tags`, below `0x10`, for the attestation;
   `zxmr_core::tags` and `zxmr_program_types::tags` for the bridge).
 
 An actor reads only its own state, so a message carries **claims**, the
@@ -93,121 +94,44 @@ transaction.
 A client finds the claims with a **dry run**: it runs the message on a
 partial state, fetching each record the run asks for from the sequencer, and
 again until it asks for nothing new (`zxmr_program_types::dry_run`,
-`attestation::dry_run`, over `zxmr_monero::store::run_loading`); the records
+`attestation::dry_run`, over `monero_lightclient::store::run_loading`); the records
 the last run used are the claims. The transaction declares the root, each
 claimed record's account (without authority, with
 `PublicAccountEvidence::Pda { program, seed }`) and the caller.
 
 ### The attestation program
 
-| Tag | Message | Fields |
-| --- | --- | --- |
-| 0 | `Initialize` | `checkpoint: Vec<u8>` (borsh of `Checkpoint`: entries, seeds, `max_fork_depth: u64`, `network`), `now: u64`, `pow: PowMode` |
-| 1 | `Submit` | `now: u64`, `header: Vec<u8>`, `tx_root: [u8; 32]`, `tx_count: u64`, `claims: Vec<Claim>`: `Unchecked` only |
-| 2 | `Prune` | `blocks: Vec<[u8; 32]>`, `claims: Vec<Claim>` |
-| 3 | `Expect` | `root: Vec<u8>` (borsh of `AttestationHead`), `claims: Vec<Claim>`: check, change nothing |
-| 4 | `Apply` | `key`, `expect`, `write`: from the root to a record only |
-| 5 | `Check` | `key`, `value`: from the root to a record only, for `Expect` |
-| 6 | `Stake` | `relayer`, `now`, `claims`: the config's stake in (relayer signs, and its native actor) |
-| 7 | `Unstake` | `relayer`, `now`, `claims`: stop claiming (relayer signs) |
-| 8 | `Withdraw` | `relayer`, `now`, `claims`: the stake out, after the delay with no claim pending (anyone) |
-| 9 | `ClaimCache` | `claimant`, `now`, `work: CacheWork` (seed key, `CacheCommit`, steps), `programs: Vec<u8>`, `claims` (claimant signs) |
-| 10 | `ClaimHeader` | `claimant`, `now`, `header`, `tx_root`, `tx_count`, `work: HeaderWork` (`r`, steps, cache claim, parent claim), `claims` (claimant signs) |
-| 11 | `Challenge` | `challenger`, `now`, `claim`, `claims`: the bond in (challenger signs, and its native actor) |
-| 12 | `Bisect` | `caller`, `now`, `dispute: (claim, challenger)`, `roots: Vec<[u8; 32]>`, `claims` (claimant signs) |
-| 13 | `Choose` | `caller`, `now`, `dispute`, `index: u64`, `claims` (challenger signs) |
-| 14 | `OneStep` | `caller`, `now`, `dispute`, `witness: Vec<u8>` (borsh of `zxmr_randomx::Witness`), `claims` (claimant signs) |
-| 15 | `Concede` | `caller`, `now`, `dispute`, `claims` (the party giving up signs) |
-| 16 | `Timeout` | `now`, `dispute`, `claims` (anyone) |
-| 17 | `CloseDispute` | `dispute`, `claims`: on a claim closed meanwhile, the bond back (anyone) |
-| 18 | `Finalize` | `now`, `claim`, `claims` (anyone) |
-| 19 | `DropClaim` | `claim`, `claims`: a claim on a rejected one, or of a slashed relayer (anyone) |
-| 20 | `ProveStep` | `caller`, `now`, `dispute`, `from: [u8; 32]`, `witness`, `programs: Option<(CacheCommit, Vec<u8>)>`, `claims`: to the mover's **private** actor under this program, which checks the step and sends the root `StepVerdict` ([private messages](../docs/gas.md)) |
-| 21 | `StepVerdict` | `caller`, `now`, `dispute`, `verdict: StepVerdict` (`machine`, `from`, `to`, `cache`), `claims`: settles as `OneStep` would; the root takes it only from another actor of its own program; valid for `MAX_PROVING_SKEW` (1 hour) |
+The attestation program is [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s, at v0.1.0:
+its README documents its messages (`AttestationMessage`: `Initialize`,
+`Submit`, `Prune`, `Expect` and the fraud-proof messages), its accounts and
+its limits, and its `program/` builds and deploys it. zXMR's crates use its
+crates (`monero-lightclient`, `monero-attestation-types`); its
+`monero_attestation_module` relays headers to it and builds the checkpoints
+that start it.
 
 It has no admin and no setting anyone can change. `Initialize` (anyone,
 once) fixes everything into the **config**
-(`zxmr_monero::attestation::AttestationConfig`): the network, the checkpoint
-(height, hash, cumulative difficulty), `max_fork_depth`, the retention
-(21,600 blocks, about 30 days), the proof-of-work mode (with, for
-`FraudProof`, the step machine's id, which must be RandomX's, the windows,
-stake, burnt share, withdrawal delay, challenger bond and split) and the
-clock's unit. The config's hash
-(`AttestationConfig::hash`, keccak of a tag and its borsh) is what a market
-names; `zxmr_devnet decode-attestation <hex>` prints it from the root. Deploy
-it immutable (`immutable` in the program header) and publish its image id:
-LEZ v0.4.1 gives programs no way to check either, so a curator checks them
-in the program loader (see the curated-markets document).
+(`monero_lightclient::attestation::AttestationConfig`): the network, the
+checkpoint (height, hash, cumulative difficulty), `max_fork_depth`, the
+retention (21,600 blocks, about 30 days), the proof-of-work mode (and, for
+`FraudProof`, its windows, stake and bonds) and the clock's unit. The
+config's hash (`AttestationConfig::hash`, keccak of the tag `"Monero
+attestation config v1"` and its borsh) is what a market names;
+`zxmr_devnet decode-attestation <hex>` prints it from the root. The tag was
+`"zXMR attestation config v1"` while the attestation lived here, so every
+config hash changed with the move: a market opened before names a hash no
+v0.1.0 attestation publishes. Deploy the attestation immutable (`immutable`
+in the program header) and publish its image id: LEZ v0.4.1 gives programs
+no way to check either, so a curator checks them in the program loader (see
+the curated-markets document).
 
-A header (`Submit`) needs only about four records: the main window, the new
-entry, the height index slot and a seed. A header timestamped more than two
-hours after the message's `now` is refused (`TimestampTooLate`), and `now`
-is bounded by the transaction's validity window as for the bridge (see
-Time). Each header that advances the tip records, in the root's stall
+What the bridge relies on: a header (`Submit`, `Unchecked` mode) or a final
+claim (`FraudProof` mode) that advances the tip records, in the root's stall
 history, the LEZ time it did so and any catch-up after a stall, which is
-what the bridge's deadlines read. Forks may start up to `max_fork_depth`
-blocks below the tip; a header on a deeper fork is refused (`ForkTooDeep`).
-Anyone may then delete the fork's blocks with `Prune`: it claims each
-block's entry and branch record, deletes both and writes a small marker
-record (its hash and height) for good, skips a hash already gone, and
-refuses (`NotPrunable`) a main-chain block or a fork still within the
-bound. Main-chain blocks are never pruned this way, and evidence must be in
-the main chain, so nothing a deposit or a justification needs can go; the
-marker keeps a pruned block reading as orphaned.
-
-### Fraud proofs: stakes, bonds and disputes
-
-In `FraudProof` mode (`zxmr_monero::fraud`; the design is
-[fraud proofs](../docs/fraud-proofs.md)), `Submit` is refused
-(`WrongPowMode`). A relayer stakes, then claims the seed epoch's cache
-(`ClaimCache`, with the 31 KB of superscalar programs, checked against the
-commitment and stored in a record of their own) and headers
-(`ClaimHeader`). A claim is final (`Finalize`) once its challenge window has
-run with no dispute open: a header then joins the chain from the entry the
-claim computed, without its checks run again (only that its parent is
-still in the chain and within the fork bound: everything else the checks
-depend on is fixed by the header's ancestry). Anyone may `Challenge` a
-pending claim; the claimant `Bisect`s, the challenger `Choose`s a part,
-until one step is left, which the claimant proves with `OneStep` (a loop end
-reads the programs from the cache claim's record). A party that misses its
-deadline loses (`Timeout`).
-
-* **Native token.** Stakes and bonds are LEZ's native token, held in the
-  native balance of the root PDA (the vault). `Stake` and `Challenge` pay in
-  by a native `Transfer` from the party's own balance: the party marks its
-  native actor `(party, 0…0)` as a signer and the root lends that grant
-  (`with_grants`), as LEZ's `sequencer_stake` funds stakes
-  (`lez/programs/sequencer_stake/src/main.rs`, `stake`). Payouts leave the
-  vault by `custody_transfer` under the root's seed
-  (`lee/state_machine/core/src/native_token.rs`); the transfer credits the
-  payee asynchronously, so the transaction declares the payee's native actor
-  (else it fails, `UnboundAsyncDestination`).
-* **Slashing and burning.** A challenger who wins takes its bond back and
-  the unburnt share of the claimant's whole stake; every pending claim of
-  the slashed relayer can then only be dropped. The burnt share goes to the
-  native balance of the program's PDA with seed `"burn"`. LEZ has no burn
-  primitive: the program never sends anything under that seed and a PDA has
-  no key, so those funds can never move, as `sequencer_stake` slashes to a
-  sink nothing debits (`slash_sink_account_id`, `lez/programs/
-  sequencer_stake/core/src/lib.rs`). The first transaction that burns
-  declares the sink's native actor with `PublicAccountEvidence::Pda {
-  program, seed: "burn" }`, as LEZ's slasher does for its sink.
-* **Who signs.** The relayer, the challenger and the party to move sign as
-  their actor under the program, as the bridge's callers do. `Withdraw`,
-  `Timeout`, `CloseDispute`, `Finalize` and `DropClaim` are open to anyone.
-* **Refusals are cheap.** A message the attestation refuses (a
-  `zxmr_monero::Error`: a witness that does not open the agreed root, a move
-  out of turn, a deadline) halts the guest with exit code `1 +` the error's
-  index; LEZ fails the transaction and charges only the cycles that ran
-  (`charged_cycles`, `lee/state_machine/src/validated_state_diff/mod.rs`),
-  where a panic pays the whole gas limit. Malformed messages and claims
-  still panic.
-* **Time.** Deadlines and windows are on the message's `now`, which the
-  transaction's validity window bounds: a mover may understate the time by
-  up to `MAX_CLOCK_SKEW` (two minutes) and so answer up to two minutes
-  late, and nobody can time a party out early. Windows should be far longer.
-
-`zxmr_smoke fraud` runs all of it on a sequencer ([measured](#fraud-proof-messages)).
+what the bridge's deadlines read; forks deeper than `max_fork_depth` are
+refused and prunable; main-chain blocks are never pruned, so nothing a
+deposit or a justification needs can go; and `Expect` checks a reader's
+claims (below).
 
 ### How the bridge reads an attestation
 
@@ -374,7 +298,8 @@ sequencer's JSON-RPC `getAccount` (params `["<account, base58>"]`) or
 ## Measured (LEZ v0.4.1, local standalone sequencer)
 
 The bridge's guest is deployed as 18 program-loader segments of 96 KiB, the
-attestation's as 14 (7 before it carried the RandomX step machine). Gas for
+attestation's (zXMR's copy, before the move) as 14 (7 before it carried the
+RandomX step machine). Gas for
 execution is RISC Zero cycles, summed over the transaction's messages, the
 records' `Apply` messages included; a transaction may use at most 10,000,000
 (`MAX_GAS_EXEC`). Storage gas is the transaction's bytes; a block takes at
@@ -456,57 +381,11 @@ most of its gas goes to moving those bytes.
 
 ### Fraud-proof messages
 
-`zxmr_smoke fraud` on the same sequencer (blocks every 3 s), an attestation
-in `FraudProof` mode on a synthetic checkpoint (difficulty 1), RandomX's
-real cache and hashes, a split of 16. The payer pays every fee, so the
-parties' native balances move only by stakes, bonds and payouts. One
-transaction per row; the fee at the floor is 8 × (exec gas + storage gas,
-the transaction's bytes).
-
-| Message | Message bytes | Exec gas | Fee at the floor |
-| --- | ---: | ---: | ---: |
-| `Initialize` (`FraudProof`, 735-block checkpoint) | 47,205 | 1,274,899 | 10.6M |
-| `Stake` (stake in) | 83 | 57,461 | 0.47M |
-| `ClaimCache` (31 KB of programs stored) | 31,118 | 1,252,045 | 10.3M |
-| `ClaimHeader` | 12,503 | 976,987 | 7.9M |
-| `ClaimHeader` on a pending parent | 13,034 | 1,020,706 | 8.3M |
-| `Challenge` a header claim / a cache claim (bond in) | 912 / 403 | 249,418 / 140,858 | 2.0M / 1.1M |
-| `Bisect` (15 roots) | 970 | 114,487 | 0.93M |
-| `Choose` | 974 | 123,925 | 1.0M |
-| `OneStep`, hash chunk, convicting (slash, payout, burn) | 32,755 | 2,488,294 | 20.2M |
-| `OneStep`, fill chunk | 9,799 | 1,812,627 | 14.6M |
-| `OneStep`, loop end (programs from the cache claim's record) | 40,703 | 2,118,119 | 17.3M |
-| `OneStep`, Argon2d block | 5,558 | 526,461 | 4.3M |
-| `OneStep` refused (witness not opening the root: exit code, not panic) | 5,558 | 134,096 | 1.1M |
-| `Timeout` (bond out) | 933 | 121,330 | 0.98M |
-| `CloseDispute` (bond back) | 290 | 87,122 | 0.70M |
-| `DropClaim` (a slashed relayer's header claim) | 12,475 | 574,481 | 4.7M |
-| `Finalize` a cache claim | 309 | 91,054 | 0.74M |
-| `Finalize` a header claim (joins the chain) | 24,460 | 1,266,098 | 10.3M |
-| `Unstake` / `Withdraw` (stake out) | 108 / 116 | 55,426 / 54,642 | 0.45M / 0.44M |
-
-What the run shows:
-
-* **The dispute.** L claimed a sibling of H's header with a forged `R`, its
-  run true up to step 4,237,441 of 4,237,560 (a hash chunk). W1 bisected
-  honestly, 6 rounds, and L's own witness of that step convicted it: W1 took
-  its bond back and half of L's 1,000,000 stake, 500,000 went to the burn
-  sink, L's child claim was dropped and W4's dispute closed with its bond
-  back. Steered disputes on true steps (a fill chunk, a loop end, an Argon2d
-  block) went to the claimant, and a challenger who never answered H's
-  bisection lost its bond by `Timeout`. H's header became the tip by
-  `Finalize`, and H withdrew its stake. The vault ended empty.
-* **A refused witness pays what ran.** The bad witness cost 134k, not the
-  gas limit: the guest exits with a code instead of panicking.
-* **Record bytes travel in the message.** A record a message reads is a
-  claim carrying its value, which the record's `Check` or `Apply` compares.
-  So a loop end's `OneStep` still carries the 31 KB of programs, as a claim
-  instead of in its 9.5 KB witness: storing them on chain checks them once,
-  at `ClaimCache`, but saves neither bytes nor cycles on a loop end.
-* **Finalizing moves windows, not checks.** `Finalize` of a header reruns
-  none of the header's checks; most of its 1.27M is moving two difficulty
-  windows (about 12 KB each): the pending block's, read and deleted, and the
-  main chain's, read and written. A claim carries one.
+Measured with zXMR's copy of the attestation, before it moved to
+logos-monero-attestation: [the table, the run and what it
+shows](https://github.com/marclawclaw/zxmr/blob/4e20f9e/program/README.md#fraud-proof-messages), with the native-token stakes, slashing
+and burning [as they work](https://github.com/marclawclaw/zxmr/blob/4e20f9e/program/README.md#fraud-proofs-stakes-bonds-and-disputes).
+logos-monero-attestation's `attestation_smoke fraud` runs the same messages.
 
 ### Cycles of the Monero checks (`cycles/`)
 
@@ -626,15 +505,16 @@ whole gas limit, not the cycles it used.
 ### Cycles of the RandomX one-step check (`cycles/`)
 
 `cd cycles && cargo run --release -p zxmr-cycles --bin randomx` runs a real
-cache and a real hash through `zxmr_randomx::prover`, takes 897 witnesses
+cache and a real hash through `monero_randomx::prover` (logos-monero-attestation's
+`monero-randomx`), takes 897 witnesses
 across them (every kind of step, every VM instruction type in every
 rounding mode, `CBRANCH` taken and not) and times
-`zxmr_randomx::verified_step` on each in a third guest, built with risc0's
+`monero_randomx::verified_step` on each in a third guest, built with risc0's
 SHA-256 (`sha2` patched to `risc0/RustCrypto-hashes`
 `sha2-v0.10.9-risczero.0`), which the step machine's Merkle trees and state
 roots use. The most per kind, against the 10,000,000-cycle cap and a
 transaction's 1,000,000 bytes (`MAX_GAS_STOR`; see
-[the design](../docs/fraud-proofs.md#measured)):
+[the design](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md#measured)):
 
 | Step | Cycles | Of the cap | Witness bytes |
 | --- | ---: | ---: | ---: |
@@ -657,18 +537,48 @@ transaction's 1,000,000 bytes (`MAX_GAS_STOR`; see
 Every step fits with room for the attestation's own work in the same
 transaction (loading the dispute and its claim, the message, the bonds), so
 the chunks stay at 256 lines. The attestation guest runs the step machine
-with the same `sha2` patch, which changed both guests' image ids; what a
-whole `OneStep` transaction costs is [measured](#fraud-proof-messages).
+with the same `sha2` patch, which the bridge's guest has too (it changes the
+image id); what a whole `OneStep` transaction costs is
+[measured](#fraud-proof-messages).
 
 ## Build and run
 
 Needs the RISC Zero toolchain (`rzup`; r0vm 3.x) for the guest. No Docker.
 
 ```sh
-make guest   # target/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/{zxmr,attestation}.bin
+make guest   # target/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/zxmr.bin
 make test
 make idl     # needs SPEL v0.8.1's `spel` on PATH
 ```
+
+A local build's image id depends on the machine. At the move to
+logos-monero-attestation v0.1.0 this machine's `zxmr.bin` is
+`9dbea575893ae5e5f3565258687758f5338985f9cb83da66c5c020c2e3c1e6a0`
+(`9de03f75…` before: the guest now carries the light client from that
+repository's crates, its new config-hash tag included).
+
+### The attestation program
+
+zXMR deploys [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s attestation guest, built
+from a checkout of it at `v0.1.0` (the tag the crates pin), next to this
+repository:
+
+```sh
+git clone --branch v0.1.0 https://github.com/marclawclaw/logos-monero-attestation ../logos-monero-attestation
+(cd ../logos-monero-attestation/program && make guest)
+# ../logos-monero-attestation/program/target/riscv-guest/monero-attestation-methods/monero-attestation-guest/riscv32im-risc0-zkvm-elf/release/attestation.bin
+```
+
+`make smoke` takes it from there (`LOGOS_MONERO_ATTESTATION`, or the binary
+itself as `ATTESTATION`). Its image id is that repository's and depends on
+the machine that builds it: its CI's is
+`351cbfc65ed5f585e8897f0749e1bcb23a63246007e37bee477fead5d1df5ca3`.
+Deploy it as the smoke run does (the program loader, immutable), or with
+that repository's `make smoke`, and initialize it from a checkpoint:
+`monero_attestation_module`'s `checkpoint(top, max_fork_depth)` gives one
+from a node, as borsh, and `zxmr_smoke setup` (or that repository's smoke
+runner) sends the `Initialize`, which needs PDA evidence no module can
+attach. Its relayers then run `monero_attestation_module`'s `relay`.
 
 A local LEZ v0.4.1 sequencer, from a checkout of
 `logos-blockchain/logos-execution-zone` at `v0.4.1`:
@@ -701,7 +611,8 @@ cargo build --release -p token-methods -p ata-methods
 Then, from here:
 
 ```sh
-make smoke PAYER=7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain LEZ_PROGRAMS=<lez-programs checkout>
+make smoke PAYER=7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain LEZ_PROGRAMS=<lez-programs checkout> \
+  LOGOS_MONERO_ATTESTATION=<logos-monero-attestation checkout>
 ```
 
 It deploys the four guests immutable and reads back their image ids from
@@ -719,19 +630,8 @@ allows, it is cancelled (the bond out, to the operator), and collateral is
 withdrawn (out). It checks the records and token balances on the way. Each
 message is dry-run first for its claims, its attestation claims and token
 accounts.
-The fraud-proof run needs only the attestation guest:
-
-```sh
-cargo run --release -p zxmr-smoke -- fraud $ATTESTATION <payer> [<attestation>]
-```
-
-It deploys an attestation (or reuses one it initialized before), funds six
-new accounts from the payer, and plays the stakes, claims and disputes of
-[the table above](#fraud-proof-messages), checking every settlement and
-printing the balances and gas. It takes about 15 minutes with 3-second
-blocks (`block_create_timeout` in the sequencer home's config), most of it
-deploying and waiting out the challenge window (4 minutes) and a response
-window (2 minutes).
+The fraud-proof runs (`fraud`, `private-step`) are logos-monero-attestation's
+`attestation_smoke` now: they drive the attestation alone.
 
 Private transactions ([docs/gas.md](../docs/gas.md)) need a private
 account of the wallet with native balance (`wallet account new private`,
@@ -740,16 +640,12 @@ transfer). Each proof takes about 10 GB of RAM and 15 to 26 minutes on a
 laptop CPU:
 
 ```sh
-cargo run --release -p zxmr-smoke -- private-step $ATTESTATION <payer> <private account> [<attestation>]
-ZXMR_PRIVATE=<private account> make smoke PAYER=... LEZ_PROGRAMS=...
+ZXMR_PRIVATE=<private account> make smoke PAYER=... LEZ_PROGRAMS=... LOGOS_MONERO_ATTESTATION=...
 ```
 
-`private-step` deploys an attestation, has a relayer claim a forged header
-and two challengers bisect it to a loop end and to the convicting hash
-chunk; the claimant answers each with `ProveStep` from its private actor.
-With `ZXMR_PRIVATE`, the main run sends `ProveDeposit` and
+With `ZXMR_PRIVATE`, the run sends `ProveDeposit` and
 `RegisterDepositKeyImage` as `ProveChecks` from that account's private
-actor. Both print the private transactions' gas, bytes, fee and proving
+actor, and prints the private transactions' gas, bytes, fee and proving
 time.
 
 `PROGRAMS="- - <token> <ata>"` reuses the token programs and deploys fresh
@@ -759,13 +655,13 @@ addresses the run stops at `Initialize`.
 `zxmr_smoke setup <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer>
 <checkpoint hex> [<token> <ata>]` does only what `zxmr_module` cannot send:
 it deploys the programs, initializes the attestation from a given checkpoint
-(borsh, as the module's `checkpoint` gives it) and the bridge, and creates
+(borsh, as `monero_attestation_module`'s `checkpoint` gives it) and the bridge, and creates
 market 1's zXMR token; it prints the addresses and market 1's `OpenMarket`
 as `setup: {json}`. `module/e2e/logosctl.sh` drives the rest through the
 module.
 
-`spel.toml` names the IDLs and the binaries for SPEL's `spel`; add the
-deployed `address`es to it. Only `spel generate-idl` (`make idl`) has been
-run against these programs so far. `zxmr-idl.json` and
-`attestation-idl.json` are kept by hand to match `Message` and
-`AttestationMessage` (SPEL is not installed here).
+`spel.toml` names the IDL and the binary for SPEL's `spel`; add the
+deployed `address` to it (the attestation's is in logos-monero-attestation's
+`program/spel.toml`). Only `spel generate-idl` (`make idl`) has been run
+against this program so far. `zxmr-idl.json` is kept by hand to match
+`Message` (SPEL is not installed here).

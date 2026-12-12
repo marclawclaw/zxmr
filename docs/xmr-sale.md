@@ -157,10 +157,11 @@ needs a large market, or one opened for the sale.
     image rule works, so the sale design uses the key image rule.
 
   The parser reads `unlock_time` only as locked or not (`timelocked` in
-  `crates/zxmr-monero/src/tx.rs`); the sale needs its height.
+  `monero_evidence::tx` in [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)); the sale
+  needs its height.
 * **The attestation is honest and live.** As for zXMR: one honest watcher per
   challenge window, and relayers pushing the window's headers
-  ([fraud proofs](fraud-proofs.md)). If headers stall past `R`, payments made
+  ([fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md)). If headers stall past `R`, payments made
   in time can't be registered, so `R` should be pushed back while the
   attestation lags, as zXMR's deadlines are.
 * **The program is what it claims to be.** LEZ v0.4.1 can't check another
@@ -188,7 +189,7 @@ relayed only if someone challenges.
 ## Costs
 
 Rough figures at the floor fee, from [gas](gas.md) and [fraud
-proofs](fraud-proofs.md):
+proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md):
 
 | What | Cost |
 |---|---|
