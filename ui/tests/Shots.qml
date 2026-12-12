@@ -122,6 +122,9 @@ Window {
         att.attestation.config.pow = f.fraudProof.pow
         att.suspicious_headers = f.fraudProof.suspicious_headers
         att.disputes = f.fraudProof.disputes
+        att.headers = f.fraudProof.headers
+        att.relayer = f.fraudProof.relayer
+        att.stake = f.fraudProof.stake
     }
 
     function fixtureFor(s) {

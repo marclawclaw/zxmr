@@ -8,11 +8,14 @@ import Logos.Layouts
 import "Zxmr.js" as Z
 
 // Relay · Headers: Monero's chain tip beside the one attested on LEZ, the
-// last heights side by side, then the attestation itself. Monero's side is
-// monero_node_module's (`get_info`, and `get_block_headers_range` through
-// its `raw_json_rpc`); LEZ's is monero_attestation_module's (`attestation("")`:
-// the tip and its parent; `place` of each lower block's miner transaction;
-// `suspicious_headers`: the pending claims it finds false).
+// last heights as a double list (Monero's block, and what LEZ holds there
+// and who relayed it), the attestation's program account, and details.
+// Monero's side is monero_node_module's (`get_info`, and
+// `get_block_headers_range` through its `raw_json_rpc`); LEZ's is
+// monero_attestation_module's (`attestation("")`; `headers`, v0.3.4: each
+// height's final block and pending claims; `suspicious_headers`: the claims
+// it finds false; from an older module, `place` of each block's miner
+// transaction instead).
 Page {
     id: page
 
@@ -29,7 +32,7 @@ Page {
     readonly property var moneroTop: client.moneroTop
     readonly property var rows: Z.headerRows(client.moneroHeaders, chain ? chain.tip : null,
                                              head ? client.attestationMs(head.stalls.advanced_at) : 0,
-                                             client.placed, client.suspicious, fraud !== null)
+                                             client.placed, client.suspicious, fraud !== null, client.attestedHeights)
 
     // Read the node's last blocks while this page shows.
     Binding { target: page.client; property: "headersWanted"; value: page.visible && page.head !== null }
@@ -42,16 +45,29 @@ Page {
              : r.state === "differs" ? qsTr("Differs")
              : r.state === "flagged" ? (r.reason === "not_on_main_chain" ? qsTr("Claim off Monero's chain") : qsTr("Forged claim"))
              : r.state === "unread" ? qsTr("Not read")
-             : page.fraud ? qsTr("Not final yet") : qsTr("Not attested yet")
+             : r.state === "window" ? qsTr("In challenge window")
+             : !page.fraud ? qsTr("Not attested yet")
+             : page.client.attestedHeights !== null ? qsTr("Not claimed yet") : qsTr("Not final yet")
     }
     function stateTone(r) {
-        return r.state === "match" ? "ok" : r.state === "differs" || r.state === "flagged" ? "bad" : r.state === "pending" ? "wait" : "info"
+        return r.state === "match" ? "ok" : r.state === "differs" || r.state === "flagged" ? "bad"
+             : r.state === "window" || r.state === "pending" ? "wait" : "info"
     }
+    // LEZ's time for the row: when the tip moved (the attestation's clock),
+    // when a claim was made and when its window ends, or just final.
     function attestedText(r) {
-        if (r.state === "flagged")
-            return r.windowEndsAt ? qsTr("Claimed; window ends %1").arg(Z.relative(r.windowEndsAt, page.client.now)) : qsTr("Claimed; in dispute")
-        if (r.attestedAt) return Z.relative(r.attestedAt, page.client.now)
-        if (r.state === "match" || r.state === "differs") return qsTr("Final")
+        if (r.state === "flagged" || r.state === "window")
+            return r.windowEndsAt ? qsTr("final %1").arg(Z.relative(r.windowEndsAt, page.client.now)) : qsTr("in dispute")
+        if (r.attestedAt) return qsTr("included %1").arg(Z.relative(r.attestedAt, page.client.now))
+        if (r.state === "match" || r.state === "differs") return qsTr("final")
+        return ""
+    }
+    function attestedHint(r) {
+        if (r.state === "flagged" || r.state === "window")
+            return (r.claimedAt ? qsTr("Claimed %1 (%2)").arg(Z.relative(r.claimedAt, page.client.now)).arg(Z.absolute(r.claimedAt)) : qsTr("Claimed"))
+                 + (r.windowEndsAt ? qsTr("; final at %1 unless challenged").arg(Z.absolute(r.windowEndsAt)) : qsTr("; its window paused by a dispute"))
+        if (r.attestedAt) return qsTr("Included %1 (the attestation's clock)").arg(Z.absolute(r.attestedAt))
+        if (r.state === "match" || r.state === "differs") return qsTr("Final on LEZ; when it was finalized is not recorded")
         return ""
     }
 
@@ -178,18 +194,27 @@ Page {
     // ── The last heights, side by side ───────────────────────────────────
 
     ListModel { id: heightRows }
+    // Only while the page shows: a hidden table's cells are not made.
     function rebuild() {
+        if (!page.visible) return
         heightRows.clear()
         for (const r of rows) {
+            const shown = r.attestedHash !== "" || r.state === "differs"
             heightRows.append({
                 height: Z.group(String(r.height)),
-                moneroHash: Z.short(r.moneroHash, 6),
-                attestedHash: r.attestedHash ? Z.short(r.attestedHash, 6)
+                moneroHash: Z.short(r.moneroHash, 4),
+                moneroFull: r.moneroHash,
+                lezHeight: shown ? Z.group(String(r.height)) : "—",
+                attestedHash: r.attestedHash ? Z.short(r.attestedHash, 4)
                             : r.state === "differs" ? qsTr("another block") : "—",
+                attestedFull: r.attestedHash,
                 mined: Z.relative(r.mined, page.client.now),
                 minedAt: Z.absolute(r.mined),
                 attested: page.attestedText(r),
-                attestedAt: r.attestedAt ? Z.absolute(r.attestedAt) : r.windowEndsAt ? Z.absolute(r.windowEndsAt) : "",
+                attestedAt: page.attestedHint(r),
+                relayer: r.relayer ? (r.ours ? qsTr("us · %1").arg(Z.short(r.relayer)) : Z.short(r.relayer)) : "—",
+                relayerFull: r.relayer,
+                ours: r.ours,
                 stateText: page.stateText(r),
                 tone: page.stateTone(r),
                 state: r.state,
@@ -199,6 +224,7 @@ Page {
         }
     }
     onRowsChanged: rebuild()
+    onVisibleChanged: rebuild()
     Component.onCompleted: rebuild()
     Connections {
         target: page.client
@@ -224,11 +250,13 @@ Page {
         sourceComponent: LogosToolTip { text: parent ? parent.text : ""; visible: true; openOnLongPress: false }
     }
 
+    PushCard { client: page.client }
+
     Card {
         objectName: "headersCard"
         visible: page.head !== null
         title: qsTr("Recent heights")
-        subtitle: qsTr("Monero's last %1 blocks beside what the attestation holds at each height. Green: the same block. Red: the attestation holds, or someone claims, another block there, which is what watchers and Challenge are for; open it in Disputes.").arg(page.client.headerCount)
+        subtitle: qsTr("Monero's last %1 blocks, each beside what LEZ holds at that height and who relayed it. Green: the same block. Amber: claimed and in its challenge window, or not claimed yet. Red: LEZ holds, or someone claims, another block there, which is what watchers and Challenge are for; open it in Disputes.").arg(page.client.headerCount)
 
         LogosText {
             objectName: "headersNote"
@@ -251,39 +279,57 @@ Page {
             rowsOpen: true
             phoneCards: true
             onRowClicked: (index, row) => { if (row.claim) page.disputeRequested(row.claim) }
+            function hashTint(row) {
+                return !row ? Theme.palette.text : row.state === "match" ? Theme.palette.success
+                     : row.state === "differs" || row.state === "flagged" ? Theme.palette.error
+                     : row.state === "window" ? Theme.palette.warning : Theme.palette.textTertiary
+            }
             columns: [
-                LogosTableColumn { title: qsTr("Height"); role: "height"; minWidth: 90; preferredWidth: 100 },
+                // Monero's side.
+                LogosTableColumn { title: qsTr("Monero height"); role: "height"; minWidth: 100 },
                 LogosTableColumn {
-                    title: qsTr("Monero hash"); role: "moneroHash"; minWidth: 140
+                    title: qsTr("Monero hash"); role: "moneroHash"; minWidth: 100
                     cellDelegate: HoverText { text: rowItem ? rowItem.moneroHash : ""; font.family: Theme.typography.mono
+                                              hint: rowItem ? rowItem.moneroFull : ""
                                               tint: rowItem && rowItem.state === "match" ? Theme.palette.success : Theme.palette.text }
                 },
                 LogosTableColumn {
-                    title: qsTr("LEZ (attested) hash"); role: "attestedHash"; minWidth: 150
+                    title: qsTr("Mined"); role: "mined"; minWidth: 95; priority: 2
+                    cellDelegate: HoverText { text: rowItem ? rowItem.mined : ""; hint: rowItem ? rowItem.minedAt : "" }
+                },
+                // LEZ's side.
+                LogosTableColumn { title: qsTr("LEZ height"); role: "lezHeight"; minWidth: 100; priority: 3 },
+                LogosTableColumn {
+                    title: qsTr("LEZ hash"); role: "attestedHash"; minWidth: 100
                     cellDelegate: HoverText {
                         text: rowItem ? rowItem.attestedHash : ""
                         font.family: Theme.typography.mono
-                        hint: rowItem ? rowItem.note : ""
-                        tint: !rowItem ? Theme.palette.text : rowItem.state === "match" ? Theme.palette.success
-                            : rowItem.state === "differs" || rowItem.state === "flagged" ? Theme.palette.error : Theme.palette.textTertiary
+                        hint: rowItem ? (rowItem.note || rowItem.attestedFull) : ""
+                        tint: table.hashTint(rowItem)
                     }
                 },
                 LogosTableColumn {
-                    title: qsTr("Mined"); role: "mined"; minWidth: 100; priority: 2
-                    cellDelegate: HoverText { text: rowItem ? rowItem.mined : ""; hint: rowItem ? rowItem.minedAt : "" }
-                },
-                LogosTableColumn {
-                    title: qsTr("Attested"); role: "attested"; minWidth: 200; priority: 1
+                    title: qsTr("On LEZ"); role: "attested"; minWidth: 140; priority: 2
                     cellDelegate: HoverText { text: rowItem ? rowItem.attested : ""; hint: rowItem ? rowItem.attestedAt : "" }
                 },
                 LogosTableColumn {
-                    title: qsTr("Status"); role: "stateText"; minWidth: 260; fillWidth: true
+                    title: qsTr("Relayer"); role: "relayer"; minWidth: 105; priority: 1
+                    cellDelegate: HoverText {
+                        text: rowItem ? rowItem.relayer : ""
+                        font.family: Theme.typography.mono
+                        hint: rowItem ? rowItem.relayerFull : ""
+                        tint: rowItem && rowItem.ours ? Theme.palette.primary : Theme.palette.text
+                        font.weight: rowItem && rowItem.ours ? Theme.typography.weightBold : Font.Normal
+                    }
+                },
+                LogosTableColumn {
+                    title: qsTr("Status"); role: "stateText"; minWidth: 150; fillWidth: true
                     cellDelegate: RowLayout {
                         spacing: Theme.spacing.small
                         Tone { text: rowItem ? rowItem.stateText : ""; tone: rowItem ? rowItem.tone : "info" }
                         LogosLink {
-                            visible: rowItem ? rowItem.claim !== "" : false
-                            text: qsTr("In Disputes ›")
+                            visible: rowItem ? rowItem.state === "flagged" && rowItem.claim !== "" : false
+                            text: qsTr("Disputes ›")
                             onActivated: page.disputeRequested(rowItem.claim)
                         }
                     }
@@ -292,11 +338,58 @@ Page {
         }
     }
 
-    // ── How far back a reorg is followed; evidence kept ──────────────────
+    // ── The attestation's program account ────────────────────────────────
+
+    Card {
+        id: programCard
+        objectName: "programCard"
+        visible: page.head !== null
+        title: qsTr("Program account")
+        readonly property var check: page.client.attestationCheck
+        readonly property bool ok: !!check && check.ok === true
+        RowLayout {
+            objectName: "programCheckLine"
+            Layout.fillWidth: true
+            spacing: Theme.spacing.small
+            LogosText {
+                Layout.alignment: Qt.AlignTop
+                text: programCard.ok ? "✓" : "✕"
+                visible: !!programCard.check
+                color: programCard.ok ? Theme.palette.success : Theme.palette.error
+                font.weight: Theme.typography.weightBold
+            }
+            LogosText {
+                objectName: "programCheckText"
+                Layout.fillWidth: true
+                readonly property var line: Z.programCheckLine(page.client.attestationCheck)
+                text: line.text
+                color: line.tone === "ok" ? Theme.palette.success : line.tone === "bad" ? Theme.palette.error : Theme.palette.warning
+                wrapMode: Text.Wrap
+            }
+        }
+        Field { label: qsTr("Account"); mono: true; copyable: true; value: page.client.attestationProgram }
+        Field {
+            objectName: "imageIdField"
+            label: qsTr("Image id")
+            mono: true
+            copyable: true
+            value: programCard.check && programCard.check.imageId ? Z.hex(programCard.check.imageId) : qsTr("not read")
+        }
+        Field {
+            objectName: "immutableField"
+            label: qsTr("Immutable")
+            readonly property var c: page.client.attestationCheck
+            value: !c || c.immutable === undefined ? qsTr("not read") : c.immutable ? qsTr("yes: its code can never be replaced") : qsTr("no: its deployer can replace its code")
+            valueColor: c && c.immutable === false ? Theme.palette.error : Theme.palette.text
+        }
+    }
+
+    // ── Details ──────────────────────────────────────────────────────────
 
     Card {
         objectName: "reorgCard"
         visible: page.head !== null
+        title: qsTr("Details")
         TipLine {
             objectName: "forkDepthLine"
             text: page.config ? qsTr("Deepest reorg followed: %1 blocks").arg(Z.group(String(page.config.max_fork_depth))) : ""
@@ -307,26 +400,7 @@ Page {
             text: page.config ? qsTr("Evidence kept: %1 blocks").arg(Z.group(String(page.config.retention))) : ""
             caption: qsTr("How far below the attested tip a transaction can still be proven (its config's retention).")
         }
-    }
-
-    // ── The attestation ──────────────────────────────────────────────────
-
-    Card {
-        visible: page.head !== null
-        title: qsTr("The attestation")
-        Field { label: qsTr("Program"); mono: true; copyable: true; value: page.client.attestationProgram }
-        Field {
-            objectName: "attestationCheck"
-            readonly property var line: Z.programCheckLine(page.client.attestationCheck)
-            label: qsTr("Program check")
-            value: line.text
-            valueColor: line.tone === "ok" ? Theme.palette.success : line.tone === "bad" ? Theme.palette.error : Theme.palette.warning
-        }
         Field { label: qsTr("Config hash"); mono: true; copyable: true; value: page.head && page.head.configHash ? Z.hex(page.head.configHash) : "" }
-        Field { label: qsTr("Monero network"); value: page.config ? String(page.config.network) : "" }
-        Field { label: qsTr("Tip hash"); mono: true; copyable: true; value: page.chain ? Z.hex(page.chain.tip.hash) : "" }
-        Field { label: qsTr("Checkpoint"); value: page.config ? qsTr("height %1").arg(Z.group(String(page.config.checkpoint.height))) : "" }
-        Field { label: qsTr("Checkpoint hash"); mono: true; copyable: true; value: page.config ? Z.hex(page.config.checkpoint.hash) : "" }
         Field {
             visible: page.fraud !== null
             label: qsTr("Relayer stake")
@@ -360,7 +434,8 @@ Page {
     }
 
     Gap {
-        visible: page.head !== null && page.fraud !== null
-        message: qsTr("A header claimed and still in its challenge window shows as Not final yet unless a watcher finds it false: monero_attestation_module lists the claims it finds false (suspicious_headers), not every pending one, and has no call for the attestation's hash at a height, so the table asks it to place each block's miner transaction.")
+        objectName: "headersGap"
+        visible: page.head !== null && page.client.attestedHeights === null && page.client.moneroHeaders.length > 0
+        message: qsTr("This monero_attestation_module has no headers call (v0.3.4 adds it): each block is placed through its miner transaction instead, so claims in their challenge window and their relayers are not shown.")
     }
 }

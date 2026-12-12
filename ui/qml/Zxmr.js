@@ -327,20 +327,24 @@ function headerRange(nodeHeight, count) {
 // `get_block_headers_range`: { height, hash, timestamp, miner_tx_hash }),
 // newest first, beside what the attestation holds at that height:
 //
-// * `tip`: the attestation's tip ({ height, hash, prev, timestamp }), and
-//   `advancedAt` (ms, its clock): when the tip last moved on LEZ;
-// * `placed`: by height, monero_attestation_module's `place` of the block's
-//   miner transaction ({ blockHash } or { error }), for heights below the
-//   tip's parent;
+// * `attested`: by height, monero_attestation_module's `headers` (v0.3.4):
+//   `{ block: { hash, timestamp } | null, claims: [{ claim, hash, relayer,
+//   ours, claimedAt, windowEndsAt, … }] }`; or, from a module without it,
+// * `placed`: by height, its `place` of the block's miner transaction
+//   ({ blockHash } or { error }), below the tip's parent;
+// * `tip`: the attestation's tip ({ height, hash, prev }), and `advancedAt`
+//   (ms, its clock): when the tip last moved on LEZ;
 // * `suspicious`: the pending claims the module finds false;
 // * `fraud`: whether the attestation is a FraudProof one.
 //
-// `state`: "match" (the attested hash is Monero's), "differs" (the
-// attestation holds another block at that height), "flagged" (a pending
-// claim at that height the module finds false: Challenge is for it),
-// "pending" (not final on LEZ yet: under FraudProof, claimed headers wait
-// out the challenge window) or "unread".
-function headerRows(headers, tip, advancedAt, placed, suspicious, fraud) {
+// `state`: "match" (final, Monero's block), "differs" (final, another
+// block), "flagged" (a pending claim of another block, or one the module
+// finds false: what Challenge is for), "window" (claimed, Monero's block,
+// in its challenge window), "pending" (nothing attested or claimed yet) or
+// "unread". `relayer` is the claimant (pending claims only: a final block's
+// claim record goes when it is finalized; an Unchecked attestation records
+// none), `ours` whether it is the configured account.
+function headerRows(headers, tip, advancedAt, placed, suspicious, fraud, attested) {
     var rows = []
     var list = (headers || []).slice().sort(function (a, b) { return num(b.height) - num(a.height) })
     var tipHeight = tip ? num(tip.height) : -1
@@ -349,8 +353,34 @@ function headerRows(headers, tip, advancedAt, placed, suspicious, fraud) {
         var height = num(h.height)
         var mine = hex(h.hash)
         var row = { height: height, moneroHash: mine, mined: num(h.timestamp) * 1000,
-                    attestedHash: "", attestedAt: 0, state: "pending", claim: "", reason: "", windowEndsAt: 0, note: "" }
-        if (tip && height === tipHeight) {
+                    attestedHash: "", attestedAt: 0, claimedAt: 0, windowEndsAt: 0, relayer: "", ours: false,
+                    state: "pending", claim: "", reason: "", note: "", claims: 0 }
+        var found = (suspicious || []).filter(function (c) { return c.kind !== "cache" && num(c.height) === height })
+        var a = attested ? attested[String(height)] : undefined
+        if (a) {
+            var claims = a.claims || []
+            row.claims = claims.length
+            if (a.block) {
+                row.attestedHash = hex(a.block.hash)
+                row.state = row.attestedHash === mine ? "match" : "differs"
+                if (height === tipHeight) row.attestedAt = num(advancedAt)
+            }
+            var odd = claims.filter(function (c) {
+                return hex(c.hash) !== mine || found.some(function (f) { return hex(f.claimHash) === hex(c.claim) })
+            })
+            var shown = odd.length > 0 ? odd[0] : (!a.block && claims.length > 0 ? claims[0] : null)
+            if (shown) {
+                if (odd.length > 0 || !a.block) {
+                    row.attestedHash = hex(shown.hash)
+                    row.state = odd.length > 0 ? "flagged" : "window"
+                }
+                row.relayer = hex(shown.relayer)
+                row.ours = !!shown.ours
+                row.claimedAt = shown.claimedAt ? num(shown.claimedAt) : 0
+                row.windowEndsAt = shown.windowEndsAt ? num(shown.windowEndsAt) : 0
+                row.claim = hex(shown.claim)
+            }
+        } else if (tip && height === tipHeight) {
             row.attestedHash = hex(tip.hash)
             row.attestedAt = num(advancedAt)
             row.state = row.attestedHash === mine ? "match" : "differs"
@@ -371,14 +401,15 @@ function headerRows(headers, tip, advancedAt, placed, suspicious, fraud) {
                 row.note = p && p.error ? String(p.error) : ""
             }
         }
-        var claims = (suspicious || []).filter(function (c) { return c.kind !== "cache" && num(c.height) === height })
-        if (claims.length > 0) {
-            var c = claims[0]
+        if (found.length > 0) {
+            var c = found[0]
             row.state = "flagged"
             row.claim = c.challengeClaim ? hex(c.challengeClaim) : hex(c.claimHash)
             row.reason = String(c.reason || "")
-            row.windowEndsAt = c.windowEndsAt ? num(c.windowEndsAt) : 0
-            if (!row.attestedHash) row.attestedHash = c.blockHash ? hex(c.blockHash) : ""
+            if (c.windowEndsAt) row.windowEndsAt = num(c.windowEndsAt)
+            if (!row.relayer && c.relayer) row.relayer = hex(c.relayer)
+            if (!a && !row.attestedHash) row.attestedHash = c.blockHash ? hex(c.blockHash) : ""
+            if (a && hex(c.blockHash || "") !== "") row.attestedHash = hex(c.blockHash)
         }
         rows.push(row)
     }
@@ -707,4 +738,12 @@ function marketCheckLine(m, attestationCheck) {
     if (!m) return { text: "Not checked yet", tone: "wait" }
     if (!m.ok) return { text: "Unverified: " + (m.reason || m.code), tone: "bad" }
     return programCheckLine(attestationCheck)
+}
+
+// monero_attestation_module answers "busy: …" while its duties worker holds
+// what a call needs (v0.3.5): nothing was sent, and the call can be made
+// again in a few seconds.
+function busyText(err) {
+    const e = String(err || "")
+    return e.indexOf("busy:") === 0 ? "Your node is busy with its duties right now; nothing was sent. Try again in a few seconds." : e
 }

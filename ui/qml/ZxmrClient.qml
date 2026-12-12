@@ -365,10 +365,70 @@ QtObject {
                 client.attestation = err2 ? null : att
                 client.attestationError = err2 || ""
                 readDisputes(function () {
+                    readStanding(function () {
                     if (headersWanted) readHeaders(function () { readVerification(then) })
                     else readVerification(then)
+                    })
                 })
             })
+        })
+    }
+
+    // The configured account's stake on a FraudProof attestation
+    // (`relayer("", "")`: { staked, amount, status, pending, … }); null on
+    // an Unchecked one, or without an account.
+    property var standing: null
+    function readStanding(then) {
+        if (!fraudProof || !attestationConfig.account) { client.standing = null; then(); return }
+        callModule(attestationModule, "relayer", ["", ""], function (err, r) {
+            client.standing = err ? null : r
+            then()
+        })
+    }
+
+    // ── Pushing headers (Relay) ──────────────────────────────────────────
+
+    // Whether the module pushes headers on its own (its autoRelay), and
+    // watches pending claims on its own (autoWatch).
+    readonly property bool autoRelay: attestationConfig.autoRelay === true
+    readonly property bool autoWatch: attestationConfig.autoWatch === true
+    // A FraudProof attestation needs the configured account staked before
+    // it claims headers.
+    readonly property bool needsStake: fraudProof && !(standing && standing.staked && standing.status === "active")
+    property bool pushing: false
+
+    // Stake the configured account (a person's decision: the page confirms
+    // the amount first): `stake()`, `{ amount }`.
+    function stake(done) {
+        callModule(attestationModule, "stake", [], function (err, r) {
+            if (!err) submitted("stake", r)
+            readStanding(function () { done(err, r) })
+        }, 0)
+    }
+
+    // Push the headers the attestation lacks up to `height`, then stop:
+    // `push_headers(height)`, `{ from, to }` (claimed under FraudProof,
+    // submitted under Unchecked).
+    function pushHeaders(height, done) {
+        client.pushing = true
+        callModule(attestationModule, "push_headers", [height], function (err, r) {
+            client.pushing = false
+            if (!err) {
+                submitted("push_headers", r)
+                refresh()
+            }
+            done(err, r)
+        }, 0)
+    }
+
+    // Turn the module's own loops on or off, keeping its other settings:
+    // `{ autoRelay }` or `{ autoWatch }`.
+    function setAuto(change, done) {
+        const att = Object.assign({}, attestationConfig, change)
+        callModule(attestationModule, "configure", [JSON.stringify(att)], function (err) {
+            if (!err) client.attestationConfig = att
+            refresh()
+            done(err)
         })
     }
 
@@ -532,12 +592,18 @@ QtObject {
 
     // Read while the Headers page shows (`headersWanted`): the node's last
     // blocks (monero_node_module `get_info`, then `get_block_headers_range`
-    // through its `raw_json_rpc`), and where the attestation places each
-    // block below its tip's parent (`place` of its miner transaction).
+    // through its `raw_json_rpc`), and what the attestation holds at those
+    // heights (monero_attestation_module `headers`, v0.3.4: final blocks,
+    // pending claims and their relayers); from an older module, where it
+    // places each block below its tip's parent (`place` of its miner
+    // transaction).
     property bool headersWanted: false
     readonly property int headerCount: 10
     property var moneroHeaders: []
     property var placed: ({})
+    // monero_attestation_module's `headers` (v0.3.4), by height; null from
+    // a module without the call, which `placed` stands in for.
+    property var attestedHeights: null
     property string headersError: ""
     property bool headersReading: false
     readonly property var moneroTop: moneroHeaders.length > 0
@@ -563,7 +629,19 @@ QtObject {
                 if (err2) { client.moneroHeaders = []; done(qsTr("monero_node_module: %1").arg(err2)); return }
                 const headers = (r && r.headers) || []
                 client.moneroHeaders = headers
-                readPlaced(headers, function () { done("") })
+                callModule(attestationModule, "headers", ["", range.start_height, range.end_height], function (err3, hs) {
+                    // A list (through the relay, not always a JS Array).
+                    if (!err3 && hs && typeof hs.length === "number") {
+                        const by = ({})
+                        for (const h of hs) by[String(Z.num(h.height))] = h
+                        client.attestedHeights = by
+                        client.placed = ({})
+                        done("")
+                        return
+                    }
+                    client.attestedHeights = null
+                    readPlaced(headers, function () { done("") })
+                }, 30000)
             }, 20000)
         }, 20000)
     }

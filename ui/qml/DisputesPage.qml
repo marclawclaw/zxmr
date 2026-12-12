@@ -110,6 +110,40 @@ Page {
 
     // ── Suspicious claims ────────────────────────────────────────────────
 
+    // The module's own watcher: it checks every pending claim and lists the
+    // false ones here; challenging stays a person's decision.
+    Card {
+        objectName: "watchCard"
+        visible: page.fraud !== null
+        property string error: ""
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.spacing.medium
+            LogosSwitch {
+                objectName: "autoWatchSwitch"
+                checked: page.client.autoWatch
+                onToggled: {
+                    const on = checked
+                    checked = Qt.binding(() => page.client.autoWatch)
+                    page.client.setAuto({ autoWatch: on }, function (err) { watchError.text = err || "" })
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                LogosText { text: qsTr("Watch for forged claims"); font.weight: Theme.typography.weightBold }
+                LogosText {
+                    Layout.fillWidth: true
+                    text: qsTr("Your node checks every pending header claim against your Monero node and RandomX, and lists the false ones below. It never challenges on its own: you do.")
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
+        LogosText { id: watchError; Layout.fillWidth: true; visible: text !== ""; color: Theme.palette.error; wrapMode: Text.Wrap }
+    }
+
     Card {
         id: disputes
         objectName: "disputesCard"
@@ -345,7 +379,7 @@ Page {
                     page.challenging = true
                     page.client.challenge(Z.hex(page.challengeTarget.challengeClaim), function (err) {
                         page.challenging = false
-                        if (err) { page.challengeError = err; return }
+                        if (err) { page.challengeError = Z.busyText(err); return }
                         confirmChallenge.close()
                     })
                 }

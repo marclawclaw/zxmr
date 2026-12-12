@@ -63,6 +63,12 @@ QList<Method> core()
         {kAttestation, QStringLiteral("challenge"), {A::Text, A::Text}},
         // Where the attestation places a block's miner transaction: the Headers table.
         {kAttestation, QStringLiteral("place"), {A::Text, A::Text}},
+        // v0.3.4: what the attestation holds at each height (at most 32).
+        {kAttestation, QStringLiteral("headers"), {A::Text, A::Count, A::Count}},
+        // Relay · Headers: pushing headers by hand, and the stake it needs.
+        {kAttestation, QStringLiteral("push_headers"), {A::Count}},
+        {kAttestation, QStringLiteral("relayer"), {A::Text, A::Text}},
+        {kAttestation, QStringLiteral("stake"), {}},
         // lez_core, reads only: the wallet's accounts, for the account picker (a role's own
         // account) and each one's balance (account hex, is_public). It never signs or sends here.
         {kLez, QStringLiteral("list_accounts"), {}},
