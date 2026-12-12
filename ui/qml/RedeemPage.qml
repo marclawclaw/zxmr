@@ -25,7 +25,7 @@ Page {
     }
     readonly property string amountPico: Z.parseXmr(amountField.text) || ""
     readonly property var address: addressField.text.trim() === "" ? null : Z.parseAddress(addressField.text, market ? market.source.network : client.config.network)
-    readonly property var balances: client.extras.zxmrTokens || null
+    readonly property var balances: Object.keys(client.tokens).length > 0 ? client.tokens : null
     property string sendError: ""
     property bool busy: false
 
@@ -62,7 +62,7 @@ Page {
             LogosText {
                 Layout.fillWidth: true
                 visible: page.balances === null
-                text: qsTr("Your zXMR balance is not shown: no call reads it yet (README, Gaps). The burn fails if you hold less.")
+                text: qsTr("Your zXMR balance could not be read. The burn fails if you hold less.")
                 color: Theme.palette.textTertiary
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
@@ -135,7 +135,8 @@ Page {
                         op: "request_redemption",
                         vault: Z.num(page.vault.id),
                         amount: page.amountPico,
-                        address: { spend: page.address.spend, view: page.address.view, subaddress: page.address.subaddress }
+                        // zxmr_module takes the address as its string; checked above.
+                        address: addressField.text.trim()
                     }, ["amount"], function (err) {
                         page.busy = false
                         if (err) page.sendError = err

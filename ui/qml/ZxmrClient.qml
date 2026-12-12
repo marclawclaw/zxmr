@@ -4,7 +4,8 @@ import "Zxmr.js" as Z
 
 // Every call the view makes to zxmr_module goes through here, and what it
 // read is kept here: the module's config, the bridge's globals, the
-// configured attestation and every record the bridge holds.
+// configured attestation, every record the bridge holds and each market's
+// zXMR token.
 //
 // The view calls the module straight from QML, with Basecamp's
 // logos.callModuleAsync: zxmr_module already answers in JSON, so a C++
@@ -26,6 +27,7 @@ QtObject {
     readonly property var extras: fixtureMode && fixture.extras ? fixture.extras : ({})
     readonly property var names: extras.names || ({})
     readonly property var tokenMeta: extras.tokens || ({})
+    readonly property var symbols: extras.symbols || ({})
 
     property var config: ({})
     property var head: null
@@ -36,10 +38,11 @@ QtObject {
     property var deposits: []
     property var redemptions: []
     property var handovers: []
+    // Each market's zXMR token, by market id (`token(market, "")`).
+    property var tokens: ({})
+    property string tokensError: ""
 
     property bool loading: false
-    property int scanned: 0
-    property int toScan: 0
     property string error: ""
     property real refreshedAt: 0
     // The program's clock is milliseconds, as Date.now(). A fixture fixes it.
@@ -83,9 +86,13 @@ QtObject {
     function fixtureReply(method, args) {
         const calls = fixture.calls || {}
         if (method === "get") {
-            const kind = (calls.get || {})[args[0]] || {}
-            const v = kind[String(args[1])]
-            return [null, v === undefined ? null : v]
+            const found = ((calls.records || {})[args[0]] || []).filter(r => Z.num(r.id) === Z.num(args[1]))
+            return [null, found.length ? found[0] : null]
+        }
+        if (method === "list") return [null, (calls.records || {})[args[0]] || []]
+        if (method === "token") {
+            const t = (calls.token || {})[String(args[0])]
+            return t === undefined ? [qsTr("unknown market %1").arg(args[0]), null] : [null, t]
         }
         if (method === "configure") return [null, null]
         if (calls[method] !== undefined) {
@@ -111,7 +118,7 @@ QtObject {
                 call("attestation", [], function (err3, att) {
                     client.attestation = err3 ? null : att
                     client.attestationError = err3 || ""
-                    scan(Z.num(st && st.bridge ? st.bridge.next_id : 1))
+                    readRecords()
                 })
             })
         })
@@ -124,59 +131,36 @@ QtObject {
         if (!fixtureMode) client.now = Date.now()
     }
 
-    // There is no call that lists records: ids are shared by markets, vaults,
-    // requests, handovers and changes, so read each id up to `next_id` as
-    // each kind until one answers (README, "Gaps").
-    readonly property var kinds: ["market", "vault", "deposit", "redemption", "handover"]
+    // Every record, by kind, in one call; then each market's token.
+    function readRecords() {
+        call("records", [], function (err, rs) {
+            if (err) { finish(err); return }
+            const r = rs || {}
+            client.markets = r.market || []
+            client.vaults = r.vault || []
+            client.deposits = r.deposit || []
+            client.redemptions = r.redemption || []
+            client.handovers = r.handover || []
+            readTokens()
+        })
+    }
 
-    function scan(nextId) {
-        const found = { market: [], vault: [], deposit: [], redemption: [], handover: [] }
-        const ids = []
-        for (let id = 1; id < nextId; ++id) ids.push(id)
-        client.toScan = ids.length
-        client.scanned = 0
-        let next = 0, running = 0, failed = ""
-        const workers = 4
-
-        function done() {
-            const byId = (a, b) => Z.num(a.id) - Z.num(b.id)
-            client.markets = found.market.sort(byId)
-            client.vaults = found.vault.sort(byId)
-            client.deposits = found.deposit.sort(byId)
-            client.redemptions = found.redemption.sort(byId)
-            client.handovers = found.handover.sort(byId)
-            finish(failed)
-        }
-
-        function readId(id, k, after) {
-            call("get", [client.kinds[k], id], function (err, rec) {
-                if (err) { failed = failed || err; after(); return }
-                if (rec !== null && rec !== undefined) {
-                    found[client.kinds[k]].push(rec)
-                    after()
-                } else if (k + 1 < client.kinds.length) {
-                    readId(id, k + 1, after)
-                } else {
-                    after()
+    function readTokens() {
+        const found = ({})
+        const ids = markets.map(m => Z.num(m.id))
+        let left = ids.length, failed = ""
+        if (left === 0) { client.tokens = found; client.tokensError = ""; finish(""); return }
+        for (const id of ids) {
+            call("token", [id, ""], function (err, t) {
+                if (err) failed = failed || err
+                else found[String(id)] = t
+                if (--left === 0) {
+                    client.tokens = found
+                    client.tokensError = failed
+                    finish("")
                 }
             })
         }
-
-        function pump() {
-            while (running < workers && next < ids.length) {
-                const id = ids[next++]
-                running++
-                readId(id, 0, function () {
-                    running--
-                    client.scanned++
-                    if (scanned === ids.length) done()
-                    else pump()
-                })
-            }
-        }
-
-        if (ids.length === 0) done()
-        else pump()
     }
 
     // ── Lookups ─────────────────────────────────────────────────────────
@@ -223,11 +207,17 @@ QtObject {
         return c ? Z.tokenLabel(c.spec.token, tokenMeta) : "?"
     }
 
-    // A market's zXMR token, as LEZ names it (`zXMR market N`). Its symbol
-    // in a wallet, if the fixture knows one.
+    // A market's zXMR token: `{ definition, tokenProgram, holding,
+    // holdingExists, balance, … }`, or null if it could not be read.
+    function tokenOfMarket(marketId) {
+        return tokens[String(Z.num(marketId))] || null
+    }
+
+    // Its symbol in a wallet: LEZ names the token `zXMR market N` and keeps
+    // no symbol, so the fixture's, or `zXMR-N`.
     function symbolOf(marketId) {
-        const t = (extras.zxmrTokens || {})[String(marketId)]
-        return t && t.symbol ? t.symbol : "zXMR-" + marketId
+        const s = symbols[String(marketId)]
+        return s ? s : "zXMR-" + marketId
     }
 
     function networkOf(market) {

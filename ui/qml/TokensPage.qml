@@ -18,8 +18,8 @@ Page {
     property int picked: 0
     readonly property var markets: client.markets
     readonly property var market: markets.length > 0 ? markets[Math.min(picked, markets.length - 1)] : null
-    readonly property var token: market ? (client.extras.zxmrTokens || {})[String(market.id)] || null : null
-    readonly property string unknown: qsTr("not available from zxmr_module yet")
+    readonly property var token: market ? client.tokenOfMarket(market.id) : null
+    readonly property string unknown: qsTr("could not be read")
 
     // What another wallet needs, as JSON. Unknown fields are null, never guessed.
     readonly property string detailsJson: market ? JSON.stringify({
@@ -28,7 +28,7 @@ Page {
         name: "zXMR market " + market.id,
         symbol: client.symbolOf(market.id),
         decimals: 12,
-        supply: Z.xmrExact(typeof market.supply === "string" ? market.supply : Z.num(market.supply)).replace(/,/g, ""),
+        supply: Z.xmrExact(token && token.supply !== null && token.supply !== undefined ? token.supply : market.supply).replace(/,/g, ""),
         bridge_program: client.config.programId || null,
         market: Z.num(market.id),
         monero_network: market.source.network
@@ -55,14 +55,14 @@ Page {
             Layout.preferredWidth: page.width >= 1000 ? 420 : -1
             Layout.maximumWidth: page.width >= 1000 ? 420 : -1
             title: qsTr("Balances")
-            note: page.client.extras.zxmrTokens ? "" : qsTr("Balances need your holding of each token, which no zxmr_module call reads yet.")
+            note: page.client.tokensError !== "" ? qsTr("Some balances could not be read: %1").arg(page.client.tokensError) : ""
 
             Repeater {
                 model: page.markets
                 delegate: LogosListRow {
                     required property var modelData
                     required property int index
-                    readonly property var t: (page.client.extras.zxmrTokens || {})[String(modelData.id)]
+                    readonly property var t: page.client.tokenOfMarket(modelData.id)
                     Layout.fillWidth: true
                     title: page.client.symbolOf(modelData.id)
                     subtitle: qsTr("Market %1 · %2").arg(modelData.id).arg(page.client.nameOf(modelData.curator))
@@ -89,9 +89,9 @@ Page {
             Field { label: qsTr("Name on LEZ"); value: page.market ? "zXMR market " + page.market.id : "" }
             Field { label: qsTr("Symbol"); value: page.market ? page.client.symbolOf(page.market.id) : "" }
             Field { label: qsTr("Decimals"); value: qsTr("12, as XMR") }
-            Field { label: qsTr("Supply"); value: page.market ? Z.xmr(page.market.supply, 12) : "" }
+            Field { label: qsTr("Supply"); value: page.market ? Z.xmr(page.token && page.token.supply !== null && page.token.supply !== undefined ? page.token.supply : page.market.supply, 12) : "" }
             Field { label: qsTr("Your holding account"); mono: !!(page.token && page.token.holding); copyable: !!(page.token && page.token.holding)
-                    value: page.token ? (page.token.holding || qsTr("None yet")) : page.unknown
+                    value: page.token ? (page.token.holdingExists ? page.token.holding : qsTr("%1 (created on your first zXMR)").arg(page.token.holding)) : page.unknown
                     valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
             Field { label: qsTr("Bridge program"); mono: true; copyable: true; value: page.client.config.programId || "" }
 
@@ -109,7 +109,7 @@ Page {
     }
 
     Gap {
-        visible: page.markets.length > 0 && !page.client.extras.zxmrTokens
-        message: qsTr("zxmr_module does not yet say a market's token id, the token program, your holding or its balance. The bridge derives them on LEZ; a call that returns them would fill these in.")
+        visible: page.markets.length > 0 && !page.client.extras.symbols
+        message: qsTr("LEZ keeps no symbol for a token: the view calls each market's zXMR zXMR-N, after its market.")
     }
 }

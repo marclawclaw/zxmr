@@ -1,1 +1,930 @@
-{"_comment":"Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/attestation/get return them; `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as.","now":1797069600000,"calls":{"get_config":{"network":"regtest","programId":"17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121","stateAccount":"","account":"2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0","attestation":"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2"},"state":{"bridge":{"next_id":24,"bridge_id":[23,242,155,7,49,67,216,205,151,181,187,228,146,189,239,254,193,197,254,229,92,193,254,33,18,200,185,51,95,139,97,33]},"second":1000},"attestation":{"chain":{"tip":{"hash":[151,56,1,135,168,120,144,63,254,114,43,123,253,141,139,169,36,87,239,119,222,2,22,207,233,38,28,114,194,184,115,151],"prev":[27,87,198,225,242,52,28,227,147,171,179,212,156,191,187,38,14,70,152,218,244,11,88,109,137,234,208,255,147,227,4,214],"height":3412086,"timestamp":1797069340,"cumulative_difficulty":1000000000000000000},"base":3392086,"max_fork_depth":60,"network":"Mainnet"},"config":{"network":"Mainnet","checkpoint":{"height":3400000,"hash":[228,75,75,215,7,197,64,188,168,97,91,33,248,80,251,65,224,32,41,112,29,242,65,209,121,193,165,243,172,191,91,241],"cumulative_difficulty":900000000000000000},"max_fork_depth":60,"retention":20000,"pow":"Unchecked","second":1000},"stalls":{"advanced_at":1797069360000,"stalls":[[1796810400000,7200000],[1796976000000,1500000]]}},"get":{"market":{"1":{"id":1,"source":{"program":[129,58,137,162,150,151,62,53,84,92,250,116,254,62,253,23,42,125,25,68,60,151,198,37,214,153,233,115,114,41,176,162],"config":[230,125,35,231,130,12,73,168,5,29,172,40,49,243,130,144,245,231,47,102,200,219,80,121,238,182,13,130,241,72,148,192],"image_id":[178,152,20,207,87,146,230,132,205,117,214,167,252,231,166,122,17,136,126,49,47,135,202,42,194,73,109,129,243,101,255,114],"exposure_cap":null,"network":"Mainnet","max_fork_depth":60,"retention":20000,"block_time":120000,"pow":"Unchecked"},"domain":[2,71,186,176,152,78,9,13,207,164,29,240,7,22,217,83,18,160,106,54,9,46,126,190,126,37,39,240,36,133,163,144],"curator":[151,223,212,96,171,255,108,65,221,21,217,32,238,201,171,168,131,211,117,108,108,26,22,92,10,114,242,249,13,79,167,127],"params":{"min_confirmations":30,"penalty_bps":1000,"removal_penalty_bps":500,"reporter_reward_bps":500,"curator_fee_bps":10,"min_stake_bps":1000,"max_bond_bps":1000,"handover_bond_bps":100,"deposit_period":108000000,"payment_grace":21600000,"key_image_period":43200000,"redemption_period":86400000,"justification_period":86400000,"handover_period":86400000,"removal_notice":345600000,"max_price_age":3600000,"max_chain_lag":7200000,"liquidation_delay":3600000,"redemptions_per_period":500,"timelock":259200000,"max_spend_fee":10000000000,"min_amount":1000000000},"collaterals":[{"spec":{"token":[252,93,155,58,232,217,7,76,212,161,130,244,181,236,228,215,102,4,79,224,244,58,43,90,223,187,195,232,235,143,187,26],"feed":[200,188,37,134,205,216,124,214,249,112,252,66,98,196,187,196,145,101,129,23,136,130,95,188,27,163,54,107,253,228,84,19],"secure_ratio_bps":15000,"liquidation_ratio_bps":12000},"price":{"collateral_per_xmr":165800000,"updated_at":1797069480000},"retired":false},{"spec":{"token":[176,213,157,239,209,4,107,194,207,91,56,235,178,202,96,255,28,155,52,229,25,74,252,33,36,51,230,56,182,247,145,33],"feed":[200,188,37,134,205,216,124,214,249,112,252,66,98,196,187,196,145,101,129,23,136,130,95,188,27,163,54,107,253,228,84,19],"secure_ratio_bps":17500,"liquidation_ratio_bps":13000},"price":{"collateral_per_xmr":412000000000,"updated_at":1797069480000},"retired":false}],"stake_index":0,"stake":40000000000,"approvals":{"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba":{"cap":600000000000000},"8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3":{"cap":400000000000000},"3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c":{"cap":400000000000000},"0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d":{"cap":160000000000000},"73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720":{"cap":300000000000000}},"pending":{"22":{"change":{"SetParams":{"min_confirmations":30,"penalty_bps":1000,"removal_penalty_bps":500,"reporter_reward_bps":500,"curator_fee_bps":10,"min_stake_bps":1000,"max_bond_bps":1000,"handover_bond_bps":100,"deposit_period":108000000,"payment_grace":21600000,"key_image_period":43200000,"redemption_period":86400000,"justification_period":86400000,"handover_period":86400000,"removal_notice":345600000,"max_price_age":3600000,"max_chain_lag":7200000,"liquidation_delay":3600000,"redemptions_per_period":500,"timelock":259200000,"max_spend_fee":10000000000,"min_amount":1000000000}},"executable_at":1797328800000},"23":{"change":{"ApproveOperator":{"operator":[14,191,4,81,184,91,125,243,120,232,165,73,236,72,136,40,66,69,159,219,207,165,184,121,195,50,35,237,8,106,186,220],"cap":200000000000000}},"executable_at":1797242400000}},"supply":1204600000000000,"operating_liable":1204600000000000},"5":{"id":5,"source":{"program":[129,58,137,162,150,151,62,53,84,92,250,116,254,62,253,23,42,125,25,68,60,151,198,37,214,153,233,115,114,41,176,162],"config":[230,125,35,231,130,12,73,168,5,29,172,40,49,243,130,144,245,231,47,102,200,219,80,121,238,182,13,130,241,72,148,192],"image_id":[178,152,20,207,87,146,230,132,205,117,214,167,252,231,166,122,17,136,126,49,47,135,202,42,194,73,109,129,243,101,255,114],"exposure_cap":null,"network":"Mainnet","max_fork_depth":60,"retention":20000,"block_time":120000,"pow":"Unchecked"},"domain":[211,208,9,145,70,78,245,161,220,49,27,166,46,109,18,81,191,177,48,71,116,71,211,165,231,37,94,106,77,179,163,75],"curator":[246,215,211,11,98,233,235,219,82,247,59,130,147,58,12,12,229,185,210,108,186,3,192,235,174,143,8,197,22,169,229,114],"params":{"min_confirmations":30,"penalty_bps":1000,"removal_penalty_bps":500,"reporter_reward_bps":500,"curator_fee_bps":10,"min_stake_bps":1000,"max_bond_bps":1000,"handover_bond_bps":100,"deposit_period":108000000,"payment_grace":21600000,"key_image_period":43200000,"redemption_period":86400000,"justification_period":86400000,"handover_period":86400000,"removal_notice":345600000,"max_price_age":3600000,"max_chain_lag":7200000,"liquidation_delay":3600000,"redemptions_per_period":500,"timelock":259200000,"max_spend_fee":10000000000,"min_amount":1000000000},"collaterals":[{"spec":{"token":[252,93,155,58,232,217,7,76,212,161,130,244,181,236,228,215,102,4,79,224,244,58,43,90,223,187,195,232,235,143,187,26],"feed":[200,188,37,134,205,216,124,214,249,112,252,66,98,196,187,196,145,101,129,23,136,130,95,188,27,163,54,107,253,228,84,19],"secure_ratio_bps":15000,"liquidation_ratio_bps":12000},"price":{"collateral_per_xmr":165800000,"updated_at":1797069360000},"retired":false}],"stake_index":0,"stake":22000000000,"approvals":{"8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577":{"cap":500000000000000},"d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab":{"cap":300000000000000}},"pending":{},"supply":642000000000000,"operating_liable":642000000000000},"6":{"id":6,"source":{"program":[129,58,137,162,150,151,62,53,84,92,250,116,254,62,253,23,42,125,25,68,60,151,198,37,214,153,233,115,114,41,176,162],"config":[230,125,35,231,130,12,73,168,5,29,172,40,49,243,130,144,245,231,47,102,200,219,80,121,238,182,13,130,241,72,148,192],"image_id":[178,152,20,207,87,146,230,132,205,117,214,167,252,231,166,122,17,136,126,49,47,135,202,42,194,73,109,129,243,101,255,114],"exposure_cap":null,"network":"Mainnet","max_fork_depth":60,"retention":20000,"block_time":120000,"pow":"Unchecked"},"domain":[108,251,136,134,10,79,203,167,27,196,55,23,52,202,250,26,165,99,8,127,11,194,18,25,172,181,74,153,60,242,112,5],"curator":[183,4,46,51,79,89,36,73,79,190,69,111,76,47,44,1,112,72,31,148,246,25,177,218,98,194,59,237,88,153,226,170],"params":{"min_confirmations":30,"penalty_bps":1000,"removal_penalty_bps":500,"reporter_reward_bps":500,"curator_fee_bps":20,"min_stake_bps":1000,"max_bond_bps":1000,"handover_bond_bps":100,"deposit_period":108000000,"payment_grace":21600000,"key_image_period":43200000,"redemption_period":86400000,"justification_period":86400000,"handover_period":86400000,"removal_notice":345600000,"max_price_age":3600000,"max_chain_lag":7200000,"liquidation_delay":3600000,"redemptions_per_period":500,"timelock":259200000,"max_spend_fee":10000000000,"min_amount":1000000000},"collaterals":[{"spec":{"token":[176,213,157,239,209,4,107,194,207,91,56,235,178,202,96,255,28,155,52,229,25,74,252,33,36,51,230,56,182,247,145,33],"feed":[200,188,37,134,205,216,124,214,249,112,252,66,98,196,187,196,145,101,129,23,136,130,95,188,27,163,54,107,253,228,84,19],"secure_ratio_bps":17500,"liquidation_ratio_bps":13000},"price":{"collateral_per_xmr":412000000000,"updated_at":1797069420000},"retired":false}],"stake_index":0,"stake":5000000000000,"approvals":{"456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50":{"cap":150000000000000}},"pending":{},"supply":96300000000000,"operating_liable":96300000000000},"8":{"id":8,"source":{"program":[129,58,137,162,150,151,62,53,84,92,250,116,254,62,253,23,42,125,25,68,60,151,198,37,214,153,233,115,114,41,176,162],"config":[230,125,35,231,130,12,73,168,5,29,172,40,49,243,130,144,245,231,47,102,200,219,80,121,238,182,13,130,241,72,148,192],"image_id":[178,152,20,207,87,146,230,132,205,117,214,167,252,231,166,122,17,136,126,49,47,135,202,42,194,73,109,129,243,101,255,114],"exposure_cap":null,"network":"Mainnet","max_fork_depth":60,"retention":20000,"block_time":120000,"pow":"Unchecked"},"domain":[36,235,19,227,103,137,216,79,209,146,63,17,10,91,50,59,89,23,104,27,30,95,166,6,197,101,127,59,202,189,156,166],"curator":[17,89,65,237,159,214,252,113,237,160,223,162,23,43,94,228,161,26,38,216,157,49,139,86,0,81,44,162,178,198,123,201],"params":{"min_confirmations":30,"penalty_bps":1000,"removal_penalty_bps":500,"reporter_reward_bps":500,"curator_fee_bps":10,"min_stake_bps":1000,"max_bond_bps":1000,"handover_bond_bps":100,"deposit_period":108000000,"payment_grace":21600000,"key_image_period":43200000,"redemption_period":86400000,"justification_period":86400000,"handover_period":86400000,"removal_notice":345600000,"max_price_age":3600000,"max_chain_lag":7200000,"liquidation_delay":3600000,"redemptions_per_period":500,"timelock":259200000,"max_spend_fee":10000000000,"min_amount":1000000000},"collaterals":[{"spec":{"token":[252,93,155,58,232,217,7,76,212,161,130,244,181,236,228,215,102,4,79,224,244,58,43,90,223,187,195,232,235,143,187,26],"feed":[200,188,37,134,205,216,124,214,249,112,252,66,98,196,187,196,145,101,129,23,136,130,95,188,27,163,54,107,253,228,84,19],"secure_ratio_bps":15000,"liquidation_ratio_bps":12000},"price":null,"retired":false}],"stake_index":0,"stake":2000000000,"approvals":{"b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc":{"cap":50000000000000}},"pending":{},"supply":18000000000000,"operating_liable":18000000000000}},"vault":{"4":{"id":4,"market":1,"operator":[118,81,228,245,127,104,105,218,233,47,222,120,249,17,54,73,85,9,229,175,125,133,114,190,225,157,232,27,42,116,114,186],"collateral_index":0,"reserve_address":{"spend":[230,76,200,92,142,227,43,97,196,195,7,110,174,31,223,5,141,251,120,108,162,95,182,110,79,92,235,46,64,73,33,205],"view":[192,2,86,9,20,96,153,169,23,238,253,178,14,31,73,223,102,78,147,218,87,188,185,131,103,130,235,48,78,118,124,17],"subaddress":false},"collateral":120400000000,"issued":410200000000000,"to_be_issued":3500000000000,"unpaid":3500000000000,"to_be_redeemed":2000000000000,"to_be_received":0,"handing_over":0,"exit":null,"flagged_at":null,"last_redemption_deadline":0,"held":410200000000000,"accepting_deposits":true,"terms":{"bond_bps":500,"operator_fee_bps":30},"open_challenges":0,"status":"Active","live_outputs":[[249,98,174,31,236,148,165,122,230,128,177,105,184,65,127,237,116,250,224,152,185,172,241,183,248,240,252,21,18,203,76,242],[222,243,212,100,15,241,178,236,84,61,68,245,3,24,87,211,50,171,164,99,112,207,183,73,128,246,205,43,73,97,126,172],[170,221,234,92,244,208,162,166,132,75,28,196,133,157,47,149,85,70,185,22,191,4,138,253,154,225,34,118,116,25,33,93]],"paid_handovers":[]},"7":{"id":7,"market":1,"operator":[131,105,118,42,233,14,192,178,37,41,49,223,70,213,26,161,26,76,7,39,102,156,65,199,21,126,109,168,168,132,48,243],"collateral_index":0,"reserve_address":{"spend":[246,85,163,71,24,11,116,224,60,123,175,219,30,191,254,131,191,59,3,226,220,197,245,125,42,139,90,83,222,47,170,140],"view":[50,78,191,224,180,161,207,181,240,63,103,206,185,175,122,201,247,143,169,14,225,240,148,133,148,74,33,122,51,220,242,33],"subaddress":false},"collateral":98900000000,"issued":284000000000000,"to_be_issued":0,"unpaid":0,"to_be_redeemed":0,"to_be_received":0,"handing_over":0,"exit":null,"flagged_at":null,"last_redemption_deadline":0,"held":284000000000000,"accepting_deposits":true,"terms":{"bond_bps":800,"operator_fee_bps":20},"open_challenges":0,"status":"Active","live_outputs":[[127,49,251,21,225,177,44,160,59,174,149,21,110,160,23,194,241,75,112,9,99,79,130,224,111,152,155,197,70,174,9,65],[5,145,254,215,135,128,185,23,124,43,47,140,26,62,125,221,162,15,2,194,109,210,190,115,206,23,164,183,110,245,182,151],[100,169,106,85,86,150,75,46,109,247,211,227,144,161,37,252,31,114,71,183,81,104,104,177,236,33,25,24,232,33,33,142]],"paid_handovers":[]},"9":{"id":9,"market":1,"operator":[52,84,248,8,141,60,212,147,226,210,230,181,9,185,167,111,71,149,134,190,145,19,22,152,137,56,172,207,66,84,89,140],"collateral_index":0,"reserve_address":{"spend":[202,66,74,80,5,126,184,67,157,24,119,130,84,46,251,5,17,25,106,105,11,195,161,205,156,54,253,80,74,52,89,16],"view":[248,244,189,129,127,110,68,129,75,180,3,116,7,111,152,191,171,226,192,139,46,155,17,184,168,196,86,51,133,191,235,36],"subaddress":false},"collateral":88400000000,"issued":338400000000000,"to_be_issued":0,"unpaid":0,"to_be_redeemed":0,"to_be_received":0,"handing_over":0,"exit":null,"flagged_at":null,"last_redemption_deadline":0,"held":338400000000000,"accepting_deposits":true,"terms":{"bond_bps":400,"operator_fee_bps":25},"open_challenges":0,"status":"Active","live_outputs":[[164,23,205,225,222,248,49,192,21,159,212,120,28,75,236,72,70,190,32,90,253,169,58,190,198,117,232,113,63,146,220,78],[88,75,240,246,24,87,251,125,14,140,74,158,191,165,167,253,177,139,24,196,219,140,95,15,114,35,169,83,253,174,229,255],[50,166,128,27,128,83,95,67,41,28,129,131,159,33,131,84,135,159,238,65,0,159,35,144,3,186,163,135,164,237,198,102]],"paid_handovers":[]},"11":{"id":11,"market":1,"operator":[11,194,110,9,65,222,86,138,78,86,6,22,136,187,173,121,159,254,61,110,83,67,122,7,28,36,54,170,193,25,35,13],"collateral_index":1,"reserve_address":{"spend":[179,107,194,215,15,122,226,62,197,236,157,184,249,45,147,203,252,242,160,21,182,218,100,237,191,173,18,149,37,255,99,110],"view":[42,148,60,106,197,172,81,192,179,85,99,34,42,242,226,225,206,127,146,66,177,178,3,51,73,156,160,245,227,252,150,149],"subaddress":false},"collateral":66447000000000,"issued":128000000000000,"to_be_issued":0,"unpaid":0,"to_be_redeemed":0,"to_be_received":0,"handing_over":0,"exit":null,"flagged_at":null,"last_redemption_deadline":0,"held":128000000000000,"accepting_deposits":true,"terms":{"bond_bps":300,"operator_fee_bps":40},"open_challenges":0,"status":"Active","live_outputs":[[86,51,113,47,66,149,7,32,171,96,138,201,78,220,118,153,163,183,86,67,144,197,204,119,209,24,60,94,237,1,74,176],[191,244,46,73,69,79,74,238,254,213,255,0,9,52,145,209,232,132,73,60,227,78,3,144,4,118,137,98,249,137,22,101],[191,67,9,64,204,41,29,77,17,65,56,46,36,115,41,249,147,98,188,33,45,82,166,58,98,87,79,246,104,218,200,152]],"paid_handovers":[]},"12":{"id":12,"market":1,"operator":[115,226,148,84,189,147,0,116,148,43,23,132,180,61,196,165,122,102,151,81,135,27,56,201,47,44,114,147,224,106,151,32],"collateral_index":0,"reserve_address":{"spend":[121,43,3,49,107,86,35,77,235,246,92,133,64,87,97,44,110,69,91,54,99,207,245,65,48,114,172,91,117,224,225,58],"view":[168,139,119,117,111,98,175,185,182,42,219,19,6,119,176,135,38,92,166,55,100,58,77,87,12,210,213,56,221,136,189,125],"subaddress":false},"collateral":10200000000,"issued":41500000000000,"to_be_issued":0,"unpaid":0,"to_be_redeemed":0,"to_be_received":0,"handing_over":0,"exit":{"kind":"Leaving","deadline":1797847200000,"params":{"min_confirmations":30,"penalty_bps":1000,"removal_penalty_bps":500,"reporter_reward_bps":500,"curator_fee_bps":10,"min_stake_bps":1000,"max_bond_bps":1000,"handover_bond_bps":100,"deposit_period":108000000,"payment_grace":21600000,"key_image_period":43200000,"redemption_period":86400000,"justification_period":86400000,"handover_period":86400000,"removal_notice":345600000,"max_price_age":3600000,"max_chain_lag":7200000,"liquidation_delay":3600000,"redemptions_per_period":500,"timelock":259200000,"max_spend_fee":10000000000,"min_amount":1000000000}},"flagged_at":null,"last_redemption_deadline":0,"held":41500000000000,"accepting_deposits":false,"terms":{"bond_bps":500,"operator_fee_bps":30},"open_challenges":0,"status":"Active","live_outputs":[[212,165,41,49,48,163,10,98,175,106,223,2,127,220,111,39,215,70,229,74,141,67,227,173,166,111,215,245,232,118,106,240],[49,171,9,29,160,146,99,205,221,147,247,20,180,91,2,126,65,152,110,233,199,243,181,87,203,249,68,160,233,24,76,129],[128,54,41,111,90,247,169,88,101,193,44,122,31,78,248,250,176,238,129,119,99,54,108,109,193,138,185,147,72,223,236,177]],"paid_handovers":[]},"2":{"id":2,"market":5,"operator":[138,40,146,154,199,249,161,126,151,164,33,172,44,214,58,199,53,104,235,232,123,192,206,230,65,161,147,217,28,118,21,119],"collateral_index":0,"reserve_address":{"spend":[182,4,37,120,146,246,192,18,191,145,60,239,30,221,45,58,72,152,80,69,113,115,181,73,121,95,69,81,235,107,69,233],"view":[4,160,159,81,88,138,0,16,92,240,248,253,254,18,58,164,126,220,155,42,30,14,135,191,216,197,143,223,59,225,240,103],"subaddress":false},"collateral":110000000000,"issued":400000000000000,"to_be_issued":0,"unpaid":0,"to_be_redeemed":1250000000000,"to_be_received":0,"handing_over":0,"exit":null,"flagged_at":null,"last_redemption_deadline":0,"held":400000000000000,"accepting_deposits":true,"terms":{"bond_bps":500,"operator_fee_bps":25},"open_challenges":0,"status":"Active","live_outputs":[[228,40,141,111,165,222,118,125,212,42,8,196,180,25,167,241,208,137,142,216,87,105,145,159,208,143,154,69,242,184,55,237],[18,84,192,250,41,179,202,24,58,75,131,53,113,160,172,195,223,67,52,67,43,116,249,143,73,125,120,74,46,67,223,68],[51,157,95,229,25,181,152,144,101,175,167,5,84,192,242,76,172,230,152,65,103,152,208,173,91,55,149,80,109,99,67,139]],"paid_handovers":[]},"3":{"id":3,"market":5,"operator":[214,219,167,232,165,77,50,210,207,142,239,91,14,100,140,92,56,128,121,130,112,57,161,229,106,155,251,40,47,200,131,171],"collateral_index":0,"reserve_address":{"spend":[178,102,219,150,73,152,75,77,214,128,171,125,211,159,182,79,44,228,236,63,21,75,251,88,139,196,78,172,184,78,57,160],"view":[156,138,20,12,240,226,28,62,70,192,19,45,94,130,153,84,70,74,92,201,99,229,147,44,26,122,113,59,126,242,218,219],"subaddress":false},"collateral":66000000000,"issued":242000000000000,"to_be_issued":0,"unpaid":0,"to_be_redeemed":0,"to_be_received":0,"handing_over":0,"exit":null,"flagged_at":null,"last_redemption_deadline":0,"held":242000000000000,"accepting_deposits":true,"terms":{"bond_bps":500,"operator_fee_bps":25},"open_challenges":0,"status":"Active","live_outputs":[[54,77,164,41,97,127,198,153,203,47,179,121,129,235,158,75,62,248,173,162,171,148,16,198,33,173,55,15,46,163,108,157],[43,91,79,86,83,198,160,85,212,110,80,162,73,18,134,22,5,67,142,233,117,35,244,188,148,217,201,99,12,225,61,206],[74,99,175,76,67,163,2,97,33,102,253,157,47,167,105,181,24,162,81,99,11,129,237,216,106,42,96,186,85,75,143,22]],"paid_handovers":[]},"10":{"id":10,"market":6,"operator":[69,111,69,253,220,46,114,92,41,72,208,51,23,226,38,44,46,200,232,103,69,175,40,220,123,34,33,152,123,133,139,80],"collateral_index":0,"reserve_address":{"spend":[22,62,87,196,83,190,19,176,22,24,241,123,62,200,42,119,6,53,88,5,137,36,81,193,195,241,152,241,127,252,8,243],"view":[244,199,228,34,57,243,44,105,208,117,16,246,246,24,190,84,123,190,18,227,147,14,30,8,104,85,246,158,132,159,164,168],"subaddress":false},"collateral":72000000000000,"issued":96300000000000,"to_be_issued":0,"unpaid":0,"to_be_redeemed":0,"to_be_received":0,"handing_over":0,"exit":null,"flagged_at":null,"last_redemption_deadline":0,"held":96300000000000,"accepting_deposits":true,"terms":{"bond_bps":600,"operator_fee_bps":50},"open_challenges":0,"status":"Active","live_outputs":[[224,48,183,100,89,0,107,183,66,230,106,13,129,51,252,110,53,71,61,132,164,126,57,237,255,239,105,126,197,216,215,129],[186,143,235,199,150,107,94,219,96,185,68,206,8,227,42,255,35,250,3,192,231,210,102,153,145,152,91,18,48,155,72,133],[104,78,2,66,13,177,13,0,197,167,56,220,71,127,12,243,41,36,192,137,178,140,148,41,60,21,206,239,177,205,161,99]],"paid_handovers":[]},"13":{"id":13,"market":8,"operator":[182,47,59,59,27,64,203,134,67,139,244,210,175,253,18,31,149,24,129,78,113,61,61,247,212,193,147,178,22,143,40,252],"collateral_index":0,"reserve_address":{"spend":[18,242,38,46,135,18,133,119,3,217,95,198,204,94,255,104,41,225,41,95,172,242,180,116,7,254,152,163,4,76,255,252],"view":[110,87,77,99,183,169,160,131,116,129,174,56,239,147,173,221,191,24,83,108,166,22,105,106,165,19,214,244,245,118,43,123],"subaddress":false},"collateral":5000000000,"issued":18000000000000,"to_be_issued":0,"unpaid":0,"to_be_redeemed":0,"to_be_received":0,"handing_over":0,"exit":null,"flagged_at":null,"last_redemption_deadline":0,"held":18000000000000,"accepting_deposits":false,"terms":{"bond_bps":500,"operator_fee_bps":30},"open_challenges":0,"status":"Active","live_outputs":[[3,175,189,219,41,142,45,254,61,7,157,210,201,179,145,46,53,94,244,149,188,120,41,249,229,74,208,135,99,152,148,89],[112,158,6,205,80,119,94,72,81,10,39,49,153,194,234,187,98,149,88,149,189,191,215,164,23,91,198,104,4,143,2,71],[216,124,211,157,149,248,7,242,161,157,34,91,83,41,108,201,145,27,196,216,145,208,105,221,86,158,126,51,71,198,129,112]],"paid_handovers":[]}},"deposit":{"14":{"id":14,"user":[39,68,204,209,12,117,51,189,115,106,216,144,249,221,92,171,42,219,39,176,125,80,11,148,147,242,156,220,66,12,178,224],"vault":7,"requested":4750000000000,"bond":65000000,"fee":1570000,"curator_fee":780000,"status":{"Minted":{"key_image":[65,85,212,190,148,254,160,231,172,74,99,21,59,178,8,74,99,57,152,200,223,86,105,195,105,23,79,162,62,205,37,176],"credit":4750000000000,"fee":1570000,"curator_fee":780000}}},"15":{"id":15,"user":[39,68,204,209,12,117,51,189,115,106,216,144,249,221,92,171,42,219,39,176,125,80,11,148,147,242,156,220,66,12,178,224],"vault":9,"requested":1000000000000,"bond":6640000,"fee":410000,"curator_fee":160000,"status":{"AwaitingKeyImage":{"deadline":1797094800000,"output":{"tx_hash":[153,144,184,121,145,230,17,60,125,95,134,111,247,125,199,111,28,244,123,227,20,59,189,47,94,227,142,159,226,128,119,154],"index":0,"one_time_key":[120,5,140,91,21,217,200,116,220,156,28,61,112,225,209,31,253,115,196,159,82,7,45,149,141,242,69,22,114,248,127,61],"amount":1000000000000},"credit":1000000000000,"fee":410000,"curator_fee":160000}}},"17":{"id":17,"user":[39,68,204,209,12,117,51,189,115,106,216,144,249,221,92,171,42,219,39,176,125,80,11,148,147,242,156,220,66,12,178,224],"vault":4,"requested":2500000000000,"bond":20730000,"fee":1240000,"curator_fee":410000,"status":{"AwaitingPayment":{"deadline":1797174720000}}},"18":{"id":18,"user":[42,89,213,158,56,9,248,39,206,112,157,56,21,227,149,14,239,74,106,147,175,85,87,169,58,127,223,186,113,70,8,67],"vault":4,"requested":1000000000000,"bond":8290000,"fee":490000,"curator_fee":160000,"status":{"AwaitingPayment":{"deadline":1797163200000}}}},"redemption":{"16":{"id":16,"user":[39,68,204,209,12,117,51,189,115,106,216,144,249,221,92,171,42,219,39,176,125,80,11,148,147,242,156,220,66,12,178,224],"vault":7,"amount":800000000000,"address":{"spend":[49,110,142,183,77,103,195,53,187,115,114,45,90,174,22,88,174,99,115,136,228,199,206,131,250,201,223,97,238,120,179,200],"view":[147,112,16,33,182,147,50,180,49,244,154,148,247,22,85,106,100,238,250,45,195,146,225,190,244,51,81,88,218,70,220,194],"subaddress":false},"status":{"Paid":{"tx_hash":[54,224,162,89,158,24,168,113,212,176,64,53,200,215,80,233,194,57,74,41,253,179,19,99,47,20,56,141,134,13,170,230],"index":1}}},"19":{"id":19,"user":[39,68,204,209,12,117,51,189,115,106,216,144,249,221,92,171,42,219,39,176,125,80,11,148,147,242,156,220,66,12,178,224],"vault":4,"amount":2000000000000,"address":{"spend":[224,89,39,26,11,138,55,15,132,95,44,148,174,12,28,41,23,118,232,43,72,149,57,146,144,4,69,180,110,192,8,117],"view":[249,194,37,81,139,209,234,178,174,218,185,141,72,81,255,146,190,64,111,246,160,229,10,234,248,89,18,112,37,239,65,223],"subaddress":false},"status":{"Pending":{"deadline":1797133200000}}},"20":{"id":20,"user":[39,68,204,209,12,117,51,189,115,106,216,144,249,221,92,171,42,219,39,176,125,80,11,148,147,242,156,220,66,12,178,224],"vault":2,"amount":1250000000000,"address":{"spend":[94,226,53,75,222,197,93,229,11,173,90,82,200,102,23,2,157,224,44,64,250,67,106,86,251,187,49,5,218,159,110,172],"view":[195,123,218,85,122,156,207,216,235,244,35,46,99,8,136,29,160,192,120,247,220,83,71,21,176,39,164,21,58,164,118,98],"subaddress":false},"status":{"Pending":{"deadline":1797058800000}}},"21":{"id":21,"user":[217,41,138,16,209,176,115,88,55,220,75,216,93,172,100,27,15,60,239,39,164,126,93,83,165,79,47,63,91,47,207,250],"vault":9,"amount":3000000000000,"address":{"spend":[128,158,219,229,171,122,62,141,35,115,206,177,198,58,204,191,1,203,14,227,31,161,251,237,255,194,42,35,82,79,220,100],"view":[144,193,175,237,78,26,187,169,94,241,85,196,11,195,234,178,237,235,113,83,47,165,120,110,52,142,13,208,35,26,149,253],"subaddress":false},"status":{"Pending":{"deadline":1797177600000}}}},"handover":{}},"submit":{"id":24}},"personas":{"operate":"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba","curate":"97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f"},"extras":{"names":{"97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f":"ember.lez","f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572":"harbor.lez","b7042e334f5924494fbe456f4c2f2c0170481f94f619b1da62c23bed5899e2aa":"lattice.lez","115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9":"quarry.lez","7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba":"north-1","8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3":"basalt","3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c":"fjord","0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d":"cinder","73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720":"mesa","8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577":"tide","d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab":"keel","456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50":"lumen","b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc":"slate","0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc":"quarry-2","2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0":"you"},"tokens":{"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a":{"symbol":"USDL","decimals":6},"b0d59defd1046bc2cf5b38ebb2ca60ff1c9b34e5194afc212433e638b6f79121":{"symbol":"LGS","decimals":9}},"zxmrTokens":{"1":{"symbol":"zXMR-EMB","definition":"5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a","tokenProgram":"401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda","holding":"33112ee14ee469c3eb52fe90322ec81dd404a0093d565a6d71ce77cbc8124e3b","balance":4750000000000},"5":{"symbol":"zXMR-HBR","definition":"2f20fc63dc999925e3116abd966dbc6ff1b10e47e3cbdf64824e70604c14dc92","tokenProgram":"401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda","holding":"acea77fd89c7fb586c8c7c612b53634c4571a40cf8b1bcecb002311210423f57","balance":1250000000000},"6":{"symbol":"zXMR-LTC","definition":"46b6d811af9f780171f6eba5398408ae1319080ad646c6b616e0a374fe766bdd","tokenProgram":"401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda","holding":null,"balance":0},"8":{"symbol":"zXMR-QRY","definition":"7de6ee0c27b180c7a031e0927d2508d721f2585b6d9758a13100e691b56d9fa2","tokenProgram":"401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda","holding":null,"balance":0}},"relaying":{"1":{"mode":"Curator, on demand","stat":"6.5% of headers, 30 days"},"5":{"mode":"Curator, continuous","stat":"46.4% of headers, 30 days"},"6":{"mode":"None","stat":"Relies on others"},"8":{"mode":"None","stat":"Relies on others"}},"mintAmount":"2.5","redeemAmount":"1.2","redeemAddress":"44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"}}
+{
+ "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/attestation/records/token return them (u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings; `get` and `list` answer from `records`); `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as.",
+ "now": 1797069600000,
+ "calls": {
+  "get_config": {
+   "network": "regtest",
+   "programId": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",
+   "stateAccount": "",
+   "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+   "attestation": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2"
+  },
+  "state": {
+   "bridge": {
+    "next_id": 24,
+    "bridge_id": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121"
+   },
+   "second": 1000
+  },
+  "attestation": {
+   "chain": {
+    "tip": {
+     "hash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397",
+     "prev": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6",
+     "height": 3412086,
+     "timestamp": 1797069340,
+     "cumulative_difficulty": "1000000000000000000"
+    },
+    "base": 3392086,
+    "max_fork_depth": 60,
+    "network": "Mainnet"
+   },
+   "config": {
+    "network": "Mainnet",
+    "checkpoint": {
+     "height": 3400000,
+     "hash": "e44b4bd707c540bca8615b21f850fb41e02029701df241d179c1a5f3acbf5bf1",
+     "cumulative_difficulty": "900000000000000000"
+    },
+    "max_fork_depth": 60,
+    "retention": 20000,
+    "pow": "Unchecked",
+    "second": 1000
+   },
+   "stalls": {
+    "advanced_at": 1797069360000,
+    "stalls": [
+     [
+      1796810400000,
+      7200000
+     ],
+     [
+      1796976000000,
+      1500000
+     ]
+    ]
+   }
+  },
+  "submit": {
+   "id": 24
+  },
+  "records": {
+   "market": [
+    {
+     "id": 1,
+     "source": {
+      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+      "config": "e67d23e7820c49a8051dac2831f38290f5e72f66c8db5079eeb60d82f14894c0",
+      "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+      "exposure_cap": null,
+      "network": "Mainnet",
+      "max_fork_depth": 60,
+      "retention": 20000,
+      "block_time": 120000,
+      "pow": "Unchecked"
+     },
+     "domain": "0247bab0984e090dcfa41df00716d95312a06a36092e7ebe7e2527f02485a390",
+     "curator": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f",
+     "params": {
+      "min_confirmations": 30,
+      "penalty_bps": 1000,
+      "removal_penalty_bps": 500,
+      "reporter_reward_bps": 500,
+      "curator_fee_bps": 10,
+      "min_stake_bps": 1000,
+      "max_bond_bps": 1000,
+      "handover_bond_bps": 100,
+      "deposit_period": 108000000,
+      "payment_grace": 21600000,
+      "key_image_period": 43200000,
+      "redemption_period": 86400000,
+      "justification_period": 86400000,
+      "handover_period": 86400000,
+      "removal_notice": 345600000,
+      "max_price_age": 3600000,
+      "max_chain_lag": 7200000,
+      "liquidation_delay": 3600000,
+      "redemptions_per_period": 500,
+      "timelock": 259200000,
+      "max_spend_fee": 10000000000,
+      "min_amount": 1000000000
+     },
+     "collaterals": [
+      {
+       "spec": {
+        "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+        "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+        "secure_ratio_bps": 15000,
+        "liquidation_ratio_bps": 12000
+       },
+       "price": {
+        "collateral_per_xmr": "165800000",
+        "updated_at": 1797069480000
+       },
+       "retired": false
+      },
+      {
+       "spec": {
+        "token": "b0d59defd1046bc2cf5b38ebb2ca60ff1c9b34e5194afc212433e638b6f79121",
+        "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+        "secure_ratio_bps": 17500,
+        "liquidation_ratio_bps": 13000
+       },
+       "price": {
+        "collateral_per_xmr": "412000000000",
+        "updated_at": 1797069480000
+       },
+       "retired": false
+      }
+     ],
+     "stake_index": 0,
+     "stake": "40000000000",
+     "approvals": {
+      "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba": {
+       "cap": 600000000000000
+      },
+      "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3": {
+       "cap": 400000000000000
+      },
+      "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c": {
+       "cap": 400000000000000
+      },
+      "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d": {
+       "cap": 160000000000000
+      },
+      "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720": {
+       "cap": 300000000000000
+      }
+     },
+     "pending": {
+      "22": {
+       "change": {
+        "SetParams": {
+         "min_confirmations": 30,
+         "penalty_bps": 1000,
+         "removal_penalty_bps": 500,
+         "reporter_reward_bps": 500,
+         "curator_fee_bps": 10,
+         "min_stake_bps": 1000,
+         "max_bond_bps": 1000,
+         "handover_bond_bps": 100,
+         "deposit_period": 108000000,
+         "payment_grace": 21600000,
+         "key_image_period": 43200000,
+         "redemption_period": 86400000,
+         "justification_period": 86400000,
+         "handover_period": 86400000,
+         "removal_notice": 345600000,
+         "max_price_age": 3600000,
+         "max_chain_lag": 7200000,
+         "liquidation_delay": 3600000,
+         "redemptions_per_period": 500,
+         "timelock": 259200000,
+         "max_spend_fee": 10000000000,
+         "min_amount": 1000000000
+        }
+       },
+       "executable_at": 1797328800000
+      },
+      "23": {
+       "change": {
+        "ApproveOperator": {
+         "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+         "cap": 200000000000000
+        }
+       },
+       "executable_at": 1797242400000
+      }
+     },
+     "supply": "1204600000000000",
+     "operating_liable": "1204600000000000"
+    },
+    {
+     "id": 5,
+     "source": {
+      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+      "config": "e67d23e7820c49a8051dac2831f38290f5e72f66c8db5079eeb60d82f14894c0",
+      "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+      "exposure_cap": null,
+      "network": "Mainnet",
+      "max_fork_depth": 60,
+      "retention": 20000,
+      "block_time": 120000,
+      "pow": "Unchecked"
+     },
+     "domain": "d3d00991464ef5a1dc311ba62e6d1251bfb130477447d3a5e7255e6a4db3a34b",
+     "curator": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+     "params": {
+      "min_confirmations": 30,
+      "penalty_bps": 1000,
+      "removal_penalty_bps": 500,
+      "reporter_reward_bps": 500,
+      "curator_fee_bps": 10,
+      "min_stake_bps": 1000,
+      "max_bond_bps": 1000,
+      "handover_bond_bps": 100,
+      "deposit_period": 108000000,
+      "payment_grace": 21600000,
+      "key_image_period": 43200000,
+      "redemption_period": 86400000,
+      "justification_period": 86400000,
+      "handover_period": 86400000,
+      "removal_notice": 345600000,
+      "max_price_age": 3600000,
+      "max_chain_lag": 7200000,
+      "liquidation_delay": 3600000,
+      "redemptions_per_period": 500,
+      "timelock": 259200000,
+      "max_spend_fee": 10000000000,
+      "min_amount": 1000000000
+     },
+     "collaterals": [
+      {
+       "spec": {
+        "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+        "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+        "secure_ratio_bps": 15000,
+        "liquidation_ratio_bps": 12000
+       },
+       "price": {
+        "collateral_per_xmr": "165800000",
+        "updated_at": 1797069360000
+       },
+       "retired": false
+      }
+     ],
+     "stake_index": 0,
+     "stake": "22000000000",
+     "approvals": {
+      "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577": {
+       "cap": 500000000000000
+      },
+      "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab": {
+       "cap": 300000000000000
+      }
+     },
+     "pending": {},
+     "supply": "642000000000000",
+     "operating_liable": "642000000000000"
+    },
+    {
+     "id": 6,
+     "source": {
+      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+      "config": "e67d23e7820c49a8051dac2831f38290f5e72f66c8db5079eeb60d82f14894c0",
+      "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+      "exposure_cap": null,
+      "network": "Mainnet",
+      "max_fork_depth": 60,
+      "retention": 20000,
+      "block_time": 120000,
+      "pow": "Unchecked"
+     },
+     "domain": "6cfb88860a4fcba71bc4371734cafa1aa563087f0bc21219acb54a993cf27005",
+     "curator": "b7042e334f5924494fbe456f4c2f2c0170481f94f619b1da62c23bed5899e2aa",
+     "params": {
+      "min_confirmations": 30,
+      "penalty_bps": 1000,
+      "removal_penalty_bps": 500,
+      "reporter_reward_bps": 500,
+      "curator_fee_bps": 20,
+      "min_stake_bps": 1000,
+      "max_bond_bps": 1000,
+      "handover_bond_bps": 100,
+      "deposit_period": 108000000,
+      "payment_grace": 21600000,
+      "key_image_period": 43200000,
+      "redemption_period": 86400000,
+      "justification_period": 86400000,
+      "handover_period": 86400000,
+      "removal_notice": 345600000,
+      "max_price_age": 3600000,
+      "max_chain_lag": 7200000,
+      "liquidation_delay": 3600000,
+      "redemptions_per_period": 500,
+      "timelock": 259200000,
+      "max_spend_fee": 10000000000,
+      "min_amount": 1000000000
+     },
+     "collaterals": [
+      {
+       "spec": {
+        "token": "b0d59defd1046bc2cf5b38ebb2ca60ff1c9b34e5194afc212433e638b6f79121",
+        "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+        "secure_ratio_bps": 17500,
+        "liquidation_ratio_bps": 13000
+       },
+       "price": {
+        "collateral_per_xmr": "412000000000",
+        "updated_at": 1797069420000
+       },
+       "retired": false
+      }
+     ],
+     "stake_index": 0,
+     "stake": "5000000000000",
+     "approvals": {
+      "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50": {
+       "cap": 150000000000000
+      }
+     },
+     "pending": {},
+     "supply": "96300000000000",
+     "operating_liable": "96300000000000"
+    },
+    {
+     "id": 8,
+     "source": {
+      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+      "config": "e67d23e7820c49a8051dac2831f38290f5e72f66c8db5079eeb60d82f14894c0",
+      "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+      "exposure_cap": null,
+      "network": "Mainnet",
+      "max_fork_depth": 60,
+      "retention": 20000,
+      "block_time": 120000,
+      "pow": "Unchecked"
+     },
+     "domain": "24eb13e36789d84fd1923f110a5b323b5917681b1e5fa606c5657f3bcabd9ca6",
+     "curator": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9",
+     "params": {
+      "min_confirmations": 30,
+      "penalty_bps": 1000,
+      "removal_penalty_bps": 500,
+      "reporter_reward_bps": 500,
+      "curator_fee_bps": 10,
+      "min_stake_bps": 1000,
+      "max_bond_bps": 1000,
+      "handover_bond_bps": 100,
+      "deposit_period": 108000000,
+      "payment_grace": 21600000,
+      "key_image_period": 43200000,
+      "redemption_period": 86400000,
+      "justification_period": 86400000,
+      "handover_period": 86400000,
+      "removal_notice": 345600000,
+      "max_price_age": 3600000,
+      "max_chain_lag": 7200000,
+      "liquidation_delay": 3600000,
+      "redemptions_per_period": 500,
+      "timelock": 259200000,
+      "max_spend_fee": 10000000000,
+      "min_amount": 1000000000
+     },
+     "collaterals": [
+      {
+       "spec": {
+        "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+        "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+        "secure_ratio_bps": 15000,
+        "liquidation_ratio_bps": 12000
+       },
+       "price": null,
+       "retired": false
+      }
+     ],
+     "stake_index": 0,
+     "stake": "2000000000",
+     "approvals": {
+      "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc": {
+       "cap": 50000000000000
+      }
+     },
+     "pending": {},
+     "supply": "18000000000000",
+     "operating_liable": "18000000000000"
+    }
+   ],
+   "vault": [
+    {
+     "id": 2,
+     "market": 5,
+     "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+     "collateral_index": 0,
+     "reserve_address": "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4",
+     "collateral": "110000000000",
+     "issued": 400000000000000,
+     "to_be_issued": 0,
+     "unpaid": 0,
+     "to_be_redeemed": 1250000000000,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": null,
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 400000000000000,
+     "accepting_deposits": true,
+     "terms": {
+      "bond_bps": 500,
+      "operator_fee_bps": 25
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [
+      "e4288d6fa5de767dd42a08c4b419a7f1d0898ed85769919fd08f9a45f2b837ed",
+      "1254c0fa29b3ca183a4b833571a0acc3df4334432b74f98f497d784a2e43df44",
+      "339d5fe519b5989065afa70554c0f24cace698416798d0ad5b3795506d63438b"
+     ],
+     "paid_handovers": []
+    },
+    {
+     "id": 3,
+     "market": 5,
+     "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
+     "collateral_index": 0,
+     "reserve_address": "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz",
+     "collateral": "66000000000",
+     "issued": 242000000000000,
+     "to_be_issued": 0,
+     "unpaid": 0,
+     "to_be_redeemed": 0,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": null,
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 242000000000000,
+     "accepting_deposits": true,
+     "terms": {
+      "bond_bps": 500,
+      "operator_fee_bps": 25
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [
+      "364da429617fc699cb2fb37981eb9e4b3ef8ada2ab9410c621ad370f2ea36c9d",
+      "2b5b4f5653c6a055d46e50a24912861605438ee97523f4bc94d9c9630ce13dce",
+      "4a63af4c43a302612166fd9d2fa769b518a251630b81edd86a2a60ba554b8f16"
+     ],
+     "paid_handovers": []
+    },
+    {
+     "id": 4,
+     "market": 1,
+     "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+     "collateral_index": 0,
+     "reserve_address": "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX",
+     "collateral": "120400000000",
+     "issued": 410200000000000,
+     "to_be_issued": 3500000000000,
+     "unpaid": 3500000000000,
+     "to_be_redeemed": 2000000000000,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": null,
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 410200000000000,
+     "accepting_deposits": true,
+     "terms": {
+      "bond_bps": 500,
+      "operator_fee_bps": 30
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [
+      "f962ae1fec94a57ae680b169b8417fed74fae098b9acf1b7f8f0fc1512cb4cf2",
+      "def3d4640ff1b2ec543d44f5031857d332aba46370cfb74980f6cd2b49617eac",
+      "aaddea5cf4d0a2a6844b1cc4859d2f955546b916bf048afd9ae122767419215d"
+     ],
+     "paid_handovers": []
+    },
+    {
+     "id": 7,
+     "market": 1,
+     "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+     "collateral_index": 0,
+     "reserve_address": "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49",
+     "collateral": "98900000000",
+     "issued": 284000000000000,
+     "to_be_issued": 0,
+     "unpaid": 0,
+     "to_be_redeemed": 0,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": null,
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 284000000000000,
+     "accepting_deposits": true,
+     "terms": {
+      "bond_bps": 800,
+      "operator_fee_bps": 20
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [
+      "7f31fb15e1b12ca03bae95156ea017c2f14b7009634f82e06f989bc546ae0941",
+      "0591fed78780b9177c2b2f8c1a3e7ddda20f02c26dd2be73ce17a4b76ef5b697",
+      "64a96a5556964b2e6df7d3e390a125fc1f7247b7516868b1ec211918e821218e"
+     ],
+     "paid_handovers": []
+    },
+    {
+     "id": 9,
+     "market": 1,
+     "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+     "collateral_index": 0,
+     "reserve_address": "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb",
+     "collateral": "88400000000",
+     "issued": 338400000000000,
+     "to_be_issued": 0,
+     "unpaid": 0,
+     "to_be_redeemed": 0,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": null,
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 338400000000000,
+     "accepting_deposits": true,
+     "terms": {
+      "bond_bps": 400,
+      "operator_fee_bps": 25
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [
+      "a417cde1def831c0159fd4781c4bec4846be205afda93abec675e8713f92dc4e",
+      "584bf0f61857fb7d0e8c4a9ebfa5a7fdb18b18c4db8c5f0f7223a953fdaee5ff",
+      "32a6801b80535f43291c81839f218354879fee41009f239003baa387a4edc666"
+     ],
+     "paid_handovers": []
+    },
+    {
+     "id": 10,
+     "market": 6,
+     "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+     "collateral_index": 0,
+     "reserve_address": "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h",
+     "collateral": "72000000000000",
+     "issued": 96300000000000,
+     "to_be_issued": 0,
+     "unpaid": 0,
+     "to_be_redeemed": 0,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": null,
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 96300000000000,
+     "accepting_deposits": true,
+     "terms": {
+      "bond_bps": 600,
+      "operator_fee_bps": 50
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [
+      "e030b76459006bb742e66a0d8133fc6e35473d84a47e39edffef697ec5d8d781",
+      "ba8febc7966b5edb60b944ce08e32aff23fa03c0e7d2669991985b12309b4885",
+      "684e02420db10d00c5a738dc477f0cf32924c089b28c94293c15ceefb1cda163"
+     ],
+     "paid_handovers": []
+    },
+    {
+     "id": 11,
+     "market": 1,
+     "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+     "collateral_index": 1,
+     "reserve_address": "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5",
+     "collateral": "66447000000000",
+     "issued": 128000000000000,
+     "to_be_issued": 0,
+     "unpaid": 0,
+     "to_be_redeemed": 0,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": null,
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 128000000000000,
+     "accepting_deposits": true,
+     "terms": {
+      "bond_bps": 300,
+      "operator_fee_bps": 40
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [
+      "5633712f42950720ab608ac94edc7699a3b7564390c5cc77d1183c5eed014ab0",
+      "bff42e49454f4aeefed5ff00093491d1e884493ce34e039004768962f9891665",
+      "bf430940cc291d4d1141382e247329f99362bc212d52a63a62574ff668dac898"
+     ],
+     "paid_handovers": []
+    },
+    {
+     "id": 12,
+     "market": 1,
+     "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+     "collateral_index": 0,
+     "reserve_address": "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu",
+     "collateral": "10200000000",
+     "issued": 41500000000000,
+     "to_be_issued": 0,
+     "unpaid": 0,
+     "to_be_redeemed": 0,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": {
+      "kind": "Leaving",
+      "deadline": 1797847200000,
+      "params": {
+       "min_confirmations": 30,
+       "penalty_bps": 1000,
+       "removal_penalty_bps": 500,
+       "reporter_reward_bps": 500,
+       "curator_fee_bps": 10,
+       "min_stake_bps": 1000,
+       "max_bond_bps": 1000,
+       "handover_bond_bps": 100,
+       "deposit_period": 108000000,
+       "payment_grace": 21600000,
+       "key_image_period": 43200000,
+       "redemption_period": 86400000,
+       "justification_period": 86400000,
+       "handover_period": 86400000,
+       "removal_notice": 345600000,
+       "max_price_age": 3600000,
+       "max_chain_lag": 7200000,
+       "liquidation_delay": 3600000,
+       "redemptions_per_period": 500,
+       "timelock": 259200000,
+       "max_spend_fee": 10000000000,
+       "min_amount": 1000000000
+      }
+     },
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 41500000000000,
+     "accepting_deposits": false,
+     "terms": {
+      "bond_bps": 500,
+      "operator_fee_bps": 30
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [
+      "d4a5293130a30a62af6adf027fdc6f27d746e54a8d43e3ada66fd7f5e8766af0",
+      "31ab091da09263cddd93f714b45b027e41986ee9c7f3b557cbf944a0e9184c81",
+      "8036296f5af7a95865c12c7a1f4ef8fab0ee817763366c6dc18ab99348dfecb1"
+     ],
+     "paid_handovers": []
+    },
+    {
+     "id": 13,
+     "market": 8,
+     "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
+     "collateral_index": 0,
+     "reserve_address": "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs",
+     "collateral": "5000000000",
+     "issued": 18000000000000,
+     "to_be_issued": 0,
+     "unpaid": 0,
+     "to_be_redeemed": 0,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": null,
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 18000000000000,
+     "accepting_deposits": false,
+     "terms": {
+      "bond_bps": 500,
+      "operator_fee_bps": 30
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [
+      "03afbddb298e2dfe3d079dd2c9b3912e355ef495bc7829f9e54ad08763989459",
+      "709e06cd50775e48510a273199c2eabb62955895bdbfd7a4175bc668048f0247",
+      "d87cd39d95f807f2a19d225b53296cc9911bc4d891d069dd569e7e3347c68170"
+     ],
+     "paid_handovers": []
+    }
+   ],
+   "deposit": [
+    {
+     "id": 14,
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "vault": 7,
+     "requested": 4750000000000,
+     "bond": "65000000",
+     "fee": "1570000",
+     "curator_fee": "780000",
+     "status": {
+      "Minted": {
+       "key_image": "4155d4be94fea0e7ac4a63153bb2084a633998c8df5669c369174fa23ecd25b0",
+       "credit": 4750000000000,
+       "fee": "1570000",
+       "curator_fee": "780000"
+      }
+     }
+    },
+    {
+     "id": 15,
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "vault": 9,
+     "requested": 1000000000000,
+     "bond": "6640000",
+     "fee": "410000",
+     "curator_fee": "160000",
+     "status": {
+      "AwaitingKeyImage": {
+       "deadline": 1797094800000,
+       "output": {
+        "tx_hash": "9990b87991e6113c7d5f866ff77dc76f1cf47be3143bbd2f5ee38e9fe280779a",
+        "index": 0,
+        "one_time_key": "78058c5b15d9c874dc9c1c3d70e1d11ffd73c49f52072d958df2451672f87f3d",
+        "amount": 1000000000000
+       },
+       "credit": 1000000000000,
+       "fee": "410000",
+       "curator_fee": "160000"
+      }
+     }
+    },
+    {
+     "id": 17,
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "vault": 4,
+     "requested": 2500000000000,
+     "bond": "20730000",
+     "fee": "1240000",
+     "curator_fee": "410000",
+     "status": {
+      "AwaitingPayment": {
+       "deadline": 1797174720000
+      }
+     }
+    },
+    {
+     "id": 18,
+     "user": "2a59d59e3809f827ce709d3815e3950eef4a6a93af5557a93a7fdfba71460843",
+     "vault": 4,
+     "requested": 1000000000000,
+     "bond": "8290000",
+     "fee": "490000",
+     "curator_fee": "160000",
+     "status": {
+      "AwaitingPayment": {
+       "deadline": 1797163200000
+      }
+     }
+    }
+   ],
+   "redemption": [
+    {
+     "id": 16,
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "vault": 7,
+     "amount": 800000000000,
+     "address": "43VkrLF7ZDU9zGf5tENh7bFqKVMrkuHEmP5NLUssSdTxaYqbE2KFcchX97srfpsMpYJoA9XpD4onYYwVYSup2gv7NzwbZQP",
+     "status": {
+      "Paid": {
+       "tx_hash": "36e0a2599e18a871d4b04035c8d750e9c2394a29fdb313632f14388d860daae6",
+       "index": 1
+      }
+     }
+    },
+    {
+     "id": 19,
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "vault": 4,
+     "amount": 2000000000000,
+     "address": "4A8DHRYAvsQ3bY32qqcy7h7se9qRLrU3aRWqkMaTTxRDLjWexYB1RwFWtT41QJE2SzRYbNRKUaWdwgJWFnLi2dngSE8np4U",
+     "status": {
+      "Pending": {
+       "deadline": 1797133200000
+      }
+     }
+    },
+    {
+     "id": 20,
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "vault": 2,
+     "amount": 1250000000000,
+     "address": "45Df4krh9BAfK2hoFu1RKc1SPM6tTm4iMFYr92Q7zLkVVu2MmiU4scJdHQuW9DxTwD5xRq8iScFgJ4dQJc47RoyFC8tXgmM",
+     "status": {
+      "Pending": {
+       "deadline": 1797058800000
+      }
+     }
+    },
+    {
+     "id": 21,
+     "user": "d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa",
+     "vault": 9,
+     "amount": 3000000000000,
+     "address": "46Vos9XmWJHQcDmT4mRkuRYx1RFqZvLeegotZXArHJN7HpcS3Bi5G6EVL7MhYaWXSHWvqfc5rBnnKKS8WFu5hPitVdGZP1q",
+     "status": {
+      "Pending": {
+       "deadline": 1797177600000
+      }
+     }
+    }
+   ],
+   "handover": []
+  },
+  "token": {
+   "1": {
+    "market": 1,
+    "name": "zXMR market 1",
+    "definition": "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a",
+    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda",
+    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31",
+    "supply": "1204600000000000",
+    "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+    "holding": "33112ee14ee469c3eb52fe90322ec81dd404a0093d565a6d71ce77cbc8124e3b",
+    "holdingExists": true,
+    "balance": "4750000000000"
+   },
+   "5": {
+    "market": 5,
+    "name": "zXMR market 5",
+    "definition": "2f20fc63dc999925e3116abd966dbc6ff1b10e47e3cbdf64824e70604c14dc92",
+    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda",
+    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31",
+    "supply": "642000000000000",
+    "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+    "holding": "acea77fd89c7fb586c8c7c612b53634c4571a40cf8b1bcecb002311210423f57",
+    "holdingExists": true,
+    "balance": "1250000000000"
+   },
+   "6": {
+    "market": 6,
+    "name": "zXMR market 6",
+    "definition": "46b6d811af9f780171f6eba5398408ae1319080ad646c6b616e0a374fe766bdd",
+    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda",
+    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31",
+    "supply": "96300000000000",
+    "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+    "holding": "600b7bb0d8c572cae6f5a0472d59d7fa1250209b638a3402c6aedbb7554cb876",
+    "holdingExists": false,
+    "balance": "0"
+   },
+   "8": {
+    "market": 8,
+    "name": "zXMR market 8",
+    "definition": "7de6ee0c27b180c7a031e0927d2508d721f2585b6d9758a13100e691b56d9fa2",
+    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda",
+    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31",
+    "supply": "18000000000000",
+    "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+    "holding": "fc34533d210702a01084b93069148773e8aacc44f173eb070729afab7cbfa971",
+    "holdingExists": false,
+    "balance": "0"
+   }
+  }
+ },
+ "personas": {
+  "operate": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+  "curate": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f"
+ },
+ "extras": {
+  "names": {
+   "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f": "ember.lez",
+   "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572": "harbor.lez",
+   "b7042e334f5924494fbe456f4c2f2c0170481f94f619b1da62c23bed5899e2aa": "lattice.lez",
+   "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9": "quarry.lez",
+   "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba": "north-1",
+   "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3": "basalt",
+   "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c": "fjord",
+   "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d": "cinder",
+   "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720": "mesa",
+   "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577": "tide",
+   "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab": "keel",
+   "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50": "lumen",
+   "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc": "slate",
+   "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc": "quarry-2",
+   "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0": "you"
+  },
+  "tokens": {
+   "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a": {
+    "symbol": "USDL",
+    "decimals": 6
+   },
+   "b0d59defd1046bc2cf5b38ebb2ca60ff1c9b34e5194afc212433e638b6f79121": {
+    "symbol": "LGS",
+    "decimals": 9
+   }
+  },
+  "relaying": {
+   "1": {
+    "mode": "Curator, on demand",
+    "stat": "6.5% of headers, 30 days"
+   },
+   "5": {
+    "mode": "Curator, continuous",
+    "stat": "46.4% of headers, 30 days"
+   },
+   "6": {
+    "mode": "None",
+    "stat": "Relies on others"
+   },
+   "8": {
+    "mode": "None",
+    "stat": "Relies on others"
+   }
+  },
+  "mintAmount": "2.5",
+  "redeemAmount": "1.2",
+  "redeemAddress": "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A",
+  "symbols": {
+   "1": "zXMR-EMB",
+   "5": "zXMR-HBR",
+   "6": "zXMR-LTC",
+   "8": "zXMR-QRY"
+  }
+ }
+}
