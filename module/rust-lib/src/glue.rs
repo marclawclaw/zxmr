@@ -382,6 +382,9 @@ impl Lez for LezClient {
 
     fn account(&self, id: &str) -> Result<Value> {
         let r = modules().lez_core.get_account_public(id).map_err(|e| format!("lez_core: {e}"))?;
+        // Empty for a missing account and for any wallet error alike (FFI
+        // error 1 while no wallet is open, 10 for an account the sequencer
+        // does not have): `Lez::account`'s Null.
         if r.is_empty() {
             return Ok(Value::Null);
         }
@@ -458,19 +461,18 @@ impl ZxmrModuleImpl {
             return None;
         }
         let mut slot = self.check.lock().ok()?;
-        if let Some(c) = slot.as_ref().filter(|c| c.is_for(&self.config) && c.settled()) {
-            return Some(c.clone());
-        }
         let program = crate::hash(&self.config.program_id).ok()?;
-        let c = match verify::check_program(&LezClient { refuse: None }, &program, &self.config) {
+        let c = match verify::kept_or_new(slot.as_ref(), &LezClient { refuse: None }, &program, &self.config) {
             Ok(c) => c,
             Err(e) => {
                 eprintln!("zxmr_module: program check: {e}");
                 return None;
             }
         };
-        if c.settled() && slot.as_ref() != Some(&c) {
-            if c.ok {
+        if slot.as_ref() != Some(&c) {
+            if !c.settled() {
+                eprintln!("zxmr_module: program not checked yet: {}", c.reason);
+            } else if c.ok {
                 eprintln!(
                     "zxmr_module: program {} verified: image id {} ({}), immutable {}{}",
                     c.program,

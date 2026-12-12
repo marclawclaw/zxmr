@@ -84,8 +84,10 @@ pub trait Lez {
         actor_programs: Vec<String>,
     ) -> Result<Value>;
     /// A public account as `get_account_public` returns it:
-    /// `{ nonce, actor_states: [{ program, data }] }`, hex. A missing account
-    /// is `Ok(Value::Null)`.
+    /// `{ nonce, actor_states: [{ program, data }] }`, hex. `Ok(Value::Null)`
+    /// when lez_core answers nothing, which it does for a missing account and
+    /// for a failed read alike (no wallet open, any wallet error): a reader
+    /// that must tell them apart treats `Null` as unread.
     fn account(&self, id: &str) -> Result<Value>;
     /// The time to date a message with, in milliseconds: the wall clock
     /// [`CLOCK_MARGIN_MS`] back, so the block that includes it is stamped
