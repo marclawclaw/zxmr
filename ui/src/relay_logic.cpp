@@ -113,11 +113,29 @@ QList<Method> oracleCalls()
 {
     using A = Arg;
     return {
+        // Reads.
         {kZxmr, QStringLiteral("oracle_status"), {}},
-        {kZxmr, QStringLiteral("oracle_post"), {A::Count, A::Count, A::Text}},
-        {kZxmr, QStringLiteral("oracle_keep_fresh"), {A::Count, A::Count, A::Text}},
-        {kZxmr, QStringLiteral("oracle_stop_keeping"), {A::Count, A::Count}},
+        {kZxmr, QStringLiteral("token_info"), {A::Text}},
+        {kZxmr, QStringLiteral("feed_check"), {A::Text, A::Text}},
+        // Writes (testnet only): a feed is an account, named by its 64 hex digits.
+        {kZxmr, QStringLiteral("feed_create"), {A::Text}},
+        {kZxmr, QStringLiteral("feed_post"), {A::Text, A::Text}},
+        {kZxmr, QStringLiteral("oracle_keep_fresh"), {A::Text, A::Text}},
+        {kZxmr, QStringLiteral("oracle_stop_keeping"), {A::Text}},
     };
+}
+
+// A feed (an account) is 64 hexadecimal digits.
+bool isAccount(const QString &s)
+{
+    static const QRegularExpression hex(QStringLiteral("^[0-9a-fA-F]{64}$"));
+    return hex.match(s).hasMatch();
+}
+
+// A token: `native` (LEZ's native token) or a token definition, 64 hexadecimal digits.
+bool isToken(const QString &s)
+{
+    return s == QStringLiteral("native") || isAccount(s);
 }
 
 // A price: base units of a collateral per XMR, a decimal number of at most 39 digits (a u128),
@@ -216,11 +234,32 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
             return call;
         }
     }
-    if (module == kZxmr && (method == QStringLiteral("oracle_post") || method == QStringLiteral("oracle_keep_fresh"))
-        && !isPrice(call.args[2].toString(), method == QStringLiteral("oracle_keep_fresh"))) {
-        call.error = QStringLiteral("%1: the price is a whole number of base units, more than zero").arg(name);
-        call.args.clear();
-        return call;
+    if (module == kZxmr) {
+        // The oracle's arguments, checked here too: a feed is an account, a token is `native` or
+        // an account, a price is whole base units above zero (empty keeps the configured one).
+        const QString bad = [&]() -> QString {
+            if (method == QStringLiteral("feed_post") || method == QStringLiteral("oracle_keep_fresh")
+                || method == QStringLiteral("oracle_stop_keeping")) {
+                if (!isAccount(call.args[0].toString())) return QStringLiteral("the feed is an account of 64 hexadecimal digits");
+            }
+            if (method == QStringLiteral("feed_post") || method == QStringLiteral("oracle_keep_fresh")) {
+                if (!isPrice(call.args[1].toString(), method == QStringLiteral("oracle_keep_fresh")))
+                    return QStringLiteral("the price is a whole number of base units, more than zero");
+            }
+            if (method == QStringLiteral("feed_create") || method == QStringLiteral("token_info")) {
+                if (!isToken(call.args[0].toString())) return QStringLiteral("the token is \"native\" or a token definition of 64 hexadecimal digits");
+            }
+            if (method == QStringLiteral("feed_check")) {
+                if (!isAccount(call.args[0].toString())) return QStringLiteral("the feed is an account of 64 hexadecimal digits");
+                if (!isToken(call.args[1].toString())) return QStringLiteral("the token is \"native\" or a token definition of 64 hexadecimal digits");
+            }
+            return QString();
+        }();
+        if (!bad.isEmpty()) {
+            call.error = QStringLiteral("%1: %2").arg(name, bad);
+            call.args.clear();
+            return call;
+        }
     }
     if (module == kZxmr && method == QStringLiteral("register_deposit_key_image") && !call.args[1].toString().isEmpty()) {
         call.error = QStringLiteral("%1: no wallet password crosses zXMR's view").arg(name);

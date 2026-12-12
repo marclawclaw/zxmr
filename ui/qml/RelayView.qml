@@ -69,6 +69,7 @@ Item {
         OraclePage {
             id: oracle
             client: view.client
+            onDeployRequested: view.deployRequested()
         }
     }
 }

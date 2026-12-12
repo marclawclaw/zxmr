@@ -1,0 +1,67 @@
+import QtQuick
+import QtQuick.Layouts
+
+import Logos.Theme
+import Logos.Controls
+
+// A labelled text field of a form, with what it is under it and, once there is
+// something wrong with the value, a red outline and a short message
+// (`message`, shown by the form when the field was left or the step was tried).
+// The text is the form's (`text`, in), what is typed goes out as `edited(text)`.
+ColumnLayout {
+    id: root
+
+    property string label: ""
+    property string suffix: ""
+    property string help: ""
+    property string text: ""
+    property string placeholder: ""
+    property string message: ""
+    property bool readOnly: false
+    readonly property alias field: input
+    readonly property alias messageItem: note
+
+    signal edited(string text)
+    signal blurred()
+
+    Layout.fillWidth: true
+    spacing: Theme.spacing.tiny
+
+    LogosText {
+        visible: root.label !== ""
+        text: root.suffix !== "" ? root.label + " (" + root.suffix + ")" : root.label
+        color: Theme.palette.textSecondary
+        wrapMode: Text.Wrap
+        Layout.fillWidth: true
+    }
+    LogosTextField {
+        id: input
+        objectName: root.objectName + "Input"
+        Layout.fillWidth: true
+        readOnly: root.readOnly
+        placeholderText: root.placeholder
+        onTextChanged: if (text !== root.text) root.edited(text)
+        onActiveFocusChanged: if (!activeFocus) root.blurred()
+        ErrorFrame { active: root.message !== "" }
+    }
+    // (a Binding, so a text set from outside is taken as well as one typed)
+    Binding { target: input; property: "text"; value: root.text }
+    LogosText {
+        id: note
+        objectName: root.objectName + "Message"
+        Layout.fillWidth: true
+        visible: root.message !== ""
+        text: root.message
+        color: Theme.palette.error
+        font.pixelSize: Theme.typography.secondaryText
+        wrapMode: Text.Wrap
+    }
+    LogosText {
+        Layout.fillWidth: true
+        visible: root.help !== ""
+        text: root.help
+        color: Theme.palette.textTertiary
+        font.pixelSize: Theme.typography.secondaryText
+        wrapMode: Text.Wrap
+    }
+}

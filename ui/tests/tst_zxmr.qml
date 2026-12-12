@@ -13,6 +13,11 @@ Item {
     width: 1280
     height: 1000
 
+    // The fixture's markets as the client reads them: each collateral's price is its feed's.
+    function pricedMarkets(f) {
+        return Z.withFeedPrices(f.calls.records.market, f.calls.oracle_status)
+    }
+
     function loadFixture() {
         const xhr = new XMLHttpRequest()
         xhr.open("GET", Qt.resolvedUrl("fixtures/demo.json"), false)
@@ -190,7 +195,7 @@ Item {
         function test_vault_limits_and_history() {
             const f = top.loadFixture()
             const recs = f.calls.records
-            const v4 = recs.vault.find(r => r.id === 4), m1 = recs.market.find(r => r.id === 1)
+            const v4 = recs.vault.find(r => r.id === 4), m1 = top.pricedMarkets(f).find(r => r.id === 1)
             const need = Z.vaultRequired(v4, m1)
             verify(need > 0 && need < Z.num(v4.collateral))
             compare(Z.maxWithdraw(v4, m1), Z.num(v4.collateral) - need)
@@ -216,7 +221,7 @@ Item {
         // The mock's numbers: 2.5 XMR at 165.80 USDL, bond 5%, fees 0.3% and 0.1%.
         function test_deposit_quote() {
             const f = top.loadFixture()
-            const m = f.calls.records.market.find(r => r.id === 1), v = f.calls.records.vault.find(r => r.id === 4)
+            const m = top.pricedMarkets(f).find(r => r.id === 1), v = f.calls.records.vault.find(r => r.id === 4)
             const q = Z.depositQuote("2500000000000", v, m)
             compare(q.bond, 20725000)          // 20.725 USDL, rounded up
             compare(q.fee, 1243500)
@@ -231,8 +236,9 @@ Item {
     TestCase {
         name: "CuratePlans"
 
-        function market(f) { return f.calls.records.market.find(m => m.id === 1) }
-        function env(f) { return { now: f.now, names: f.extras.names, meta: f.extras.tokens } }
+        // The records carry no price: each collateral's is its feed's, as the client reads it.
+        function market(f) { return Z.withFeedPrices(f.calls.records.market, f.calls.oracle_status).find(m => m.id === 1) }
+        function env(f) { return { now: f.now, names: f.extras.names, meta: f.extras.tokens, oracle: f.calls.oracle_status } }
 
         // A change of one parameter is a proposal carrying all of them.
         function test_param_is_a_proposal_of_every_parameter() {
@@ -369,22 +375,51 @@ Item {
             verify(C.planUnstake(m, "999999999", env(f)).error.indexOf("More than the stake") === 0)
             compare(C.planRetire(m, 0, env(f)).error, "The stake's token cannot be retired.")
             compare(C.json(C.planRetire(m, 1, env(f))), '{"op":"retire_collateral","market":1,"index":1}')
-            const tok = "11".repeat(32), feed = "22".repeat(32)
+            // A listing names a feed of the price-feed program that prices XMR in the token, and its program.
+            const feeds = f.calls.oracle_status.feeds
+            const fake = feeds[4]   // XMR in a second token that is also called USDL
+            const tok = Z.feedQuote(fake), feed = fake.account, program = fake.program
             const l = C.planList(m, tok, feed, "160", "125", env(f))
-            compare(C.json(l), '{"op":"propose","market":1,"change":{"ListCollateral":{"token":"' + tok + '","feed":"' + feed + '","secure_ratio_bps":16000,"liquidation_ratio_bps":12500}}}')
-            verify(C.planList(m, m.collaterals[0].spec.token, feed, "160", "125", env(f)).error.indexOf("is listed already") > 0)
+            compare(l.error, undefined)
+            compare(C.json(l), '{"op":"propose","market":1,"change":{"ListCollateral":{"token":"' + tok + '","feed":"' + feed + '","feed_program":"' + program + '","secure_ratio_bps":16000,"liquidation_ratio_bps":12500}}}')
+            verify(C.planList(m, m.collaterals[0].spec.token, feed, "160", "125", env(f)).error.indexOf("prices XMR in") >= 0, "a feed of another token")
+            verify(C.planList(m, m.collaterals[0].spec.token, m.collaterals[0].spec.feed, "160", "125", env(f)).error.indexOf("is listed already") > 0)
             compare(C.planList(m, tok, feed, "110", "125", env(f)).error, "The secure ratio is at least the liquidation ratio.")
-            compare(C.json(C.planFeed(m, 1, feed, env(f))), '{"op":"propose","market":1,"change":{"SetFeed":{"index":1,"feed":"' + feed + '"}}}')
+            // The native token is a word, not 64 zeros.
+            compare(C.planList(m, "native", feed, "160", "125", env(f)).error.indexOf("prices XMR in token"), -1)
+            const other = feeds.find(x => x.account === "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413")
+            compare(C.json(C.planFeed(m, 1, other.account, env(f))), '{"op":"propose","market":1,"change":{"SetFeed":{"index":1,"feed":"' + other.account + '","feed_program":"' + other.program + '"}}}')
             compare(C.planFeed(m, 1, m.collaterals[1].spec.feed, env(f)).error, "That is its feed now.")
+            // Not a feed of the program, or one that prices another token.
+            verify(C.planFeed(m, 1, "22".repeat(32), env(f)).error.indexOf("not a feed of the price-feed program") > 0)
+            verify(C.planFeed(m, 1, feed, env(f)).error.indexOf("prices XMR in") >= 0)
+            compare(C.planFeed(m, 1, "abc", env(f)).error, "the price feed is an account of 64 hexadecimal digits.")
         }
 
-        function test_price_is_the_feeds() {
-            const f = top.loadFixture(), m = market(f)
-            const feed = m.collaterals[0].spec.feed
-            verify(C.priceSetter(m, 0, f.personas.curate).indexOf("Only the price feed") === 0)
-            compare(C.priceSetter(m, 0, feed), "")
-            const p = C.planSetPrice(m, 0, "170.5", env(f))
-            compare(C.json(p), '{"op":"set_price","market":1,"index":0,"collateral_per_xmr":170500000}')
+        // set_price is gone: a price is a feed's, which the bridge reads at every use.
+        function test_no_set_price() {
+            verify(C.planSetPrice === undefined)
+            verify(C.priceSetter === undefined)
+        }
+
+        // Prices come from the feeds, matched by account and program, never by symbol.
+        function test_prices_are_the_feeds() {
+            const f = top.loadFixture()
+            const ms = Z.withFeedPrices(f.calls.records.market, f.calls.oracle_status)
+            const m1 = ms.find(m => m.id === 1), m8 = ms.find(m => m.id === 8)
+            compare(m1.collaterals[0].price, { collateral_per_xmr: "165800000", updated_at: 1797069480000 })
+            compare(m1.collaterals[1].price.collateral_per_xmr, "412000000000")
+            compare(m8.collaterals[0].price, undefined, "a feed with no price gives none")
+            compare(Z.priceOf(m8, 0), null)
+            // The records themselves are not touched.
+            compare(f.calls.records.market[0].collaterals[0].price, undefined)
+            // No feed list: no price.
+            compare(Z.priceOf(Z.withFeedPrices(f.calls.records.market, null).find(m => m.id === 1), 0), null)
+            // The same symbol on another token is another feed.
+            const fake = f.calls.oracle_status.feeds[4]
+            compare(Z.feedsFor(f.calls.oracle_status, Z.feedQuote(fake)).map(x => x.account), [fake.account])
+            compare(Z.feedsFor(f.calls.oracle_status, "native").length, 2)
+            compare(Z.feedsFor(f.calls.oracle_status, "0".repeat(64)).length, 2)
         }
 
         // The next duty and when it is due, vault by vault.
@@ -469,6 +504,7 @@ Item {
 
     Component { id: clientComponent; ZxmrClient {} }
     Component { id: mainComponent; Main {} }
+    Component { id: tokenFieldComponent; TokenField { width: 600 } }
 
     TestCase {
         name: "ZxmrClient"
@@ -491,9 +527,10 @@ Item {
             // configured, then what zxmr_module verified.
             compare(calls.slice(0, 6), ["get_config", "state", "monero_attestation_module.get_config",
                                         "monero_attestation_module.attestation ", "verification", "records"])
-            compare(calls.slice(6, 10).sort(), ["token 1 ", "token 5 ", "token 6 ", "token 8 "])
+            // The feeds (each collateral's price), then each market's token.
+            compare(calls.slice(6, 11).sort(), ["oracle_status", "token 1 ", "token 5 ", "token 6 ", "token 8 "])
             // Then each listed collateral as this account holds it.
-            compare(calls.slice(10).sort(), ["collateral 1 0 ", "collateral 1 1 ", "collateral 5 0 ",
+            compare(calls.slice(11).sort(), ["collateral 1 0 ", "collateral 1 1 ", "collateral 5 0 ",
                                              "collateral 6 0 ", "collateral 8 0 "])
             compare(c.attestationProgram, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
             compare(c.attestation.chain.tip.height, 3412086)
@@ -522,7 +559,8 @@ Item {
             tryVerify(() => done !== null, 5000)
             compare(done, "")
             compare(calls[0][0], "configure")
-            compare(JSON.parse(calls[0][1][0]), cfg)
+            // zxmr_module's other settings (the feed program among them) are kept.
+            compare(JSON.parse(calls[0][1][0]), Object.assign({}, c.config, cfg))
             compare(calls[1][0], "monero_attestation_module.configure")
             compare(JSON.parse(calls[1][1][0]), {
                 network: "stagenet",
@@ -710,8 +748,9 @@ Item {
                 "monero_attestation_module.relayer", "monero_attestation_module.stake",
                 "monero_node_module.get_node_config", "monero_node_module.set_node_config", "monero_node_module.get_info",
                 "monero_node_module.raw_json_rpc",
-                // The testnet oracle's group.
-                "zxmr_module.oracle_status", "zxmr_module.oracle_post", "zxmr_module.oracle_keep_fresh", "zxmr_module.oracle_stop_keeping"
+                // The price feeds' group.
+                "zxmr_module.oracle_status", "zxmr_module.feed_create", "zxmr_module.feed_post", "zxmr_module.oracle_keep_fresh",
+                "zxmr_module.oracle_stop_keeping", "zxmr_module.token_info", "zxmr_module.feed_check"
             ]
             function callModule(callId, module, method, argsJson, timeoutMs) {
                 sent = sent.concat([{ id: callId, module: module, method: method, args: JSON.parse(argsJson), timeoutMs: timeoutMs }])
@@ -724,12 +763,10 @@ Item {
                 if (module === "zxmr_module")
                     v = method === "token" ? fixture.calls.token[String(args[0])]
                       : method === "collateral" ? (fixture.calls.collateral[String(args[0])] || {})[String(args[1])]
-                      : method === "oracle_status" && fixture.calls.oracle_status.byAccount
-                        ? fixture.calls.oracle_status.byAccount[fixture.calls.get_config.account] || fixture.calls.oracle_status.byAccount["*"]
                       : fixture.calls[method]
                 else
                     v = (fixture.modules[module] || {})[method]
-                if (v && v.byArg !== undefined && v.answers) v = v.answers[String(args[v.byArg])]
+                if (v && v.byArg !== undefined && v.answers) v = v.answers[[].concat(v.byArg).map(i => String(args[i])).join("|")]
                 if (method === "configure") v = null
                 if (v === undefined) return JSON.stringify({ ok: false, error: "not in the fixture" })
                 // A refusal, as the module answers one.
@@ -1527,8 +1564,11 @@ Item {
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.disputes"), 2000)
         }
 
-        // ── The testnet oracle (Relay · Oracle) ─────────────────────────
+        // ── The price feeds (Relay · Oracle) ────────────────────────────
 
+        // The fixture's feeds, in order: 0 XMR/USDL (this feed persona's, markets 1 and 5), 1 XMR/LGO
+        // (its, kept fresh, markets 1 and 6), 2 XMR/USDL (its, no price, market 8), 3 XMR/LGO posted by
+        // quarry.lez, 4 XMR in another token that is also called USDL, posted by harbor.lez.
         function oracleView(persona) {
             const f = top.loadFixture()
             if (persona) f.calls.get_config.account = f.personas[persona]
@@ -1537,14 +1577,14 @@ Item {
             return view
         }
 
-        // The sidebar's fourth Relay page opens it, and only it reads the feeds.
+        // The sidebar's fourth Relay page opens it; the feeds are read with every refresh (the markets' prices are theirs) and again as it shows.
         function test_oracle_is_a_relay_page() {
             const view = loaded(top.loadFixture())
             const calls = []
             view.client.calling.connect((m, a) => calls.push(m))
+            verify(view.client.oracle !== null, "read with the markets")
             mouseClick(findChild(view, "sideRole3"))
-            compare(view.client.oracle, null)
-            verify(calls.indexOf("oracle_status") < 0, "not read while another page shows")
+            verify(calls.indexOf("oracle_status") < 0, "not read again while another page shows")
             clickPage(view, "sidePage3")
             compare(view.page, 3)
             verify(findChild(view, "sidePage3").current)
@@ -1553,30 +1593,55 @@ Item {
         }
 
         // Testnet only, said before anything else, whatever the account.
-        function test_oracle_says_testnet_only_data() { return [{ tag: "feed", persona: "feed" }, { tag: "not a feed", persona: null }] }
+        function test_oracle_says_testnet_only_data() { return [{ tag: "feed", persona: "feed" }, { tag: "not the poster", persona: null }] }
         function test_oracle_says_testnet_only(row) {
             const view = oracleView(row.persona)
             const banner = findChild(view, "oracleBanner")
             tryVerify(() => banner.visible, 1000)
             compare(banner.title, "Testnet only")
-            verify(banner.message.indexOf("typed in by the feed's operator") >= 0, banner.message)
-            verify(banner.message.indexOf("not market prices") >= 0, banner.message)
+            verify(banner.message.indexOf("one person's typed-in price") >= 0, banner.message)
+            verify(banner.message.indexOf("not a market price") >= 0, banner.message)
             verify(banner.message.indexOf("real price oracle") >= 0, banner.message)
         }
 
-        // An account that is no market's feed: said so, and why.
-        function test_oracle_account_is_no_feed() {
-            const view = oracleView(null)
-            tryVerify(() => view.client.oracle !== null, 2000)
-            const card = findChild(view, "oracleNoFeeds")
-            tryVerify(() => card.visible, 1000)
-            verify(card.title.indexOf("no market's price feed") >= 0)
-            verify(card.subtitle.indexOf("curator names the price feed") >= 0, card.subtitle)
+        // No price-feed program: said, and the Deploy page is pointed to; nothing can be made.
+        function test_oracle_without_a_feed_program() {
+            const f = top.loadFixture()
+            f.calls.oracle_status.program = null
+            f.calls.oracle_status.feeds = []
+            const view = loaded(f)
+            view.show("oracle")
+            const card = findChild(view, "oracleNoProgram")
+            tryVerify(() => card.visible, 2000)
+            verify(card.title.indexOf("No price-feed program") >= 0)
+            verify(card.subtitle.indexOf("Deploy page") >= 0, card.subtitle)
+            verify(!findChild(view, "oracleNoFeeds").visible)
             verify(!findChild(view, "oracleFeedsCard").visible)
-            verify(!findChild(view, "oraclePostCard").visible)
+            const create = findChild(view, "oracleCreate")
+            verify(!create.possible)
+            verify(create.reason.indexOf("deploy it on the Deploy page") >= 0, create.reason)
+            const asked = []
+            findChild(view, "relayView").deployRequested.connect(() => asked.push(true))
+            findChild(view, "oracleOpenDeploy").clicked()
+            compare(asked.length, 1)
         }
 
-        // The feeds an account posts for: one row each, with the price, its age and its state.
+        // A program with no feed yet: said, with where to make one.
+        function test_oracle_no_feed_yet() {
+            const f = top.loadFixture()
+            f.calls.oracle_status.feeds = []
+            const view = loaded(f)
+            view.show("oracle")
+            const card = findChild(view, "oracleNoFeeds")
+            tryVerify(() => card.visible, 2000)
+            verify(card.title.indexOf("No price feed yet") >= 0)
+            verify(!findChild(view, "oracleNoProgram").visible)
+            verify(!findChild(view, "oracleFeedsCard").visible)
+            verify(!findChild(view, "oraclePostCard").visible)
+            verify(findChild(view, "oracleCreateCard").visible)
+        }
+
+        // Every feed is listed: its pair by asset id, price, age, state, poster and the markets using it.
         function test_oracle_lists_the_feeds() {
             const view = oracleView("feed")
             const page = findChild(view, "oraclePage")
@@ -1587,22 +1652,28 @@ Item {
             const f = page.feeds
             compare(page.priceText(f[0]), "165.8 USDL")
             compare(page.priceText(f[1]), "412 LGO")
-            compare(page.priceText(f[4]), "—")
+            compare(page.priceText(f[2]), "—")
             compare(page.ageText(f[0]), "2 min ago")
-            compare(page.ageText(f[4]), "never set")
+            compare(page.ageText(f[2]), "never set")
             compare(page.stateText(f[0]), "Fresh")
-            compare(page.stateText(f[4]), "No price: deposits refused")
-            compare(page.collateralName(f[0]), "USDL")
-            compare(page.collateralName(f[1]), "LGO (native)")
+            compare(page.stateText(f[2]), "No price: deposits refused")
+            compare(page.pairName(f[0]), "XMR / USDL")
+            compare(page.pairName(f[1]), "XMR / LGO (native)")
+            compare(page.posterText(f[0]), "You")
+            compare(page.posterText(f[3]), "quarry.lez · 1159…7bc9")
+            compare(page.usedText(f[0]), "Markets 1, 5")
+            compare(page.usedText(f[1]), "Markets 1, 6")
+            compare(page.usedText(f[2]), "Market 8")
+            compare(page.usedText(f[3]), "No market yet")
             compare(findChild(view, "oracleTable").model.count, 5)
+            compare(findChild(view, "oracleTable").model.get(4).pair, "XMR / USDL")
         }
 
-        // Past max_price_age a feed is stale, and says deposits are refused.
+        // Past the age the markets allow a feed is stale, and says deposits are refused.
         function test_oracle_stale_feed() {
             const f = top.loadFixture()
             f.calls.get_config.account = f.personas.feed
-            const byAccount = f.calls.oracle_status.byAccount
-            const feed = byAccount[f.personas.feed].feeds[0]
+            const feed = f.calls.oracle_status.feeds[0]
             feed.state = "stale"
             feed.ageMs = 3 * 3600000
             const view = loaded(f)
@@ -1636,7 +1707,7 @@ Item {
             compare(page.fromBase("165800000", 0), "165,800,000")
         }
 
-        // Post price: edit, confirm, then the call, with the price in base units.
+        // Post price: edit, confirm, then the call to the feed's account, with the price in base units.
         function test_oracle_post() {
             const view = oracleView("feed")
             const page = findChild(view, "oraclePage")
@@ -1645,13 +1716,16 @@ Item {
             const post = findChild(view, "oraclePost0")
             // The price the feed has, to edit.
             compare(field.text, "165.8")
-            verify(post.enabled)
+            verify(post.possible)
             field.text = "abc"
-            verify(!post.enabled)
+            verify(!post.possible)
+            compare(post.reason, "A number above zero, with at most 6 decimals.")
+            compare(findChild(view, "oracleReason0").text, post.reason, "the reason is next to the button")
             field.text = ""
-            verify(!post.enabled)
+            verify(!post.possible)
+            compare(post.reason, "Type a price first.")
             field.text = "170.5"
-            verify(post.enabled)
+            verify(post.possible)
 
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
@@ -1660,22 +1734,44 @@ Item {
             tryVerify(() => dialog.opened, 2000)
             verify(dialog.message.indexOf("170.5 USDL") >= 0, dialog.message)
             verify(dialog.message.indexOf("170,500,000 base units") >= 0, dialog.message)
-            verify(dialog.message.indexOf("market 1") >= 0, dialog.message)
+            verify(dialog.message.indexOf("markets 1, 5") >= 0, dialog.message)
             verify(dialog.message.indexOf("not a market's") >= 0, dialog.message)
-            compare(calls.filter(c => c[0] === "oracle_post").length, 0, "nothing is sent before the person confirms")
+            compare(calls.filter(c => c[0] === "feed_post").length, 0, "nothing is sent before the person confirms")
             dialog.rightActions[0].clicked()
-            tryVerify(() => calls.some(c => c[0] === "oracle_post"), 2000)
-            compare(calls.filter(c => c[0] === "oracle_post")[0][1], [1, 0, "170500000"])
+            tryVerify(() => calls.some(c => c[0] === "feed_post"), 2000)
+            compare(calls.filter(c => c[0] === "feed_post")[0][1], [page.feeds[0].account, "170500000"])
             tryVerify(() => !dialog.visible, 2000)
             // The feeds are read again.
             tryVerify(() => calls.filter(c => c[0] === "oracle_status").length > 0, 2000)
+            compare(calls.filter(c => c[0] === "oracle_post").length, 0)
+        }
+
+        // A feed this account does not post is listed, greyed out, with why: its price, post and keep-fresh are off.
+        function test_oracle_others_feeds_are_greyed_out() {
+            const view = oracleView("feed")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            for (const i of [3, 4]) {
+                const post = findChild(view, "oraclePost" + i)
+                verify(!post.possible, "feed " + i)
+                verify(post.reason.indexOf("Only the feed's poster") === 0, post.reason)
+                compare(findChild(view, "oracleReason" + i).text, post.reason)
+                verify(!findChild(view, "oraclePrice" + i).enabled)
+                verify(!findChild(view, "oracleKeep" + i).enabled)
+            }
+            verify(findChild(view, "oraclePost3").reason.indexOf("quarry.lez") > 0)
+            verify(findChild(view, "oraclePost0").possible)
+            // Without being a poster at all, no feed can be posted.
+            const other = oracleView(null)
+            tryVerify(() => findChild(other, "oraclePage").feeds.length === 5, 2000)
+            for (let i = 0; i < 5; ++i) verify(!findChild(other, "oraclePost" + i).possible)
         }
 
         // A refused post stays in the dialog, with the module's reason.
         function test_oracle_post_refused() {
             const f = top.loadFixture()
             f.calls.get_config.account = f.personas.feed
-            f.calls.oracle_post = { error: "refused: Unauthorized" }
+            f.calls.feed_post = { error: "refused: Unauthorized" }
             const view = loaded(f)
             view.show("oracle")
             const page = findChild(view, "oraclePage")
@@ -1705,12 +1801,12 @@ Item {
             off.checked = true
             off.toggled()
             tryVerify(() => calls.some(c => c[0] === "oracle_keep_fresh"), 2000)
-            compare(calls.filter(c => c[0] === "oracle_keep_fresh")[0][1], [1, 0, "171000000"])
+            compare(calls.filter(c => c[0] === "oracle_keep_fresh")[0][1], [page.feeds[0].account, "171000000"])
             // Turned off.
             on.checked = false
             on.toggled()
             tryVerify(() => calls.some(c => c[0] === "oracle_stop_keeping"), 2000)
-            compare(calls.filter(c => c[0] === "oracle_stop_keeping")[0][1], [1, 1])
+            compare(calls.filter(c => c[0] === "oracle_stop_keeping")[0][1], [page.feeds[1].account])
             // With no price typed, it is the module's to choose (the one it keeps, else LEZ's).
             wait(50)
             tryVerify(() => findChild(view, "oracleKeep2") !== null, 2000)
@@ -1719,7 +1815,45 @@ Item {
             third.checked = true
             third.toggled()
             tryVerify(() => calls.filter(c => c[0] === "oracle_keep_fresh").length === 2, 2000)
-            compare(calls.filter(c => c[0] === "oracle_keep_fresh")[1][1], [5, 0, ""])
+            compare(calls.filter(c => c[0] === "oracle_keep_fresh")[1][1], [page.feeds[2].account, ""])
+        }
+
+        // Create a feed: XMR is the base; the quote is the shared token control. LGO (native) is a choice, not 64 zeros.
+        function test_oracle_create_a_feed() {
+            const view = oracleView(null)
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            const create = findChild(view, "oracleCreate")
+            const quote = findChild(view, "feedQuote")
+            compare(quote.kind, 0)
+            verify(create.possible, create.reason)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            create.clicked()
+            tryVerify(() => calls.some(c => c[0] === "feed_create"), 2000)
+            compare(calls.filter(c => c[0] === "feed_create")[0][1], ["native"])
+            tryVerify(() => findChild(view, "oracleCreateNote").visible, 2000)
+            // A token of the token program: its details first, then the feed.
+            quote.kind = 1
+            verify(!create.possible)
+            compare(create.reason, "Enter the token's definition account.")
+            quote.setAddress("fc5d9b3a" + "b639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d")
+            tryVerify(() => quote.loaded, 2000)
+            verify(create.possible, create.reason)
+            create.clicked()
+            tryVerify(() => calls.filter(c => c[0] === "feed_create").length === 2, 2000)
+            compare(calls.filter(c => c[0] === "feed_create")[1][1], ["fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"])
+        }
+
+        // One feed per account and token: a second is said to exist, not made.
+        function test_oracle_create_refuses_a_duplicate() {
+            const view = oracleView("feed")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            const create = findChild(view, "oracleCreate")
+            verify(!create.possible)
+            verify(create.reason.indexOf("You already post a feed of XMR in LGO (native)") === 0, create.reason)
+            compare(findChild(view, "oracleCreateReason").text, create.reason)
         }
 
         // A module without the oracle says so; the banner stays.
@@ -3168,8 +3302,8 @@ Item {
             compare(findChild(bal, "stakeRow").alsoButton.reason, reason)
             compare(findChild(page, "executeChange24").reason, reason)
             compare(findChild(page, "cancelChange22").reason, reason)
-            // The price is the feed's, not the curator's: it says so.
-            verify(findChild(page, "collateral0").thirdButton.reason.indexOf("Only the price feed (c8bc…5413) sets this price") === 0)
+            // No price is set here any more: a price is its feed's (Relay · Oracle).
+            verify(findChild(page, "collateral0").showThird === false)
             // Hovering a greyed-out button shows why.
             const b = findChild(page, "param_curator_fee_bps").editButton
             reveal(page, b)
@@ -3237,18 +3371,6 @@ Item {
             closeDialog(page.dialog)
         }
 
-        // A price feed account sees its action open.
-        function test_the_feed_may_set_its_price() {
-            const f = fixtureFor("curate")
-            f.calls.records.market[0].collaterals[1].spec.feed = f.personas.curate
-            const view = loaded(f)
-            view.show("curate/parameters")
-            const page = findChild(view, "curateParametersPage")
-            const row = findChild(page, "collateral1")
-            compare(row.thirdButton.possible, true)
-            compare(findChild(page, "collateral0").thirdButton.possible, false)
-        }
-
         // The Operators page: vault duties, with the reason and the time when one is not open yet.
         function test_vault_duties() {
             const f = fixtureFor("curate")
@@ -3312,7 +3434,7 @@ Item {
             verify(dlg.sendButton.enabled)
             closeDialog(dlg)
             // Approving a new operator waits out the timelock.
-            mouseClick(findChild(page, "approveOperator").button)
+            findChild(page, "approveOperator").clicked()
             tryVerify(() => dlg.opened, 2000)
             dlg.field("operator").text = "ab".repeat(32)
             dlg.field("cap").text = "250"
@@ -3388,8 +3510,49 @@ Item {
             verify(findChild(page, "executeChange25"))
         }
 
-        // Opening a market: every parameter in the form, the attestation read when
-        // Review is pressed, the exact instruction in the confirmation.
+        // Every text under an item.
+        function allText(item) {
+            let out = item.text !== undefined ? String(item.text) : ""
+            for (let i = 0; i < item.children.length; ++i) out += " " + allText(item.children[i])
+            return out
+        }
+
+        // A part of the open wizard (its body is the dialog's, not the view's child).
+        function wz(view, name) {
+            return findChild(findChild(view, "curateDashboardPage").wizard.body, name)
+        }
+
+        // The wizard, to its review: the native collateral and its feed, the defaults, a stake and a cap.
+        function openedMarketDialog(view, cap) {
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.canGoOn, 2000)
+            w.nextButton.clicked()
+            compare(w.step, 1)
+            w.nextButton.clicked()
+            compare(w.step, 2)
+            wz(view, "wizStake").field.text = "50"
+            if (cap !== undefined) wz(view, "wizCap").field.text = cap
+            tryVerify(() => w.canGoOn, 1000)
+            w.nextButton.clicked()
+            tryVerify(() => w.step === 3, 2000)
+            return w
+        }
+
+        // The feed picker of collateral `i`: the option whose account is `account`.
+        function pickFeed(view, i, account) {
+            const box = wz(view, "wizFeed" + i)
+            tryVerify(() => box.options.some(o => o.value === account), 1000)
+            const at = box.options.findIndex(o => o.value === account)
+            box.currentIndex = at
+            box.activated(at)
+        }
+
+        // Opening a market: the wizard's three steps, the attestation read when
+        // Review is pressed, the exact instruction in the review.
         function test_open_a_market() {
             const view = loaded(fixtureFor("curate"))
             view.show("curate")
@@ -3399,57 +3562,65 @@ Item {
             view.client.calling.connect((m, a) => { if (m === "attestation_choice") asked.push(a) })
             compare(page.openButton.possible, true)
             page.openButton.clicked()
-            tryVerify(() => page.dialog.opened, 2000)
-            const d = page.dialog
-            compare(d.field("program").text, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
-            compare(d.field("image").text, "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72")
-            compare(d.field("network").text, "Mainnet")
-            for (const g of C.PARAMS) for (const f of g.items) verify(d.field("p_" + f.key), f.key)
-            compare(d.planOk, false)
-            d.field("c1_token").text = "00".repeat(32)
-            d.field("stake").text = "50000000000"
-            d.field("cap").text = "100"
-            compare(d.planOk, true)
-            d.nextButton.clicked()
-            tryVerify(() => d.step === "confirm", 2000)
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            compare(w.step, 0)
+            // The attestation of Settings is the default.
+            compare(wz(view, "wizAttKind").currentIndex, 0)
+            compare(w.settingsAtt.program, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
+            compare(w.settingsAtt.image, "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72")
+            compare(w.settingsAtt.network, "Mainnet")
+            // Step 2 holds every parameter, prefilled.
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.canGoOn, 2000)
+            w.nextButton.clicked()
+            for (const g of C.PARAMS) for (const f of g.items) {
+                verify(wz(view, "wiz_p_" + f.key), f.key)
+                compare(wz(view, "wiz_p_" + f.key).field.text, C.paramInput(f, C.DEFAULT_PARAMS[f.key]))
+            }
+            w.nextButton.clicked()
+            wz(view, "wizStake").field.text = "50"
+            wz(view, "wizCap").field.text = "100"
+            tryVerify(() => w.canGoOn, 1000)
+            w.nextButton.clicked()
+            tryVerify(() => w.step === 3, 2000)
             compare(asked.length, 1)
             compare(asked[0], ["813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72", "100000000000000"])
-            const ix = JSON.parse(d.instruction)
+            const ix = JSON.parse(w.summaryItem.instruction)
             compare(ix.op, "open_market")
             compare(ix.network, "Mainnet")
             compare(ix.stake_index, 0)
             compare(ix.stake, 50000000000)
             compare(ix.collaterals.length, 1)
             compare(ix.collaterals[0].secure_ratio_bps, 15000)
+            // The listing names its feed and the program that owns it.
+            compare(ix.collaterals[0].feed, nativeFeed(view))
+            compare(ix.collaterals[0].feed_program, view.client.oracle.program)
+            compare(ix.collaterals[0].token, "0".repeat(64))
             compare(ix.attestation.config, "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc")
             compare(ix.params.timelock, 259200000)
             compare(ix.params.min_amount, 1000000000)
-            verify(d.effectItem.text.indexOf("at once") > 0)
+            verify(w.summaryItem.effectItem.text.indexOf("at once") > 0)
             // The token is named by the id the market takes: made first.
-            verify(d.shown.createToken)
-            verify(d.shown.caveats.some(c => c.indexOf("token is created first") >= 0))
+            verify(w.frozen.createToken)
+            verify(w.frozen.caveats.some(c => c.indexOf("token is created first") >= 0))
             const order = []
             view.client.calling.connect((m, a) => { if (["state", "create_token", "submit"].indexOf(m) >= 0) order.push([m, m === "submit" ? "" : a]) })
-            mouseClick(d.sendButton)
+            mouseClick(w.sendButton)
             tryVerify(() => sent.length === 1, 2000)
             compare(order.map(o => o[0]).slice(0, 3), ["state", "create_token", "submit"])
             compare(order[1][1], [24])
             verify(sent[0].indexOf('"op":"open_market"') === 1)
             verify(sent[0].indexOf('"min_amount":1000000000') > 0)
-            closeDialog(d)
+            // Opened: the draft is gone.
+            tryVerify(() => w.step === 4, 2000)
+            compare(view.client.marketDraft, null)
+            closeDialog(w)
+            compare(page.openButton.text, "Open a market")
         }
 
-        function openedMarketDialog(view) {
-            const page = findChild(view, "curateDashboardPage")
-            page.openButton.clicked()
-            tryVerify(() => page.dialog.opened, 2000)
-            const d = page.dialog
-            d.field("c1_token").text = "00".repeat(32)
-            d.field("stake").text = "50000000000"
-            d.nextButton.clicked()
-            tryVerify(() => d.step === "confirm", 2000)
-            return d
-        }
+        // The fixture's feed of XMR in LGO that this account posts.
+        function nativeFeed(view) { return view.client.feeds[1].account }
 
         // A token that was made already (a market that did not open, or another
         // curator's) is used; any other refusal stops before the market is sent.
@@ -3462,7 +3633,7 @@ Item {
             let d = openedMarketDialog(view)
             mouseClick(d.sendButton)
             tryVerify(() => sent.length === 1, 2000)
-            d.close()
+            closeDialog(d)
 
             const g = fixtureFor("curate")
             g.calls.create_token = { error: "lez_core: the account holds no LEZ" }
@@ -3475,7 +3646,7 @@ Item {
             compare(d.sendError, "The market's token was not created: lez_core: the account holds no LEZ")
             compare(sent2.length, 0)
             verify(!d.sending)
-            d.close()
+            closeDialog(d)
         }
 
         // Another market took the id in between: said, with what to do.
@@ -3486,17 +3657,19 @@ Item {
             view.show("curate")
             const d = openedMarketDialog(view)
             mouseClick(d.sendButton)
-            tryVerify(() => d.step === "sent", 2000)
+            tryVerify(() => d.step === 4, 2000)
             verify(d.sentNote.indexOf("The market took id 25, but its token was made for market 24") === 0)
-            d.close()
+            closeDialog(d)
         }
 
         function test_open_a_market_refusals() {
             const f = fixtureFor("curate")
             const view = loaded(f)
-            const env = { now: view.client.now, names: {}, meta: {}, source: null }
+            const feeds = view.client.feeds
+            const env = { now: view.client.now, names: {}, meta: view.client.tokenMeta, source: null, oracle: view.client.oracle }
+            const nat = feeds[1].account, usdl = feeds[0].account, fakeFeed = feeds[4]
             const base = { program: "ab".repeat(32), image: "cd".repeat(32), cap: "", network: "Mainnet", stake_in: "1", stake: "5",
-                           c1_token: "00".repeat(32), c1_feed: "ef".repeat(32), c1_secure: "150", c1_liq: "120", c2_token: "" }
+                           c1_token: "native", c1_feed: nat, c1_secure: "150", c1_liq: "120", c2_token: "" }
             for (const g of C.PARAMS) for (const p of g.items) base["p_" + p.key] = C.paramInput(p, C.DEFAULT_PARAMS[p.key])
             verify(C.planOpenMarket(base, env, null).error === undefined)
             const bad = (change) => C.planOpenMarket(Object.assign({}, base, change), env, null).error
@@ -3506,15 +3679,383 @@ Item {
             verify(bad({ stake_in: "2" }).indexOf("collateral 1") > 0)
             verify(bad({ stake: "0" }).length > 0)
             verify(bad({ p_curator_fee_bps: "50" }).indexOf("curator fee is at most") >= 0)
-            verify(bad({ c2_token: "00".repeat(32), c2_feed: "ef".repeat(32), c2_secure: "150", c2_liq: "120" }).indexOf("listed once") > 0)
-            const two = C.planOpenMarket(Object.assign({}, base, { c2_token: "11".repeat(32), c2_feed: "ef".repeat(32), c2_secure: "150", c2_liq: "120", stake_in: "2" }), env, null)
+            // The feed: an account of the program, pricing XMR in that token, compared by id.
+            verify(bad({ c1_feed: "" }).indexOf("price feed is an account") > 0)
+            verify(bad({ c1_feed: "ef".repeat(32) }).indexOf("not a feed of the price-feed program") > 0)
+            verify(bad({ c1_feed: usdl }).indexOf("prices XMR in") > 0, "a USDL feed for the native token")
+            verify(bad({ c1_token: Z.feedQuote(fakeFeed), c1_feed: usdl }).indexOf("prices XMR in") > 0, "same symbol, another token")
+            compare(C.planOpenMarket(Object.assign({}, base, { c1_token: Z.feedQuote(fakeFeed), c1_feed: fakeFeed.account }), env, null).error, undefined)
+            verify(bad({ c2_token: "native", c2_feed: nat, c2_secure: "150", c2_liq: "120" }).indexOf("listed once") > 0)
+            const two = C.planOpenMarket(Object.assign({}, base, { c2_token: Z.feedQuote(feeds[0]), c2_feed: usdl, c2_secure: "150", c2_liq: "120", stake_in: "2" }), env, null)
+            compare(two.error, undefined)
             compare(two.ix.collaterals.length, 2)
             compare(two.ix.stake_index, 1)
+            compare(two.ix.collaterals[1].feed_program, feeds[0].program)
+        }
+
+        // The wizard's first step: a greyed Next says what is missing, the field is marked
+        // once the person pressed it, and a feed of that token lets it go on.
+        function test_wizard_reasons_and_marks() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            verify(!w.nextButton.enabled)
+            compare(w.reasonItem.text, "Needed before going on: price feed for collateral 1.")
+            verify(w.reasonItem.visible)
+            // Nothing is marked before the person tried or left the field.
+            verify(!wz(view, "wizFeedProblem0").visible)
+            mouseClick(w.nextButton)
+            tryVerify(() => w.tried, 1000)
+            tryVerify(() => wz(view, "wizFeedProblem0").visible, 1000)
+            compare(wz(view, "wizFeedProblem0").text, "Choose the feed that prices XMR in this token.")
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.nextButton.enabled, 2000)
+            verify(!w.reasonItem.visible)
+            verify(!wz(view, "wizFeedProblem0").visible)
+            // The review of a feed names it: its pair, price and age.
+            verify(/XMR \/ LGO \(native\)/.test(wz(view, "wizFeedLine0").text))
+            verify(/412,000,000,000 base units per XMR/.test(wz(view, "wizFeedLine0").text))
+            // A second collateral lists the tokens' feeds, named in the reason.
+            wz(view, "wizAddCollateral").clicked()
+            tryVerify(() => wz(view, "wizToken1"), 1000)
+            verify(!w.nextButton.enabled)
+            verify(/token for collateral 2/.test(w.reasonItem.text), w.reasonItem.text)
+            verify(/price feed for collateral 2/.test(w.reasonItem.text), w.reasonItem.text)
+            closeDialog(w)
+        }
+
+        // The feeds offered for a token are those of XMR in that token, by its account:
+        // another token with the same symbol is not the same.
+        function test_wizard_feeds_are_filtered_by_token_id() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            const feeds = view.client.feeds
+            const realUsdl = Z.feedQuote(feeds[0]), lookalike = Z.feedQuote(feeds[4])
+            verify(realUsdl !== lookalike)
+            const tf = wz(view, "wizToken0")
+            tf.kind = 1
+            tf.setAddress(realUsdl)
+            tryVerify(() => tf.loaded, 2000)
+            const box = wz(view, "wizFeed0")
+            tryVerify(() => box.options.length > 1, 1000)
+            const offered = box.options.map(o => o.value).filter(v => v !== "")
+            compare(offered.sort(), [feeds[0].account, feeds[2].account].sort())
+            tf.setAddress(lookalike)
+            tryVerify(() => tf.loaded && tf.tokenId === lookalike, 2000)
+            tryVerify(() => box.options.some(o => o.value === feeds[4].account), 1000)
+            compare(box.options.map(o => o.value).filter(v => v !== ""), [feeds[4].account])
+            // A feed picked, then the token changed to another of the same name: refused by id.
+            pickFeed(view, 0, feeds[4].account)
+            tryVerify(() => w.canGoOn, 2000)
+            tf.setAddress(realUsdl)
+            tryVerify(() => tf.loaded && tf.tokenId === realUsdl, 2000)
+            verify(!w.canGoOn)
+            tryVerify(() => /prices XMR in token fc5d/.test(w.problems.map(p => p.message).join(" ")) || /prices XMR in/.test(w.problems.map(p => p.message).join(" ")), 1000)
+            w.tried = true
+            verify(wz(view, "wizFeedProblem0").visible)
+            closeDialog(w)
+        }
+
+        // Collaterals: a "+" adds, each can be removed, never below one.
+        function test_wizard_collaterals_add_and_remove() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            const rm = wz(view, "wizRemove0")
+            verify(!rm.possible)
+            compare(rm.reason, "A market lists at least one collateral.")
+            verify(rm.reasonText.visible)
+            wz(view, "wizAddCollateral").clicked()
+            tryVerify(() => wz(view, "wizToken1"), 1000)
+            compare(w.draft.rows.length, 2)
+            verify(wz(view, "wizRemove0").possible)
+            wz(view, "wizRemove0").clicked()
+            tryVerify(() => wz(view, "wizToken1") === null, 1000)
+            compare(w.draft.rows.length, 1)
+            verify(!wz(view, "wizRemove0").possible)
+            // The stake follows a removed row.
+            compare(w.draft.stakeId, w.draft.rows[0].id)
+            closeDialog(w)
+        }
+
+        // Two collaterals, the stake in the second: the instruction and the conversions.
+        function test_wizard_two_collaterals_stake_and_conversions() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            const feeds = view.client.feeds
+            pickFeed(view, 0, nativeFeed(view))
+            wz(view, "wizAddCollateral").clicked()
+            tryVerify(() => wz(view, "wizToken1"), 1000)
+            const tf = wz(view, "wizToken1")
+            tf.kind = 1
+            tf.setAddress(Z.feedQuote(feeds[0]))
+            tryVerify(() => tf.loaded, 2000)
+            pickFeed(view, 1, feeds[0].account)
+            tryVerify(() => w.canGoOn, 2000)
+            wz(view, "wizStakeIn1").clicked()
+            compare(w.draft.stakeId, w.draft.rows[1].id)
+            w.nextButton.clicked()
+            compare(w.step, 1)
+            compare(wz(view, "wizSecure1").field.text, "150")
+            w.nextButton.clicked()
+            compare(w.step, 2)
+            // The stake token (USDL, no decimals) is in base units: 165.8 USDL's worth is 1 XMR.
+            wz(view, "wizStake").field.text = "165800000"
+            tryVerify(() => /About 1 XMR/.test(wz(view, "wizStakeXmr").text), 1000)
+            verify(/covers up to/.test(wz(view, "wizStakeCovers").text))
+            wz(view, "wizCap").field.text = "2"
+            tryVerify(() => /About 331,600,000 base units/.test(wz(view, "wizCapStake").text), 1000)
+            w.nextButton.clicked()
+            tryVerify(() => w.step === 3, 2000)
+            const ix = JSON.parse(w.summaryItem.instruction)
+            compare(ix.collaterals.length, 2)
+            compare(ix.stake_index, 1)
+            compare(ix.stake, 165800000)
+            compare(ix.collaterals[1].token, Z.feedQuote(feeds[0]))
+            compare(ix.collaterals[1].feed, feeds[0].account)
+            compare(ix.collaterals[1].feed_program, view.client.oracle.program)
+            closeDialog(w)
+        }
+
+        // The stake in LGO, with 9 decimals: shown in XMR at the feed's price, the cap in LGO.
+        function test_wizard_conversions_native() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.canGoOn, 2000)
+            w.nextButton.clicked()
+            w.nextButton.clicked()
+            compare(w.step, 2)
+            verify(!w.nextButton.enabled)
+            compare(w.reasonItem.text, "Needed before going on: stake.")
+            wz(view, "wizStake").field.text = "412"
+            tryVerify(() => /About 1 XMR at the feed's price/.test(wz(view, "wizStakeXmr").text), 1000)
+            wz(view, "wizCap").field.text = "2"
+            tryVerify(() => /About 824 LGO/.test(wz(view, "wizCapStake").text), 1000)
+            // The cap's help says what it is, and what it is not.
+            verify(/Not this market's mint limit/.test(allText(w.body)))
+            closeDialog(w)
+        }
+
+        // What was typed stays across Back and Next, and across closing and opening the wizard,
+        // until the market is opened or the draft discarded.
+        function test_wizard_draft_persists() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            let w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.canGoOn, 2000)
+            w.nextButton.clicked()
+            wz(view, "wizSecure0").field.text = "170"
+            wz(view, "wiz_p_timelock").field.text = "4"
+            w.backButton.clicked()
+            compare(w.step, 0)
+            compare(wz(view, "wizFeed0").currentIndex > 0, true)
+            w.nextButton.clicked()
+            compare(wz(view, "wizSecure0").field.text, "170")
+            compare(wz(view, "wiz_p_timelock").field.text, "4")
+            w.nextButton.clicked()
+            wz(view, "wizStake").field.text = "7"
+            closeDialog(w)
+            compare(page.openButton.text, "Continue opening a market")
+            page.openButton.clicked()
+            tryVerify(() => w.opened, 2000)
+            compare(w.step, 2)
+            compare(wz(view, "wizStake").field.text, "7")
+            w.backButton.clicked()
+            compare(wz(view, "wizSecure0").field.text, "170")
+            w.backButton.clicked()
+            verify(wz(view, "wizFeed0").currentIndex > 0)
+            // Discarded: a fresh one.
+            w.discard()
+            tryVerify(() => !w.visible, 2000)
+            compare(view.client.marketDraft, null)
+            compare(page.openButton.text, "Open a market")
+            page.openButton.clicked()
+            tryVerify(() => w.opened, 2000)
+            compare(w.step, 0)
+            compare(wz(view, "wizFeed0").currentIndex, 0)
+            closeDialog(w)
+        }
+
+        // "Reset to defaults" of a step touches that step's fields only.
+        function test_wizard_reset_is_per_step() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.canGoOn, 2000)
+            w.nextButton.clicked()
+            wz(view, "wizSecure0").field.text = "170"
+            wz(view, "wiz_p_timelock").field.text = "4"
+            w.nextButton.clicked()
+            wz(view, "wizStake").field.text = "7"
+            wz(view, "wizCap").field.text = "9"
+            // Step 3's reset: the stake and the cap only.
+            w.resetButton.clicked()
+            compare(wz(view, "wizStake").field.text, "")
+            compare(wz(view, "wizCap").field.text, "")
+            compare(w.draft.params.timelock, "4")
+            w.backButton.clicked()
+            compare(wz(view, "wizSecure0").field.text, "170")
+            // Step 2's reset: the ratios and parameters, not the feed or the stake.
+            wz(view, "wizStake").field
+            w.draft.stake = "7"
+            w.resetButton.clicked()
+            compare(wz(view, "wizSecure0").field.text, "150")
+            compare(wz(view, "wiz_p_timelock").field.text, C.paramInput(C.PARAMS[0].items.find(f => f.key === "timelock") || C.PARAMS.map(g => g.items.find(f => f.key === "timelock")).find(f => f), C.DEFAULT_PARAMS.timelock))
+            compare(w.draft.stake, "7")
+            verify(w.draft.rows[0].feed !== "")
+            w.backButton.clicked()
+            // Step 1's reset: collaterals and the attestation.
+            w.resetButton.clicked()
+            compare(wz(view, "wizFeed0").currentIndex, 0)
+            compare(w.draft.stake, "7")
+            closeDialog(w)
+        }
+
+        // Fields that cannot be used say so, and the button's reason lists them.
+        function test_wizard_validation_messages() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.canGoOn, 2000)
+            w.nextButton.clicked()
+            // Secure below the liquidation ratio.
+            wz(view, "wizSecure0").field.text = "100"
+            verify(!w.nextButton.enabled)
+            verify(/secure ratio of collateral 1 at least its liquidation ratio/.test(w.reasonItem.text), w.reasonItem.text)
+            compare(wz(view, "wizSecure0").message, "")
+            mouseClick(w.nextButton)
+            tryVerify(() => wz(view, "wizSecure0").message === "The secure ratio is at least the liquidation ratio.", 1000)
+            verify(wz(view, "wizSecure0Message").visible)
+            wz(view, "wizSecure0").field.text = "150"
+            wz(view, "wizLiq0").field.text = "abc"
+            tryVerify(() => wz(view, "wizLiq0").message === "Not a percentage (for example 120).", 1000)
+            wz(view, "wizLiq0").field.text = "120"
+            // A parameter that does not read.
+            wz(view, "wiz_p_timelock").field.text = "soon"
+            tryVerify(() => wz(view, "wiz_p_timelock").message !== "", 1000)
+            verify(/timelock/i.test(w.reasonItem.text))
+            wz(view, "wiz_p_timelock").field.text = "3"
+            tryVerify(() => w.canGoOn, 1000)
+            w.nextButton.clicked()
+            // A stake that is nothing, a cap that is not an amount.
+            wz(view, "wizStake").field.text = "0"
+            wz(view, "wizCap").field.text = "lots"
+            w.tried = true
+            tryVerify(() => wz(view, "wizStake").message !== "" && wz(view, "wizCap").message !== "", 1000)
+            compare(w.reasonItem.text, "Needed before going on: stake; attestation exposure cap.")
+            closeDialog(w)
+        }
+
+        // The attestation: Settings' by default, or another one, whose fields are checked.
+        function test_wizard_attestation_choice() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.canGoOn, 2000)
+            const kind = wz(view, "wizAttKind")
+            compare(kind.currentIndex, 0)
+            kind.currentIndex = 1
+            kind.activated(1)
+            tryVerify(() => w.draft.att.custom, 1000)
+            // Prefilled from Settings, then edited to something that is not an account.
+            compare(wz(view, "wizAttProgram").field.text, w.settingsAtt.program)
+            wz(view, "wizAttProgram").field.text = "zz"
+            verify(!w.nextButton.enabled)
+            verify(/attestation program/.test(w.reasonItem.text))
+            w.tried = true
+            tryVerify(() => /64 hexadecimal digits/.test(wz(view, "wizAttProgram").message), 1000)
+            wz(view, "wizAttProgram").field.text = "ab".repeat(32)
+            wz(view, "wizAttImage").field.text = "cd".repeat(32)
+            wz(view, "wizAttNetwork").field.text = "Fakenet"
+            tryVerify(() => /Mainnet, Stagenet or Testnet/.test(w.problems.map(p => p.message).join(" ")), 1000)
+            wz(view, "wizAttNetwork").field.text = "Stagenet"
+            tryVerify(() => w.canGoOn, 1000)
+            closeDialog(w)
+        }
+
+        // TokenField: the native token or a token of the token program, its details loaded, and what
+        // is said of an account that is no token.
+        function test_token_field() {
+            const view = loaded(fixtureFor("curate"))
+            const tf = createTemporaryObject(tokenFieldComponent, view, { client: view.client, objectName: "tf" })
+            verify(tf)
+            // Native: nothing to load.
+            compare(tf.kind, 0)
+            compare(tf.tokenId, "0".repeat(64))
+            verify(tf.loaded)
+            compare(tf.display, "LGO (native)")
+            compare(tf.problem, "")
+            compare(findChild(tf, "tfDecimals").text, "9")
+            // A token of the token program, with no address yet.
+            tf.kind = 1
+            verify(!tf.loaded)
+            compare(tf.problem, "Enter the token's definition account.")
+            tf.setAddress("zz")
+            compare(tf.problem, "A token is its definition account: 64 hexadecimal digits.")
+            tf.visited = true
+            verify(tf.shows)
+            verify(findChild(tf, "tfProblem").visible)
+            // An account that holds no token definition: the call's answer, said.
+            tf.setAddress("ab".repeat(32))
+            tryVerify(() => tf.infoFresh, 2000)
+            verify(!tf.loaded)
+            compare(tf.problem, "that account holds no token definition")
+            verify(tf.shows)
+            verify(!findChild(tf, "tfDetails").visible)
+            // A token: its name, no decimals in the definition, supply and authority.
+            tf.setAddress("fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a")
+            tryVerify(() => tf.loaded, 2000)
+            compare(tf.problem, "")
+            compare(tf.symbol, "USDL")
+            compare(findChild(tf, "tfName").text, "USDL")
+            compare(findChild(tf, "tfDecimals").text, "None in the definition: amounts are in base units")
+            compare(findChild(tf, "tfSupply").text, "1,000,000,000,000,000 base units")
+            verify(findChild(tf, "tfAuthority").text.indexOf("115941") === 0)
+            verify(findChild(tf, "tfDetails").visible)
+            // Back to the native token.
+            tf.kind = 0
+            verify(tf.loaded)
+            compare(tf.tokenId, "0".repeat(64))
         }
 
         function test_curate_names_no_other_role() {
             const others = /\b(UseView|OperateView|RelayView|MarketsPage|MarketPage|DepositPage|RedeemPage|TokensPage|SettingsPage)\b/
-            for (const file of ["CurateView", "CurateDashboardPage", "CurateParametersPage", "CurateBalancesPage", "CuratePage", "CurateOperatorsPage", "CurateDialog", "CuratePendingCard", "CurateMarketPicker"]) {
+            for (const file of ["CurateView", "CurateDashboardPage", "CurateParametersPage", "CurateBalancesPage", "CuratePage", "CurateOperatorsPage", "CurateDialog", "MarketWizard", "PlanSummary", "WizField", "TokenField", "CuratePendingCard", "CurateMarketPicker"]) {
                 const xhr = new XMLHttpRequest()
                 xhr.open("GET", Qt.resolvedUrl("../qml/" + file + ".qml"), false)
                 xhr.send()

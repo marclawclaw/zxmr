@@ -13,8 +13,8 @@ import "Curate.js" as C
 // given. Nothing is sent before Send; the account that signs is the app's.
 //
 // `begin(spec)` opens it: `{ title, intro, fields: [{ key, label, value,
-// suffix, hint } or { heading }], plan: (values, env, extra) => plan,
-// resolve: (values, done(err, extra)) }`, the plan being one of Curate.js's
+// suffix, hint, options: [{ value, label }] } or { heading }], plan: (values, env, extra) => plan,
+// resolve: (values, done(err, extra)) }` (a field with `options` is chosen from them), the plan being one of Curate.js's
 // (or `{ error }` while the input is not an instruction). A spec with
 // `resolve` asks for something first when Review is pressed (the attestation's
 // config hash, say) and gives it to `plan` as `extra`.
@@ -34,7 +34,7 @@ LogosDialog {
     property bool resolving: false
     property string sentNote: ""
 
-    readonly property var env: ({ now: client.now, names: client.names, meta: client.tokenMeta })
+    readonly property var env: ({ now: client.now, names: client.names, meta: client.tokenMeta, oracle: client.oracle })
     readonly property var plan: spec && step === "form" ? spec.plan(values, env) : null
     readonly property var shown: step === "form" ? plan : frozen
     readonly property bool planOk: shown !== null && shown !== undefined && shown.error === undefined
@@ -49,8 +49,11 @@ LogosDialog {
     readonly property alias cancelButton: cancel
     readonly property alias doneButton: done
     readonly property alias fieldRepeater: fields
-    readonly property alias instructionItem: jsonText
-    readonly property alias effectItem: effectText
+    // The person pressed the greyed Review: the fields to fix are marked.
+    property bool tried: false
+    readonly property alias reasonItem: reviewReason
+    readonly property alias instructionItem: summaryView.instructionItem
+    readonly property alias effectItem: summaryView.effectItem
     function field(key) {
         for (let i = 0; i < fields.count; ++i) {
             const item = fields.itemAt(i)
@@ -65,6 +68,7 @@ LogosDialog {
         for (const f of s.fields || []) if (f.key !== undefined) v[f.key] = f.value === undefined ? "" : String(f.value)
         values = v
         frozen = null
+        tried = false
         sendError = ""
         sentNote = ""
         sending = false
@@ -97,29 +101,11 @@ LogosDialog {
         if (sending || !planOk) return
         sending = true
         sendError = ""
-        const p = frozen
-        const submit = function (tokenFor) {
-            client.submit(p.title, p.ix, p.raw, function (err, result) {
-                sending = false
-                if (err) {
-                    sendError = tokenFor !== null ? qsTr("The token of market %1 is made, but the market is not opened: %2").arg(tokenFor).arg(err) : err
-                    return
-                }
-                sentNote = p.mode === "timelock"
-                    ? (result && result.id !== undefined ? qsTr("Change #%1 is on the timelock.").arg(result.id) : qsTr("The change is on the timelock."))
-                    : qsTr("It is applied.")
-                // The market took another id than the token was made for
-                // (someone opened one in between): the token is not its.
-                if (tokenFor !== null && result && result.id !== undefined && Z.num(result.id) !== tokenFor)
-                    sentNote = qsTr("The market took id %1, but its token was made for market %2: make market %1's token with create_token before it mints.").arg(result.id).arg(tokenFor)
-                step = "sent"
-            })
-        }
-        if (!p.createToken) { submit(null); return }
-        // A market's token first: it is named by the id the market will take.
-        client.createNextToken(function (err, id) {
-            if (err) { sending = false; sendError = qsTr("The market's token was not created: %1").arg(err); return }
-            submit(id)
+        client.sendPlan(frozen, function (err, note) {
+            sending = false
+            if (err) { sendError = err; return }
+            sentNote = note
+            step = "sent"
         })
     }
 
@@ -156,9 +142,45 @@ LogosDialog {
                     font.weight: Theme.typography.weightBold
                 }
                 LogosText { visible: f.modelData.heading === undefined; text: f.modelData.label === undefined ? "" : f.modelData.suffix ? f.modelData.label + " (" + f.modelData.suffix + ")" : f.modelData.label; color: Theme.palette.textSecondary }
+                // A field with options is chosen from them; the text field under it holds the value.
+                readonly property var options: f.modelData.optionsFor !== undefined ? f.modelData.optionsFor(dlg.values) : f.modelData.options !== undefined ? f.modelData.options : []
+                readonly property bool picks: options.length > 0
+                LogosComboBox {
+                    id: choice
+                    objectName: "choice_" + f.key
+                    visible: f.picks
+                    Layout.fillWidth: true
+                    model: f.options
+                    textRole: "label"
+                    currentIndex: {
+                        for (let i = 0; i < f.options.length; ++i) if (f.options[i].value === input.text) return i
+                        return -1
+                    }
+                    onActivated: index => input.text = f.options[index].value
+                    ErrorFrame { active: dlg.tried && dlg.plan !== null && dlg.plan.error !== undefined && dlg.plan.field === f.key }
+                }
+                // A token is chosen with its details loaded (TokenField): the field under
+                // it holds the id, or nothing while the token is not known to exist.
+                readonly property bool isToken: f.modelData.token === true
+                TokenField {
+                    id: tokenPick
+                    objectName: "token_" + f.key
+                    visible: f.isToken
+                    Layout.fillWidth: true
+                    client: dlg.client
+                    nativeAllowed: true
+                    showErrors: dlg.tried
+                    onEdited: if (f.isToken) input.text = loaded ? (native_ ? "native" : tokenId) : ""
+                    Component.onCompleted: {
+                        if (!f.isToken) return
+                        const v = f.modelData.value === undefined ? "" : String(f.modelData.value)
+                        if (v === "native" || v === "") kind = 0
+                        else { kind = 1; setAddress(v) }
+                    }
+                }
                 LogosTextField {
                     id: input
-                    visible: f.modelData.heading === undefined
+                    visible: f.modelData.heading === undefined && !f.picks && !f.isToken
                     objectName: "field_" + f.key
                     Layout.fillWidth: true
                     placeholderText: f.modelData.placeholder || ""
@@ -169,6 +191,10 @@ LogosDialog {
                         v[f.key] = text
                         dlg.values = v
                     }
+                    // A value the plan refuses, once the field was left or Review tried.
+                    property bool blurred: false
+                    onActiveFocusChanged: if (!activeFocus && text !== "") blurred = true
+                    ErrorFrame { active: (input.blurred || dlg.tried) && dlg.plan !== null && dlg.plan.error !== undefined && dlg.plan.field === f.key }
                 }
                 LogosText {
                     Layout.fillWidth: true
@@ -180,12 +206,14 @@ LogosDialog {
                 }
             }
         }
+        // Why Review is greyed out: always said, in red once the form was filled or Review pressed.
         LogosText {
+            id: reviewReason
             objectName: "formError"
             Layout.fillWidth: true
-            visible: dlg.step === "form" && dlg.plan !== null && dlg.plan.error !== undefined && dlg.touched
+            visible: dlg.step === "form" && dlg.plan !== null && dlg.plan.error !== undefined
             text: dlg.plan && dlg.plan.error !== undefined ? dlg.plan.error : ""
-            color: Theme.palette.error
+            color: dlg.touched || dlg.tried ? Theme.palette.error : Theme.palette.textTertiary
             wrapMode: Text.Wrap
         }
 
@@ -199,103 +227,16 @@ LogosDialog {
         }
 
         // The confirmation.
-        ColumnLayout {
+        PlanSummary {
+            id: summaryView
             Layout.fillWidth: true
             visible: dlg.step !== "form"
-            spacing: Theme.spacing.medium
-
-            LogosText {
-                objectName: "summary"
-                Layout.fillWidth: true
-                visible: dlg.planOk
-                text: dlg.planOk ? dlg.shown.summary : ""
-                font.weight: Theme.typography.weightBold
-                wrapMode: Text.Wrap
-            }
-            LogosText {
-                objectName: "planError"
-                Layout.fillWidth: true
-                visible: dlg.step === "confirm" && dlg.shown !== null && dlg.shown !== undefined && dlg.shown.error !== undefined
-                text: dlg.shown && dlg.shown.error !== undefined ? dlg.shown.error : ""
-                color: Theme.palette.error
-                wrapMode: Text.Wrap
-            }
-            LogosText {
-                id: effectText
-                objectName: "effect"
-                Layout.fillWidth: true
-                visible: dlg.planOk
-                text: dlg.planOk ? dlg.shown.effect : ""
-                color: dlg.planOk && dlg.shown.mode === "timelock" ? Theme.palette.warning : Theme.palette.text
-                wrapMode: Text.Wrap
-            }
-            Repeater {
-                model: dlg.planOk && dlg.step === "confirm" ? dlg.shown.caveats : []
-                delegate: LogosText {
-                    required property string modelData
-                    Layout.fillWidth: true
-                    text: modelData
-                    color: Theme.palette.textSecondary
-                    font.pixelSize: Theme.typography.secondaryText
-                    wrapMode: Text.Wrap
-                }
-            }
-
-            LogosText {
-                objectName: "tokenFirst"
-                Layout.fillWidth: true
-                visible: dlg.step === "confirm" && dlg.planOk && !!dlg.shown.createToken
-                text: qsTr("First, zxmr_module.create_token makes the zXMR token of the market that opens next.")
-                color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
-                wrapMode: Text.Wrap
-            }
-            LogosText {
-                Layout.fillWidth: true
-                visible: dlg.step === "confirm" && dlg.planOk
-                text: qsTr("Sent to zxmr_module.submit, signed by %1:").arg(Z.short(dlg.client.account, 6))
-                color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
-                wrapMode: Text.Wrap
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                visible: dlg.planOk
-                implicitHeight: jsonText.implicitHeight + 2 * Theme.spacing.medium
-                radius: Theme.spacing.radiusMedium
-                color: Theme.palette.surfaceRaised
-                border.width: Theme.size.borderWidth
-                border.color: Theme.palette.borderHairline
-                LogosText {
-                    id: jsonText
-                    objectName: "instruction"
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: Theme.spacing.medium
-                    text: dlg.planOk ? C.pretty(dlg.instruction) : ""
-                    font.family: Theme.typography.mono
-                    font.pixelSize: Theme.typography.secondaryText
-                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                }
-            }
-
-            LogosText {
-                objectName: "sendError"
-                Layout.fillWidth: true
-                visible: dlg.sendError !== ""
-                text: dlg.sendError
-                color: Theme.palette.error
-                wrapMode: Text.Wrap
-            }
-            LogosText {
-                objectName: "sentNote"
-                Layout.fillWidth: true
-                visible: dlg.step === "sent"
-                text: dlg.sentNote
-                color: Theme.palette.success
-                wrapMode: Text.Wrap
-            }
+            client: dlg.client
+            plan: dlg.shown
+            confirming: dlg.step === "confirm"
+            instruction: dlg.instruction
+            sendError: dlg.sendError
+            sentNote: dlg.step === "sent" ? dlg.sentNote : ""
         }
     }
 
@@ -316,14 +257,21 @@ LogosDialog {
         }
     ]
     rightActions: [
-        LogosButton {
-            id: next
-            objectName: "dialogNext"
+        // A greyed Review still answers a press: the fields to fix are marked.
+        Item {
             visible: dlg.step === "form"
-            variant: LogosButton.Variant.Primary
-            enabled: dlg.planOk && !dlg.resolving
-            text: dlg.resolving ? qsTr("Reading…") : qsTr("Review")
-            onClicked: dlg.review()
+            implicitWidth: next.implicitWidth
+            implicitHeight: next.implicitHeight
+            LogosButton {
+                id: next
+                objectName: "dialogNext"
+                anchors.fill: parent
+                variant: LogosButton.Variant.Primary
+                enabled: dlg.planOk && !dlg.resolving
+                text: dlg.resolving ? qsTr("Reading…") : qsTr("Review")
+                onClicked: dlg.review()
+            }
+            MouseArea { anchors.fill: parent; enabled: !next.enabled; onClicked: dlg.tried = true }
         },
         LogosButton {
             id: send

@@ -88,6 +88,26 @@
       "expectedFrom": "shipped"
      },
      "initialized": null
+    },
+    {
+     "name": "feed",
+     "label": "Price feed (manual, testnet only)",
+     "state": "deployed",
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "segments": 6,
+     "path": "/guests/feed.bin",
+     "elapsedMs": null,
+     "error": null,
+     "readError": null,
+     "check": {
+      "ok": true,
+      "code": "ok",
+      "imageId": "abababababababababababababababababababababababababababababababab",
+      "immutable": true,
+      "expected": "abababababababababababababababababababababababababababababababab",
+      "expectedFrom": "shipped"
+     },
+     "initialized": null
     }
    ]
   },
@@ -154,6 +174,7 @@
   "get_config": {
    "network": "regtest",
    "programId": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",
+   "feedProgram": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
    "stateAccount": "",
    "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0"
   },
@@ -165,115 +186,583 @@
    "second": 1000
   },
   "oracle_status": {
-   "byAccount": {
-    "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413": {
-     "account": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-     "now": 1797069600000,
-     "auto": true,
-     "refreshSecs": 0,
-     "feeds": [
+   "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+   "account": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+   "now": 1797069600000,
+   "auto": true,
+   "refreshSecs": 0,
+   "xmrAssetId": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+   "feeds": [
+    {
+     "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+     "baseIsXmr": true,
+     "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+     "asset": {
+      "kind": "token",
+      "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+     },
+     "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+     "mine": true,
+     "kind": "manual",
+     "price": "165800000",
+     "priceQ64": "3058470167421043",
+     "timestamp": 1797069480000,
+     "ageMs": 120000,
+     "maxPriceAgeMs": 3600000,
+     "state": "fresh",
+     "usedBy": [
       {
        "market": 1,
        "collateral": 0,
-       "asset": {
-        "kind": "token",
-        "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
-       },
-       "retired": false,
-       "price": "165800000",
-       "updatedAt": 1797069480000,
-       "ageMs": 120000,
-       "maxPriceAgeMs": 3600000,
-       "state": "fresh",
-       "source": "manual",
-       "configuredPrice": null,
-       "keepFresh": false,
-       "refreshAfterMs": 1800000
-      },
-      {
-       "market": 1,
-       "collateral": 1,
-       "asset": {
-        "kind": "native"
-       },
-       "retired": false,
-       "price": "412000000000",
-       "updatedAt": 1797069480000,
-       "ageMs": 120000,
-       "maxPriceAgeMs": 3600000,
-       "state": "fresh",
-       "source": "manual",
-       "configuredPrice": "412000000000",
-       "keepFresh": true,
-       "refreshAfterMs": 1800000
+       "retired": false
       },
       {
        "market": 5,
        "collateral": 0,
-       "asset": {
-        "kind": "token",
-        "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
-       },
-       "retired": false,
-       "price": "165800000",
-       "updatedAt": 1797069360000,
-       "ageMs": 240000,
-       "maxPriceAgeMs": 3600000,
-       "state": "fresh",
-       "source": "manual",
-       "configuredPrice": null,
-       "keepFresh": false,
-       "refreshAfterMs": 1800000
+       "retired": false
+      }
+     ],
+     "configuredPrice": null,
+     "keepFresh": false,
+     "refreshAfterMs": 1800000
+    },
+    {
+     "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+     "baseIsXmr": true,
+     "quote": "0000000000000000000000000000000000000000000000000000000000000000",
+     "asset": {
+      "kind": "native"
+     },
+     "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+     "mine": true,
+     "kind": "manual",
+     "price": "412000000000",
+     "priceQ64": "7600058558368335265",
+     "timestamp": 1797069480000,
+     "ageMs": 120000,
+     "maxPriceAgeMs": 3600000,
+     "state": "fresh",
+     "usedBy": [
+      {
+       "market": 1,
+       "collateral": 1,
+       "retired": false
       },
       {
        "market": 6,
        "collateral": 0,
-       "asset": {
-        "kind": "native"
-       },
-       "retired": false,
-       "price": "412000000000",
-       "updatedAt": 1797069420000,
-       "ageMs": 180000,
-       "maxPriceAgeMs": 3600000,
-       "state": "fresh",
-       "source": "manual",
-       "configuredPrice": null,
-       "keepFresh": false,
-       "refreshAfterMs": 1800000
-      },
+       "retired": false
+      }
+     ],
+     "configuredPrice": "412000000000",
+     "keepFresh": true,
+     "refreshAfterMs": 1800000
+    },
+    {
+     "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+     "baseIsXmr": true,
+     "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+     "asset": {
+      "kind": "token",
+      "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+     },
+     "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+     "mine": true,
+     "kind": "manual",
+     "price": null,
+     "priceQ64": "0",
+     "timestamp": null,
+     "ageMs": null,
+     "maxPriceAgeMs": 3600000,
+     "state": "no_price",
+     "usedBy": [
       {
        "market": 8,
        "collateral": 0,
-       "asset": {
-        "kind": "token",
-        "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
-       },
-       "retired": false,
-       "price": null,
-       "updatedAt": null,
-       "ageMs": null,
-       "maxPriceAgeMs": 3600000,
-       "state": "no_price",
-       "source": "manual",
-       "configuredPrice": null,
-       "keepFresh": false,
-       "refreshAfterMs": 1800000
+       "retired": false
       }
-     ]
+     ],
+     "configuredPrice": null,
+     "keepFresh": false,
+     "refreshAfterMs": 1800000
+    },
+    {
+     "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+     "baseIsXmr": true,
+     "quote": "0000000000000000000000000000000000000000000000000000000000000000",
+     "asset": {
+      "kind": "native"
+     },
+     "source": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9",
+     "mine": false,
+     "kind": "manual",
+     "price": "412300000000",
+     "priceQ64": "7605592581590448131",
+     "timestamp": 1797069060000,
+     "ageMs": 540000,
+     "maxPriceAgeMs": 3600000,
+     "state": "fresh",
+     "usedBy": [],
+     "configuredPrice": null,
+     "keepFresh": false,
+     "refreshAfterMs": 1800000
+    },
+    {
+     "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+     "baseIsXmr": true,
+     "quote": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+     "asset": {
+      "kind": "token",
+      "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"
+     },
+     "source": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+     "mine": false,
+     "kind": "manual",
+     "price": "1000000",
+     "priceQ64": "18446744073709",
+     "timestamp": 1797069300000,
+     "ageMs": 300000,
+     "maxPriceAgeMs": 3600000,
+     "state": "fresh",
+     "usedBy": [],
+     "configuredPrice": null,
+     "keepFresh": false,
+     "refreshAfterMs": 1800000
+    }
+   ]
+  },
+  "feed_create": {
+   "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+   "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+   "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+   "baseIsXmr": true,
+   "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+   "asset": {
+    "kind": "token",
+    "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+   },
+   "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+   "mine": true,
+   "kind": "manual",
+   "price": "165800000",
+   "priceQ64": "3058470167421043",
+   "timestamp": 1797069480000,
+   "ageMs": 120000,
+   "maxPriceAgeMs": 3600000,
+   "state": "fresh",
+   "usedBy": [
+    {
+     "market": 1,
+     "collateral": 0,
+     "retired": false
+    },
+    {
+     "market": 5,
+     "collateral": 0,
+     "retired": false
+    }
+   ],
+   "configuredPrice": null,
+   "keepFresh": false,
+   "refreshAfterMs": 1800000
+  },
+  "feed_post": {"feed": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef", "price": "165800000"},
+  "oracle_keep_fresh": null,
+  "oracle_stop_keeping": null,
+  "token_info": {
+   "byArg": 0,
+   "answers": {
+    "native": {
+     "id": "0000000000000000000000000000000000000000000000000000000000000000",
+     "asset": {
+      "kind": "native"
+     },
+     "exists": true,
+     "name": "LGO",
+     "decimals": 9,
+     "totalSupply": null,
+     "authority": null,
+     "error": null
+    },
+    "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a": {
+     "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+     "asset": {
+      "kind": "token",
+      "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+     },
+     "exists": true,
+     "name": "USDL",
+     "decimals": null,
+     "totalSupply": "1000000000000000",
+     "authority": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9",
+     "error": null
+    },
+    "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d": {
+     "id": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+     "asset": {
+      "kind": "token",
+      "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"
+     },
+     "exists": true,
+     "name": "USDL",
+     "decimals": null,
+     "totalSupply": "5000000",
+     "authority": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+     "error": null
     },
     "*": {
-     "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
-     "now": 1797069600000,
-     "auto": false,
-     "refreshSecs": 0,
-     "feeds": []
+     "exists": false,
+     "name": null,
+     "decimals": null,
+     "totalSupply": null,
+     "authority": null,
+     "error": "that account holds no token definition"
     }
    }
   },
-  "oracle_post": {"market": 1, "collateral": 0, "price": "165800000"},
-  "oracle_keep_fresh": null,
-  "oracle_stop_keeping": null,
+  "feed_check": {
+   "byArg": [
+    0,
+    1
+   ],
+   "answers": {
+    "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a": {
+     "ok": true,
+     "code": "ok",
+     "reason": "",
+     "feed": {
+      "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+      "baseIsXmr": true,
+      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "asset": {
+       "kind": "token",
+       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+      },
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "mine": true,
+      "kind": "manual",
+      "price": "165800000",
+      "priceQ64": "3058470167421043",
+      "timestamp": 1797069480000,
+      "ageMs": 120000,
+      "maxPriceAgeMs": 3600000,
+      "state": "fresh",
+      "usedBy": [
+       {
+        "market": 1,
+        "collateral": 0,
+        "retired": false
+       },
+       {
+        "market": 5,
+        "collateral": 0,
+        "retired": false
+       }
+      ],
+      "configuredPrice": null,
+      "keepFresh": false,
+      "refreshAfterMs": 1800000
+     }
+    },
+    "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a": {
+     "ok": true,
+     "code": "ok",
+     "reason": "",
+     "feed": {
+      "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+      "baseIsXmr": true,
+      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "asset": {
+       "kind": "token",
+       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+      },
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "mine": true,
+      "kind": "manual",
+      "price": null,
+      "priceQ64": "0",
+      "timestamp": null,
+      "ageMs": null,
+      "maxPriceAgeMs": 3600000,
+      "state": "no_price",
+      "usedBy": [
+       {
+        "market": 8,
+        "collateral": 0,
+        "retired": false
+       }
+      ],
+      "configuredPrice": null,
+      "keepFresh": false,
+      "refreshAfterMs": 1800000
+     }
+    },
+    "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native": {
+     "ok": true,
+     "code": "ok",
+     "reason": "",
+     "feed": {
+      "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+      "baseIsXmr": true,
+      "quote": "0000000000000000000000000000000000000000000000000000000000000000",
+      "asset": {
+       "kind": "native"
+      },
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "mine": true,
+      "kind": "manual",
+      "price": "412000000000",
+      "priceQ64": "7600058558368335265",
+      "timestamp": 1797069480000,
+      "ageMs": 120000,
+      "maxPriceAgeMs": 3600000,
+      "state": "fresh",
+      "usedBy": [
+       {
+        "market": 1,
+        "collateral": 1,
+        "retired": false
+       },
+       {
+        "market": 6,
+        "collateral": 0,
+        "retired": false
+       }
+      ],
+      "configuredPrice": "412000000000",
+      "keepFresh": true,
+      "refreshAfterMs": 1800000
+     }
+    },
+    "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413|native": {
+     "ok": true,
+     "code": "ok",
+     "reason": "",
+     "feed": {
+      "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+      "baseIsXmr": true,
+      "quote": "0000000000000000000000000000000000000000000000000000000000000000",
+      "asset": {
+       "kind": "native"
+      },
+      "source": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9",
+      "mine": false,
+      "kind": "manual",
+      "price": "412300000000",
+      "priceQ64": "7605592581590448131",
+      "timestamp": 1797069060000,
+      "ageMs": 540000,
+      "maxPriceAgeMs": 3600000,
+      "state": "fresh",
+      "usedBy": [],
+      "configuredPrice": null,
+      "keepFresh": false,
+      "refreshAfterMs": 1800000
+     }
+    },
+    "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d": {
+     "ok": true,
+     "code": "ok",
+     "reason": "",
+     "feed": {
+      "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+      "baseIsXmr": true,
+      "quote": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+      "asset": {
+       "kind": "token",
+       "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"
+      },
+      "source": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+      "mine": false,
+      "kind": "manual",
+      "price": "1000000",
+      "priceQ64": "18446744073709",
+      "timestamp": 1797069300000,
+      "ageMs": 300000,
+      "maxPriceAgeMs": 3600000,
+      "state": "fresh",
+      "usedBy": [],
+      "configuredPrice": null,
+      "keepFresh": false,
+      "refreshAfterMs": 1800000
+     }
+    },
+    "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d": {
+     "ok": false,
+     "code": "wrong_quote",
+     "reason": "that feed prices XMR in another token, not in this one",
+     "feed": {
+      "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+      "baseIsXmr": true,
+      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "asset": {
+       "kind": "token",
+       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+      },
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "mine": true,
+      "kind": "manual",
+      "price": "165800000",
+      "priceQ64": "3058470167421043",
+      "timestamp": 1797069480000,
+      "ageMs": 120000,
+      "maxPriceAgeMs": 3600000,
+      "state": "fresh",
+      "usedBy": [
+       {
+        "market": 1,
+        "collateral": 0,
+        "retired": false
+       },
+       {
+        "market": 5,
+        "collateral": 0,
+        "retired": false
+       }
+      ],
+      "configuredPrice": null,
+      "keepFresh": false,
+      "refreshAfterMs": 1800000
+     }
+    },
+    "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a": {
+     "ok": false,
+     "code": "wrong_quote",
+     "reason": "that feed prices XMR in another token, not in this one",
+     "feed": {
+      "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+      "baseIsXmr": true,
+      "quote": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+      "asset": {
+       "kind": "token",
+       "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"
+      },
+      "source": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+      "mine": false,
+      "kind": "manual",
+      "price": "1000000",
+      "priceQ64": "18446744073709",
+      "timestamp": 1797069300000,
+      "ageMs": 300000,
+      "maxPriceAgeMs": 3600000,
+      "state": "fresh",
+      "usedBy": [],
+      "configuredPrice": null,
+      "keepFresh": false,
+      "refreshAfterMs": 1800000
+     }
+    },
+    "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|native": {
+     "ok": false,
+     "code": "wrong_quote",
+     "reason": "that feed prices XMR in another token, not in this one",
+     "feed": {
+      "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+      "baseIsXmr": true,
+      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "asset": {
+       "kind": "token",
+       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+      },
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "mine": true,
+      "kind": "manual",
+      "price": "165800000",
+      "priceQ64": "3058470167421043",
+      "timestamp": 1797069480000,
+      "ageMs": 120000,
+      "maxPriceAgeMs": 3600000,
+      "state": "fresh",
+      "usedBy": [
+       {
+        "market": 1,
+        "collateral": 0,
+        "retired": false
+       },
+       {
+        "market": 5,
+        "collateral": 0,
+        "retired": false
+       }
+      ],
+      "configuredPrice": null,
+      "keepFresh": false,
+      "refreshAfterMs": 1800000
+     }
+    },
+    "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a": {
+     "ok": false,
+     "code": "wrong_quote",
+     "reason": "that feed prices XMR in another token, not in this one",
+     "feed": {
+      "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
+      "baseIsXmr": true,
+      "quote": "0000000000000000000000000000000000000000000000000000000000000000",
+      "asset": {
+       "kind": "native"
+      },
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "mine": true,
+      "kind": "manual",
+      "price": "412000000000",
+      "priceQ64": "7600058558368335265",
+      "timestamp": 1797069480000,
+      "ageMs": 120000,
+      "maxPriceAgeMs": 3600000,
+      "state": "fresh",
+      "usedBy": [
+       {
+        "market": 1,
+        "collateral": 1,
+        "retired": false
+       },
+       {
+        "market": 6,
+        "collateral": 0,
+        "retired": false
+       }
+      ],
+      "configuredPrice": "412000000000",
+      "keepFresh": true,
+      "refreshAfterMs": 1800000
+     }
+    },
+    "*": {
+     "ok": false,
+     "code": "not_found",
+     "reason": "no account of the price-feed program is there",
+     "feed": null
+    }
+   }
+  },
   "submit": {
    "id": 24
   },
@@ -323,13 +812,10 @@
        "spec": {
         "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
         "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" },
-        "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+        "feed": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
         "secure_ratio_bps": 15000,
         "liquidation_ratio_bps": 12000
-       },
-       "price": {
-        "collateral_per_xmr": "165800000",
-        "updated_at": 1797069480000
        },
        "retired": false
       },
@@ -337,13 +823,10 @@
        "spec": {
         "token": "0000000000000000000000000000000000000000000000000000000000000000",
         "asset": { "kind": "native" },
-        "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+        "feed": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
         "secure_ratio_bps": 17500,
         "liquidation_ratio_bps": 13000
-       },
-       "price": {
-        "collateral_per_xmr": "412000000000",
-        "updated_at": 1797069480000
        },
        "retired": false
       }
@@ -410,7 +893,8 @@
        "change": {
         "SetFeed": {
          "index": 1,
-         "feed": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413"
+         "feed": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+         "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1"
         }
        },
        "executable_at": 1797066000000
@@ -471,13 +955,10 @@
        "spec": {
         "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
         "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" },
-        "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+        "feed": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
         "secure_ratio_bps": 15000,
         "liquidation_ratio_bps": 12000
-       },
-       "price": {
-        "collateral_per_xmr": "165800000",
-        "updated_at": 1797069360000
        },
        "retired": false
       }
@@ -540,13 +1021,10 @@
        "spec": {
         "token": "0000000000000000000000000000000000000000000000000000000000000000",
         "asset": { "kind": "native" },
-        "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+        "feed": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
         "secure_ratio_bps": 17500,
         "liquidation_ratio_bps": 13000
-       },
-       "price": {
-        "collateral_per_xmr": "412000000000",
-        "updated_at": 1797069420000
        },
        "retired": false
       }
@@ -609,7 +1087,8 @@
        "spec": {
         "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
         "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" },
-        "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+        "feed": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
         "secure_ratio_bps": 15000,
         "liquidation_ratio_bps": 12000
        },
@@ -1167,6 +1646,10 @@
   },
   "tokens": {
    "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a": {
+    "symbol": "USDL",
+    "decimals": 6
+   },
+   "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d": {
     "symbol": "USDL",
     "decimals": 6
    }

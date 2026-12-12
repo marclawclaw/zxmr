@@ -17,8 +17,8 @@ One app, a role for each kind of user, chosen in a sidebar:
 |---|---|---|---|---|
 | **Use** | Markets, zXMR Balances, Mint, Redeem | anyone holding or minting zXMR | Markets, a market's operators and the mint form, Mint (each as five steps), Redeem, zXMR Balances (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
 | **Operate** | Dashboard, Activities, Parameters, Balances | an operator | **Dashboard**: each vault with its state (active, flagged, exiting, liquidated, closed), ratio, issued against its cap, collateral, fees earned and reserve; the markets where this account waits for approval; Open a vault; whether the reserve wallet is automated. **Activities**: what is due (key images, redemptions, spends to justify) with its deadline, then what happened. **Parameters**: deposit terms, taking deposits, what is fixed, the curator's changes on the timelock, leaving and closing. **Balances**: collateral to add or withdraw (limited by the secure ratio), fees, the reserve's XMR as the program and the wallet report it | deposit terms, accepting deposits, add and withdraw collateral, leave, close, a vault's opening (the reserve wallet signing in the wallet app), a deposit's key image |
-| **Curate** | Dashboard, Operators, Parameters, Balances (a picker for each market, the account's own first) | a curator | **Dashboard**: supply, backing, the stake, the fees earned, the market's activity newest first, health, what is fixed for its life, and Open a market. **Operators**: every vault with its next action and the duties, approved operators, approvals on the timelock. **Parameters**: the rules, the collateral, changes on the timelock. **Balances**: the stake, fees earned | every curator instruction (`open_market`, `propose`, `cancel_change`, `execute`, `lower_cap`, `raise_min_stake`, `add_stake`, `retire_collateral`, `remove_operator`, `set_price` for a feed, the vault duties `flag_undercollateralized`, `liquidate_undercollateralized`, `liquidate_exited`): each an action button, a small form, a confirmation of what will be sent, then `submit`. For an account that is not the market's curator each is greyed out, with why |
-| **Relay** | Headers, Disputes, Stakes, Oracle | a relayer, or anyone watching | **Headers**: Monero's chain tip beside the attested one, the challenge window, pushing headers (by hand up to a height, or automatically; greyed out until the account is staked, with a link to Stakes), the last ten heights side by side with who relayed each, the program account, details (deepest reorg supported, evidence kept), relay gaps; **Disputes** (a `FraudProof` attestation's): the claims the module finds false (always watched for: not a setting), ongoing disputes, past outcomes; **Stakes** (a `FraudProof` attestation's): whether the account is ready to push headers and to challenge (or what is missing), the relayer stake (held, locked, free to withdraw, the unstaking wait; Stake, Unstake, Withdraw), a challenger's bond per challenge against the account's free balance and what open disputes hold; **Oracle** (testnet only): the feeds this account posts prices for, and their price, age and state | a stake (`stake`), leaving (`unstake`) and `withdraw`, the first two after a confirmation; a challenge (`challenge`), after a warning; a price posted (`oracle_post`), after a confirmation, or kept fresh by the module |
+| **Curate** | Dashboard, Operators, Parameters, Balances (a picker for each market, the account's own first) | a curator | **Dashboard**: supply, backing, the stake, the fees earned, the market's activity newest first, health, what is fixed for its life, and Open a market. **Operators**: every vault with its next action and the duties, approved operators, approvals on the timelock. **Parameters**: the rules, the collateral, changes on the timelock. **Balances**: the stake, fees earned | every curator instruction (`open_market`, `propose`, `cancel_change`, `execute`, `lower_cap`, `raise_min_stake`, `add_stake`, `retire_collateral`, `remove_operator`, the vault duties `flag_undercollateralized`, `liquidate_undercollateralized`, `liquidate_exited`): each an action button, a small form, a confirmation of what will be sent, then `submit`. For an account that is not the market's curator each is greyed out, with why |
+| **Relay** | Headers, Disputes, Stakes, Oracle | a relayer, or anyone watching | **Headers**: Monero's chain tip beside the attested one, the challenge window, pushing headers (by hand up to a height, or automatically; greyed out until the account is staked, with a link to Stakes), the last ten heights side by side with who relayed each, the program account, details (deepest reorg supported, evidence kept), relay gaps; **Disputes** (a `FraudProof` attestation's): the claims the module finds false (always watched for: not a setting), ongoing disputes, past outcomes; **Stakes** (a `FraudProof` attestation's): whether the account is ready to push headers and to challenge (or what is missing), the relayer stake (held, locked, free to withdraw, the unstaking wait; Stake, Unstake, Withdraw), a challenger's bond per challenge against the account's free balance and what open disputes hold; **Oracle** (testnet only): every price feed (pair, price per XMR, age and state, who posts it, which markets use it), a form to create one, and Post price / Keep fresh for the feeds this account posts | a stake (`stake`), leaving (`unstake`) and `withdraw`, the first two after a confirmation; a challenge (`challenge`), after a warning; a feed made (`feed_create`) or a price posted (`feed_post`), after a confirmation, or kept fresh by the module (`oracle_keep_fresh`) |
 
 Operators, curators and relayers run nodes on their own servers that do their
 duties; the UI shows status and, later, only what the owner's key signs. Remote
@@ -75,7 +75,7 @@ generic call):
 |---|---|
 | `zxmr_module` | `get_config`, `state`, `records`, `token`, `collateral`, `wallet_automation`, `verification`, `configure`, `submit`, `prove_deposit` (its wallet password empty), `create_token` (a market's token, before its OpenMarket: Curate) |
 | `zxmr_module` and `monero_attestation_module`, the Deploy page's group (`deployCalls`) | `zxmr_module`: `deploy_status`, `deploy(program, path)`, `initialize(token, ata)`; `monero_attestation_module`: `initialize(checkpoint, pow)` |
-| `zxmr_module`, the testnet oracle's group (`oracleCalls`) | `oracle_status`, `oracle_post`, `oracle_keep_fresh`, `oracle_stop_keeping` (a price is digits, more than zero) |
+| `zxmr_module`, the price feeds' group (`oracleCalls`) | `oracle_status()`; `token_info(token)` (a token is `native` or its definition account, 64 hexadecimal digits); `feed_check(feed, token)` (a feed is 64 hexadecimal digits); `feed_create(quote)`; `feed_post(feed, price)` and `oracle_keep_fresh(feed, price)` (a price is digits, more than zero; empty only for `oracle_keep_fresh`, which then keeps the price it has); `oracle_stop_keeping(feed)`. `oracle_post` and `set_price` are gone: a feed is an account of its own, created before any market. |
 | `monero_attestation_module` (v0.3.4) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge`; Headers: `headers` (each height's final block and pending claims), `place` (where it places a block's miner transaction: from a module without `headers`), `push_headers`; Stakes: `relayer` (the configured account's stake), `stake`, `unstake`, `withdraw` |
 | `monero_node_module` | `get_node_config`, `set_node_config`, `get_info` (Settings, the Monero node; Headers); `raw_json_rpc` for `get_block_headers_range` only, `{ start_height, end_height }`, at most 20 headers (Headers) |
 
@@ -211,17 +211,19 @@ Use, Operate, Curate and Relay are meant to become four apps, so each role's
 code stays its own: a role's views import no other role's. Curate's are
 `CurateView`, `CuratePage` (what the four pages share), `CurateDashboardPage`,
 `CurateOperatorsPage`, `CurateParametersPage`, `CurateBalancesPage`,
-`CurateDialog`, `CuratePendingCard`, `CurateMarketPicker` and `Curate.js` (the curator's
+`CurateDialog`, `MarketWizard` (Open a market), `PlanSummary` (what a plan will do, shared by the dialog and the wizard), `CuratePendingCard`, `CurateMarketPicker` and `Curate.js` (the curator's
 instructions, plans and health); a test checks they name no other role's view.
 What several roles use is shared: `Card`, `Field`, `Page`, `Gap`, `Tone`,
 `EditRow`, `ActionButton` (an action that is always listed, greyed out with its
-reason while it cannot be done), `ZxmrClient` and `Zxmr.js`.
+reason while it cannot be done; with `showReason` the reason is written beside
+it), `ErrorFrame` (the red outline of a value that cannot be used), `TokenField`
+(below), `WizField`, `ZxmrClient` and `Zxmr.js`.
 
 `DeployPage` is a page of its own, under Settings (a button there opens it):
 outside the four roles, it names none of their views and calls only
 `zxmr_module` and `monero_attestation_module` through the client. Deploying
 needs a LEZ account with funds and the program binaries in one folder
-(`zxmr.bin`, `attestation.bin`, `token.bin`, `ata.bin`); a program that is not
+(`zxmr.bin`, `attestation.bin`, `token.bin`, `ata.bin`, `feed.bin`); a program that is not
 the reviewed build is accepted under its own image id, which Settings then
 holds, and the page says so.
 
@@ -251,17 +253,17 @@ instruction it names.
 | Operate · Activities | what is due and its deadline; what happened | `records` (deposits, redemptions, handovers); `register_deposit_key_image(deposit, "")` (greyed out without an open grant; paying a redemption and justifying a spend need the operator node) | the node's log |
 | Operate · Parameters | the vault's settings and exits | `records`; `submit` `set_deposit_terms`, `set_accepting_deposits`, `leave`, `close_vault` | requested cap (the program keeps none) |
 | Operate · Balances | collateral, fees, the reserve | `records`, `collateral`; `submit` `add_collateral`, `withdraw_collateral`; the backend's `readReserveBalance` (`balances(0)` of the open wallet) | fees withdrawable (none: the program pays them at the mint), node log, gas, duty key |
-| Curate · Dashboard | the market at a glance; Open a market | `records` (markets, vaults, deposits, redemptions, pending changes), `verification`; `attestation_choice(program, image_id, exposure_cap)` (the config hash for the OpenMarket); `submit` `open_market` | node status, relaying |
+| Curate · Dashboard | the market at a glance; **Open a market**, a wizard (below) | `records` (markets, vaults, deposits, redemptions, pending changes), `verification`; `attestation_choice(program, image_id, exposure_cap)` (the config hash for the OpenMarket); `submit` `open_market` | node status, relaying |
 | Curate · Operators | the vaults with their next action, approved operators, approvals on the timelock | `records` (vaults, redemptions); `submit` of each curator instruction and vault duty | node status |
-| Curate · Parameters | the rules, collateral, changes on the timelock | `records`; `submit` `propose` (`SetParams`, `ListCollateral`, `SetFeed`), `cancel_change`, `execute`, `raise_min_stake`, `retire_collateral`, `set_price` | — |
+| Curate · Parameters | the rules, collateral, changes on the timelock | `records`; `submit` `propose` (`SetParams`, `ListCollateral` and `SetFeed`, each naming `feed` and `feed_program`), `cancel_change`, `execute`, `raise_min_stake`, `retire_collateral`; "List a token" picks its token with a TokenField and a feed of that token | — |
 | Curate · Balances | the first-loss stake, the fees earned | `records`; `collateral`; `submit` `add_stake`, `propose` (`Unstake`) | — |
 | Relay · Headers | Monero's tip ("mined X ago") and the attested tip ("included X ago": the attestation's clock, `stalls.advanced_at`, when the tip last moved on LEZ); the challenge window (or, on an attestation that doesn't verify proof of work, a line saying so); Pushing headers: the signing account marked Hot wallet, its stake (FraudProof), how far behind Monero the attested tip is, Push missing headers up to a height (Monero's tip until edited; greyed out, with why and a Go to Stakes link, until the account is staked), Automatically push headers (`autoRelay`; by hand only while it is off); the last ten heights as a double list, Monero's height, hash and mined time beside LEZ's height, hash, time (included, or when final) and relayer (`us` for the configured account; — for a final block, whose claim record is gone, or an `Unchecked` attestation), green when they match, amber in the challenge window, red with a link to Disputes when they differ or a forged claim sits there; the program account (account, image id, immutable, a tick or the reason the check fails); details: deepest reorg supported (`max_fork_depth`), evidence kept, config hash, stake and response window; relay gaps, when any; with none configured, an empty state and Open Settings | `monero_node_module`: `get_info`, `raw_json_rpc("get_block_headers_range")`; `monero_attestation_module`: `get_config`, `attestation("")` (the tip, `programCheck`), `headers("", from, to)` (before v0.3.4, `place("", miner tx)` for each lower height), `suspicious_headers("")`, `relayer("", "")`, `stake()`, `push_headers(height)`, `configure` | who relayed a final block (its claim record goes when it is finalized) |
 | Relay · Disputes | A line saying the node always checks every pending claim (the module's `autoWatch`, which the view switches on whenever an attestation is configured: checking costs nothing, only a challenge posts a bond, and a person starts each one); the claims the module finds false, each with Challenge (greyed out with why and a Go to Stakes link when the account's balance is short of the bond); ongoing disputes (round, deadline); past outcomes; Devnet mode on an `Unchecked` attestation | `suspicious_headers("")`, `disputes()`, `challenge("", claim)` (v0.3.0), `configure` (autoWatch) | relayers |
 | Relay · Stakes | Ready to push headers / Ready to challenge, or what is missing ("Stake 3.2 LGO to push headers"); the account and its free balance; the relayer stake: required, held, locked (while claims are in their window, or leaving waits) and free to withdraw, claims, the unstaking wait left, Stake, Unstake, Withdraw (greyed out with why); challenger bonds: the bond per challenge (posted with each challenge from the free balance, never deposited beforehand), what the balance covers, what open disputes hold; an empty state on an `Unchecked` attestation | `relayer("", "")`, `stake()`, `unstake()`, `withdraw()`, `disputes()`; `lez_core.get_balance` | |
-| Relay · Oracle (**testnet only**) | a "Testnet only" banner (the prices are typed in by the feed's operator, not a market's; a mainnet market needs a real oracle); the feeds this account posts for (the collateral whose feed it is): market, collateral, price, age, the age allowed and status (fresh, stale, or no price: deposits refused); per feed an editable price with **Post price** behind a confirmation, and a **Keep fresh automatically** switch; for an account that is no market's feed, an explanation that the curator names the feed when it lists a collateral | `zxmr_module`: `oracle_status()`, `oracle_post(market, collateral, price)`, `oracle_keep_fresh(market, collateral, price)`, `oracle_stop_keeping(market, collateral)` (its own group on the allow-list, and `OraclePage.qml`, so it can become an app of its own) | any price that is not typed in |
+| Relay · Oracle (**testnet only**) | a "Testnet only" banner (the prices are typed in by the feed's operator; a mainnet market needs a real oracle); **every feed** of the price-feed program: pair (XMR / quote token, compared by the token's account, never its symbol), price per XMR, age, status (fresh, stale, no price), who posts it and the markets that use it; **Create a feed** (base XMR fixed, the quote chosen with a TokenField); per feed an editable price with **Post price** behind a confirmation and a **Keep fresh automatically** switch, offered for a feed this account posts and greyed out, with the reason, for another's; with no feed program deployed, a card that says so and opens Settings · Deploy | `zxmr_module`: `oracle_status()`, `token_info(token)`, `feed_create(quote)`, `feed_post(feed, price)`, `oracle_keep_fresh(feed, price)`, `oracle_stop_keeping(feed)` (its own group on the allow-list, and `OraclePage.qml`, so it can become an app of its own) | any price that is not typed in |
 | Sidebar · LEZ account | the open LEZ wallet's public accounts with their balances; choosing one acts as it. With no wallet open: an empty state pointing to the LEZ Wallet app | `lez_core`: `list_accounts`, `get_balance` (public accounts; reads only, through the backend's allow-list); `configure` (the config with the account changed, the rest kept) | — |
 | Settings | what every role shares: network, bridge program and root account, the attestation program, a devnet's own builds (each module's `expectedImageId`), the Monero node. Not the account | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
-| Settings · Deploy | the four programs on the LEZ network the wallet is connected to: state, id, whether it is the reviewed build, Deploy, Use in Settings, Initialize (the bridge, the attestation from a checkpoint with a proof-of-work mode); each button greyed out with its reason | `deploy_status` (read every 2.5 s while an upload runs), `deploy(program, folder/<program>.bin)`, `initialize("", "")`, `configure` (the ids of what was deployed, and a devnet's own image id); `monero_attestation_module.initialize(checkpoint, pow)` | per-segment progress (`lez_core` uploads in one call: the segments and the elapsed time are shown) |
+| Settings · Deploy | the five programs (zxmr, attestation, token, ata, feed) on the LEZ network the wallet is connected to: state, id, whether it is the reviewed build, Deploy, Use in Settings, Initialize (the bridge, the attestation from a checkpoint with a proof-of-work mode); each button greyed out with its reason | `deploy_status` (read every 2.5 s while an upload runs), `deploy(program, folder/<program>.bin)`, `initialize("", "")`, `configure` (the ids of what was deployed, and a devnet's own image id); `monero_attestation_module.initialize(checkpoint, pow)` | per-segment progress (`lez_core` uploads in one call: the segments and the elapsed time are shown) |
 
 A program that is not there yet is a state to set up, not an error. When
 `state` answers `not_deployed: …`, `not_initialized: …` or `wallet_closed: …`
@@ -276,6 +278,40 @@ red banner.
 
 Deadlines and ages compare the program's clock (milliseconds) with this
 device's.
+
+### The Open a market wizard, and TokenField
+
+Curate · Dashboard opens `MarketWizard.qml`: three steps and a review, in a
+full-page dialog. **1 Collaterals**: at least one row, each a token (a
+`TokenField`) and the price feed that prices XMR in it (the picker lists only
+feeds of base XMR whose quote token has that token's account: two tokens with
+one symbol are two tokens; `feed_check(feed, token)` confirms the pick), "+"
+adds a row, a row can be removed (not the last), one row holds the first-loss
+stake, and the attestation defaults to Settings' (or another, its program,
+image id and network typed). **2 Rates and fees**: each collateral's secure and
+liquidation ratio and every market parameter, prefilled with the defaults.
+**3 Stake and cap**: the first-loss stake (in the stake token) and the
+**attestation exposure cap**, each shown converted at the stake token's feed
+price (the price is quote base units per XMR; LGO has 9 decimals, a token's
+definition carries none: base units). Then the review (what `create_token` and
+`open_market` will send, with `feed` and `feed_program` per collateral) and
+Send.
+
+What is typed is kept in the client's `marketDraft` through Back/Next and
+closing and opening the wizard, until the market is opened or **Discard draft**.
+Each step has **Reset to defaults** for its own fields only. A greyed Next or
+Review says why beside the button ("Needed before going on: price feed for
+collateral 2; timelock"); a field that cannot be used gets a red outline and a
+short message once it is left or the person pressed the greyed button. Every
+action elsewhere (ActionButton, EditRow, ConfirmButton, the curator's dialog)
+is the same: listed, greyed out, with its reason.
+
+`TokenField.qml` chooses a token: "LGO (native)" or "A token program token"
+(its definition account). **Load details** (automatic once the address is 64
+digits) calls `token_info` and shows the name, the decimals (or "None in the
+definition: amounts are in base units"), the total supply and the authority; an
+account that holds no token definition says so. The wizard, Curate's "List a
+token" and Oracle's "Create a feed" use it.
 
 ## Gaps
 
@@ -451,7 +487,7 @@ stored, `relay-unset.png` Relay with no attestation configured,
 its forged claims flagged, `relay-disputes.png` (and `-phone`) Disputes on it:
 two forged headers, one already challenged, a header off the node's chain
 that cannot be challenged, and two disputes; `relay-disputes-devnet.png`
-Disputes in Devnet mode, `relay-oracle.png` (and `-phone`) Oracle for an account that is a feed, `relay-oracle-none.png` for one that is not.
+Disputes in Devnet mode, `relay-oracle.png` (and `-phone`) Oracle: the feeds, one posted by this account, `relay-oracle-none.png` with no feed program deployed.
 `use-deposit-review`, `-uncertain`, `-key` and `-prove` are deposit 17 while
 it is paid from the Monero wallet app (waiting on the review; may have gone
 out; paid, key declined; paid, proof refused), the first three also as

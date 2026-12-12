@@ -30,56 +30,19 @@ CuratePage {
         return fees.map(f => client.collateral(market, f.index, f.amount)).join(" + ")
     }
 
-    function openMarket() {
-        const att = client.attestation
-        const check = client.attestationCheck
-        const network = att && att.chain ? att.chain.network : ""
-        const fields = [
-            { heading: qsTr("The attestation the market trusts") },
-            { key: "program", label: qsTr("Attestation program (64 hex digits)"), value: client.attestationProgram,
-              hint: !check ? qsTr("Prefilled from Settings. No program check has been read for it.")
-                  : check.ok ? qsTr("Prefilled from Settings. Program check: verified, the reviewed build, immutable.")
-                  : qsTr("Prefilled from Settings. Program check: %1").arg(check.reason || check.code) },
-            { key: "image", label: qsTr("Its image id (64 hex digits)"), value: check && check.imageId ? check.imageId : "",
-              hint: qsTr("As its deployer published it: no program can check it. It is fixed for the market's life.") },
-            { key: "network", label: qsTr("Monero network"), value: network, hint: qsTr("Mainnet, Stagenet or Testnet: the attestation's own.") },
-            { key: "cap", label: qsTr("Exposure cap"), suffix: "XMR", hint: qsTr("The most zXMR this attestation may back over all its markets. Empty for none. Fixed for the market's life.") },
-            { heading: qsTr("Collateral") }
-        ]
-        for (let n = 1; n <= 2; ++n) {
-            fields.push({ key: "c" + n + "_token", label: qsTr("Collateral %1: token (64 hex digits)").arg(n),
-                          hint: n === 1 ? qsTr("LEZ's native token is 64 zeros. Collateral 1 is the first-loss stake's token unless you say otherwise below.") : qsTr("Empty for no second collateral.") },
-                        { key: "c" + n + "_feed", label: qsTr("Collateral %1: price feed (account, 64 hex digits)").arg(n), value: n === 1 ? client.account : "",
-                          hint: n === 1 ? qsTr("Prefilled with your account: only the feed sets the token's price.") : "" },
-                        { key: "c" + n + "_secure", label: qsTr("Collateral %1: secure ratio").arg(n), suffix: "%", value: n === 1 ? "150" : "150" },
-                        { key: "c" + n + "_liq", label: qsTr("Collateral %1: liquidation ratio").arg(n), suffix: "%", value: "120" })
-        }
-        fields.push({ heading: qsTr("Your first-loss stake") },
-                    { key: "stake_in", label: qsTr("Held in collateral (1 or 2)"), value: "1" },
-                    { key: "stake", label: qsTr("Stake"), hint: qsTr("In the token's units: it is locked from your account when the market opens.") })
-        C.PARAMS.forEach(g => {
-            fields.push({ heading: g.group })
-            g.items.forEach(f => fields.push({ key: "p_" + f.key, label: f.label, suffix: C.paramSuffix(f), hint: f.help,
-                                                value: C.paramInput(f, C.DEFAULT_PARAMS[f.key]) }))
-        })
-        ask({
-            title: qsTr("Open a market"),
-            intro: qsTr("You become its curator. Everything here is fixed or can be changed later: the attestation, its exposure cap and a listing's ratios never change; the parameters change on the timelock."),
-            fields: fields,
-            plan: (v, e, extra) => C.planOpenMarket(v, Object.assign({}, e, { source: Z.hex(v.program) === client.attestationProgram ? C.sourceOf(client.attestation) : null }), extra || null),
-            resolve: (v, done) => {
-                const cap = String(v.cap || "").trim()
-                client.attestationChoice(Z.hex(v.program), Z.hex(v.image), cap === "" ? "" : Z.parseXmr(cap), (err, choice) => done(err, choice))
-            }
-        })
-    }
+    // The wizard keeps its draft in the client: opening it again continues where it was left.
+    MarketWizard { id: wizard; parent: page; client: page.client }
+    readonly property alias wizard: wizard
+
+    function openMarket() { wizard.begin() }
 
     RowLayout {
         Layout.fillWidth: true
         ActionButton {
             id: openButton
             objectName: "openMarket"
-            text: qsTr("Open a market")
+            text: page.client.marketDraft ? qsTr("Continue opening a market") : qsTr("Open a market")
+            showReason: true
             reason: !page.client.configured ? qsTr("Set up the bridge first: Settings holds the account that signs.")
                   : page.client.attestationProgram === "" ? qsTr("Set the attestation program in Settings first: a market trusts one.") : ""
             onClicked: page.openMarket()
@@ -262,7 +225,7 @@ CuratePage {
         Field { label: qsTr("Proof of work"); value: fixed.src ? Z.tag(fixed.src.pow) : "" }
         Field {
             objectName: "exposureCap"
-            label: qsTr("Exposure cap")
+            label: qsTr("Attestation exposure cap")
             value: !fixed.src ? "" : fixed.src.exposure_cap === null || fixed.src.exposure_cap === undefined ? qsTr("None: the attestation backs as much zXMR as its markets issue")
                  : qsTr("%1 XMR of zXMR on this attestation, over all its markets").arg(Z.xmr(fixed.src.exposure_cap, 2))
         }

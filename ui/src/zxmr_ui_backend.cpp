@@ -600,12 +600,14 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
             return z.prove_depositAsyncResult(count(0), text(1), text(2), text(3), text(4), done, timeout);
         // The testnet price oracle (relay_logic.cpp, oracleCalls).
         if (method == QStringLiteral("oracle_status")) return z.oracle_statusAsyncResult(done, timeout);
-        if (method == QStringLiteral("oracle_post"))
-            return z.oracle_postAsyncResult(count(0), count(1), text(2), done, timeout);
+        if (method == QStringLiteral("token_info")) return z.token_infoAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("feed_check")) return z.feed_checkAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("feed_create")) return z.feed_createAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("feed_post")) return z.feed_postAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("oracle_keep_fresh"))
-            return z.oracle_keep_freshAsyncResult(count(0), count(1), text(2), done, timeout);
+            return z.oracle_keep_freshAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("oracle_stop_keeping"))
-            return z.oracle_stop_keepingAsyncResult(count(0), count(1), done, timeout);
+            return z.oracle_stop_keepingAsyncResult(text(0), done, timeout);
     } else if (module == QStringLiteral("monero_attestation_module")) {
         auto &m = modules().monero_attestation_module;
         if (method == QStringLiteral("get_config")) return m.get_configAsyncResult(done, timeout);

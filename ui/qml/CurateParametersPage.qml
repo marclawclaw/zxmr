@@ -47,8 +47,10 @@ CuratePage {
             title: qsTr("List a collateral token"),
             intro: qsTr("A listing's ratios are fixed once it is listed. To change a token's ratios, retire its listing and list it again with the new ratios: listing waits out the timelock (%1).").arg(Z.duration(market.params.timelock)),
             fields: [
-                { key: "token", label: qsTr("Token (account, 64 hex digits)"), hint: qsTr("LEZ's native token is 64 zeros.") },
-                { key: "feed", label: qsTr("Price feed (account, 64 hex digits)") },
+                { key: "token", label: qsTr("Token"), value: "native", token: true },
+                { key: "feed", label: qsTr("Price feed"),
+                  optionsFor: v => feedOptions(Z.tokenId(v.token || ""), undefined, qsTr("Choose the token first")),
+                  hint: qsTr("A feed of XMR in this token, made on Relay · Oracle first. Checked against the token when you review.") },
                 { key: "secure", label: qsTr("Secure ratio"), suffix: "%", value: "150", hint: qsTr("Collateral value over obligations a vault needs to take deposits or withdraw.") },
                 { key: "liquidation", label: qsTr("Liquidation ratio"), suffix: "%", value: "120", hint: qsTr("Below this anyone may liquidate the vault.") }
             ],
@@ -60,17 +62,9 @@ CuratePage {
         ask({
             title: qsTr("Change the price feed of %1").arg(client.collateralName(market, index)),
             intro: qsTr("Points the token at another feed, for instance when its feed has stopped. It waits out the timelock (%1).").arg(Z.duration(market.params.timelock)),
-            fields: [{ key: "feed", label: qsTr("New price feed (account, 64 hex digits)"), value: Z.hex(market.collaterals[index].spec.feed) }],
+            fields: [{ key: "feed", label: qsTr("New price feed"), value: Z.hex(market.collaterals[index].spec.feed),
+                       options: feedOptions(market.collaterals[index].spec.token, market.collaterals[index].spec.feed) }],
             plan: (v, env) => C.planFeed(page.market, index, v.feed, env)
-        })
-    }
-
-    function setPrice(index) {
-        ask({
-            title: qsTr("Set the price of %1").arg(client.collateralName(market, index)),
-            intro: qsTr("Only the token's price feed sets its price. Liquidations and deposits read it; it counts as fresh for %1.").arg(Z.duration(market.params.max_price_age)),
-            fields: [{ key: "price", label: qsTr("Price of 1 XMR"), hint: unitsHint(index), suffix: client.collateralName(market, index) }],
-            plan: (v, env) => C.planSetPrice(page.market, index, v.price, env)
         })
     }
 
@@ -161,12 +155,8 @@ CuratePage {
                 alsoReason: page.curatorReason !== "" ? page.curatorReason
                           : c.retired ? qsTr("Already retired.")
                           : isStake ? qsTr("The stake's token cannot be retired: the stake is held in it.") : ""
-                showThird: true
-                thirdText: qsTr("Set price")
-                thirdReason: C.priceSetter(page.market, modelData, page.client.account)
                 onEdit: page.changeFeed(modelData)
                 onAlso: page.retire(modelData)
-                onThird: page.setPrice(modelData)
             }
         }
     }

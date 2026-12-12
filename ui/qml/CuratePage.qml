@@ -22,7 +22,7 @@ Page {
     // The configured account is the market's curator: only then actions are offered.
     readonly property bool canAct: market !== null && client.configured && Z.sameAccount(market.curator, client.account)
     readonly property var vaults: market ? client.marketVaults(market.id) : []
-    readonly property var env: ({ now: client.now, names: client.names, meta: client.tokenMeta })
+    readonly property var env: ({ now: client.now, names: client.names, meta: client.tokenMeta, oracle: client.oracle })
     readonly property alias dialog: dlg
     // Why the account cannot act here, or "": every action is listed and a
     // greyed-out one says why.
@@ -39,6 +39,14 @@ Page {
     CurateDialog { id: dlg; parent: QQC.Overlay.overlay; client: page.client }
 
     function ask(spec) { dlg.begin(spec) }
+
+    // The feeds a form offers for a collateral's price: those of `token` (an id), or every
+    // feed without one. The first entry is no choice, so none is taken unasked.
+    function feedOptions(token, current, none) {
+        const feeds = token === undefined ? client.feeds : token === "" ? [] : Z.feedsFor(client.oracle, token)
+        return [{ value: "", label: token === "" && none ? none : feeds.length === 0 ? qsTr("No feed yet: create one on Relay · Oracle") : qsTr("Choose a price feed") }]
+            .concat(feeds.map(f => ({ value: Z.hex(f.account), label: Z.feedLabel(f, client.tokenMeta) + (Z.hex(f.account) === Z.hex(current) ? qsTr(" (now)") : "") })))
+    }
 
     function unitsHint(index) {
         const meta = client.tokenOf(market.collaterals[index].spec.token)
