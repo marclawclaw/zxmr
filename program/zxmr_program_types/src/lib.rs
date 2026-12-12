@@ -1,7 +1,8 @@
 //! The zXMR LEZ program's messages, state and token ledger, shared by the
 //! guest (`methods/guest/src/bin/zxmr.rs`), host tools and clients. Monero
 //! chain state comes from each market's state attestation, a program of its
-//! own ([`attestation`], `methods/guest/src/bin/attestation.rs`).
+//! own ([`attestation`]: logos-monero-attestation's `monero_attestation_types`
+//! and its guest).
 //!
 //! The crate does not depend on LEZ (`lee_core`, risc0): accounts are plain
 //! 32-byte ids, encoded as LEZ's `AccountId` is, so a client such as the
@@ -19,8 +20,8 @@
 //!   Every message from a transaction goes to it.
 //! * each *record*, seed `SHA-256(key)` ([`record_account`]), holds one record
 //!   of the [`State`]: a market, a vault, a deposit, a key image seen spent,
-//!   and so on (see [`zxmr_monero::store`]). Its data is the record's stored
-//!   value; an absent record has none.
+//!   and so on (see [`monero_lightclient::store`]). Its data is the record's
+//!   stored value; an absent record has none.
 //!
 //! An actor can only read its own state, so a message carries *claims*: the
 //! stored key and value of every record it needs ([`Claim`]). The root builds
@@ -94,16 +95,16 @@ pub mod tokens;
 use alloc::vec::Vec;
 
 use borsh::{BorshDeserialize, BorshSerialize};
+use monero_lightclient::store::{Misses, Partial, StoreError, StoredChange, StoredKey};
 use zxmr_core::{Context, Instruction, MarketId, Outcome, Program, ProgramHead, Returned};
-use zxmr_monero::store::{Misses, Partial, StoreError, StoredChange, StoredKey};
 
-pub use tokens::TokenPrograms;
-pub use zxmr_attestation_types as attestation;
-pub use zxmr_attestation_types::{
+pub use monero_attestation_types as attestation;
+pub use monero_attestation_types::{
     is_chain_key, pda, record_account, record_seed, state_account, state_seed, AccountId, Apply, AttestationClaims,
     AttestationMessage, Claim, Write, CLOCK_UNITS_PER_SECOND, MAX_CLOCK_SKEW, MAX_PROVING_SKEW, STATE_SEED,
 };
-use zxmr_monero::attestation::Attestation;
+use monero_lightclient::attestation::Attestation;
+pub use tokens::TokenPrograms;
 
 /// The messages the program accepts, borsh-encoded: the tag byte is the
 /// variant index.
@@ -311,7 +312,7 @@ impl Partial for State {
 pub fn applies(claims: &[Claim], state: &State) -> Result<Vec<Apply>, StoredKey> {
     let mut changes = Vec::new();
     state.changes(&mut changes);
-    zxmr_attestation_types::applies(claims, changes)
+    monero_attestation_types::applies(claims, changes)
 }
 
 /// A client's dry run: what `f` returned, and what a message running it
@@ -343,9 +344,9 @@ pub fn dry_run<T, E>(
     attestation: Option<&attestation::AttestationHead>,
     fetch: impl FnMut(&[u8]) -> Result<Option<Vec<u8>>, E>,
     f: impl FnMut(&mut State) -> T,
-) -> Result<DryRun<T>, zxmr_monero::store::RunError<E>> {
+) -> Result<DryRun<T>, monero_lightclient::store::RunError<E>> {
     let fresh = || State::partial(root.head.clone(), attestation.map(|h| Attestation::partial(h.clone())));
-    let (out, state, used) = zxmr_monero::store::run_loading(fresh, fetch, f)?;
+    let (out, state, used) = monero_lightclient::store::run_loading(fresh, fetch, f)?;
     let consulted = state.program.consulted();
     let (chain, bridge): (Vec<_>, Vec<_>) = used.into_iter().partition(|(k, _)| is_chain_key(k));
     let to_claims = |v: Vec<StoredChange>| v.into_iter().map(|(key, value)| Claim { key, value }).collect();

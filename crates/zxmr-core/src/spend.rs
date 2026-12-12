@@ -1,8 +1,7 @@
 use alloc::{collections::BTreeSet, vec::Vec};
 
 use borsh::{BorshDeserialize, BorshSerialize};
-use serde::{Deserialize, Serialize};
-use zxmr_monero::{
+use monero_lightclient::{
     block::InclusionProof,
     chain::{BlockStatus, ChainView},
     key_image::KeyImageProof,
@@ -11,6 +10,7 @@ use zxmr_monero::{
     wide::mul_div,
     Hash,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{
     market::pay, state::done, Bridge, Challenge, ChallengeStatus, Collateral, Context, Error, HandoverId,
@@ -113,7 +113,7 @@ pub fn spend_message(domain: &Hash, vault: VaultId, tx_hash: &Hash) -> Hash {
     data[..32].copy_from_slice(domain);
     data[32..40].copy_from_slice(&vault.to_le_bytes());
     data[40..].copy_from_slice(tx_hash);
-    zxmr_monero::payment::message(b"zXMR spend", &data)
+    monero_lightclient::payment::message(b"zXMR spend", &data)
 }
 
 /// The effect of a justified spend, computed before anything changes.
@@ -337,7 +337,7 @@ impl Bridge {
         let key = (vault, *tx_hash);
         let pending = self.justifying.get(&key).ok_or(Error::NoJustificationOpen)?;
         if !chain.is_on_main_chain(&pending.block) {
-            return Err(Error::Monero(zxmr_monero::Error::NotInMainChain));
+            return Err(Error::Monero(monero_lightclient::Error::NotInMainChain));
         }
         let plan = self.plan_spend(vault, *tx_hash, pending)?;
         self.justifying.remove(&key);
@@ -370,11 +370,11 @@ impl Bridge {
         chain: &impl ChainView,
         tx: &TxEvidence,
         inclusion: &InclusionProof,
-    ) -> Result<(zxmr_monero::tx::Tx, zxmr_monero::chain::Inclusion), Error> {
+    ) -> Result<(monero_lightclient::tx::Tx, monero_lightclient::chain::Inclusion), Error> {
         let (parsed, at) = self.confirmed_tx(chain, v, tx, inclusion)?;
         // Its outputs would not be spendable at once.
         if parsed.timelocked {
-            return Err(Error::Monero(zxmr_monero::Error::Timelocked));
+            return Err(Error::Monero(monero_lightclient::Error::Timelocked));
         }
         Ok((parsed, at))
     }
@@ -408,7 +408,7 @@ impl Bridge {
         &self,
         vault: VaultId,
         v: &crate::Vault,
-        tx: &zxmr_monero::tx::Tx,
+        tx: &monero_lightclient::tx::Tx,
         output: &OutputProof,
         used_for: SpendOutputUse,
     ) -> Result<ProvenOutput, Error> {

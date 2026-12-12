@@ -8,5 +8,7 @@
 
 pub use zxmr_program_types::*;
 
+/// A synthetic Monero chain for devnets and tests: logos-monero-attestation's
+/// (`monero_attestation_types::devnet`).
 #[cfg(feature = "devnet")]
-pub mod devnet;
+pub use monero_attestation_types::devnet;

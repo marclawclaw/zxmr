@@ -1865,12 +1865,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "monero-evidence"
+version = "0.1.0"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.1.0#7a5d57b5ed62b58f202f428e983840dbde5a0900"
+dependencies = [
+ "borsh",
+ "curve25519-dalek",
+ "monero-address",
+ "monero-base58",
+ "monero-oxide",
+ "rand_core 0.6.4",
+ "serde",
+ "zeroize",
+]
+
+[[package]]
 name = "monero-io"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa9f1a95e908282938246cd0206ee37dcbb8b8317b38c32f6760f7483eff8adb"
 dependencies = [
  "std-shims",
+]
+
+[[package]]
+name = "monero-lightclient"
+version = "0.1.0"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.1.0#7a5d57b5ed62b58f202f428e983840dbde5a0900"
+dependencies = [
+ "borsh",
+ "monero-evidence",
+ "monero-oxide",
+ "serde",
 ]
 
 [[package]]
@@ -1913,6 +1939,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "721e7f3a20b3330a14b4dded49c20b7e6614e782112256e7970d20be2368d963"
 dependencies = [
  "sha3",
+]
+
+[[package]]
+name = "monero-randomx"
+version = "0.1.0"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.1.0#7a5d57b5ed62b58f202f428e983840dbde5a0900"
+dependencies = [
+ "borsh",
+ "sha2",
 ]
 
 [[package]]
@@ -3962,8 +3997,8 @@ name = "zxmr-core"
 version = "0.1.0"
 dependencies = [
  "borsh",
+ "monero-lightclient",
  "serde",
- "zxmr-monero",
 ]
 
 [[package]]
@@ -3973,13 +4008,13 @@ dependencies = [
  "borsh",
  "curve25519-dalek",
  "monero-address",
+ "monero-lightclient",
  "monero-oxide",
+ "monero-randomx",
  "rand 0.8.8",
  "risc0-zkvm",
  "zxmr-core",
  "zxmr-cycles-methods",
- "zxmr-monero",
- "zxmr-randomx",
 ]
 
 [[package]]
@@ -3987,26 +4022,4 @@ name = "zxmr-cycles-methods"
 version = "0.1.0"
 dependencies = [
  "risc0-build",
-]
-
-[[package]]
-name = "zxmr-monero"
-version = "0.1.0"
-dependencies = [
- "borsh",
- "curve25519-dalek",
- "monero-address",
- "monero-base58",
- "monero-oxide",
- "rand_core 0.6.4",
- "serde",
- "zeroize",
-]
-
-[[package]]
-name = "zxmr-randomx"
-version = "0.1.0"
-dependencies = [
- "borsh",
- "sha2",
 ]

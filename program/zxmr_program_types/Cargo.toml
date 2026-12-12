@@ -8,14 +8,15 @@ license = "MIT OR Apache-2.0"
 [features]
 default = ["std"]
 # The recording dry run (`dry_run`), which catches the run's panics.
-std = ["zxmr-core/std", "zxmr-monero/std", "zxmr_attestation_types/std", "borsh/std", "sha2/std"]
+std = ["zxmr-core/std", "monero-lightclient/std", "monero-attestation-types/std", "borsh/std", "sha2/std"]
 # Accept attestations that do not check proofs of work (zxmr-core's `devnet`):
 # the deployed guest has it, so a client's dry runs need it too.
 devnet = ["zxmr-core/devnet"]
 
 [dependencies]
 zxmr-core = { path = "../../crates/zxmr-core", default-features = false }
-zxmr-monero = { path = "../../crates/zxmr-monero", default-features = false }
-zxmr_attestation_types = { path = "../attestation_types", default-features = false }
+# The Monero light client and the attestation program's types: logos-monero-attestation's.
+monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.1.0", default-features = false }
+monero-attestation-types = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.1.0", default-features = false }
 borsh = { version = "1.5", default-features = false, features = ["derive"] }
 sha2 = { version = "0.10", default-features = false }

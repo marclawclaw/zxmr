@@ -4,13 +4,13 @@
 mod common;
 
 use common::*;
+use monero_lightclient::{
+    block::InclusionProof,
+    sim::{SimTx, SimTxBuilder, SimWallet},
+};
 use zxmr_core::{
     Change, DepositStatus, Error, ExitKind, HandoverStatus, Hash, LiquidationReason, MarketParams, OutputClaim,
     OutputUse, RedemptionStatus, Time, VaultId,
-};
-use zxmr_monero::{
-    block::InclusionProof,
-    sim::{SimTx, SimTxBuilder, SimWallet},
 };
 
 const FEE: u64 = 40_000_000;

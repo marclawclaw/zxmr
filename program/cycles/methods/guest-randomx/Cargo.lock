@@ -461,8 +461,8 @@ name = "cycles-randomx"
 version = "0.1.0"
 dependencies = [
  "borsh",
+ "monero-randomx",
  "risc0-zkvm",
- "zxmr-randomx",
 ]
 
 [[package]]
@@ -795,6 +795,15 @@ dependencies = [
  "log",
  "objc",
  "paste",
+]
+
+[[package]]
+name = "monero-randomx"
+version = "0.1.0"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.1.0#7a5d57b5ed62b58f202f428e983840dbde5a0900"
+dependencies = [
+ "borsh",
+ "sha2",
 ]
 
 [[package]]
@@ -1594,12 +1603,4 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "zxmr-randomx"
-version = "0.1.0"
-dependencies = [
- "borsh",
- "sha2",
 ]

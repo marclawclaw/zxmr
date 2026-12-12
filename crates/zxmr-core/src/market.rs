@@ -31,7 +31,7 @@ impl Bridge {
         stake_index: CollateralIndex,
         stake: Collateral,
     ) -> Result<Outcome<MarketId>, Error> {
-        if source.pow == zxmr_monero::attestation::PowMode::Unchecked && !cfg!(feature = "devnet") {
+        if source.pow == monero_lightclient::attestation::PowMode::Unchecked && !cfg!(feature = "devnet") {
             return Err(Error::UncheckedPow);
         }
         params.validate_for(&source)?;

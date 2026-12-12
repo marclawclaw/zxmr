@@ -1,7 +1,7 @@
 use alloc::{format, string::String, vec::Vec};
 use core::fmt::Write;
 
-use zxmr_monero::{
+use monero_lightclient::{
     block::InclusionProof, chain::ChainView, key_image::KeyImageProof, keys::Address, message::MessageSignature,
     payment::OutputProof, tx::TxEvidence, Hash,
 };
@@ -34,7 +34,7 @@ pub fn surplus_message(domain: &Hash, vault: VaultId) -> Hash {
     let mut data = [0u8; 40];
     data[..32].copy_from_slice(domain);
     data[32..].copy_from_slice(&vault.to_le_bytes());
-    zxmr_monero::payment::message(b"zXMR surplus", &data)
+    monero_lightclient::payment::message(b"zXMR surplus", &data)
 }
 
 impl Bridge {

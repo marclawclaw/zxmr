@@ -19,13 +19,7 @@ use common::{
     acct, clock, reserve_message, source, spec, ALICE, CAP, CURATOR, FEED, OPERATOR, PRICE, STAKE, TERMS, TOKEN,
     WATCHER, XMR,
 };
-use node::{Regtest, Wallet};
-use rand::{rngs::StdRng, SeedableRng};
-use zxmr_core::{
-    deposit_message, ledger::Ledger, spend_message, Bridge, ChallengeStatus, Change, Context, DepositStatus, Effect,
-    Error, MarketParams, Outcome, OutputClaim, OutputStatus, OutputUse, RedemptionStatus,
-};
-use zxmr_monero::{
+use monero_lightclient::{
     block::InclusionProof,
     chain::HeaderChain,
     key_image::KeyImageProof,
@@ -34,6 +28,12 @@ use zxmr_monero::{
     payment::{message, verify_payment, OutputProof},
     tx::{Tx, TxEvidence},
     Error as MoneroError, Hash,
+};
+use node::{Regtest, Wallet};
+use rand::{rngs::StdRng, SeedableRng};
+use zxmr_core::{
+    deposit_message, ledger::Ledger, spend_message, Bridge, ChallengeStatus, Change, Context, DepositStatus, Effect,
+    Error, MarketParams, Outcome, OutputClaim, OutputStatus, OutputUse, RedemptionStatus,
 };
 
 fn address(s: &str) -> Address {

@@ -1,13 +1,6 @@
 #![allow(dead_code)]
 
-use rand::{rngs::StdRng, SeedableRng};
-pub use zxmr_core::reserve_message;
-use zxmr_core::{
-    deposit_message, ledger::Ledger, monero::sim::SimChain, spend_message, AccountId, AttestationChoice, Bridge,
-    ChainClock, ChainSource, ChainView, Change, CollateralSpec, Context, DepositStatus, DepositTerms, Error, MarketId,
-    MarketParams, Outcome, Piconero, RequestId, Time, VaultId,
-};
-use zxmr_monero::{
+use monero_lightclient::{
     attestation::{Attestation, AttestationConfig, PowMode, StallHistory},
     block::InclusionProof,
     chain::HeaderChain,
@@ -15,6 +8,13 @@ use zxmr_monero::{
     payment::OutputProof,
     sim::{random_key_image, SimTx, SimTxBuilder, SimWallet},
     Hash,
+};
+use rand::{rngs::StdRng, SeedableRng};
+pub use zxmr_core::reserve_message;
+use zxmr_core::{
+    deposit_message, ledger::Ledger, monero::sim::SimChain, spend_message, AccountId, AttestationChoice, Bridge,
+    ChainClock, ChainSource, ChainView, Change, CollateralSpec, Context, DepositStatus, DepositTerms, Error, MarketId,
+    MarketParams, Outcome, Piconero, RequestId, Time, VaultId,
 };
 
 pub const XMR: Piconero = 1_000_000_000_000;
@@ -258,7 +258,7 @@ impl World {
     }
 
     /// A payment of `amount` to `to` (output 0), with a decoy output.
-    pub fn pay(&mut self, to: zxmr_monero::keys::Address, amount: Piconero) -> SimTx {
+    pub fn pay(&mut self, to: monero_lightclient::keys::Address, amount: Piconero) -> SimTx {
         let decoy = SimWallet::random(&mut self.rng).address();
         SimTxBuilder::new().spend(random_key_image(&mut self.rng)).pay(to, amount).pay(decoy, 1).build(&mut self.rng)
     }

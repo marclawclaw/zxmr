@@ -5,13 +5,13 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::*;
+use monero_lightclient::{
+    attestation::Attestation,
+    store::{run_loading, Misses, Partial, StoredKey},
+};
 use zxmr_core::{
     deposit_message, ChallengeStatus, Context, Error, Instruction, Outcome, OutputClaim, OutputUse, Program,
     ProgramHead, RedemptionStatus, Returned, SpendOutputUse,
-};
-use zxmr_monero::{
-    attestation::Attestation,
-    store::{run_loading, Misses, Partial, StoredKey},
 };
 
 /// Encode as a client would (JSON, then borsh, as both must round-trip) and
@@ -125,13 +125,13 @@ fn a_deposit_runs_through_instructions() {
 
 /// A redemption paid with change to the reserve, ready to justify.
 struct ChangeSpend {
-    tx: zxmr_monero::sim::SimTx,
-    inclusion: zxmr_monero::block::InclusionProof,
+    tx: monero_lightclient::sim::SimTx,
+    inclusion: monero_lightclient::block::InclusionProof,
     redemption: zxmr_core::RequestId,
-    pay: zxmr_monero::payment::OutputProof,
-    change: zxmr_monero::payment::OutputProof,
-    key_image: zxmr_monero::Hash,
-    key_image_proof: zxmr_monero::key_image::KeyImageProof,
+    pay: monero_lightclient::payment::OutputProof,
+    change: monero_lightclient::payment::OutputProof,
+    key_image: monero_lightclient::Hash,
+    key_image_proof: monero_lightclient::key_image::KeyImageProof,
 }
 
 fn change_spend(w: &mut World) -> ChangeSpend {
@@ -141,7 +141,7 @@ fn change_spend(w: &mut World) -> ChangeSpend {
     let redemption = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, alice)).unwrap();
     let fee = 30_000_000;
     let reserve = w.reserve_wallet.address();
-    let tx = zxmr_monero::sim::SimTxBuilder::new()
+    let tx = monero_lightclient::sim::SimTxBuilder::new()
         .spend(ki)
         .pay(alice, XMR)
         .pay(reserve, XMR - fee)

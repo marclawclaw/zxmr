@@ -4,11 +4,11 @@
 mod common;
 
 use common::*;
+use monero_lightclient::sim::{random_key_image, SimTxBuilder, SimWallet};
 use zxmr_core::{
     Change, DepositTerms, Error, HandoverStatus, LiquidationReason, MarketParams, OutputClaim, OutputStatus, OutputUse,
     VaultStatus,
 };
-use zxmr_monero::sim::{random_key_image, SimTxBuilder, SimWallet};
 
 const FEE: u64 = 40_000_000;
 
@@ -220,7 +220,7 @@ fn pay_redemption(
     vault: u64,
     ki: zxmr_core::Hash,
     rid: u64,
-    to: zxmr_monero::keys::Address,
+    to: monero_lightclient::keys::Address,
     amount: u64,
 ) {
     let spend = SimTxBuilder::new().spend(ki).pay(to, amount).fee(FEE).build(&mut w.rng);

@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lee_core::{account::AccountId, program::PdaSeed};
+use monero_lightclient::{sim::SimWallet, store::Partial, store::StoredKey};
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
     market_domain, monero::keys::Network, reserve_message, AttestationChoice, ChainSource, Change, CollateralSpec,
     DepositTerms, Effect, Instruction, MarketParams, Outcome, Returned,
 };
-use zxmr_monero::{sim::SimWallet, store::Partial, store::StoredKey};
 use zxmr_program_core::{
     applies,
     attestation::{self, Attestation, AttestationHead, PowMode},
@@ -263,7 +263,7 @@ impl Attested {
     /// claimed.
     fn send<T: PartialEq + std::fmt::Debug>(
         &mut self,
-        mut f: impl FnMut(&mut Attestation) -> Result<T, zxmr_monero::Error>,
+        mut f: impl FnMut(&mut Attestation) -> Result<T, monero_lightclient::Error>,
     ) -> Result<usize, String> {
         let records = &self.records;
         let (out, _, claims) =
@@ -851,7 +851,7 @@ fn an_execute_message_is_tag_caller_now_ix_claims_and_attestation() {
     let checks = vec![zxmr_core::CheckRequest::KeyImage {
         one_time_key: [1; 32],
         key_image: [2; 32],
-        proof: zxmr_monero::key_image::KeyImageProof { c: [3; 32], r: [4; 32] },
+        proof: monero_lightclient::key_image::KeyImageProof { c: [3; 32], r: [4; 32] },
     }];
     let Message::Execute { caller, now, ix, claims, attestation } = with else { unreachable!() };
     let prove = Message::ProveChecks {

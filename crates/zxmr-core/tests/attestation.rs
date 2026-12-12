@@ -8,16 +8,16 @@
 mod common;
 
 use common::*;
-use zxmr_core::{
-    deposit_message, market_domain, AttestationChoice, Bridge, ChainSource, Change, Error, Instruction, MarketParams,
-    OutputClaim, OutputUse, Program, RedemptionStatus, Returned,
-};
-use zxmr_monero::{
+use monero_lightclient::{
     chain::{BlockStatus, ChainView, FUTURE_TIME_LIMIT, KEEP_HEADERS},
     keys::Network,
     merkle::root_from_branch,
     sim::{random_key_image, SimChain, SimTxBuilder, SimWallet, UncheckedPow},
     Hash,
+};
+use zxmr_core::{
+    deposit_message, market_domain, AttestationChoice, Bridge, ChainSource, Change, Error, Instruction, MarketParams,
+    OutputClaim, OutputUse, Program, RedemptionStatus, Returned,
 };
 
 const FEE: u64 = 40_000_000;
@@ -27,7 +27,7 @@ const EVIL_SOURCE: Hash = [0xee; 32];
 
 /// A market of `EVIL`'s on `chain`, with an approved vault of its own.
 /// Returns the vault and its reserve address.
-fn evil_market(w: &mut World, chain: &SimChain) -> (u64, zxmr_monero::keys::Address) {
+fn evil_market(w: &mut World, chain: &SimChain) -> (u64, monero_lightclient::keys::Address) {
     let (vault, wallet) = market_on(w, EVIL, source(&chain.chain));
     (vault, wallet.address())
 }
@@ -294,7 +294,7 @@ fn a_header_from_the_future_is_refused() {
     let at = miner.chain.tip().timestamp;
     assert_eq!(
         fresh.chain.submit_header_at(&header, &root, count, &UncheckedPow, at - FUTURE_TIME_LIMIT - 1),
-        Err(zxmr_monero::Error::TimestampTooLate)
+        Err(monero_lightclient::Error::TimestampTooLate)
     );
     assert_eq!(fresh.chain.submit_header_at(&header, &root, count, &UncheckedPow, at - FUTURE_TIME_LIMIT), Ok(block));
     // Known now: accepted again whatever the clock.
@@ -316,7 +316,7 @@ fn the_attestation_refuses_future_headers_and_the_bridge_always_guards_stalls() 
     let tx_root = root_from_branch(&tx.hash, proof.tx_index, proof.tx_count, &proof.branch).unwrap();
     assert_eq!(
         att.submit_header(&proof.header, &tx_root, proof.tx_count, tip.timestamp),
-        Err(zxmr_monero::Error::TimestampTooLate)
+        Err(monero_lightclient::Error::TimestampTooLate)
     );
     assert_eq!(att.submit_header(&proof.header, &tx_root, proof.tx_count, tip.timestamp + 3600 + 1), Ok(block));
 
@@ -333,9 +333,9 @@ fn the_attestation_refuses_future_headers_and_the_bridge_always_guards_stalls() 
     assert_eq!(program.execute(&ctx, claim.clone(), Some(&att)).map(|o| o.value), Err(Error::ChainBehind));
     assert_eq!(program.execute(&ctx, claim.clone(), None).map(|o| o.value), Err(Error::AttestationMissing));
     // Nor does another attestation's clock do.
-    let other = zxmr_monero::attestation::Attestation::from_chain(
+    let other = monero_lightclient::attestation::Attestation::from_chain(
         SimChain::on_network(Network::Stagenet).chain,
-        zxmr_monero::attestation::PowMode::Unchecked,
+        monero_lightclient::attestation::PowMode::Unchecked,
         1,
         late,
     );
@@ -439,7 +439,7 @@ fn parameters_must_suit_the_source() {
 /// built with `devnet`, as these tests are, so they cannot show it.)
 #[test]
 fn a_fraud_proof_attestation_is_a_market_source() {
-    use zxmr_monero::{
+    use monero_lightclient::{
         attestation::PowMode,
         fraud::{FraudProofParams, MAX_SPLIT},
     };

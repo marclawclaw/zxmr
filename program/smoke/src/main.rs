@@ -28,15 +28,14 @@
 //! ```text
 //! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> \
 //!     [<zxmr> <attestation> <token> <ata>]
-//! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke fraud <attestation.bin> <payer> [<attestation>]
 //! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke setup <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> \
 //!     <checkpoint hex> [<token> <ata>]
 //! ```
 //!
-//! `fraud` drives an attestation in `FraudProof` mode instead: stakes,
-//! claims and real RandomX disputes (see the `fraud` module). `setup` only
-//! prepares the programs for the Logos core module to drive (see the `setup`
-//! module).
+//! `attestation.bin` is logos-monero-attestation's guest (its `program/`;
+//! that repository's `attestation_smoke` drives an attestation in
+//! `FraudProof` mode). `setup` only prepares the programs for the Logos core
+//! module to drive (see the `setup` module).
 //!
 //! `payer` is a funded public account of the wallet (base58); it signs every
 //! message and is the header submitter, curator, price feed, operator and
@@ -44,7 +43,6 @@
 //! `-` for zxmr and the attestation deploys fresh ones (a program
 //! initializes once).
 
-mod fraud;
 mod proven;
 mod setup;
 
@@ -73,14 +71,14 @@ type Wallet = WalletCore<sequencer_service_rpc::SequencerClient>;
 use std::borrow::Cow;
 
 use lee::{privacy_preserving_transaction::circuit::ProgramCatalog, program::Program};
-use zxmr_core::{
-    deposit_message, market_domain, reserve_message, tags, AttestationChoice, ChainSource, Change, CheckRequest,
-    Checked, CollateralSpec, DepositTerms, Instruction, Market, MarketParams, Outcome, Returned, Vault,
-};
-use zxmr_monero::{
+use monero_lightclient::{
     keys::Network,
     sim::{random_key_image, SimTxBuilder, SimWallet},
     store::{RunError, Table},
+};
+use zxmr_core::{
+    deposit_message, market_domain, reserve_message, tags, AttestationChoice, ChainSource, Change, CheckRequest,
+    Checked, CollateralSpec, DepositTerms, Instruction, Market, MarketParams, Outcome, Returned, Vault,
 };
 use zxmr_program_core::{
     attestation::{self, Attestation, AttestationHead, PowMode},
@@ -113,12 +111,6 @@ struct Smoke {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "fraud") {
-        return fraud::run(WalletCore::from_env()?, &args[1..]).await;
-    }
-    if args.first().is_some_and(|a| a == "private-step") {
-        return fraud::private::run(WalletCore::from_env()?, &args[1..]).await;
-    }
     if args.first().is_some_and(|a| a == "setup") {
         return setup::run(&args[1..]).await;
     }
@@ -182,7 +174,7 @@ async fn main() -> Result<()> {
     // The attestation: a synthetic chain whose tip, after the two headers
     // below, is the wall clock.
     let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
-    let blocks = zxmr_monero::difficulty::DIFFICULTY_BLOCKS_COUNT as u64 + 2;
+    let blocks = monero_lightclient::difficulty::DIFFICULTY_BLOCKS_COUNT as u64 + 2;
     let cp = devnet::checkpoint_from(now_s - blocks * devnet::BLOCK_TIME);
     let now = now_ms()? - LAG;
     let records: Vec<Vec<u8>> = cp.start(PowMode::Unchecked, now)?.records().into_iter().map(|(k, _)| k).collect();

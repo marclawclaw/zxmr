@@ -2,8 +2,7 @@ use alloc::{collections::BTreeMap, vec::Vec};
 use core::cell::Cell;
 
 use borsh::{BorshDeserialize, BorshSerialize};
-use serde::{Deserialize, Serialize};
-use zxmr_monero::{
+use monero_lightclient::{
     block::InclusionProof,
     chain::{ChainView, Inclusion},
     store::{Misses, Partial, StoreError, StoredChange, Table},
@@ -11,6 +10,7 @@ use zxmr_monero::{
     wide::mul_div,
     Hash, PICONERO_PER_XMR,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{
     AccountId, ChainClock, ChainSource, Challenge, Collateral, CollateralIndex, Context, Deposit, Effect, Error,
@@ -21,7 +21,7 @@ use crate::{
 /// The bridge's whole state: every market, vault and request.
 ///
 /// Each kind of record is a [`Table`], so the bridge can run with only the
-/// records an instruction needs loaded (see [`zxmr_monero::store`] and
+/// records an instruction needs loaded (see [`monero_lightclient::store`] and
 /// [`crate::Program`]); the rest, [`BridgeGlobals`], is small and always at
 /// hand.
 #[derive(Clone, Debug, Default, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
@@ -145,8 +145,8 @@ impl Contribution {
     }
 }
 
-/// Table tags of the bridge's records (see [`zxmr_monero::store`]); the
-/// light client's are in [`zxmr_monero::chain::tags`].
+/// Table tags of the bridge's records (see [`monero_lightclient::store`]); the
+/// light client's are in [`monero_lightclient::chain::tags`].
 pub mod tags {
     /// Markets.
     pub const MARKET: u8 = 0x10;
@@ -250,7 +250,7 @@ impl Bridge {
     }
 
     /// A bridge holding only `globals`, its records to be loaded (see
-    /// [`zxmr_monero::store`]).
+    /// [`monero_lightclient::store`]).
     pub fn partial(globals: BridgeGlobals) -> Self {
         Bridge {
             markets: Table::partial(),

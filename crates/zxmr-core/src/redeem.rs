@@ -1,6 +1,6 @@
 use alloc::vec;
 
-use zxmr_monero::keys::Address;
+use monero_lightclient::keys::Address;
 
 use crate::{
     Bridge, Context, Effect, Error, Outcome, Piconero, Redemption, RedemptionStatus, RequestId, VaultId, VaultStatus,
