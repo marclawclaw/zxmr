@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Stops what tools/demo-up.sh left running: the relayer, the logosctl daemon,
+# the sequencer and monerod, each by its PID file (and the daemon through
+# logosctl). The run's state stays in DIR/run; `demo-up.sh --fresh` replaces it.
+#
+# Usage: tools/demo-down.sh [--dir DIR]
+set -uo pipefail
+
+dir=${TMPDIR:-/tmp}/zxmr-demo
+[ "${1:-}" = --dir ] && dir=$2
+run=$dir/run
+[ -d "$run" ] || { echo "no demo in $dir" >&2; exit 1; }
+
+# stop <name> <expected command>: the PID in run/<name>.pid, if it is still that command.
+stop() {
+  local f=$run/$1.pid pid
+  [ -f "$f" ] || return 0
+  pid=$(cat "$f")
+  if kill -0 "$pid" 2> /dev/null && tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- "$2"; then
+    kill "$pid"
+    for _ in $(seq 30); do kill -0 "$pid" 2> /dev/null || break; sleep 1; done
+    kill -0 "$pid" 2> /dev/null && kill -9 "$pid"
+    echo "stopped $1 ($pid)"
+  fi
+  rm -f "$f"
+}
+
+stop relay demo-relay.sh
+if [ -f "$run/demo.json" ]; then
+  ctl=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["logosctl"])' "$run/demo.json")
+  LOGOSCTL_CONFIG_DIR=$run/session HOME=$run/home "$ctl" daemon stop > /dev/null 2>&1 && echo "stopped the logosctl daemon"
+fi
+stop sequencer sequencer_service
+stop monerod monerod

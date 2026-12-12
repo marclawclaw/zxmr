@@ -51,12 +51,23 @@
 #   configs), SMOKE (program's zxmr_smoke), ZXMR_BIN, ATTESTATION_BIN (logos-monero-attestation
 #   v0.1.0's guest: program/README.md), TOKEN_BIN, ATA_BIN.
 #   ZXMR_E2E_KEEP=1 keeps the work directory.
+#   ZXMR_E2E_DIR    the work directory (default a new temporary one).
+#   ZXMR_E2E_DEMO=1 leaves everything running once the checks pass (tools/demo-up.sh):
+#                   monerod and the sequencer detached (PIDs in <dir>/*.pid), the daemon,
+#                   and <dir>/demo.json saying what is where. tools/demo-down.sh stops them.
+#   MONEROD_PORT, SEQ_PORT  fixed ports (default free ones).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-work=$(mktemp -d "${TMPDIR:-/tmp}/zxmr-e2e.XXXXXX")
+if [ -n "${ZXMR_E2E_DIR:-}" ]; then
+  mkdir -p "$ZXMR_E2E_DIR"
+  work=$(cd "$ZXMR_E2E_DIR" && pwd)
+else
+  work=$(mktemp -d "${TMPDIR:-/tmp}/zxmr-e2e.XXXXXX")
+fi
 LEZ=${ZXMR_E2E_LEZ:-0}
+DEMO=${ZXMR_E2E_DEMO:-0}
 PW=pw
 pids=()
 
@@ -65,6 +76,10 @@ die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 cleanup() {
   status=$?
+  if [ "$DEMO" = 1 ] && [ "$status" -eq 0 ]; then
+    echo "left running; stop with tools/demo-down.sh $work" >&2
+    return
+  fi
   if [ -n "${C:-}" ]; then
     "$C" daemon stop > /dev/null 2>&1 || true
   fi
@@ -81,6 +96,21 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+
+# spawn <name> <command...>: in the background, logging to $work/<name>.log, its
+# PID in $work/<name>.pid; with ZXMR_E2E_DEMO=1 in a session of its own, so it
+# outlives the script.
+spawn() {
+  local name=$1
+  shift
+  if [ "$DEMO" = 1 ]; then
+    setsid "$@" > "$work/$name.log" 2>&1 < /dev/null &
+  else
+    "$@" > "$work/$name.log" 2>&1 &
+  fi
+  pids+=($!)
+  echo $! > "$work/$name.pid"
+}
 
 free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
 
@@ -208,12 +238,11 @@ mine() { # mine <blocks> <address>, in batches the node module's request timeout
 
 # ------------------------------------------------------------------ monerod
 log "regtest monerod"
-MONEROD_PORT=$(free_port)
+MONEROD_PORT=${MONEROD_PORT:-$(free_port)}
 mkdir -p "$work/monerod"
-monerod --regtest --offline --fixed-difficulty 1 --no-zmq --non-interactive --log-level 0 \
+spawn monerod monerod --regtest --offline --fixed-difficulty 1 --no-zmq --non-interactive --log-level 0 \
   --data-dir "$work/monerod" --rpc-bind-ip 127.0.0.1 --rpc-bind-port "$MONEROD_PORT" \
-  --p2p-bind-port "$(free_port)" > "$work/monerod.log" 2>&1 &
-pids+=($!)
+  --p2p-bind-port "$(free_port)"
 wait_for monerod 60 curl -fs "http://127.0.0.1:$MONEROD_PORT/get_info"
 
 # ------------------------------------------------------------------ the daemon
@@ -296,7 +325,7 @@ if [ "$LEZ" = 1 ]; then
   : "${SEQUENCER:?}" "${LEZ_WALLET:?}" "${LEZ_SRC:?}" "${SMOKE:?}"
   : "${ZXMR_BIN:?}" "${ATTESTATION_BIN:?}" "${TOKEN_BIN:?}" "${ATA_BIN:?}"
   log "LEZ v0.4.1 sequencer (standalone)"
-  SEQ_PORT=$(free_port)
+  SEQ_PORT=${SEQ_PORT:-$(free_port)}
   "$SEQUENCER" setup "$work/seq" --config "$LEZ_SRC/lez/sequencer/service/networks/local.json" \
     --funding-public-key 2e03b2eff5a45478e7e79668d2a146cf2c5c7925bce927f2b1c67f2ab4fc0d26 \
     --create-channel > "$work/seq-setup.log" 2>&1
@@ -312,8 +341,7 @@ for f in home.glob("*.json"):
         c["block_create_timeout"] = "2s"
         f.write_text(json.dumps(c, indent=2))
 EOF
-  "$SEQUENCER" start "$work/seq" --rpc-listen-address "127.0.0.1:$SEQ_PORT" > "$work/sequencer.log" 2>&1 &
-  pids+=($!)
+  spawn sequencer "$SEQUENCER" start "$work/seq" --rpc-listen-address "127.0.0.1:$SEQ_PORT"
   wait_for sequencer 60 curl -fs -X POST -H 'content-type: application/json' \
     -d '{"jsonrpc":"2.0","id":1,"method":"getLastBlockId","params":[]}' "http://127.0.0.1:$SEQ_PORT"
 
@@ -435,3 +463,40 @@ if [ "$LEZ" = 1 ]; then
 fi
 
 log "all checks passed"
+
+if [ "$DEMO" = 1 ]; then
+  # What is left running, for tools/demo-*.sh and for a Basecamp pointed at it.
+  python3 - "$work/demo.json" "${setup:-null}" << EOF
+import json, sys
+setup = json.loads(sys.argv[2])
+d = {
+    "dir": "$work",
+    "logosctl": "$C",
+    "logosctlConfigDir": "$LOGOSCTL_CONFIG_DIR",
+    "home": "$HOME",
+    "monerod": "http://127.0.0.1:$MONEROD_PORT",
+    "network": "regtest",
+    "moneroWallets": {
+        "password": "$PW",
+        "reserve": {"address": "$RESERVE", "role": "the operator's vault reserve"},
+        "depositor": {"address": "$DEPOSITOR", "role": "the user: mined to, paid the deposit"},
+    },
+}
+if setup:
+    d.update({
+        "sequencer": "http://127.0.0.1:${SEQ_PORT:-}",
+        "lezWallet": {"home": "${LEE_WALLET_HOME_DIR:-}", "password": ""},
+        "account": "${ME:-}",
+        "programs": {k: setup[k] for k in ("zxmr", "attestation", "token", "ata") if k in setup},
+        "attestationImageId": setup.get("attestationImageId"),
+        "attestationConfig": setup.get("attestationConfig"),
+        "market": 1, "vault": int("${VAULT:-0}"), "deposit": int("${DEPOSIT:-0}"),
+        "zxmrModuleConfig": {"network": "regtest", "programId": setup["zxmr"], "stateAccount": "",
+                             "account": "${ME:-}"},
+        "attestationModuleConfig": {"network": "regtest", "account": "${ME:-}",
+                                    "attestation": setup["attestation"]},
+    })
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+EOF
+  cat "$work/demo.json"
+fi
