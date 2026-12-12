@@ -1183,9 +1183,8 @@ and the app's tests and screenshots.
   a LEZ token sale for XMR, on the attestation (the design is
   [docs/xmr-sale.md](docs/xmr-sale.md)). Its sale logic, program types and
   core module are built and tested, in memory and on regtest; its guest
-  builds and is measured but has not run on a sequencer. It still takes
-  zXMR's light-client crates at an older revision, to switch to
-  logos-monero-attestation's.
+  builds and is measured but has not run on a sequencer. Like zXMR, it is on
+  logos-monero-attestation v0.1.0's crates.
 * [marclawclaw/logos-monero-wallet-core-module](https://github.com/marclawclaw/logos-monero-wallet-core-module):
   the fork of the Monero wallet module with the calls the bridge needs
   (transaction keys, received outputs, signed key images, the reserve's
