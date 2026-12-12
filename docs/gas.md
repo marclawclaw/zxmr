@@ -354,7 +354,7 @@ message less its checks) and about 236 KB + the public part's bytes.
 
 | Message | Public: exec gas / fee | Private (fee) | Recommend | Why |
 | --- | --- | --- | --- | --- |
-| `OpenMarket`, `Propose`, `Execute`, `SetPrice`, `RequestDeposit`, `CancelDeposit`, `WithdrawCollateral`, `CreateToken` | 0.08M to 0.52M / 0.6M to 4.2M | ~6M+ (est.) | public | no heavy check |
+| `OpenMarket`, `Propose`, `Execute`, `RequestDeposit`, `CancelDeposit`, `WithdrawCollateral`, `CreateToken` | 0.08M to 0.52M / 0.6M to 4.2M | ~6M+ (est.) | public | no heavy check |
 | `RegisterVault` | 3.04M / 24.3M | ~9M (est.) | private (not built) | address decode 1.9M and reserve signature 0.85M; needs a `CheckRequest` for both |
 | `ProveDeposit` | 3.34M / 26.8M | **9.87M (measured, single-phase)**; ~11.5M two-phase (est.) | **private, two-phase** | 2.7M of payment proof moved. The single-phase form measured here goes stale on a live chain (it reads the attestation's root exactly; see the pitfalls) |
 | `RegisterDepositKeyImage` | 3.44M / 27.5M | **7.90M (measured)** | **private** | 3.07M of key image proof moved; no chain read, so single-phase works while the vault's records hold still; two-phase otherwise |

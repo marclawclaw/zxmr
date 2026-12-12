@@ -46,7 +46,7 @@ use zxmr_core::{
 };
 pub use zxmr_program_types::{attestation::AttestationHead, state_account, DryRun, Root};
 use zxmr_program_types::{
-    dry_run, is_chain_key, record_account,
+    dry_run, feed, is_chain_key, record_account,
     tokens::{escrow, zxmr_definition, zxmr_name, TokenPrograms, NATIVE_TOKEN_PROGRAM},
     Message, State,
 };
@@ -175,10 +175,17 @@ pub struct Config {
     pub expected_image_id: String,
     /// Accept a mutable zXMR program, for a devnet. Off by default.
     pub allow_mutable: bool,
-    /// The testnet price oracle: prices the configured account posts for the
-    /// collateral whose feed it is, and whether the module keeps them fresh
-    /// ([`oracle`]). Testnet only.
+    /// The testnet price oracle: prices the configured account posts to its
+    /// feeds, and whether the module keeps them fresh ([`oracle`]). Testnet
+    /// only.
     pub oracle: oracle::OracleConfig,
+    /// The manual price-feed program, as hex; empty for the one deployed
+    /// from the Deploy page, if any ([`oracle`]).
+    pub feed_program: String,
+    /// The image id the price-feed program must have, as hex, for a devnet
+    /// that deploys its own build; empty for the reviewed build
+    /// ([`verify::FEED_IMAGE_ID`]). The Deploy page shows the check.
+    pub expected_feed_image_id: String,
 }
 
 impl Config {
@@ -631,7 +638,12 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         let plan = root.tokens.effects(&program, &out.effects);
         let mut actors: Vec<(AccountId, AccountId, bool)> =
             vec![(state_account(&program), program, false), (caller, program, true)];
-        actors.extend(run.claims.iter().map(|cl| (record_account(&program, &cl.key), program, false)));
+        // A price feed the run read is declared under its oracle program,
+        // which the bridge asks to confirm it.
+        actors.extend(run.claims.iter().map(|cl| match feed::parse_feed_key(&cl.key) {
+            Some((feed_program, account)) => (account, feed_program, false),
+            None => (record_account(&program, &cl.key), program, false),
+        }));
         if let (Some(consulted), Some(read)) = (run.consulted, &run.attestation) {
             if Some(consulted) != attestation {
                 return Err("the instruction read another attestation than its market's".into());
@@ -781,7 +793,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     }
 
     /// `program`'s state on `account`, if it has any.
-    fn actor_state(&self, account: &AccountId, program: &AccountId) -> Result<Option<Vec<u8>>> {
+    pub(crate) fn actor_state(&self, account: &AccountId, program: &AccountId) -> Result<Option<Vec<u8>>> {
         let program = hex::encode(program);
         let a = self.lez.account(&hex::encode(account))?;
         let Some(states) = a["actor_states"].as_array() else { return Ok(None) };
@@ -805,7 +817,9 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     ) -> Result<DryRun<T>> {
         let program = self.config.program()?;
         let fetch = |key: &[u8]| {
-            if is_chain_key(key) {
+            if let Some((feed_program, account)) = feed::parse_feed_key(key) {
+                self.actor_state(&account, &feed_program)
+            } else if is_chain_key(key) {
                 let (a, _) = attestation.ok_or("the run reads an attestation it was not given")?;
                 self.record_of(a, key)
             } else {
@@ -1280,6 +1294,7 @@ mod tests {
         let spec = |token| zxmr_core::CollateralSpec {
             token,
             feed: [2; 32],
+            feed_program: [3; 32],
             secure_ratio_bps: 15_000,
             liquidation_ratio_bps: 12_000,
         };
@@ -1295,7 +1310,7 @@ mod tests {
         assert_eq!(*shown, serde_json::json!({ "kind": "token", "definition": "09".repeat(32) }));
         // Read back, with the asset or without; the token as hex or "native".
         assert_eq!(instruction_from_json(&viewed.to_string(), Network::Mainnet).unwrap(), native);
-        let json = r#"{"op":"propose","market":1,"change":{"ListCollateral":{"token":"native","feed":"0202020202020202020202020202020202020202020202020202020202020202","secure_ratio_bps":15000,"liquidation_ratio_bps":12000}}}"#;
+        let json = r#"{"op":"propose","market":1,"change":{"ListCollateral":{"token":"native","feed":"0202020202020202020202020202020202020202020202020202020202020202","feed_program":"0303030303030303030303030303030303030303030303030303030303030303","secure_ratio_bps":15000,"liquidation_ratio_bps":12000}}}"#;
         assert_eq!(instruction_from_json(json, Network::Mainnet).unwrap(), native);
     }
 

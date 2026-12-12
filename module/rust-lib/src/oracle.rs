@@ -1,43 +1,47 @@
-//! A testnet price oracle: the configured account posts prices (`SetPrice`)
-//! for the collateral tokens whose price feed it is.
+//! Price feeds: the manual testnet feed (create, post, keep fresh), the list
+//! of feeds a market can name, and the checks the market wizard makes.
 //!
-//! **Testnet only.** The price is typed in by whoever runs the feed, not
-//! taken from a market: there is no XMR price feed on LEZ yet, and a devnet
-//! or testnet market needs something to price its collateral. A market with
-//! real value needs a real oracle, which is an open question
-//! (docs/curated-markets.md, "Price feeds").
+//! A feed is an account of a price-feed program holding a
+//! `zxmr_core::PriceAccount` (RFP-019's `OraclePriceAccount`): XMR priced in
+//! one collateral token, as Q64.64 raw units per piconero, with the time it
+//! was observed. A market's collateral listing names the feed's account and
+//! its program; the bridge reads the account at every use of the price. The
+//! feed exists before any market: create it, post a price, then name it when
+//! opening a market (`docs/oracle-feeds.md`).
 //!
-//! Where a feed's price comes from is a [`PriceSource`]. [`Manual`], the
-//! prices typed into [`OracleConfig::prices`], is the only one so far; a
-//! feed built from rules (several sources and a fallback, a median) would be
-//! another, beside it. Whatever the source, the price goes on LEZ through
-//! zXMR's existing `SetPrice`: there is no other format.
+//! **The manual feed is testnet only.** Its program (`feed.bin`, this
+//! repository's) takes prices typed in by the feed's poster: one person's
+//! word, not a market's. A TWAP or RedStone feed writes the same account, so
+//! a market moves to one with `SetFeed`.
 //!
-//! It lives here, in `zxmr_module`, because `SetPrice` is a zXMR instruction
-//! and `monero_attestation_module` must stay independent of zXMR. It is one
-//! file with one config field ([`Config::oracle`](crate::Config)) and one
-//! worker in the glue, so that it can be dropped or split out later.
-//!
-//! * [`Zxmr::oracle_status`]: for each market and collateral whose feed is
-//!   the configured account, the price on LEZ, its age and the market's
-//!   `max_price_age`;
-//! * [`Zxmr::oracle_post`]: post a price;
+//! * [`Zxmr::oracle_status`]: every feed of the configured feed program,
+//!   with its pair, price, age and the markets naming it;
+//! * [`Zxmr::feed_create`], [`Zxmr::feed_post`]: create the configured
+//!   account's feed of XMR in a collateral token, and post to it;
 //! * [`OracleConfig`] (`oracle` in the module's config): with `auto` on, the
 //!   module posts a feed's configured price again before it goes stale
 //!   ([`Zxmr::oracle_refresh`], which the glue's worker calls every few
-//!   seconds). Each feed is kept fresh when it has a price in `prices`
-//!   ([`Zxmr::oracle_keep_fresh`] sets and clears one).
+//!   seconds); [`Zxmr::oracle_keep_fresh`] sets and clears one;
+//! * [`Zxmr::token_info`] and [`Zxmr::feed_check`]: what a token is, and
+//!   whether a feed prices XMR in it, for the wizard's validation.
+//!
+//! Assets are compared by id (a token's definition account, or the native
+//! token's), never by symbol: symbols are display only.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
-use zxmr_core::{AccountId, CollateralAsset, CollateralIndex, Instruction, Market, MarketId};
+use zxmr_core::{AccountId, CollateralAsset, CollateralIndex, Market, MarketId, MarketParams, NATIVE_TOKEN};
+use zxmr_program_types::feed::{self as feed_types, FeedMessage, FeedRoot, PriceAccount, XMR_ASSET_ID};
 
-use crate::{Chain, Lez, Result, Wallet, Zxmr};
+use crate::{hash, state_account, Chain, Lez, Result, TokenState, Wallet, Zxmr};
+
+/// The kind of source the manual feed is.
+pub const MANUAL: &str = "manual";
 
 /// What the oracle posts and when: the module's `oracle` config, in JSON
-/// `{ "auto": bool, "prices": { "<market>/<collateral>": "<price>" },
+/// `{ "auto": bool, "prices": { "<feed account hex>": "<price>" },
 /// "refreshSecs": n }` (`refresh_secs` is read too).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -46,58 +50,25 @@ pub struct OracleConfig {
     /// before it goes stale. Off by default: the module signs by itself
     /// while it is on, as a hot account does.
     pub auto: bool,
-    /// The price of 1 XMR in each collateral's base units, by `"<market>/<collateral
-    /// index>"`, as the feed's operator typed it. Decimal strings in JSON
+    /// The price of 1 XMR in the feed's quote token's base units, by feed
+    /// account (hex), as the feed's poster typed it. Decimal strings in JSON
     /// (numbers up to 2^64 are read too).
     #[serde(with = "price_map")]
     pub prices: BTreeMap<String, u128>,
     /// How old a price may get before it is posted again, in seconds. Zero
-    /// (the default) is half the market's `max_price_age`, which is also the
-    /// longest it is ever allowed to be: a price is never left to go stale.
+    /// (the default) is half the feed's `max_price_age` (the smallest of the
+    /// markets naming it), which is also the longest it is ever allowed to
+    /// be: a price is never left to go stale.
     #[serde(alias = "refresh_secs")]
     pub refresh_secs: u64,
 }
 
-/// The key of a feed in [`OracleConfig::prices`].
-pub fn feed_key(market: MarketId, collateral: CollateralIndex) -> String {
-    format!("{market}/{collateral}")
-}
-
-/// The market and collateral a [`feed_key`] names.
-pub fn parse_feed_key(key: &str) -> Result<(MarketId, CollateralIndex)> {
-    let bad = || format!("{key:?} is not \"<market>/<collateral index>\"");
-    let (m, c) = key.split_once('/').ok_or_else(bad)?;
-    Ok((m.parse().map_err(|_| bad())?, c.parse().map_err(|_| bad())?))
-}
-
-/// Where the price a feed posts comes from.
-pub trait PriceSource {
-    /// What kind of source it is, as `oracle_status` names it (`manual`).
-    fn kind(&self) -> &'static str;
-    /// The price to post for `market`'s collateral `collateral` (base units
-    /// per XMR), if this source has one for it.
-    fn price(&self, market: MarketId, collateral: CollateralIndex) -> Option<u128>;
-}
-
-/// The testnet's manual feed: the price its operator typed in.
-pub struct Manual<'a>(pub &'a OracleConfig);
-
-impl PriceSource for Manual<'_> {
-    fn kind(&self) -> &'static str {
-        "manual"
-    }
-
-    fn price(&self, market: MarketId, collateral: CollateralIndex) -> Option<u128> {
-        self.0.price_of(market, collateral)
-    }
-}
-
 impl OracleConfig {
-    /// Refuse a price of zero (the program does) or a key that names no
-    /// feed's place.
+    /// Refuse a price of zero (the program does) or a key that names no feed
+    /// account.
     pub fn check(&self) -> Result<()> {
         for (key, price) in &self.prices {
-            parse_feed_key(key)?;
+            hash(key).map_err(|_| format!("oracle price key {key:?} is not a feed account (64 hex digits)"))?;
             if *price == 0 {
                 return Err(format!("oracle price for {key} is zero"));
             }
@@ -106,13 +77,13 @@ impl OracleConfig {
     }
 
     /// The price configured for a feed.
-    pub fn price_of(&self, market: MarketId, collateral: CollateralIndex) -> Option<u128> {
-        self.prices.get(&feed_key(market, collateral)).copied()
+    pub fn price_of(&self, feed: &AccountId) -> Option<u128> {
+        self.prices.get(&hex::encode(feed)).copied()
     }
 
     /// Whether the module keeps a feed fresh: `auto` is on and it has a price.
-    pub fn keeps(&self, market: MarketId, collateral: CollateralIndex) -> bool {
-        self.auto && self.price_of(market, collateral).is_some()
+    pub fn keeps(&self, feed: &AccountId) -> bool {
+        self.auto && self.price_of(feed).is_some()
     }
 
     /// How old a feed's price may get before it is posted again, in
@@ -169,40 +140,65 @@ mod price_map {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FeedState {
-    /// Set, and no older than the market's `max_price_age`.
+    /// Set, and no older than its `max_price_age`.
     Fresh,
-    /// Older: deposits against this collateral are refused until it is set again.
+    /// Older: deposits against collateral priced by it are refused until it
+    /// is posted again.
     Stale,
     /// Never set.
     NoPrice,
 }
 
-/// One collateral of one market whose price feed is the configured account.
+/// A market collateral that names a feed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeedUse {
+    /// The market.
+    pub market: MarketId,
+    /// The collateral's place in its list.
+    pub collateral: CollateralIndex,
+    /// The curator retired it: its price no longer matters to deposits.
+    pub retired: bool,
+}
+
+/// A price feed, as LEZ has it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Feed {
-    /// The market.
-    pub market: MarketId,
-    /// The collateral's place in the market's list.
-    pub collateral: CollateralIndex,
-    /// LEZ's native token, or a token.
+    /// Its account.
+    pub account: AccountId,
+    /// The program that owns it.
+    pub program: AccountId,
+    /// The priced asset's id.
+    pub base: AccountId,
+    /// Whether that is XMR ([`XMR_ASSET_ID`]).
+    pub base_is_xmr: bool,
+    /// The quote asset's id: a token's definition, or the native token's.
+    pub quote: AccountId,
+    /// The quote asset, as a collateral is named.
     pub asset: CollateralAsset,
-    /// The curator retired the collateral: it takes no more deposits, so its
-    /// price no longer matters to them, and the module does not keep it fresh.
-    pub retired: bool,
-    /// The price of 1 XMR in the collateral's base units, as LEZ has it.
+    /// Who posts to it (its `source_id`).
+    pub source: AccountId,
+    /// Whether that is the configured account: it may post.
+    pub mine: bool,
+    /// The kind of source: `manual` (typed in, testnet only).
+    pub kind: &'static str,
+    /// The price of 1 XMR in the quote's base units, if it holds one.
     pub price: Option<u128>,
-    /// When it was set (LEZ time, milliseconds).
-    pub updated_at: Option<u64>,
+    /// The raw Q64.64 price per piconero.
+    pub price_q64: u128,
+    /// When the price was observed (LEZ milliseconds).
+    pub timestamp: Option<u64>,
     /// How old it is now, in milliseconds.
     pub age_ms: Option<u64>,
-    /// The market's `max_price_age`, in milliseconds.
+    /// The age past which it is stale: the smallest `max_price_age` of the
+    /// markets naming it, or the default one's when none does.
     pub max_price_age_ms: u64,
     /// Fresh, stale or never set.
     pub state: FeedState,
-    /// The kind of source its price comes from ([`PriceSource::kind`]).
-    pub source: &'static str,
-    /// The price this module posts for the feed, if its source has one.
+    /// The market collaterals that name it.
+    pub used_by: Vec<FeedUse>,
+    /// The price this module posts for it, if any.
     pub configured_price: Option<u128>,
     /// Whether the module posts it again by itself (`auto`, and a price).
     pub keep_fresh: bool,
@@ -212,10 +208,10 @@ pub struct Feed {
 
 impl Feed {
     /// The price to post now, if the module is to post this feed on its own:
-    /// the feed is kept fresh, is not retired, and has never been set or has
-    /// reached [`Feed::refresh_after_ms`].
+    /// the feed is kept fresh, is the configured account's, and has never
+    /// been set or has reached [`Feed::refresh_after_ms`].
     pub fn due(&self) -> Option<u128> {
-        if !self.keep_fresh || self.retired {
+        if !self.keep_fresh || !self.mine {
             return None;
         }
         let price = self.configured_price?;
@@ -226,58 +222,86 @@ impl Feed {
     }
 }
 
-/// The feeds of `markets` that `account` posts for, in market and collateral
-/// order, at LEZ time `now`.
-pub fn feeds_of(markets: &[Market], account: &AccountId, now: u64, config: &OracleConfig) -> Vec<Feed> {
-    let source = Manual(config);
-    let mut out = Vec::new();
+/// The feed `account` of `program` holding `data`, as `me` sees it at LEZ
+/// time `now`, with the markets naming it.
+pub fn feed_of(
+    program: AccountId,
+    account: AccountId,
+    data: &PriceAccount,
+    me: &AccountId,
+    markets: &[Market],
+    now: u64,
+    config: &OracleConfig,
+) -> Feed {
+    let mut used_by = Vec::new();
+    let mut max_age: Option<u64> = None;
     for m in markets {
-        let max = m.params.max_price_age;
         for (i, c) in m.collaterals.iter().enumerate() {
-            if c.spec.feed != *account {
+            if c.spec.feed != account || c.spec.feed_program != program {
                 continue;
             }
-            let Ok(index) = CollateralIndex::try_from(i) else { continue };
-            let age_ms = c.price.map(|p| now.saturating_sub(p.updated_at));
-            // The program refuses a deposit when `now - updated_at > max`.
-            let state = match age_ms {
-                None => FeedState::NoPrice,
-                Some(age) if age <= max => FeedState::Fresh,
-                Some(_) => FeedState::Stale,
-            };
-            out.push(Feed {
-                market: m.id,
-                collateral: index,
-                asset: c.spec.asset(),
-                retired: c.retired,
-                price: c.price.map(|p| p.collateral_per_xmr),
-                updated_at: c.price.map(|p| p.updated_at),
-                age_ms,
-                max_price_age_ms: max,
-                state,
-                source: source.kind(),
-                configured_price: source.price(m.id, index),
-                keep_fresh: config.keeps(m.id, index),
-                refresh_after_ms: config.refresh_ms(max),
-            });
+            let Ok(collateral) = CollateralIndex::try_from(i) else { continue };
+            used_by.push(FeedUse { market: m.id, collateral, retired: c.retired });
+            if !c.retired {
+                max_age = Some(max_age.map_or(m.params.max_price_age, |a| a.min(m.params.max_price_age)));
+            }
         }
     }
-    out
+    let max = max_age.unwrap_or_else(default_max_price_age);
+    let price = data.collateral_per_xmr();
+    let timestamp = price.map(|_| data.timestamp);
+    let age_ms = timestamp.map(|t| now.saturating_sub(t));
+    // The program refuses a price when `now - timestamp > max`.
+    let state = match age_ms {
+        None => FeedState::NoPrice,
+        Some(age) if age <= max => FeedState::Fresh,
+        Some(_) => FeedState::Stale,
+    };
+    Feed {
+        account,
+        program,
+        base: data.base_asset,
+        base_is_xmr: data.base_asset == XMR_ASSET_ID,
+        quote: data.quote_asset,
+        asset: CollateralAsset::of(&data.quote_asset),
+        source: data.source_id,
+        mine: data.source_id == *me,
+        kind: MANUAL,
+        price,
+        price_q64: data.price,
+        timestamp,
+        age_ms,
+        max_price_age_ms: max,
+        state,
+        used_by,
+        configured_price: config.price_of(&account),
+        keep_fresh: config.keeps(&account),
+        refresh_after_ms: config.refresh_ms(max),
+    }
+}
+
+/// The `max_price_age` of a market opened with the defaults (an hour).
+pub fn default_max_price_age() -> u64 {
+    MarketParams::with_defaults(1000).max_price_age
 }
 
 /// The oracle as `oracle_status` shows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OracleStatus {
+    /// The price-feed program, if one is configured or deployed.
+    pub program: Option<AccountId>,
     /// The account that posts: the module's.
     pub account: AccountId,
     /// LEZ time the ages are counted to (milliseconds).
     pub now: u64,
     /// `oracle.auto`.
     pub auto: bool,
-    /// `oracle.refreshSecs`: zero for half of each market's `max_price_age`.
+    /// `oracle.refreshSecs`: zero for half of each feed's `max_price_age`.
     pub refresh_secs: u64,
-    /// The feeds this account posts for; none when it is no market's feed.
+    /// XMR's asset id, every feed's base.
+    pub xmr_asset_id: AccountId,
+    /// Every feed of the program, in creation order.
     pub feeds: Vec<Feed>,
 }
 
@@ -285,74 +309,191 @@ pub struct OracleStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Posted {
-    /// The market.
-    pub market: MarketId,
-    /// The collateral's place in its list.
-    pub collateral: CollateralIndex,
-    /// The price, in base units per XMR.
+    /// The feed.
+    pub feed: AccountId,
+    /// The price, in the quote's base units per XMR.
     pub price: u128,
     /// The error, if the post failed (only in [`Zxmr::oracle_refresh`]'s list).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
+/// What a token is, for a collateral listing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenInfo {
+    /// The token's id: its definition account, or the native token's.
+    pub id: AccountId,
+    /// As a collateral is named.
+    pub asset: CollateralAsset,
+    /// Whether it exists: the native token always does; a token when the
+    /// account holds a token program definition.
+    pub exists: bool,
+    /// Its name (`LGO` for the native token), as its definition says. Not
+    /// unique and not verified: display only.
+    pub name: Option<String>,
+    /// Base units per whole token, as a power of ten, when known: 9 for the
+    /// native token. Token definitions carry none.
+    pub decimals: Option<u8>,
+    /// Its total supply in base units, for a token.
+    pub total_supply: Option<u128>,
+    /// Who may mint it, for a token.
+    pub authority: Option<AccountId>,
+    /// Why it is not usable, when it is not.
+    pub error: Option<String>,
+}
+
+/// Whether a feed can price a collateral token in a market listing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeedCheck {
+    /// Usable: it exists, prices XMR, in that token.
+    pub ok: bool,
+    /// `ok`, `no_feed_program`, `not_found`, `not_a_price_account`,
+    /// `not_xmr` or `wrong_quote`.
+    pub code: &'static str,
+    /// What is wrong, for a person.
+    pub reason: String,
+    /// The feed, when it could be read.
+    pub feed: Option<Feed>,
+}
+
 /// One post at a time, whether it comes from a person or the worker.
 static SEND: Mutex<()> = Mutex::new(());
 
+/// The quote asset `s` names: `native` (or empty, or all zeros) for LEZ's
+/// native token, else a token definition as hex.
+pub fn parse_asset(s: &str) -> Result<AccountId> {
+    let s = s.trim();
+    if s.is_empty() || s.eq_ignore_ascii_case("native") || s.eq_ignore_ascii_case("lgo") {
+        return Ok(NATIVE_TOKEN);
+    }
+    hash(s).map_err(|_| format!("{s:?} is neither \"native\" nor a token definition account (64 hex digits)"))
+}
+
 impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
-    /// The feeds the configured account posts for, with what LEZ has for each.
+    /// The configured price-feed program.
+    pub fn feed_program(&self) -> Result<AccountId> {
+        if self.config.feed_program.is_empty() {
+            return Err("no price-feed program: deploy it (Deploy page) or set feedProgram".into());
+        }
+        hash(&self.config.feed_program).map_err(|e| format!("feedProgram: {e}"))
+    }
+
+    /// The price account at `account` under `program`, if it holds one.
+    fn price_account(&self, program: &AccountId, account: &AccountId) -> Result<Option<PriceAccount>> {
+        match self.actor_state(account, program)? {
+            None => Ok(None),
+            Some(data) => {
+                let mut slice = data.as_slice();
+                // Fields appended later are ignored, as the bridge does.
+                <PriceAccount as borsh::BorshDeserialize>::deserialize(&mut slice)
+                    .map(Some)
+                    .map_err(|_| format!("{} is not a price account", hex::encode(account)))
+            }
+        }
+    }
+
+    /// The markets, for the feeds' uses; none when the bridge is not up.
+    fn markets_or_none(&self) -> Vec<Market> {
+        self.list_kind(crate::Kind::Market).map(|r| r.market).unwrap_or_default()
+    }
+
+    /// Every feed of the configured feed program, with what LEZ has for each.
     pub fn oracle_status(&self) -> Result<OracleStatus> {
         let account = self.config.account_id()?;
         let now = self.lez.now_ms()?;
-        let markets = self.list_kind(crate::Kind::Market)?.market;
         let oracle = &self.config.oracle;
+        let program = self.feed_program().ok();
+        let mut feeds = Vec::new();
+        if let Some(p) = program {
+            let list: FeedRoot = match self.actor_state(&state_account(&p), &p)? {
+                Some(d) => borsh::from_slice(&d).map_err(|e| format!("feed program root: {e}"))?,
+                None => FeedRoot::default(),
+            };
+            let markets = self.markets_or_none();
+            for a in list.feeds {
+                if let Some(data) = self.price_account(&p, &a)? {
+                    feeds.push(feed_of(p, a, &data, &account, &markets, now, oracle));
+                }
+            }
+        }
         Ok(OracleStatus {
+            program,
             account,
             now,
             auto: oracle.auto,
             refresh_secs: oracle.refresh_secs,
-            feeds: feeds_of(&markets, &account, now, oracle),
+            xmr_asset_id: XMR_ASSET_ID,
+            feeds,
         })
     }
 
-    /// The feed of `market`'s collateral `collateral`, if the configured
-    /// account is its price feed.
-    fn oracle_feed(&self, market: MarketId, collateral: CollateralIndex) -> Result<Feed> {
+    /// One feed of the configured program.
+    pub fn feed(&self, account: &AccountId) -> Result<Feed> {
         self.oracle_status()?
             .feeds
             .into_iter()
-            .find(|f| f.market == market && f.collateral == collateral)
-            .ok_or_else(|| format!("this account is not the price feed of market {market}'s collateral {collateral}"))
+            .find(|f| f.account == *account)
+            .ok_or_else(|| format!("no feed {} on the price-feed program", hex::encode(account)))
     }
 
-    /// Post `price` (base units of the collateral per XMR) for a feed of the
+    /// Create the configured account's feed of XMR in `quote` (a token's
+    /// definition, or the native token) on the feed program: a testnet's
+    /// manual feed, with no price until one is posted.
+    pub fn feed_create(&self, quote: AccountId) -> Result<Feed> {
+        let program = self.feed_program()?;
+        let me = self.config.account_id()?;
+        if quote != NATIVE_TOKEN {
+            let t = self.token_info(quote)?;
+            if !t.exists {
+                return Err(t.error.unwrap_or_else(|| "no such token".into()));
+            }
+        }
+        let account = feed_types::feed_account(&program, &me, &XMR_ASSET_ID, &quote);
+        if self.price_account(&program, &account)?.is_some() {
+            return Err(format!("this account's feed of XMR in that token exists: {}", hex::encode(account)));
+        }
+        let root = state_account(&program);
+        let create = FeedMessage::Create { creator: me, base: XMR_ASSET_ID, quote };
+        let _one = SEND.lock().unwrap_or_else(|e| e.into_inner());
+        self.send(vec![(me, program, true), (root, program, false), (account, program, false)], &create)?;
+        self.feed(&account)
+    }
+
+    /// Post `price` (base units of the feed's quote per XMR) to a feed of the
     /// configured account.
-    pub fn oracle_post(&self, market: MarketId, collateral: CollateralIndex, price: u128) -> Result<Posted> {
+    pub fn feed_post(&self, feed: &AccountId, price: u128) -> Result<Posted> {
         if price == 0 {
             return Err("a price is more than zero".into());
         }
-        self.oracle_feed(market, collateral)?;
+        let program = self.feed_program()?;
+        let me = self.config.account_id()?;
+        let data = self.price_account(&program, feed)?.ok_or("no such feed")?;
+        if data.source_id != me {
+            return Err("only the feed's poster posts to it; this account is not".into());
+        }
+        let q = feed_types::price_of(price).ok_or("the price is too large")?;
+        let now = self.lez.now_ms()?;
+        let post = FeedMessage::Post { poster: me, now, price: q, confidence: 0 };
         let _one = SEND.lock().unwrap_or_else(|e| e.into_inner());
-        self.submit(&Instruction::SetPrice { market, index: collateral, collateral_per_xmr: price })?;
-        Ok(Posted { market, collateral, price, error: None })
+        self.send(vec![(*feed, program, false), (me, program, true)], &post)?;
+        Ok(Posted { feed: *feed, price, error: None })
     }
 
     /// The oracle config with a feed kept fresh (`keep`, at `price`: the one
     /// given, else the one configured, else the one LEZ has) or not. The
     /// caller saves it. Turning one on turns `auto` on; turning the last off
     /// turns it off.
-    pub fn oracle_keep_fresh(
-        &self,
-        market: MarketId,
-        collateral: CollateralIndex,
-        keep: bool,
-        price: Option<u128>,
-    ) -> Result<OracleConfig> {
+    pub fn oracle_keep_fresh(&self, feed: &AccountId, keep: bool, price: Option<u128>) -> Result<OracleConfig> {
         let mut config = self.config.oracle.clone();
-        let key = feed_key(market, collateral);
+        let key = hex::encode(feed);
         if keep {
-            let feed = self.oracle_feed(market, collateral)?;
-            let price = price.or(feed.configured_price).or(feed.price).ok_or("give the price to keep fresh")?;
+            let f = self.feed(feed)?;
+            if !f.mine {
+                return Err("only the feed's poster keeps it fresh; this account is not".into());
+            }
+            let price = price.or(f.configured_price).or(f.price).ok_or("give the price to keep fresh")?;
             if price == 0 {
                 return Err("a price is more than zero".into());
             }
@@ -374,29 +515,114 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         if !self.config.oracle.auto {
             return Ok(Vec::new());
         }
-        let due: Vec<(Feed, u128)> =
-            self.oracle_status()?.feeds.into_iter().filter_map(|f| f.due().map(|p| (f, p))).collect();
+        let due: Vec<(AccountId, u128)> =
+            self.oracle_status()?.feeds.into_iter().filter_map(|f| f.due().map(|p| (f.account, p))).collect();
         Ok(due
             .into_iter()
-            .map(|(f, price)| match self.oracle_post(f.market, f.collateral, price) {
+            .map(|(feed, price)| match self.feed_post(&feed, price) {
                 Ok(p) => p,
-                Err(e) => Posted { market: f.market, collateral: f.collateral, price, error: Some(e) },
+                Err(e) => Posted { feed, price, error: Some(e) },
             })
             .collect())
     }
+
+    /// What the token `id` is: the native token, or a token program
+    /// definition (its name and supply), or nothing usable.
+    pub fn token_info(&self, id: AccountId) -> Result<TokenInfo> {
+        let asset = CollateralAsset::of(&id);
+        if id == NATIVE_TOKEN {
+            return Ok(TokenInfo {
+                id,
+                asset,
+                exists: true,
+                name: Some("LGO".into()),
+                decimals: Some(9),
+                total_supply: None,
+                authority: None,
+                error: None,
+            });
+        }
+        let token = self.root()?.tokens.token;
+        let none = |error: String| TokenInfo {
+            id,
+            asset,
+            exists: false,
+            name: None,
+            decimals: None,
+            total_supply: None,
+            authority: None,
+            error: Some(error),
+        };
+        Ok(match self.actor_state(&id, &token)?.map(|d| borsh::from_slice::<TokenState>(&d)) {
+            Some(Ok(TokenState::Definition { name, total_supply, authority })) => TokenInfo {
+                id,
+                asset,
+                exists: true,
+                name: Some(name),
+                decimals: None,
+                total_supply: Some(total_supply),
+                authority,
+                error: None,
+            },
+            Some(Ok(TokenState::Holding { .. })) => {
+                none("this account is a token holding, not a token definition: give the token's definition".into())
+            }
+            Some(Err(_)) => none("this account holds no token program state that reads as a token".into()),
+            None => none("no token definition at this address (the token program holds nothing there)".into()),
+        })
+    }
+
+    /// Whether the feed `feed` of the configured feed program can price
+    /// `token` in a market: it exists, is a price account, prices XMR, in
+    /// that very token (by id). Its price may be missing or stale: that is
+    /// shown, not refused, as a market can be opened before the feed posts.
+    pub fn feed_check(&self, feed: &AccountId, token: &AccountId) -> Result<FeedCheck> {
+        let no = |code: &'static str, reason: String, feed: Option<Feed>| FeedCheck { ok: false, code, reason, feed };
+        let Ok(program) = self.feed_program() else {
+            return Ok(no("no_feed_program", "no price-feed program is deployed or configured".into(), None));
+        };
+        let data = match self.price_account(&program, feed) {
+            Ok(Some(d)) => d,
+            Ok(None) => return Ok(no("not_found", "no feed at this account on the price-feed program".into(), None)),
+            Err(e) => return Ok(no("not_a_price_account", e, None)),
+        };
+        let me = self.config.account_id()?;
+        let f = feed_of(program, *feed, &data, &me, &self.markets_or_none(), self.lez.now_ms()?, &self.config.oracle);
+        if !f.base_is_xmr {
+            return Ok(no("not_xmr", "this feed does not price XMR".into(), Some(f)));
+        }
+        if f.quote != *token {
+            let reason = format!(
+                "this feed prices XMR in {}, not in this collateral",
+                if f.quote == NATIVE_TOKEN { "LGO (native)".to_owned() } else { short(&f.quote) }
+            );
+            return Ok(no("wrong_quote", reason, Some(f)));
+        }
+        Ok(FeedCheck { ok: true, code: "ok", reason: String::new(), feed: Some(f) })
+    }
+}
+
+/// An account as `abcd…wxyz`.
+fn short(a: &AccountId) -> String {
+    let h = hex::encode(a);
+    format!("{}…{}", &h[..8], &h[56..])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zxmr_core::{CollateralSpec, MarketParams, Price};
+    use zxmr_core::{feed::price_of, CollateralSpec};
     use zxmr_program_types::attestation::PowMode;
 
     const HOUR: u64 = 3_600_000;
     const ME: AccountId = [7; 32];
     const OTHER: AccountId = [8; 32];
+    const PROGRAM: AccountId = [6; 32];
+    const FEED: AccountId = [10; 32];
 
-    fn market(id: MarketId, collaterals: Vec<(AccountId, Option<Price>, bool)>) -> Market {
+    fn market(id: MarketId, feeds: Vec<(AccountId, bool)>, max_price_age: u64) -> Market {
+        let mut params = MarketParams::with_defaults(1000);
+        params.max_price_age = max_price_age;
         Market {
             id,
             source: zxmr_core::ChainSource {
@@ -412,18 +638,18 @@ mod tests {
             },
             domain: [4; 32],
             curator: [5; 32],
-            params: MarketParams::with_defaults(1000),
-            collaterals: collaterals
+            params,
+            collaterals: feeds
                 .into_iter()
                 .enumerate()
-                .map(|(i, (feed, price, retired))| zxmr_core::MarketCollateral {
+                .map(|(i, (feed, retired))| zxmr_core::MarketCollateral {
                     spec: CollateralSpec {
-                        token: if i == 0 { zxmr_core::NATIVE_TOKEN } else { [9; 32] },
+                        token: if i == 0 { NATIVE_TOKEN } else { [9; 32] },
                         feed,
+                        feed_program: PROGRAM,
                         secure_ratio_bps: 15_000,
                         liquidation_ratio_bps: 12_000,
                     },
-                    price,
                     retired,
                 })
                 .collect(),
@@ -436,96 +662,74 @@ mod tests {
         }
     }
 
-    fn price(p: u128, updated_at: u64) -> Option<Price> {
-        Some(Price { collateral_per_xmr: p, updated_at })
+    fn data(per_xmr: Option<u128>, at: u64, source: AccountId) -> PriceAccount {
+        PriceAccount {
+            price: per_xmr.map_or(0, |p| price_of(p).unwrap()),
+            timestamp: at,
+            ..PriceAccount::new_xmr(NATIVE_TOKEN, source)
+        }
     }
 
-    fn config(auto: bool, prices: &[(&str, u128)], refresh_secs: u64) -> OracleConfig {
-        OracleConfig { auto, prices: prices.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect(), refresh_secs }
+    fn config(auto: bool, prices: &[(AccountId, u128)], refresh_secs: u64) -> OracleConfig {
+        OracleConfig { auto, prices: prices.iter().map(|(k, v)| (hex::encode(k), *v)).collect(), refresh_secs }
     }
 
     #[test]
-    fn only_the_feeds_of_the_account_are_listed() {
+    fn a_feed_lists_the_markets_naming_it_and_takes_their_smallest_max_age() {
         let now = 10 * HOUR;
         let markets = [
-            market(1, vec![(ME, price(100, now - 1000), false), (OTHER, price(5, now), false)]),
-            market(2, vec![(OTHER, None, false)]),
-            market(3, vec![(OTHER, None, false), (ME, None, false)]),
+            market(1, vec![(FEED, false), (OTHER, false)], HOUR),
+            market(2, vec![(FEED, false)], HOUR / 2),
+            // Retired: listed, but its max age does not count.
+            market(3, vec![(OTHER, false), (FEED, true)], 60_000),
         ];
-        let feeds = feeds_of(&markets, &ME, now, &OracleConfig::default());
-        assert_eq!(feeds.iter().map(|f| (f.market, f.collateral)).collect::<Vec<_>>(), vec![(1, 0), (3, 1)]);
-        assert_eq!(feeds[0].asset, CollateralAsset::Native);
-        assert_eq!(feeds[1].asset, CollateralAsset::Token { definition: [9; 32] });
-        // An account that is no market's feed has none.
-        assert!(feeds_of(&markets, &[1; 32], now, &OracleConfig::default()).is_empty());
-        assert!(feeds_of(&[], &ME, now, &OracleConfig::default()).is_empty());
+        let f = feed_of(PROGRAM, FEED, &data(Some(100), now - 1000, ME), &ME, &markets, now, &OracleConfig::default());
+        let uses: Vec<_> = f.used_by.iter().map(|u| (u.market, u.collateral, u.retired)).collect();
+        assert_eq!(uses, vec![(1, 0, false), (2, 0, false), (3, 1, true)]);
+        assert_eq!(f.max_price_age_ms, HOUR / 2);
+        assert!(f.mine && f.base_is_xmr);
+        assert_eq!(
+            (f.asset, f.price, f.age_ms, f.state),
+            (CollateralAsset::Native, Some(100), Some(1000), FeedState::Fresh)
+        );
+        // Another program's account of the same id is not this feed.
+        let other = feed_of([0; 32], FEED, &data(Some(1), now, ME), &ME, &markets, now, &OracleConfig::default());
+        assert!(other.used_by.is_empty());
+        assert_eq!(other.max_price_age_ms, default_max_price_age());
+        assert!(!feed_of(PROGRAM, FEED, &data(None, 0, OTHER), &ME, &[], now, &OracleConfig::default()).mine);
     }
 
     #[test]
     fn a_price_is_stale_after_max_price_age_as_the_program_has_it() {
-        let max = MarketParams::with_defaults(1000).max_price_age;
-        assert_eq!(max, HOUR, "the default is an hour");
         let now = 100 * HOUR;
-        let state = |updated_at: Option<u64>| {
-            let m = market(1, vec![(ME, updated_at.and_then(|t| price(100, t)), false)]);
-            feeds_of(&[m], &ME, now, &OracleConfig::default()).remove(0)
+        let state = |at: Option<u64>| {
+            let d = data(at.map(|_| 100), at.unwrap_or(0), ME);
+            feed_of(PROGRAM, FEED, &d, &ME, &[market(1, vec![(FEED, false)], HOUR)], now, &OracleConfig::default())
         };
-        let fresh = state(Some(now - 5_000));
-        assert_eq!(
-            (fresh.state, fresh.price, fresh.age_ms, fresh.max_price_age_ms),
-            (FeedState::Fresh, Some(100), Some(5_000), HOUR)
-        );
-        // Exactly max_price_age old still takes deposits; one millisecond more does not.
         assert_eq!(state(Some(now - HOUR)).state, FeedState::Fresh);
         assert_eq!(state(Some(now - HOUR - 1)).state, FeedState::Stale);
         let never = state(None);
-        assert_eq!((never.state, never.price, never.age_ms, never.updated_at), (FeedState::NoPrice, None, None, None));
-        // A price dated after "now" (clock skew) is not negative age.
+        assert_eq!((never.state, never.price, never.age_ms, never.timestamp), (FeedState::NoPrice, None, None, None));
         assert_eq!(state(Some(now + 1_000)).age_ms, Some(0));
     }
 
     #[test]
-    fn a_feed_is_re_posted_at_half_its_max_age() {
+    fn a_feed_is_re_posted_at_half_its_max_age_and_only_its_poster_does() {
         let now = 100 * HOUR;
-        let cfg = config(true, &[("1/0", 777)], 0);
-        let at = |age: u64| {
-            let m = market(1, vec![(ME, price(100, now - age), false)]);
-            feeds_of(&[m], &ME, now, &cfg).remove(0)
+        let cfg = config(true, &[(FEED, 777)], 0);
+        let at = |age: u64, source: AccountId| {
+            let m = [market(1, vec![(FEED, false)], HOUR)];
+            feed_of(PROGRAM, FEED, &data(Some(100), now - age, source), &ME, &m, now, &cfg)
         };
-        let f = at(0);
-        assert!(f.keep_fresh);
-        assert_eq!(f.configured_price, Some(777));
-        assert_eq!(f.refresh_after_ms, HOUR / 2);
-        assert_eq!(f.due(), None);
-        assert_eq!(at(HOUR / 2 - 1).due(), None);
-        assert_eq!(at(HOUR / 2).due(), Some(777));
-        // A stale one is posted too; the price posted is the configured one, not LEZ's.
-        assert_eq!(at(3 * HOUR).due(), Some(777));
-        assert_eq!(at(3 * HOUR).price, Some(100));
-    }
-
-    #[test]
-    fn a_feed_never_set_is_posted_at_once() {
-        let m = market(1, vec![(ME, None, false)]);
-        let f = feeds_of(&[m], &ME, HOUR, &config(true, &[("1/0", 5)], 0)).remove(0);
-        assert_eq!(f.due(), Some(5));
-    }
-
-    #[test]
-    fn nothing_is_posted_unless_it_is_kept_fresh() {
-        let now = 100 * HOUR;
-        let old = price(100, now - 5 * HOUR);
-        let m = [market(1, vec![(ME, old, false), (ME, old, false)])];
-        // auto off: even with a price configured.
-        let off = feeds_of(&m, &ME, now, &config(false, &[("1/0", 5)], 0));
-        assert!(off.iter().all(|f| f.due().is_none() && !f.keep_fresh));
-        assert_eq!(off[0].configured_price, Some(5), "the price is kept for when auto is turned on");
-        // auto on, but only feed 0 has a price.
-        let on = feeds_of(&m, &ME, now, &config(true, &[("1/0", 5)], 0));
-        assert_eq!((on[0].due(), on[1].due()), (Some(5), None));
-        // A retired collateral takes no deposits: left alone.
-        let retired = [market(1, vec![(ME, old, true)])];
-        assert_eq!(feeds_of(&retired, &ME, now, &config(true, &[("1/0", 5)], 0))[0].due(), None);
+        assert_eq!(at(0, ME).refresh_after_ms, HOUR / 2);
+        assert_eq!(at(HOUR / 2 - 1, ME).due(), None);
+        assert_eq!(at(HOUR / 2, ME).due(), Some(777));
+        assert_eq!(at(3 * HOUR, ME).due(), Some(777));
+        assert_eq!(at(3 * HOUR, OTHER).due(), None, "another poster's feed is not ours to post");
+        let never = feed_of(PROGRAM, FEED, &data(None, 0, ME), &ME, &[], now, &cfg);
+        assert_eq!(never.due(), Some(777));
+        let off = feed_of(PROGRAM, FEED, &data(None, 0, ME), &ME, &[], now, &config(false, &[(FEED, 5)], 0));
+        assert_eq!((off.due(), off.configured_price), (None, Some(5)));
     }
 
     #[test]
@@ -533,65 +737,55 @@ mod tests {
         let cfg = |secs| config(true, &[], secs);
         assert_eq!(cfg(0).refresh_ms(HOUR), 1_800_000);
         assert_eq!(cfg(600).refresh_ms(HOUR), 600_000);
-        // Longer than half the max age: held to half, so a price is posted before it goes stale.
         assert_eq!(cfg(7_200).refresh_ms(HOUR), 1_800_000);
-        assert_eq!(cfg(u64::MAX).refresh_ms(HOUR), 1_800_000);
-        // A market with no room: at least a millisecond.
         assert_eq!(cfg(0).refresh_ms(0), 1);
     }
 
     #[test]
-    fn the_config_reads_and_writes_json() {
-        let cfg = config(true, &[("1/0", 165_800_000), ("2/1", u128::MAX)], 900);
+    fn the_config_reads_writes_and_checks_json() {
+        let cfg = config(true, &[(FEED, 165_800_000), (OTHER, u128::MAX)], 900);
         let json = serde_json::to_value(&cfg).unwrap();
-        assert_eq!(json["auto"], true);
-        assert_eq!(json["refreshSecs"], 900);
-        // u128 as decimal strings, exact.
-        assert_eq!(json["prices"]["2/1"], u128::MAX.to_string());
+        assert_eq!(json["prices"][hex::encode(OTHER)], u128::MAX.to_string());
         assert_eq!(serde_json::from_value::<OracleConfig>(json).unwrap(), cfg);
-        // Numbers and strings, and the snake_case name.
-        let read: OracleConfig =
-            serde_json::from_str(r#"{ "auto": true, "prices": { "1/0": 42, "1/1": "43" }, "refresh_secs": 60 }"#)
-                .unwrap();
-        assert_eq!(read, config(true, &[("1/0", 42), ("1/1", 43)], 60));
-        // Missing: off, no prices.
+        assert!(cfg.check().is_ok());
+        // Keys are feed accounts; the old "<market>/<collateral>" keys are refused.
+        assert!(config(true, &[], 0).check().is_ok());
+        let old: OracleConfig = serde_json::from_str(r#"{"auto":true,"prices":{"1/0":"5"}}"#).unwrap();
+        assert!(old.check().is_err());
+        assert!(config(true, &[(FEED, 0)], 0).check().is_err());
         assert_eq!(serde_json::from_str::<OracleConfig>("{}").unwrap(), OracleConfig::default());
-        assert!(!OracleConfig::default().auto);
-        assert!(serde_json::from_str::<OracleConfig>(r#"{"prices":{"1/0":"x"}}"#).is_err());
-        assert!(serde_json::from_str::<OracleConfig>(r#"{"prices":{"1/0":-1}}"#).is_err());
     }
 
     #[test]
-    fn the_config_checks_keys_and_prices() {
-        assert!(config(true, &[("1/0", 5), ("12/3", 1)], 0).check().is_ok());
-        for key in ["1", "a/0", "1/b", "1/0/2", "1/70000", "-1/0", ""] {
-            assert!(config(true, &[(key, 5)], 0).check().is_err(), "{key}");
-        }
-        assert!(config(true, &[("1/0", 0)], 0).check().is_err());
-        assert_eq!(parse_feed_key(&feed_key(18, 2)), Ok((18, 2)));
+    fn assets_are_named_native_or_by_definition() {
+        assert_eq!(parse_asset("native"), Ok(NATIVE_TOKEN));
+        assert_eq!(parse_asset(""), Ok(NATIVE_TOKEN));
+        assert_eq!(parse_asset(&"00".repeat(32)), Ok(NATIVE_TOKEN));
+        assert_eq!(parse_asset(&"ab".repeat(32)), Ok([0xab; 32]));
+        assert!(parse_asset("LGS").is_err());
     }
 
     #[test]
     fn a_feed_is_shown_as_the_view_reads_it() {
         let now = 100 * HOUR;
-        let m = market(1, vec![(ME, price(165_800_000, now - 60_000), false)]);
-        let status = OracleStatus {
-            account: ME,
+        let m = [market(1, vec![(FEED, false)], HOUR)];
+        let f = feed_of(
+            PROGRAM,
+            FEED,
+            &data(Some(165_800_000), now - 60_000, ME),
+            &ME,
+            &m,
             now,
-            auto: true,
-            refresh_secs: 0,
-            feeds: feeds_of(&[m], &ME, now, &config(true, &[("1/0", 165_800_000)], 0)),
-        };
-        let json = crate::view::to_json(&status, None).unwrap();
-        assert_eq!(json["account"], "07".repeat(32));
-        let f = &json["feeds"][0];
-        assert_eq!(f["price"], "165800000");
-        assert_eq!(f["ageMs"], 60_000);
-        assert_eq!(f["maxPriceAgeMs"], HOUR);
-        assert_eq!(f["state"], "fresh");
-        assert_eq!(f["keepFresh"], true);
-        assert_eq!(f["asset"], serde_json::json!({ "kind": "native" }));
-        assert_eq!(f["configuredPrice"], "165800000");
-        assert_eq!(f["source"], "manual");
+            &config(true, &[(FEED, 165_800_000)], 0),
+        );
+        let json = crate::view::to_json(&f, None).unwrap();
+        assert_eq!(json["account"], hex::encode(FEED));
+        assert_eq!(json["price"], "165800000");
+        assert_eq!(json["ageMs"], 60_000);
+        assert_eq!(json["state"], "fresh");
+        assert_eq!(json["keepFresh"], true);
+        assert_eq!(json["asset"], serde_json::json!({ "kind": "native" }));
+        assert_eq!(json["kind"], "manual");
+        assert_eq!(json["usedBy"][0]["market"], 1);
     }
 }

@@ -49,6 +49,7 @@ depend on SPEL.
 | `zxmr_program_types/` | The bridge's message, the root, the state and its records, the dry run (bridge and attestation together), and the token calls of the bridge's effects (`tokens`); re-exports `monero_attestation_types` (logos-monero-attestation's: the attestation program's message, `Checkpoint`, claims, PDAs and dry run) as `attestation`. No LEZ or risc0 dependency (`no_std` + `alloc`; `std` adds the dry run), so a client such as the Logos core module builds and dry-runs messages with it alone. Its `devnet` feature (`zxmr-core/devnet`) accepts `Unchecked` attestations, as the guest does: a client must enable it to dry-run against this guest. |
 | `zxmr_program_core/` | `zxmr_program_types` re-exported, and `devnet`, a synthetic Monero chain (`monero_attestation_types::devnet`), for host tools and tests. |
 | `methods/guest/src/bin/zxmr.rs` | The bridge's guest: `lee_core::actor_entrypoint!` over `Message`. |
+| `methods/guest/src/bin/feed.rs` | The manual price feed's guest (`feed.bin`, testnet only): `FeedMessage` (`zxmr_program_types::feed`). |
 | `methods/` | Builds the guest with `risc0_build` (locally, no Docker). |
 | `smoke/` | Deploys the bridge's guest, logos-monero-attestation's attestation guest and the token and ATA programs to a sequencer and drives them end to end, dry-running each message for its claims and token accounts. |
 | `examples/` (`zxmr_devnet`) | Encodes checkpoints, headers and instructions; derives the root accounts; decodes the roots. |
@@ -167,6 +168,31 @@ config (`zxmr_core::market_domain`); clients read a market's `domain` from
 its record or compute it. A deposit is refused when it would take the zXMR
 backed by the market's attestation program, over all markets, past the
 market's `exposure_cap` (`OverExposure`).
+
+### How the bridge reads a price feed
+
+A collateral's price is a feed's account, of another program: an
+`OraclePriceAccount` (`zxmr_core::PriceAccount`; [../docs/oracle-feeds.md](../docs/oracle-feeds.md)),
+which the market pins by account and program (`CollateralSpec.feed`,
+`feed_program`). As with the attestation, the bridge cannot read it: a
+message carries the feed's bytes as a claim (tag `0x1F`, keyed by program
+and account: `feed::feed_key`), loaded read-only (a run never writes it,
+and `applies` leaves it out), and after the run the root sends the actor
+`(feed, feed_program)` a synchronous `FeedMessage::Expect { data }` with
+the bytes it read (`None` for an absent account). The feed program fails the
+transaction if its account holds anything else. The dry run fetches feed
+keys from that actor's state, and the client declares the actor.
+
+The manual feed (`feed.bin`, testnet only) keeps a root (`FeedRoot`, at its
+`state_seed`: every feed's account) and one account per feed, a PDA of
+`feed::feed_seed(creator, base, quote)`. `Create { creator, base, quote }`
+goes to the creator's actor (who signs), which passes it to the root by the
+root's seed; the root lists the feed and sends it `Init` with its seed, so
+there is one feed per creator and pair, made only by that path. `Post {
+poster, now, price, confidence }` goes to the feed: the poster is its
+`source_id` and signs, `now` is in the clock's window as the bridge's
+messages are, never before the last timestamp, and the price is not zero.
+Its prices are one person's word: it is for testnets.
 
 ### Messages
 
@@ -340,7 +366,6 @@ program's root and a `Check` per record it read):
 | `Execute` `OpenMarket` (stake in) | 1 | root | 2 | 696 | 284,887 | 250,348 | 3,265,682 |
 | `Execute` `Propose` (`ApproveOperator`) | 1 | — | 0 | 609 | 110,901 | 111,014 | 3,422,957 |
 | `Execute` `Execute` (the change) | 1 | — | 0 | 633 | 117,172 | 115,830 | 3,273,094 |
-| `Execute` `SetPrice` | 1 | — | 0 | 626 | 111,486 | 111,950 | 3,269,231 |
 | `Execute` `RegisterVault` (collateral in) | 4 | — | 2 | 885 | 3,178,904 | 3,190,194 | over 10,000,000: reverted |
 | `Execute` `RequestDeposit` (bond in) | 5 | — | 2 | 979 | 522,783 | 468,382 | — |
 | `Execute` `ProveDeposit` | 7 | root + 2 | 2 | 2,156 | 3,344,124 | — | — |
@@ -468,7 +493,6 @@ split, the whole state (118 to 129 KB) was decoded and re-encoded instead:
 | attestation `Submit` | 4 (11.9 KB) | 68,222 | 123,419 | 52,133 | 2,408,823 (execute 502,499) |
 | attestation `Prune` (3 fork blocks) | 12 (36.1 KB) | 207,614 | 50,255 | 6,375 | — |
 | `OpenMarket` | 1 | 9,964 | 21,927 | 2,990 | 2,412,526 |
-| `SetPrice` | 1 | 13,074 | 2,464 | 5,102 | 2,418,742 |
 | `RegisterVault` | 4 | 15,394 | 2,817,095 | 3,774 | 2,569,976 |
 | `RequestDeposit` | 5 | 20,968 | 79,836 | 7,357 | 2,424,646 |
 | `ProveDeposit` | 7 + 2 | 34,563 | 2,923,719 | 9,670 | 2,519,831 |
@@ -589,7 +613,7 @@ image id); what a whole `OneStep` transaction costs is
 Needs the RISC Zero toolchain (`rzup`; r0vm 3.x) for the guest. No Docker.
 
 ```sh
-make guest   # target/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/zxmr.bin
+make guest   # target/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/zxmr.bin (and feed.bin)
 make test
 make idl     # needs SPEL v0.8.1's `spel` on PATH
 ```

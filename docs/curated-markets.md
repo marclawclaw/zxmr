@@ -56,9 +56,10 @@ Market {
                            removal_notice, max_price_age, timelock,
                            max_chain_lag, liquidation_delay,
                            redemptions_per_period, max_spend_fee, min_amount },
-    collaterals: [ { spec: CollateralSpec { token, feed, secure_ratio_bps,
+    collaterals: [ { spec: CollateralSpec { token, feed, feed_program,
+                                            secure_ratio_bps,
                                             liquidation_ratio_bps },
-                     price, retired } ],
+                     retired } ],
     stake_index,      // which listed token the stake is in
     stake,                 // the curator's first-loss collateral
     approvals: { operator -> Approval { cap } },
@@ -94,27 +95,34 @@ Market {
   collateral that does not fall with LEZ lists a token (a stablecoin, for
   instance) beside it, and each operator picks.
 * **Price feeds.** The curator names each token's price feed when adding it:
-  an oracle program's price account, read by the program. Holders trust the
-  curator's choice of feed as they trust its choice of operators. A token's
-  feed, the stake's included, can be replaced through the timelock
-  (`Change::SetFeed`), for one that has stopped. Its ratios cannot be
-  changed: the curator lists the token again with new ratios and retires the
-  old entry, and the operators move their vaults by handing their
-  obligations over. While a feed is quiet, default claims use its last price
-  (capped at the vault's collateral), and handover bonds need no price, so
-  its vaults are not stranded; liquidations wait for a fresh price.
+  a price account in RFP-019's `OraclePriceAccount` format
+  ([oracle-feeds.md](oracle-feeds.md)), by its account and the program that
+  owns it (`CollateralSpec.feed`, `feed_program`). The bridge reads it at
+  every use of the price and checks it: base XMR (`XMR_ASSET_ID`), quote the
+  listed token (by id: the definition account, or `[0; 32]` for the native
+  token; never by symbol), a price, and a timestamp within the market's
+  `max_price_age` of the clock. A feed is not part of a market: it exists
+  first, and several markets may name it. Holders trust the curator's
+  choice of feed as they trust its choice of operators. A token's feed, the
+  stake's included, can be replaced through the timelock (`Change::SetFeed
+  { index, feed, feed_program }`), for one that has stopped. Its ratios
+  cannot be changed: the curator lists the token again with new ratios and
+  retires the old entry, and the operators move their vaults by handing
+  their obligations over. While a feed is quiet, default claims use its last
+  price (capped at the vault's collateral), and handover bonds need no
+  price, so its vaults are not stranded; liquidations wait for a fresh
+  price.
 
-  **A testnet's feed.** The program only checks that the price is posted by
-  the account the curator named, so on a devnet or testnet that account can be
-  a person's, posting a price they type in. `zxmr_module` has this as its
-  testnet oracle (Relay → Oracle in the app): it lists the collateral whose
-  feed the module's account is, posts a price (`SetPrice`), and, if asked,
-  posts it again before it goes stale (at half of `max_price_age` by default).
-  It is **testnet only**: the price is one person's word, not a market's,
-  and a market that holds anything of value needs a real oracle (see the open
-  question below). To use it, a curator names the oracle account as the feed
-  when it lists a collateral, or points an existing one at it with
-  `Change::SetFeed`.
+  **A testnet's feed.** This repository's manual feed program (`feed.bin`)
+  holds feeds whose prices one person types in. `zxmr_module` drives it
+  (Relay → Oracle in the app): it creates a feed of XMR in LGO or in a
+  token, posts a price, and, if asked, posts it again before it goes stale
+  (at half of the smallest `max_price_age` of the markets naming it). It is
+  **testnet only**: the price is one person's word, not a market's, and a
+  market that holds anything of value needs a real oracle (see the open
+  question below). The flow on a devnet: relay headers, create the feed,
+  then open a market (Curate → Open a market, a wizard: collaterals and
+  their feeds, rates and fees, stake and exposure cap) naming it.
 * **Listing and retiring collateral.** Listing a token is timelocked. Retiring
   one takes effect at once: vaults backed by it take no more deposits, and no
   new vault may post it. It sets no deadline; to force those vaults to wind
@@ -519,7 +527,7 @@ liquidation into a theft liquidation, with no cap.
   `MAX_PERIOD`, `MAX_RATIO_BPS` and `MAX_COLLATERALS` bound them, for overflow
   and state size, and `validate` refuses only what breaks the accounting (see
   [No policy in the protocol](#a-market)). There is no admin, oracle account or treasury: each
-  `CollateralSpec` names its own feed account.
+  `CollateralSpec` names its own feed (account and program).
 * Effects name their market and token: `LockCollateral { market, token, from,
   amount }`, `MintZxmr { market, to, amount }`, and so on. On LEZ each market's
   zXMR definition is a PDA seeded by the market id, and each market keeps its
@@ -532,7 +540,7 @@ liquidation into a theft liquidation, with no cap.
   `Change`: `ApproveOperator` (also raises a
   cap), `SetParams`, `ListCollateral`, `SetFeed` and `Unstake`. Immediate: `lower_cap`,
   `raise_min_stake`, `retire_collateral` and `remove_operator`. Anyone:
-  `add_stake`, and `set_price` by each token's feed.
+  `add_stake`. Prices are not instructions: each token's feed is read.
 * Operator: `register_vault` needs an approval and a spend-key signature of
   `reserve_message(domain, operator)` (the market's domain), and allows one
   open vault per market;
@@ -572,8 +580,10 @@ liquidation into a theft liquidation, with no cap.
 ## Open questions
 
 * **Price feeds on LEZ.** The only oracle program today derives prices from LEZ
-  AMM pools; there is no feed for XMR. Each collateral token needs one. (For a testnet,
-  `zxmr_module`'s manual feed posts a typed-in price; it is not an answer to
-  this.)
+  AMM pools; there is no feed for XMR. Each collateral token needs one, in
+  the `OraclePriceAccount` format the bridge reads (a composer of XMR/USD and
+  the token's USD price, for instance: [oracle-feeds.md](oracle-feeds.md)).
+  (For a testnet, this repository's manual feed posts a typed-in price; it
+  is not an answer to this.)
 * **One token per market, or a wrapper** that turns several markets' zXMR into
   one token for exchanges, at the cost of sharing their risk again?

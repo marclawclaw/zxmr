@@ -1,13 +1,74 @@
 # Price feeds: one format for every feed
 
-Status: research note, for reference. Nothing here is built; the open questions at the end need decisions. Points marked "(check)" are from RFP-020 and memory, not confirmed against RedStone's docs.
+Status: the format, the profile and the manual testnet feed are built
+(section 0 says what was decided); the other feeds are research, and the
+open questions at the end are the ones still open. Points marked "(check)"
+are from RFP-020 and memory, not confirmed against RedStone's docs.
 
-zXMR needs a price of XMR in each collateral token, and today it takes it from
-a `SetPrice` call signed by the feed (`collateral_per_xmr`, `updated_at`,
-checked against `max_price_age`). The README says the program "would read an
-oracle's account instead". This note says which account, and what the planned
+zXMR needs a price of XMR in each collateral token. It reads it from a price
+account in RFP-019's `OraclePriceAccount` format, which the market's
+collateral listing names. This note says which account, and what the planned
 feeds (manual, `twap_oracle`, RedStone with a TWAP fallback, an HTTP median,
 custom rules) need to produce so that zXMR reads them all the same way.
+
+## 0. What is built, and the decisions
+
+* **The account.** `zxmr_core::PriceAccount` is `OraclePriceAccount` field
+  for field, in the same Borsh: `base_asset`, `quote_asset` (32 bytes each),
+  `price` (`u128`, Q64.64), `timestamp` (`u64`, clock milliseconds),
+  `source_id` (32 bytes), `confidence_interval` (`u128`, Q64.64). Bytes
+  after them are ignored when it is read, so fields can be appended later
+  (section 3's extension) without breaking zXMR.
+* **XMR's asset id** is `XMR_ASSET_ID` = SHA-256 of `"logos:asset:XMR"` =
+  `93ecf64345db74b8b6068badcf9e83a49665d4031c59bc8631d7e553b362ea99`
+  (open question 1, decided here until the RFP-019/020 owners name one; a
+  test pins it).
+* **Assets are told apart by id, never by name.** A feed's base is
+  `XMR_ASSET_ID`; its quote is the collateral token's definition account,
+  or `[0; 32]` for LEZ's native token (LGO). The bridge compares these ids
+  with the listing's token. Symbols and names (a token definition's name,
+  "LGO") are for display only: two tokens with the same symbol are two
+  different quotes. The app shows a feed as its quote's symbol and a short
+  address, and checks a feed against a token by id (`feed_check`).
+* **The scale** (open question 2). `price` is Q64.64 of the quote's raw
+  units per **piconero**. zXMR uses `collateral_per_xmr = price * 10^12 /
+  2^64` (rounded down, 256-bit intermediate); the module and the app speak
+  in collateral raw units per whole XMR and convert with `price_of`, which
+  rounds up so that the round trip is exact. Test vector: 3 tokens of 8
+  decimals per XMR is `collateral_per_xmr` 300 000 000, `price`
+  `price_of(300000000)` = 5 534 023 222 112 866 (Q64.64 of 0.0003 raw
+  units per piconero, rounded up).
+* **Pinning** (open question 6). A market pins both the account and the
+  program that owns it: `CollateralSpec { token, feed, feed_program, .. }`,
+  changed together by `SetFeed { index, feed, feed_program }` through the
+  timelock. On LEZ a program cannot read another program's account, so a
+  message that uses a price carries the feed's bytes as a read-only claim,
+  and the bridge sends the feed's actor, under the pinned program, an
+  `Expect` of those bytes in the same transaction; the feed program refuses
+  if they differ. A copy of a feed held anywhere else, or a forged one, is
+  therefore refused, and the curator's choice of feed is the trust decision.
+* **The checks at every read.** `base_asset` = XMR, `quote_asset` = the
+  listed token (`WrongFeed` otherwise), `price` non-zero, and the timestamp
+  within `max_price_age` of the clock, in the past or the future (open
+  question 7: the skew allowed is the market's own `max_price_age`). A stale
+  price refuses deposits and liquidations; default claims fall back to the
+  feed's last price, so a dead feed does not let an operator ignore what it
+  owes. A liquidation's "price set since the flag" compares the feed's
+  timestamp.
+* **The manual feed (testnet only)** is a program of this repository,
+  `program/methods/guest/src/bin/feed.rs` (`feed.bin`, image id
+  `FEED_IMAGE_ID`, checked by CI as the bridge's is). Anyone may create a
+  feed (`FeedMessage::Create`: one per creator, base and quote, at a PDA
+  of `sha256("zxmr/feed/v1" ‖ creator ‖ base ‖ quote)`); its creator is its
+  only poster (`source_id`), who signs each `Post`, stamped with the
+  clock's time (never older than the last one). Its prices are typed in by
+  one person: it is for testnets, where the point is to exercise the
+  bridge, and a market of value names a real feed instead. A feed exists
+  before any market and several markets may name it. In the app: Relay →
+  Oracle creates a feed (base XMR, quote LGO or a token), posts prices and
+  keeps them fresh (`zxmr_module`'s `feed_create`, `feed_post`,
+  `oracle_keep_fresh`); Curate → Open a market picks a feed for each
+  collateral among those of XMR in that token.
 
 ## 1. What the Logos RFPs say
 
@@ -107,13 +168,14 @@ consumer.
 | `confidence_interval` | Half-width of the band, **same Q64.64 unit as price**. Zero means unknown, not exact. zXMR may refuse to liquidate when a non-zero value exceeds a market parameter (a bps of price); zero never blocks |
 | window / kind | Not in the account. Part of the PDA seed (TWAP) or the producer's own docs. zXMR needs neither |
 
-How zXMR reads it: `CollateralSpec.feed` stops being "the account allowed to
-call `set_price`" and becomes "the account to read". The same age check, the
-same last-price fallback for default claims (a dead feed must not let an
-operator ignore what it owes) and the same `SetFeed` timelock apply. zXMR
-checks `base_asset`, `quote_asset`, age and non-zero price at read time, on
-every read, as RFP-019 asks. It should not pin `program_owner`, as the
-stablecoin does not; the curator pins the account.
+How zXMR reads it: `CollateralSpec.feed` is the account to read (it was the
+account allowed to call a market-internal `set_price`, now gone). The same
+age check, the same last-price fallback for default claims (a dead feed must
+not let an operator ignore what it owes) and the same `SetFeed` timelock
+apply. zXMR checks `base_asset`, `quote_asset`, age and non-zero price at
+read time, on every read, as RFP-019 asks. Unlike the stablecoin, it also
+pins the owning program (`feed_program`, section 0): on LEZ that is how it
+reads another program's account at all.
 
 Optional extension later: append `kind: u8`, `window_ms: u64` and
 `sample_count: u16`. The upstream decoder must accept trailing bytes first, so
@@ -143,7 +205,7 @@ What each planned feed needs:
 
 | Feed | On-chain program | Off-chain publisher | Notes |
 |---|---|---|---|
-| Manual, testnet | A tiny program with an admin-signed `SetPrice` that writes an `OraclePriceAccount` (an account is only writable by its owner program, so zXMR's own `SetPrice` cannot make one the profile reads without a program) | The module's `oracle.rs` and the Relay Oracle page | Testnet only; the admin is a single trusted signer, `source_id` = the admin. Not for a market holding real value |
+| Manual, testnet (**built**) | `feed.bin`: `Create`, a poster-signed `Post` that writes an `OraclePriceAccount`, and `Expect` for the bridge's reads | The module's `oracle.rs` and the Relay Oracle page | Testnet only; the poster is a single trusted signer, `source_id` = the poster. Not for a market holding real value |
 | `twap_oracle` from an AMM pool | Exists | A crank calling `RecordTick` then `PublishPrice` (permissionless) on a cadence, since the account is only as fresh as the last publish | Gives the pool's pair, so only the collateral leg. Needs the pool to exist and be deep. Window and `MAX_TICK_DELTA` are set per pool |
 | RedStone, push | RFP-020 adaptor (not built here) | Its relayer (heartbeat 1 h, deviation 0.5% suggested by the appendix), fetching from RedStone's HTTPS gateways | Gives `XMR/USD`, so needs the composer. Confidence 0 |
 | RedStone, pull | Same verification library, called inline | The caller fetches the payload and attaches it to the zXMR transaction | Does **not** write an account, so it bypasses the common format; see section 5 |
@@ -195,13 +257,12 @@ details marked "check" should be confirmed.
 
 ## 6. Open questions
 
-1. **XMR's canonical asset id.** None is defined. Proposal: a fixed constant
-   (for example the hash of `"logos:asset:XMR"`), agreed with the RFP-019/020
-   owners, and the same for USD. Needed before the manual feed ships.
-2. **Per-piconero or per-XMR.** The raw-unit convention gives per piconero. Do
-   the RedStone adaptor and the HTTP feed agree, or does each define its own
-   scale for off-chain assets? This is the likeliest source of a factor-of-10^12
-   bug and wants a shared test vector.
+1. **XMR's canonical asset id.** Decided for now (section 0:
+   SHA-256 of `"logos:asset:XMR"`); still to agree with the RFP-019/020
+   owners, with USD's.
+2. **Per-piconero or per-XMR.** Decided for zXMR (section 0: per
+   piconero, with a test vector). Do the RedStone adaptor and an HTTP feed
+   agree? That is the likeliest source of a factor-of-10^12 bug.
 3. **Does the composer exist?** It is out of RFP-019's scope. zXMR can ship
    without it only for a collateral that has an XMR price on its own (the
    manual feed on testnet). Who builds it: a new program in `lez-programs`, or
@@ -211,13 +272,12 @@ details marked "check" should be confirmed.
    possible.
 5. **Confidence units and meaning.** Q64.64 half-width is proposed. Upstream has
    it unspecified.
-6. **Pinning the producer.** Should zXMR check the account's `program_owner`
-   against a market parameter, as an extra check beside the curator's
-   pinned account? The stablecoin does not. Pinning makes a copied account
-   with a forged `source_id` useless; not pinning allows swapping the producer
-   program without a `SetFeed`.
-7. **Future timestamps.** A feed that writes an observed time from outside the
-   clock needs a skew limit. What value?
+6. **Pinning the producer.** Decided: zXMR pins the program beside the
+   account (section 0), which LEZ's actor model needs for the read anyway;
+   swapping the producer program is a `SetFeed`.
+7. **Future timestamps.** Decided: a timestamp more than `max_price_age`
+   ahead of the clock is refused, as one that old is. The manual feed
+   stamps the clock's own time.
 8. **Pull for liquidations.** Worth it once RFP-020's cost numbers exist?
 9. **The TWAP pool for LEZ-native collateral.** If the only price of LGS is the
    LGS/zXMR pool, the market prices its own collateral from its own token.

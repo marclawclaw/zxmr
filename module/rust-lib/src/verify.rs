@@ -27,7 +27,22 @@ use crate::{AccountId, Config, Hash, Lez, Result};
 /// reproducible (risc0 Docker) build of `program/methods/guest` at this
 /// commit, as hex of its eight little-endian words. CI's `guest-docker` job
 /// rebuilds it and fails if it differs.
-pub const ZXMR_IMAGE_ID: &str = "e87fc5bd23a44e1b0d0d834f6edb8dd60bb16557ae923ae52c19d770f041eacf";
+pub const ZXMR_IMAGE_ID: &str = "92e044f1e94e0a09c33df56dd804d8ad5528ee4499bd8214b4320d293be63810";
+
+/// The image id of the manual price-feed guest this module ships with
+/// (`program/methods/guest/src/bin/feed.rs`), built as [`ZXMR_IMAGE_ID`]
+/// is; CI's `guest-docker` job checks it too.
+pub const FEED_IMAGE_ID: &str = "286488543d80b2c9c304818c23545ddc76a08db82fe90cbd292958548a374be2";
+
+/// The image id `config` requires of the price-feed program, and where it
+/// comes from.
+pub fn feed_expected(config: &Config) -> Result<(Hash, &'static str)> {
+    if config.expected_feed_image_id.is_empty() {
+        Ok((crate::hash(FEED_IMAGE_ID)?, "shipped"))
+    } else {
+        Ok((crate::hash(&config.expected_feed_image_id)?, "override"))
+    }
+}
 
 /// What the check of a program found (`verification().program`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
