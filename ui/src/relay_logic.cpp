@@ -12,6 +12,7 @@ namespace {
 const QString kZxmr = QStringLiteral("zxmr_module");
 const QString kAttestation = QStringLiteral("monero_attestation_module");
 const QString kNode = QStringLiteral("monero_node_module");
+const QString kLez = QStringLiteral("lez_core");
 
 // A whole number a double holds exactly.
 constexpr double kMaxExact = 9007199254740992.0;  // 2^53
@@ -81,6 +82,10 @@ const QList<Method> &allowed()
         {kAttestation, QStringLiteral("challenge"), {A::Text, A::Text}},
         // Where the attestation places a block's miner transaction: the Headers table.
         {kAttestation, QStringLiteral("place"), {A::Text, A::Text}},
+        // lez_core, reads only: the wallet's accounts, for the account picker (a role's own
+        // account) and each one's balance (account hex, is_public). It never signs or sends here.
+        {kLez, QStringLiteral("list_accounts"), {}},
+        {kLez, QStringLiteral("get_balance"), {A::Text, A::Flag}},
         // monero_node_module: the node a network's Monero reads go to (Settings).
         {kNode, QStringLiteral("get_node_config"), {A::Text}},
         {kNode, QStringLiteral("set_node_config"), {A::Text, A::Text}},
@@ -124,6 +129,12 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
                 return call;
             }
             call.args << QVariant::fromValue(n);
+        } else if (types[i] == Arg::Flag) {
+            if (!args[i].isBool()) {
+                call.error = QStringLiteral("%1: argument %2 is not true or false").arg(name).arg(i + 1);
+                return call;
+            }
+            call.args << args[i].toBool();
         } else {
             if (!args[i].isString()) {
                 call.error = QStringLiteral("%1: argument %2 is not a string").arg(name).arg(i + 1);

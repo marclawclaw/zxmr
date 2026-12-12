@@ -26,6 +26,9 @@
     # backend only. The same revisions zxmr_module pins.
     monero_attestation_module.follows = "zxmr_module/monero_attestation_module";
     monero_node_module.follows = "zxmr_module/monero_node_module";
+    # And lez_core, for the account picker: the wallet's accounts and their
+    # balances, read only.
+    lez_core.follows = "zxmr_module/lez_core";
     # The LEZ wallet app, opened next to zXMR by `nix run`: zxmr_module signs
     # through lez_core, which signs with the wallet this app opens ("I already
     # have a wallet"). 1.4.1 (lez_core >= 0.8.0), on zxmr_module's lez_core.

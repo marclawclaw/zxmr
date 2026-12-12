@@ -84,7 +84,11 @@ QtObject {
 
     readonly property string account: Z.hex(config.account || "")
     readonly property string attestationProgram: Z.hex(attestationConfig.attestation || "")
-    readonly property bool configured: !!config.programId && !!config.account
+    // An account is chosen when the config's is a real one: the all-zero account
+    // stands for "none yet" (the module needs one to save the rest of the
+    // settings; the account picker replaces it).
+    readonly property bool hasAccount: account !== "" && !/^0+$/.test(account)
+    readonly property bool configured: !!config.programId && hasAccount
     readonly property bool ready: configured && head !== null
 
     // Replies that come back after the view closed are dropped.
@@ -669,6 +673,51 @@ QtObject {
     // exposure cap. `done(err, choice)`.
     function attestationChoice(program, imageId, capPiconero, done) {
         call("attestation_choice", [program, imageId, capPiconero === null || capPiconero === undefined ? "" : String(capPiconero)], done)
+    }
+
+    // ── The LEZ wallet's accounts, for the account picker ───────────────
+
+    // `[{ id, balance }]`: the open wallet's public accounts and their balances of
+    // LEZ's native token (lez_core, read only); empty when no wallet is open.
+    property var walletAccounts: []
+    property string walletAccountsError: ""
+    property bool walletAccountsReading: false
+    property bool walletAccountsRead: false
+    readonly property string noAccount: "0".repeat(64)
+
+    function readWalletAccounts(then) {
+        if (walletAccountsReading) return
+        walletAccountsReading = true
+        const life = client.life
+        const finish = function (accounts, err) {
+            if (!life.alive) return
+            walletAccounts = accounts
+            walletAccountsError = err
+            walletAccountsReading = false
+            walletAccountsRead = true
+            if (then) then()
+        }
+        callModule("lez_core", "list_accounts", [], function (err, list) {
+            if (err) { finish([], err); return }
+            const found = (list || []).filter(a => a.is_public).map(a => ({ id: Z.hex(a.account_id), balance: "" })).slice(0, 24)
+            let left = found.length
+            if (left === 0) { finish([], ""); return }
+            found.forEach(function (a) {
+                callModule("lez_core", "get_balance", [a.id, true], function (e, b) {
+                    if (!e && b !== null && b !== undefined) a.balance = String(b)
+                    if (--left === 0) finish(found, "")
+                })
+            })
+        })
+    }
+
+    // Act as `id` from now on: zxmr_module's config with the account changed
+    // and everything else kept.
+    function chooseAccount(id, done) {
+        call("configure", [JSON.stringify(Object.assign({}, config, { account: Z.hex(id), network: config.network || "regtest" }))], function (err) {
+            if (!err) refresh()
+            done(err || "")
+        })
     }
 
     // `ix` is an Instruction as JSON; `raw` names its fields that are

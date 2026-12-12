@@ -6,6 +6,7 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QTimer>
 
 namespace {
@@ -427,6 +428,38 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("get_info")) return n.get_infoAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("raw_json_rpc"))
             return n.raw_json_rpcAsyncResult(text(0), text(1), text(2), done, timeout);
+    }
+    // lez_core answers raw values, not zxmr_module's JSON: the view gets them as `{ ok, result }`.
+    if (module == QStringLiteral("lez_core")) {
+        auto &l = modules().lez_core;
+        if (method == QStringLiteral("list_accounts")) {
+            return l.list_accountsAsyncResult(
+                [this, callId, name](logos::AsyncResult<QVariantList> reply) {
+                    if (!reply.ok()) {
+                        answerLater(callId, zxmrrelay::refusal(QStringLiteral("%1 did not answer (%2)").arg(name, QString::fromStdString(reply.error.code))));
+                        return;
+                    }
+                    answerLater(callId, QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("ok"), true},
+                                                                                    {QStringLiteral("result"), QJsonArray::fromVariantList(reply.value)}})
+                                                              .toJson(QJsonDocument::Compact)));
+                },
+                timeout);
+        }
+        if (method == QStringLiteral("get_balance")) {
+            return l.get_balanceAsyncResult(
+                text(0), a.at(1).toBool(),
+                [this, callId, name](logos::AsyncResult<QString> reply) {
+                    // An empty answer is what lez_core gives for a failed read.
+                    if (!reply.ok() || reply.value.trimmed().isEmpty()) {
+                        answerLater(callId, zxmrrelay::refusal(QStringLiteral("%1 gave no balance").arg(name)));
+                        return;
+                    }
+                    answerLater(callId, QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("ok"), true},
+                                                                                    {QStringLiteral("result"), reply.value.trimmed()}})
+                                                              .toJson(QJsonDocument::Compact)));
+                },
+                timeout);
+        }
     }
     // On the allow-list but not dispatched above: a pair added to one and not the other.
     answerLater(callId, zxmrrelay::refusal(QStringLiteral("%1 is allowed but not relayed").arg(name)));

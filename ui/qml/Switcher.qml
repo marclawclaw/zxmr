@@ -38,6 +38,9 @@ Rectangle {
         anchors.topMargin: Theme.spacing.medium
         spacing: Theme.spacing.small
 
+        // The account picker's dialog, opened from the button below.
+        AccountPicker { id: topPicker; objectName: "topAccountPicker"; visible: false; client: bar.client }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.spacing.small
@@ -56,6 +59,12 @@ Rectangle {
                 font.family: Theme.typography.mono
                 font.pixelSize: Theme.typography.secondaryText
                 elide: Text.ElideRight
+            }
+            LogosButton {
+                objectName: "topAccountChoose"
+                compact: true
+                text: bar.client.hasAccount ? qsTr("Account") : qsTr("Choose account")
+                onClicked: topPicker.open()
             }
             Item { Layout.fillWidth: true; visible: !bar.client.configured }
             LogosSpinner {

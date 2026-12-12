@@ -12,6 +12,7 @@ namespace {
 const QString kZxmr = QStringLiteral("zxmr_module");
 const QString kAtt = QStringLiteral("monero_attestation_module");
 const QString kNode = QStringLiteral("monero_node_module");
+const QString kLez = QStringLiteral("lez_core");
 const QString kTx = QStringLiteral("9990b87991e6113c7d5f866ff77dc76f1cf47be3143bbd2f5ee38e9fe280779a");
 }  // namespace
 
@@ -55,6 +56,22 @@ private slots:
         QCOMPARE(prove.args.at(0).toULongLong(), 4ULL);
         QCOMPARE(prove.args.at(1).toString(), kTx);
 
+        // The open wallet's accounts and a public account's balance: reads, for the account picker.
+        const Call accounts = read(kLez, QStringLiteral("list_accounts"), QStringLiteral("[]"));
+        QVERIFY2(accounts.error.isEmpty(), qPrintable(accounts.error));
+        QVERIFY(accounts.args.isEmpty());
+        const Call balance = read(kLez, QStringLiteral("get_balance"), QStringLiteral("[\"%1\", true]").arg(kTx));
+        QVERIFY2(balance.error.isEmpty(), qPrintable(balance.error));
+        QCOMPARE(balance.args.size(), 2);
+        QCOMPARE(balance.args.at(0).toString(), kTx);
+        QCOMPARE(balance.args.at(1).typeId(), QMetaType::Bool);
+        QCOMPARE(balance.args.at(1).toBool(), true);
+        // The flag is a JSON boolean, not a string or a number; both arguments are required.
+        QVERIFY(!read(kLez, QStringLiteral("get_balance"), QStringLiteral("[\"%1\", \"true\"]").arg(kTx)).error.isEmpty());
+        QVERIFY(!read(kLez, QStringLiteral("get_balance"), QStringLiteral("[\"%1\", 1]").arg(kTx)).error.isEmpty());
+        QVERIFY(!read(kLez, QStringLiteral("get_balance"), QStringLiteral("[\"%1\"]").arg(kTx)).error.isEmpty());
+        QVERIFY(!read(kLez, QStringLiteral("list_accounts"), QStringLiteral("[true]")).error.isEmpty());
+
         // The attestation an OpenMarket names: program, image id, exposure cap ("" for none).
         const Call choice = read(kZxmr, QStringLiteral("attestation_choice"),
                                  QStringLiteral("[\"%1\", \"%1\", \"1000000000000\"]").arg(kTx));
@@ -92,6 +109,11 @@ private slots:
             {kAtt, QStringLiteral("relay")},
             {kNode, QStringLiteral("generateblocks")},
             {QStringLiteral("lez_core"), QStringLiteral("open")},
+            // lez_core is read only here: it never creates accounts, signs or sends.
+            {kLez, QStringLiteral("create_account_public")},
+            {kLez, QStringLiteral("send_generic_public_transaction")},
+            {kLez, QStringLiteral("get_public_account_initial_key")},
+            {kLez, QStringLiteral("bridge_withdraw")},
             {QStringLiteral("monero_wallet_core_module"), QStringLiteral("get_config")},
             {QStringLiteral("monero_wallet_backend"), QStringLiteral("confirm_send")},
             {QStringLiteral("capability_module"), QStringLiteral("registerRestriction")},

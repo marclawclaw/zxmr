@@ -14,8 +14,8 @@
 // network and its last blocks' headers.
 namespace zxmrrelay {
 
-// A LIDL `uint` (qulonglong in the typed client) or `tstr` (QString).
-enum class Arg { Count, Text };
+// A LIDL `uint` (qulonglong in the typed client), `tstr` (QString) or `bool`.
+enum class Arg { Count, Text, Flag };
 
 struct Method {
     QString module;
@@ -29,13 +29,13 @@ const QList<Method> &allowed();
 // A call, read: its pair from the allow-list and its arguments, or why it is refused.
 struct Call {
     const Method *method = nullptr;
-    QVariantList args;  // qulonglong for a Count, QString for a Text
+    QVariantList args;  // qulonglong for a Count, QString for a Text, bool for a Flag
     QString error;      // non-empty: refused, nothing goes out
 };
 
 // `argsJson` is a JSON array. A pair not on the list is refused, and so are a wrong number of
 // arguments, a Count that is not a whole number (a JSON number, or a decimal string for one past
-// 2^53) and a Text that is not a string. raw_json_rpc reads the last headers only
+// 2^53), a Text that is not a string and a Flag that is not a boolean. raw_json_rpc reads the last headers only
 // (readHeaderRange). prove_deposit's wallet password must be empty: no wallet
 // password crosses zXMR's view.
 Call read(const QString &module, const QString &method, const QString &argsJson);

@@ -1100,13 +1100,14 @@ so, and `tools/demo-up.sh` leaves it running as a local demo
 `ui/` is zXMR's app for Logos Basecamp, a QML module over `zxmr_module` and,
 for Monero's chain, `monero_attestation_module`. A sidebar, as the design
 canvas has it, holds the app's name and refresh, four roles (Use, Operate,
-Curate, Relay), the chosen role's pages, the LEZ account and network the app
-acts as, and Settings; below 792 pixels wide it becomes a switcher over the
+Curate, Relay), the chosen role's pages, the LEZ account (chosen there, from the open wallet's
+public accounts) and network the app acts as, and Settings; below 792 pixels wide it becomes a switcher over the
 content. Use has Markets (with each market's operators and the mint form),
 zXMR Balances, Mint and Redeem; Operate shows the operator's vaults, Curate
 has a Dashboard, Operators, Parameters and Balances for its markets, and Relay the attestation `monero_attestation_module` is
 configured with (tip, proof-of-work mode, config hash, catch-ups). Settings
-configures both modules.
+holds what every role shares (network, bridge, attestation, image ids, the Monero
+node) and configures both modules.
 
 It reads with `get_config` and `state`, then the attestation module's
 `get_config` and `attestation("")`, then `records`, `token` per market and

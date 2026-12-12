@@ -519,6 +519,7 @@ Item {
             readonly property var allowed: [
                 "zxmr_module.get_config", "zxmr_module.state", "zxmr_module.records", "zxmr_module.token", "zxmr_module.collateral",
                 "zxmr_module.wallet_automation", "zxmr_module.verification", "zxmr_module.configure", "zxmr_module.submit", "zxmr_module.prove_deposit",
+                "zxmr_module.attestation_choice", "lez_core.list_accounts", "lez_core.get_balance",
                 "monero_attestation_module.get_config", "monero_attestation_module.attestation",
                 "monero_attestation_module.suspicious_headers", "monero_attestation_module.disputes",
                 "monero_attestation_module.configure", "monero_attestation_module.challenge", "monero_attestation_module.place",
@@ -797,6 +798,94 @@ Item {
             const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: width || 1280, height: 1000 })
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
             return view
+        }
+
+        // The overlay holds the dialogs: find an item in it.
+        function inOverlay(name) {
+            return findChild(top.Window.window.contentItem, name)
+        }
+
+        // The account is chosen in the sidebar: the wallet's public accounts with their
+        // balances; choosing one configures zxmr_module with only the account changed.
+        function test_account_picker() {
+            const view = loaded(top.loadFixture())
+            const picker = findChild(view, "accountPicker")
+            verify(picker)
+            compare(findChild(picker, "accountLabel").text, "2744…b2e0")
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            picker.changeButton.clicked()
+            tryVerify(() => picker.dialog.opened, 2000)
+            tryVerify(() => view.client.walletAccountsRead && !view.client.walletAccountsReading, 2000)
+            // The private account is not offered.
+            compare(view.client.walletAccounts.map(a => a.id.slice(0, 4)), ["2744", "97df", "7651"])
+            compare(view.client.walletAccounts.map(a => a.balance), ["1250000", "40000", "0"])
+            compare(calls.filter(c => c.m === "lez_core.get_balance").map(c => c.a[1]), [true, true, true])
+            const list = picker.dialog.list
+            compare(list.count, 3)
+            verify(list.itemAt(0).text.indexOf("in use") > 0)
+            verify(list.itemAt(1).text.indexOf("40,000 units") > 0)
+            verify(!inOverlay("noWallet").visible)
+            const before = JSON.parse(JSON.stringify(view.client.config))
+            list.itemAt(1).clicked()
+            tryVerify(() => calls.some(c => c.m === "configure"), 2000)
+            const sent = JSON.parse(calls.find(c => c.m === "configure").a[0])
+            compare(sent, Object.assign({}, before, { account: "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f" }))
+            tryVerify(() => !picker.dialog.visible, 2000)
+        }
+
+        // No wallet open: it says so and points to the LEZ Wallet app.
+        function test_account_picker_without_a_wallet() {
+            const f = top.loadFixture()
+            f.modules.lez_core.list_accounts = []
+            const view = loaded(f)
+            const picker = findChild(view, "accountPicker")
+            picker.changeButton.clicked()
+            tryVerify(() => picker.dialog.opened, 2000)
+            tryVerify(() => view.client.walletAccountsRead && !view.client.walletAccountsReading, 2000)
+            const notice = inOverlay("noWallet")
+            verify(notice)
+            tryVerify(() => notice.visible, 2000)
+            verify(notice.message.indexOf("LEZ Wallet app") >= 0)
+            compare(picker.dialog.list.count, 0)
+            picker.dialog.close()
+            tryVerify(() => !picker.dialog.visible, 2000)
+        }
+
+        // Settings holds what every role shares: no account, and saving keeps the one chosen.
+        function test_settings_has_no_account_and_keeps_it() {
+            const view = loaded(top.loadFixture(), 1280)
+            view.show("settings")
+            const page = findChild(view, "settingsPage")
+            verify(page)
+            verify(findChild(page, "programIdField"))
+            verify(!findChild(page, "accountField"))
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            const save = findChild(page, "saveSettingsButton")
+            tryVerify(() => save.enabled, 2000)
+            save.clicked()
+            tryVerify(() => calls.some(c => c.m === "configure"), 2000)
+            compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).account, "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")
+        }
+
+        // Before an account is chosen, the settings save with none, and the app is not set up.
+        function test_settings_save_before_an_account() {
+            const f = top.loadFixture()
+            f.calls.get_config.account = ""
+            const view = loaded(f, 1280)
+            compare(view.client.hasAccount, false)
+            compare(view.client.configured, false)
+            compare(findChild(findChild(view, "accountPicker"), "accountLabel").text, "Not set")
+            view.show("settings")
+            const page = findChild(view, "settingsPage")
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            const save = findChild(page, "saveSettingsButton")
+            tryVerify(() => save.enabled, 2000)
+            save.clicked()
+            tryVerify(() => calls.some(c => c.m === "configure"), 2000)
+            compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).account, "0".repeat(64))
         }
 
         // The sidebar's roles and pages open what they name; Settings is a
@@ -1452,6 +1541,12 @@ Item {
             wait(20)
         }
 
+        // Closed for good (its fade over) before the test ends, so the view goes alone.
+        function closeDialog(d) {
+            d.close()
+            tryVerify(() => !d.visible, 2000)
+        }
+
         function submits(view) {
             const sent = []
             view.client.calling.connect((m, a) => { if (m === "submit") sent.push(a[0]) })
@@ -1571,7 +1666,7 @@ Item {
             compare(findChild(dlg.contentItem, "sendError").text, "refused: Unauthorized")
             compare(dlg.step, "confirm")
             verify(dlg.sendButton.enabled)
-            dlg.close()
+            closeDialog(dlg)
         }
 
         // Pending changes: due ones can be executed, waiting ones say when; every
@@ -1598,7 +1693,7 @@ Item {
             mouseClick(page.dialog.sendButton)
             tryVerify(() => sent.length === 1, 2000)
             compare(sent[0], '{"op":"execute","market":1,"change":24}')
-            page.dialog.close()
+            closeDialog(page.dialog)
         }
 
         // A pending SetParams shows on the row of each parameter it changes.
@@ -1703,7 +1798,7 @@ Item {
             mouseClick(page.dialog.sendButton)
             tryVerify(() => sent.length === 1, 2000)
             compare(sent[0], '{"op":"retire_collateral","market":1,"index":1}')
-            page.dialog.close()
+            closeDialog(page.dialog)
         }
 
         // A price feed account sees its action open.
@@ -1746,7 +1841,7 @@ Item {
             tryVerify(() => page.dialog.opened, 2000)
             compare(page.dialog.step, "confirm")
             compare(page.dialog.title, "Flag cinder · 0bc2…230d, vault 11")
-            page.dialog.close()
+            closeDialog(page.dialog)
             // A leaving vault: liquidating at its deadline opens in 9 days.
             const leaving = findChild(page, "duty12")
             verify(leaving.thirdButton.reason.indexOf("Its exit deadline has not passed: it opens in 9 days (2026-12-21 10:00 UTC)") === 0)
@@ -1773,13 +1868,13 @@ Item {
             mouseClick(dlg.sendButton)
             tryVerify(() => sent.length === 1, 2000)
             compare(sent[0], '{"op":"lower_cap","market":1,"operator":"' + f.personas.operate + '","cap":500000000000000}')
-            dlg.close()
+            closeDialog(dlg)
             // Removal: the confirmation says what becomes of the vault.
             north.alsoButton.clicked()
             tryVerify(() => dlg.opened && dlg.step === "confirm", 2000)
             compare(dlg.title, "Remove north-1 · 7651…72ba")
             verify(dlg.sendButton.enabled)
-            dlg.close()
+            closeDialog(dlg)
             // Approving a new operator waits out the timelock.
             mouseClick(findChild(page, "approveOperator").button)
             tryVerify(() => dlg.opened, 2000)
@@ -1788,7 +1883,7 @@ Item {
             dlg.review()
             verify(dlg.effectItem.text.indexOf("not applied yet") > 0)
             compare(JSON.parse(dlg.instruction).change.ApproveOperator.cap, 250000000000000)
-            dlg.close()
+            closeDialog(dlg)
             // The approval already on the timelock is listed with its time.
             verify(findChild(findChild(page, "approvalChanges"), "pending23"))
             verify(findChild(north, "rowPending") !== null)
@@ -1848,7 +1943,7 @@ Item {
             mouseClick(page.dialog.sendButton)
             tryVerify(() => sent.length === 1, 2000)
             verify(sent[0].indexOf('"op":"add_stake","market":1,"amount":"') > 0 || sent[0].indexOf('"op":"add_stake","market":1,"amount":') > 0)
-            page.dialog.close()
+            closeDialog(page.dialog)
             const fees = findChild(page, "withdrawFees")
             compare(fees.editButton.possible, false)
             verify(fees.editButton.reason.indexOf("pays each fee to your account when its deposit is minted") > 0)
@@ -1898,7 +1993,7 @@ Item {
             tryVerify(() => sent.length === 1, 2000)
             verify(sent[0].indexOf('"op":"open_market"') === 1)
             verify(sent[0].indexOf('"min_amount":1000000000') > 0)
-            d.close()
+            closeDialog(d)
         }
 
         function test_open_a_market_refusals() {

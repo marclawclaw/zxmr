@@ -7,9 +7,10 @@ import Logos.Layouts
 
 import "Zxmr.js" as Z
 
-// Settings: which bridge, on which network, as which LEZ account, and which
+// Settings: what every role shares: the bridge, the Monero network and the
 // attestation to watch. Stored by zxmr_module and monero_attestation_module
-// (configure), so every app that uses the modules shares them. Then the
+// (configure), so every app that uses the modules shares them. The LEZ account
+// is not here: each role picks its own, in the sidebar (AccountPicker). Then the
 // Monero node of that network (monero_node_module, shared too), and where the
 // LEZ wallet that signs is opened.
 Page {
@@ -25,14 +26,13 @@ Page {
 
     title: qsTr("Settings")
     subtitle: client.configured ? qsTr("The bridge this app talks to, through zxmr_module.")
-                                : qsTr("Tell zxmr_module which bridge to use and which LEZ account you are. Ask the bridge's deployer for its program ids.")
+                                : qsTr("Tell zxmr_module which bridge to use, on which Monero network. Ask the bridge's deployer for its program ids. The LEZ account you act as is chosen in the sidebar.")
 
     function load() {
         const c = client.config || {}
         network.currentIndex = Math.max(0, networks.indexOf(c.network || "regtest"))
         programId.text = c.programId || ""
         stateAccount.text = c.stateAccount || ""
-        account.text = c.account || ""
         attestation.text = client.attestationProgram
         zxmrImage.text = c.expectedImageId || ""
         attestationImage.text = client.attestationConfig.expectedImageId || ""
@@ -88,12 +88,6 @@ Page {
                 LogosTextField { id: stateAccount }
             }
             LogosFormField {
-                label: qsTr("Your LEZ account")
-                help: qsTr("The account that signs your deposits and redemptions, from the LEZ wallet.")
-                error: account.text !== "" && !page.isHex32(account.text) ? qsTr("32 bytes of hex") : ""
-                LogosTextField { id: account }
-            }
-            LogosFormField {
                 label: qsTr("Attestation program")
                 help: qsTr("The Monero light client monero_attestation_module relays headers to and Relay shows. Optional; shared with other apps that read Monero through that module.")
                 LogosTextField { id: attestation }
@@ -112,9 +106,10 @@ Page {
             }
             rightActions: [
                 LogosButton {
+                    objectName: "saveSettingsButton"
                     text: page.saving ? qsTr("Saving…") : qsTr("Save")
                     variant: LogosButton.Variant.Primary
-                    enabled: !page.saving && page.isHex32(programId.text) && page.isHex32(account.text)
+                    enabled: !page.saving && page.isHex32(programId.text)
                              && (zxmrImage.text === "" || page.isHex32(zxmrImage.text))
                              && (attestationImage.text === "" || page.isHex32(attestationImage.text))
                     onClicked: {
@@ -124,7 +119,8 @@ Page {
                             network: page.networks[network.currentIndex],
                             programId: Z.hex(programId.text.trim()),
                             stateAccount: Z.hex(stateAccount.text.trim()),
-                            account: Z.hex(account.text.trim()),
+                            // The account the sidebar picked, kept; none yet is the all-zero account.
+                            account: page.client.hasAccount ? page.client.account : page.client.noAccount,
                             expectedImageId: Z.hex(zxmrImage.text.trim())
                         }, Z.hex(attestation.text.trim()), function (err) {
                             page.saving = false
@@ -193,7 +189,7 @@ Page {
         objectName: "lezWalletCard"
         Layout.maximumWidth: 760
         title: qsTr("LEZ wallet")
-        subtitle: qsTr("zxmr_module signs your deposits and redemptions with the wallet open in lez_core, for the account above. Open it in the LEZ Wallet app: \"I already have a wallet\", then its config and storage files. Nothing here holds its keys.")
+        subtitle: qsTr("zxmr_module signs your deposits and redemptions with the wallet open in lez_core, for the account chosen in the sidebar. Open it in the LEZ Wallet app: \"I already have a wallet\", then its config and storage files. Nothing here holds its keys.")
     }
 
     LogosNotice {

@@ -39,7 +39,7 @@ a sidebar (`qml/Sidebar.qml`), in a `LogosSidebarLayout`, with
 1. the app's name and ⟳ (refresh);
 2. the four roles as a 2×2 grid: Use, Operate, Curate, Relay;
 3. the role's pages, as above;
-4. the LEZ account and network the app acts as, and **Settings**.
+4. the LEZ account and network the app acts as (the account is chosen here, from the open LEZ wallet's public accounts: *Change*), and **Settings**.
 
 Where the content would get narrower than the layout's minimum (560) beside
 it, that is under 792 wide (a phone, a tablet, a narrow pane), the same
@@ -171,6 +171,12 @@ again.
 
 ## Each role's files
 
+The LEZ account is each role's own choice, not a shared setting: `AccountPicker`
+is a shared component (the sidebar's account block, the switcher's button), so
+each future role app mounts its own, and its config keeps the account apart from
+what Settings holds. Until an account is chosen the settings save with the
+all-zero account, which the app reads as none.
+
 Use, Operate, Curate and Relay are meant to become four apps, so each role's
 code stays its own: a role's views import no other role's. Curate's are
 `CurateView`, `CuratePage` (what the four pages share), `CurateDashboardPage`,
@@ -204,7 +210,8 @@ instruction it names.
 | Curate · Balances | the first-loss stake, the fees earned | `records`; `collateral`; `submit` `add_stake`, `propose` (`Unstake`) | — |
 | Relay · Headers | Monero's tip ("mined X ago") and the attested tip ("included X ago": the attestation's clock, `stalls.advanced_at`, when the tip last moved on LEZ); Verified optimistically, by fraud proofs, with the challenge window, or Devnet mode; the last ten heights, Monero's hash beside the attested one, green when they match, red with a link to Disputes when they differ or a forged claim sits there; the deepest reorg followed (`max_fork_depth`), evidence kept; the attestation and its Program check; relay gaps (the stall history), when any; with none configured, an empty state and Open Settings | `monero_node_module`: `get_info`, `raw_json_rpc("get_block_headers_range")`; `monero_attestation_module`: `get_config`, `attestation("")` (the tip and its parent, `programCheck`), `place("", miner tx)` for each lower height, `suspicious_headers("")` | every pending claim and its window (the module lists only the false ones); the attestation's hash at a height (asked of `place` instead) |
 | Relay · Disputes | the claims the module finds false, each with Challenge; ongoing disputes (round, deadline); past outcomes; Devnet mode on an `Unchecked` attestation | `suspicious_headers("")`, `disputes()`, `challenge("", claim)` (v0.3.0) | relayers, stakes |
-| Settings | the config, and a devnet's own builds (each module's `expectedImageId`) | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
+| Sidebar · LEZ account | the open LEZ wallet's public accounts with their balances; choosing one acts as it. With no wallet open: an empty state pointing to the LEZ Wallet app | `lez_core`: `list_accounts`, `get_balance` (public accounts; reads only, through the backend's allow-list); `configure` (the config with the account changed, the rest kept) | — |
+| Settings | what every role shares: network, bridge program and root account, the attestation program, a devnet's own builds (each module's `expectedImageId`), the Monero node. Not the account | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
 
 Deadlines and ages compare the program's clock (milliseconds) with this
 device's.
@@ -315,10 +322,10 @@ With a LEZ sequencer, the bridge deployed and a regtest monerod (as
    restart the app remembers the files and asks only *Unlock*; until then
    zXMR's pages say "the program is not initialized".
 2. **zXMR** tab, **Settings**: network `regtest`, the bridge program id
-   (`programs.zxmr`), your LEZ account (`account`, the wallet's), the
-   attestation program (`programs.attestation`) and each program's image id
+   (`programs.zxmr`), the attestation program (`programs.attestation`) and each program's image id
    (`zxmrModuleConfig.expectedImageId`,
-   `attestationModuleConfig.expectedImageId`); *Save*.
+   `attestationModuleConfig.expectedImageId`); *Save*. Then, in the sidebar's
+   LEZ account block, *Choose*: the wallet's public account (`account`) to act as.
 3. Same page, **Monero node**: the devnet's monerod (`monerod`, e.g.
    `http://127.0.0.1:28081`), *Use this node*; it says *Reached: height N*.
    In a fresh data dir `monero_node_module` has no regtest node at all
