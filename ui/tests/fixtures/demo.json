@@ -2,6 +2,12 @@
  "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token/collateral/wallet_automation/verification return them, and `modules` other modules', by name (monero_attestation_module's get_config, attestation(\"\") and place(\"\", txid), its answers by txid, `byArg` naming the argument; monero_node_module's get_info and raw_json_rpc's get_block_headers_range: Monero's last ten blocks, two of them the attestation's tip and its parent); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as. `walletApp`, if set, is zxmr_ui's backend's state (`pay`: its payJson, `address`: its addressJson), which tests and the harness set to show each step of paying from the Monero wallet app.",
  "now": 1797069600000,
  "calls": {
+  "attestation_choice": {
+   "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+   "config": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc",
+   "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+   "exposure_cap": null
+  },
   "verification": {
    "program": {
     "program": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",
@@ -185,6 +191,23 @@
         }
        },
        "executable_at": 1797242400000
+      },
+      "24": {
+       "change": {
+        "SetFeed": {
+         "index": 1,
+         "feed": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413"
+        }
+       },
+       "executable_at": 1797066000000
+      },
+      "25": {
+       "change": {
+        "Unstake": {
+         "amount": "5000000000"
+        }
+       },
+       "executable_at": 1797328800000
       }
      },
      "supply": "1204600000000000",

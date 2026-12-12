@@ -44,7 +44,7 @@ Rectangle {
         if (role === 1)
             return myVaults.length > 1 ? myVaults.map(v => ({ title: qsTr("Vault %1").arg(v.id) })) : [{ title: qsTr("My vault") }]
         if (role === 2)
-            return myMarkets.length > 1 ? myMarkets.map(m => ({ title: qsTr("Market %1").arg(m.id) })) : [{ title: qsTr("My market") }]
+            return [{ title: qsTr("Dashboard") }, { title: qsTr("Operators") }, { title: qsTr("Parameters") }, { title: qsTr("Balances") }]
         return [{ title: qsTr("Headers") },
                 { title: client.suspicious.length > 0 ? qsTr("Disputes · %1").arg(client.suspicious.length) : qsTr("Disputes"),
                   short: qsTr("Disputes") }]
@@ -88,8 +88,9 @@ Rectangle {
     }
 
     // Open a screen by name: "markets", "market/<id>", "deposits",
-    // "deposit/<id>", "redeem", "tokens", "operate", "curate", "relay" (or
-    // "headers"), "disputes" (or "disputes/<claim>", that claim first),
+    // "deposit/<id>", "redeem", "tokens", "operate", "curate",
+    // "curate/operators", "curate/parameters", "curate/balances", "relay" (or "headers"), "disputes" (or
+    // "disputes/<claim>", that claim first),
     // "settings". For the harness, and for links between screens.
     function show(screen) {
         const parts = String(screen).split("/")
@@ -104,6 +105,8 @@ Rectangle {
             relayView.show(parts[0] === "disputes" ? "disputes" : "headers", parts.length > 1 ? parts[1] : "")
         } else {
             role = ["use", "operate", "curate", "relay"].indexOf(parts[0])
+            // "curate/operators": the role's page by name.
+            if (role === 2) curatePage = Math.max(0, ["dashboard", "operators", "parameters", "balances"].indexOf(parts[1] || "dashboard"))
         }
     }
 
@@ -145,7 +148,7 @@ Rectangle {
 
                 UseView { id: useView; client: client }
                 OperateView { client: client; picked: root.operatePage }
-                CurateView { client: client; picked: root.curatePage }
+                CurateView { objectName: "curateView"; client: client; section: root.curatePage }
                 RelayView { id: relayView; objectName: "relayView"; client: client; onSettingsRequested: root.openSettings() }
                 SettingsPage {
                     client: client

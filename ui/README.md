@@ -17,7 +17,7 @@ One app, a role for each kind of user, chosen in a sidebar:
 |---|---|---|---|---|
 | **Use** | Markets, zXMR Balances, Mint, Redeem | anyone holding or minting zXMR | Markets, a market's operators and the mint form, Mint (each as five steps), Redeem, zXMR Balances (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
 | **Operate** | My vault (Vault N each, with several) | an operator | its vault as the program holds it: ratio, what it owes, collateral, cap, what is due on chain, its reserve, and whether its wallet is automated | nothing yet (automation is granted in the Monero wallet app) |
-| **Curate** | My market (Market N each, with several) | a curator | its market: supply, backing, stake, every vault, changes on the timelock, approved operators | nothing yet |
+| **Curate** | Dashboard, Operators, Parameters, Balances (a picker for each market, the account's own first) | a curator | **Dashboard**: supply, backing, the stake, the fees earned, the market's activity newest first, health, what is fixed for its life, and Open a market. **Operators**: every vault with its next action and the duties, approved operators, approvals on the timelock. **Parameters**: the rules, the collateral, changes on the timelock. **Balances**: the stake, fees earned | every curator instruction (`open_market`, `propose`, `cancel_change`, `execute`, `lower_cap`, `raise_min_stake`, `add_stake`, `retire_collateral`, `remove_operator`, `set_price` for a feed, the vault duties `flag_undercollateralized`, `liquidate_undercollateralized`, `liquidate_exited`): each an action button, a small form, a confirmation of what will be sent, then `submit`. For an account that is not the market's curator each is greyed out, with why |
 | **Relay** | Headers, Disputes | a relayer, or anyone watching | **Headers**: Monero's chain tip beside the attested one, how headers are verified (optimistically, by fraud proofs; or Devnet mode), the last ten heights side by side, the deepest reorg followed, the attestation, relay gaps; **Disputes** (a `FraudProof` attestation's): the claims the module finds false, ongoing disputes, past outcomes | a challenge (`challenge`), after a warning |
 
 Operators, curators and relayers run nodes on their own servers that do their
@@ -169,6 +169,25 @@ amounts as decimal strings; a redemption's address goes back as the string
 typed (checked here first). Writes wait for their block, then the view reads
 again.
 
+## Each role's files
+
+Use, Operate, Curate and Relay are meant to become four apps, so each role's
+code stays its own: a role's views import no other role's. Curate's are
+`CurateView`, `CuratePage` (what the four pages share), `CurateDashboardPage`,
+`CurateOperatorsPage`, `CurateParametersPage`, `CurateBalancesPage`,
+`CurateDialog`, `CuratePendingCard`, `CurateMarketPicker` and `Curate.js` (the curator's
+instructions, plans and health); a test checks they name no other role's view.
+What several roles use is shared: `Card`, `Field`, `Page`, `Gap`, `Tone`,
+`EditRow`, `ActionButton` (an action that is always listed, greyed out with its
+reason while it cannot be done), `ZxmrClient` and `Zxmr.js`.
+
+A curator's change is a small form, a confirmation that says what the program
+will do and when (at once, or proposed on the timelock with when it becomes
+executable and when it expires) and shows the exact JSON given to
+`zxmr_module.submit`, then Send.
+`crates/zxmr-core/tests/curator_json.rs` checks that JSON reads back as the
+instruction it names.
+
 ## Screens, and what feeds them
 
 | Role · page | Screen | zxmr_module calls | From the fixture only (Gaps) |
@@ -179,7 +198,10 @@ again.
 | Use · Mint | the list, and a deposit's tracker: Pay from my Monero wallet and its steps, or a payment from another wallet | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`, then `prove_deposit` with the key); `prove_deposit` (txid, tx key, no password) for another wallet; `submit` `claim_deposit_default` once the operator is late | — |
 | Use · Redeem | burn for XMR | `records`, `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
 | Operate · My vault | your vault, and whether its reserve wallet is automated | `records` (your vaults, their requests); `collateral` (your balance of its collateral); `wallet_automation` (read for operators only); `monero.accounts.manage` (Grant / Revoke) | node log, gas, duty key |
-| Curate · My market | your market | `records` (your markets, vaults, pending changes) | node status, relaying, fees earned |
+| Curate · Dashboard | the market at a glance; Open a market | `records` (markets, vaults, deposits, redemptions, pending changes), `verification`; `attestation_choice(program, image_id, exposure_cap)` (the config hash for the OpenMarket); `submit` `open_market` | node status, relaying |
+| Curate · Operators | the vaults with their next action, approved operators, approvals on the timelock | `records` (vaults, redemptions); `submit` of each curator instruction and vault duty | node status |
+| Curate · Parameters | the rules, collateral, changes on the timelock | `records`; `submit` `propose` (`SetParams`, `ListCollateral`, `SetFeed`), `cancel_change`, `execute`, `raise_min_stake`, `retire_collateral`, `set_price` | — |
+| Curate · Balances | the first-loss stake, the fees earned | `records`; `collateral`; `submit` `add_stake`, `propose` (`Unstake`) | — |
 | Relay · Headers | Monero's tip ("mined X ago") and the attested tip ("included X ago": the attestation's clock, `stalls.advanced_at`, when the tip last moved on LEZ); Verified optimistically, by fraud proofs, with the challenge window, or Devnet mode; the last ten heights, Monero's hash beside the attested one, green when they match, red with a link to Disputes when they differ or a forged claim sits there; the deepest reorg followed (`max_fork_depth`), evidence kept; the attestation and its Program check; relay gaps (the stall history), when any; with none configured, an empty state and Open Settings | `monero_node_module`: `get_info`, `raw_json_rpc("get_block_headers_range")`; `monero_attestation_module`: `get_config`, `attestation("")` (the tip and its parent, `programCheck`), `place("", miner tx)` for each lower height, `suspicious_headers("")` | every pending claim and its window (the module lists only the false ones); the attestation's hash at a height (asked of `place` instead) |
 | Relay · Disputes | the claims the module finds false, each with Challenge; ongoing disputes (round, deadline); past outcomes; Devnet mode on an `Unchecked` attestation | `suspicious_headers("")`, `disputes()`, `challenge("", claim)` (v0.3.0) | relayers, stakes |
 | Settings | the config, and a devnet's own builds (each module's `expectedImageId`) | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
@@ -219,9 +241,9 @@ real build says "not available yet" where these would go; the fixture
    txid and its key.
 8. **Adding the token to a LEZ wallet.** No intent for it: Copy all as JSON
    instead.
-9. **Owner and curator actions** (deposit terms, collateral, closing,
-   leaving; proposals, approvals, removals) exist as `submit` instructions
-   but are listed, not offered, in this version.
+9. **Operator actions** (deposit terms, collateral, closing, leaving) exist
+   as `submit` instructions but are listed, not offered, in this version. The
+   curator's are offered (Curate).
 10. **Free capacity** counts an operator's cap and collateral; the market's
     stake and exposure cap, which the program also checks, are not counted.
 

@@ -204,7 +204,7 @@ What the run leaves, and so what the app should show by role (read from
   reserve's address, terms of 1 % bond and no fee. Vault 6 the same in
   market 2: collateral 400 LGO, 0.5 XMR issued, reserve2's address; its
   "Add or withdraw collateral" shows the account's LGO balance beside it.
-- **Curate**: market 1: the account as curator, two collaterals, the token
+- **Curate** (Dashboard, Operators, Parameters, Balances): market 1: the account as curator, two collaterals, the token
   and LGO (native) (liquidation at 120 %, secure at 150 %), the stake in
   the token, 1.0 XMR liable, the approved operator, no changes pending (the
   approval executed). Market 2: the stake 50 LGO, 0.5 XMR liable.

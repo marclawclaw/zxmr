@@ -663,6 +663,14 @@ QtObject {
         })
     }
 
+    // The `attestation` field of an OpenMarket for `program`, as the module
+    // builds it: it reads the program's config hash from its state. `imageId`
+    // is as its deployer published it; `capPiconero` ("" for no cap) the
+    // exposure cap. `done(err, choice)`.
+    function attestationChoice(program, imageId, capPiconero, done) {
+        call("attestation_choice", [program, imageId, capPiconero === null || capPiconero === undefined ? "" : String(capPiconero)], done)
+    }
+
     // `ix` is an Instruction as JSON; `raw` names its fields that are
     // decimal strings for exact numbers (Z.instructionJson).
     function submit(what, ix, raw, done) {

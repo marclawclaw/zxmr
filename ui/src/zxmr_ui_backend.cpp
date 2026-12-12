@@ -407,6 +407,8 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("verification")) return z.verificationAsyncResult(done, timeout);
         if (method == QStringLiteral("configure")) return z.configureAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("submit")) return z.submitAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("attestation_choice"))
+            return z.attestation_choiceAsyncResult(text(0), text(1), text(2), done, timeout);
         if (method == QStringLiteral("prove_deposit"))
             return z.prove_depositAsyncResult(count(0), text(1), text(2), text(3), text(4), done, timeout);
     } else if (module == QStringLiteral("monero_attestation_module")) {

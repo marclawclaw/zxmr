@@ -55,6 +55,14 @@ private slots:
         QCOMPARE(prove.args.at(0).toULongLong(), 4ULL);
         QCOMPARE(prove.args.at(1).toString(), kTx);
 
+        // The attestation an OpenMarket names: program, image id, exposure cap ("" for none).
+        const Call choice = read(kZxmr, QStringLiteral("attestation_choice"),
+                                 QStringLiteral("[\"%1\", \"%1\", \"1000000000000\"]").arg(kTx));
+        QVERIFY2(choice.error.isEmpty(), qPrintable(choice.error));
+        QCOMPARE(choice.args.size(), 3);
+        QCOMPARE(choice.args.at(2).toString(), QStringLiteral("1000000000000"));
+        QVERIFY(!read(kZxmr, QStringLiteral("attestation_choice"), QStringLiteral("[\"%1\", \"%1\"]").arg(kTx)).error.isEmpty());
+
         for (const QString &m : {QStringLiteral("configure"), QStringLiteral("submit")})
             QVERIFY(read(kZxmr, m, QStringLiteral("[\"{}\"]")).error.isEmpty());
         for (const QString &m : {QStringLiteral("attestation"), QStringLiteral("suspicious_headers"), QStringLiteral("configure")})

@@ -103,17 +103,23 @@ function errorText(e) {
 
 // An instruction as the JSON `submit` takes. `raw` names fields whose value
 // is a decimal string to be written as a JSON number, digit for digit (a
-// double would round piconero above 2^53).
+// double would round piconero above 2^53); a field inside another is named by
+// its path, `change.Unstake.amount`.
 function instructionJson(ix, raw) {
-    var marked = {}
-    for (var k in ix) marked[k] = ix[k]
+    var marked = JSON.parse(JSON.stringify(ix))
     var names = raw || []
-    for (var i = 0; i < names.length; ++i) marked[names[i]] = "@@raw" + i + "@@"
+    var digits = []
+    for (var i = 0; i < names.length; ++i) {
+        var path = names[i].split("."), at = marked, from = ix
+        for (var p = 0; p < path.length - 1; ++p) { at = at[path[p]]; from = from[path[p]] }
+        var last = path[path.length - 1]
+        digits.push(String(from[last]))
+        at[last] = "@@raw" + i + "@@"
+    }
     var s = JSON.stringify(marked)
     for (var j = 0; j < names.length; ++j) {
-        var digits = String(ix[names[j]])
-        if (!/^[0-9]+$/.test(digits)) throw new Error(names[j] + " is not a whole number")
-        s = s.replace('"@@raw' + j + '@@"', digits)
+        if (!/^[0-9]+$/.test(digits[j])) throw new Error(names[j] + " is not a whole number")
+        s = s.replace('"@@raw' + j + '@@"', digits[j])
     }
     return s
 }
