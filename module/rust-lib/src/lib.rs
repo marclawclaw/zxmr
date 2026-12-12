@@ -42,18 +42,22 @@ use zxmr_core::{
         tx::{Tx, TxEvidence},
         Hash,
     },
-    reserve_message, spend_message, AccountId, AttestationChoice, CollateralIndex, DepositTerms, HandoverId,
-    Instruction, MarketId, Program, RequestId, Returned, SpendOutputUse, VaultId,
+    reserve_message, spend_message, AccountId, AttestationChoice, CollateralIndex, Deposit, DepositTerms, Handover,
+    HandoverId, Instruction, Market, MarketId, Program, Redemption, RequestId, Returned, SpendOutputUse, Vault,
+    VaultId,
 };
 use zxmr_program_types::{
     attestation::{self, AttestationMessage},
-    dry_run, is_chain_key, record_account, Message, State,
+    dry_run, is_chain_key, record_account,
+    tokens::{zxmr_definition, zxmr_name},
+    Message, State,
 };
 pub use zxmr_program_types::{
     attestation::{AttestationHead, Checkpoint},
     state_account, DryRun, Root,
 };
 
+pub mod view;
 pub mod wallet;
 
 #[cfg(feature = "logos_module")]
@@ -186,6 +190,113 @@ pub struct Evidence {
     pub inclusion: InclusionProof,
     /// The block's height.
     pub height: u64,
+}
+
+/// Every record of the bridge, by kind, each list in id order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Records {
+    /// Markets.
+    pub market: Vec<Market>,
+    /// Vaults.
+    pub vault: Vec<Vault>,
+    /// Deposit requests.
+    pub deposit: Vec<Deposit>,
+    /// Redemption requests.
+    pub redemption: Vec<Redemption>,
+    /// Handovers.
+    pub handover: Vec<Handover>,
+}
+
+/// A record kind, as `get` and `list` name it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A market.
+    Market,
+    /// A vault.
+    Vault,
+    /// A deposit request.
+    Deposit,
+    /// A redemption request.
+    Redemption,
+    /// A handover.
+    Handover,
+}
+
+impl Kind {
+    /// Every kind, in the order [`Zxmr::records`] tries them.
+    pub const ALL: [Kind; 5] = [Kind::Market, Kind::Vault, Kind::Deposit, Kind::Redemption, Kind::Handover];
+
+    /// Its name: `market`, `vault`, `deposit`, `redemption` or `handover`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Market => "market",
+            Kind::Vault => "vault",
+            Kind::Deposit => "deposit",
+            Kind::Redemption => "redemption",
+            Kind::Handover => "handover",
+        }
+    }
+
+    /// The kind named `s` ([`Kind::name`]).
+    pub fn parse(s: &str) -> Result<Kind> {
+        Ok(match s {
+            "market" => Kind::Market,
+            "vault" => Kind::Vault,
+            "deposit" => Kind::Deposit,
+            "redemption" => Kind::Redemption,
+            "handover" => Kind::Handover,
+            other => return Err(format!("unknown kind {other:?}")),
+        })
+    }
+}
+
+/// A market's zXMR token: where it is on LEZ and a holder's balance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Token {
+    /// The market.
+    pub market: MarketId,
+    /// Its name on LEZ (`zXMR market N`).
+    pub name: String,
+    /// The token's id: its definition account, a PDA of the bridge.
+    pub definition: AccountId,
+    /// The token program, which keeps the definition and holdings.
+    pub token_program: AccountId,
+    /// The associated-holding (ATA) program, which derives holdings.
+    pub ata_program: AccountId,
+    /// The total supply, if the token exists yet (`CreateToken`).
+    pub supply: Option<u128>,
+    /// The holder asked about.
+    pub holder: AccountId,
+    /// Its associated holding of the token, which may not exist yet.
+    pub holding: AccountId,
+    /// Whether the holding exists.
+    pub holding_exists: bool,
+    /// Its balance (0 without a holding).
+    pub balance: u128,
+}
+
+/// The token program's state on an account (`token_core::TokenState` of
+/// `lez-programs` at `zxmr_program_types::tokens::LEZ_PROGRAMS_REV`), as
+/// borsh encodes it.
+#[derive(Clone, Debug, PartialEq, Eq, borsh::BorshSerialize, borsh::BorshDeserialize)]
+pub enum TokenState {
+    /// A token's definition.
+    Definition {
+        /// Its name.
+        name: String,
+        /// Its supply.
+        total_supply: u128,
+        /// Who may mint.
+        authority: Option<AccountId>,
+    },
+    /// A holding of a token.
+    Holding {
+        /// The token.
+        definition_id: AccountId,
+        /// The balance.
+        balance: u128,
+    },
 }
 
 /// The module's logic over a node, a wallet and LEZ.
@@ -638,8 +749,143 @@ impl<N: Node, W: Wallet, L: Lez> Zxmr<N, W, L> {
         self.domain(market)
     }
 
+    /// The records of `get` for each id in `ids` that holds one, read in one
+    /// dry run: one LEZ read per id.
+    pub fn list<T>(&self, ids: &[u64], mut get: impl FnMut(&Program, u64) -> Option<T>) -> Result<Vec<T>> {
+        self.read(|p| ids.iter().filter_map(|&id| get(p, id)).collect())
+    }
+
+    /// Every record of `kind`, in id order: every id the bridge gave out,
+    /// read as that kind.
+    pub fn list_kind(&self, kind: Kind) -> Result<Records> {
+        let ids: Vec<u64> = (1..self.root()?.head.bridge.next_id).collect();
+        let mut out = Records::default();
+        self.read_kind(kind, &ids, &mut out)?;
+        Ok(out)
+    }
+
+    /// Every record of every kind. Ids are shared by every kind (and the
+    /// markets' changes), so each id is read as a market, then the ids left
+    /// as a vault, and so on: at most five LEZ reads per id, one read per
+    /// record found.
+    pub fn records(&self) -> Result<Records> {
+        let mut left: Vec<u64> = (1..self.root()?.head.bridge.next_id).collect();
+        let mut out = Records::default();
+        for kind in Kind::ALL {
+            let found = self.read_kind(kind, &left, &mut out)?;
+            left.retain(|id| !found.contains(id));
+        }
+        Ok(out)
+    }
+
+    /// Read `ids` as `kind` into `out`; the ids found.
+    fn read_kind(&self, kind: Kind, ids: &[u64], out: &mut Records) -> Result<Vec<u64>> {
+        Ok(match kind {
+            Kind::Market => {
+                out.market = self.list(ids, |p, id| p.bridge.market(id).cloned())?;
+                out.market.iter().map(|r| r.id).collect()
+            }
+            Kind::Vault => {
+                out.vault = self.list(ids, |p, id| p.bridge.vault(id).cloned())?;
+                out.vault.iter().map(|r| r.id).collect()
+            }
+            Kind::Deposit => {
+                out.deposit = self.list(ids, |p, id| p.bridge.deposit(id).cloned())?;
+                out.deposit.iter().map(|r| r.id).collect()
+            }
+            Kind::Redemption => {
+                out.redemption = self.list(ids, |p, id| p.bridge.redemption(id).cloned())?;
+                out.redemption.iter().map(|r| r.id).collect()
+            }
+            Kind::Handover => {
+                out.handover = self.list(ids, |p, id| p.bridge.handover(id).cloned())?;
+                out.handover.iter().map(|r| r.id).collect()
+            }
+        })
+    }
+
+    /// `market`'s zXMR token and `holder`'s holding of it (the configured
+    /// account if `None`).
+    pub fn token(&self, market: MarketId, holder: Option<AccountId>) -> Result<Token> {
+        let program = self.config.program()?;
+        let root = self.root()?;
+        self.read(|p| p.bridge.market(market).is_some())?
+            .then_some(())
+            .ok_or_else(|| format!("unknown market {market}"))?;
+        let holder = match holder {
+            Some(h) => h,
+            None => self.config.account_id()?,
+        };
+        let definition = zxmr_definition(&program, market);
+        let tokens = root.tokens;
+        let holding = tokens.ata_holding(&holder, &definition);
+        let state = |account: &AccountId| -> Result<Option<TokenState>> {
+            self.actor_state(account, &tokens.token)?
+                .map(|d| borsh::from_slice(&d).map_err(|e| format!("token state: {e}")))
+                .transpose()
+        };
+        let supply = match state(&definition)? {
+            Some(TokenState::Definition { total_supply, .. }) => Some(total_supply),
+            Some(TokenState::Holding { .. }) => return Err("the token's definition is a holding".into()),
+            None => None,
+        };
+        let (holding_exists, balance) = match state(&holding)? {
+            Some(TokenState::Holding { definition_id, balance }) if definition_id == definition => (true, balance),
+            Some(_) => return Err("the holding is not one of this token".into()),
+            None => (false, 0),
+        };
+        Ok(Token {
+            market,
+            name: zxmr_name(market),
+            definition,
+            token_program: tokens.token,
+            ata_program: tokens.ata,
+            supply,
+            holder,
+            holding,
+            holding_exists,
+            balance,
+        })
+    }
+
     fn address(&self, s: &str) -> Result<Address> {
         Address::parse(self.config.address_network()?, s).map_err(|e| format!("address: {e:?}"))
+    }
+}
+
+/// An instruction from JSON as clients write it: serde's JSON of
+/// [`Instruction`], where bytes (accounts, hashes; any string of 64 or more
+/// hex digits) may also be hex, a Monero address its string on `network`,
+/// and any whole number a decimal string, as [`view`] writes them (amounts
+/// above 2^53 should be).
+pub fn instruction_from_json(json: &str, network: Network) -> Result<Instruction> {
+    let mut v: Value = serde_json::from_str(json).map_err(|e| format!("instruction: {e}"))?;
+    unview(&mut v, network);
+    serde_json::from_value(v).map_err(|e| format!("instruction: {e}"))
+}
+
+/// Turn hex back into bytes, address strings into addresses and decimal
+/// strings that fit 64 bits into numbers (a `u128` amount takes either).
+fn unview(v: &mut Value, network: Network) {
+    match v {
+        Value::String(s) => {
+            if s.len() >= 64 && s.len() % 2 == 0 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
+                if let Ok(bytes) = hex::decode(&*s) {
+                    *v = Value::Array(bytes.into_iter().map(Value::from).collect());
+                }
+            } else if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) {
+                if let Ok(n) = s.parse::<u64>() {
+                    *v = Value::from(n);
+                }
+            } else if s.len() >= 95 {
+                if let Ok(a) = Address::parse(network, s) {
+                    *v = serde_json::to_value(a).unwrap_or(Value::Null);
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| unview(x, network)),
+        Value::Object(m) => m.values_mut().for_each(|x| unview(x, network)),
+        _ => {}
     }
 }
 
@@ -692,5 +938,73 @@ mod tests {
         let program: AccountId =
             bs58::decode("EwornqWAmnEj7yDozvNjSASzFdUmsmCZ5gBxen8JTUPu").into_vec().unwrap().try_into().unwrap();
         assert_eq!(bs58::encode(state_account(&program)).into_string(), "CuK5Qyh8oYUPTbTmN6Ji51Ah5qDkmucB8gFG32wjN9jX");
+    }
+
+    #[test]
+    fn instructions_take_hex_and_address_strings() {
+        const ADDRESS: &str =
+            "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A";
+        let address = Address::parse(Network::Mainnet, ADDRESS).unwrap();
+        let ix = Instruction::RequestRedemption { vault: 3, amount: 5, address };
+        // As serde writes it, and as the module writes records.
+        let plain = serde_json::to_string(&ix).unwrap();
+        let viewed = view::to_json(&ix, Some(Network::Mainnet)).unwrap();
+        assert_eq!(viewed["address"], ADDRESS);
+        for json in [plain, viewed.to_string()] {
+            assert_eq!(instruction_from_json(&json, Network::Mainnet).unwrap(), ix);
+        }
+        // Accounts in hex; amounts as decimal strings.
+        let op = Instruction::Propose {
+            market: 1,
+            change: zxmr_core::Change::ApproveOperator { operator: [0xab; 32], cap: 1 << 60 },
+        };
+        let json = format!(
+            r#"{{"op":"propose","market":1,"change":{{"ApproveOperator":{{"operator":"{}","cap":"{}"}}}}}}"#,
+            "ab".repeat(32),
+            1u64 << 60
+        );
+        assert_eq!(instruction_from_json(&json, Network::Mainnet).unwrap(), op);
+        // An account of digits only is still an account.
+        let zero = Instruction::Propose {
+            market: 1,
+            change: zxmr_core::Change::ApproveOperator { operator: [0; 32], cap: 1 },
+        };
+        let json = view::to_json(&zero, None).unwrap().to_string();
+        assert_eq!(instruction_from_json(&json, Network::Mainnet).unwrap(), zero);
+        assert_eq!(view::to_json(&op, None).unwrap()["change"]["ApproveOperator"]["operator"], "ab".repeat(32));
+        // Another network's address stays a string, which the instruction refuses.
+        let stagenet = view::to_json(&ix, Some(Network::Stagenet)).unwrap().to_string();
+        assert!(instruction_from_json(&stagenet, Network::Mainnet).is_err());
+    }
+
+    #[test]
+    fn token_states_decode_as_token_core_encodes_them() {
+        // token_core::TokenState::Holding(TokenHolding { definition_id, balance }):
+        // the variant's index, then its fields.
+        let mut holding = vec![1u8];
+        holding.extend_from_slice(&[9; 32]);
+        holding.extend_from_slice(&1_500_000_000_000u128.to_le_bytes());
+        assert_eq!(
+            borsh::from_slice::<TokenState>(&holding).unwrap(),
+            TokenState::Holding { definition_id: [9; 32], balance: 1_500_000_000_000 }
+        );
+        // TokenDefinition { name, total_supply, authority }.
+        let mut definition = vec![0u8, 12, 0, 0, 0];
+        definition.extend_from_slice(b"zXMR market ");
+        definition.extend_from_slice(&7u128.to_le_bytes());
+        definition.push(1);
+        definition.extend_from_slice(&[2; 32]);
+        assert_eq!(
+            borsh::from_slice::<TokenState>(&definition).unwrap(),
+            TokenState::Definition { name: "zXMR market ".into(), total_supply: 7, authority: Some([2; 32]) }
+        );
+    }
+
+    #[test]
+    fn kinds_name_themselves() {
+        for k in Kind::ALL {
+            assert_eq!(Kind::parse(k.name()), Ok(k));
+        }
+        assert!(Kind::parse("change").is_err());
     }
 }

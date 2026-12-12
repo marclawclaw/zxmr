@@ -19,11 +19,13 @@ use zxmr_core::{
     monero::{keys::Network, store::Partial},
     AccountId, Change, CollateralSpec, DepositTerms, Instruction, MarketParams, Program, RedemptionStatus, Returned,
 };
-use zxmr_module::{Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
+use zxmr_module::{Config, Kind, Lez, Node, Payment, ReceivedOutput, Result, TokenState, Wallet, Zxmr};
 use zxmr_program_types::{
     applies,
     attestation::{self, Attestation, AttestationHead, AttestationMessage, Checkpoint, PowMode},
-    record_account, state_account, Claim, Message, Root, State, TokenPrograms, Write,
+    record_account, state_account,
+    tokens::zxmr_definition,
+    Claim, Message, Root, State, TokenPrograms, Write,
 };
 
 const XMR: u64 = 1_000_000_000_000;
@@ -161,6 +163,8 @@ impl Store {
 struct Accounts {
     bridge: Store,
     attestation: Store,
+    /// The token program's state, by account: what the test puts there.
+    tokens: BTreeMap<AccountId, Vec<u8>>,
     /// Token actors the effects reached, over all messages.
     token_actors: usize,
     /// Executes that read the attestation.
@@ -177,6 +181,7 @@ impl MemoryLez {
         let lez = MemoryLez(Rc::new(RefCell::new(Accounts {
             bridge: Store::default(),
             attestation: Store::default(),
+            tokens: BTreeMap::new(),
             token_actors: 0,
             attested: 0,
             clock: 0,
@@ -330,6 +335,9 @@ impl Lez for MemoryLez {
                 states.push(json!({ "program": hex::encode(program), "data": hex::encode(d) }));
             }
         }
+        if let Some((_, d)) = a.tokens.iter().find(|(k, _)| hex::encode(k) == id) {
+            states.push(json!({ "program": hex::encode(TOKENS.token), "data": hex::encode(d) }));
+        }
         Ok(if states.is_empty() { Value::Null } else { json!({ "nonce": "0", "actor_states": states }) })
     }
 }
@@ -446,6 +454,34 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     assert_eq!(lez.with(|p| p.bridge.vault(vault).unwrap().issued), amount);
     // The module reads records through LEZ, fetching only those it needs.
     assert_eq!(alice.read(|p| p.bridge.vault(vault).map(|v| v.issued)).unwrap(), Some(amount));
+    // Lists: every record of a kind, or of every kind.
+    let all = alice.records().unwrap();
+    assert_eq!(all.market.iter().map(|m| m.id).collect::<Vec<_>>(), [market]);
+    assert_eq!(all.vault.iter().map(|v| v.id).collect::<Vec<_>>(), [vault]);
+    assert_eq!(all.deposit.iter().map(|d| d.id).collect::<Vec<_>>(), [deposit]);
+    assert!(all.redemption.is_empty() && all.handover.is_empty());
+    assert_eq!(alice.list_kind(Kind::Vault).unwrap().vault, all.vault);
+    // As the module writes them: amounts as strings, accounts in hex, the
+    // reserve as the address the depositor paid.
+    let v = zxmr_module::view::to_json(&all, Some(Network::Mainnet)).unwrap();
+    assert_eq!(v["vault"][0]["reserve_address"], reserve.address.as_str());
+    assert_eq!(v["vault"][0]["operator"], hex_account(OPERATOR));
+    assert!(v["vault"][0]["collateral"].is_string());
+    assert_eq!(v["market"][0]["approvals"][hex_account(OPERATOR)]["cap"], 1_000 * XMR);
+    // The market's token: its id and Alice's holding, and her balance once
+    // the token program holds it.
+    let token = alice.token(market, None).unwrap();
+    let definition = zxmr_definition(&PROGRAM, market);
+    assert_eq!((token.definition, token.token_program, token.ata_program), (definition, TOKENS.token, TOKENS.ata));
+    assert_eq!(token.holding, TOKENS.ata_holding(&account(ALICE), &definition));
+    assert_eq!((token.holding_exists, token.balance, token.supply), (false, 0, None));
+    lez.0.borrow_mut().tokens.insert(
+        token.holding,
+        borsh::to_vec(&TokenState::Holding { definition_id: definition, balance: amount.into() }).unwrap(),
+    );
+    let token = alice.token(market, None).unwrap();
+    assert_eq!((token.holding_exists, token.balance), (true, u128::from(amount)));
+    assert_eq!(curator.token(market, Some(account(ALICE))).unwrap().balance, u128::from(amount));
 
     // She redeems 1 XMR; the operator pays from the reserve and justifies.
     let to = user.subaddress();

@@ -13,7 +13,11 @@ submits instructions to the program on LEZ.
 ## Contract
 
 Every method returns `{ "ok": true, "result": … }` or `{ "ok": false, "error": … }`.
-Large amounts cross as decimal strings, hashes and accounts as hex.
+Records, roots and evidence are serde's JSON of the Rust types written for
+any client, JavaScript included (`rust-lib/src/view.rs`): `u128` amounts
+(collateral, stake, supply, prices, difficulty) are decimal strings, bytes
+(accounts, hashes, keys, blobs) hex, map keys included, and Monero addresses
+their strings on the configured network. `u64`s stay numbers.
 
 * Config: `configure({ network, programId, stateAccount, account, attestation })`
   (ids in hex; `stateAccount` may be empty; `attestation` is the attestation
@@ -37,9 +41,25 @@ Large amounts cross as decimal strings, hashes and accounts as hex.
   output and `SettleJustification`, each under LEZ's cycle cap), `report_spend`.
 * Anything else: `submit(instruction)` with a `zxmr_core::Instruction` as JSON
   (`{ "op": "request_redemption", "vault": 1, … }`), and `encode` for its bytes.
-  Each returns what the program returned (`{ "id": 3 }`, say).
+  Each returns what the program returned (`{ "id": 3 }`, say). Instructions
+  take what records give: bytes as hex or as arrays of numbers, an address as
+  its string, any whole number as a decimal string (amounts above 2^53 should
+  be).
 * `state()`: the program's root (the bridge's globals); `get(kind, id)` for a `market`, `vault`, `deposit`, `redemption`
   or `handover`, read from its record's account (null if absent).
+* Lists: `list(kind)`, every record of a kind in id order (one LEZ read per
+  id the bridge gave out); `records()`, every record of every kind,
+  `{ market: […], vault: […], deposit: […], redemption: […], handover: […] }`.
+  Ids are shared by every kind and by markets' changes, so `records` reads
+  each id as a market, the ids left as a vault, and so on: at most five reads
+  per id. The bridge keeps no index to list from.
+* `token(market, holder)`: a market's zXMR token, `{ market, name,
+  definition (the token id), tokenProgram, ataProgram, supply, holder,
+  holding, holdingExists, balance }`, for `holder` (hex) or, if empty, the
+  configured account. The holding is the ATA program's for (token program,
+  holder, definition); the supply and balance are read from the token
+  program's accounts (`token_core::TokenState`, mirrored as `TokenState`),
+  `null` and `"0"` while they do not exist.
 
 ## The wallet module's calls
 
@@ -150,7 +170,8 @@ local LEZ v0.4.1 sequencer: `zxmr_smoke setup` deploys and initializes the
 programs from the module's checkpoint (what the module cannot send), then the
 module opens market 1, approves an operator, sets a price, registers a vault
 (the reserve wallet signs), requests a deposit, relays the headers, proves
-the payment and registers its key image: zXMR is minted.
+the payment and registers its key image: zXMR is minted; `records`, `list`
+and `token` then show the vault and the depositor's balance.
 
 ```sh
 nix build .#e2e        # this module and its dependencies' portable installs, as one modules tree
@@ -179,6 +200,12 @@ with `nix build github:...#lgx-portable`).
 
 CI runs the Monero part (see the script's header for the inputs of the LEZ
 part).
+
+`flake.nix` adds `tor_module` to the module's dependencies for bundling
+(`configFor`; `tor_module` follows `monero_node_module`'s): the node module
+needs it but its flake publishes no config, so a bundle of this module (the
+app's `nix run ./ui`, say) would leave Tor out. `metadata.json` still lists
+only what the module calls.
 
 ## Not done
 

@@ -18,6 +18,8 @@
       url = "github:logos-blockchain/logos-execution-zone-module/5abb440364b73549b4c1787f6a3affd9f654f629";
       inputs.logos-module-builder.follows = "logos-module-builder";
     };
+    # monero_node_module's own dependency, which it does not publish (below).
+    tor_module.follows = "monero_node_module/tor_module";
   };
 
   outputs = inputs@{ self, logos-module-builder, ... }:
@@ -28,6 +30,12 @@
         flakeInputs = inputs;
       };
       lib = logos-module-builder.inputs.nixpkgs.lib;
+      # monero_node_module's flake publishes no `config`, so a flake that
+      # bundles this module with its dependencies (Basecamp's launcher, as
+      # `nix run ./ui` does) cannot see that it needs tor_module, and leaves
+      # it out. Name it with this module's dependencies, for bundling only:
+      # metadata.json lists what this module calls.
+      withTor = c: c // { dependencies = (c.dependencies or [ ]) ++ [ "tor_module" ]; };
       # `e2e`: this module and every module it loads with, each as its
       # portable install (`modules/<name>/`), all built against this
       # builder, for a portable logosctl's `modules_dirs` (e2e/logosctl.sh).
@@ -39,7 +47,7 @@
         '';
       deps = system: [
         inputs.monero_node_module.packages.${system}.install-portable
-        inputs.monero_node_module.inputs.tor_module.packages.${system}.install-portable
+        inputs.tor_module.packages.${system}.install-portable
         inputs.monero_wallet_core_module.packages.${system}.install-portable
         inputs.lez_core.packages.${system}.install-portable
       ];
@@ -49,6 +57,7 @@
       };
     in
     module // {
+      configFor = lib.mapAttrs (_: withTor) module.configFor;
       packages = lib.mapAttrs
         (system: pkgs: pkgs // lib.optionalAttrs (lib.hasSuffix "-linux" system) (e2e system))
         module.packages;

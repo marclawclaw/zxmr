@@ -791,6 +791,7 @@ dependencies = [
  "curve25519-dalek",
  "hex",
  "logos-rust-sdk",
+ "monero-base58",
  "monero-oxide",
  "rand",
  "serde",

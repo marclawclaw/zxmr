@@ -2,9 +2,10 @@
 //!
 //! The builder derives the `.lidl` contract from the [`ZxmrModule`] trait.
 //! Every method returns a JSON string, `{ "ok": true, "result": … }` or
-//! `{ "ok": false, "error": … }`. Amounts too large for a JSON number (64-bit
-//! piconero, 128-bit collateral) cross as decimal strings, and hashes and
-//! accounts as hex.
+//! `{ "ok": false, "error": … }`. Records and roots are written with
+//! [`crate::view`]: `u128` amounts as decimal strings, hashes and accounts as
+//! hex, Monero addresses as their strings on the configured network.
+//! Instructions are read back the same way ([`crate::instruction_from_json`]).
 //!
 //! The adapters below implement [`Node`], [`Wallet`] and [`Lez`] with the
 //! generated clients of `monero_node_module`, `monero_wallet_core_module` (marclawclaw's
@@ -19,7 +20,7 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 use zxmr_core::{monero::Hash, DepositTerms, Instruction};
 
-use crate::{wallet, Config, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
+use crate::{view, wallet, Config, Kind, Lez, Node, Payment, ReceivedOutput, Result, Wallet, Zxmr};
 
 pub trait ZxmrModule: Send + 'static {
     /// Store the module's config: `{ network, programId, stateAccount,
@@ -104,7 +105,8 @@ pub trait ZxmrModule: Send + 'static {
     fn report_spend(&mut self, vault: u64, txid: String) -> String;
 
     /// Submit any instruction, as JSON (`{ "op": "request_deposit", … }`);
-    /// returns what the program returns.
+    /// returns what the program returns. Bytes may be hex and a Monero
+    /// address its string, as records are written.
     fn submit(&mut self, instruction_json: String) -> String;
     /// An instruction's borsh encoding, as hex.
     fn encode(&mut self, instruction_json: String) -> String;
@@ -113,6 +115,16 @@ pub trait ZxmrModule: Send + 'static {
     /// One of the program's records, read from LEZ: `kind` is `market`,
     /// `vault`, `deposit`, `redemption` or `handover`; null if absent.
     fn get(&mut self, kind: String, id: u64) -> String;
+    /// Every record of `kind` (as `get` names it), in id order: one LEZ read
+    /// per id the bridge gave out.
+    fn list(&mut self, kind: String) -> String;
+    /// Every record of every kind: `{ market: […], vault: […], deposit: […],
+    /// redemption: […], handover: […] }`, each in id order.
+    fn records(&mut self) -> String;
+    /// Market `market`'s zXMR token: `{ market, name, definition (the token
+    /// id), tokenProgram, ataProgram, supply, holder, holding, holdingExists,
+    /// balance }`, for `holder` (hex) or, if empty, the configured account.
+    fn token(&mut self, market: u64, holder: String) -> String;
 
     fn on_context_ready(&mut self, _ctx: &RustModuleContext) {}
 }
@@ -265,20 +277,6 @@ fn unwrap_ok(s: &str) -> Result<Value> {
     }
 }
 
-/// A market as JSON. Its approvals are keyed by account, which JSON cannot
-/// take as a key: they are keyed by the account's hex.
-fn market_json(mut market: zxmr_core::Market) -> Value {
-    let approvals: serde_json::Map<String, Value> = std::mem::take(&mut market.approvals)
-        .into_iter()
-        .map(|(operator, approval)| (hex::encode(operator), serde_json::to_value(approval).unwrap_or(Value::Null)))
-        .collect();
-    let mut v = serde_json::to_value(market).unwrap_or(Value::Null);
-    if let Value::Object(m) = &mut v {
-        m.insert("approvals".into(), Value::Object(approvals));
-    }
-    v
-}
-
 fn ok(result: Value) -> String {
     json!({ "ok": true, "result": result }).to_string()
 }
@@ -289,6 +287,13 @@ fn err(msg: impl std::fmt::Display) -> String {
 
 fn reply<T: serde::Serialize>(r: Result<T>) -> String {
     match r.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())) {
+        Ok(v) => ok(v),
+        Err(e) => err(e),
+    }
+}
+
+fn reply_value(r: Result<Value>) -> String {
+    match r {
         Ok(v) => ok(v),
         Err(e) => err(e),
     }
@@ -329,17 +334,29 @@ impl ZxmrModuleImpl {
         reply(build(&z).and_then(|ix| z.submit(&ix)))
     }
 
+    /// `value` as the module writes records ([`view`]).
+    fn json<T: serde::Serialize + ?Sized>(&self, value: &T) -> Result<Value> {
+        view::to_json(value, self.config.address_network().ok())
+    }
+
+    fn view_reply<T: serde::Serialize>(&self, r: Result<T>) -> String {
+        reply_value(r.and_then(|v| self.json(&v)))
+    }
+
     fn get_record(&self, kind: &str, id: u64) -> Result<Value> {
         let z = self.zxmr(None);
-        let json = |v: Option<Value>| v.unwrap_or(Value::Null);
-        Ok(match kind {
-            "market" => json(z.read(|p| p.bridge.market(id).map(|m| market_json(m.clone())))?),
-            "vault" => json(z.read(|p| p.bridge.vault(id).and_then(|v| serde_json::to_value(v).ok()))?),
-            "deposit" => json(z.read(|p| p.bridge.deposit(id).and_then(|v| serde_json::to_value(v).ok()))?),
-            "redemption" => json(z.read(|p| p.bridge.redemption(id).and_then(|v| serde_json::to_value(v).ok()))?),
-            "handover" => json(z.read(|p| p.bridge.handover(id).and_then(|v| serde_json::to_value(v).ok()))?),
-            other => return Err(format!("unknown kind {other:?}")),
-        })
+        let records = match Kind::parse(kind)? {
+            Kind::Market => self.json(&z.list(&[id], |p, id| p.bridge.market(id).cloned())?)?,
+            Kind::Vault => self.json(&z.list(&[id], |p, id| p.bridge.vault(id).cloned())?)?,
+            Kind::Deposit => self.json(&z.list(&[id], |p, id| p.bridge.deposit(id).cloned())?)?,
+            Kind::Redemption => self.json(&z.list(&[id], |p, id| p.bridge.redemption(id).cloned())?)?,
+            Kind::Handover => self.json(&z.list(&[id], |p, id| p.bridge.handover(id).cloned())?)?,
+        };
+        Ok(records.get(0).cloned().unwrap_or(Value::Null))
+    }
+
+    fn instruction(&self, json: &str) -> Result<Instruction> {
+        crate::instruction_from_json(json, self.config.address_network()?)
     }
 }
 
@@ -388,7 +405,7 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn evidence(&mut self, txid: String) -> String {
-        reply(self.zxmr(None).evidence(&txid))
+        self.view_reply(self.zxmr(None).evidence(&txid))
     }
 
     fn checkpoint(&mut self, top: u64, max_fork_depth: u64) -> String {
@@ -412,7 +429,7 @@ impl ZxmrModule for ZxmrModuleImpl {
 
     fn attestation(&mut self) -> String {
         let z = self.zxmr(None);
-        reply(self.config.attestation().and_then(|a| z.attestation_head(&a)))
+        self.view_reply(self.config.attestation().and_then(|a| z.attestation_head(&a)))
     }
 
     fn attestation_choice(&mut self, program: String, image_id: String, exposure_cap: String) -> String {
@@ -485,20 +502,42 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn submit(&mut self, instruction_json: String) -> String {
-        self.send(|_| serde_json::from_str(&instruction_json).map_err(|e| format!("instruction: {e}")))
+        let ix = self.instruction(&instruction_json);
+        self.send(|_| ix)
     }
 
     fn encode(&mut self, instruction_json: String) -> String {
-        let ix: Result<Instruction> = serde_json::from_str(&instruction_json).map_err(|e| format!("instruction: {e}"));
+        let ix = self.instruction(&instruction_json);
         reply(ix.and_then(|ix| borsh::to_vec(&ix).map(hex::encode).map_err(|e| e.to_string())))
     }
 
     fn state(&mut self) -> String {
-        reply(self.zxmr(None).root().map(|r| r.head))
+        self.view_reply(self.zxmr(None).root().map(|r| r.head))
     }
 
     fn get(&mut self, kind: String, id: u64) -> String {
-        reply(self.get_record(&kind, id))
+        reply_value(self.get_record(&kind, id))
+    }
+
+    fn list(&mut self, kind: String) -> String {
+        let run = || {
+            let kind = Kind::parse(&kind)?;
+            let all = self.json(&self.zxmr(None).list_kind(kind)?)?;
+            Ok(all[kind.name()].clone())
+        };
+        reply_value(run())
+    }
+
+    fn records(&mut self) -> String {
+        self.view_reply(self.zxmr(None).records())
+    }
+
+    fn token(&mut self, market: u64, holder: String) -> String {
+        let run = || {
+            let holder = opt(&holder).map(|h| crate::hash(h).map_err(|e| format!("holder: {e}"))).transpose()?;
+            self.zxmr(None).token(market, holder)
+        };
+        self.view_reply(run())
     }
 }
 
