@@ -85,12 +85,45 @@ buyer out, and nobody can register a payment that wasn't made. What remains:
   burned, apart from a reward to whoever reported it. The sale goes on, and
   buyers still claim. The penalty is burned rather than paid to buyers pro
   rata, because a pro-rata payout returns `X / (X + Y)` of it to a seller that
-  faked `X` against `Y` of real contributions. When `X` is far larger than
-  `Y`, the seller would lose almost nothing. A cheat gains at most the pool's
-  value, so an allocation at least as large as the pool makes cheating a loss.
-  The bond only has to make missing a deadline more expensive than meeting
-  it. Detection works backwards: once a key image is registered, a spend from
-  any earlier block can be proven.
+  faked `X` against `Y` of real contributions. Detection works backwards:
+  once a key image is registered, a spend from any earlier block can be
+  proven.
+
+  **Burning doesn't deter.** What a token holder owns is a share of the
+  supply. Take a common split: half the supply for sale, half to the
+  treasury. An honest seller holds 50% of the supply. A seller that recycles
+  its way to `X` far larger than `Y`, is caught, and has its treasury burned
+  holds `X / (X + Y)` of what's left: close to 100%, plus every buyer's XMR.
+  Fake contributions can't be told apart from real ones, so no rule can strip
+  only the fakes. The most a punishment can do is halt the sale at the first
+  spend that's proven. That limits the damage to the hours before detection
+  (finality alone is about 7 h, about 20 recycles), but doesn't rule it out.
+
+## Selling through zXMR instead
+
+Recycling is ruled out, rather than punished, when the proceeds go through
+zXMR:
+
+1. Buyers send XMR to a mint-to address of a zXMR vault. That's a standing
+   deposit address, so buyers never touch LEZ.
+2. Their payment mints zXMR straight into the sale program, which holds it
+   until the window ends. Registration and claims work as above, with the
+   deposit standing in for the payment proof.
+3. The XMR sits in a bonded vault. Spending it other than for a redemption is
+   an unjustified spend: anyone reports it, and the operator is slashed. The
+   seller's payments to itself can't come back to be reused, so faking `X`
+   XMR takes `X` XMR held until the end. Teams on Ethereum can buy into their
+   own sales the same way.
+4. After the sale, the seller receives zXMR on LEZ. It can redeem it for XMR,
+   or keep it as LEZ liquidity.
+
+The seller needs no bond, key images or punishment. The limit is capacity: a
+sale can raise only as much XMR as its market's vaults have bonded capacity
+for, with collateral at 150% or more of the XMR. A small or medium raise fits
+an existing market, and the operators earn the minting fees. A large raise
+needs a large market, or one opened for the sale. This is the recommended
+design; selling for XMR directly, with key images and a halt on the first
+proven spend, is the alternative when no market has the capacity.
 
   With the rule, faking `X` XMR of contributions takes `X` XMR held for the
   whole window. The seller gets it back afterwards, so this raises the cost
