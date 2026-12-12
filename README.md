@@ -563,18 +563,23 @@ program. The attestation shows markets only final headers, so a dispute
 holds its tip back, and a tip that lags pauses the market's deadlines like
 any other stall, through the stall history the attestation keeps.
 
-**A potential alternative: a Monero header zone.** Not the current
-implementation, and not being built: a zone on the Logos blockchain whose
-sequencers check RandomX natively would send the headers it accepts to an
-attestation program on LEZ. It needs cross-zone messaging into LEZ, removed
-in
-[logos-execution-zone#1147](https://github.com/logos-blockchain/logos-execution-zone/pull/1147)
-and being redesigned, and markets on it would trust the zone's sequencers,
-with `exposure_cap` as their main defence. It would be cheaper per header
-and add no challenge window; see
-[logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#a-potential-alternative-a-monero-header-zone)
-for what would make it worth revisiting. It would be another attestation
-program a curator names, and would not change the bridge.
+**Potential alternatives**, not the current implementation and not being
+built ([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#potential-alternatives)
+says what would make each worth revisiting). Either would be another
+attestation program a curator names, and would not change the bridge.
+
+* **A Monero header zone:** a zone on the Logos blockchain whose sequencers
+  check RandomX natively would send the headers it accepts to an
+  attestation program on LEZ. It needs cross-zone messaging into LEZ,
+  removed in
+  [logos-execution-zone#1147](https://github.com/logos-blockchain/logos-execution-zone/pull/1147)
+  and being redesigned, and markets on it would trust the zone's
+  sequencers, with `exposure_cap` as their main defence. It would be
+  cheaper per header and add no challenge window.
+* **Validity proofs of headers (zk):** each header's RandomX proven in a
+  zkVM and the proof checked on LEZ, with no disputes. Billions of cycles
+  per header (about 6.5G in SP1 by randomx-sp1's own account) against a
+  block every two minutes.
 
 ## Costs
 
