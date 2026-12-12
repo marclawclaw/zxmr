@@ -26,8 +26,14 @@ stop() {
 }
 
 stop relay demo-relay.sh
+# The daemon, through logosctl (demo.json names it; a run that failed early has
+# only the default one module/e2e/logosctl.sh fetches).
 if [ -f "$run/demo.json" ]; then
   ctl=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["logosctl"])' "$run/demo.json")
+else
+  ctl=${LOGOSCTL:-${XDG_CACHE_HOME:-$HOME/.cache}/zxmr-e2e/logosctl-0.4.0/squashfs-root/AppRun}
+fi
+if [ -d "$run/session" ] && [ -x "$ctl" ]; then
   LOGOSCTL_CONFIG_DIR=$run/session HOME=$run/home "$ctl" daemon stop > /dev/null 2>&1 && echo "stopped the logosctl daemon"
 fi
 stop sequencer sequencer_service
