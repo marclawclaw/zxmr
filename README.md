@@ -1047,6 +1047,14 @@ checked against monero-wallet-rpc on regtest. It builds with
 redemption end to end against monerod and monero-wallet-rpc with the program
 in memory. See `module/README.md`.
 
+### The Basecamp app
+
+`ui/` is zXMR's app for Logos Basecamp, a QML module over `zxmr_module` with
+a tab for each role: Use (markets, minting, deposits, redemptions, token
+details), Operate, Curate and Relay (status from the program's state). It is
+tested and screenshotted against a fixture; what it still needs from the
+module is listed in [ui/README.md](ui/README.md#gaps).
+
 ### Not done
 
 * The module against a LEZ sequencer: its regtest test runs both programs
@@ -1059,7 +1067,8 @@ in memory. See `module/README.md`.
 * A way for a program to check another program's image id and immutability
   on LEZ: the bridge records the attestation's image id as the curator
   declared it.
-* Loading the core module in Basecamp, and the UI.
+* Loading the core module and the UI in Basecamp together: the UI is tested
+  against a fixture.
 * A proof-of-work check: an attestation fed by a Monero header zone or a
   fraud-proof attestation (see [the proof-of-work gap](#the-proof-of-work-gap)).
 * Spend justifications measured on LEZ. On a local sequencer

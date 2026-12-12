@@ -117,14 +117,14 @@ Page {
         onRowClicked: (index, row) => page.marketOpened(row.marketId)
         columns: [
             LogosTableColumn {
-                title: qsTr("Market"); role: "name"; minWidth: 150; preferredWidth: 190
+                title: qsTr("Market"); role: "name"; minWidth: 150; preferredWidth: 240
                 cellDelegate: TwoLines { first: rowItem ? rowItem.name : ""; second: rowItem ? rowItem.curator : "" }
             },
             LogosTableColumn {
                 title: qsTr("Supply"); role: "supply"; minWidth: 100
                 cellDelegate: TwoLines { first: rowItem ? rowItem.supply : ""; second: rowItem ? rowItem.symbol : "" }
             },
-            LogosTableColumn { title: qsTr("Collateral"); role: "collateral"; minWidth: 90; priority: 3 },
+            LogosTableColumn { title: qsTr("Collateral"); role: "collateral"; minWidth: 110; priority: 3 },
             LogosTableColumn {
                 title: qsTr("Backing"); role: "backing"; minWidth: 80
                 cellDelegate: LogosText {
@@ -141,7 +141,7 @@ Page {
             },
             LogosTableColumn { title: qsTr("Free capacity"); role: "capacity"; minWidth: 100; priority: 1 },
             LogosTableColumn {
-                title: qsTr("Relaying"); role: "relay"; minWidth: 130; preferredWidth: 190; fillWidth: true; priority: 2
+                title: qsTr("Relaying"); role: "relay"; minWidth: 130; preferredWidth: 170; fillWidth: true; priority: 2
                 cellDelegate: TwoLines { first: rowItem ? rowItem.relay : ""; second: rowItem ? rowItem.relayStat : "" }
             },
             LogosTableColumn {
