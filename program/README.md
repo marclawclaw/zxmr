@@ -727,6 +727,14 @@ window (2 minutes).
 zxmr and attestation programs: a program initializes once, so with their
 addresses the run stops at `Initialize`.
 
+`zxmr_smoke setup <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer>
+<checkpoint hex> [<token> <ata>]` does only what `zxmr_module` cannot send:
+it deploys the programs, initializes the attestation from a given checkpoint
+(borsh, as the module's `checkpoint` gives it) and the bridge, and creates
+market 1's zXMR token; it prints the addresses and market 1's `OpenMarket`
+as `setup: {json}`. `module/e2e/logosctl.sh` drives the rest through the
+module.
+
 `spel.toml` names the IDLs and the binaries for SPEL's `spel`; add the
 deployed `address`es to it. Only `spel generate-idl` (`make idl`) has been
 run against these programs so far. `zxmr-idl.json` and

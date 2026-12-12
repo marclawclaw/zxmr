@@ -30,7 +30,7 @@ pub trait ZxmrModule: Send + 'static {
     /// The stored config.
     fn get_config(&mut self) -> String;
     /// Which wallet calls the wallet module offers (all, from marclawclaw's
-    /// fork 0.2.2).
+    /// fork 0.0.1).
     fn wallet_support(&mut self) -> String;
 
     /// The text a reserve wallet signs (wallet RPC `sign`, spend key) to open
@@ -189,6 +189,10 @@ impl Wallet for WalletClient {
     }
 }
 
+/// How long `lez_core` may take to simulate and send a transaction, or to
+/// see it in a block.
+const LEZ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+
 /// `lez_core`.
 struct LezClient;
 
@@ -201,12 +205,41 @@ impl Lez for LezClient {
         message: Vec<u8>,
         actor_programs: Vec<String>,
     ) -> Result<Value> {
-        // The first funded signer pays, with the wallet's default fees.
-        let r = modules()
-            .lez_core
-            .send_generic_public_transaction(&accounts, root, &signers, &message, "", &actor_programs, "", false)
+        // The first funded signer pays, with the wallet's default fees. The
+        // wallet simulates the transaction first and refuses one that would
+        // revert; it answers `{ success, tx_hash, error, … }` once the
+        // sequencer took it.
+        let modules = modules();
+        let lez = &modules.lez_core;
+        let r = lez
+            .send_generic_public_transaction_with_timeout(
+                &accounts,
+                root,
+                &signers,
+                &message,
+                "",
+                &actor_programs,
+                "",
+                false,
+                LEZ_TIMEOUT,
+            )
             .map_err(|e| format!("lez_core: {e}"))?;
-        Ok(serde_json::from_str(&r).unwrap_or(Value::String(r)))
+        let sent: Value = serde_json::from_str(&r).map_err(|e| format!("lez_core: bad reply {r:?}: {e}"))?;
+        let hash = match (sent["success"].as_bool(), sent["tx_hash"].as_str()) {
+            (Some(true), Some(hash)) if !hash.is_empty() => hash.to_owned(),
+            _ => return Err(format!("lez_core: not sent: {}", sent["error"].as_str().unwrap_or(&r))),
+        };
+        // Wait for its block: the next message's dry run must see what this
+        // one wrote, and its nonce.
+        if !lez.poll_transaction_status_with_timeout(&hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))? {
+            return Err(format!("lez_core: transaction {hash} not included"));
+        }
+        let tx = lez.get_transaction(&hash).map_err(|e| format!("lez_core: {e}"))?;
+        let tx: Value = serde_json::from_str(&tx).unwrap_or(Value::Null);
+        if tx["receipt"]["success"].as_bool() == Some(false) {
+            return Err(format!("lez_core: transaction {hash} reverted: {}", tx["receipt"]));
+        }
+        Ok(sent)
     }
 
     fn account(&self, id: &str) -> Result<Value> {
@@ -230,6 +263,20 @@ fn unwrap_ok(s: &str) -> Result<Value> {
         (Some(false), _) | (None, Some(false)) => Err(error(&v)),
         (None, None) => Ok(v),
     }
+}
+
+/// A market as JSON. Its approvals are keyed by account, which JSON cannot
+/// take as a key: they are keyed by the account's hex.
+fn market_json(mut market: zxmr_core::Market) -> Value {
+    let approvals: serde_json::Map<String, Value> = std::mem::take(&mut market.approvals)
+        .into_iter()
+        .map(|(operator, approval)| (hex::encode(operator), serde_json::to_value(approval).unwrap_or(Value::Null)))
+        .collect();
+    let mut v = serde_json::to_value(market).unwrap_or(Value::Null);
+    if let Value::Object(m) = &mut v {
+        m.insert("approvals".into(), Value::Object(approvals));
+    }
+    v
 }
 
 fn ok(result: Value) -> String {
@@ -286,7 +333,7 @@ impl ZxmrModuleImpl {
         let z = self.zxmr(None);
         let json = |v: Option<Value>| v.unwrap_or(Value::Null);
         Ok(match kind {
-            "market" => json(z.read(|p| p.bridge.market(id).and_then(|v| serde_json::to_value(v).ok()))?),
+            "market" => json(z.read(|p| p.bridge.market(id).map(|m| market_json(m.clone())))?),
             "vault" => json(z.read(|p| p.bridge.vault(id).and_then(|v| serde_json::to_value(v).ok()))?),
             "deposit" => json(z.read(|p| p.bridge.deposit(id).and_then(|v| serde_json::to_value(v).ok()))?),
             "redemption" => json(z.read(|p| p.bridge.redemption(id).and_then(|v| serde_json::to_value(v).ok()))?),

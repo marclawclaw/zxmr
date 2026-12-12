@@ -49,7 +49,8 @@ export the transaction key (`get_tx_key`), received outputs with key images
 [logos-co/logos-monero-wallet-core-module#25](https://github.com/logos-co/logos-monero-wallet-core-module/issues/25),
 nor sign with the spend key (`sign`). The module depends on
 [marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)
-(0.2.2), which adds them:
+(module version 0.0.1, its own numbering: logos-co's is 0.2.x), which adds them
+and lets a regtest wallet sync:
 
 | call | wallet RPC | the module uses |
 |---|---|---|
@@ -132,16 +133,48 @@ The module builds `zxmr_program_types` with its `devnet` feature: the only
 attestation program there is checks no proof of work, and markets can name
 it only in a devnet build of the bridge.
 
-Versions: LEZ v0.4.1, SPEL v0.8.1 and the newest `lez_core` (`bffb708`). The
-LEZ 0.2 `lez_core` cannot be built by the current module builder.
+Versions: LEZ v0.4.1, SPEL v0.8.1 and `lez_core` 0.8.1 (`5abb440`): 0.8.0
+sends no account as authorizing, so no transaction of the module's has a
+signer or a fee payer. The LEZ 0.2 `lez_core` cannot be built by the
+current module builder.
+
+## In a Logos core
+
+`e2e/logosctl.sh` loads the module in a `logosctl` daemon (logoscore 0.4.0)
+with `monero_node_module`, the wallet module and `lez_core`, and drives it
+with `logosctl call` only: regtest monerod through the node module; a reserve
+and a depositor wallet in the wallet module (view key, spend-key signature,
+a payment, its transaction key, received outputs, signed key images); the
+module's checkpoint and the payment's evidence. With `ZXMR_E2E_LEZ=1`, on a
+local LEZ v0.4.1 sequencer: `zxmr_smoke setup` deploys and initializes the
+programs from the module's checkpoint (what the module cannot send), then the
+module opens market 1, approves an operator, sets a price, registers a vault
+(the reserve wallet signs), requests a deposit, relays the headers, proves
+the payment and registers its key image: zXMR is minted.
+
+```sh
+nix build .#e2e        # this module and its dependencies' portable installs, as one modules tree
+MODULES=result e2e/logosctl.sh          # monerod on PATH; logosctl 0.4.0 is fetched
+ZXMR_E2E_LEZ=1 SEQUENCER=... LEZ_WALLET=... LEZ_SRC=... SMOKE=... \
+  ZXMR_BIN=... ATTESTATION_BIN=... TOKEN_BIN=... ATA_BIN=... MODULES=result e2e/logosctl.sh
+```
+
+Or, as CI's `logosctl` job does, with only this module built: the script
+installs `monero_node_module` and `tor_module` from the official catalogue,
+then the prebuilt wallet fork and `lez_core` 0.8.1 packages, then this one:
+
+```sh
+nix build .#lgx-portable -o zxmr-lgx
+PACKAGES="monero_wallet_core_module.lgx lez_core.lgx" ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
+```
+
+CI runs the Monero part (see the script's header for the inputs of the LEZ
+part).
 
 ## Not done
 
-* The module has not been loaded in `logoscore` or Basecamp.
-* The module has not run against a sequencer: the end-to-end test runs the
-  bridge and an attestation program in memory, as accounts, checking that
-  every message declares the records it claims, the attestation state it
-  reads and the token actors its effects reach.
+* The module has not been loaded in Basecamp.
+* CI does not run the LEZ part: it needs a sequencer and the guests built.
 * The programs are a prototype (the attestation checks no proof of work): see
   `program/README.md`.
 

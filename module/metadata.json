@@ -9,9 +9,9 @@
   "author": "marclawclaw",
   "main": "zxmr_module_plugin",
   "dependencies": [
-    { "name": "monero_node_module", "version": "~0.1.0" },
-    { "name": "monero_wallet_core_module", "version": "~0.2.2" },
-    { "name": "lez_core", "version": "~0.8.0" }
+    { "name": "monero_node_module", "version": "~0.2.0" },
+    { "name": "monero_wallet_core_module", "version": "~0.0.1" },
+    { "name": "lez_core", "version": "~0.8.1" }
   ],
   "include": [],
   "capabilities": [],

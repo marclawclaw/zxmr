@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -71,3 +72,77 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.88
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --locked --features zxmr-monero/sim,zxmr-monero/randomx,zxmr-core/sim
+
+  logosctl:
+    # zxmr_module inside a real Logos core (module/e2e/logosctl.sh): logosctl
+    # 0.4.0 (release, checked against its SHA-256) installs monero_node_module
+    # and tor_module from the official catalogue, the wallet module fork and
+    # lez_core 0.8.1 as .lgx packages, and zxmr_module, against regtest monerod.
+    #
+    # TODO: once the fryorcraken-modules catalogue publishes
+    # monero_wallet_core_module 0.0.1 and lez_core 0.8.1, take them from it
+    # instead of building them here (logosctl catalog add
+    # https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json,
+    # then `package download NAME --catalog fryorcraken-modules --version V`,
+    # since `install` ignores --catalog), and drop the two build steps.
+    #
+    # Until then each is built from its pinned commit (a cold build is long:
+    # monero_c and LEZ from source) and cached on that commit; zxmr_module is
+    # cached on its sources. nix is installed only on a miss.
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      WALLET_REF: github:marclawclaw/logos-monero-wallet-core-module/fa82d5b065f188af329ee153bc4e2acfb0222d7b
+      LEZ_CORE_REF: github:logos-blockchain/logos-execution-zone-module/5abb440364b73549b4c1787f6a3affd9f654f629
+    steps:
+      - uses: actions/checkout@v4
+      - name: monero_wallet_core_module 0.0.1 (cache)
+        id: wallet
+        uses: actions/cache@v4
+        with:
+          path: ~/e2e/wallet
+          key: e2e-lgx-${{ runner.os }}-${{ env.WALLET_REF }}
+      - name: lez_core 0.8.1 (cache)
+        id: lez
+        uses: actions/cache@v4
+        with:
+          path: ~/e2e/lez_core
+          key: e2e-lgx-${{ runner.os }}-${{ env.LEZ_CORE_REF }}
+      - name: zxmr_module (cache)
+        id: zxmr
+        uses: actions/cache@v4
+        with:
+          path: ~/e2e/zxmr
+          key: e2e-lgx-${{ runner.os }}-zxmr-${{ hashFiles('module/flake.lock', 'module/flake.nix', 'module/metadata.json', 'module/CMakeLists.txt', 'module/rust-lib/Cargo.*', 'module/rust-lib/src/**') }}
+      - name: logosctl 0.4.0 (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/zxmr-e2e
+          key: logosctl-0.4.0-${{ runner.os }}
+      - name: Free disk space for the builds
+        if: steps.wallet.outputs.cache-hit != 'true' || steps.lez.outputs.cache-hit != 'true'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - if: steps.wallet.outputs.cache-hit != 'true' || steps.lez.outputs.cache-hit != 'true' || steps.zxmr.outputs.cache-hit != 'true'
+        uses: cachix/install-nix-action@v31
+      - name: Build monero_wallet_core_module
+        if: steps.wallet.outputs.cache-hit != 'true'
+        run: |
+          nix build "$WALLET_REF#lgx-portable" -o wallet-out
+          mkdir -p ~/e2e/wallet && cp wallet-out/*.lgx ~/e2e/wallet/monero_wallet_core_module.lgx
+          sha256sum ~/e2e/wallet/*.lgx
+      - name: Build lez_core
+        if: steps.lez.outputs.cache-hit != 'true'
+        run: |
+          nix build "$LEZ_CORE_REF#lgx-portable" -o lez-out
+          mkdir -p ~/e2e/lez_core && cp lez-out/*.lgx ~/e2e/lez_core/lez_core.lgx
+          sha256sum ~/e2e/lez_core/*.lgx
+      - name: Build zxmr_module
+        if: steps.zxmr.outputs.cache-hit != 'true'
+        run: |
+          nix build ./module#lgx-portable -o zxmr-out
+          mkdir -p ~/e2e/zxmr && cp zxmr-out/*.lgx ~/e2e/zxmr/zxmr_module.lgx
+      - run: tools/install-monero.sh "$HOME/monero" && echo "$HOME/monero" >> "$GITHUB_PATH"
+      - name: End to end through logosctl
+        run: |
+          PACKAGES="$HOME/e2e/wallet/monero_wallet_core_module.lgx $HOME/e2e/lez_core/lez_core.lgx" \
+          ZXMR_LGX=$HOME/e2e/zxmr/zxmr_module.lgx module/e2e/logosctl.sh
