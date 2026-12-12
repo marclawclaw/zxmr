@@ -1,0 +1,386 @@
+#!/usr/bin/env bash
+# zxmr_module end to end inside a real Logos core: every step is a `logosctl`
+# call into a daemon that loads zxmr_module with monero_node_module,
+# monero_wallet_core_module (marclawclaw's fork) and lez_core, against a
+# regtest monerod and, with ZXMR_E2E_LEZ=1, a local LEZ v0.4.1 sequencer.
+#
+# The Monero part (always):
+#   the node module dials regtest monerod; the wallet module creates a
+#   reserve wallet (view key, spend-key signature) and a depositor wallet,
+#   mines to it and pays the reserve; zxmr_module reads a light-client
+#   checkpoint and the payment's evidence through the node module; the
+#   reserve wallet sees the output (received outputs, signed key images).
+# The LEZ part (ZXMR_E2E_LEZ=1):
+#   `zxmr_smoke setup` deploys the bridge, attestation, token and ATA
+#   programs, initializes the attestation from zxmr_module's checkpoint and
+#   the bridge (what the module cannot send); then zxmr_module opens market 1
+#   on it, approves an operator, sets a price, registers a vault (the reserve
+#   wallet signs), requests a deposit, relays the headers, proves the payment
+#   (the depositor wallet's transaction key) and registers its key image (the
+#   reserve wallet's signed key image): zXMR is minted.
+#
+# Inputs (environment). The modules come one of two ways:
+#   MODULES     a modules tree (`nix build ./module#e2e`: zxmr_module and its dependencies,
+#               all built from source), handed to the daemon as a modules directory; or
+#   PACKAGES    installed with `logosctl install`, as CI does: CATALOG_PACKAGES (default
+#               monero_node_module, which brings tor_module) from the official catalogue and
+#               any repository in CATALOGS (logos-repo.json URLs), then the .lgx files in
+#               PACKAGES (e.g. the wallet fork's and lez_core's), then ZXMR_LGX (built with
+#               `nix build ./module#lgx-portable` if unset).
+#   With neither MODULES nor PACKAGES set, `nix build ./module#e2e` provides MODULES.
+#   LOGOSCTL    a portable logosctl (the 0.4.0 release is fetched and checked if unset)
+#   monerod on PATH (tools/install-monero.sh)
+#   For ZXMR_E2E_LEZ=1: SEQUENCER (sequencer_service, built with --features standalone),
+#   LEZ_WALLET (LEZ's `wallet` CLI), LEZ_SRC (a logos-execution-zone v0.4.1 checkout, for its
+#   configs), SMOKE (program's zxmr_smoke), ZXMR_BIN, ATTESTATION_BIN, TOKEN_BIN, ATA_BIN.
+#   ZXMR_E2E_KEEP=1 keeps the work directory.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/zxmr-e2e.XXXXXX")
+LEZ=${ZXMR_E2E_LEZ:-0}
+PW=pw
+pids=()
+
+log() { printf '\n== %s\n' "$*" >&2; }
+die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+cleanup() {
+  status=$?
+  if [ -n "${C:-}" ]; then
+    "$C" daemon stop > /dev/null 2>&1 || true
+  fi
+  for p in "${pids[@]}"; do kill "$p" 2> /dev/null || true; done
+  wait 2> /dev/null || true
+  if [ "$status" -ne 0 ]; then
+    echo "--- daemon log (tail)" >&2
+    tail -n 80 "$work/session/logs/daemon.log" 2> /dev/null >&2 || true
+  fi
+  if [ "${ZXMR_E2E_KEEP:-0}" = 1 ] || [ "$status" -ne 0 ]; then
+    echo "work directory kept: $work" >&2
+  else
+    rm -rf "$work"
+  fi
+}
+trap cleanup EXIT
+
+free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
+
+wait_for() { # wait_for <what> <seconds> <command...>
+  local what=$1 secs=$2; shift 2
+  for _ in $(seq "$secs"); do "$@" > /dev/null 2>&1 && return 0; sleep 1; done
+  die "timed out waiting for $what"
+}
+
+# ---------------------------------------------------------------- logosctl
+if [ -z "${LOGOSCTL:-}" ]; then
+  cache=${XDG_CACHE_HOME:-$HOME/.cache}/zxmr-e2e/logosctl-0.4.0
+  if [ ! -x "$cache/squashfs-root/AppRun" ]; then
+    log "fetching logosctl 0.4.0"
+    mkdir -p "$cache"
+    curl -fsSL -o "$cache/logosctl.tar.gz" \
+      https://github.com/logos-co/logos-logoscore-cli/releases/download/0.4.0/logosctl-x86_64-linux.tar.gz
+    echo "3b466ff4053c0a5fb70d8a7c8dd4b435a6910fe6e5f6e5e9f7e3e14e224d4349  $cache/logosctl.tar.gz" | sha256sum -c -
+    tar -xzf "$cache/logosctl.tar.gz" -C "$cache"
+    # No FUSE needed: run it extracted.
+    (cd "$cache" && ./logosctl-x86_64.AppImage --appimage-extract > /dev/null)
+  fi
+  LOGOSCTL=$cache/squashfs-root/AppRun
+fi
+if [ -z "${MODULES:-}" ] && [ -z "${PACKAGES+x}" ]; then
+  log "building the modules (nix build ./module#e2e)"
+  MODULES=$(nix build "$root/module#e2e" --no-link --print-out-paths)
+fi
+if [ -n "${MODULES:-}" ]; then
+  [ -d "$MODULES/modules/zxmr_module" ] || die "no zxmr_module in $MODULES/modules"
+elif [ -z "${ZXMR_LGX:-}" ]; then
+  log "building zxmr_module (nix build ./module#lgx-portable)"
+  ZXMR_LGX=$(echo "$(nix build "$root/module#lgx-portable" --no-link --print-out-paths)"/*.lgx)
+fi
+
+export LOGOSCTL_CONFIG_DIR=$work/session
+export HOME=$work/home   # the daemon's package downloader keeps state in $HOME
+mkdir -p "$LOGOSCTL_CONFIG_DIR" "$HOME"
+C=$LOGOSCTL
+
+# call <module> <method> [args...]: the method's result, a module's JSON
+# string parsed, on stdout; a refusal (exit 4) or an { ok: false } reply fails.
+call() {
+  local out
+  out=$("$C" --json --timeout "${CALL_TIMEOUT:-60000}" call "$@" 2>&1) || die "call $*: $out"
+  python3 -c '
+import json, sys
+out = json.loads(sys.argv[1])
+r = out.get("result", out)
+if isinstance(r, str):
+    try:
+        r = json.loads(r)
+    except ValueError:
+        pass
+if isinstance(r, dict) and (r.get("ok") is False or r.get("success") is False):
+    sys.exit("refused: " + json.dumps(r))
+print(json.dumps(r))
+' "$out" || die "call $*: $out"
+}
+
+# get <json> <python expression on r>
+get() { python3 -c 'import json,sys; r=json.loads(sys.argv[1]); v=eval(sys.argv[2]); print(v if isinstance(v,str) else json.dumps(v))' "$1" "$2"; }
+
+check() { # check <what> <json> <python condition on r>
+  python3 -c 'import json,sys; r=json.loads(sys.argv[1]); sys.exit(0 if eval(sys.argv[2]) else 1)' "$2" "$3" \
+    || die "$1: $3 does not hold for $2"
+  echo "ok: $1" >&2
+}
+
+# zxmr <method> [args...]: a zxmr_module result (`{ ok, result }` unwrapped).
+zxmr() { get "$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} call zxmr_module "$@")" 'r["result"]'; }
+
+# job <kind> <params json>: run a wallet module job to the end; its result.
+job() {
+  local j id rc s
+  j=$(call monero_wallet_core_module startJob "$1" "json:$2")
+  id=$(get "$j" 'r["value"]["jobId"]'); rc=$(get "$j" 'r["value"]["receipt"]')
+  for _ in $(seq 300); do
+    s=$(call monero_wallet_core_module jobStatus "$id" "$rc")
+    case $(get "$s" 'r["state"]') in done) break ;; failed) die "job $1: $s" ;; esac
+    sleep 1
+  done
+  [ "$(get "$s" 'r["state"]')" = done ] || die "job $1 did not finish: $s"
+  get "$(call monero_wallet_core_module jobResult "$id" "$rc")" 'r.get("value")'
+}
+
+wallet_open() { # wallet_open <name>, waiting until it has synced to the node's height
+  job open_wallet "{\"name\":\"$1\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
+  wallet_synced
+}
+
+wallet_synced() {
+  local h st
+  h=$(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')
+  for _ in $(seq 120); do
+    st=$(call monero_wallet_core_module status)
+    if [ "$(get "$st" 'r.get("synchronized", False) and r.get("walletHeight", 0) >= '"$h")" = true ]; then
+      return 0
+    fi
+    sleep 1
+  done
+  die "wallet not synced to $h: $st"
+}
+
+wallet_close() { job close_wallet '{}' > /dev/null; }
+
+mine() { # mine <blocks> <address>, in batches the node module's request timeout allows
+  local left=$1 n
+  while [ "$left" -gt 0 ]; do
+    n=$((left < 50 ? left : 50))
+    call monero_node_module generateblocks regtest "$2" "$n" > /dev/null
+    left=$((left - n))
+  done
+}
+
+# ------------------------------------------------------------------ monerod
+log "regtest monerod"
+MONEROD_PORT=$(free_port)
+mkdir -p "$work/monerod"
+monerod --regtest --offline --fixed-difficulty 1 --no-zmq --non-interactive --log-level 0 \
+  --data-dir "$work/monerod" --rpc-bind-ip 127.0.0.1 --rpc-bind-port "$MONEROD_PORT" \
+  --p2p-bind-port "$(free_port)" > "$work/monerod.log" 2>&1 &
+pids+=($!)
+wait_for monerod 60 curl -fs "http://127.0.0.1:$MONEROD_PORT/get_info"
+
+# ------------------------------------------------------------------ the daemon
+"$C" --version | head -1
+if [ -n "${MODULES:-}" ]; then
+  log "logosctl daemon, modules from $MODULES"
+  printf 'modules_dirs: [%s]\n' "$MODULES/modules" | "$C" daemon config set - > /dev/null
+  "$C" daemon start --detach
+else
+  log "logosctl daemon, modules installed as packages"
+  "$C" daemon start --detach
+  "$C" catalog source http > /dev/null
+  for url in ${CATALOGS:-}; do "$C" catalog add "$url" > /dev/null; done
+  # shellcheck disable=SC2086 # lists of names and paths
+  "$C" --json install ${CATALOG_PACKAGES:-monero_node_module} -y > "$work/install.json" \
+    || die "install from the catalogue: $(cat "$work/install.json")"
+  for f in $PACKAGES "$ZXMR_LGX"; do
+    "$C" --json install "$f" -y > "$work/install.json" || die "install $f: $(cat "$work/install.json")"
+  done
+  "$C" --json package ls | python3 -c '
+import json, sys
+for p in json.load(sys.stdin):
+    if p.get("installType") == "user":
+        print("installed %s %s" % (p["name"], p["version"]), file=sys.stderr)'
+fi
+"$C" --json module load zxmr_module
+loaded=$("$C" --json module ls --loaded)
+for m in zxmr_module monero_node_module monero_wallet_core_module lez_core tor_module; do
+  check "$m loaded" "$loaded" "any(x.get('name') == '$m' for x in r)"
+done
+
+log "the node module on regtest"
+call monero_node_module set_node_config regtest "str:{\"url\":\"http://127.0.0.1:$MONEROD_PORT\"}" > /dev/null
+health=$(call monero_node_module node_health regtest)
+check "monerod reachable through monero_node_module" "$health" 'r["reachable"] is True'
+
+log "zxmr_module: config"
+ZERO=0000000000000000000000000000000000000000000000000000000000000000
+call zxmr_module configure "str:{\"network\":\"regtest\",\"programId\":\"$ZERO\",\"stateAccount\":\"\",\"account\":\"$ZERO\",\"attestation\":\"\"}" > /dev/null
+check "config stored" "$(zxmr get_config)" 'r["network"] == "regtest"'
+check "wallet calls offered" "$(zxmr wallet_support)" 'all(r.values())'
+
+log "wallet module: the reserve wallet"
+job create_wallet "{\"name\":\"reserve\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
+RESERVE=$(get "$(call monero_wallet_core_module status)" 'r["address"]')
+echo "reserve $RESERVE" >&2
+vk=$(call monero_wallet_core_module revealViewKey "$PW")
+check "view key revealed" "$vk" 'len(r["value"]["viewKey"]) == 64'
+sig=$(call monero_wallet_core_module signMessage "$PW" "zxmr e2e" "$RESERVE")
+check "spend-key signature" "$sig" 'r["value"]["signature"].startswith("SigV2")'
+bad=$("$C" --json call monero_wallet_core_module revealViewKey wrong 2>&1 || true)
+check "a wrong password is refused" "$bad" 'r["result"]["success"] is False'
+wallet_close
+
+log "wallet module: the depositor wallet, mined to"
+job create_wallet "{\"name\":\"depositor\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
+DEPOSITOR=$(get "$(call monero_wallet_core_module status)" 'r["address"]')
+mine 800 "$DEPOSITOR"
+wallet_synced
+unlocked=$(call monero_wallet_core_module unlockedBalance 0)
+check "depositor has unlocked coinbase" "$unlocked" 'int(r) > 10**12'
+
+log "zxmr_module: a light-client checkpoint read through the node module"
+HEIGHT=$(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')
+cp=$(zxmr checkpoint "$((HEIGHT - 1))" 100)
+check "checkpoint ends at the tip" "$cp" "r['height'] == $((HEIGHT - 1)) and len(r['borsh']) > 1000"
+
+if [ "$LEZ" = 1 ]; then
+  # ------------------------------------------------------------- sequencer
+  : "${SEQUENCER:?}" "${LEZ_WALLET:?}" "${LEZ_SRC:?}" "${SMOKE:?}"
+  : "${ZXMR_BIN:?}" "${ATTESTATION_BIN:?}" "${TOKEN_BIN:?}" "${ATA_BIN:?}"
+  log "LEZ v0.4.1 sequencer (standalone)"
+  SEQ_PORT=$(free_port)
+  "$SEQUENCER" setup "$work/seq" --config "$LEZ_SRC/lez/sequencer/service/networks/local.json" \
+    --funding-public-key 2e03b2eff5a45478e7e79668d2a146cf2c5c7925bce927f2b1c67f2ab4fc0d26 \
+    --create-channel > "$work/seq-setup.log" 2>&1
+  python3 - "$work/seq" << 'EOF'
+import json, pathlib, sys
+home = pathlib.Path(sys.argv[1])
+for f in home.glob("*.json"):
+    try:
+        c = json.loads(f.read_text())
+    except ValueError:
+        continue
+    if isinstance(c, dict) and "block_create_timeout" in c:
+        c["block_create_timeout"] = "2s"
+        f.write_text(json.dumps(c, indent=2))
+EOF
+  "$SEQUENCER" start "$work/seq" --rpc-listen-address "127.0.0.1:$SEQ_PORT" > "$work/sequencer.log" 2>&1 &
+  pids+=($!)
+  wait_for sequencer 60 curl -fs -X POST -H 'content-type: application/json' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"getLastBlockId","params":[]}' "http://127.0.0.1:$SEQ_PORT"
+
+  export LEE_WALLET_HOME_DIR=$work/lez-wallet LEE_WALLET_PASSWORD=
+  mkdir -p "$LEE_WALLET_HOME_DIR"
+  sed "s/127.0.0.1:3040/127.0.0.1:$SEQ_PORT/" "$LEZ_SRC/lez/wallet/configs/debug/wallet_config.json" \
+    > "$LEE_WALLET_HOME_DIR/wallet_config.json"
+  # A test account the local genesis funds: the payer, and the module's account.
+  "$LEZ_WALLET" account import public --secret 10a26a9aec7d34b82364eeae45c5294dbb0a764b000b94eeb9b58511dc487c4d \
+    > "$work/import.log" 2>&1
+  PAYER=7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain
+
+  log "programs: deploy and initialize (zxmr_smoke setup, from the module's checkpoint)"
+  CHECKPOINT=$(get "$cp" 'r["borsh"]')
+  "$SMOKE" setup "$ZXMR_BIN" "$ATTESTATION_BIN" "$TOKEN_BIN" "$ATA_BIN" "$PAYER" "$CHECKPOINT" \
+    > "$work/setup.log" 2>&1 || { tail -n 40 "$work/setup.log" >&2; die "zxmr_smoke setup"; }
+  setup=$(sed -n 's/^setup: //p' "$work/setup.log")
+  [ -n "$setup" ] || die "no setup output"
+  ME=$(get "$setup" 'r["payer"]')
+
+  log "lez_core: the payer's wallet, over RPC"
+  opened=$("$C" --json call lez_core open "$LEE_WALLET_HOME_DIR/wallet_config.json" \
+    "$LEE_WALLET_HOME_DIR/storage.json" "str:" true)
+  check "lez_core opened the wallet" "$opened" 'r["result"] == 0'
+
+  log "zxmr_module: pointed at the programs"
+  call zxmr_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","programId":r["zxmr"],"stateAccount":"","account":r["payer"],"attestation":r["attestation"]})')" > /dev/null
+  att=$(zxmr attestation)
+  check "the attestation starts at the checkpoint" "$att" "r['chain']['tip']['height'] == $((HEIGHT - 1))"
+  state=$(zxmr state)
+  check "the bridge is initialized" "$state" 'r is not None'
+
+  log "zxmr_module: market 1 on the attestation"
+  choice=$(zxmr attestation_choice "$(get "$setup" 'r["attestation"]')" "$(get "$setup" 'r["attestationImageId"]')" \
+    "str:$(get "$setup" 'str(r["openMarket"]["attestation"]["exposure_cap"])')")
+  open=$(python3 -c 'import json,sys; s=json.loads(sys.argv[1]); o=s["openMarket"]; c=json.loads(sys.argv[2]); assert c==o["attestation"], (c, o["attestation"]); print(json.dumps(o))' "$setup" "$choice") \
+    || die "attestation_choice differs from the setup's: $choice"
+  echo "ok: attestation_choice names the deployed attestation" >&2
+  check "market opened" "$(zxmr submit "str:$open")" 'r == {"id": 1}'
+  approve=$(python3 -c 'import json,sys; me=list(bytes.fromhex(sys.argv[1])); print(json.dumps({"op":"propose","market":1,"change":{"ApproveOperator":{"operator":me,"cap":1000000000000000}}}))' "$ME")
+  change=$(zxmr submit "str:$approve")
+  check "approval proposed" "$change" '"id" in r'
+  # A change executes in the timelock (30 s) after `executable_at`; the module
+  # dates a message 5 s behind the wall clock (CLOCK_MARGIN_MS).
+  CHANGE=$(get "$change" 'r["id"]')
+  ready=$(get "$(zxmr get market 1)" "r['pending']['$CHANGE']['executable_at']")
+  while [ $(($(date +%s%3N) - 5000)) -le "$ready" ]; do sleep 1; done
+  zxmr submit "str:{\"op\":\"execute\",\"market\":1,\"change\":$CHANGE}" > /dev/null
+  zxmr submit 'str:{"op":"set_price","market":1,"index":0,"collateral_per_xmr":"300000000"}' > /dev/null
+  market=$(zxmr get market 1)
+  check "operator approved" "$market" 'len(r["approvals"]) == 1'
+
+  log "zxmr_module: a vault, the reserve wallet signing"
+  wallet_close
+  wallet_open reserve
+  check "reserve message names the market" "$(zxmr reserve_message 1)" '"market" in r or len(r) > 20'
+  vault=$(zxmr register_vault 1 0 "$RESERVE" str:10000000000 'str:{"bond_bps":100,"operator_fee_bps":0}' "$PW")
+  check "vault registered" "$vault" '"id" in r'
+  VAULT=$(get "$vault" 'r["id"]')
+  wallet_close
+  wallet_open depositor
+
+  log "zxmr_module: a deposit request"
+  dep=$(zxmr submit "str:{\"op\":\"request_deposit\",\"vault\":$VAULT,\"amount\":1500000000000,\"terms\":{\"bond_bps\":100,\"operator_fee_bps\":0},\"curator_fee_bps\":0}")
+  check "deposit requested" "$dep" '"id" in r'
+  DEPOSIT=$(get "$dep" 'r["id"]')
+fi
+
+log "wallet module: the depositor pays the reserve 1.5 XMR"
+tx=$(job create_transaction "{\"address\":\"$RESERVE\",\"amount\":\"1500000000000\"}")
+handle=$(get "$tx" 'r["txHandle"]')
+sent=$(job commit_transaction "{\"txHandle\":\"$handle\"}")
+TXID=$(get "$sent" 'r["txids"]')
+echo "txid $TXID" >&2
+txkey=$(call monero_wallet_core_module revealTxKey "$PW" "$TXID")
+check "transaction key revealed" "$txkey" 'len(r["value"]["txKey"]) >= 64'
+mine 3 "$DEPOSITOR"
+
+log "zxmr_module: the payment's evidence, through the node module"
+ev=$(zxmr evidence "$TXID")
+check "evidence for the payment" "$ev" 'r is not None'
+
+if [ "$LEZ" = 1 ]; then
+  log "zxmr_module: relay the headers, prove the deposit"
+  relayed=$(zxmr relay 50)
+  check "headers relayed" "$relayed" "r['to'] == $(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')"
+  check "deposit proven" "$(zxmr prove_deposit "$DEPOSIT" "$TXID" "$RESERVE" str: "$PW")" 'r is not None'
+fi
+
+log "wallet module: the reserve wallet received it"
+wallet_close
+wallet_open reserve
+outs=$(call monero_wallet_core_module receivedOutputs)
+check "reserve output" "$outs" 'any(o["amount"] == "1500000000000" and o["txid"] == "'"$TXID"'" for o in r["value"])'
+ki=$(CALL_TIMEOUT=120000 call monero_wallet_core_module exportSignedKeyImages "$PW" true)
+check "signed key image" "$ki" 'len(r["value"]["signedKeyImages"]) >= 1 and len(r["value"]["signedKeyImages"][0]["signature"]) == 128'
+
+if [ "$LEZ" = 1 ]; then
+  log "zxmr_module: the key image, signed by the reserve wallet: zXMR minted"
+  zxmr register_deposit_key_image "$DEPOSIT" "$PW" > /dev/null
+  v=$(zxmr get vault "$VAULT")
+  check "vault issued 1.5 zXMR" "$v" 'int(r["issued"]) == 1500000000000'
+  d=$(zxmr get deposit "$DEPOSIT")
+  echo "deposit $d" >&2
+fi
+
+log "all checks passed"

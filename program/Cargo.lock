@@ -9542,6 +9542,7 @@ dependencies = [
  "rand 0.8.6",
  "risc0-binfmt",
  "sequencer_service_rpc",
+ "serde_json",
  "token_core",
  "tokio",
  "wallet",

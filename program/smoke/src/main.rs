@@ -29,10 +29,14 @@
 //! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> \
 //!     [<zxmr> <attestation> <token> <ata>]
 //! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke fraud <attestation.bin> <payer> [<attestation>]
+//! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke setup <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> \
+//!     <checkpoint hex> [<token> <ata>]
 //! ```
 //!
 //! `fraud` drives an attestation in `FraudProof` mode instead: stakes,
-//! claims and real RandomX disputes (see the `fraud` module).
+//! claims and real RandomX disputes (see the `fraud` module). `setup` only
+//! prepares the programs for the Logos core module to drive (see the `setup`
+//! module).
 //!
 //! `payer` is a funded public account of the wallet (base58); it signs every
 //! message and is the header submitter, curator, price feed, operator and
@@ -41,6 +45,7 @@
 //! initializes once).
 
 mod fraud;
+mod setup;
 
 use std::{collections::BTreeMap, time::Duration};
 
@@ -104,6 +109,9 @@ async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "fraud") {
         return fraud::run(WalletCore::from_env()?, &args[1..]).await;
+    }
+    if args.first().is_some_and(|a| a == "setup") {
+        return setup::run(&args[1..]).await;
     }
     let [zxmr_bin, att_bin, token_bin, ata_bin, payer, rest @ ..] = args.as_slice() else {
         bail!(
