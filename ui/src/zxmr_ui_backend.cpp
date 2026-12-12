@@ -415,11 +415,14 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("disputes")) return m.disputesAsyncResult(done, timeout);
         if (method == QStringLiteral("configure")) return m.configureAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("challenge")) return m.challengeAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("place")) return m.placeAsyncResult(text(0), text(1), done, timeout);
     } else if (module == QStringLiteral("monero_node_module")) {
         auto &n = modules().monero_node_module;
         if (method == QStringLiteral("get_node_config")) return n.get_node_configAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("set_node_config")) return n.set_node_configAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("get_info")) return n.get_infoAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("raw_json_rpc"))
+            return n.raw_json_rpcAsyncResult(text(0), text(1), text(2), done, timeout);
     }
     // On the allow-list but not dispatched above: a pair added to one and not the other.
     answerLater(callId, zxmrrelay::refusal(QStringLiteral("%1 is allowed but not relayed").arg(name)));

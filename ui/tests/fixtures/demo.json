@@ -1,5 +1,5 @@
 {
- "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token/wallet_automation/verification return them, and `modules` other modules', by name (monero_attestation_module's get_config and attestation(\"\")); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as. `walletApp`, if set, is zxmr_ui's backend's state (`pay`: its payJson, `address`: its addressJson), which tests and the harness set to show each step of paying from the Monero wallet app.",
+ "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token/wallet_automation/verification return them, and `modules` other modules', by name (monero_attestation_module's get_config, attestation(\"\") and place(\"\", txid), its answers by txid, `byArg` naming the argument; monero_node_module's get_info and raw_json_rpc's get_block_headers_range: Monero's last ten blocks, two of them the attestation's tip and its parent); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as. `walletApp`, if set, is zxmr_ui's backend's state (`pay`: its payJson, `address`: its addressJson), which tests and the harness set to show each step of paying from the Monero wallet app.",
  "now": 1797069600000,
  "calls": {
   "verification": {
@@ -929,8 +929,20 @@
  "modules": {
   "monero_node_module": {
    "get_node_config": { "url": "http://127.0.0.1:18081", "source": "external", "mode": "remote", "trusted": false, "timeoutSecs": 30 },
-   "get_info": { "height": 1342, "nettype": "fakechain", "status": "OK", "synchronized": true },
-   "set_node_config": null
+   "get_info": { "height": 3412091, "nettype": "fakechain", "status": "OK", "synchronized": true },
+   "set_node_config": null,
+   "raw_json_rpc": { "status": "OK", "headers": [
+     { "height": 3412081, "hash": "327cecb75f5b864dc9dacd7f73b24861b14b3f8ea7d81a48c97d96bfee6cb2d6", "prev_hash": "d978311254566e1a1096a36604d89ae34c2fae61f3001ab19f62b0ae752ef236", "timestamp": 1797068700, "miner_tx_hash": "d3deb9e9e44470059730b245402718267a17998792f5e715a8385e558fdf5af7" },
+     { "height": 3412082, "hash": "22b0cb1c8127b22b6524a698aad50cb9200de29f93c0dabb54e54616915f1d5f", "prev_hash": "327cecb75f5b864dc9dacd7f73b24861b14b3f8ea7d81a48c97d96bfee6cb2d6", "timestamp": 1797068830, "miner_tx_hash": "3d4a4435f18b3b4db82b20a6606f97e6d3274492ed0fad501489448bf0e5a71e" },
+     { "height": 3412083, "hash": "b5bdff6f908a7ae229d715ffe0ade02f8c176654a49b9e5cbe693c09e2a410e2", "prev_hash": "22b0cb1c8127b22b6524a698aad50cb9200de29f93c0dabb54e54616915f1d5f", "timestamp": 1797068950, "miner_tx_hash": "9e7fb5ba0f1f49227e971eb257d3527de6c3db7825f46ce817a4cbfce2a42d68" },
+     { "height": 3412084, "hash": "331d62974678bd779f8b94b3065a9674d06e8fabd2bad10c69b83b04414c193d", "prev_hash": "b5bdff6f908a7ae229d715ffe0ade02f8c176654a49b9e5cbe693c09e2a410e2", "timestamp": 1797069090, "miner_tx_hash": "1dcbd6267b2dbf1e9c36a4eaa4722b28ec6457826abbe9b6269039bdf8382c2d" },
+     { "height": 3412085, "hash": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6", "prev_hash": "331d62974678bd779f8b94b3065a9674d06e8fabd2bad10c69b83b04414c193d", "timestamp": 1797069200, "miner_tx_hash": "28e8eb3912ec1f15245cf42bf85fd13d400429f78767c61601ef89885276a789" },
+     { "height": 3412086, "hash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397", "prev_hash": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6", "timestamp": 1797069340, "miner_tx_hash": "c356fa218f5ca7ce0b978292d50a86c852c5c6c49f64b0d7e44611db3ab78726" },
+     { "height": 3412087, "hash": "1ac2795d7fb21f7b11e02a43766a12a69a7669bfc220038092dfa4a0995c29ef", "prev_hash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397", "timestamp": 1797069400, "miner_tx_hash": "42f66f24782f9a50ec17cea948900fa16a71d9bdc31edc2c42e667cfc8b6263a" },
+     { "height": 3412088, "hash": "291e711fa35b90ad56cd00b5c82a2f8081200b33470b1b8f4db68ebe28b0dd80", "prev_hash": "1ac2795d7fb21f7b11e02a43766a12a69a7669bfc220038092dfa4a0995c29ef", "timestamp": 1797069460, "miner_tx_hash": "912f45591a18f8cc682358c3a6e3c00d83b203dd984f62b6a1b4b6941ec91291" },
+     { "height": 3412089, "hash": "5c8daf2988cdf4689bc2f1f2a8fe6e919ee3c60e068450f0b0bf6e44c909da37", "prev_hash": "291e711fa35b90ad56cd00b5c82a2f8081200b33470b1b8f4db68ebe28b0dd80", "timestamp": 1797069510, "miner_tx_hash": "476da09c40d26646d59ad4a63ab3cd9625b26d1e95a47a6c400c05a05784e7c6" },
+     { "height": 3412090, "hash": "51119b1e0120422142d2cf31ca743b52a2e25502055f234fc3e5dba3a0d7e6b1", "prev_hash": "5c8daf2988cdf4689bc2f1f2a8fe6e919ee3c60e068450f0b0bf6e44c909da37", "timestamp": 1797069567, "miner_tx_hash": "7f2441baee04b78ec53066c2f9889f53f3f8111bc800895ec0954dd670c696f5" }
+   ] }
   },
   "monero_attestation_module": {
    "get_config": {
@@ -989,7 +1001,13 @@
     },
     "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
     "configHash": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc"
-   }
+   },
+   "place": { "byArg": 1, "answers": {
+     "d3deb9e9e44470059730b245402718267a17998792f5e715a8385e558fdf5af7": { "blockHash": "327cecb75f5b864dc9dacd7f73b24861b14b3f8ea7d81a48c97d96bfee6cb2d6", "height": 3412081, "timestamp": 1797068700, "confirmations": 6 },
+     "3d4a4435f18b3b4db82b20a6606f97e6d3274492ed0fad501489448bf0e5a71e": { "blockHash": "22b0cb1c8127b22b6524a698aad50cb9200de29f93c0dabb54e54616915f1d5f", "height": 3412082, "timestamp": 1797068830, "confirmations": 5 },
+     "9e7fb5ba0f1f49227e971eb257d3527de6c3db7825f46ce817a4cbfce2a42d68": { "blockHash": "b5bdff6f908a7ae229d715ffe0ade02f8c176654a49b9e5cbe693c09e2a410e2", "height": 3412083, "timestamp": 1797068950, "confirmations": 4 },
+     "1dcbd6267b2dbf1e9c36a4eaa4722b28ec6457826abbe9b6269039bdf8382c2d": { "blockHash": "331d62974678bd779f8b94b3065a9674d06e8fabd2bad10c69b83b04414c193d", "height": 3412084, "timestamp": 1797069090, "confirmations": 3 }
+   } }
   }
  },
  "fraudProof": {

@@ -21,8 +21,8 @@ Page {
         if (!head || !head.chain) return client.attestationError !== "" ? qsTr("Monero headers: %1").arg(client.attestationError) : ""
         const pow = head.config ? head.config.pow : null
         const fraud = Z.tag(pow) === "FraudProof" ? Z.body(pow) : null
-        const window = fraud ? qsTr("fraud-proof window %1").arg(Z.duration(Z.num(fraud.challenge_window) * 1000 / Z.num(head.config.second || 1000)))
-                             : qsTr("no fraud proofs: this attestation checks no proof of work")
+        const window = fraud ? qsTr("verified optimistically by fraud proofs, challenge window %1").arg(Z.duration(client.attestationMs(fraud.challenge_window)))
+                             : qsTr("devnet mode: proof of work isn't verified on this test attestation")
         return qsTr("Monero headers to height %1, %2").arg(Z.group(String(head.chain.tip.height))).arg(window)
     }
 

@@ -1,4 +1,5 @@
 // What the view may call through the backend (src/relay_logic.h): the allow-list and the arguments.
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QtTest>
@@ -51,6 +52,15 @@ private slots:
         QVERIFY(read(kAtt, QStringLiteral("challenge"), QStringLiteral("[\"\", \"{}\"]")).error.isEmpty());
         QVERIFY(read(kNode, QStringLiteral("get_node_config"), QStringLiteral("[\"regtest\"]")).error.isEmpty());
         QVERIFY(read(kNode, QStringLiteral("get_info"), QStringLiteral("[\"regtest\"]")).error.isEmpty());
+        const Call place = read(kAtt, QStringLiteral("place"), QStringLiteral("[\"\", \"%1\"]").arg(kTx));
+        QVERIFY2(place.error.isEmpty(), qPrintable(place.error));
+        QCOMPARE(place.args.at(1).toString(), kTx);
+        const Call range = read(kNode, QStringLiteral("raw_json_rpc"),
+                                QStringLiteral("[\"regtest\", \"get_block_headers_range\", "
+                                               "\"{\\\"start_height\\\":3412081,\\\"end_height\\\":3412090}\"]"));
+        QVERIFY2(range.error.isEmpty(), qPrintable(range.error));
+        QCOMPARE(range.args.size(), 3);
+        QCOMPARE(range.args.at(1).toString(), QStringLiteral("get_block_headers_range"));
         QVERIFY(read(kNode, QStringLiteral("set_node_config"),
                      QStringLiteral("[\"regtest\", \"{\\\"url\\\":\\\"http://127.0.0.1:18081\\\"}\"]")).error.isEmpty());
     }
@@ -63,7 +73,6 @@ private slots:
             {kZxmr, QStringLiteral("get")},                     // real, but not one the view makes
             {kAtt, QStringLiteral("relay")},
             {kNode, QStringLiteral("generateblocks")},
-            {kNode, QStringLiteral("raw_json_rpc")},
             {QStringLiteral("lez_core"), QStringLiteral("open")},
             {QStringLiteral("monero_wallet_core_module"), QStringLiteral("get_config")},
             {QStringLiteral("monero_wallet_backend"), QStringLiteral("confirm_send")},
@@ -106,6 +115,40 @@ private slots:
         QCOMPARE(big.args.at(0).toULongLong(), 18446744073709551615ULL);
         QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[\"18446744073709551616\", \"\"]")).error.isEmpty());
         QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[\"1e3\", \"\"]")).error.isEmpty());
+    }
+
+    // monero_node_module's escape hatch reads the last headers, and nothing else: no other
+    // method (a send, a mining call), no other parameter, at most kMaxHeaderRange headers.
+    void raw_json_rpc_reads_headers_only() {
+        auto rpc = [](const QString &method, const QString &params) {
+            const QJsonArray a{QStringLiteral("regtest"), method, params};
+            return read(kNode, QStringLiteral("raw_json_rpc"), QString::fromUtf8(QJsonDocument(a).toJson()));
+        };
+        const QString ok = QStringLiteral("{\"start_height\":100,\"end_height\":109}");
+        QVERIFY(rpc(QStringLiteral("get_block_headers_range"), ok).error.isEmpty());
+        QVERIFY(rpc(QStringLiteral("get_block_headers_range"), QStringLiteral("{\"start_height\":100,\"end_height\":100}")).error.isEmpty());
+        const QList<QPair<QString, QString>> refused{
+            {QStringLiteral("generateblocks"), ok},
+            {QStringLiteral("submit_block"), QStringLiteral("[\"00\"]")},
+            {QStringLiteral("relay_tx"), ok},
+            {QStringLiteral("get_block_headers_range "), ok},
+            {QStringLiteral("get_block_headers_range"), QStringLiteral("[100, 109]")},
+            {QStringLiteral("get_block_headers_range"), QStringLiteral("{\"start_height\":100}")},
+            {QStringLiteral("get_block_headers_range"), QStringLiteral("{\"start_height\":100,\"end_height\":109,\"fill_pow_hash\":true}")},
+            {QStringLiteral("get_block_headers_range"), QStringLiteral("{\"start_height\":\"100\",\"end_height\":109}")},
+            {QStringLiteral("get_block_headers_range"), QStringLiteral("{\"start_height\":-1,\"end_height\":9}")},
+            {QStringLiteral("get_block_headers_range"), QStringLiteral("{\"start_height\":109,\"end_height\":100}")},
+            {QStringLiteral("get_block_headers_range"), QStringLiteral("{\"start_height\":100,\"end_height\":120}")},
+            {QStringLiteral("get_block_headers_range"), QStringLiteral("nope")},
+        };
+        for (const auto &r : refused) {
+            const Call c = rpc(r.first, r.second);
+            QVERIFY2(!c.error.isEmpty(), qPrintable(r.first + QLatin1Char(' ') + r.second));
+            QVERIFY(c.args.isEmpty());
+        }
+        // Its other arguments are typed as any call's.
+        QVERIFY(!read(kNode, QStringLiteral("raw_json_rpc"), QStringLiteral("[\"regtest\", \"get_block_headers_range\"]")).error.isEmpty());
+        QVERIFY(!read(kNode, QStringLiteral("raw_json_rpc"), QStringLiteral("[\"regtest\", \"get_block_headers_range\", {}]")).error.isEmpty());
     }
 
     // No wallet password crosses zXMR's view.
