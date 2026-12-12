@@ -7,14 +7,26 @@
   "description": "zXMR, the bonded-vault Monero bridge on LEZ: mint zXMR from XMR through a market's operators, track deposits, redeem, and see the token's details to add it to other wallets. Operators, curators and relayers see their status; their nodes do the duties.",
   "author": "marclawclaw",
   "view": "qml/Main.qml",
+  "icon": "icons/zxmr.png",
   "dependencies": [
-    { "name": "zxmr_module", "version": "~0.1.0" }
+    {
+      "name": "zxmr_module",
+      "version": "~0.1.0"
+    }
   ],
   "provides": [],
   "uses": [],
   "nix": {
     "external_libraries": [],
-    "packages": { "build": [], "runtime": [] },
-    "cmake": { "find_packages": [], "extra_sources": [], "extra_include_dirs": [], "extra_link_libraries": [] }
+    "packages": {
+      "build": [],
+      "runtime": []
+    },
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [],
+      "extra_include_dirs": [],
+      "extra_link_libraries": []
+    }
   }
 }
