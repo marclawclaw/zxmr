@@ -121,8 +121,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
-      - name: Build the module
-        run: nix build ./ui -L -o ui-out && find -L ui-out -type f
+      - name: Build the module and its package
+        run: nix build ./ui -L -o ui-out && find -L ui-out -type f && nix build ./ui#lgx -L
       - name: QML tests and screenshots
         run: nix build ./ui#screenshots -L -o ui-out-shots && cp -rL ui-out-shots ui-shots
       - uses: actions/upload-artifact@v4

@@ -114,7 +114,7 @@ real build says "not available yet" where these would go; the fixture
 
 ```sh
 nix build ./ui                  # the module (lib/qml + metadata), QML only
-nix build ./ui#lgx              # the package Basecamp installs
+nix build ./ui#lgx              # the package Basecamp installs (with icons/zxmr.png)
 nix run ./ui                    # Basecamp with zxmr_module and this view
 nix build ./ui#screenshots      # the QML tests, then a PNG of every screen
 nix flake check ./ui            # the same, as a check
