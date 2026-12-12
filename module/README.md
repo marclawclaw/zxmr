@@ -28,6 +28,28 @@ their strings on the configured network. `u64`s stay numbers.
   `wallet_automation` (the reserve wallet's automation grant, below). The
   attestation headers are relayed to is `monero_attestation_module`'s config,
   not this module's.
+* Testnet oracle (**testnet only**; `rust-lib/src/oracle.rs`): the account
+  this module acts as may be the price feed a curator named for some market's
+  collateral, and then it posts that collateral's price with `SetPrice`. The
+  price is typed in by the feed's operator, not a market's: a market of value
+  needs a real oracle. `oracle_status()` lists each market and collateral
+  whose feed is this account: `{ account, now, auto, refreshSecs, feeds: [{
+  market, collateral, asset, retired, source ("manual"), price (decimal
+  string, base units of the collateral per XMR), updatedAt, ageMs,
+  maxPriceAgeMs, state (fresh|stale|no_price), configuredPrice, keepFresh,
+  refreshAfterMs }] }`; no feeds when the account is no market's.
+  `oracle_post(market, collateral, price)` posts a price (a decimal string).
+  `oracle_keep_fresh(market, collateral, price)` and
+  `oracle_stop_keeping(market, collateral)` set or clear the price the module
+  posts again by itself, saved in the config's `oracle`: `{ auto, prices: {
+  "<market>/<collateral>": "<price>" }, refreshSecs }` (settable with
+  `configure` too; a config without `oracle` leaves it as it is). With `auto`
+  on, a worker looks every 15 s and posts a feed's configured price once the
+  one on LEZ is half of the market's `max_price_age` old (`refreshSecs`, if
+  set, can only make that sooner), so deposits are not refused. `auto` is off
+  by default, and while it is on the module signs by itself, as a hot account
+  does. Where a feed's price comes from is a small `PriceSource` interface;
+  `manual` is the only one. Prices always go on LEZ as `SetPrice`.
 * Verification: `configure` also takes `expectedImageId` (hex, a devnet's
   own build of the zXMR program; empty for the reviewed build the module
   ships, `ZXMR_IMAGE_ID`) and `allowMutable` (a devnet), and returns the
