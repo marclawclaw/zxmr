@@ -3,6 +3,7 @@ import QtTest
 
 import "../qml"
 import "../qml/Zxmr.js" as Z
+import "../qml/Curate.js" as C
 
 // The view against a fixture in place of zxmr_module, and the arithmetic and
 // encodings it does itself. Run with qmltestrunner (tests/run.sh).
@@ -122,6 +123,248 @@ Item {
             compare(q.fee, 1243500)
             compare(q.curatorFee, 414500)
             verify(Math.abs(Z.vaultRatio(v, m) - 1.762) < 0.001)
+        }
+    }
+
+
+    // The curator's instructions as Curate.js builds them, against market 1 of
+    // the fixture at the fixture's clock (12 Dec 2026 10:00 UTC).
+    TestCase {
+        name: "CuratePlans"
+
+        function market(f) { return f.calls.records.market.find(m => m.id === 1) }
+        function env(f) { return { now: f.now, names: f.extras.names, meta: f.extras.tokens } }
+
+        // A change of one parameter is a proposal carrying all of them.
+        function test_param_is_a_proposal_of_every_parameter() {
+            const f = top.loadFixture(), m = market(f)
+            const p = C.planParam(m, "curator_fee_bps", "0.2", env(f))
+            compare(p.error, undefined)
+            compare(p.mode, "timelock")
+            const ix = JSON.parse(C.json(p))
+            compare(ix.op, "propose")
+            compare(ix.market, 1)
+            compare(Object.keys(ix.change), ["SetParams"])
+            compare(ix.change.SetParams.curator_fee_bps, 20)
+            compare(ix.change.SetParams, Object.assign({}, m.params, { curator_fee_bps: 20 }))
+            // When it is due and when it expires, in the clock's own time.
+            verify(p.effect.indexOf("timelock of 3 days") >= 0)
+            verify(p.effect.indexOf("2026-12-15 10:00 UTC") >= 0)
+            verify(p.effect.indexOf("2026-12-18 10:00 UTC") >= 0)
+            // Change 22 is a pending SetParams: said, since the last to execute sets all.
+            verify(p.caveats.some(c => c.indexOf("#22") >= 0))
+        }
+
+        function test_param_amounts_keep_every_digit() {
+            const f = top.loadFixture(), m = market(f)
+            const p = C.planParam(m, "min_amount", "0.002", env(f))
+            compare(p.error, undefined)
+            verify(C.json(p).indexOf('"min_amount":2000000000') > 0)
+            // Above 2^53: not rounded.
+            const q = C.planParam(m, "max_spend_fee", "18000.000000000001", env(f))
+            compare(q.error, undefined)
+            verify(C.json(q).indexOf('"max_spend_fee":18000000000000001') > 0)
+        }
+
+        // Raising the stake minimum applies at once, lowering waits.
+        function test_stake_minimum_up_now_down_timelocked() {
+            const f = top.loadFixture(), m = market(f)
+            const up = C.planParam(m, "min_stake_bps", "12", env(f))
+            compare(up.mode, "now")
+            compare(C.json(up), '{"op":"raise_min_stake","market":1,"min_stake_bps":1200}')
+            const down = C.planParam(m, "min_stake_bps", "8", env(f))
+            compare(down.mode, "timelock")
+            compare(JSON.parse(C.json(down)).change.SetParams.min_stake_bps, 800)
+        }
+
+        function test_param_refusals() {
+            const f = top.loadFixture(), m = market(f)
+            compare(C.planParam(m, "curator_fee_bps", "0.1", env(f)).error, "That is the value now.")
+            compare(C.planParam(m, "curator_fee_bps", "abc", env(f)).error, "Not a percentage (up to 2 decimals, for example 0.25).")
+            // Both fees come out of the bond: the program refuses a fee above it.
+            verify(C.planParam(m, "curator_fee_bps", "11", env(f)).error.indexOf("at most the highest bond") >= 0)
+            verify(C.planParam(m, "reporter_reward_bps", "101", env(f)).error.indexOf("100%") >= 0)
+            verify(C.planParam(m, "min_confirmations", "60", env(f)).error.indexOf("fork bound") >= 0)
+            verify(C.planParam(m, "removal_notice", "100000", env(f)).error.indexOf("outlasts") >= 0)
+            verify(C.planParam(m, "redemptions_per_period", "0", env(f)).error.indexOf("at least one") >= 0)
+            compare(C.planParam(m, "timelock", "2.5.1", env(f)).error, "Not a number of hours.")
+        }
+
+        function test_pending_changes_and_their_timing() {
+            const f = top.loadFixture(), m = market(f)
+            const list = C.pending(m, f.now)
+            // Soonest first: the due one, then the two that execute in 2 and 3 days.
+            compare(list.map(c => c.id), [24, 23, 22, 25])
+            const by = id => list.find(c => c.id === id)
+            compare(by(24).state, "due")
+            compare(by(23).state, "waiting")
+            compare(by(24).expiresAt, 1797066000000 + 259200000)
+            // Change 22 sets the same fee as now, so nothing differs for it.
+            compare(C.pendingParam(m, "curator_fee_bps", f.now), null)
+            m.pending["22"].change.SetParams.penalty_bps = 1500
+            const pp = C.pendingParam(m, "penalty_bps", f.now)
+            compare(pp.id, 22)
+            compare(pp.value, 1500)
+            compare(pp.state, "waiting")
+            compare(C.pending(m, f.now + 4 * 259200000).every(c => c.state === "expired"), true)
+            verify(C.changeLine(m, by(24), env(f)).indexOf("price feed 9e1a") > 0)
+            verify(C.changeLine(m, by(25), env(f)).indexOf("Withdraw 5,000 USDL") === 0)
+        }
+
+        function test_execute_and_cancel() {
+            const f = top.loadFixture(), m = market(f)
+            compare(C.json(C.planExecute(m, 24, env(f))), '{"op":"execute","market":1,"change":24}')
+            compare(C.planExecute(m, 23, env(f)).error, "Not due until 2026-12-14 10:00 UTC.")
+            const late = env(f); late.now = f.now + 4 * 259200000
+            verify(C.planExecute(m, 24, late).error.indexOf("It expired at") === 0)
+            compare(C.json(C.planCancel(m, 23, env(f))), '{"op":"cancel_change","market":1,"change":23}')
+            compare(C.planCancel(m, 99, env(f)).error, "No such change.")
+        }
+
+        function test_approve_and_caps() {
+            const f = top.loadFixture(), m = market(f)
+            const acct = "ab".repeat(32)
+            // 10,000 XMR is above 2^53 piconero: written digit for digit.
+            const a = C.planApprove(m, acct, "10000", env(f))
+            compare(a.mode, "timelock")
+            compare(C.json(a), '{"op":"propose","market":1,"change":{"ApproveOperator":{"operator":"' + acct + '","cap":10000000000000000}}}')
+            compare(C.planApprove(m, "abc", "1", env(f)).error, "An account is 64 hexadecimal digits.")
+            compare(C.planApprove(m, acct, "0", env(f)).error, "The cap is an amount of XMR above zero.")
+            const north = f.personas.operate
+            verify(C.planApprove(m, north, "1", env(f)).error.indexOf("is approved already") > 0)
+            // Lower at once, raise on the timelock.
+            const low = C.planCap(m, north, "100", env(f))
+            compare(low.mode, "now")
+            compare(C.json(low), '{"op":"lower_cap","market":1,"operator":"' + north + '","cap":100000000000000}')
+            const high = C.planCap(m, north, "700", env(f))
+            compare(high.mode, "timelock")
+            compare(JSON.parse(C.json(high)).change.ApproveOperator.cap, 700000000000000)
+            compare(C.planCap(m, north, "600", env(f)).error, "That is the cap now.")
+            compare(C.planCap(m, "cd".repeat(32), "5", env(f)).error, "That operator is not approved.")
+        }
+
+        function test_remove_says_what_happens() {
+            const f = top.loadFixture(), m = market(f)
+            const north = f.personas.operate
+            const v = f.calls.records.vault.find(x => x.id === 4)
+            const r = C.planRemove(m, f.calls.records.vault.find(x => x.id === 7).operator, v, env(f))
+            compare(r.mode, "now")
+            compare(JSON.parse(C.json(r)).op, "remove_operator")
+            const text = r.caveats.join(" ")
+            verify(text.indexOf("removal notice of 4 days") >= 0)
+            verify(text.indexOf("2026-12-16 10:00 UTC") >= 0)
+            verify(text.indexOf("removal penalty of 5%") >= 0)
+            compare(C.planRemove(m, "ee".repeat(32), null, env(f)).error, "That operator is not approved and has no vault.")
+        }
+
+        function test_stake_and_collateral() {
+            const f = top.loadFixture(), m = market(f)
+            // USDL has 6 decimals in the fixture.
+            const add = C.planAddStake(m, "1250.5", env(f))
+            compare(C.json(add), '{"op":"add_stake","market":1,"amount":1250500000}')
+            compare(add.mode, "now")
+            verify(C.planAddStake(m, "1.0000001", env(f)).error !== undefined)
+            const un = C.planUnstake(m, "100", env(f))
+            compare(un.mode, "timelock")
+            compare(C.json(un), '{"op":"propose","market":1,"change":{"Unstake":{"amount":100000000}}}')
+            verify(C.planUnstake(m, "999999999", env(f)).error.indexOf("More than the stake") === 0)
+            compare(C.planRetire(m, 0, env(f)).error, "The stake's token cannot be retired.")
+            compare(C.json(C.planRetire(m, 1, env(f))), '{"op":"retire_collateral","market":1,"index":1}')
+            const tok = "11".repeat(32), feed = "22".repeat(32)
+            const l = C.planList(m, tok, feed, "160", "125", env(f))
+            compare(C.json(l), '{"op":"propose","market":1,"change":{"ListCollateral":{"token":"' + tok + '","feed":"' + feed + '","secure_ratio_bps":16000,"liquidation_ratio_bps":12500}}}')
+            verify(C.planList(m, m.collaterals[0].spec.token, feed, "160", "125", env(f)).error.indexOf("is listed already") > 0)
+            compare(C.planList(m, tok, feed, "110", "125", env(f)).error, "The secure ratio is at least the liquidation ratio.")
+            compare(C.json(C.planFeed(m, 1, feed, env(f))), '{"op":"propose","market":1,"change":{"SetFeed":{"index":1,"feed":"' + feed + '"}}}')
+            compare(C.planFeed(m, 1, m.collaterals[1].spec.feed, env(f)).error, "That is its feed now.")
+        }
+
+        function test_price_is_the_feeds() {
+            const f = top.loadFixture(), m = market(f)
+            const feed = m.collaterals[0].spec.feed
+            verify(C.priceSetter(m, 0, f.personas.curate).indexOf("Only the price feed") === 0)
+            compare(C.priceSetter(m, 0, feed), "")
+            const p = C.planSetPrice(m, 0, "170.5", env(f))
+            compare(C.json(p), '{"op":"set_price","market":1,"index":0,"collateral_per_xmr":170500000}')
+        }
+
+        // The next duty and when it is due, vault by vault.
+        function test_next_action() {
+            const f = top.loadFixture(), m = market(f), now = f.now
+            const vault = id => JSON.parse(JSON.stringify(f.calls.records.vault.find(v => v.id === id)))
+            compare(C.nextAction(vault(4), m, now).text, "Nothing due")
+            // Leaving, owing: liquidate at the deadline, 9 days off.
+            const leaving = C.nextAction(vault(12), m, now)
+            compare(leaving.text, "Liquidate at its exit deadline · due in 9 days")
+            compare(leaving.due, vault(12).exit.deadline)
+            // Below the liquidation ratio and not flagged: flag, now.
+            const low = vault(4)
+            low.collateral = "70000000000"
+            compare(C.nextAction(low, m, now).text, "Flag under-collateralised · due now")
+            // Flagged 20 min ago, one hour of delay: liquidation opens in 40 min.
+            low.flagged_at = now - 20 * 60000
+            compare(C.nextAction(low, m, now).text, "Liquidate under-collateralised · due in 40 min")
+            // Past the delay: due now, until the flag lapses.
+            low.flagged_at = now - 90 * 60000
+            verify(C.nextAction(low, m, now).text.indexOf("Liquidate under-collateralised · due now, until the flag lapses in 30 min") === 0)
+            // A lapsed flag is set again.
+            low.flagged_at = now - 3 * 3600000
+            compare(C.nextAction(low, m, now).text, "Flag again (the last flag lapsed) · due now")
+            const gone = vault(4)
+            gone.status = "Closed"
+            compare(C.nextAction(gone, m, now).text, "Nothing: the vault is closed")
+        }
+
+        // Each duty a vault offers, or why not and when.
+        function test_vault_actions() {
+            const f = top.loadFixture(), m = market(f), now = f.now
+            const vault = id => JSON.parse(JSON.stringify(f.calls.records.vault.find(v => v.id === id)))
+            const ok = vault(4)
+            const a = C.vaultActions(ok, m, now)
+            verify(a.flag.indexOf("Not under-collateralised: its ratio is 176%, above the liquidation ratio of 120%") === 0)
+            compare(a.liquidate, a.flag)
+            compare(a.liquidateExited, "The vault is not leaving or removed: it has no exit deadline.")
+            const low = vault(4)
+            low.collateral = "70000000000"
+            compare(C.vaultActions(low, m, now).flag, "")
+            verify(C.vaultActions(low, m, now).liquidate.indexOf("Not flagged yet: flag it first. Liquidation opens 1 h after the flag.") === 0)
+            low.flagged_at = now - 20 * 60000
+            const flagged = C.vaultActions(low, m, now)
+            verify(flagged.flag.indexOf("Already flagged") === 0)
+            verify(flagged.liquidate.indexOf("The liquidation delay is still running: it opens in 40 min (2026-12-12 10:40 UTC)") === 0)
+            // Open, but the price must be newer than the flag.
+            low.flagged_at = now - 90 * 60000
+            compare(C.vaultActions(low, m, now).liquidate, "")
+            m.params.max_price_age = 36000000
+            m.collaterals[0].price.updated_at = now - 100 * 60000
+            compare(C.vaultActions(low, m, now).liquidate, "Waiting for a price set after the flag, to confirm the breach.")
+            const exit = C.vaultActions(vault(12), m, now)
+            verify(exit.liquidateExited.indexOf("Its exit deadline has not passed: it opens in 9 days") === 0)
+            const stale = C.vaultActions(low, m, now + 11 * 3600000)
+            verify(stale.flag.indexOf("The price is") === 0 && stale.flag.indexOf("flagging waits for a new price") > 0)
+            // A duty that is not open is refused with its reason, not turned into an instruction.
+            compare(C.planFlag(low, m, { now: now + 11 * 3600000, names: {}, meta: {} }).error, stale.flag)
+        }
+
+        function test_pretty_keeps_digits() {
+            compare(C.pretty('{"a":[1,2],"b":{"c":"x,y"},"d":18446744073709551615,"e":{}}'),
+                    '{\n  "a": [\n    1,\n    2\n  ],\n  "b": {\n    "c": "x,y"\n  },\n  "d": 18446744073709551615,\n  "e": {}\n}')
+        }
+
+        function test_health() {
+            const f = top.loadFixture(), m = market(f)
+            const vaults = f.calls.records.vault.filter(v => v.market === 1)
+            const h = C.health(m, vaults, f.now)
+            compare(h.stake.state, "ok")
+            compare(h.prices.map(p => p.state), ["fresh", "fresh"])
+            compare(h.vaults.active, 4)
+            compare(h.vaults.winding, 1)
+            // Vault 11 is under its liquidation ratio and unflagged: its flag is due.
+            compare(h.vaults.belowLiquidation, 1)
+            compare(h.vaults.due, 1)
+            m.stake = "1000"
+            compare(C.health(m, vaults, f.now).stake.state, "short")
+            compare(C.health(m, vaults, f.now + 2 * 3600000).prices.map(p => p.state), ["stale", "stale"])
         }
     }
 
@@ -597,8 +840,9 @@ Item {
             compare(view.page, 3)
             mouseClick(findChild(view, "topRole2"))
             compare(screens.currentIndex, 2)
-            // One page: no row of pages.
-            verify(!findChild(view, "topPage0").parent.visible)
+            // Curate has two pages (Market, Operators): a row of them.
+            verify(findChild(view, "topPage0").parent.visible)
+            compare(findChild(view, "topPage1").text, "Operators")
             mouseClick(findChild(view, "topSettings"))
             compare(screens.currentIndex, 4)
             mouseClick(findChild(view, "topSettings"))
@@ -1167,6 +1411,530 @@ Item {
                 compare(calls.indexOf("wallet_automation") >= 0, persona === "operate")
                 compare(c.automation !== null, persona === "operate")
             }
+        }
+
+        function init() {
+            failOnWarning(/.*/)
+        }
+    }
+
+
+    // Curate: the four pages and the curator's forms.
+    TestCase {
+        name: "Curate"
+        when: windowShown
+
+        function findChild(item, name) {
+            if (item.objectName === name) return item
+            for (let i = 0; i < item.children.length; ++i) {
+                const r = findChild(item.children[i], name)
+                if (r) return r
+            }
+            return null
+        }
+
+        function fixtureFor(persona) {
+            const f = top.loadFixture()
+            if (persona) f.calls.get_config.account = f.personas[persona]
+            return f
+        }
+
+        function loaded(fx, width) {
+            const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: width || 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            return view
+        }
+
+        // Scroll the page so `item` is on screen.
+        function reveal(page, item) {
+            const flick = page.flickable.contentItem
+            flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, item.mapToItem(flick.contentItem, 0, 0).y - 300))
+            wait(20)
+        }
+
+        function submits(view) {
+            const sent = []
+            view.client.calling.connect((m, a) => { if (m === "submit") sent.push(a[0]) })
+            return sent
+        }
+
+        // The role has four pages, as Use has several; the sidebar and `show` open them.
+        function test_four_pages() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            compare(view.role, 2)
+            compare(view.pages.map(p => p.title), ["Dashboard", "Operators", "Parameters", "Balances"])
+            const stack = findChild(view, "curateView")
+            compare(stack.section, 0)
+            tryVerify(() => findChild(view, "sidePage3") !== null, 2000)
+            wait(100)
+            mouseClick(findChild(view, "sidePage1"))
+            compare(stack.section, 1)
+            verify(findChild(view, "curateOperatorsPage").visible)
+            view.show("curate")
+            compare(stack.section, 0)
+            view.show("curate/operators")
+            compare(stack.section, 1)
+            compare(findChild(view, "sidePage1").current, true)
+            view.show("curate/parameters")
+            compare(stack.section, 2)
+            view.show("curate/balances")
+            compare(stack.section, 3)
+            mouseClick(findChild(view, "sidePage0"))
+            compare(stack.section, 0)
+        }
+
+        // The vaults table has the column renamed for what it holds.
+        function test_next_action_column() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/operators")
+            const table = findChild(view, "vaultsTable")
+            verify(table)
+            compare(table.columns.map(c => c.title), ["Operator", "Owes / cap (XMR)", "Ratio", "Duties", "Next action"])
+            const plans = []
+            for (let i = 0; i < table.model.count; ++i) plans.push(table.model.get(i).plan)
+            verify(plans.indexOf("Flag under-collateralised · due now") >= 0)
+            verify(plans.indexOf("Liquidate at its exit deadline · due in 9 days") >= 0)
+            verify(plans.indexOf("Nothing due") >= 0)
+        }
+
+        // Edit, a small form, the confirmation with what is sent, then submit.
+        function test_change_a_parameter_end_to_end() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            const sent = submits(view)
+            const row = findChild(page, "param_curator_fee_bps")
+            verify(row)
+            compare(row.editButton.possible, true)
+            reveal(page, row)
+            mouseClick(row.editButton.button)
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            compare(dlg.step, "form")
+            compare(dlg.title, "Change curator fee")
+            compare(dlg.field("value").text, "0.1")
+            // Nothing is sent from the form; the same value is refused in words.
+            verify(!dlg.nextButton.enabled)
+            compare(findChild(dlg.contentItem, "formError").text, "That is the value now.")
+            dlg.field("value").text = "0.25"
+            verify(dlg.nextButton.enabled)
+            mouseClick(dlg.nextButton)
+            compare(dlg.step, "confirm")
+            // The confirmation says when it takes effect, and shows the exact message.
+            verify(dlg.effectItem.text.indexOf("not applied yet") > 0)
+            verify(dlg.effectItem.text.indexOf("2026-12-15 10:00 UTC") > 0)
+            const shown = dlg.instructionItem.text.replace(/\s+/g, "")
+            compare(shown, dlg.instruction)
+            compare(JSON.parse(dlg.instruction).change.SetParams.curator_fee_bps, 25)
+            compare(sent.length, 0)
+            mouseClick(dlg.sendButton)
+            tryVerify(() => dlg.step === "sent", 2000)
+            compare(sent.length, 1)
+            compare(sent[0], dlg.instruction)
+            compare(findChild(dlg.contentItem, "sentNote").text, "Change #24 is on the timelock.")
+            mouseClick(dlg.doneButton)
+            tryVerify(() => !dlg.opened, 2000)
+        }
+
+        // A rise of the stake minimum applies at once, and the form says so.
+        function test_raise_stake_minimum_applies_now() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            const sent = submits(view)
+            findChild(page, "param_min_stake_bps").editButton.clicked()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            dlg.field("value").text = "12"
+            dlg.review()
+            compare(dlg.effectItem.text, "Takes effect at once, when the transaction is on LEZ.")
+            mouseClick(dlg.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            compare(sent[0], '{"op":"raise_min_stake","market":1,"min_stake_bps":1200}')
+        }
+
+        // What the module refuses is shown, and nothing says it is done.
+        function test_refusal_is_shown() {
+            const f = fixtureFor("curate")
+            f.calls.submit = { error: "refused: Unauthorized" }
+            const view = loaded(f)
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            findChild(page, "param_penalty_bps").editButton.clicked()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            dlg.field("value").text = "12"
+            dlg.review()
+            mouseClick(dlg.sendButton)
+            tryVerify(() => findChild(dlg.contentItem, "sendError").visible, 2000)
+            compare(findChild(dlg.contentItem, "sendError").text, "refused: Unauthorized")
+            compare(dlg.step, "confirm")
+            verify(dlg.sendButton.enabled)
+            dlg.close()
+        }
+
+        // Pending changes: due ones can be executed, waiting ones say when; every
+        // pending change can be cancelled.
+        function test_pending_changes() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            const sent = submits(view)
+            const due = findChild(page, "executeChange24")
+            // The stake withdrawal is on Balances.
+            const waiting = findChild(findChild(view, "curateBalancesPage"), "executeChange25")
+            verify(due && waiting)
+            compare(due.possible, true)
+            compare(waiting.possible, false)
+            verify(waiting.reason.indexOf("Not due yet: it can be executed from in 3 days (2026-12-15 10:00 UTC)") === 0)
+            compare(findChild(findChild(view, "curateBalancesPage"), "cancelChange25").possible, true)
+            // The pending parameter change shows on its row, with when it takes effect.
+            const timing = findChild(findChild(page, "pending22"), "pendingTiming").text
+            verify(timing.indexOf("Effective in 3 days (2026-12-15 10:00 UTC); expires 2026-12-18 10:00 UTC") > 0)
+            due.clicked()
+            tryVerify(() => page.dialog.opened, 2000)
+            compare(page.dialog.step, "confirm")
+            mouseClick(page.dialog.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            compare(sent[0], '{"op":"execute","market":1,"change":24}')
+            page.dialog.close()
+        }
+
+        // A pending SetParams shows on the row of each parameter it changes.
+        function test_pending_value_on_its_row() {
+            const f = fixtureFor("curate")
+            f.calls.records.market[0].pending["22"].change.SetParams.penalty_bps = 1500
+            const view = loaded(f)
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            const row = findChild(page, "param_penalty_bps")
+            compare(findChild(row, "rowValue").text, "10%")
+            compare(findChild(row, "rowPending").text, "Pending: 15% (change #22), effective in 3 days (2026-12-15 10:00 UTC).")
+            verify(!findChild(findChild(page, "param_curator_fee_bps"), "rowPending").visible)
+        }
+
+        // Every action is listed; for an account that is not the curator each
+        // is greyed out with the reason, which hovering shows.
+        function test_not_the_curator_sees_every_action_greyed_out() {
+            const view = loaded(fixtureFor(null))
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            verify(!page.canAct)
+            const reason = "This app offers it to the market's curator, 97df…a77f; this account is 2744…b2e0."
+            compare(page.curatorReason, reason)
+            const buttons = ["param_curator_fee_bps", "param_timelock", "collateral0", "collateral1"]
+            for (const name of buttons) {
+                const row = findChild(page, name)
+                verify(row, name)
+                compare(row.editButton.possible, false)
+                compare(row.editButton.reason, reason)
+            }
+            compare(findChild(page, "listToken").possible, false)
+            const bal = findChild(view, "curateBalancesPage")
+            for (const name of ["stakeRow", "withdrawFees"]) compare(findChild(bal, name).editButton.possible, false)
+            compare(findChild(bal, "stakeRow").editButton.reason, reason)
+            compare(findChild(bal, "stakeRow").alsoButton.reason, reason)
+            compare(findChild(page, "executeChange24").reason, reason)
+            compare(findChild(page, "cancelChange22").reason, reason)
+            // The price is the feed's, not the curator's: it says so.
+            verify(findChild(page, "collateral0").thirdButton.reason.indexOf("Only the price feed (c8bc…5413) sets this price") === 0)
+            // Hovering a greyed-out button shows why.
+            const b = findChild(page, "param_curator_fee_bps").editButton
+            reveal(page, b)
+            verify(!b.tip.visible)
+            mouseMove(b, b.width / 2, b.height / 2)
+            tryVerify(() => b.tip.visible, 2000)
+            compare(b.tip.text, reason)
+            mouseMove(top, 0, 0)
+            tryVerify(() => !b.tip.visible, 2000)
+            // And the form is not opened by it.
+            mouseClick(b)
+            compare(page.dialog.opened, false)
+        }
+
+        // An account that curates no market sees one as it is, every action greyed
+        // out, with a notice saying whose it is.
+        function test_a_market_that_is_not_yours() {
+            const view = loaded(fixtureFor(null))
+            view.show("curate/parameters")
+            const stack = findChild(view, "curateView")
+            compare(stack.mine.length, 0)
+            compare(stack.market.id, 1)
+            const page = findChild(view, "curateParametersPage")
+            verify(findChild(page, "notCuratorNotice").visible)
+            compare(findChild(page, "marketPicker").visible, true)
+            compare(page.curatorReason.indexOf("This app offers it to the market's curator"), 0)
+            compare(findChild(page, "param_timelock").editButton.possible, false)
+            compare(findChild(page, "listToken").possible, false)
+            // The picker moves to another market.
+            stack.picked = 1
+            compare(stack.market.id, 5)
+            view.show("curate/operators")
+            const ops = findChild(view, "curateOperatorsPage")
+            verify(findChild(ops, "notCuratorNotice").visible)
+            compare(findChild(ops, "approveOperator").possible, false)
+        }
+
+        // The account that curates a market sees its own first.
+        function test_own_market_first() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const stack = findChild(view, "curateView")
+            compare(stack.mine.map(m => m.id), [1])
+            compare(stack.choices.map(m => m.id), [1, 5, 6, 8])
+            verify(!findChild(findChild(view, "curateDashboardPage"), "notCuratorNotice").visible)
+        }
+
+        // Collateral actions: retire is refused for the stake's token; a retired
+        // listing says so.
+        function test_collateral_actions() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            const stake = findChild(page, "collateral0"), other = findChild(page, "collateral1")
+            compare(stake.alsoButton.reason, "The stake's token cannot be retired: the stake is held in it.")
+            compare(other.alsoButton.possible, true)
+            compare(other.editButton.possible, true)
+            const sent = submits(view)
+            other.alsoButton.clicked()
+            tryVerify(() => page.dialog.opened, 2000)
+            compare(page.dialog.step, "confirm")
+            mouseClick(page.dialog.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            compare(sent[0], '{"op":"retire_collateral","market":1,"index":1}')
+            page.dialog.close()
+        }
+
+        // A price feed account sees its action open.
+        function test_the_feed_may_set_its_price() {
+            const f = fixtureFor("curate")
+            f.calls.records.market[0].collaterals[1].spec.feed = f.personas.curate
+            const view = loaded(f)
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            const row = findChild(page, "collateral1")
+            compare(row.thirdButton.possible, true)
+            compare(findChild(page, "collateral0").thirdButton.possible, false)
+        }
+
+        // The Operators page: vault duties, with the reason and the time when one is not open yet.
+        function test_vault_duties() {
+            const f = fixtureFor("curate")
+            // Vault 4 is under its liquidation ratio and was flagged 20 minutes ago.
+            const v4 = f.calls.records.vault.find(v => v.id === 4)
+            v4.collateral = "70000000000"
+            v4.flagged_at = f.now - 20 * 60000
+            const view = loaded(f)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            const sent = submits(view)
+            // A healthy vault: all three are greyed out, each with its reason.
+            const healthy = findChild(page, "duty7")
+            verify(healthy.editButton.reason.indexOf("Not under-collateralised: its ratio is 210%") === 0)
+            verify(healthy.alsoButton.reason.indexOf("Not under-collateralised") === 0)
+            verify(healthy.thirdButton.reason.indexOf("not leaving or removed") > 0)
+            // A vault flagged but within the delay: flagging is done, liquidating opens later.
+            const waiting = findChild(page, "duty4")
+            verify(waiting.editButton.reason.indexOf("Already flagged 20 min ago: liquidation opens in 40 min (2026-12-12 10:40 UTC)") === 0)
+            verify(waiting.alsoButton.reason.indexOf("The liquidation delay is still running: it opens in 40 min") === 0)
+            // One under the ratio with no flag: flag it.
+            const flag = findChild(page, "duty11")
+            compare(flag.editButton.possible, true)
+            compare(findChild(flag, "rowValue").text, "Flag under-collateralised · due now")
+            flag.editButton.clicked()
+            tryVerify(() => page.dialog.opened, 2000)
+            compare(page.dialog.step, "confirm")
+            compare(page.dialog.title, "Flag cinder · 0bc2…230d, vault 11")
+            page.dialog.close()
+            // A leaving vault: liquidating at its deadline opens in 9 days.
+            const leaving = findChild(page, "duty12")
+            verify(leaving.thirdButton.reason.indexOf("Its exit deadline has not passed: it opens in 9 days (2026-12-21 10:00 UTC)") === 0)
+        }
+
+        function test_operator_actions() {
+            const f = fixtureFor("curate")
+            const view = loaded(f)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            const sent = submits(view)
+            const north = findChild(page, "operator_" + f.personas.operate)
+            verify(north)
+            compare(north.editButton.possible, true)
+            compare(north.alsoButton.possible, true)
+            // Lowering the cap applies at once.
+            north.editButton.clicked()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            compare(dlg.field("cap").text, "600")
+            dlg.field("cap").text = "500"
+            dlg.review()
+            compare(dlg.effectItem.text, "Takes effect at once, when the transaction is on LEZ.")
+            mouseClick(dlg.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            compare(sent[0], '{"op":"lower_cap","market":1,"operator":"' + f.personas.operate + '","cap":500000000000000}')
+            dlg.close()
+            // Removal: the confirmation says what becomes of the vault.
+            north.alsoButton.clicked()
+            tryVerify(() => dlg.opened && dlg.step === "confirm", 2000)
+            compare(dlg.title, "Remove north-1 · 7651…72ba")
+            verify(dlg.sendButton.enabled)
+            dlg.close()
+            // Approving a new operator waits out the timelock.
+            mouseClick(findChild(page, "approveOperator").button)
+            tryVerify(() => dlg.opened, 2000)
+            dlg.field("operator").text = "ab".repeat(32)
+            dlg.field("cap").text = "250"
+            dlg.review()
+            verify(dlg.effectItem.text.indexOf("not applied yet") > 0)
+            compare(JSON.parse(dlg.instruction).change.ApproveOperator.cap, 250000000000000)
+            dlg.close()
+            // The approval already on the timelock is listed with its time.
+            verify(findChild(findChild(page, "approvalChanges"), "pending23"))
+            verify(findChild(north, "rowPending") !== null)
+        }
+
+        function test_not_the_curator_operators_greyed_out() {
+            const view = loaded(fixtureFor(null))
+            const m = view.client.market(1)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            verify(page)
+            verify(!page.canAct)
+            compare(findChild(page, "approveOperator").possible, false)
+            const north = findChild(page, "operator_" + Object.keys(m.approvals)[0])
+            compare(north.editButton.possible, false)
+            compare(north.alsoButton.possible, false)
+            compare(findChild(page, "duty11").editButton.possible, false)
+            compare(findChild(page, "duty11").editButton.reason, page.curatorReason)
+        }
+
+        // Each role's code stays its own: Curate's files name no other role's view.
+        // The dashboard: what the fee has paid, and the activity, newest first.
+        function test_dashboard() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            compare(page.fees.length, 1)
+            compare(page.feesText(), "0.78 USDL")
+            const ids = page.feed.map(a => a.id)
+            verify(ids.length > 5)
+            for (let i = 1; i < ids.length; ++i) verify(ids[i - 1] > ids[i], "newest first")
+            compare(ids[0], 25)
+            verify(page.feed[0].text.indexOf("Change 25 proposed: Withdraw") === 0)
+            // Ten at first, all on request.
+            verify(findChild(page, "activity_" + ids[0]))
+            compare(C.activity(page.market, page.vaults, view.client.deposits, view.client.redemptions, view.client.now, page.env).length, ids.length)
+            // Another market's deposits are not this one's.
+            verify(page.feed.every(a => a.kind !== "deposit" || a.text.indexOf("(") > 0))
+            const none = C.feesEarned(page.market, page.vaults, [])
+            compare(none.length, 0)
+            compare(C.addDec("999999999999999999999", "1"), "1000000000000000000000")
+        }
+
+        // The balances: add stake, and a fee that is paid at each mint has nothing to withdraw.
+        function test_balances() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/balances")
+            const page = findChild(view, "curateBalancesPage")
+            const sent = submits(view)
+            const row = findChild(page, "stakeRow")
+            compare(row.editButton.possible, true)
+            row.editButton.clicked()
+            tryVerify(() => page.dialog.opened, 2000)
+            page.dialog.field("amount").text = "1"
+            compare(page.dialog.planOk, true)
+            page.dialog.nextButton.clicked()
+            mouseClick(page.dialog.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            verify(sent[0].indexOf('"op":"add_stake","market":1,"amount":"') > 0 || sent[0].indexOf('"op":"add_stake","market":1,"amount":') > 0)
+            page.dialog.close()
+            const fees = findChild(page, "withdrawFees")
+            compare(fees.editButton.possible, false)
+            verify(fees.editButton.reason.indexOf("pays each fee to your account when its deposit is minted") > 0)
+            verify(findChild(page, "fees_0") || findChild(page, "fees_1"))
+            // The stake withdrawal is on the timelock, and listed here.
+            verify(findChild(page, "executeChange25"))
+        }
+
+        // Opening a market: every parameter in the form, the attestation read when
+        // Review is pressed, the exact instruction in the confirmation.
+        function test_open_a_market() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            const sent = submits(view)
+            const asked = []
+            view.client.calling.connect((m, a) => { if (m === "attestation_choice") asked.push(a) })
+            compare(page.openButton.possible, true)
+            page.openButton.clicked()
+            tryVerify(() => page.dialog.opened, 2000)
+            const d = page.dialog
+            compare(d.field("program").text, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
+            compare(d.field("image").text, "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72")
+            compare(d.field("network").text, "Mainnet")
+            for (const g of C.PARAMS) for (const f of g.items) verify(d.field("p_" + f.key), f.key)
+            compare(d.planOk, false)
+            d.field("c1_token").text = "00".repeat(32)
+            d.field("stake").text = "50000000000"
+            d.field("cap").text = "100"
+            compare(d.planOk, true)
+            d.nextButton.clicked()
+            tryVerify(() => d.step === "confirm", 2000)
+            compare(asked.length, 1)
+            compare(asked[0], ["813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72", "100000000000000"])
+            const ix = JSON.parse(d.instruction)
+            compare(ix.op, "open_market")
+            compare(ix.network, "Mainnet")
+            compare(ix.stake_index, 0)
+            compare(ix.stake, 50000000000)
+            compare(ix.collaterals.length, 1)
+            compare(ix.collaterals[0].secure_ratio_bps, 15000)
+            compare(ix.attestation.config, "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc")
+            compare(ix.params.timelock, 259200000)
+            compare(ix.params.min_amount, 1000000000)
+            verify(d.effectItem.text.indexOf("at once") > 0)
+            mouseClick(d.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            verify(sent[0].indexOf('"op":"open_market"') === 1)
+            verify(sent[0].indexOf('"min_amount":1000000000') > 0)
+            d.close()
+        }
+
+        function test_open_a_market_refusals() {
+            const f = fixtureFor("curate")
+            const view = loaded(f)
+            const env = { now: view.client.now, names: {}, meta: {}, source: null }
+            const base = { program: "ab".repeat(32), image: "cd".repeat(32), cap: "", network: "Mainnet", stake_in: "1", stake: "5",
+                           c1_token: "00".repeat(32), c1_feed: "ef".repeat(32), c1_secure: "150", c1_liq: "120", c2_token: "" }
+            for (const g of C.PARAMS) for (const p of g.items) base["p_" + p.key] = C.paramInput(p, C.DEFAULT_PARAMS[p.key])
+            verify(C.planOpenMarket(base, env, null).error === undefined)
+            const bad = (change) => C.planOpenMarket(Object.assign({}, base, change), env, null).error
+            verify(bad({ program: "zz" }).indexOf("64 hexadecimal") > 0)
+            verify(bad({ network: "Fakenet" }).indexOf("Mainnet") >= 0)
+            verify(bad({ c1_secure: "100", c1_liq: "120" }).indexOf("secure ratio is at least") > 0)
+            verify(bad({ stake_in: "2" }).indexOf("collateral 1") > 0)
+            verify(bad({ stake: "0" }).length > 0)
+            verify(bad({ p_curator_fee_bps: "50" }).indexOf("curator fee is at most") >= 0)
+            verify(bad({ c2_token: "00".repeat(32), c2_feed: "ef".repeat(32), c2_secure: "150", c2_liq: "120" }).indexOf("listed once") > 0)
+            const two = C.planOpenMarket(Object.assign({}, base, { c2_token: "11".repeat(32), c2_feed: "ef".repeat(32), c2_secure: "150", c2_liq: "120", stake_in: "2" }), env, null)
+            compare(two.ix.collaterals.length, 2)
+            compare(two.ix.stake_index, 1)
+        }
+
+        function test_curate_names_no_other_role() {
+            const others = /\b(UseView|OperateView|RelayView|MarketsPage|MarketPage|DepositPage|RedeemPage|TokensPage|SettingsPage)\b/
+            for (const file of ["CurateView", "CurateDashboardPage", "CurateParametersPage", "CurateBalancesPage", "CuratePage", "CurateOperatorsPage", "CurateDialog", "CuratePendingCard", "CurateMarketPicker"]) {
+                const xhr = new XMLHttpRequest()
+                xhr.open("GET", Qt.resolvedUrl("../qml/" + file + ".qml"), false)
+                xhr.send()
+                verify(xhr.responseText.length > 100, file)
+                verify(!others.test(xhr.responseText.replace(/^\s*\/\/.*$/gm, "")), file + " names another role's view")
+            }
+            const xhr = new XMLHttpRequest()
+            xhr.open("GET", Qt.resolvedUrl("../qml/Curate.js"), false)
+            xhr.send()
+            compare(xhr.responseText.match(/^\.import .*$/gm), [".import \"Zxmr.js\" as Z"])
         }
 
         function init() {

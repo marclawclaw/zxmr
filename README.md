@@ -1104,7 +1104,7 @@ Curate, Relay), the chosen role's pages, the LEZ account and network the app
 acts as, and Settings; below 792 pixels wide it becomes a switcher over the
 content. Use has Markets (with each market's operators and the mint form),
 zXMR Balances, Mint and Redeem; Operate shows the operator's vaults, Curate
-its markets, and Relay the attestation `monero_attestation_module` is
+has a Dashboard, Operators, Parameters and Balances for its markets, and Relay the attestation `monero_attestation_module` is
 configured with (tip, proof-of-work mode, config hash, catch-ups). Settings
 configures both modules.
 
@@ -1136,8 +1136,9 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
   (public) market-opening transaction: a one-message addition to LEZ's
   program loader, not a node API change.
 * The app against a live bridge: Basecamp loads the app and the module
-  together, but the screens are tested against a fixture, and owner and
-  curator actions are listed, not offered.
+  together, but the screens are tested against a fixture. The curator's
+  actions are offered (Curate: each a form, a confirmation of the exact
+  message, then `submit`); an operator's or owner's are listed, not offered.
 * The fraud-proof watcher against a live bridge: logos-monero-attestation
   v0.3.0's module relays on a stake, detects forged headers and plays the
   disputes a person starts, and the app's Relay page has a Disputes
