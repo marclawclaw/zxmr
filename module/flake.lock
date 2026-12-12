@@ -1696,17 +1696,17 @@
       },
       "locked": {
         "dir": "module",
-        "lastModified": 1797086593,
-        "narHash": "sha256-0JP5d49EBamrRm+VS9KyYsHZzWcHMkPNV9G8O5DJ6+g=",
+        "lastModified": 1797088272,
+        "narHash": "sha256-85Zp//F2wqji9qantzcZXdHRP4SsSD2Rkm3kuGC9owo=",
         "owner": "marclawclaw",
         "repo": "logos-monero-attestation",
-        "rev": "e7c8b85283d1d26ad1eddd2deb11ff98d0d0f329",
+        "rev": "6457b1e54d380b891ab883c69c3c87b8eb542ae2",
         "type": "github"
       },
       "original": {
         "dir": "module",
         "owner": "marclawclaw",
-        "ref": "v0.3.5",
+        "ref": "v0.3.6",
         "repo": "logos-monero-attestation",
         "type": "github"
       }
