@@ -27,7 +27,7 @@ use crate::{AccountId, Config, Hash, Lez, Result};
 /// reproducible (risc0 Docker) build of `program/methods/guest` at this
 /// commit, as hex of its eight little-endian words. CI's `guest-docker` job
 /// rebuilds it and fails if it differs.
-pub const ZXMR_IMAGE_ID: &str = "82eea315d784e2abf5ac0ac79b7d7493e9118dc98bf0b6cfa88263907ef1a05e";
+pub const ZXMR_IMAGE_ID: &str = "af1f6b2dd22ef94933211b3dfbc14648274e977019de4ea980cf3f94f6f73ac6";
 
 /// What the check of a program found (`verification().program`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
