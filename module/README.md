@@ -209,8 +209,13 @@ only what the module calls.
 
 ## Not done
 
-* The module has not been loaded in Basecamp.
+* Basecamp loads it with the zXMR app (`nix run ../ui`), but the app has
+  not run against a deployed bridge in Basecamp: that needs a sequencer.
 * CI does not run the LEZ part: it needs a sequencer and the guests built.
+* The relaying and evidence calls (`relay`, `checkpoint`, `evidence`,
+  `attestation`) are moving to `monero_attestation_module` in
+  [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation);
+  this module will call it.
 * The programs are a prototype (the attestation checks no proof of work): see
   `program/README.md`.
 
