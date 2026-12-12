@@ -47,6 +47,7 @@ Window {
     // Every screen at a desktop width beside the sidebar, and at a phone's
     // (390, the switcher over the content); a few at a tablet's (700). `setup`
     // renders with no config stored, `noAttestation` with none configured,
+    // `fraud` with a FraudProof attestation (its Disputes section),
     // `pay` with that step of paying from the Monero wallet app, `manual`
     // with the reserve wallet not automated.
     readonly property var screens: [
@@ -65,6 +66,7 @@ Window {
         { name: "curate", screen: "curate", persona: "curate", height: 1400 },
         { name: "relay", screen: "relay", height: 1100 },
         { name: "relay-unset", screen: "relay", noAttestation: true, height: 700 },
+        { name: "relay-disputes", screen: "relay", fraud: true, height: 2000 },
         { name: "settings", screen: "settings", height: 900 },
         { name: "setup", screen: "markets", setup: true, height: 900 },
         { name: "use-markets-tablet", screen: "markets", height: 1300, width: 700 },
@@ -82,6 +84,7 @@ Window {
         { name: "operate-manual-phone", screen: "operate", persona: "operate", manual: true, height: 3300, width: 390 },
         { name: "curate-phone", screen: "curate", persona: "curate", height: 3000, width: 390 },
         { name: "relay-phone", screen: "relay", height: 2000, width: 390 },
+        { name: "relay-disputes-phone", screen: "relay", fraud: true, height: 3100, width: 390 },
         { name: "settings-phone", screen: "settings", height: 1300, width: 390 },
         { name: "setup-phone", screen: "markets", setup: true, height: 1300, width: 390 }
     ]
@@ -98,6 +101,15 @@ Window {
         fixture = JSON.parse(xhr.responseText)
     }
 
+    // The fixture's attestation as a FraudProof one, with the claims the
+    // module finds false and this account's disputes.
+    function fraudProof(f) {
+        const att = f.modules.monero_attestation_module
+        att.attestation.config.pow = f.fraudProof.pow
+        att.suspicious_headers = f.fraudProof.suspicious_headers
+        att.disputes = f.fraudProof.disputes
+    }
+
     function fixtureFor(s) {
         const f = JSON.parse(JSON.stringify(fixture))
         if (s.persona) f.calls.get_config.account = f.personas[s.persona]
@@ -107,6 +119,7 @@ Window {
             att.get_config.attestation = ""
             att.attestation = { error: "no attestation program configured" }
         }
+        if (s.fraud) fraudProof(f)
         if (s.pay) f.walletApp = { pay: pays[s.pay] }
         if (s.manual) f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null,
                                                     error: "zxmr_module has no automation grant in monero_wallet_backend" }

@@ -17,7 +17,7 @@ One app, a role for each kind of user, chosen in a sidebar:
 | **Use** | Markets, My zXMR, My deposits, Redeem | anyone holding or minting zXMR | Markets, a market's operators and the mint form, My deposits (each as five steps), Redeem, My zXMR (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
 | **Operate** | My vault (Vault N each, with several) | an operator | its vault as the program holds it: ratio, what it owes, collateral, cap, what is due on chain, its reserve, and whether its wallet is automated | nothing yet (automation is granted in the Monero wallet app) |
 | **Curate** | My market (Market N each, with several) | a curator | its market: supply, backing, stake, every vault, changes on the timelock, approved operators | nothing yet |
-| **Relay** | Headers and disputes | a relayer | the attestation `monero_attestation_module` is configured with: tip, when it last advanced, proof-of-work mode, config hash, catch-ups | nothing yet |
+| **Relay** | Headers and disputes | a relayer, or anyone watching | the attestation `monero_attestation_module` is configured with: tip, when it last advanced, proof-of-work mode, config hash, catch-ups; on a `FraudProof` attestation, **Disputes**: the headers the module finds forged, and your disputes | a challenge (`challenge`), after a warning |
 
 Operators, curators and relayers run nodes on their own servers that do their
 duties; the UI shows status and, later, only what the owner's key signs. Remote
@@ -159,7 +159,7 @@ again.
 | Use · Redeem | burn for XMR | `records`, `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
 | Operate · My vault | your vault, and whether its reserve wallet is automated | `records` (your vaults, their requests); `wallet_automation` (read for operators only); `monero.accounts.manage` (Grant / Revoke) | node log, gas, duty key |
 | Curate · My market | your market | `records` (your markets, vaults, pending changes) | node status, relaying, fees earned |
-| Relay · Headers and disputes | the attestation; with none configured, an empty state and Open Settings | `monero_attestation_module`: `get_config`, `attestation("")` | disputes, relayers, stakes |
+| Relay · Headers and disputes | the attestation; with none configured, an empty state and Open Settings; on a `FraudProof` attestation, Disputes | `monero_attestation_module`: `get_config`, `attestation("")`; `suspicious_headers("")`, `disputes()`, `challenge("", claim)` (v0.3.0) | relayers, stakes |
 | Settings | the config | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
 
 Deadlines and ages compare the program's clock (milliseconds) with this
@@ -178,10 +178,10 @@ real build says "not available yet" where these would go; the fixture
 3. **Price feed.** No oracle: a market's price is whatever its feed account
    last set (`SetPrice`). The view shows its age and says when it is too old
    for deposits.
-4. **Relaying.** Who relays for a market, header shares, relayers' stakes and
-   disputes are not shown yet: the markets run on a devnet attestation until
-   the fraud-proof watcher lands (logos-monero-attestation v0.3.0), which
-   brings the Disputes section.
+4. **Relaying.** Who relays for a market, header shares and relayers'
+   stakes are not shown yet. Disputes are (logos-monero-attestation
+   v0.3.0), on a `FraudProof` attestation only: the markets' devnet
+   attestation is `Unchecked`, which takes no challenges.
 5. **Nodes.** No operator, curator or relayer node exists to report its
    duties, gas or health, and Basecamp cannot reach a server's Logos core yet.
 6. **History.** Fees earned over time and past duties need events or an
@@ -198,6 +198,28 @@ real build says "not available yet" where these would go; the fixture
    but are listed, not offered, in this version.
 10. **Free capacity** counts an operator's cap and collateral; the market's
     stake and exposure cap, which the program also checks, are not counted.
+
+## Disputes: a person challenges, the module plays
+
+On a `FraudProof` attestation, Relay's **Disputes** section lists what
+`monero_attestation_module` finds wrong among the pending headers
+(`suspicious_headers("")`): a forged proof of work or RandomX cache, with
+**Challenge · bond N**; a header that relies on a forged cache (the button
+challenges the cache claim); and a header with a real proof of work that is
+not the node's block at its height, which no fraud proof can show, so it has
+no button (the attestation's heaviest-chain rule and fork limit handle it).
+
+The module detects on its own; **it never challenges on its own**. The
+button opens a warning: the bond is posted from the module's LEZ account,
+the node then plays every round itself, and if a round's deadline (the
+attestation's response window) passes while it is stopped or offline, or
+the header turns out to be true, the bond is lost. Only **Post the bond and
+challenge** calls `challenge`. **Your disputes** (`disputes()`) shows each
+dispute the account is party to, as challenger or as the relayer
+challenged: whose move, by when, rounds played and left, the outcome.
+
+The section reads on refresh; the module's `fraud_detected` and
+`dispute_changed` events are not subscribed to yet.
 
 ## Build, test, screenshots
 
@@ -237,7 +259,10 @@ as the real build shows it today. Every screen has a phone render
 (`<screen>-phone.png`, 390 wide, the switcher over the content) besides the
 desktop one (1280, with the sidebar); `use-markets-tablet.png` and
 `operate-tablet.png` are 700 wide. `setup.png` is the app with no config
-stored, `relay-unset.png` Relay with no attestation configured.
+stored, `relay-unset.png` Relay with no attestation configured,
+`relay-disputes.png` (and `-phone`) Relay on a `FraudProof` attestation:
+two forged headers, one already challenged, a header off the node's
+chain that cannot be challenged, and two disputes.
 `use-deposit-review`, `-uncertain`, `-key` and `-prove` are deposit 17 while
 it is paid from the Monero wallet app (waiting on the review; may have gone
 out; paid, key declined; paid, proof refused), the first three also as

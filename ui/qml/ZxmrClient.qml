@@ -42,6 +42,14 @@ QtObject {
     property var attestationConfig: ({})
     property var attestation: null
     property string attestationError: ""
+    // On a FraudProof attestation (monero_attestation_module v0.3.0): the
+    // pending claims the module finds false (`suspicious_headers("")`) and
+    // the disputes its account is party to (`disputes()`). Empty otherwise.
+    property var suspicious: []
+    property var disputes: []
+    property string disputesError: ""
+    readonly property bool fraudProof: attestation !== null && attestation.config !== undefined
+                                       && Z.tag(attestation.config.pow) === "FraudProof"
     property var markets: []
     property var vaults: []
     property var deposits: []
@@ -250,6 +258,26 @@ QtObject {
             callModule(attestationModule, "attestation", [""], function (err2, att) {
                 client.attestation = err2 ? null : att
                 client.attestationError = err2 || ""
+                readDisputes(then)
+            })
+        })
+    }
+
+    // A FraudProof attestation's suspicious claims, then this account's
+    // disputes; nothing on an Unchecked one.
+    function readDisputes(then) {
+        if (!fraudProof) {
+            client.suspicious = []
+            client.disputes = []
+            client.disputesError = ""
+            then()
+            return
+        }
+        callModule(attestationModule, "suspicious_headers", [""], function (err, found) {
+            client.suspicious = err ? [] : (found || [])
+            callModule(attestationModule, "disputes", [], function (err2, ds) {
+                client.disputes = err2 ? [] : (ds || [])
+                client.disputesError = err || err2 || ""
                 then()
             })
         })
@@ -376,11 +404,12 @@ QtObject {
     function configure(cfg, attestation, done) {
         call("configure", [JSON.stringify(cfg)], function (err) {
             if (err) { done(err); return }
-            const att = {
+            // Its other settings (autoRelay, autoWatch, batch) are kept.
+            const att = Object.assign({}, attestationConfig, {
                 network: cfg.network,
                 account: attestationConfig.account || cfg.account,
                 attestation: attestation
-            }
+            })
             callModule(attestationModule, "configure", [JSON.stringify(att)], function (err2) {
                 refresh()
                 done(err2 ? qsTr("monero_attestation_module: %1").arg(err2) : "")
@@ -399,6 +428,22 @@ QtObject {
                 refresh()
             }
             done(err, result)
+        }, 0)
+    }
+
+    // Challenge a claim the module finds false, on the configured
+    // attestation: a person's decision, never the module's. It posts the
+    // challenger's bond from monero_attestation_module's account; from then
+    // on the module plays every round, and a round it misses (stopped past a
+    // deadline) loses the bond. `claim` is the suspicious entry's
+    // `challengeClaim`.
+    function challenge(claim, done) {
+        callModule(attestationModule, "challenge", ["", claim], function (err, status) {
+            if (!err) {
+                submitted("challenge", status)
+                readDisputes(function () {})
+            }
+            done(err, status)
         }, 0)
     }
 

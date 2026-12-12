@@ -139,7 +139,7 @@ Rectangle {
                 UseView { id: useView; client: client }
                 OperateView { client: client; picked: root.operatePage }
                 CurateView { client: client; picked: root.curatePage }
-                RelayView { client: client; onSettingsRequested: root.openSettings() }
+                RelayView { objectName: "relayView"; client: client; onSettingsRequested: root.openSettings() }
                 SettingsPage {
                     client: client
                     onDone: root.settingsOpen = false

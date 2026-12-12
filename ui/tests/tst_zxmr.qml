@@ -380,6 +380,73 @@ Item {
             compare(findChild(view, "screens").currentIndex, 4)
         }
 
+        // The fixture's attestation as a FraudProof one: the module's
+        // suspicious headers and this account's disputes.
+        function fraudFixture() {
+            const f = top.loadFixture()
+            const att = f.modules.monero_attestation_module
+            att.attestation.config.pow = f.fraudProof.pow
+            att.suspicious_headers = f.fraudProof.suspicious_headers
+            att.disputes = f.fraudProof.disputes
+            att.challenge = f.fraudProof.disputes[0]
+            return f
+        }
+
+        // A devnet's Unchecked attestation: no Disputes section, and the
+        // module is not asked for any.
+        function test_relay_unchecked_has_no_disputes() {
+            const f = top.loadFixture()
+            const calls = []
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            view.client.calling.connect((m, a) => calls.push(m))
+            view.client.refresh()
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            view.show("relay")
+            verify(!findChild(view, "disputesCard").visible)
+            verify(calls.indexOf("monero_attestation_module.suspicious_headers") < 0)
+            verify(calls.indexOf("monero_attestation_module.disputes") < 0)
+        }
+
+        // A FraudProof attestation: what the module finds false and the
+        // disputes this account is party to. Challenge only what a fraud
+        // proof can show, never twice, and only once the warning naming the
+        // bond and what loses it was confirmed.
+        function test_relay_disputes() {
+            const view = loaded(fraudFixture())
+            view.show("relay")
+            const card = findChild(view, "disputesCard")
+            tryVerify(() => card.visible, 1000)
+            compare(view.client.suspicious.length, 3)
+            compare(view.client.disputes.length, 2)
+            const forged = findChild(view, "challengeButton0")
+            verify(forged.visible && forged.enabled)
+            compare(forged.text, "Challenge · bond 5,200,000,000")
+            // A valid proof of work off the node's chain: nothing to challenge.
+            verify(!findChild(view, "challengeButton1").visible)
+            // Already challenged by this account.
+            const mine = findChild(view, "challengeButton2")
+            verify(mine.visible && !mine.enabled)
+            compare(mine.text, "Challenged")
+
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            // Below the fold at this height: clicked as a press would.
+            forged.clicked()
+            const dialog = findChild(view, "relayView").challengeDialog
+            tryVerify(() => dialog.opened, 2000)
+            verify(dialog.message.indexOf("5,200,000,000") >= 0, dialog.message)
+            verify(dialog.message.indexOf("you lose the bond") >= 0, dialog.message)
+            verify(dialog.message.indexOf("within 30 min") >= 0, dialog.message)
+            compare(calls.length, 0, "nothing is sent before the person confirms")
+            dialog.rightActions[0].clicked()
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.challenge"), 2000)
+            const sent = calls.filter(c => c[0] === "monero_attestation_module.challenge")[0]
+            compare(sent[1], ["", "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6"])
+            tryVerify(() => !dialog.visible, 2000)
+            // Then the disputes are read again.
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.disputes"), 2000)
+        }
+
         // A click on a field focuses its editor, and keys typed then land in
         // it. (The QML inspector's qml_send_keys sends to the application's
         // focus widget, which is none while Basecamp's window is inactive:
