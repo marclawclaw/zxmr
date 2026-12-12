@@ -452,15 +452,17 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
 
 ## What could sink it
 
-* **Monero verification on LEZ.** The whole supply depends on it. If a committee
-  of sequencers merely signs that a deposit happened, 2/3 of them can mint
-  unbacked zXMR. Running RandomX inside a program is far beyond LEZ's cycle
-  cap, and LEZ sequencers will not verify Monero headers, so the proof of
-  work is verified optimistically, through fraud proofs, which need one
-  honest watcher: see [how Monero is verified](#how-monero-is-verified-optimistically-with-fraud-proofs). Header
-  verification also does not check that transactions are valid, so it still
-  assumes honest majority hash power.
-* **Reorgs.** A reorg deeper than the confirmation wait leaves zXMR unbacked.
+* **Monero verification on LEZ.** The whole supply depends on it. zXMR
+  verifies Monero's proof of work optimistically, through fraud proofs: a
+  forged header is rejected as long as one honest, funded watcher challenges
+  it within its window and LEZ does not censor that watcher for a whole
+  response window ([how Monero is verified](#how-monero-is-verified-optimistically-with-fraud-proofs)).
+  Compare a committee of sequencers that signs that a deposit happened,
+  where 2/3 of them can mint unbacked zXMR. Like any light client, header
+  verification does not check that transactions are valid, so it assumes,
+  as Monero itself does, that the majority of hash power is honest.
+* **Reorgs.** A reorg deeper than the confirmation wait leaves zXMR unbacked;
+  it takes a large share of Monero's hash power.
   Monero reorganised
   [18 blocks in September 2025](https://github.com/monero-project/monero/issues/10064),
   so a market's wait should be at least 20 to 30 blocks. The protocol does not
