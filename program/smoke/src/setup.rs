@@ -14,17 +14,29 @@
 //! ids 1 and 2.
 //!
 //! ```text
-//! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke setup <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> \
-//!     <checkpoint hex> [<token> <ata>]
+//! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke setup [--unchecked] [--challenge-window <ms>] [--response-window <ms>] \
+//!     <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> <checkpoint hex> [<token> <ata>]
 //! ```
+//!
+//! The attestation verifies proofs of work optimistically, by fraud proofs
+//! (`PowMode::FraudProof`), with a devnet's windows: a header claim is open
+//! to challenges for `--challenge-window` (default 2 minutes) and each move
+//! of a dispute has `--response-window` (default 1 minute); a relayer
+//! stakes 10 and a challenger bonds 1 of LEZ's native token. The setup also
+//! creates the watcher's account, funded with 10 native tokens for its
+//! bonds and fees (`watcher` in the output). `--unchecked` initializes it
+//! `Unchecked` instead, for runs that only need headers taken as relayed
+//! (the bridge's guest accepts that only with its `devnet` feature).
 
 use anyhow::{anyhow, bail, ensure, Context as _, Result};
 use lee::AccountId;
+use monero_lightclient::fraud::StepMachine as _;
 use monero_lightclient::keys::Network;
+use monero_randomx::fraud::RandomX;
 use wallet::WalletCore;
 use zxmr_core::{AttestationChoice, CollateralSpec, Instruction, MarketParams, NATIVE_TOKEN};
 use zxmr_program_core::{
-    attestation::{Checkpoint, PowMode},
+    attestation::{Checkpoint, FraudProofParams, PowMode},
     tokens::{zxmr_definition, TokenPlan, TokenPrograms},
     AttestationMessage, Message,
 };
@@ -39,7 +51,16 @@ const NATIVE_MARKET: u64 = 2;
 /// units each) per XMR.
 const NATIVE_PRICE: u128 = 100_000_000_000;
 
+/// The devnet attestation's relayer stake and challenger bond, in LEZ's
+/// native token's base units (10^9 a token).
+const RELAYER_STAKE: u128 = 10_000_000_000;
+const CHALLENGER_BOND: u128 = 1_000_000_000;
+/// What the watcher's account is funded with.
+const WATCHER_FUNDS: u128 = 10_000_000_000;
+
 pub async fn run(args: &[String]) -> Result<()> {
+    let (pow, args) = pow_mode(args)?;
+    let args = args.as_slice();
     let [zxmr_bin, att_bin, token_bin, ata_bin, payer, checkpoint, rest @ ..] = args else {
         bail!(
             "usage: zxmr_smoke setup <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> <checkpoint hex> \
@@ -75,10 +96,15 @@ pub async fn run(args: &[String]) -> Result<()> {
 
     // The attestation, from the node's checkpoint.
     let now = now_ms()? - LAG;
-    let records: Vec<Vec<u8>> = cp.start(PowMode::Unchecked, now)?.records().into_iter().map(|(k, _)| k).collect();
-    let init = AttestationMessage::Initialize { checkpoint, now, pow: PowMode::Unchecked };
+    let records: Vec<Vec<u8>> = cp.start(pow, now)?.records().into_iter().map(|(k, _)| k).collect();
+    let init = AttestationMessage::Initialize { checkpoint, now, pow };
     s.send_to("attestation: initialize", att, &init, &records, vec![], &TokenPlan::default(), true, &[]).await?;
     let head = s.att_root().await?;
+    ensure!(head.config.pow == pow, "the attestation's proof-of-work mode");
+    // The watcher: an account of its own, for its bonds.
+    let watcher = s.w.create_new_account_public(None).0;
+    s.w.store_persistent_data()?;
+    s.fund(watcher, WATCHER_FUNDS).await?;
 
     // The bridge, and market 1's zXMR token.
     let init = Message::Initialize { admin: *payer.value(), tokens };
@@ -147,9 +173,44 @@ pub async fn run(args: &[String]) -> Result<()> {
         "zxmrToken2": hex::encode(zxmr_definition(zxmr.value(), NATIVE_MARKET)),
         "nativeEscrow2": hex::encode(zxmr_program_core::tokens::escrow(zxmr.value(), NATIVE_MARKET, &NATIVE_TOKEN)),
         "tip": head.chain.tip.height,
+        "pow": if matches!(pow, PowMode::Unchecked) { "Unchecked" } else { "FraudProof" },
+        "watcher": hex(&watcher),
+        "watcherBase58": watcher.to_string(),
         "openMarket": open,
         "openMarket2": open2,
     });
     println!("setup: {out}");
     Ok(())
+}
+
+/// The attestation's mode from the flags, and the other arguments.
+fn pow_mode(args: &[String]) -> Result<(PowMode, Vec<String>)> {
+    let (mut unchecked, mut challenge_window, mut response_window) = (false, 120_000u64, 60_000u64);
+    let mut rest = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--unchecked" => unchecked = true,
+            "--challenge-window" | "--response-window" => {
+                let v: u64 = it.next().ok_or(anyhow!("{a}: a value in ms"))?.parse().context("window")?;
+                *(if a == "--challenge-window" { &mut challenge_window } else { &mut response_window }) = v;
+            }
+            _ => rest.push(a.clone()),
+        }
+    }
+    if unchecked {
+        return Ok((PowMode::Unchecked, rest));
+    }
+    let params = FraudProofParams {
+        machine: RandomX.id(),
+        challenge_window,
+        response_window,
+        stake: RELAYER_STAKE,
+        burn_bps: 5_000,
+        withdraw_delay: 600_000,
+        challenger_bond: CHALLENGER_BOND,
+        split: 16,
+    };
+    params.validate().map_err(|e| anyhow!("fraud-proof params: {e:?}"))?;
+    Ok((PowMode::FraudProof(params), rest))
 }

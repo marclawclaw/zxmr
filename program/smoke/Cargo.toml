@@ -13,6 +13,10 @@ path = "src/main.rs"
 zxmr_program_core = { path = "../zxmr_program_core", features = ["devnet"] }
 zxmr-core = { path = "../../crates/zxmr-core" }
 monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", features = ["sim"] }
+# RandomX as the fraud-proof attestation's step machine, and the module's
+# runs of it (`forge`: a cache claim and a header's true hash).
+monero-randomx = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", features = ["fraud-proof"] }
+monero_attestation_module = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", default-features = false }
 lee = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
 lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["host"] }
 common = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
