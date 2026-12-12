@@ -77,7 +77,7 @@
           src = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
-              ./src/pay_logic.h ./src/pay_logic.cpp ./src/relay_logic.h ./src/relay_logic.cpp ./tests/backend
+              ./src/pay_logic.h ./src/pay_logic.cpp ./src/relay_logic.h ./src/relay_logic.cpp ./src/vault_logic.h ./src/vault_logic.cpp ./tests/backend
             ];
           };
           nativeBuildInputs = [ pkgs.cmake pkgs.qt6.qtbase ];
@@ -85,7 +85,7 @@
           dontWrapQtApps = true;
           cmakeDir = "../tests/backend";
           doCheck = true;
-          checkPhase = "QT_QPA_PLATFORM=offscreen ./pay_logic_test && QT_QPA_PLATFORM=offscreen ./relay_logic_test";
+          checkPhase = "QT_QPA_PLATFORM=offscreen ./pay_logic_test && QT_QPA_PLATFORM=offscreen ./relay_logic_test && QT_QPA_PLATFORM=offscreen ./vault_logic_test";
           installPhase = "mkdir -p $out && echo passed > $out/pay-logic";
         };
 

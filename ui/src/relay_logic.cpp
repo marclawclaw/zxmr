@@ -54,6 +54,12 @@ QList<Method> core()
         // The `attestation` field of an OpenMarket (Curate · Dashboard): program, image id, exposure cap. A read.
         {kZxmr, QStringLiteral("attestation_choice"), {A::Text, A::Text, A::Text}},
         {kZxmr, QStringLiteral("prove_deposit"), {A::Count, A::Text, A::Text, A::Text, A::Text}},
+        // The text a reserve wallet signs to open a vault in a market: read only. register_vault is
+        // not relayed: the backend's openVault makes it, after its checks of the wallet.
+        {kZxmr, QStringLiteral("reserve_message"), {A::Count}},
+        // The operator's duty the person may do by hand: register a deposit's key image, signed by
+        // the reserve wallet through its automation grant (the password stays empty).
+        {kZxmr, QStringLiteral("register_deposit_key_image"), {A::Count, A::Text}},
         // monero_attestation_module (logos-monero-attestation v0.3.x, module/rust-lib/src/glue.rs).
         {kAttestation, QStringLiteral("get_config"), {}},
         {kAttestation, QStringLiteral("attestation"), {A::Text}},
@@ -193,6 +199,11 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
     if (module == kZxmr && (method == QStringLiteral("oracle_post") || method == QStringLiteral("oracle_keep_fresh"))
         && !isPrice(call.args[2].toString(), method == QStringLiteral("oracle_keep_fresh"))) {
         call.error = QStringLiteral("%1: the price is a whole number of base units, more than zero").arg(name);
+        call.args.clear();
+        return call;
+    }
+    if (module == kZxmr && method == QStringLiteral("register_deposit_key_image") && !call.args[1].toString().isEmpty()) {
+        call.error = QStringLiteral("%1: no wallet password crosses zXMR's view").arg(name);
         call.args.clear();
         return call;
     }

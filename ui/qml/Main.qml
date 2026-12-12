@@ -10,6 +10,7 @@ import Logos.Layouts
 // a deposit, redeem, and read the token's details. Operate, Curate and Relay
 // show the status of what an operator's, a curator's or a relayer's node does
 // on its own server; what only an owner's key may sign stays on this device.
+// Operate also opens a vault, its reserve wallet signing in the Monero wallet app.
 //
 // The sidebar (Sidebar.qml) holds the roles, the role's pages, the account
 // and Settings. Where the content would get narrower than
@@ -34,7 +35,6 @@ Rectangle {
 
     readonly property var roles: [qsTr("Use"), qsTr("Operate"), qsTr("Curate"), qsTr("Relay")]
     readonly property var useKeys: ["markets", "tokens", "deposits", "redeem"]
-    readonly property var myVaults: client.mine(client.vaults, "operator")
     readonly property var myMarkets: client.mine(client.markets, "curator")
     // The role's pages: `title` in the sidebar, `short` where room is tight.
     readonly property var pages: {
@@ -42,7 +42,7 @@ Rectangle {
             return [{ title: qsTr("Markets") }, { title: qsTr("zXMR Balances") },
                     { title: qsTr("Mint") }, { title: qsTr("Burn & Redeem") }]
         if (role === 1)
-            return myVaults.length > 1 ? myVaults.map(v => ({ title: qsTr("Vault %1").arg(v.id) })) : [{ title: qsTr("My vault") }]
+            return [{ title: qsTr("Dashboard") }, { title: qsTr("Activities") }, { title: qsTr("Parameters") }, { title: qsTr("Balances") }]
         if (role === 2)
             return [{ title: qsTr("Dashboard") }, { title: qsTr("Operators") }, { title: qsTr("Parameters") }, { title: qsTr("Balances") }]
         return [{ title: qsTr("Headers") },
@@ -89,7 +89,8 @@ Rectangle {
     }
 
     // Open a screen by name: "markets", "market/<id>", "deposits",
-    // "deposit/<id>", "redeem", "tokens", "operate", "curate",
+    // "deposit/<id>", "redeem", "tokens", "operate" (or "operate/activities", "operate/parameters",
+    // "operate/balances", "operate/open" for Open a vault), "curate",
     // "curate/operators", "curate/parameters", "curate/balances", "relay" (or "headers"), "disputes" (or
     // "disputes/<claim>", that claim first), "oracle",
     // "settings". For the harness, and for links between screens.
@@ -108,6 +109,11 @@ Rectangle {
             role = ["use", "operate", "curate", "relay"].indexOf(parts[0])
             // "curate/operators": the role's page by name.
             if (role === 2) curatePage = Math.max(0, ["dashboard", "operators", "parameters", "balances"].indexOf(parts[1] || "dashboard"))
+            if (role === 1) {
+                operatePage = ["", "activities", "parameters", "balances"].indexOf(parts[1] || "")
+                if (operatePage < 0) operatePage = 0
+                operateView.opening = parts[1] === "open"
+            }
         }
     }
 
@@ -148,7 +154,7 @@ Rectangle {
                 currentIndex: root.settingsShown ? 4 : root.role
 
                 UseView { id: useView; client: client }
-                OperateView { client: client; picked: root.operatePage }
+                OperateView { id: operateView; client: client; picked: root.operatePage }
                 CurateView { objectName: "curateView"; client: client; section: root.curatePage }
                 RelayView { id: relayView; objectName: "relayView"; client: client; onSettingsRequested: root.openSettings() }
                 SettingsPage {

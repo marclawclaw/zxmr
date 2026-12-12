@@ -16,7 +16,7 @@ One app, a role for each kind of user, chosen in a sidebar:
 | Role | Pages | For | Shows | Signs |
 |---|---|---|---|---|
 | **Use** | Markets, zXMR Balances, Mint, Redeem | anyone holding or minting zXMR | Markets, a market's operators and the mint form, Mint (each as five steps), Redeem, zXMR Balances (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
-| **Operate** | My vault (Vault N each, with several) | an operator | its vault as the program holds it: ratio, what it owes, collateral, cap, what is due on chain, its reserve, and whether its wallet is automated | nothing yet (automation is granted in the Monero wallet app) |
+| **Operate** | Dashboard, Activities, Parameters, Balances | an operator | **Dashboard**: each vault with its state (active, flagged, exiting, liquidated, closed), ratio, issued against its cap, collateral, fees earned and reserve; the markets where this account waits for approval; Open a vault; whether the reserve wallet is automated. **Activities**: what is due (key images, redemptions, spends to justify) with its deadline, then what happened. **Parameters**: deposit terms, taking deposits, what is fixed, the curator's changes on the timelock, leaving and closing. **Balances**: collateral to add or withdraw (limited by the secure ratio), fees, the reserve's XMR as the program and the wallet report it | deposit terms, accepting deposits, add and withdraw collateral, leave, close, a vault's opening (the reserve wallet signing in the wallet app), a deposit's key image |
 | **Curate** | Dashboard, Operators, Parameters, Balances (a picker for each market, the account's own first) | a curator | **Dashboard**: supply, backing, the stake, the fees earned, the market's activity newest first, health, what is fixed for its life, and Open a market. **Operators**: every vault with its next action and the duties, approved operators, approvals on the timelock. **Parameters**: the rules, the collateral, changes on the timelock. **Balances**: the stake, fees earned | every curator instruction (`open_market`, `propose`, `cancel_change`, `execute`, `lower_cap`, `raise_min_stake`, `add_stake`, `retire_collateral`, `remove_operator`, `set_price` for a feed, the vault duties `flag_undercollateralized`, `liquidate_undercollateralized`, `liquidate_exited`): each an action button, a small form, a confirmation of what will be sent, then `submit`. For an account that is not the market's curator each is greyed out, with why |
 | **Relay** | Headers, Disputes, Oracle | a relayer, or anyone watching | **Headers**: Monero's chain tip beside the attested one, how headers are verified (optimistically, by fraud proofs; or Devnet mode), pushing headers (by hand up to a height, or automatically, staking first under fraud proofs), the last ten heights side by side with who relayed each, the program account, details (deepest reorg followed, evidence kept), relay gaps; **Disputes** (a `FraudProof` attestation's): the claims the module finds false, ongoing disputes, past outcomes; **Oracle** (testnet only): the feeds this account posts prices for, and their price, age and state | a challenge (`challenge`), after a warning; a price posted (`oracle_post`), after a confirmation, or kept fresh by the module |
 
@@ -149,6 +149,34 @@ and what to do:
 Paid from another wallet stays: the transaction id and its key, proven with
 `prove_deposit(…, txKey, "")`. The password field is gone.
 
+**Open a vault** (Operate · Dashboard) takes a market, its collateral (a token, or
+LEZ's native token) and amount, the fee and bond of new deposits, the cap the
+curator is asked for, and the reserve wallet; then Review and Open the vault.
+The curator approves first: `register_vault` needs an approval in force
+(`ApproveOperator`, after the market's timelock), so with none the form is greyed
+out and says so, and the cap field gives a request to send the curator (the
+program has no on-chain request). A market whose approval is proposed shows on the
+Dashboard as *Pending approval*, with when it takes effect; an approved one as
+*Approved*. Each of the other reasons the form cannot send yet (a vault there
+already, an amount over your balance, terms the program refuses, the wallet
+closed or not granted, the market unverified) is the text under the button.
+The reserve wallet is a wallet of the Monero wallet app: the backend lists them
+(`list_wallets`, the open wallet's primary address from `receive_info`),
+`monero.wallet.unlock` opens one (its password is asked there), and
+`openVault` (`src/vault_logic.*`) opens the wallet if it is not, checks that the
+reserve is its primary address and that `zxmr_module` has an open grant on it
+(`automation_status`), then calls `zxmr_module.register_vault` with the
+password empty. **No intent of the wallet app signs a message**, so the reserve
+message (`reserve_message(market)`, shown on the page) is signed by
+`zxmr_module` through the wallet's automation grant (`sign_message` on a wallet
+granted to it, which makes the wallet hot: testnet only). Without a grant
+nothing is signed or sent, and the page says to grant it in the wallet app. What
+would let a person sign without a grant: an intent such as `monero.wallet.sign {
+message, address, wallet? }` answering `{ signature }` after the password on
+the wallet's own sheet, and `register_vault` taking that signature (or `submit`
+with the `RegisterVault` instruction's `ownership`). `register_vault` is not
+in the relay's allow-list: only the backend's `openVault` makes it.
+
 **Operate's reserve wallet** shows `zxmr_module.wallet_automation()`: **Hot ·
 automated by zxmr_module**, with its scope and whether the wallet is open
 (it acts only then), or **Not automated: duties need you**, with what that
@@ -204,7 +232,10 @@ instruction it names.
 | Use · zXMR Balances | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
 | Use · Mint | the list, and a deposit's tracker: Pay from my Monero wallet and its steps, or a payment from another wallet | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`, then `prove_deposit` with the key); `prove_deposit` (txid, tx key, no password) for another wallet; `submit` `claim_deposit_default` once the operator is late | — |
 | Use · Redeem | burn for XMR | `records`, `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
-| Operate · My vault | your vault, and whether its reserve wallet is automated | `records` (your vaults, their requests); `collateral` (your balance of its collateral); `wallet_automation` (read for operators only); `monero.accounts.manage` (Grant / Revoke) | node log, gas, duty key |
+| Operate · Dashboard | your vaults, the markets you wait on, Open a vault (form, reserve wallet, confirmation, steps), and whether its reserve wallet is automated | `records` (vaults, markets: approvals and pending changes), `collateral` (your balance of each collateral), `wallet_automation`, `reserve_message`; the backend: `listReserveWallets`, `unlockReserve`, `openVault` (`monero.wallet.unlock`, `register_vault`); `monero.accounts.manage` (Grant / Revoke) |
+| Operate · Activities | what is due and its deadline; what happened | `records` (deposits, redemptions, handovers); `register_deposit_key_image(deposit, "")` (greyed out without an open grant; paying a redemption and justifying a spend need the operator node) | the node's log |
+| Operate · Parameters | the vault's settings and exits | `records`; `submit` `set_deposit_terms`, `set_accepting_deposits`, `leave`, `close_vault` | requested cap (the program keeps none) |
+| Operate · Balances | collateral, fees, the reserve | `records`, `collateral`; `submit` `add_collateral`, `withdraw_collateral`; the backend's `readReserveBalance` (`balances(0)` of the open wallet) | fees withdrawable (none: the program pays them at the mint), node log, gas, duty key |
 | Curate · Dashboard | the market at a glance; Open a market | `records` (markets, vaults, deposits, redemptions, pending changes), `verification`; `attestation_choice(program, image_id, exposure_cap)` (the config hash for the OpenMarket); `submit` `open_market` | node status, relaying |
 | Curate · Operators | the vaults with their next action, approved operators, approvals on the timelock | `records` (vaults, redemptions); `submit` of each curator instruction and vault duty | node status |
 | Curate · Parameters | the rules, collateral, changes on the timelock | `records`; `submit` `propose` (`SetParams`, `ListCollateral`, `SetFeed`), `cancel_change`, `execute`, `raise_min_stake`, `retire_collateral`, `set_price` | — |

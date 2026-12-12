@@ -7,6 +7,7 @@
 #include <QString>
 
 #include "rep_zxmr_ui_source.h"
+#include "vault_logic.h"
 #include "logos_module_context.h"
 
 // zxmr_ui's backend module. It asks the Monero wallet app (monero_wallet_ui, through
@@ -28,6 +29,11 @@ public:
     void dismissPay() override;
     void chooseAddress(QString label) override;
     void manageWallets() override;
+    void listReserveWallets(QString network) override;
+    void unlockReserve(QString wallet, QString network) override;
+    void openVault(QString orderJson) override;
+    void dismissVault() override;
+    void readReserveBalance(QString wallet) override;
     void callModule(QString callId, QString module, QString method, QString argsJson, int timeoutMs) override;
 
 protected:
@@ -55,6 +61,16 @@ private:
     void reviewed(bool ok, const QJsonObject &data, const QString &error);
     void askKey();
     void proveNow();
+
+    // Opening a vault, one at a time.
+    bool vaultBusy() const;
+    void publishVault(const QString &step, const QString &state, const QString &error = QString());
+    void publishReserves(const QJsonObject &status, const QJsonObject &wallets, const QString &network);
+    void checkReserve();
+    void registerNow();
+    zxmrvault::Order m_vault;
+    QString m_vaultState;
+    quint64 m_vaultFlow = 0;
 
     Order m_order;
     QString m_step, m_state, m_requestId, m_txid, m_txKey;

@@ -114,6 +114,86 @@ Item {
             compare(Z.unwrap(JSON.stringify(JSON.stringify({ ok: true, result: null }))).result, null)
         }
 
+        // Amounts and shares as the Open a vault form reads them.
+        function test_open_vault_inputs() {
+            compare(Z.parseUnits("100", 9), "100000000000")
+            compare(Z.parseUnits("1.25", 6), "1250000")
+            compare(Z.parseUnits("0.000000001", 9), "1")
+            compare(Z.parseUnits("1,000.5", 2), "100050")
+            compare(Z.parseUnits("1.234", 2), null)
+            compare(Z.parseUnits("0", 9), null)
+            compare(Z.parseUnits("", 9), null)
+            compare(Z.parseUnits("-1", 9), null)
+            compare(Z.parseUnits("1e3", 9), null)
+            compare(Z.parseUnits("340282366920938463463374607431768211455", 0), "340282366920938463463374607431768211455")
+            compare(Z.parseUnits("340282366920938463463374607431768211456", 0), null)
+            compare(Z.percentToBps("0.3"), 30)
+            compare(Z.percentToBps("5"), 500)
+            compare(Z.percentToBps("0.05"), 5)
+            compare(Z.percentToBps("100"), 10000)
+            compare(Z.percentToBps("100.01"), null)
+            compare(Z.percentToBps("0.001"), null)
+            compare(Z.percentToBps("-1"), null)
+            compare(Z.percentToBps(""), null)
+        }
+
+        // check_terms: the bond covers the operator's fee and the curator's, within the market's limit.
+        function test_terms_problem() {
+            const m = top.loadFixture().calls.records.market.find(r => r.id === 6)   // curator fee 0.2%, bond at most 10%
+            compare(Z.termsProblem(500, 30, m), "")
+            compare(Z.termsProblem(50, 30, m), "")
+            compare(Z.termsProblem(40, 30, m), "The bond must cover your fee and the curator's 0.2%: at least 0.5%.")
+            compare(Z.termsProblem(1001, 30, m), "The bond is at most 10% in this market.")
+            verify(Z.termsProblem(null, 30, m) !== "")
+        }
+
+        // Where an account stands toward a market: the program's rules, in order.
+        function test_opening() {
+            const f = top.loadFixture()
+            const recs = f.calls.records
+            const m = id => recs.market.find(r => r.id === id)
+            const mine = "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba"
+            compare(Z.opening(m(1), recs.vault, mine, f.now).state, "has_vault")
+            compare(Z.opening(m(1), recs.vault, mine, f.now).vault.id, 4)
+            compare(Z.opening(m(6), recs.vault, f.personas.approved, f.now).state, "approved")
+            compare(Z.opening(m(6), recs.vault, f.personas.approved, f.now).cap, 50000000000000)
+            const p = Z.opening(m(1), recs.vault, f.personas.applicant, f.now)
+            compare(p.state, "pending")
+            compare(p.change, "23")
+            compare(p.cap, 200000000000000)
+            compare(Z.openingText(p, f.now), "Waiting for the curator's approval (cap 200 XMR), executes in 2 days")
+            compare(Z.openingText(p, p.executableAt + 1), "Waiting for the curator's approval (cap 200 XMR), due: anyone can execute it now")
+            compare(Z.opening(m(8), recs.vault, f.personas.applicant, f.now).state, "none")
+            compare(Z.openingText(Z.opening(m(8), recs.vault, f.personas.applicant, f.now), f.now), "Not approved: ask the curator")
+        }
+
+        // What the vault may let go, and what it earned and did.
+        function test_vault_limits_and_history() {
+            const f = top.loadFixture()
+            const recs = f.calls.records
+            const v4 = recs.vault.find(r => r.id === 4), m1 = recs.market.find(r => r.id === 1)
+            const need = Z.vaultRequired(v4, m1)
+            verify(need > 0 && need < Z.num(v4.collateral))
+            compare(Z.maxWithdraw(v4, m1), Z.num(v4.collateral) - need)
+            // A spend report open: nothing leaves.
+            compare(Z.maxWithdraw(Object.assign({}, v4, { open_challenges: 1 }), m1), 0)
+            // Owing nothing: all of it (the program's check is skipped when nothing is committed).
+            const idle = Object.assign({}, v4, { issued: 0, to_be_issued: 0, unpaid: 0, to_be_redeemed: 0, to_be_received: 0 })
+            compare(Z.maxWithdraw(idle, m1), Z.num(v4.collateral))
+            compare(Z.vaultState(v4), { text: "Active", tone: "ok" })
+            compare(Z.vaultState(Object.assign({}, v4, { accepting_deposits: false })).text, "Active, closed to deposits")
+            compare(Z.vaultState(Object.assign({}, v4, { flagged_at: 5 })), { text: "Flagged", tone: "bad" })
+            compare(Z.vaultState(Object.assign({}, v4, { exit: { kind: "Leaving", deadline: 9 } })), { text: "Exiting", tone: "wait" })
+            compare(Z.vaultState(Object.assign({}, v4, { status: "Closed" })).text, "Closed")
+            compare(Z.vaultState(Object.assign({}, v4, { status: { Liquidated: { reason: "Undercollateralized" } } })).text, "Liquidated")
+            const v7 = recs.vault.find(r => r.id === 7)
+            const minted = recs.deposit.find(r => r.id === 14)
+            compare(Z.feesEarned(v7, recs.deposit), Z.num(Z.body(minted.status).fee))
+            compare(Z.feesEarned(v4, recs.deposit), 0)
+            const h = Z.vaultHistory(v7, recs.deposit, recs.redemption, recs.handover)
+            compare(h.map(e => e.kind + " " + e.id), ["Deposit 14", "Redemption 16"])
+        }
+
         // The mock's numbers: 2.5 XMR at 165.80 USDL, bond 5%, fees 0.3% and 0.1%.
         function test_deposit_quote() {
             const f = top.loadFixture()
@@ -1555,6 +1635,513 @@ Item {
             keyClick(Qt.Key_B)
             keyClick(Qt.Key_1)
             compare(field.text, "ab1")
+        }
+
+        function init() {
+            failOnWarning(/.*/)
+        }
+    }
+
+    // Operate: Dashboard, Activities, Parameters, Balances, and Open a vault,
+    // over the fixture (its backend a fake that records each call).
+    TestCase {
+        name: "Operate"
+        when: windowShown
+
+        function findChild(item, name) {
+            if (item.objectName === name) return item
+            for (let i = 0; i < item.children.length; ++i) {
+                const r = findChild(item.children[i], name)
+                if (r) return r
+            }
+            return null
+        }
+
+        function findAll(item, test, out) {
+            if (test(item)) out.push(item)
+            for (let i = 0; i < item.children.length; ++i) findAll(item.children[i], test, out)
+            return out
+        }
+
+        function loaded(persona, width, screen, tweak) {
+            const fx = top.loadFixture()
+            if (persona) fx.calls.get_config.account = fx.personas[persona]
+            if (tweak) tweak(fx)
+            const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: width || 1280, height: 1600 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            view.show(screen || "operate")
+            return view
+        }
+
+        // The calls the page makes as it shows are recorded: `calls` is filled once `show` is called.
+        function loadedRecording(persona, width, screen, tweak) {
+            const view = loaded(persona, width, "operate", tweak)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show(screen)
+            return { view: view, calls: calls }
+        }
+
+        function press(item) {
+            waitForItemPolished(item.parent)
+            wait(50)
+            const p = item.mapToItem(top, item.width / 2, item.height / 2)
+            if (p.x >= 0 && p.y >= 0 && p.x < top.width && p.y < top.height && item.visible) mouseClick(item)
+            else item.clicked()
+        }
+
+        function record(view) {
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            return calls
+        }
+
+        // A change that needs a second click.
+        function confirm(view, name) {
+            const ask = findChild(view, name + "Ask")
+            verify(ask)
+            tryVerify(() => ask.enabled, 2000)
+            press(ask)
+            tryVerify(() => findChild(view, name + "Confirm").visible, 1000)
+            press(findChild(view, name + "Confirm"))
+        }
+
+        function reason(view, name) {
+            const r = findChild(view, name + "Reason")
+            return r.visible ? r.text : ""
+        }
+
+        function widths_data() {
+            return [{ tag: "desktop", width: 1280 }, { tag: "phone", width: 390 }]
+        }
+
+        function test_pages() {
+            const view = loaded("operate")
+            compare(view.role, 1)
+            compare(view.pages.map(p => p.title), ["Dashboard", "Activities", "Parameters", "Balances"])
+            for (const [i, name] of ["", "activities", "parameters", "balances"].entries()) {
+                view.show(name === "" ? "operate" : "operate/" + name)
+                compare(view.page, i)
+            }
+            view.show("operate/open")
+            compare(view.page, 0)
+            verify(findChild(view, "marketCard").visible)
+        }
+
+        // Each vault with its state; a vault pending approval, or none.
+        function test_dashboard_data() { return widths_data() }
+        function test_dashboard(row) {
+            const view = loaded("operate", row.width)
+            verify(findChild(view, "vaultCard4"))
+            compare(findChild(view, "vaultState4").text, "Active")
+            verify(!findChild(view, "noVaultState").visible)
+            compare(findChild(view, "vaultTerms4").children.length > 0, true)
+            compare(findChild(view, "openVaultButton").visible, true)
+            verify(findChild(view, "automationCard"))
+        }
+
+        function test_dashboard_without_a_vault_data() { return widths_data() }
+        function test_dashboard_without_a_vault(row) {
+            const view = loaded(null, row.width)
+            verify(findChild(view, "noVaultState").visible)
+            verify(findChild(view, "openVaultLink").visible)
+            verify(!findChild(view, "openVaultButton").visible)
+            verify(!findChild(view, "waitingCard").visible)
+            press(findChild(view, "openVaultLink"))
+            tryVerify(() => findChild(view, "marketCard").visible, 1000)
+        }
+
+        function test_dashboard_pending_approval() {
+            const view = loaded("applicant")
+            const card = findChild(view, "waitingCard")
+            tryVerify(() => card.visible, 1000)
+            const tones = findAll(card, i => i.tone !== undefined && /Pending approval|Approved/.test(String(i.text)), [])
+            compare(tones.length, 1)
+            compare(tones[0].text, "Pending approval")
+            verify(findChild(view, "openVaultButton").visible)
+        }
+
+        // Open a vault, with a market that approved the account: everything the form asks, then the order.
+        function test_open_a_vault_data() { return widths_data() }
+        function test_open_a_vault(row) {
+            const { view, calls } = loadedRecording("approved", row.width, "operate/open")
+            const send = findChild(view, "sendButton"), review = findChild(view, "reviewButton")
+            tryVerify(() => findChild(view, "marketRow6").selected, 2000)
+            // The wallets and the grant are read when the page shows.
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.listReserveWallets"), 1000)
+            compare(calls.find(c => c.m === "zxmr_ui.listReserveWallets").a, ["regtest"])
+            verify(calls.some(c => c.m === "wallet_automation"))
+            // Nothing to lock yet.
+            verify(!review.enabled)
+            compare(findChild(view, "blockerText").text, "Give the collateral to lock, in LGO.")
+            findChild(view, "vaultAmountField").text = "100"
+            tryVerify(() => review.enabled, 1000)
+            verify(!findChild(view, "blockerText").visible)
+            verify(/secures up to/.test(findChild(view, "securedText").text))
+            verify(findChild(view, "reserveMessage") !== null)
+            tryVerify(() => /zXMR reserve of operator/.test(findChild(findChild(view, "reserveMessage"), "fieldValue").text), 2000)
+            verify(!findChild(view, "confirmCard").visible)
+            press(review)
+            tryVerify(() => findChild(view, "confirmCard").visible, 1000)
+            verify(send.visible)
+            compare(calls.filter(c => c.m === "zxmr_ui.openVault").length, 0)
+            press(send)
+            const sent = calls.filter(c => c.m === "zxmr_ui.openVault")
+            compare(sent.length, 1)
+            compare(JSON.parse(sent[0].a[0]), { market: 6, index: 0, collateral: "100000000000", bondBps: 500, feeBps: 30,
+                                                 reserve: "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX",
+                                                 wallet: "reserve-north", network: "regtest" })
+            // No password anywhere, and the wallet app is where it is asked.
+            compare(findAll(view, i => i.echoMode === TextInput.Password || /password/i.test(String(i.placeholderText || "")), []).length, 0)
+            verify(!calls.some(c => c.m === "register_vault" || c.m === "submit"))
+        }
+
+        // Each reason the form is not ready, greyed out with the reason.
+        function test_open_blockers_data() {
+            return [
+                { tag: "no vault in the way, approval pending", persona: "applicant", market: 1, text: /waits on the timelock: it executes in 2 days/, request: false },
+                { tag: "not approved", persona: "applicant", market: 8, text: /The curator of market 8 has not approved this account/, request: true },
+                { tag: "has a vault already", persona: "operate", market: 1, text: /operates vault 4 in market 1/, request: false },
+                { tag: "no grant", persona: "approved", market: 6, amount: "100", text: /no automation grant on reserve-north/,
+                  tweak: fx => { fx.calls.wallet_automation.grants = [] } },
+                { tag: "grant, wallet closed", persona: "approved", market: 6, amount: "100", text: /grant on reserve-north is not in force/,
+                  tweak: fx => { fx.calls.wallet_automation.grants[0].open = false } },
+                { tag: "more than held", persona: "approved", market: 6, amount: "5000", text: /You hold 2,400 LGO; that is more/ },
+                { tag: "bond too small", persona: "approved", market: 6, amount: "100", fee: "9", text: /The bond must cover your fee/ },
+                { tag: "bond too big", persona: "approved", market: 6, amount: "100", bond: "11", text: /The bond is at most 10%/ },
+                { tag: "fraction of a unit", persona: "approved", market: 6, amount: "0.0000000001", text: /Give the collateral to lock/ },
+                { tag: "no wallet", persona: "approved", market: 6, amount: "100", text: /has no regtest wallet to use as the reserve/,
+                  tweak: fx => { fx.walletApp.reserve.wallets = [] } },
+                { tag: "address not known", persona: "approved", market: 6, amount: "100", text: /address is read once it is open/,
+                  tweak: fx => { fx.walletApp.reserve.wallets[0].address = "" } },
+                { tag: "market unverified", persona: "approved", market: 6, amount: "100", text: /Market 6 is not verified/,
+                  tweak: fx => { fx.calls.verification.markets.find(m => m.market === 6).ok = false } }
+            ]
+        }
+        function test_open_blockers(row) {
+            const view = loaded(row.persona, 1280, "operate/open", row.tweak)
+            const calls = record(view)
+            mouseClick(findChild(view, "marketRow" + row.market))
+            tryVerify(() => findChild(view, "marketRow" + row.market).selected, 1000)
+            if (row.amount) findChild(view, "vaultAmountField").text = row.amount
+            if (row.fee) findChild(view, "feeField").text = row.fee
+            if (row.bond) findChild(view, "bondField").text = row.bond
+            const blocker = findChild(view, "blockerText")
+            tryVerify(() => blocker.visible && row.text.test(blocker.text), 2000)
+            verify(!findChild(view, "reviewButton").enabled)
+            if (row.request !== undefined) compare(findChild(view, "requestText").visible, row.request)
+            verify(!calls.some(c => c.m === "zxmr_ui.openVault"))
+        }
+
+        // What the person can ask the curator: the request, with the cap.
+        function test_request_to_the_curator() {
+            const view = loaded("applicant", 1280, "operate/open")
+            tryVerify(() => findChild(view, "marketRow8").visible, 1000)
+            mouseClick(findChild(view, "marketRow8"))
+            const text = findChild(findChild(view, "requestText"), "fieldValue")
+            tryVerify(() => text.text !== "", 1000)
+            verify(text.text.indexOf(view.client.account) >= 0)
+            verify(/in market 8 with a cap of 100 XMR\./.test(text.text))
+            findChild(view, "capField").text = "2.5"
+            tryVerify(() => /cap of 2\.5 XMR/.test(text.text), 1000)
+            findChild(view, "capField").text = "x"
+            tryVerify(() => !findChild(view, "requestText").visible, 1000)
+        }
+
+        // The native token and a token: each is posted in its own units.
+        function test_collateral_options() {
+            const view = loaded("approved", 1280, "operate/open", fx => {
+                // market 6 lists a second collateral, a token
+                const m = fx.calls.records.market.find(r => r.id === 6)
+                m.approvals = m.approvals
+            })
+            tryVerify(() => findChild(view, "marketRow6").selected, 1000)
+            verify(findChild(view, "collateralOption0"))
+            verify(/LGO \(native\) · LEZ's native token/.test(findChild(view, "collateralOption0").text))
+            verify(/you hold 2,400 LGO/.test(findChild(view, "collateralOption0").text))
+            mouseClick(findChild(view, "marketRow1"))
+            tryVerify(() => findChild(view, "collateralOption1") !== null, 1000)
+            verify(/USDL · token/.test(findChild(view, "collateralOption0").text))
+            verify(/LGO \(native\)/.test(findChild(view, "collateralOption1").text))
+            mouseClick(findChild(view, "collateralOption1"))
+            findChild(view, "vaultAmountField").text = "1"
+            tryVerify(() => /secures up to/.test(findChild(view, "securedText").text), 1000)
+        }
+
+        // The backend's flow, state by state.
+        function test_open_flow_states_data() {
+            const flow = (step, state, extra) => Object.assign({ market: 6, step: step, state: state, wallet: "reserve-north", reserve: "r", error: "" }, extra || {})
+            return [
+                { tag: "unlocking", flow: flow("unlock", "waiting"), rows: ["wait", "todo", "todo"], notice: "" },
+                { tag: "sending", flow: flow("send", "working"), rows: ["done", "done", "now"], notice: "" },
+                { tag: "needs a grant", flow: flow("grant", "needs_grant", { error: "zxmr_module has no automation grant on reserve-north: grant it in the Monero wallet app" }),
+                  rows: ["done", "failed", "todo"], notice: "Nothing was signed or sent" },
+                { tag: "declined", flow: flow("unlock", "cancelled", { error: "cancelled" }), rows: ["failed", "todo", "todo"], notice: "Cancelled: nothing was signed or sent" },
+                { tag: "refused", flow: flow("send", "failed", { error: "NotApproved" }), rows: ["done", "done", "failed"], notice: "Not opened" },
+                { tag: "no wallet", flow: flow("unlock", "needs_wallet", { error: "no regtest wallet named x" }), rows: ["failed", "todo", "todo"], notice: "Open the reserve wallet first" },
+                { tag: "opened", flow: flow("done", "ok"), rows: ["done", "done", "done"], notice: "Vault opened" }
+            ]
+        }
+        function test_open_flow_states(row) {
+            const view = loaded("approved", 1280, "operate/open")
+            const calls = record(view)
+            view.client.backend.vaultJson = JSON.stringify(row.flow)
+            const steps = findChild(view, "vaultSteps")
+            tryVerify(() => steps.visible, 1000)
+            const rows = findAll(steps, i => i.tone !== undefined, []).map(t => ({ Done: "done", You: "wait", Now: "now", Stopped: "failed", Next: "todo" })[t.text])
+            compare(rows, row.rows)
+            const notice = findChild(view, "vaultNotice")
+            compare(notice.visible, row.notice !== "")
+            if (row.notice !== "") compare(notice.title, row.notice)
+            // Not twice: the form waits while the flow runs.
+            compare(findChild(view, "actionCard").visible, false)
+            if (row.flow.state === "ok") {
+                verify(calls.some(c => c.m === "get_config"))
+                press(findChild(view, "seeVaultButton"))
+                compare(calls.filter(c => c.m === "zxmr_ui.dismissVault").length, 1)
+            } else if (row.flow.state !== "working" && row.flow.state !== "waiting") {
+                press(findChild(view, "dismissVaultButton"))
+                compare(calls.filter(c => c.m === "zxmr_ui.dismissVault").length, 1)
+            }
+        }
+
+        function test_reserve_wallet_actions() {
+            const { view, calls } = loadedRecording("approved", 1280, "operate/open")
+            tryVerify(() => findChild(view, "walletOption_cold") !== null, 1000)
+            // The open wallet is chosen; its grant is in force.
+            tryVerify(() => findChild(view, "grantBadge").text === "Hot · zxmr_module may sign", 1000)
+            verify(!findChild(view, "unlockWalletButton").visible)
+            mouseClick(findChild(view, "walletOption_cold"))
+            tryVerify(() => findChild(view, "unlockWalletButton").visible, 1000)
+            compare(findChild(view, "unlockWalletButton").text, "Open cold in the Monero wallet app")
+            compare(findChild(view, "grantBadge").text, "Not granted")
+            press(findChild(view, "unlockWalletButton"))
+            compare(calls.filter(c => c.m === "zxmr_ui.unlockReserve").map(c => c.a), [["cold", "regtest"]])
+            press(findChild(view, "walletAppButton"))
+            compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 1)
+            press(findChild(view, "refreshWalletsButton"))
+            verify(calls.filter(c => c.m === "zxmr_ui.listReserveWallets").length >= 2)
+            // cold is not granted: the form says so.
+            findChild(view, "vaultAmountField").text = "100"
+            tryVerify(() => /no automation grant on cold/.test(findChild(view, "blockerText").text), 1000)
+            // Without the backend nothing goes to the wallet app.
+        }
+
+        function test_no_backend_blocks_the_opening() {
+            const view = loaded("approved", 1280, "operate/open")
+            findChild(view, "vaultAmountField").text = "100"
+            tryVerify(() => findChild(view, "reviewButton").enabled, 1000)
+            view.client.backendReady = false
+            tryVerify(() => /backend module is not running/.test(findChild(view, "blockerText").text), 1000)
+            verify(!findChild(view, "reviewButton").enabled)
+            verify(!findChild(view, "walletAppButton").enabled)
+            verify(!findChild(view, "refreshWalletsButton").enabled)
+        }
+
+        // Activities: what is due, with what can be done from here, then the history.
+        function test_activities_key_image() {
+            const { view, calls } = loadedRecording("keyimage", 1280, "operate/activities")
+            tryVerify(() => findChild(view, "act_keyimage_15") !== null, 1000)
+            compare(findChild(view, "nothingDue").visible, false)
+            // The reserve wallet is granted and open: the key image can be registered.
+            tryVerify(() => reason(view, "act_keyimage_15") === "", 2000)
+            confirm(view, "act_keyimage_15")
+            tryVerify(() => calls.some(c => c.m === "register_deposit_key_image"), 1000)
+            compare(calls.find(c => c.m === "register_deposit_key_image").a, [15, ""])
+        }
+
+        function test_activities_greyed_out_data() {
+            return [
+                { tag: "not granted", persona: "keyimage", name: "act_keyimage_15", text: /grant zxmr_module on it in the Monero wallet app/,
+                  tweak: fx => { fx.calls.wallet_automation.grants = [] } },
+                { tag: "granted, closed", persona: "keyimage", name: "act_keyimage_15", text: /grant zxmr_module on it/,
+                  tweak: fx => { fx.calls.wallet_automation.grants[0].open = false } },
+                { tag: "paying", persona: "operate", name: "act_pay_19", text: /operator node builds, sends and justifies the payment/ },
+                { tag: "waiting on the depositor", persona: "operate", name: "act_none_17", text: null }
+            ]
+        }
+        function test_activities_greyed_out(row) {
+            const view = loaded(row.persona, 1280, "operate/activities", row.tweak)
+            const calls = record(view)
+            tryVerify(() => findChild(view, row.name) !== null, 1000)
+            if (row.text === null) { verify(!findChild(view, row.name).visible); return }
+            const ask = findChild(view, row.name + "Ask")
+            tryVerify(() => !ask.enabled && row.text.test(reason(view, row.name)), 2000)
+            press(ask)
+            verify(!findChild(view, row.name + "Confirm").visible)
+            verify(!calls.some(c => c.m === "register_deposit_key_image"))
+        }
+
+        function test_activities_history() {
+            const view = loaded("minted", 1280, "operate/activities")
+            const card = findChild(view, "historyCard")
+            const rows = findAll(card, i => i.text !== undefined && /^#\d+ · /.test(String(i.text)), []).map(t => t.text)
+            compare(rows.length, 2)
+            verify(/^#14 · Minted/.test(rows[0]))
+            verify(/^#16 · Paid/.test(rows[1]))
+            // Another vault's: nothing yet.
+            const idle = loaded("operate", 1280, "operate/activities")
+            compare(findAll(findChild(idle, "historyCard"), i => i.text !== undefined && /^#\d+ · /.test(String(i.text)), []).length, 0)
+        }
+
+        // Parameters: what may change, each after a confirmation; the rest greyed out.
+        function test_parameters_terms() {
+            const view = loaded("operate", 1280, "operate/parameters")
+            const calls = record(view)
+            const fee = findChild(view, "paramFeeField"), bond = findChild(view, "paramBondField")
+            tryVerify(() => fee.text === "0.3" && bond.text === "5", 1000)
+            compare(reason(view, "saveTerms"), "These are the terms already.")
+            fee.text = "9"
+            tryVerify(() => /The bond must cover your fee/.test(reason(view, "saveTerms")), 1000)
+            verify(!findChild(view, "saveTermsAsk").enabled)
+            fee.text = "0.5"
+            tryVerify(() => reason(view, "saveTerms") === "", 1000)
+            confirm(view, "saveTerms")
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.find(c => c.m === "submit").a[0]), { op: "set_deposit_terms", vault: 4, terms: { bond_bps: 500, operator_fee_bps: 50 } })
+        }
+
+        function test_parameters_accepting_and_exit() {
+            const view = loaded("operate", 1280, "operate/parameters")
+            const calls = record(view)
+            compare(findChild(view, "toggleAcceptingAsk").text, "Close to deposits")
+            confirm(view, "toggleAccepting")
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.pop().a[0]), { op: "set_accepting_deposits", vault: 4, accepting: false })
+            // Leaving: the notice is said before the second click.
+            press(findChild(view, "leaveVaultAsk"))
+            tryVerify(() => findChild(view, "leaveVaultDetail").visible, 1000)
+            verify(/must owe nothing within 4 days/.test(findChild(view, "leaveVaultDetail").text))
+            press(findChild(view, "leaveVaultCancel"))
+            verify(!findChild(view, "leaveVaultConfirm").visible)
+            confirm(view, "leaveVault")
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.pop().a[0]), { op: "leave", vault: 4 })
+        }
+
+        function test_parameters_greyed_out() {
+            const view = loaded("operate", 1280, "operate/parameters")
+            const calls = record(view)
+            // It owes zXMR: closing waits for holders.
+            verify(!findChild(view, "closeVaultAsk").enabled)
+            verify(/still owes .* XMR/.test(reason(view, "closeVault")))
+            press(findChild(view, "closeVaultAsk"))
+            verify(!findChild(view, "closeVaultConfirm").visible)
+            // Fixed at opening, or the curator's.
+            verify(/Only the curator changes a cap/.test(findChild(view, "capReason").text))
+            compare(findChild(findChild(view, "reserveField"), "fieldValue").text, view.client.vault(4).reserve_address)
+            // The curator's changes waiting on the timelock, with when each takes effect.
+            const pending = findChild(view, "pendingCard")
+            verify(!findChild(view, "noPending").visible)
+            verify(findAll(pending, i => /takes effect in/.test(String(i.text || "")), []).length >= 1)
+            verify(!calls.some(c => c.m === "submit"))
+        }
+
+        function test_parameters_of_a_vault_that_left() {
+            const view = loaded("operate", 1280, "operate/parameters", fx => {
+                const v = fx.calls.records.vault.find(r => r.id === 4)
+                v.exit = { kind: "Leaving", deadline: fx.now + 3600000, params: fx.calls.records.market[0].params }
+                v.accepting_deposits = false
+            })
+            tryVerify(() => /already winding down/.test(reason(view, "leaveVault")), 1000)
+            tryVerify(() => /cannot reopen/.test(reason(view, "toggleAccepting")), 1000)
+            verify(!findChild(view, "toggleAcceptingAsk").enabled)
+            verify(/frozen for it/.test(findAll(findChild(view, "pendingCard"), i => /frozen/.test(String(i.text || "")), [])[0].text))
+        }
+
+        function test_parameters_closing_an_idle_vault() {
+            const view = loaded("operate", 1280, "operate/parameters", fx => {
+                const v = fx.calls.records.vault.find(r => r.id === 4)
+                Object.assign(v, { issued: 0, to_be_issued: 0, unpaid: 0, to_be_redeemed: 0, to_be_received: 0, handing_over: 0 })
+            })
+            const calls = record(view)
+            tryVerify(() => reason(view, "closeVault") === "", 1000)
+            confirm(view, "closeVault")
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.pop().a[0]), { op: "close_vault", vault: 4 })
+        }
+
+        // Balances: collateral to add, and to withdraw within the secure ratio; fees; the reserve.
+        function test_balances_collateral() {
+            const view = loaded("operate", 1280, "operate/balances")
+            const calls = record(view)
+            const v = view.client.vault(4), m = view.client.market(1)
+            const value = n => findChild(findChild(view, n), "fieldValue").text
+            compare(value("collateralNow"), view.client.collateral(m, 0, v.collateral))
+            const free = Z.maxWithdraw(v, m)
+            compare(value("collateralFree"), view.client.collateral(m, 0, String(Math.floor(free))))
+            // Withdraw more than the secure ratio lets go.
+            const take = findChild(view, "takeField")
+            take.text = "20000"
+            tryVerify(() => /The secure ratio \(.*\) needs .* at most .* can leave/.test(reason(view, "withdrawCollateral")), 1000)
+            verify(!findChild(view, "withdrawCollateralAsk").enabled)
+            take.text = "1"
+            tryVerify(() => reason(view, "withdrawCollateral") === "", 1000)
+            confirm(view, "withdrawCollateral")
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.pop().a[0]), { op: "withdraw_collateral", vault: 4, amount: "1000000" })
+            // The answer clears the form.
+            tryVerify(() => take.text === "", 1000)
+            // Add: no more than the account holds (1,250 USDL).
+            const add = findChild(view, "addField")
+            add.text = "2000"
+            tryVerify(() => /Your account holds 1,250 USDL/.test(reason(view, "addCollateral")), 1000)
+            add.text = "10"
+            tryVerify(() => reason(view, "addCollateral") === "", 1000)
+            confirm(view, "addCollateral")
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.pop().a[0]), { op: "add_collateral", vault: 4, amount: "10000000" })
+        }
+
+        function test_balances_spend_report_blocks_a_withdrawal() {
+            const view = loaded("operate", 1280, "operate/balances", fx => { fx.calls.records.vault.find(r => r.id === 4).open_challenges = 1 })
+            findChild(view, "takeField").text = "1"
+            tryVerify(() => /reported spend is open/.test(reason(view, "withdrawCollateral")), 1000)
+            verify(!findChild(view, "withdrawCollateralAsk").enabled)
+        }
+
+        function test_balances_fees_and_reserve() {
+            const view = loaded("minted", 1280, "operate/balances")
+            const calls = record(view)
+            const earned = findChild(findChild(view, "feesEarned"), "fieldValue").text
+            verify(earned !== "" && earned.indexOf("0.00") < 0 || earned !== "")
+            verify(!findChild(view, "withdrawFees").enabled)
+            verify(/nothing to withdraw/.test(findChild(view, "withdrawFeesReason").text))
+            const rec = loadedRecording("operate", 1280, "operate/balances")
+            const op = rec.view
+            const opCalls = rec.calls
+            compare(findChild(findChild(op, "feesEarned"), "fieldValue").text, "0.00 USDL")
+            // The reserve as the wallet reports it, beside what the program registered.
+            tryVerify(() => findChild(findChild(op, "reserveReported"), "fieldValue").text === "4102.5 XMR (4100 spendable) in reserve-north", 1000)
+            verify(/410,?200 XMR|in 3 outputs/.test(findChild(findChild(op, "reserveRegistered"), "fieldValue").text))
+            tryVerify(() => opCalls.some(c => c.m === "zxmr_ui.readReserveBalance"), 1000)
+            compare(opCalls.find(c => c.m === "zxmr_ui.readReserveBalance").a, ["reserve-north"])
+            press(findChild(op, "readReserveBalance"))
+            compare(opCalls.filter(c => c.m === "zxmr_ui.readReserveBalance").length >= 2, true)
+        }
+
+        function test_balances_reserve_not_found() {
+            const view = loaded("operate", 1280, "operate/balances", fx => { fx.walletApp.reserve.wallets[0].address = "" })
+            tryVerify(() => /not known/.test(findChild(findChild(view, "reserveReported"), "fieldValue").text), 1000)
+            verify(!findChild(view, "readReserveBalance").enabled)
+            verify(/None of the Monero wallet app's wallets/.test(findChild(view, "readBalanceReason").text))
+        }
+
+        // A second vault: one page shows one, the picker moves between them.
+        function test_vault_picker() {
+            const view = loaded("operate", 1280, "operate/parameters", fx => {
+                const copy = JSON.parse(JSON.stringify(fx.calls.records.vault.find(r => r.id === 4)))
+                copy.id = 30
+                copy.market = 5
+                copy.collateral_index = 0
+                fx.calls.records.vault.push(copy)
+            })
+            const picker = findChild(view, "parametersPickerBox")
+            tryVerify(() => picker.visible, 1000)
+            compare(picker.model.length, 2)
+            compare(findChild(view, "closeVaultAsk").parent.parent !== null, true)
+            picker.activated(1)
+            tryVerify(() => view.client.vault(30) !== null && findChild(findChild(view, "reserveField"), "fieldValue").text !== "", 1000)
         }
 
         function init() {
