@@ -2757,7 +2757,11 @@
         "lez_core": "lez_core",
         "logos-module-builder": "logos-module-builder",
         "monero_node_module": "monero_node_module",
-        "monero_wallet_core_module": "monero_wallet_core_module"
+        "monero_wallet_core_module": "monero_wallet_core_module",
+        "tor_module": [
+          "monero_node_module",
+          "tor_module"
+        ]
       }
     },
     "rust-overlay": {

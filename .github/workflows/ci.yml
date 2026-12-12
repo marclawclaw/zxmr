@@ -73,6 +73,30 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --locked --features zxmr-monero/sim,zxmr-monero/randomx,zxmr-core/sim
 
+  module:
+    # zxmr_module's Rust core (module/rust-lib, its own crate), without the
+    # Logos glue: lints and unit tests, then end to end against regtest
+    # monerod and monero-wallet-rpc with the programs' accounts in memory.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: module/rust-lib
+      - name: The Logos SDK source the crate's manifest names (module/flake.lock's)
+        run: |
+          rev=$(python3 -c 'import json; print(json.load(open("module/flake.lock"))["nodes"]["logos-rust-sdk"]["locked"]["rev"])')
+          git clone -q https://github.com/logos-co/logos-rust-sdk module/logos-rust-sdk-src
+          git -C module/logos-rust-sdk-src checkout -q "$rev"
+      - run: cargo fmt --manifest-path module/rust-lib/Cargo.toml --check
+      - run: cargo clippy --manifest-path module/rust-lib/Cargo.toml --no-default-features --all-targets --locked -- -D warnings
+      - run: cargo test --manifest-path module/rust-lib/Cargo.toml --no-default-features --locked
+      - run: tools/install-monero.sh "$HOME/monero" && echo "$HOME/monero" >> "$GITHUB_PATH"
+      - run: cargo test --manifest-path module/rust-lib/Cargo.toml --no-default-features --locked --test regtest -- --ignored
+
   logosctl:
     # zxmr_module inside a real Logos core (module/e2e/logosctl.sh): logosctl
     # 0.4.0 (release, checked against its SHA-256) installs monero_node_module

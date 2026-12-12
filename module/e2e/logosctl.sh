@@ -17,7 +17,9 @@
 #   on it, approves an operator, sets a price, registers a vault (the reserve
 #   wallet signs), requests a deposit, relays the headers, proves the payment
 #   (the depositor wallet's transaction key) and registers its key image (the
-#   reserve wallet's signed key image): zXMR is minted.
+#   reserve wallet's signed key image): zXMR is minted. Then it lists the
+#   records (`records`, `list`) and reads the token and the depositor's
+#   balance (`token`).
 #
 # Inputs (environment). The modules come one of two ways:
 #   MODULES     a modules tree (`nix build ./module#e2e`: zxmr_module and its dependencies,
@@ -329,7 +331,8 @@ EOF
     || die "attestation_choice differs from the setup's: $choice"
   echo "ok: attestation_choice names the deployed attestation" >&2
   check "market opened" "$(zxmr submit "str:$open")" 'r == {"id": 1}'
-  approve=$(python3 -c 'import json,sys; me=list(bytes.fromhex(sys.argv[1])); print(json.dumps({"op":"propose","market":1,"change":{"ApproveOperator":{"operator":me,"cap":1000000000000000}}}))' "$ME")
+  # Accounts may go as hex and amounts as decimal strings, as records come.
+  approve="{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"$ME\",\"cap\":\"1000000000000000\"}}}"
   change=$(zxmr submit "str:$approve")
   check "approval proposed" "$change" '"id" in r'
   # A change executes in the timelock (30 s) after `executable_at`; the module
@@ -396,6 +399,13 @@ if [ "$LEZ" = 1 ]; then
   check "vault issued 1.5 zXMR" "$v" 'int(r["issued"]) == 1500000000000'
   d=$(zxmr get deposit "$DEPOSIT")
   echo "deposit $d" >&2
+
+  log "zxmr_module: lists and the token"
+  records=$(zxmr records)
+  check "records list market 1 and the vault" "$records" "[m['id'] for m in r['market']] == [1] and [v['id'] for v in r['vault']] == [$VAULT]"
+  check "list vault" "$(zxmr list vault)" "[v['id'] for v in r] == [$VAULT] and r[0]['reserve_address'] == '$RESERVE' and r[0]['operator'] == '$ME'"
+  token=$(zxmr token 1 str:)
+  check "the depositor holds 1.5 zXMR-1" "$token" "r['holdingExists'] and r['balance'] == '1500000000000' and r['supply'] == '1500000000000' and r['name'] == 'zXMR market 1'"
 fi
 
 log "all checks passed"
