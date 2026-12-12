@@ -96,6 +96,7 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+trap 'exit 143' TERM INT
 
 # spawn <name> <command...>: in the background, logging to $work/<name>.log, its
 # PID in $work/<name>.pid; with ZXMR_E2E_DEMO=1 in a session of its own, so it
@@ -347,8 +348,17 @@ EOF
 
   export LEE_WALLET_HOME_DIR=$work/lez-wallet LEE_WALLET_PASSWORD=
   mkdir -p "$LEE_WALLET_HOME_DIR"
-  sed "s/127.0.0.1:3040/127.0.0.1:$SEQ_PORT/" "$LEZ_SRC/lez/wallet/configs/debug/wallet_config.json" \
-    > "$LEE_WALLET_HOME_DIR/wallet_config.json"
+  # The debug config waits 30 s between polls for a transaction, so each one
+  # (a program deploy is one per 96 KiB) takes 30 s: poll every second instead.
+  python3 - "$LEZ_SRC/lez/wallet/configs/debug/wallet_config.json" "$LEE_WALLET_HOME_DIR/wallet_config.json" \
+    "http://127.0.0.1:$SEQ_PORT" << 'EOF'
+import json, sys
+c = json.load(open(sys.argv[1]))
+c["sequencer"]["sequencer_addr"] = sys.argv[3]
+c["seq_poll_timeout"] = "1s"
+c["seq_tx_poll_max_blocks"] = 300
+json.dump(c, open(sys.argv[2], "w"), indent=2)
+EOF
   # A test account the local genesis funds: the payer, and the module's account.
   "$LEZ_WALLET" account import public --secret 10a26a9aec7d34b82364eeae45c5294dbb0a764b000b94eeb9b58511dc487c4d \
     > "$work/import.log" 2>&1
