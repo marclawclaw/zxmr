@@ -22,9 +22,10 @@
 #   --bare     only the chains and the programs, for doing the rest from the
 #              app: monerod and the sequencer, the five programs deployed
 #              (immutable; the price feed's too, with no feed in it), the
-#              FraudProof attestation initialized and the bridge too, the LEZ account and a second one funded with
-#              native tokens, regtest XMR in the depositor and reserve
-#              wallets, a block every --interval seconds. No relaying (start
+#              FraudProof attestation initialized and the bridge too, the
+#              LEZ account and a second one funded with native tokens,
+#              regtest XMR in the depositor and reserve wallets, a block
+#              every --interval seconds. No relaying (start
 #              it from the Relay pages), no price feed, market, vault or
 #              deposit: in the app, relay headers, create a feed (Relay →
 #              Oracle), then open a market naming it (Curate).

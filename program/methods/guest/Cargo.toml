@@ -23,6 +23,11 @@ borsh = "1.5"
 
 [profile.release]
 overflow-checks = true
+# One codegen unit, link-time optimized: the bridge's ELF must fit LEZ's
+# program loader (20 segments of 96 KiB, `MAX_PROGRAM_SEGMENTS`), and the
+# feed reads took it past that without these.
+lto = true
+codegen-units = 1
 
 # risc0's accelerated field arithmetic, as LEZ v0.4.1's own guests use: about
 # 3.5x cheaper curve operations (program/cycles measures them). risc0's
