@@ -82,6 +82,20 @@ their strings on the configured network. `u64`s stay numbers.
   holder, definition); the supply and balance are read from the token
   program's accounts (`token_core::TokenState`, mirrored as `TokenState`),
   `null` and `"0"` while they do not exist.
+* Collateral: a market's collateral specs (in `get`, `list`, `records`)
+  carry `asset`, what the collateral is: `{ "kind": "native" }` for LEZ's
+  native token, `{ "kind": "token", "definition": … }` for a token of the
+  token program. The native token's id is all zeros (`NATIVE_TOKEN`, the
+  native token program's id); an instruction may name it as `"native"` in a
+  `token` field, e.g. `ListCollateral`'s.
+  `collateral(market, index, holder)`: `{ market, index, asset, holder,
+  holding, balance, escrow, escrowBalance }` for `holder` (hex) or, if
+  empty, the configured account. For a token, `holding` is the holder's
+  associated holding and the balances are the token program's; for the
+  native token, `holding` is `null` and both balances are native balances,
+  read with `lez_core`'s `get_balance` (an account it cannot read falls back
+  to its native token program state through `get_account_public`). The
+  escrow is the market's (`program/README.md`, Tokens).
 
 ## The wallet module's calls
 
@@ -211,7 +225,8 @@ token effects. The transaction then declares:
   attestation program;
 * every token and ATA actor the effects reach
   (`TokenPrograms::effects(..).actors()`), with the caller's `(caller, ATA)`
-  actor signing when it locks collateral or burns zXMR.
+  actor signing when it locks token collateral or burns zXMR, and its
+  `(caller, native token program)` actor when it locks native collateral.
 
 The module reads the market's attestation itself, through `lez_core`, for
 these dry runs: its root and records are claims of the bridge's

@@ -73,7 +73,7 @@ generic call):
 
 | Module | Methods |
 |---|---|
-| `zxmr_module` | `get_config`, `state`, `records`, `token`, `wallet_automation`, `verification`, `configure`, `submit`, `prove_deposit` (its wallet password empty) |
+| `zxmr_module` | `get_config`, `state`, `records`, `token`, `collateral`, `wallet_automation`, `verification`, `configure`, `submit`, `prove_deposit` (its wallet password empty) |
 | `monero_attestation_module` (v0.3.x) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge`, `place` (Headers: where it places a block's miner transaction) |
 | `monero_node_module` | `get_node_config`, `set_node_config`, `get_info` (Settings, the Monero node; Headers); `raw_json_rpc` for `get_block_headers_range` only, `{ start_height, end_height }`, at most 20 headers (Headers) |
 
@@ -161,7 +161,9 @@ Reads go to the modules on start and on ⟳: `get_config`, `state`, then
 `monero_attestation_module`'s `get_config` and, with an attestation
 configured there, `attestation("")` (its root, `program` and `configHash`),
 then `records` (every market, vault, deposit, redemption and handover, in one
-call), then `token(market, "")` for each market. Records
+call), then `token(market, "")` for each market, then `collateral(market,
+index, "")` for each listed collateral (your balance of it and the market's
+escrow; LEZ's native token's balances are LEZ's own). Records
 come with accounts and hashes in hex, Monero addresses as strings and u128
 amounts as decimal strings; a redemption's address goes back as the string
 typed (checked here first). Writes wait for their block, then the view reads
@@ -172,11 +174,11 @@ again.
 | Role · page | Screen | zxmr_module calls | From the fixture only (Gaps) |
 |---|---|---|---|
 | Use · Markets | every market | `state`, `records` (markets, vaults); `monero_attestation_module.attestation("")` for the header status | relaying column |
-| Use · Markets | a market: whether it reads the verified attestation, choose an operator, mint | `records`, `verification` (its market check, under the title); `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
+| Use · Markets | a market: whether it reads the verified attestation, choose an operator, mint | `records`, `verification` (its market check, under the title); `collateral` (your balance of the vault's collateral, beside the bond); `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
 | Use · zXMR Balances | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
 | Use · Mint | the list, and a deposit's tracker: Pay from my Monero wallet and its steps, or a payment from another wallet | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`, then `prove_deposit` with the key); `prove_deposit` (txid, tx key, no password) for another wallet; `submit` `claim_deposit_default` once the operator is late | — |
 | Use · Redeem | burn for XMR | `records`, `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
-| Operate · My vault | your vault, and whether its reserve wallet is automated | `records` (your vaults, their requests); `wallet_automation` (read for operators only); `monero.accounts.manage` (Grant / Revoke) | node log, gas, duty key |
+| Operate · My vault | your vault, and whether its reserve wallet is automated | `records` (your vaults, their requests); `collateral` (your balance of its collateral); `wallet_automation` (read for operators only); `monero.accounts.manage` (Grant / Revoke) | node log, gas, duty key |
 | Curate · My market | your market | `records` (your markets, vaults, pending changes) | node status, relaying, fees earned |
 | Relay · Headers | Monero's tip ("mined X ago") and the attested tip ("included X ago": the attestation's clock, `stalls.advanced_at`, when the tip last moved on LEZ); Verified optimistically, by fraud proofs, with the challenge window, or Devnet mode; the last ten heights, Monero's hash beside the attested one, green when they match, red with a link to Disputes when they differ or a forged claim sits there; the deepest reorg followed (`max_fork_depth`), evidence kept; the attestation and its Program check; relay gaps (the stall history), when any; with none configured, an empty state and Open Settings | `monero_node_module`: `get_info`, `raw_json_rpc("get_block_headers_range")`; `monero_attestation_module`: `get_config`, `attestation("")` (the tip and its parent, `programCheck`), `place("", miner tx)` for each lower height, `suspicious_headers("")` | every pending claim and its window (the module lists only the false ones); the attestation's hash at a height (asked of `place` instead) |
 | Relay · Disputes | the claims the module finds false, each with Challenge; ongoing disputes (round, deadline); past outcomes; Devnet mode on an `Unchecked` attestation | `suspicious_headers("")`, `disputes()`, `challenge("", claim)` (v0.3.0) | relayers, stakes |
@@ -192,8 +194,11 @@ real build says "not available yet" where these would go; the fixture
 (`tests/fixtures/demo.json`, `extras`) fills them in for screenshots only.
 
 1. **Symbols and decimals.** `CollateralSpec` names a collateral token by id
-   only, so amounts show as raw units. LEZ keeps no symbol for any token: it
-   names a market's zXMR `zXMR market N`, and the view calls it `zXMR-N`.
+   only, so a token's amounts show as raw units. LEZ keeps no symbol for any
+   token: it names a market's zXMR `zXMR market N`, and the view calls it
+   `zXMR-N`. LEZ's native token (`asset: { kind: "native" }`, id all zeros)
+   is the exception: the view shows it as `LGO (native)`, 9 decimals, as
+   LEZ's wallet shows it.
 2. **Names.** No registry names curators or operators: accounts show as hex.
 3. **Price feed.** No oracle: a market's price is whatever its feed account
    last set (`SetPrice`). The view shows its age and says when it is too old

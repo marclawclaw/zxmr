@@ -195,6 +195,7 @@ Page {
             Repeater {
                 model: page.quote ? [
                     [qsTr("Bond locked now"), page.client.collateral(page.market, page.vault.collateral_index, page.quote.bond)],
+                    [qsTr("Your %1").arg(page.client.collateralName(page.market, page.vault.collateral_index)), page.client.balanceOf(page.market, page.vault.collateral_index) || qsTr("not read")],
                     [qsTr("Operator fee (%1)").arg(Z.bps(page.vault.terms.operator_fee_bps)), page.client.collateral(page.market, page.vault.collateral_index, page.quote.fee)],
                     [qsTr("Curator fee (%1)").arg(Z.bps(page.market.params.curator_fee_bps)), page.client.collateral(page.market, page.vault.collateral_index, page.quote.curatorFee)],
                     [qsTr("Pay within"), Z.duration(page.market.params.deposit_period)],

@@ -257,7 +257,12 @@ Page {
             title: qsTr("Needs your owner key")
             subtitle: qsTr("Signed on this device, never on the node. Not in this version: use zxmr_module's submit for now.")
             OwnerAction { title: qsTr("Deposit terms"); value: page.vault ? qsTr("bond %1 · fee %2").arg(Z.bps(page.vault.terms.bond_bps)).arg(Z.bps(page.vault.terms.operator_fee_bps)) : "" }
-            OwnerAction { title: qsTr("Add or withdraw collateral"); value: page.vault && page.market ? page.client.collateral(page.market, page.vault.collateral_index, page.vault.collateral) : "" }
+            OwnerAction {
+                title: qsTr("Add or withdraw collateral")
+                readonly property string held: page.vault && page.market ? page.client.balanceOf(page.market, page.vault.collateral_index) : ""
+                value: page.vault && page.market ? page.client.collateral(page.market, page.vault.collateral_index, page.vault.collateral)
+                                                   + (held ? qsTr(" · %1 in your account").arg(held) : "") : ""
+            }
             OwnerAction { title: qsTr("Close to deposits or leave"); value: page.vault ? (page.vault.accepting_deposits ? qsTr("open") : qsTr("closed")) : "" }
         }
     }

@@ -40,14 +40,14 @@ use zxmr_core::{
         tx::{Tx, TxEvidence},
         Hash,
     },
-    reserve_message, spend_message, AccountId, AttestationChoice, CollateralIndex, Deposit, DepositTerms, Handover,
-    HandoverId, Instruction, Market, MarketId, Program, Redemption, RequestId, Returned, SpendOutputUse, Vault,
-    VaultId,
+    reserve_message, spend_message, AccountId, AttestationChoice, CollateralAsset, CollateralIndex, Deposit,
+    DepositTerms, Handover, HandoverId, Instruction, Market, MarketId, Program, Redemption, RequestId, Returned,
+    SpendOutputUse, Vault, VaultId,
 };
 pub use zxmr_program_types::{attestation::AttestationHead, state_account, DryRun, Root};
 use zxmr_program_types::{
     dry_run, is_chain_key, record_account,
-    tokens::{zxmr_definition, zxmr_name},
+    tokens::{escrow, zxmr_definition, zxmr_name, NATIVE_TOKEN_PROGRAM},
     Message, State,
 };
 
@@ -89,6 +89,13 @@ pub trait Lez {
     /// for a failed read alike (no wallet open, any wallet error): a reader
     /// that must tell them apart treats `Null` as unread.
     fn account(&self, id: &str) -> Result<Value>;
+    /// A public account's balance of LEZ's native token. By default its
+    /// actor state under the native token program, read with
+    /// [`Lez::account`] ([`native_balance_of`]); the glue asks `lez_core`'s
+    /// `get_balance`.
+    fn native_balance(&self, id: &str) -> Result<u128> {
+        native_balance_of(&self.account(id)?)
+    }
     /// The time to date a message with, in milliseconds: the wall clock
     /// [`CLOCK_MARGIN_MS`] back, so the block that includes it is stamped
     /// after it.
@@ -259,6 +266,54 @@ impl Kind {
             other => return Err(format!("unknown kind {other:?}")),
         })
     }
+}
+
+/// The native balance in an account as [`Lez::account`] returns it: its
+/// actor state under the native token program, a `u128` little-endian (no
+/// state: none).
+pub fn native_balance_of(account: &Value) -> Result<u128> {
+    let program = hex::encode(NATIVE_TOKEN_PROGRAM);
+    let Some(state) = account["actor_states"]
+        .as_array()
+        .and_then(|s| s.iter().find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&program))))
+    else {
+        return Ok(0);
+    };
+    let data = hex::decode(str_field(state, "data")?).map_err(|e| e.to_string())?;
+    match data.len() {
+        0 => Ok(0),
+        16 => Ok(u128::from_le_bytes(data.try_into().expect("16 bytes"))),
+        n => Err(format!("native balance: {n} bytes")),
+    }
+}
+
+/// A market's collateral, as a holder and the market see it: what it is, the
+/// holder's balance of it and the market's escrow of it
+/// ([`Zxmr::collateral`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollateralBalance {
+    /// The market.
+    pub market: MarketId,
+    /// Its place in the market's list.
+    pub index: CollateralIndex,
+    /// LEZ's native token, `{ "kind": "native" }`, or a token,
+    /// `{ "kind": "token", "definition": … }`.
+    pub asset: CollateralAsset,
+    /// The holder asked about.
+    pub holder: AccountId,
+    /// For a token, the holder's associated holding of it, which may not
+    /// exist yet; none for the native token, which an account holds itself.
+    pub holding: Option<AccountId>,
+    /// The holder's balance: its native balance (`lez_core`'s
+    /// `get_balance`), or its holding's (0 without one).
+    pub balance: u128,
+    /// The market's escrow of it: a PDA of the bridge, holding the token, or
+    /// the native token as its own balance.
+    pub escrow: AccountId,
+    /// What the escrow holds: the market's stakes, vault collateral and bonds
+    /// in it.
+    pub escrow_balance: u128,
 }
 
 /// A market's zXMR token: where it is on LEZ and a holder's balance.
@@ -758,6 +813,55 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         })
     }
 
+    /// Collateral `index` of `market`: LEZ's native token or a token,
+    /// `holder`'s balance of it (the configured account if `None`) and the
+    /// market's escrow of it.
+    pub fn collateral(
+        &self,
+        market: MarketId,
+        index: CollateralIndex,
+        holder: Option<AccountId>,
+    ) -> Result<CollateralBalance> {
+        let program = self.config.program()?;
+        let token = self
+            .read(|p| p.bridge.market(market).map(|m| m.collaterals.get(usize::from(index)).map(|c| c.spec.token)))?
+            .ok_or_else(|| format!("unknown market {market}"))?
+            .ok_or_else(|| format!("market {market} has no collateral {index}"))?;
+        let holder = match holder {
+            Some(h) => h,
+            None => self.config.account_id()?,
+        };
+        let asset = CollateralAsset::of(&token);
+        let escrow = escrow(&program, market, &token);
+        let (holding, balance, escrow_balance) = match asset {
+            CollateralAsset::Native => {
+                (None, self.lez.native_balance(&hex::encode(holder))?, self.lez.native_balance(&hex::encode(escrow))?)
+            }
+            CollateralAsset::Token { definition } => {
+                let tokens = self.root()?.tokens;
+                let holding = tokens.ata_holding(&holder, &definition);
+                (
+                    Some(holding),
+                    self.holding_balance(&holding, &definition)?,
+                    self.holding_balance(&escrow, &definition)?,
+                )
+            }
+        };
+        Ok(CollateralBalance { market, index, asset, holder, holding, balance, escrow, escrow_balance })
+    }
+
+    /// The balance of the token program holding `holding` of `definition`
+    /// (0 if it does not exist).
+    fn holding_balance(&self, holding: &AccountId, definition: &AccountId) -> Result<u128> {
+        let token = self.root()?.tokens.token;
+        match self.actor_state(holding, &token)?.map(|d| borsh::from_slice(&d)).transpose() {
+            Ok(Some(TokenState::Holding { definition_id, balance })) if definition_id == *definition => Ok(balance),
+            Ok(Some(_)) => Err("the holding is not one of this token".into()),
+            Ok(None) => Ok(0),
+            Err(e) => Err(format!("token state: {e}")),
+        }
+    }
+
     fn address(&self, s: &str) -> Result<Address> {
         Address::parse(self.config.address_network()?, s).map_err(|e| format!("address: {e:?}"))
     }
@@ -775,8 +879,15 @@ pub fn instruction_from_json(json: &str, network: Network) -> Result<Instruction
 }
 
 /// Turn hex back into bytes, address strings into addresses and decimal
-/// strings that fit 64 bits into numbers (a `u128` amount takes either).
+/// strings that fit 64 bits into numbers (a `u128` amount takes either). A
+/// collateral `token` may also be `"native"`, LEZ's native token
+/// ([`zxmr_core::NATIVE_TOKEN`]).
 fn unview(v: &mut Value, network: Network) {
+    if let Value::Object(m) = v {
+        if let Some(t) = m.get_mut("token").filter(|t| t.as_str() == Some("native")) {
+            *t = Value::Array(zxmr_core::NATIVE_TOKEN.iter().map(|&b| Value::from(b)).collect());
+        }
+    }
     match v {
         Value::String(s) => {
             if s.len() >= 64 && s.len() % 2 == 0 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -916,6 +1027,46 @@ mod tests {
         assert_eq!(Evidence::from_reply(&reply, &txid), Ok(e));
         assert!(Evidence::from_reply(&reply, &"00".repeat(32)).is_err());
         assert!(Evidence::from_reply(&serde_json::json!({ "height": 7 }), &txid).is_err());
+    }
+
+    #[test]
+    fn native_balances_decode_from_the_native_token_programs_state() {
+        let program = "00".repeat(32);
+        let account = |data: &str| {
+            serde_json::json!({ "nonce": "1", "actor_states": [
+                { "program": "ab".repeat(32), "data": "01" },
+                { "program": program, "data": data },
+            ] })
+        };
+        let amount = 1_234_567_890_123u128;
+        assert_eq!(native_balance_of(&account(&hex::encode(amount.to_le_bytes()))), Ok(amount));
+        assert_eq!(native_balance_of(&account("")), Ok(0));
+        assert_eq!(native_balance_of(&Value::Null), Ok(0));
+        assert!(native_balance_of(&account("0102")).is_err());
+    }
+
+    #[test]
+    fn a_collateral_token_may_be_native() {
+        let spec = |token| zxmr_core::CollateralSpec {
+            token,
+            feed: [2; 32],
+            secure_ratio_bps: 15_000,
+            liquidation_ratio_bps: 12_000,
+        };
+        let ix = |token| Instruction::Propose { market: 1, change: zxmr_core::Change::ListCollateral(spec(token)) };
+        let native = ix(zxmr_core::NATIVE_TOKEN);
+        // As records show a spec: the token, and what it is.
+        let viewed = view::to_json(&native, None).unwrap();
+        let shown = &viewed["change"]["ListCollateral"];
+        assert_eq!(shown["token"], "00".repeat(32));
+        assert_eq!(shown["asset"], serde_json::json!({ "kind": "native" }));
+        let token = view::to_json(&ix([9; 32]), None).unwrap();
+        let shown = &token["change"]["ListCollateral"]["asset"];
+        assert_eq!(*shown, serde_json::json!({ "kind": "token", "definition": "09".repeat(32) }));
+        // Read back, with the asset or without; the token as hex or "native".
+        assert_eq!(instruction_from_json(&viewed.to_string(), Network::Mainnet).unwrap(), native);
+        let json = r#"{"op":"propose","market":1,"change":{"ListCollateral":{"token":"native","feed":"0202020202020202020202020202020202020202020202020202020202020202","secure_ratio_bps":15000,"liquidation_ratio_bps":12000}}}"#;
+        assert_eq!(instruction_from_json(json, Network::Mainnet).unwrap(), native);
     }
 
     #[test]
