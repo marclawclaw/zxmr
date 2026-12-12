@@ -103,6 +103,18 @@ Market {
   obligations over. While a feed is quiet, default claims use its last price
   (capped at the vault's collateral), and handover bonds need no price, so
   its vaults are not stranded; liquidations wait for a fresh price.
+
+  **A testnet's feed.** The program only checks that the price is posted by
+  the account the curator named, so on a devnet or testnet that account can be
+  a person's, posting a price they type in. `zxmr_module` has this as its
+  testnet oracle (Relay → Oracle in the app): it lists the collateral whose
+  feed the module's account is, posts a price (`SetPrice`), and, if asked,
+  posts it again before it goes stale (at half of `max_price_age` by default).
+  It is **testnet only**: the price is one person's word, not a market's,
+  and a market that holds anything of value needs a real oracle (see the open
+  question below). To use it, a curator names the oracle account as the feed
+  when it lists a collateral, or points an existing one at it with
+  `Change::SetFeed`.
 * **Listing and retiring collateral.** Listing a token is timelocked. Retiring
   one takes effect at once: vaults backed by it take no more deposits, and no
   new vault may post it. It sets no deadline; to force those vaults to wind
@@ -560,6 +572,8 @@ liquidation into a theft liquidation, with no cap.
 ## Open questions
 
 * **Price feeds on LEZ.** The only oracle program today derives prices from LEZ
-  AMM pools; there is no feed for XMR. Each collateral token needs one.
+  AMM pools; there is no feed for XMR. Each collateral token needs one. (For a testnet,
+  `zxmr_module`'s manual feed posts a typed-in price; it is not an answer to
+  this.)
 * **One token per market, or a wrapper** that turns several markets' zXMR into
   one token for exchanges, at the cost of sharing their risk again?

@@ -513,6 +513,8 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   claims fall back on the last price (capped at the vault's collateral),
   handover bonds need no price, and the curator can point the token at a new
   feed through the timelock. Liquidation still needs a fresh price.
+  For a testnet, `zxmr_module` can post a price its operator types in
+  (testnet only, not a market price).
 * **Cost.** With risc0's accelerated curve arithmetic, a payment proof costs
   about 2.7M cycles in the RISC Zero executor and a key image proof 3.1M,
   against a cap of 10M per transaction (`program/README.md`, "Cycles of the
@@ -926,6 +928,14 @@ logic it runs.
   value plus `penalty_bps`, from collateral at its token's feed price, capped
   at the vault's collateral. If the feed has gone quiet, the last price it set
   is used: a dead feed must not let an operator ignore what it owes.
+* **A testnet price feed (testnet only):** there is no XMR price feed on LEZ
+  yet, so `zxmr_module` has a small one whose operator types the price in. An
+  account the curator named as a collateral's feed can post its price
+  (`SetPrice`) from the app's Relay → Oracle page, and let the module post it
+  again before it goes stale (by default at half of `max_price_age`). The
+  price is whatever its operator typed, not a market's, so it suits a devnet
+  or a testnet and nothing that holds value: a mainnet market needs a real
+  oracle, which is an open question (below).
 * **Surplus:** the operator may register reserve outputs that are not
   deposits (to cover fees), and release outputs while the rest still hold what
   the vault owes.
