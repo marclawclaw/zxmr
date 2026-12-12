@@ -30,6 +30,9 @@ Rectangle {
     // 0 Use, 1 Operate, 2 Curate, 3 Relay.
     property int role: 0
     property bool settingsOpen: false
+    // The Deploy page (DeployPage.qml), reached from Settings: a page of its
+    // own, not one of a role's.
+    property bool deployOpen: false
     property int operatePage: 0
     property int curatePage: 0
 
@@ -55,7 +58,9 @@ Rectangle {
     // Nothing but Settings until the module knows which bridge and account.
     readonly property bool navEnabled: client.configured
     readonly property bool needsSetup: !client.configured && !client.loading && client.refreshedAt > 0
-    readonly property bool settingsShown: settingsOpen || needsSetup
+    readonly property bool deployShown: deployOpen
+    // Deploy is under Settings: the sidebar keeps Settings current there.
+    readonly property bool settingsShown: settingsOpen || needsSetup || deployOpen
     readonly property bool sideShown: body.sideShown
 
     color: Theme.palette.background
@@ -72,12 +77,14 @@ Rectangle {
     function openRole(i) {
         if (!navEnabled) return
         settingsOpen = false
+        deployOpen = false
         role = i
     }
 
     function openPage(i) {
         if (!navEnabled) return
         settingsOpen = false
+        deployOpen = false
         if (role === 0) useView.show(useKeys[i], -1)
         else if (role === 1) operatePage = i
         else if (role === 2) curatePage = i
@@ -85,7 +92,12 @@ Rectangle {
     }
 
     function openSettings() {
+        deployOpen = false
         settingsOpen = true
+    }
+
+    function openDeploy() {
+        deployOpen = true
     }
 
     // Open a screen by name: "markets", "market/<id>", "deposits",
@@ -96,6 +108,8 @@ Rectangle {
     // "settings". For the harness, and for links between screens.
     function show(screen) {
         const parts = String(screen).split("/")
+        deployOpen = parts[0] === "deploy"
+        if (deployOpen) { settingsOpen = false; return }
         settingsOpen = parts[0] === "settings"
         if (settingsOpen) return
         const use = ["markets", "market", "tokens", "deposits", "deposit", "redeem"]
@@ -151,7 +165,7 @@ Rectangle {
                 objectName: "screens"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: root.settingsShown ? 4 : root.role
+                currentIndex: root.deployShown ? 5 : root.settingsShown ? 4 : root.role
 
                 UseView { id: useView; client: client }
                 OperateView { id: operateView; client: client; picked: root.operatePage }
@@ -160,6 +174,11 @@ Rectangle {
                 SettingsPage {
                     client: client
                     onDone: root.settingsOpen = false
+                    onDeployRequested: root.openDeploy()
+                }
+                DeployPage {
+                    client: client
+                    onDone: root.deployOpen = false
                 }
             }
         }

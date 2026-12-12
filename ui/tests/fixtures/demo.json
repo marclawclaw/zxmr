@@ -2,6 +2,109 @@
  "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token/collateral/wallet_automation/verification return them, and `modules` other modules', by name (monero_attestation_module's get_config, attestation(\"\") and headers(\"\", from, to) (v0.3.4: each height's final block and pending claims; `fraudProof.headers` on the FraudProof attestation) and place(\"\", txid) (a module without headers), its answers by txid, `byArg` naming the argument; monero_node_module's get_info and raw_json_rpc's get_block_headers_range: Monero's last ten blocks, two of them the attestation's tip and its parent); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as. `walletApp`, if set, is zxmr_ui's backend's state (`pay`: its payJson, `address`: its addressJson), which tests and the harness set to show each step of paying from the Monero wallet app.",
  "now": 1797069600000,
  "calls": {
+  "deploy_status": {
+   "ready": {
+    "ok": true,
+    "reason": ""
+   },
+   "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+   "programs": [
+    {
+     "name": "zxmr",
+     "label": "zXMR bridge",
+     "state": "deployed",
+     "program": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",
+     "segments": 15,
+     "path": "/guests/zxmr.bin",
+     "elapsedMs": null,
+     "error": null,
+     "readError": null,
+     "check": {
+      "ok": true,
+      "code": "ok",
+      "imageId": "abababababababababababababababababababababababababababababababab",
+      "immutable": true,
+      "expected": "abababababababababababababababababababababababababababababababab",
+      "expectedFrom": "shipped"
+     },
+     "initialized": true
+    },
+    {
+     "name": "attestation",
+     "label": "Monero attestation",
+     "state": "deployed",
+     "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+     "segments": 15,
+     "path": "/guests/attestation.bin",
+     "elapsedMs": null,
+     "error": null,
+     "readError": null,
+     "check": {
+      "ok": true,
+      "code": "ok",
+      "imageId": "abababababababababababababababababababababababababababababababab",
+      "immutable": true,
+      "expected": "abababababababababababababababababababababababababababababababab",
+      "expectedFrom": "shipped"
+     },
+     "initialized": true
+    },
+    {
+     "name": "token",
+     "label": "Token program",
+     "state": "deployed",
+     "program": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+     "segments": 15,
+     "path": "/guests/token.bin",
+     "elapsedMs": null,
+     "error": null,
+     "readError": null,
+     "check": {
+      "ok": true,
+      "code": "ok",
+      "imageId": "abababababababababababababababababababababababababababababababab",
+      "immutable": true,
+      "expected": "abababababababababababababababababababababababababababababababab",
+      "expectedFrom": "shipped"
+     },
+     "initialized": null
+    },
+    {
+     "name": "ata",
+     "label": "Associated token account program",
+     "state": "deployed",
+     "program": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+     "segments": 15,
+     "path": "/guests/ata.bin",
+     "elapsedMs": null,
+     "error": null,
+     "readError": null,
+     "check": {
+      "ok": true,
+      "code": "ok",
+      "imageId": "abababababababababababababababababababababababababababababababab",
+      "immutable": true,
+      "expected": "abababababababababababababababababababababababababababababababab",
+      "expectedFrom": "shipped"
+     },
+     "initialized": null
+    }
+   ]
+  },
+  "deploy": {
+   "program": "ata",
+   "header": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+   "segments": 2
+  },
+  "create_token": {
+   "market": 24,
+   "definition": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e",
+   "holding": "f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f",
+   "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda"
+  },
+  "initialize": {
+   "market": null
+  },
   "attestation_choice": {
    "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
    "config": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc",
@@ -1131,6 +1234,10 @@
    ] }
   },
   "monero_attestation_module": {
+   "initialize": {
+    "height": 3412090,
+    "hash": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+   },
    "get_config": {
     "network": "regtest",
     "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",

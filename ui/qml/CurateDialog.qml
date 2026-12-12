@@ -98,13 +98,28 @@ LogosDialog {
         sending = true
         sendError = ""
         const p = frozen
-        client.submit(p.title, p.ix, p.raw, function (err, result) {
-            sending = false
-            if (err) { sendError = err; return }
-            sentNote = p.mode === "timelock"
-                ? (result && result.id !== undefined ? qsTr("Change #%1 is on the timelock.").arg(result.id) : qsTr("The change is on the timelock."))
-                : qsTr("It is applied.")
-            step = "sent"
+        const submit = function (tokenFor) {
+            client.submit(p.title, p.ix, p.raw, function (err, result) {
+                sending = false
+                if (err) {
+                    sendError = tokenFor !== null ? qsTr("The token of market %1 is made, but the market is not opened: %2").arg(tokenFor).arg(err) : err
+                    return
+                }
+                sentNote = p.mode === "timelock"
+                    ? (result && result.id !== undefined ? qsTr("Change #%1 is on the timelock.").arg(result.id) : qsTr("The change is on the timelock."))
+                    : qsTr("It is applied.")
+                // The market took another id than the token was made for
+                // (someone opened one in between): the token is not its.
+                if (tokenFor !== null && result && result.id !== undefined && Z.num(result.id) !== tokenFor)
+                    sentNote = qsTr("The market took id %1, but its token was made for market %2: make market %1's token with create_token before it mints.").arg(result.id).arg(tokenFor)
+                step = "sent"
+            })
+        }
+        if (!p.createToken) { submit(null); return }
+        // A market's token first: it is named by the id the market will take.
+        client.createNextToken(function (err, id) {
+            if (err) { sending = false; sendError = qsTr("The market's token was not created: %1").arg(err); return }
+            submit(id)
         })
     }
 
@@ -226,6 +241,15 @@ LogosDialog {
                 }
             }
 
+            LogosText {
+                objectName: "tokenFirst"
+                Layout.fillWidth: true
+                visible: dlg.step === "confirm" && dlg.planOk && !!dlg.shown.createToken
+                text: qsTr("First, zxmr_module.create_token makes the zXMR token of the market that opens next.")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
             LogosText {
                 Layout.fillWidth: true
                 visible: dlg.step === "confirm" && dlg.planOk

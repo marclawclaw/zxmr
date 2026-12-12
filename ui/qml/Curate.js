@@ -554,11 +554,11 @@ function planOpenMarket(v, env, choice) {
     var attestation = choice || { program: program, config: "(read from the attestation when you review)", image_id: image, exposure_cap: cap === "" ? null : Z.parseXmr(cap) }
     var caveats = [
         "The attestation and the exposure cap are fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
-        "The market's zXMR token (CreateToken) is a separate transaction that needs a fresh account to sign as its first holding, which this app does not send: until it exists the market issues no zXMR.",
+        "The market's zXMR token is created first, in a transaction of its own (CreateToken, for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
         "The market takes no deposits until a price feed has set a price for its collateral and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (" + Z.duration(params.timelock) + ")."]
     if (!env.source) caveats.push("The attestation's fork bound and retention are not known here, so the parameters could not be checked against them: the program checks them.")
     return { ix: { op: "open_market", attestation: attestation, network: network, params: params, collaterals: specs, stake_index: stakeIn - 1, stake: stake },
-             raw: raw, mode: "now", title: "Open a market",
+             raw: raw, mode: "now", title: "Open a market", createToken: true,
              summary: "Open a market on " + network + " in " + specs.map(function (c) { return Z.tokenLabel(c.token, env.meta) }).join(" and ") + ", staking "
                       + Z.units(stake, meta) + ", curated by you",
              effect: "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.", caveats: caveats }

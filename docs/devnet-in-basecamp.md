@@ -99,26 +99,48 @@ with `standalone`, from a `core_ffi` that forwards it.
   picks, and a shared devnet the same bring-up could target later.
 - Sizes: the bridge is 18 segments, the attestation 14 (`program/README.md`),
   plus the token and ATA programs: some 40 transactions, minutes.
-- `lez_core` cannot send the `Initialize` of the bridge or of the attestation.
-  Each creates its root PDA, which needs admission evidence
-  (`PublicAccountEvidence::Pda`, `submit_with` in `smoke`); the module's
-  `send_generic_public_transaction` takes bare account ids and resolves each
-  with `wallet_ffi_resolve_public_account`. The wallet FFI has the shape
-  (`FfiAccountIdentity` with `authority` and `seed`); the module does not expose it.
-- `CreateToken` needs a fresh signing account as the token's first holding:
-  `create_account_public` plus a signing mention. It probably works today; the
-  module has no call for it.
+- **Spike result, `Initialize`.** `lez_core` cannot attach the root PDA's
+  admission evidence (`PublicAccountEvidence::Pda`), which is why the bridge's
+  and the attestation's `Initialize` failed through its generic send while
+  `OpenMarket` and `RegisterVault` (whose accounts exist, or are signers)
+  went through. The workaround is in our programs: the message goes first
+  to the signer's own actor (admitted: it signs), which hands it to the root
+  naming the root's seed (`with_pda_seeds`, the way `ProveChecks` hands
+  to `ExecuteChecked`), and a delivery that names the receiver's seed is
+  admitted. Tried on a bare devnet through `lez_core`'s generic send: the
+  bridge's `Initialize` lands and the root holds its state. Both programs
+  accept the old form (to the root) still. This changes the image ids, so it
+  needs a release of each guest (`ZXMR_IMAGE_ID`, `ATTESTATION_IMAGE_ID`).
+  An upstream generic send that took mentions with their identity kind would
+  make the workaround unnecessary; the issue text is in the report.
+- **Spike result, `CreateToken`.** `create_account_public` plus the generic
+  send does it: `zxmr_module.create_token(market)` makes a fresh account,
+  then sends `CreateToken` with it as the first holding; tried on a bare
+  devnet.
+- **Spike result, deploying.** `lez_core`'s `send_program_deployment_transaction`
+  takes the program as bytes and does the whole upload in one call: no
+  segment progress, no resume, and it serves nothing else while it runs
+  (`zxmr_module` answers `deploy_status` from its last read meanwhile). It
+  reports "the header's transaction ... was not included" although the header
+  lands a moment later, so the chain, not the call's answer, says whether a
+  program is deployed. A program binary passes as bytes over the module
+  interface (`{"_bytes": base64url}`), so the module reads the file itself:
+  the user gives a path. The reviewed bridge and attestation builds (Docker)
+  are not embedded: the bridge is 20 segments and the attestation 15 (about
+  2 MB each), and an embedded copy would pin the module to one build; the
+  user picks the folder, and the check against `ZXMR_IMAGE_ID` and
+  `ATTESTATION_IMAGE_ID` tells a reviewed build from a devnet's own.
 
 ### 4. `setup.rs`, step by step
 
 | `zxmr_smoke setup` step | In the app or modules today | Missing |
 |---|---|---|
-| deploy bridge, attestation, token, ATA | `lez_core` deploy call | the binaries, the sequence, a page |
+| deploy bridge, attestation, token, ATA | `zxmr_module.deploy`, `deploy_status` (the Deploy page, under Settings) | the binaries: a folder the user names |
 | check header: image id, immutable | `zxmr_module.verification`, `monero_attestation_module.program_check`, shown in Settings and Relay | nothing |
 | collateral token, minted to the payer | nothing | dropped: devnet markets take LEZ's native token (market 2's shape); a token market returns later |
-| attestation `Initialize` from a checkpoint | `monero_attestation_module.checkpoint` | `initialize` call; PDA evidence in `lez_core` |
-| bridge `Initialize` | nothing | `zxmr_module.initialize`; PDA evidence |
-| `CreateToken` per market | nothing | `create_token`, before `OpenMarket` (the token is named by the id the market will take) |
+| attestation `Initialize` from a checkpoint | `monero_attestation_module.initialize(checkpoint, pow)` (the Deploy page) | nothing |
+| bridge `Initialize` | `zxmr_module.initialize` (the Deploy page) | nothing |
+| `CreateToken` per market | `zxmr_module.create_token`, which Curate's Open a market sends before `OpenMarket` (the token is named by the id the market will take) | nothing |
 | open market | `zxmr_module.submit` (`open_market`), `attestation_choice` | Curate form; the backend allow-list already passes `submit` |
 | approve operator (propose, timelock, execute), set price | `submit` (`propose`, `execute`, `set_price`) | Curate forms; an executor for ready changes |
 | open vault, collateral in | `register_vault`, `submit add_collateral` | Operate form; `register_vault` is not in the allow-list (`ui/src/relay_logic.cpp`) |

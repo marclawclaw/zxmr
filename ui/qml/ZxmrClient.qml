@@ -851,6 +851,22 @@ QtObject {
         })
     }
 
+    // The zXMR token of the market the bridge opens next (`head`'s next id,
+    // read again now), created before OpenMarket names it: `done(err, id)`,
+    // with the market id the token is for. A token that exists already (a
+    // sent OpenMarket that did not go through, or another curator's) is the
+    // one the market takes.
+    function createNextToken(done) {
+        call("state", [], function (err, st) {
+            if (err) { done(err, null); return }
+            const id = Z.num(st.bridge.next_id)
+            call("create_token", [id], function (err2) {
+                if (err2 && String(err2).indexOf("exists already") < 0) { done(err2, null); return }
+                done("", id)
+            }, 0)
+        })
+    }
+
     // The `attestation` field of an OpenMarket for `program`, as the module
     // builds it: it reads the program's config hash from its state. `imageId`
     // is as its deployer published it; `capPiconero` ("" for no cap) the

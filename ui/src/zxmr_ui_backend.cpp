@@ -592,6 +592,10 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("reserve_message")) return z.reserve_messageAsyncResult(count(0), done, timeout);
         if (method == QStringLiteral("register_deposit_key_image"))
             return z.register_deposit_key_imageAsyncResult(count(0), text(1), done, timeout);
+        if (method == QStringLiteral("deploy_status")) return z.deploy_statusAsyncResult(done, timeout);
+        if (method == QStringLiteral("deploy")) return z.deployAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("initialize")) return z.initializeAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("create_token")) return z.create_tokenAsyncResult(count(0), done, timeout);
         if (method == QStringLiteral("prove_deposit"))
             return z.prove_depositAsyncResult(count(0), text(1), text(2), text(3), text(4), done, timeout);
         // The testnet price oracle (relay_logic.cpp, oracleCalls).
@@ -611,6 +615,7 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("configure")) return m.configureAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("challenge")) return m.challengeAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("place")) return m.placeAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("initialize")) return m.initializeAsyncResult(text(0), text(1), done, timeout);
     } else if (module == QStringLiteral("monero_node_module")) {
         auto &n = modules().monero_node_module;
         if (method == QStringLiteral("get_node_config")) return n.get_node_configAsyncResult(text(0), done, timeout);
