@@ -120,6 +120,20 @@ nix build ./ui#screenshots      # the QML tests, then a PNG of every screen
 nix flake check ./ui            # the same, as a check
 ```
 
+`nix run ./ui` (Basecamp's `dev` build, with the QML inspector on port
+3768) loads the view and `zxmr_module` from this tree. `monero_node_module`
+needs `tor_module`, which `module/flake.nix` does not list yet, so pass it
+until it does:
+
+```sh
+nix build github:logos-co/logos-tor-module/8a2ff25e6229293431293d31ed50b3f3bc1dfebc#lgx -o tor-lgx
+nix run ./ui -- --dep-package tor_module=$(readlink -f tor-lgx)
+```
+
+With no config stored, the view opens on Settings, filled from the real
+module's `get_config`; the other screens need a LEZ sequencer with the bridge
+deployed.
+
 `screenshots` runs `tests/tst_zxmr.qml` (qmltestrunner: the encodings and
 arithmetic, the client against the fixture, the mint submitting the right
 instruction, every screen loading without a QML warning) and
@@ -136,7 +150,7 @@ qml -I $DESIGN_SYSTEM/src/qml ui/tests/Shots.qml -- $PWD/ui/tests/fixtures/demo.
 
 Offscreen renders use Qt's software renderer, which has no `MultiEffect`: the
 design system's icons (copy, refresh, the notices' glyphs) are blank in the
-PNGs and drawn in Basecamp.
+PNGs, Basecamp's own offscreen included, and drawn on a real display.
 
 The fixture is a module's worth of replies in their real shapes (`calls`,
 generated from `zxmr_core`'s types), the accounts the Operate and Curate
