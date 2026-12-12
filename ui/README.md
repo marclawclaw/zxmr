@@ -2,7 +2,8 @@
 
 zXMR in Logos Basecamp: a `ui_qml` module, a QML view over
 [`zxmr_module`](../module/README.md), with a backend module (`src/`) that
-asks the Monero wallet app to pay and to share a key or an address, and, for
+relays its calls to the core modules and asks the Monero wallet app to pay and
+to share a key or an address, and, for
 Monero's chain,
 `monero_attestation_module`
 ([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)),
@@ -25,8 +26,10 @@ control of a server's Logos core is planned by Logos and not built here.
 **Settings** holds `zxmr_module`'s config (network, bridge program, your LEZ
 account) and the attestation program `monero_attestation_module` relays to and
 reads (its config, shared with other apps that read Monero through it; its
-relaying account is kept, or set to yours if it has none); with no
-`zxmr_module` config stored the app opens there.
+relaying account is kept, or set to yours if it has none), the Monero node of
+the chosen network (`monero_node_module`'s, shared too) and where the LEZ
+wallet that signs is opened (the LEZ Wallet app); with no `zxmr_module`
+config stored the app opens there.
 
 ## Layout
 
@@ -56,20 +59,36 @@ on a role then changes nothing, visibly. Colours are the design system's
 
 ## How it calls zxmr_module
 
-From QML, with Basecamp's `logos.callModuleAsync("zxmr_module", method, args,
-callback)`. `zxmr_module` already speaks JSON
-(`{ ok, result | error }`), so a `.rep` backend would only pass strings
-through, and a QML-only module needs no compilation. Every call goes through
-one function, `ZxmrClient.callModule` (`qml/ZxmrClient.qml`; `call` is
-zxmr_module's), which also unwraps the reply (`Zxmr.unwrap`: the module's JSON
-string arrives JSON-encoded once more, and the bridge's own failures are
-`{ error, message }`). `monero_attestation_module` answers the same way; it is
-loaded as `zxmr_module`'s dependency.
+Through its backend module. The app has one (`"backend": "module"`), so
+Basecamp sandboxes the view: its `logos` bridge reaches `zxmr_ui`'s backend
+and nothing else (no `LogosAPI`, so `logos.callModuleAsync` answers
+`LogosAPI not available`), and the backend is restricted to its view. Every
+call therefore goes to one slot, `callModule(callId, module, method,
+argsJson, timeoutMs)` (`src/zxmr_ui.rep`), and its answer comes back as the
+signal `answered(callId, payload)`.
 
-Basecamp marks QML's core access deprecated ("QML will lose core access in
-the next breaking release", logos-module-builder's `create-qml-module.md`).
-When that lands, the backend module below gets a slot that forwards a call;
-`ZxmrClient.callModule` is the only function that changes.
+The backend sends only the pairs of an allow-list (`src/relay_logic.cpp`),
+each with its arguments' types, to the module's typed client (the SDK has no
+generic call):
+
+| Module | Methods |
+|---|---|
+| `zxmr_module` | `get_config`, `state`, `records`, `token`, `wallet_automation`, `configure`, `submit`, `prove_deposit` (its wallet password empty) |
+| `monero_attestation_module` (v0.3.0) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge` |
+| `monero_node_module` | `get_node_config`, `set_node_config`, `get_info` (Settings, the Monero node) |
+
+Anything else, wrong arguments or a wallet password are refused with
+`{ ok: false, error }` and nothing goes out. The modules speak JSON
+(`{ ok, result | error }`), which comes back as it is; a call that fails is
+`{ ok: false, error }` too. `timeoutMs` 0 (a submission, a proof, a
+challenge) waits up to 10 minutes; otherwise the backend's deadline is the
+view's, and the view answers itself 5 s after it if the backend cannot.
+
+In QML every call goes through `ZxmrClient.callModule` (`qml/ZxmrClient.qml`;
+`call` is zxmr_module's), which unwraps the reply (`Zxmr.unwrap`). Calls made
+while the backend starts wait for it; a backend that stops fails the calls it
+held. With a fixture (tests, screenshots) the fixture answers and nothing is
+relayed.
 
 ## The Monero wallet app: intents, through the backend module
 
@@ -235,16 +254,60 @@ nix flake check ./ui            # the same, as a check
 3768) loads the view and `zxmr_module` from this tree, with every module it
 needs: `monero_attestation_module` (logos-monero-attestation v0.3.1, a
 `module/flake.nix` input) and `tor_module` included (the flakes name it for
-`monero_node_module`, whose flake does not publish its dependencies). A local
-nix build needs a working host store.
+`monero_node_module`, whose flake does not publish its dependencies). It also
+opens the **LEZ Wallet** app (logos-execution-zone-wallet-ui 1.4.1, built on
+`zxmr_module`'s `lez_core`): `zxmr_module` signs through `lez_core`, which
+signs with the wallet that app opens. A local nix build needs a working host
+store.
+
+### Against a local devnet
+
+With a LEZ sequencer, the bridge deployed and a regtest monerod (as
+`tools/demo-up.sh` runs them; its `run/demo.json` has every value below), in
+`nix run ./ui`:
+
+1. **LEZ Wallet** tab: *Set up your wallet*, *I already have a wallet*, then
+   the devnet wallet's storage file (`run/lez-wallet/storage.json`) and
+   config file (`run/lez-wallet/wallet_config.json`, which names the
+   sequencer), password empty; *Open Wallet*. Use a copy: the app saves to
+   it. One wallet per `lez_core`: to switch, restart Basecamp.
+2. **zXMR** tab, **Settings**: network `regtest`, the bridge program id
+   (`programs.zxmr`), your LEZ account (`account`, the wallet's) and the
+   attestation program (`programs.attestation`); *Save*.
+3. Same page, **Monero node**: the devnet's monerod (`monerod`, e.g.
+   `http://127.0.0.1:28081`), *Use this node*; it says *Reached: height N*.
+   In a fresh data dir `monero_node_module` has no regtest node at all
+   ("network not configured: regtest") until this is set.
+4. ⟳ (or any page): Markets lists the bridge's markets.
+
+The Monero wallets (`reserve`, `depositor`) are the Monero wallet app's,
+which `nix run ./ui` does not open: copy them into
+`<data dir>/module_data/monero_wallet_core_module/<id>/wallets/` for
+`zxmr_module`'s own wallet calls.
+
+A second Basecamp beside one on the display: offscreen, with its own data
+dir, inspector port and config dir (the LEZ Wallet app keeps its last wallet
+in QSettings, `~/.config/Logos/ExecutionZoneWalletUI.conf`, shared by every
+instance otherwise):
+
+```sh
+env -u WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen QML_INSPECTOR_PORT=3779 \
+  XDG_CONFIG_HOME=$PWD/bc2/config nix run ./ui -- --user-dir $PWD/bc2/user
+```
+
+Standalone Basecamp never takes the single-instance lock, and its module
+sockets (`local:logos_<module>_<id>`) are named from its data dir, so the
+two share nothing else.
 
 With no config stored, the view opens on Settings, filled from the real
 module's `get_config`; the other screens need a LEZ sequencer with the bridge
 deployed.
 
-`screenshots` runs the backend's pay-flow decisions (`tests/backend`, Qt Core
-alone: which wallet to unlock, what a `review_send` answer means given
-`send_status`, the amounts), then `tests/tst_zxmr.qml` (qmltestrunner: the encodings and
+`screenshots` runs the backend's pay-flow decisions and its relay's
+allow-list (`tests/backend`, Qt Core alone: which wallet to unlock, what a
+`review_send` answer means given `send_status`, the amounts; which calls go
+out and with what arguments), then `tests/tst_zxmr.qml` (qmltestrunner: the
+relay against a fake backend replica, the encodings and
 arithmetic, the client against the fixture, the mint submitting the right
 instruction, the sidebar and the switcher opening what they name, navigation
 disabled before setup, Relay's empty state, fields taking focus and keys,
@@ -272,7 +335,7 @@ touch sizes follow the width class. Without nix, with Qt 6 and the design
 system checked out:
 
 ```sh
-cmake -S ui/tests/backend -B build && cmake --build build && build/pay_logic_test
+cmake -S ui/tests/backend -B build && cmake --build build && build/pay_logic_test && build/relay_logic_test
 export QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1
 qmltestrunner -import $DESIGN_SYSTEM/src/qml -input ui/tests/tst_zxmr.qml
 qml -I $DESIGN_SYSTEM/src/qml ui/tests/Shots.qml -- $PWD/ui/tests/fixtures/demo.json shots/ [pattern]
@@ -300,7 +363,9 @@ package (`lib/qml` holds only `qml/`).
 3768. Find items by `objectName`: `sideRole0`–`sideRole3` and `sidePage0`… in
 the sidebar, `topRole…`, `topPage…` and `topSettings` in the switcher,
 `sideSettings`, `refreshButton`, `screens` (the page shown: 0–3 the roles, 4
-Settings), `relayState`, `programIdField`.
+Settings), `relayState`, `programIdField`, `nodeUrlField`, `saveNodeButton`,
+`nodeStatus`. Another Basecamp beside it takes `--user-dir <dir>` and
+`QML_INSPECTOR_PORT=<port>`.
 
 `qml_send_keys` types into the application's focus widget
 (`QApplication::focusWidget()`), falling back to the main window when there

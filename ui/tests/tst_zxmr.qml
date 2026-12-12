@@ -199,6 +199,201 @@ Item {
         }
     }
 
+    // The backend's replica as the view sees it in Basecamp: callModule(id,
+    // module, method, argsJson, timeoutMs) goes out, `answered(id, payload)`
+    // comes back with the module's own JSON. It answers from the fixture, and
+    // refuses what is not in `allowed`, as the backend's allow-list does
+    // (tests/backend/relay_logic_test.cpp tests that list).
+    Component {
+        id: relayComponent
+        QtObject {
+            id: relay
+            signal answered(string callId, string payload)
+            property string payJson: ""
+            property string addressJson: ""
+            property string manageJson: ""
+            property var fixture: null
+            property var sent: []
+            // Answer at once, or keep the calls for the test to answer.
+            property bool answering: true
+            readonly property var allowed: [
+                "zxmr_module.get_config", "zxmr_module.state", "zxmr_module.records", "zxmr_module.token",
+                "zxmr_module.wallet_automation", "zxmr_module.configure", "zxmr_module.submit", "zxmr_module.prove_deposit",
+                "monero_attestation_module.get_config", "monero_attestation_module.attestation",
+                "monero_attestation_module.suspicious_headers", "monero_attestation_module.disputes",
+                "monero_attestation_module.configure", "monero_attestation_module.challenge",
+                "monero_node_module.get_node_config", "monero_node_module.set_node_config", "monero_node_module.get_info"
+            ]
+            function callModule(callId, module, method, argsJson, timeoutMs) {
+                sent = sent.concat([{ id: callId, module: module, method: method, args: JSON.parse(argsJson), timeoutMs: timeoutMs }])
+                if (answering) Qt.callLater(() => answered(callId, reply(module, method, JSON.parse(argsJson))))
+            }
+            function reply(module, method, args) {
+                if (allowed.indexOf(module + "." + method) < 0)
+                    return JSON.stringify({ ok: false, error: module + "." + method + " is not a call zXMR's view makes" })
+                let v
+                if (module === "zxmr_module")
+                    v = method === "token" ? fixture.calls.token[String(args[0])] : fixture.calls[method]
+                else
+                    v = (fixture.modules[module] || {})[method]
+                if (method === "configure") v = null
+                if (v === undefined) return JSON.stringify({ ok: false, error: "not in the fixture" })
+                return JSON.stringify({ ok: true, result: v })
+            }
+        }
+    }
+
+    TestCase {
+        name: "Relay"
+        when: windowShown
+
+        // A client in Basecamp: no fixture, the backend's replica.
+        function bridged(relay, ready) {
+            return createTemporaryObject(clientComponent, top, { backend: relay, backendReady: ready === undefined ? true : ready, relaySlackMs: 0 })
+        }
+
+        // Every read goes to the backend, as JSON, and comes back unwrapped.
+        function test_refresh_goes_through_the_backend() {
+            const relay = createTemporaryObject(relayComponent, top, { fixture: top.loadFixture() })
+            const c = bridged(relay)
+            verify(!c.fixtureMode)
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            compare(c.error, "")
+            compare(c.markets.map(m => m.id), [1, 5, 6, 8])
+            compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
+            compare(c.attestation.chain.tip.height, 3412086)
+            const sent = relay.sent.map(s => s.module + "." + s.method)
+            compare(sent.slice(0, 5), ["zxmr_module.get_config", "zxmr_module.state", "monero_attestation_module.get_config",
+                                       "monero_attestation_module.attestation", "zxmr_module.records"])
+            const token = relay.sent.find(s => s.method === "token" && s.args[0] === 1)
+            compare(token.args, [1, ""])
+            compare(token.timeoutMs, 60000)
+            // Ids are unique, one answer each.
+            compare(new Set(relay.sent.map(s => s.id)).size, relay.sent.length)
+            compare(Object.keys(c.relayed).length, 0)
+        }
+
+        // A submission waits as long as it takes: 0, and no deadline of the view's.
+        function test_submit_has_no_deadline() {
+            const relay = createTemporaryObject(relayComponent, top, { fixture: top.loadFixture(), answering: false })
+            const c = bridged(relay)
+            let done = null
+            c.submit("deposit", { op: "request_deposit", vault: 4, amount: "1" }, ["amount"], (e, r) => done = { e: e, r: r })
+            compare(relay.sent.length, 1)
+            compare(relay.sent[0].method, "submit")
+            compare(relay.sent[0].timeoutMs, 0)
+            compare(relay.sent[0].args, ['{"op":"request_deposit","vault":4,"amount":1}'])
+            compare(c.relayed[relay.sent[0].id].timer, null)
+            wait(100)
+            compare(done, null)
+            relay.answered(relay.sent[0].id, JSON.stringify({ ok: true, result: { id: 19 } }))
+            tryVerify(() => done !== null, 1000)
+            compare(done.e, null)
+            compare(done.r.id, 19)
+        }
+
+        // What the backend refuses reaches the caller as an error.
+        function test_a_refusal_is_an_error() {
+            const relay = createTemporaryObject(relayComponent, top, { fixture: top.loadFixture() })
+            const c = bridged(relay)
+            let done = null
+            c.callModule("lez_core", "open", ["c", "s", "", true], (e, r) => done = { e: e, r: r })
+            tryVerify(() => done !== null, 1000)
+            compare(done.e, "lez_core.open is not a call zXMR's view makes")
+            compare(done.r, null)
+            compare(relay.sent[0].args, ["c", "s", "", true])
+        }
+
+        // A deadline the backend misses is the view's to answer; a late
+        // answer is dropped.
+        function test_timeout_and_late_answer() {
+            const relay = createTemporaryObject(relayComponent, top, { fixture: top.loadFixture(), answering: false })
+            const c = bridged(relay)
+            const answers = []
+            c.callModule("zxmr_module", "state", [], (e, r) => answers.push(e), 50)
+            tryVerify(() => answers.length === 1, 2000)
+            compare(answers[0], "zxmr_module.state did not answer in time.")
+            relay.answered(relay.sent[0].id, JSON.stringify({ ok: true, result: {} }))
+            wait(50)
+            compare(answers.length, 1)
+        }
+
+        // Calls made while the backend starts go out once it is ready.
+        function test_calls_wait_for_the_backend() {
+            const relay = createTemporaryObject(relayComponent, top, { fixture: top.loadFixture() })
+            const c = bridged(relay, false)
+            let done = null
+            c.call("get_config", [], (e, r) => done = { e: e, r: r })
+            wait(50)
+            compare(relay.sent.length, 0)
+            compare(done, null)
+            c.backendReady = true
+            tryVerify(() => done !== null, 1000)
+            compare(done.e, null)
+            compare(done.r.network, "regtest")
+            compare(relay.sent.length, 1)
+        }
+
+        // A backend that stops answers every call it held.
+        function test_backend_stopping_fails_its_calls() {
+            const relay = createTemporaryObject(relayComponent, top, { fixture: top.loadFixture(), answering: false })
+            const c = bridged(relay)
+            const answers = []
+            c.call("records", [], e => answers.push(e))
+            c.backendReady = false
+            c.call("state", [], e => answers.push(e))
+            compare(answers, ["zXMR's backend stopped before it answered."])
+            c.backendReady = true
+            compare(relay.sent.map(s => s.method), ["records", "state"])
+        }
+
+        // Without Basecamp and without a fixture, nothing goes out.
+        function test_no_backend() {
+            const c = createTemporaryObject(clientComponent, top, {})
+            let done = null
+            c.call("state", [], e => done = e)
+            tryVerify(() => done !== null, 1000)
+            verify(/^Not running in Basecamp/.test(done))
+        }
+
+        // The fixture still answers in place of the modules: the backend is
+        // the fake one, which relays nothing.
+        function test_fixture_mode_does_not_relay() {
+            const c = createTemporaryObject(clientComponent, top, { fixture: top.loadFixture() })
+            verify(c.fixtureMode)
+            verify(c.backend.callModule === undefined)
+            let done = null
+            c.call("state", [], (e, r) => done = { e: e, r: r })
+            tryVerify(() => done !== null, 1000)
+            compare(done.e, null)
+            compare(Object.keys(c.relayed).length, 0)
+        }
+
+        // Settings' Monero node: read, then set for the chosen network.
+        function test_monero_node() {
+            const relay = createTemporaryObject(relayComponent, top, { fixture: top.loadFixture() })
+            const c = bridged(relay)
+            let read = false
+            c.readNode("regtest", () => read = true)
+            tryVerify(() => read, 1000)
+            compare(c.node.url, "http://127.0.0.1:18081")
+            compare(c.nodeInfo.height, 1342)
+            let done = null
+            c.setNode("regtest", "http://127.0.0.1:28081", e => done = e)
+            tryVerify(() => done !== null, 1000)
+            compare(done, "")
+            const set = relay.sent.find(s => s.method === "set_node_config")
+            compare(set.module, "monero_node_module")
+            compare(set.args[0], "regtest")
+            compare(JSON.parse(set.args[1]), { url: "http://127.0.0.1:28081" })
+        }
+
+        function init() {
+            failOnWarning(/.*/)
+        }
+    }
+
     TestCase {
         name: "Main"
         when: windowShown
@@ -759,6 +954,43 @@ Item {
             compare(manage.text, row.button)
             press(manage)
             compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 1)
+        }
+
+        // Settings shows the chosen network's Monero node and sets it.
+        function test_settings_monero_node() {
+            const view = loaded(top.loadFixture(), 1280, "settings")
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            const field = findChild(view, "nodeUrlField")
+            tryVerify(() => field.text === "http://127.0.0.1:18081", 2000)
+            tryVerify(() => findChild(view, "nodeStatus").text === "Reached: height 1342.", 2000)
+            verify(findChild(view, "lezWalletCard").visible)
+            field.text = "http://127.0.0.1:28081"
+            const save = findChild(view, "saveNodeButton")
+            verify(save.enabled)
+            press(save)
+            tryVerify(() => calls.some(c => c.m === "monero_node_module.set_node_config"), 2000)
+            const set = calls.find(c => c.m === "monero_node_module.set_node_config")
+            compare(set.a[0], "regtest")
+            compare(JSON.parse(set.a[1]), { url: "http://127.0.0.1:28081" })
+            field.text = "127.0.0.1"
+            verify(!save.enabled)
+        }
+
+        // A node read that failed (the module still starting) fills nothing,
+        // and the next read fills the field.
+        function test_settings_monero_node_after_a_failed_read() {
+            const f = top.loadFixture()
+            const cfg = f.modules.monero_node_module.get_node_config
+            f.modules.monero_node_module.get_node_config = { error: "monero_node_module did not answer" }
+            const view = loaded(f, 1280, "settings")
+            const field = findChild(view, "nodeUrlField")
+            const page = findChild(view, "settingsPage")
+            tryVerify(() => page.nodeFilledFor === "" && view.client.nodeError !== "", 2000)
+            compare(field.text, "")
+            view.client.fixture.modules.monero_node_module.get_node_config = cfg
+            page.readNode()
+            tryVerify(() => field.text === "http://127.0.0.1:18081", 2000)
         }
 
         // wallet_automation is read for an operator only.

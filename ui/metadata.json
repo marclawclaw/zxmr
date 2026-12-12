@@ -19,6 +19,14 @@
     {
       "name": "monero_wallet_backend",
       "version": "~0.2.1"
+    },
+    {
+      "name": "monero_attestation_module",
+      "version": "~0.3.0"
+    },
+    {
+      "name": "monero_node_module",
+      "version": "~0.2.0"
     }
   ],
   "interface_dependencies": [

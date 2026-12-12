@@ -2,6 +2,7 @@
 
 #include "logos_sdk.h"
 #include "pay_logic.h"
+#include "relay_logic.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -20,6 +21,9 @@ const QString kReceive = QStringLiteral("monero.wallet.receive_address");
 constexpr int kIntentsCallMs = 10000;
 // zxmr_module's prove_deposit builds the evidence and waits for the transaction's block.
 constexpr int kProveMs = 600000;
+// A relayed call the view gives no deadline (0): a submission waits for its block, a proof for
+// the wallet and the node, a challenge for its bond.
+constexpr int kRelayUnboundedMs = 600000;
 
 QJsonObject parse(const QString &v) { return QJsonDocument::fromJson(v.toUtf8()).object(); }
 
@@ -351,4 +355,71 @@ void ZxmrUiBackend::manageWallets()
         setManageJson(compact(QJsonObject{{QStringLiteral("state"), ok ? QStringLiteral("ok") : QStringLiteral("failed")},
                                           {QStringLiteral("error"), error}}));
     });
+}
+
+// ── The view's calls to the core modules ─────────────────────────────────
+
+void ZxmrUiBackend::answerLater(const QString &callId, const QString &payload)
+{
+    QTimer::singleShot(0, this, [this, callId, payload] { emit answered(callId, payload); });
+}
+
+void ZxmrUiBackend::callModule(QString callId, QString module, QString method, QString argsJson, int timeoutMs)
+{
+    const zxmrrelay::Call call = zxmrrelay::read(module, method, argsJson);
+    if (!call.error.isEmpty()) {
+        answerLater(callId, zxmrrelay::refusal(call.error));
+        return;
+    }
+    if (!isContextReady()) {
+        answerLater(callId, zxmrrelay::refusal(QStringLiteral("zXMR's backend is not connected yet: try again")));
+        return;
+    }
+    const QString name = module + QLatin1Char('.') + method;
+    // The module's own JSON goes back as it is: the view unwraps { ok, result | error }.
+    auto done = [this, callId, name](logos::AsyncResult<QString> reply) {
+        QString payload = reply.value;
+        if (!reply.ok())
+            payload = zxmrrelay::refusal(QStringLiteral("%1 did not answer (%2%3)")
+                                             .arg(name, QString::fromStdString(reply.error.code),
+                                                  reply.error.message.empty()
+                                                      ? QString()
+                                                      : QStringLiteral(": ") + QString::fromStdString(reply.error.message)));
+        else if (payload.isEmpty())
+            payload = zxmrrelay::refusal(QStringLiteral("%1 gave no answer").arg(name));
+        answerLater(callId, payload);
+    };
+    const Timeout timeout(timeoutMs > 0 ? timeoutMs : kRelayUnboundedMs);
+    const QVariantList &a = call.args;
+    auto text = [&a](int i) { return a.at(i).toString(); };
+    auto count = [&a](int i) { return a.at(i).toULongLong(); };
+
+    // One typed call per pair of the allow-list: the SDK has no generic call.
+    if (module == QStringLiteral("zxmr_module")) {
+        auto &z = modules().zxmr_module;
+        if (method == QStringLiteral("get_config")) return z.get_configAsyncResult(done, timeout);
+        if (method == QStringLiteral("state")) return z.stateAsyncResult(done, timeout);
+        if (method == QStringLiteral("records")) return z.recordsAsyncResult(done, timeout);
+        if (method == QStringLiteral("token")) return z.tokenAsyncResult(count(0), text(1), done, timeout);
+        if (method == QStringLiteral("wallet_automation")) return z.wallet_automationAsyncResult(done, timeout);
+        if (method == QStringLiteral("configure")) return z.configureAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("submit")) return z.submitAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("prove_deposit"))
+            return z.prove_depositAsyncResult(count(0), text(1), text(2), text(3), text(4), done, timeout);
+    } else if (module == QStringLiteral("monero_attestation_module")) {
+        auto &m = modules().monero_attestation_module;
+        if (method == QStringLiteral("get_config")) return m.get_configAsyncResult(done, timeout);
+        if (method == QStringLiteral("attestation")) return m.attestationAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("suspicious_headers")) return m.suspicious_headersAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("disputes")) return m.disputesAsyncResult(done, timeout);
+        if (method == QStringLiteral("configure")) return m.configureAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("challenge")) return m.challengeAsyncResult(text(0), text(1), done, timeout);
+    } else if (module == QStringLiteral("monero_node_module")) {
+        auto &n = modules().monero_node_module;
+        if (method == QStringLiteral("get_node_config")) return n.get_node_configAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("set_node_config")) return n.set_node_configAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("get_info")) return n.get_infoAsyncResult(text(0), done, timeout);
+    }
+    // On the allow-list but not dispatched above: a pair added to one and not the other.
+    answerLater(callId, zxmrrelay::refusal(QStringLiteral("%1 is allowed but not relayed").arg(name)));
 }

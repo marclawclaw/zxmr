@@ -9,9 +9,12 @@ import "Zxmr.js" as Z
 
 // Settings: which bridge, on which network, as which LEZ account, and which
 // attestation to watch. Stored by zxmr_module and monero_attestation_module
-// (configure), so every app that uses the modules shares them.
+// (configure), so every app that uses the modules shares them. Then the
+// Monero node of that network (monero_node_module, shared too), and where the
+// LEZ wallet that signs is opened.
 Page {
     id: page
+    objectName: "settingsPage"
 
     required property ZxmrClient client
     signal done()
@@ -34,8 +37,34 @@ Page {
         zxmrImage.text = c.expectedImageId || ""
         attestationImage.text = client.attestationConfig.expectedImageId || ""
     }
-    Component.onCompleted: load()
-    onVisibleChanged: if (visible) load()
+    Component.onCompleted: { load(); if (visible) readNode() }
+    onVisibleChanged: if (visible) { load(); readNode() }
+
+    // The network chosen above: its node is the one shown and set below.
+    readonly property string chosenNetwork: networks[Math.max(0, network.currentIndex)]
+    property string nodeError: ""
+    property bool nodeSaving: false
+    // Later, not from inside the binding that changed the network.
+    onChosenNetworkChanged: if (visible) Qt.callLater(readNode)
+    // The network whose node the field was filled with: what a person typed
+    // stays until they pick another network.
+    property string nodeFilledFor: ""
+    function readNode() {
+        const network = chosenNetwork
+        client.readNode(network, function () {
+            if (network !== chosenNetwork) return
+            const url = client.node && client.node.url ? client.node.url : ""
+            if (nodeFilledFor !== network) {
+                nodeUrl.text = url
+                // A read that failed fills nothing: the next one does.
+                if (url) nodeFilledFor = network
+            } else if (nodeUrl.text === "") {
+                nodeUrl.text = url
+            }
+        })
+    }
+
+    function isNodeUrl(s) { return /^https?:\/\/[^\s\/]+(:[0-9]+)?\/?$/.test(s.trim()) }
 
     function isHex32(s) { return /^(0x)?[0-9a-fA-F]{64}$/.test(s.trim()) }
 
@@ -116,6 +145,55 @@ Page {
             color: Theme.palette.error
             wrapMode: Text.Wrap
         }
+    }
+
+    Card {
+        objectName: "nodeCard"
+        Layout.maximumWidth: 760
+        title: qsTr("Monero node")
+        subtitle: qsTr("Where Monero is read on %1: headers to relay, payments to prove. monero_node_module keeps it for every app on this device.").arg(page.chosenNetwork)
+        LogosFormLayout {
+            Layout.fillWidth: true
+            LogosFormField {
+                label: qsTr("Node address")
+                help: qsTr("A monerod you run, or your devnet's: http://127.0.0.1:18081 for a local regtest.")
+                error: nodeUrl.text !== "" && !page.isNodeUrl(nodeUrl.text) ? qsTr("http://host:port") : ""
+                LogosTextField { id: nodeUrl; objectName: "nodeUrlField"; placeholderText: "http://127.0.0.1:18081" }
+            }
+            rightActions: [
+                LogosButton {
+                    objectName: "saveNodeButton"
+                    text: page.nodeSaving ? qsTr("Saving…") : qsTr("Use this node")
+                    enabled: !page.nodeSaving && page.isNodeUrl(nodeUrl.text)
+                    onClicked: {
+                        page.nodeSaving = true
+                        page.nodeError = ""
+                        page.client.setNode(page.chosenNetwork, nodeUrl.text.trim(), function (err) {
+                            page.nodeSaving = false
+                            page.nodeError = err
+                        })
+                    }
+                }
+            ]
+        }
+        LogosText {
+            objectName: "nodeStatus"
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: page.nodeError !== "" ? page.nodeError
+                  : page.client.nodeInfo ? qsTr("Reached: height %1.").arg(page.client.nodeInfo.height !== undefined ? page.client.nodeInfo.height : "?")
+                  : page.client.nodeInfoError !== "" ? qsTr("Not reached: %1").arg(page.client.nodeInfoError)
+                  : ""
+            color: page.nodeError !== "" || (!page.client.nodeInfo && page.client.nodeInfoError !== "") ? Theme.palette.error : Theme.palette.textSecondary
+            visible: text !== ""
+        }
+    }
+
+    Card {
+        objectName: "lezWalletCard"
+        Layout.maximumWidth: 760
+        title: qsTr("LEZ wallet")
+        subtitle: qsTr("zxmr_module signs your deposits and redemptions with the wallet open in lez_core, for the account above. Open it in the LEZ Wallet app: \"I already have a wallet\", then its config and storage files. Nothing here holds its keys.")
     }
 
     LogosNotice {

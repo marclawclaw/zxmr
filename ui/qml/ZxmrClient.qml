@@ -7,16 +7,17 @@ import "Zxmr.js" as Z
 // bridge's globals, the attestation monero_attestation_module is configured
 // with, every record the bridge holds and each market's zXMR token.
 //
-// The view calls the module straight from QML, with Basecamp's
-// logos.callModuleAsync: zxmr_module already answers in JSON, so a C++
-// backend would only pass the strings through. Basecamp marks QML's core
-// access deprecated; when it goes, `call` is the one function to move into
-// a backend (README, "How it calls zxmr_module").
+// Every call goes through the app's backend module, zxmr_ui (src/zxmr_ui.rep,
+// `backend` here): Basecamp sandboxes a view that has a backend module, and
+// its `logos` bridge then reaches that backend only. The backend relays each
+// call (`callModule`, answered by `answered`) from an allow-list
+// (src/relay_logic.cpp) to the module's typed client; zxmr_module already
+// answers in JSON, which comes back as it is (README, "How it calls
+// zxmr_module").
 //
-// What QML cannot do goes through the app's backend module, zxmr_ui
-// (src/zxmr_ui.rep, `backend` here): the Monero wallet app's intents, which
-// only a module may raise, and the send they hand over, which the module that
-// raises review_send must have prepared itself. Its state comes back as
+// The backend also does what QML cannot: the Monero wallet app's intents,
+// which only a module may raise, and the send they hand over, which the module
+// that raises review_send must have prepared itself. Its state comes back as
 // `pay`, `chosenAddress` and `walletApp`.
 //
 // `fixture` replaces the modules for tests and screenshots: its `calls` are
@@ -123,9 +124,11 @@ QtObject {
         function manageWallets() { client.calling("zxmr_ui.manageWallets", []); manageJson = JSON.stringify({ state: "asking" }) }
     }
 
-    // In Basecamp: the backend's replica, once its module is ready.
-    Component.onCompleted: {
-        if (fixtureMode || !bridged || typeof logos.module !== "function") return
+    // In Basecamp: the backend's replica, once its module is ready. Also from
+    // the first call, which may come before this object's onCompleted.
+    Component.onCompleted: attachBackend()
+    function attachBackend() {
+        if (fixtureMode || backend || !bridged || typeof logos.module !== "function") return
         client.backend = logos.module("zxmr_ui")
         client.backendReady = client.backend !== null && logos.isViewModuleReady("zxmr_ui")
     }
@@ -135,6 +138,69 @@ QtObject {
         function onViewModuleReadyChanged(moduleName, isReady) {
             if (moduleName === "zxmr_ui") client.backendReady = isReady && client.backend !== null
         }
+    }
+
+    // ── The relay: the backend's callModule ─────────────────────────────
+
+    // Calls sent to the backend, by id: `{ done, timer }`. One answer each:
+    // the backend's, the view's own deadline's, or the backend going away.
+    property var relayed: ({})
+    // Calls made before the backend was ready, sent once it is.
+    property var held: []
+    property int relaySeq: 0
+    // How long past its deadline a call waits for the backend's own timeout.
+    property int relaySlackMs: 5000
+
+    readonly property Connections relayWatch: Connections {
+        target: client.fixtureMode ? null : client.backend
+        ignoreUnknownSignals: true
+        function onAnswered(callId, payload) {
+            const r = Z.unwrap(payload)
+            client.settle(callId, r.error, r.result)
+        }
+    }
+    onBackendReadyChanged: {
+        if (fixtureMode) return
+        if (backendReady) {
+            const calls = held
+            client.held = []
+            for (const c of calls) relay(c)
+        } else {
+            const calls = held
+            client.held = []
+            for (const c of calls) c.done(qsTr("zXMR's backend stopped before %1 went out.").arg(c.name), null)
+            for (const id of Object.keys(relayed))
+                settle(id, qsTr("zXMR's backend stopped before it answered."), null)
+        }
+    }
+    readonly property Component relayTimer: Component {
+        Timer {
+            property string callId
+            property string name
+            repeat: false
+            onTriggered: client.settle(callId, qsTr("%1 did not answer in time.").arg(name), null)
+        }
+    }
+
+    function relay(c) {
+        const id = "c" + (++relaySeq)
+        const entry = { done: c.done, timer: null }
+        if (c.timeoutMs > 0) {
+            // The backend has the same deadline; this one answers if the backend cannot.
+            entry.timer = relayTimer.createObject(client, { callId: id, name: c.name, interval: c.timeoutMs + relaySlackMs })
+            entry.timer.start()
+        }
+        relayed[id] = entry
+        backend.callModule(id, c.module, c.method, JSON.stringify(c.args), c.timeoutMs)
+    }
+
+    // The one answer to call `id`; later ones are dropped.
+    function settle(id, error, result) {
+        const entry = relayed[id]
+        if (!entry) return
+        delete relayed[id]
+        if (entry.timer) entry.timer.destroy()
+        if (life.alive) entry.done(error, result)
     }
 
     // What the backend asks for: an order is `{ deposit, reserve, amount,
@@ -187,7 +253,7 @@ QtObject {
     }
 
     // A call to `module`, which answers as zxmr_module does (`{ ok, result |
-    // error }`).
+    // error }`), through the backend.
     function callModule(module, method, args, done, timeoutMs) {
         calling(module === "zxmr_module" ? method : module + "." + method, args)
         const life = client.life
@@ -196,15 +262,23 @@ QtObject {
             Qt.callLater(function () { if (life.alive) done(r[0], r[1]) })
             return
         }
-        if (!bridged) {
-            Qt.callLater(function () { done(qsTr("Not running in Basecamp: there is no logos bridge to call %1 with.").arg(module), null) })
+        const c = { module: module, method: method, args: args || [], done: done,
+                    name: module + "." + method, timeoutMs: timeoutMs === undefined ? 60000 : timeoutMs }
+        attachBackend()
+        if (backend && backendReady) {
+            relay(c)
             return
         }
-        logos.callModuleAsync(module, method, args, function (payload) {
-            if (!life.alive) return
-            const r = Z.unwrap(payload)
-            done(r.error, r.result)
-        }, timeoutMs === undefined ? 60000 : timeoutMs)
+        if (backend) {
+            // Its module is still starting: the call goes out once it is ready.
+            client.held = held.concat([c])
+            return
+        }
+        Qt.callLater(function () {
+            if (life.alive)
+                done(bridged ? qsTr("zXMR's backend (zxmr_ui) is not loaded: %1 cannot go out.").arg(c.name)
+                             : qsTr("Not running in Basecamp: there is no backend to call %1 with.").arg(module), null)
+        })
     }
 
     function fixtureReply(module, method, args) {
@@ -353,6 +427,47 @@ QtObject {
             return
         }
         readAutomation(function () { finish("") })
+    }
+
+    // ── The Monero node ─────────────────────────────────────────────────
+
+    // monero_node_module's node for a network: where the attestation
+    // module's Monero reads go (`set_node_config(network, { url })`). Its
+    // config (`{ url, … }`) and `get_info`'s answer, for `nodeNetwork`.
+    property string nodeNetwork: ""
+    property var node: null
+    property string nodeError: ""
+    property var nodeInfo: null
+    property string nodeInfoError: ""
+    readonly property string nodeModule: "monero_node_module"
+
+    function readNode(network, then) {
+        if (network !== nodeNetwork) {
+            // Nothing of the last network's shows for this one.
+            client.node = null
+            client.nodeError = ""
+            client.nodeInfo = null
+            client.nodeInfoError = ""
+        }
+        client.nodeNetwork = network
+        callModule(nodeModule, "get_node_config", [network], function (err, cfg) {
+            if (network !== client.nodeNetwork) return
+            client.node = err ? null : cfg
+            client.nodeError = err || ""
+            callModule(nodeModule, "get_info", [network], function (err2, info) {
+                if (network !== client.nodeNetwork) return
+                client.nodeInfo = err2 ? null : info
+                client.nodeInfoError = err2 || ""
+                if (then) then()
+            }, 20000)
+        })
+    }
+
+    // A node you run (or a devnet's): `url` as http://host:port.
+    function setNode(network, url, done) {
+        callModule(nodeModule, "set_node_config", [network, JSON.stringify({ url: url })], function (err) {
+            readNode(network, function () { done(err || "") })
+        })
     }
 
     // ── Lookups ─────────────────────────────────────────────────────────

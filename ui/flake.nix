@@ -1,5 +1,5 @@
 {
-  description = "zxmr_ui: the zXMR app for Logos Basecamp, a QML view over zxmr_module, with a backend module that asks the Monero wallet app.";
+  description = "zxmr_ui: the zXMR app for Logos Basecamp, a QML view over zxmr_module, with a backend module that relays its calls and asks the Monero wallet app.";
 
   inputs = {
     # The core module this view calls, from this repository: its contract
@@ -21,6 +21,18 @@
       inputs.logos-module-builder.follows = "logos-module-builder";
       inputs.monero_node_module.follows = "zxmr_module/monero_node_module";
     };
+    # The backend relays the view's calls to these (src/relay_logic.*): Basecamp
+    # sandboxes a view that has a backend module, and the view reaches that
+    # backend only. The same revisions zxmr_module pins.
+    monero_attestation_module.follows = "zxmr_module/monero_attestation_module";
+    monero_node_module.follows = "zxmr_module/monero_node_module";
+    # The LEZ wallet app, opened next to zXMR by `nix run`: zxmr_module signs
+    # through lez_core, which signs with the wallet this app opens ("I already
+    # have a wallet"). 1.4.1 (lez_core >= 0.8.0), on zxmr_module's lez_core.
+    lez_wallet_ui = {
+      url = "github:logos-blockchain/logos-execution-zone-wallet-ui/1e5362ec0679562e7a07f5542e2cd2dcfba7a013";
+      inputs.lez_core.follows = "zxmr_module/lez_core";
+    };
     # contracts/intents.lidl, for the backend's modules().bind_intents(): the
     # file only, so nothing of intents_module is built or bundled.
     logos-intents-module = {
@@ -35,7 +47,7 @@
     };
   };
 
-  outputs = inputs@{ logos-module-builder, logos-design-system, ... }:
+  outputs = inputs@{ logos-module-builder, logos-design-system, lez_wallet_ui, ... }:
     let
       module = logos-module-builder.lib.mkLogosQmlModule {
         src = ./.;
@@ -44,22 +56,24 @@
       };
       lib = logos-module-builder.inputs.nixpkgs.lib;
 
-      # The backend's pay flow decisions (src/pay_logic.*), with Qt Core
-      # alone: tests/backend.
+      # The backend's pay flow decisions (src/pay_logic.*) and the relay's
+      # allow-list (src/relay_logic.*), with Qt Core alone: tests/backend.
       payLogic = system:
         let pkgs = logos-module-builder.inputs.nixpkgs.legacyPackages.${system};
         in pkgs.stdenv.mkDerivation {
           name = "zxmr-ui-pay-logic-test";
           src = lib.fileset.toSource {
             root = ./.;
-            fileset = lib.fileset.unions [ ./src/pay_logic.h ./src/pay_logic.cpp ./tests/backend ];
+            fileset = lib.fileset.unions [
+              ./src/pay_logic.h ./src/pay_logic.cpp ./src/relay_logic.h ./src/relay_logic.cpp ./tests/backend
+            ];
           };
           nativeBuildInputs = [ pkgs.cmake pkgs.qt6.qtbase ];
           buildInputs = [ pkgs.qt6.qtbase ];
           dontWrapQtApps = true;
           cmakeDir = "../tests/backend";
           doCheck = true;
-          checkPhase = "QT_QPA_PLATFORM=offscreen ./pay_logic_test";
+          checkPhase = "QT_QPA_PLATFORM=offscreen ./pay_logic_test && QT_QPA_PLATFORM=offscreen ./relay_logic_test";
           installPhase = "mkdir -p $out && echo passed > $out/pay-logic";
         };
 
@@ -89,8 +103,23 @@
           qml -I ${logos-design-system}/src/qml tests/Shots.qml -- $PWD/tests/fixtures/demo.json $out
         '';
       linux = lib.filterAttrs (system: _: lib.hasSuffix "-linux" system) module.packages;
+
+      # `nix run`: Basecamp with zXMR, as the builder runs it, and the LEZ
+      # wallet app next to it (Basecamp's `--module`, repeatable).
+      run = system:
+        let pkgs = logos-module-builder.inputs.nixpkgs.legacyPackages.${system};
+        in {
+          type = "app";
+          program = "${pkgs.writeShellScript "zxmr-basecamp" ''
+            exec ${module.apps.${system}.default.program} \
+              --module ${lez_wallet_ui.packages.${system}.install} "$@"
+          ''}";
+        };
     in
     module // {
+      apps = lib.mapAttrs
+        (system: apps: apps // lib.optionalAttrs (lib.hasSuffix "-linux" system) { default = run system; })
+        module.apps;
       packages = lib.mapAttrs
         (system: pkgs: pkgs // lib.optionalAttrs (lib.hasSuffix "-linux" system) { screenshots = view system; })
         module.packages;

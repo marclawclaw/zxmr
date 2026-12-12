@@ -1,0 +1,127 @@
+// What the view may call through the backend (src/relay_logic.h): the allow-list and the arguments.
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QtTest>
+
+#include "relay_logic.h"
+
+using namespace zxmrrelay;
+
+namespace {
+const QString kZxmr = QStringLiteral("zxmr_module");
+const QString kAtt = QStringLiteral("monero_attestation_module");
+const QString kNode = QStringLiteral("monero_node_module");
+const QString kTx = QStringLiteral("9990b87991e6113c7d5f866ff77dc76f1cf47be3143bbd2f5ee38e9fe280779a");
+}  // namespace
+
+class RelayLogicTest : public QObject {
+    Q_OBJECT
+private slots:
+    // Every call ZxmrClient.qml makes goes out, with its arguments typed.
+    void the_views_calls_are_allowed() {
+        const QList<QPair<QString, QString>> calls{
+            {kZxmr, QStringLiteral("get_config")}, {kZxmr, QStringLiteral("state")},
+            {kZxmr, QStringLiteral("records")}, {kZxmr, QStringLiteral("wallet_automation")},
+            {kAtt, QStringLiteral("get_config")}, {kAtt, QStringLiteral("disputes")},
+        };
+        for (const auto &c : calls) {
+            const Call r = read(c.first, c.second, QStringLiteral("[]"));
+            QVERIFY2(r.error.isEmpty(), qPrintable(r.error));
+            QVERIFY(r.method);
+            QVERIFY(r.args.isEmpty());
+        }
+        const Call token = read(kZxmr, QStringLiteral("token"), QStringLiteral("[1, \"\"]"));
+        QVERIFY2(token.error.isEmpty(), qPrintable(token.error));
+        QCOMPARE(token.args.at(0).typeId(), QMetaType::ULongLong);
+        QCOMPARE(token.args.at(0).toULongLong(), 1ULL);
+        QCOMPARE(token.args.at(1).toString(), QString());
+
+        const Call prove = read(kZxmr, QStringLiteral("prove_deposit"),
+                                QStringLiteral("[4, \"%1\", \"41dMD\", \"%1\", \"\"]").arg(kTx));
+        QVERIFY2(prove.error.isEmpty(), qPrintable(prove.error));
+        QCOMPARE(prove.args.size(), 5);
+        QCOMPARE(prove.args.at(0).toULongLong(), 4ULL);
+        QCOMPARE(prove.args.at(1).toString(), kTx);
+
+        for (const QString &m : {QStringLiteral("configure"), QStringLiteral("submit")})
+            QVERIFY(read(kZxmr, m, QStringLiteral("[\"{}\"]")).error.isEmpty());
+        for (const QString &m : {QStringLiteral("attestation"), QStringLiteral("suspicious_headers"), QStringLiteral("configure")})
+            QVERIFY(read(kAtt, m, QStringLiteral("[\"\"]")).error.isEmpty());
+        QVERIFY(read(kAtt, QStringLiteral("challenge"), QStringLiteral("[\"\", \"{}\"]")).error.isEmpty());
+        QVERIFY(read(kNode, QStringLiteral("get_node_config"), QStringLiteral("[\"regtest\"]")).error.isEmpty());
+        QVERIFY(read(kNode, QStringLiteral("get_info"), QStringLiteral("[\"regtest\"]")).error.isEmpty());
+        QVERIFY(read(kNode, QStringLiteral("set_node_config"),
+                     QStringLiteral("[\"regtest\", \"{\\\"url\\\":\\\"http://127.0.0.1:18081\\\"}\"]")).error.isEmpty());
+    }
+
+    // Anything else is refused, and nothing goes out.
+    void unknown_calls_are_refused() {
+        const QList<QPair<QString, QString>> calls{
+            {kZxmr, QStringLiteral("register_vault")},          // a password-taking duty
+            {kZxmr, QStringLiteral("justify_spend")},
+            {kZxmr, QStringLiteral("get")},                     // real, but not one the view makes
+            {kAtt, QStringLiteral("relay")},
+            {kNode, QStringLiteral("generateblocks")},
+            {kNode, QStringLiteral("raw_json_rpc")},
+            {QStringLiteral("lez_core"), QStringLiteral("open")},
+            {QStringLiteral("monero_wallet_core_module"), QStringLiteral("get_config")},
+            {QStringLiteral("monero_wallet_backend"), QStringLiteral("confirm_send")},
+            {QStringLiteral("capability_module"), QStringLiteral("registerRestriction")},
+            {QString(), QString()},
+            {QStringLiteral("zxmr_module.get_config"), QString()},
+        };
+        for (const auto &c : calls) {
+            const Call r = read(c.first, c.second, QStringLiteral("[]"));
+            QVERIFY2(!r.error.isEmpty(), qPrintable(c.first + QLatin1Char('.') + c.second));
+            QVERIFY(r.method == nullptr);
+            QVERIFY(r.args.isEmpty());
+            QVERIFY(r.error.contains(QStringLiteral("not a call")));
+        }
+        // Case matters: the pair is matched exactly.
+        QVERIFY(!read(QStringLiteral("ZXMR_MODULE"), QStringLiteral("state"), {}).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("State"), {}).error.isEmpty());
+    }
+
+    void arguments_are_checked() {
+        // Count.
+        QVERIFY(!read(kZxmr, QStringLiteral("state"), QStringLiteral("[1]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[1]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[1, \"\", 2]")).error.isEmpty());
+        // Types.
+        QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[\"x\", \"\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[-1, \"\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[1.5, \"\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[1, 2]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[1, null]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("configure"), QStringLiteral("[{}]")).error.isEmpty());
+        // Not an array.
+        QVERIFY(!read(kZxmr, QStringLiteral("state"), QStringLiteral("{}")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("state"), QStringLiteral("nope")).error.isEmpty());
+        // No arguments at all reads as [].
+        QVERIFY(read(kZxmr, QStringLiteral("state"), QString()).error.isEmpty());
+        // A u64 past 2^53, as a decimal string.
+        const Call big = read(kZxmr, QStringLiteral("token"), QStringLiteral("[\"18446744073709551615\", \"\"]"));
+        QVERIFY2(big.error.isEmpty(), qPrintable(big.error));
+        QCOMPARE(big.args.at(0).toULongLong(), 18446744073709551615ULL);
+        QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[\"18446744073709551616\", \"\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[\"1e3\", \"\"]")).error.isEmpty());
+    }
+
+    // No wallet password crosses zXMR's view.
+    void prove_deposit_takes_no_password() {
+        const Call r = read(kZxmr, QStringLiteral("prove_deposit"),
+                            QStringLiteral("[4, \"%1\", \"41dMD\", \"\", \"pw\"]").arg(kTx));
+        QVERIFY(!r.error.isEmpty());
+        QVERIFY(r.error.contains(QStringLiteral("password")));
+        QVERIFY(r.args.isEmpty());
+    }
+
+    void a_refusal_is_what_the_view_unwraps() {
+        const QJsonObject o = QJsonDocument::fromJson(refusal(QStringLiteral("no \"such\" call")).toUtf8()).object();
+        QCOMPARE(o.value(QStringLiteral("ok")).toBool(true), false);
+        QCOMPARE(o.value(QStringLiteral("error")).toString(), QStringLiteral("no \"such\" call"));
+    }
+};
+
+QTEST_GUILESS_MAIN(RelayLogicTest)
+#include "relay_logic_test.moc"

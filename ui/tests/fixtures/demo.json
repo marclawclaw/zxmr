@@ -927,6 +927,11 @@
   }
  },
  "modules": {
+  "monero_node_module": {
+   "get_node_config": { "url": "http://127.0.0.1:18081", "source": "external", "mode": "remote", "trusted": false, "timeoutSecs": 30 },
+   "get_info": { "height": 1342, "nettype": "fakechain", "status": "OK", "synchronized": true },
+   "set_node_config": null
+  },
   "monero_attestation_module": {
    "get_config": {
     "network": "regtest",
