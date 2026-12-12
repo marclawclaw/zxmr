@@ -4,9 +4,10 @@
 # monero_attestation_module relay the new headers to the attestation
 # (Unchecked: no proof of work), so the attestation's clock and confirmations
 # keep up with Monero, then runs a round of the vault operator's duties
-# (tools/demo-operator.sh: key images, redemptions paid and justified). One
-# process, so the relayer and the operator, who sign as the same LEZ account,
-# never send at once.
+# (tools/demo-operator.sh: key images, redemptions paid and justified) for
+# each vault demo.json lists (market 1's and market 2's, whose collateral is
+# LEZ's native token). One process, so the relayer and the operator, who sign
+# as the same LEZ account, never send at once.
 #
 # Usage: tools/demo-relay.sh <run dir> [INTERVAL]
 #   OPERATOR=0  relay only
@@ -23,6 +24,7 @@ ctl=$(j 'd["logosctl"]')
 export LOGOSCTL_CONFIG_DIR HOME
 LOGOSCTL_CONFIG_DIR=$(j 'd["logosctlConfigDir"]')
 HOME=$(j 'd["home"]')
+vaults=$(j 'len(d.get("vaults", [None]))')
 
 while true; do
   curl -fsS "$monerod/json_rpc" -H 'content-type: application/json' \
@@ -30,6 +32,10 @@ while true; do
     > /dev/null || echo "$(date -Is) mining failed"
   out=$("$ctl" --json --timeout 600000 call monero_attestation_module relay 50 2>&1)
   echo "$(date -Is) relay: $out"
-  [ "${OPERATOR:-1}" = 0 ] || "$here/demo-operator.sh" --demo "$run" 2>&1 | grep -v '^$'
+  if [ "${OPERATOR:-1}" != 0 ]; then
+    for n in $(seq 0 $((vaults - 1))); do
+      "$here/demo-operator.sh" --demo "$run" "$n" 2>&1 | grep -v '^$'
+    done
+  fi
   sleep "$interval"
 done

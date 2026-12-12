@@ -23,15 +23,23 @@
 #   places the payment; zxmr_module proves the payment (its evidence from
 #   monero_attestation_module, the depositor wallet's transaction key) and
 #   registers its key image (the reserve wallet's signed key image): zXMR is
-#   minted. Then it lists the records (`records`, `list`) and reads the token
-#   and the depositor's balance (`token`). Then a redemption: the depositor
+#   minted. Market 2 runs beside it with LEZ's native token as its only
+#   collateral (the setup's second OpenMarket): its stake, a second vault's
+#   collateral (a second reserve wallet, reserve2) and the deposit's bond are
+#   the payer's native balance, locked in the market's native escrow; the
+#   bond comes back when the payment is proven. Then it lists the records
+#   (`records`, `list`) and reads the tokens, the depositor's balances
+#   (`token`) and each market's collateral escrow (`collateral`, the native
+#   one through lez_core's balance). Then a redemption: the depositor
 #   asks for 0.5 XMR to the depositor wallet (`request_redemption`: 0.5 zXMR
 #   burned), and a round of tools/demo-operator.sh, the operator's node, pays
 #   it from the reserve wallet; once relayed with the market's confirmations,
 #   the next round justifies the spend (`justify_spend`: OpenJustification,
 #   ClaimSpendOutput for the payment and the change, RegisterChangeKeyImage,
 #   SettleJustification); the redemption is Paid and the depositor wallet
-#   holds the output.
+#   holds the output. Market 2's redemption is paid and justified the same
+#   way from reserve2; then its operator withdraws native collateral, paid
+#   back from the escrow.
 #
 # Inputs (environment). The modules come one of two ways:
 #   MODULES     a modules tree (`nix build ./module#e2e`: zxmr_module and its dependencies,
@@ -238,6 +246,14 @@ bad=$("$C" --json call monero_wallet_core_module revealViewKey wrong 2>&1 || tru
 check "a wrong password is refused" "$bad" 'r["result"]["success"] is False'
 wallet_close
 
+if [ "$LEZ" = 1 ]; then
+  log "wallet module: reserve2, the native-collateral vault's reserve"
+  job create_wallet "{\"name\":\"reserve2\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
+  RESERVE2=$(get "$(call monero_wallet_core_module status)" 'r["address"]')
+  echo "reserve2 $RESERVE2" >&2
+  wallet_close
+fi
+
 log "wallet module: the depositor wallet, mined to"
 job create_wallet "{\"name\":\"depositor\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
 DEPOSITOR=$(get "$(call monero_wallet_core_module status)" 'r["address"]')
@@ -332,21 +348,39 @@ EOF
   echo "ok: attestation_choice names the deployed attestation" >&2
   check "the market names the config hash monero_attestation_module reads" "$setup" "r['attestationConfig'] == '$(get "$head" 'r["configHash"]')'"
   check "market opened" "$(zxmr submit "str:$open")" 'r == {"id": 1}'
-  check "zxmr_module verified its program and market 1" "$(zxmr verification)" \
-    'r["program"]["ok"] and r["program"]["immutable"] and r["attestation"]["ok"] and [m["ok"] for m in r["markets"]] == [True]'
+  # Market 2: LEZ's native token its only collateral, the stake from the
+  # payer's native balance into the market's native escrow.
+  NATIVE_ESCROW=$(get "$setup" 'r["nativeEscrow2"]')
+  NATIVE_PRICE=$(get "$setup" 'r["nativePrice"]')
+  check "market 2 opened, native" "$(zxmr submit "str:$(get "$setup" 'json.dumps(r["openMarket2"])')")" 'r == {"id": 2}'
+  check "market 2's collateral is the native token, its stake in the escrow" "$(zxmr collateral 2 0 str:)" \
+    "r['asset'] == {'kind': 'native'} and r['holding'] is None and r['escrow'] == '$NATIVE_ESCROW' and r['escrowBalance'] == '$(get "$setup" 'str(r["openMarket2"]["stake"])')' and int(r['balance']) > 0"
+  check "market 1 lists a token and the native token" "$(zxmr get market 1)" \
+    "[c['spec']['asset']['kind'] for c in r['collaterals']] == ['token', 'native']"
+  check "zxmr_module verified its program and markets 1 and 2" "$(zxmr verification)" \
+    'r["program"]["ok"] and r["program"]["immutable"] and r["attestation"]["ok"] and [m["ok"] for m in r["markets"]] == [True, True]'
   # Accounts may go as hex and amounts as decimal strings, as records come.
   approve="{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"$ME\",\"cap\":\"1000000000000000\"}}}"
   change=$(zxmr submit "str:$approve")
   check "approval proposed" "$change" '"id" in r'
+  change2=$(zxmr submit "str:${approve/\"market\":1/\"market\":2}")
+  check "approval proposed in market 2" "$change2" '"id" in r'
   # A change executes in the timelock (30 s) after `executable_at`; the module
   # dates a message 5 s behind the wall clock (CLOCK_MARGIN_MS).
   CHANGE=$(get "$change" 'r["id"]')
-  ready=$(get "$(zxmr get market 1)" "r['pending']['$CHANGE']['executable_at']")
-  while [ $(($(date +%s%3N) - 5000)) -le "$ready" ]; do sleep 1; done
+  CHANGE2=$(get "$change2" 'r["id"]')
+  ready=$(get "$(zxmr get market 2)" "r['pending']['$CHANGE2']['executable_at']")
+  # 5 s more: a margin for the block that includes the execution.
+  while [ $(($(date +%s%3N) - 5000)) -le $((ready + 5000)) ]; do sleep 1; done
   zxmr submit "str:{\"op\":\"execute\",\"market\":1,\"change\":$CHANGE}" > /dev/null
+  zxmr submit "str:{\"op\":\"execute\",\"market\":2,\"change\":$CHANGE2}" > /dev/null
   zxmr submit 'str:{"op":"set_price","market":1,"index":0,"collateral_per_xmr":"300000000"}' > /dev/null
+  # Market 1's native collateral, priced as market 2's.
+  zxmr submit "str:{\"op\":\"set_price\",\"market\":1,\"index\":1,\"collateral_per_xmr\":\"$NATIVE_PRICE\"}" > /dev/null
+  zxmr submit "str:{\"op\":\"set_price\",\"market\":2,\"index\":0,\"collateral_per_xmr\":\"$NATIVE_PRICE\"}" > /dev/null
   market=$(zxmr get market 1)
-  check "operator approved" "$market" 'len(r["approvals"]) == 1'
+  check "operator approved" "$market" 'len(r["approvals"]) == 1 and r["collaterals"][1]["price"] is not None'
+  check "operator approved in market 2" "$(zxmr get market 2)" 'len(r["approvals"]) == 1 and r["collaterals"][0]["price"] is not None'
 
   log "zxmr_module: a vault, the reserve wallet signing"
   wallet_close
@@ -358,12 +392,31 @@ EOF
   check "vault registered" "$vault" '"id" in r'
   VAULT=$(get "$vault" 'r["id"]')
   wallet_close
+
+  log "zxmr_module: a vault in market 2, its collateral 500 native tokens, reserve2 signing"
+  wallet_open reserve2
+  NATIVE_COLLATERAL=500000000000
+  before=$(get "$(zxmr collateral 2 0 str:)" 'r["escrowBalance"]')
+  vault2=$(zxmr register_vault 2 0 "$RESERVE2" "str:$NATIVE_COLLATERAL" 'str:{"bond_bps":100,"operator_fee_bps":0}' "$PW")
+  check "native vault registered" "$vault2" '"id" in r'
+  VAULT2=$(get "$vault2" 'r["id"]')
+  check "its collateral is in market 2's native escrow" "$(zxmr collateral 2 0 str:)" \
+    "int(r['escrowBalance']) == $before + $NATIVE_COLLATERAL"
+  wallet_close
   wallet_open depositor
 
   log "zxmr_module: a deposit request"
   dep=$(zxmr submit "str:{\"op\":\"request_deposit\",\"vault\":$VAULT,\"amount\":1500000000000,\"terms\":{\"bond_bps\":100,\"operator_fee_bps\":0},\"curator_fee_bps\":0}")
   check "deposit requested" "$dep" '"id" in r'
   DEPOSIT=$(get "$dep" 'r["id"]')
+  # Its bond, 1% of 1 XMR's worth of native tokens, from the payer's native
+  # balance into the escrow.
+  before=$(get "$(zxmr collateral 2 0 str:)" 'r["escrowBalance"]')
+  dep2=$(zxmr submit "str:{\"op\":\"request_deposit\",\"vault\":$VAULT2,\"amount\":1000000000000,\"terms\":{\"bond_bps\":100,\"operator_fee_bps\":0},\"curator_fee_bps\":0}")
+  check "native-bond deposit requested" "$dep2" '"id" in r'
+  DEPOSIT2=$(get "$dep2" 'r["id"]')
+  BOND2=$(get "$(zxmr get deposit "$DEPOSIT2")" 'str(r["bond"])')
+  check "its bond is in the native escrow" "$(zxmr collateral 2 0 str:)" "int(r['escrowBalance']) == $before + $BOND2 and $BOND2 > 0"
 fi
 
 log "wallet module: the depositor pays the reserve 1.5 XMR"
@@ -374,6 +427,13 @@ TXID=$(get "$sent" 'r["txids"]')
 echo "txid $TXID" >&2
 txkey=$(call monero_wallet_core_module revealTxKey "$PW" "$TXID")
 check "transaction key revealed" "$txkey" 'len(r["value"]["txKey"]) >= 64'
+if [ "$LEZ" = 1 ]; then
+  log "wallet module: the depositor pays reserve2 1 XMR (market 2's deposit)"
+  tx2=$(job create_transaction "{\"address\":\"$RESERVE2\",\"amount\":\"1000000000000\"}")
+  sent2=$(job commit_transaction "{\"txHandle\":\"$(get "$tx2" 'r["txHandle"]')\"}")
+  TXID2=$(get "$sent2" 'r["txids"] if isinstance(r["txids"], str) else r["txids"][0]')
+  echo "txid2 $TXID2" >&2
+fi
 mine 3 "$DEPOSITOR"
 
 log "monero_attestation_module: the payment's evidence, through the node module"
@@ -387,6 +447,10 @@ if [ "$LEZ" = 1 ]; then
   placed=$(att place str: "$TXID")
   check "the attestation places the payment" "$placed" "r['height'] == $(get "$ev" 'r["height"]')"
   check "deposit proven" "$(zxmr prove_deposit "$DEPOSIT" "$TXID" "$RESERVE" str: "$PW")" 'r is not None'
+  check "the attestation places market 2's payment" "$(att place str: "$TXID2")" 'r["height"] > 0'
+  before=$(get "$(zxmr collateral 2 0 str:)" 'r["escrowBalance"]')
+  check "market 2's deposit proven" "$(zxmr prove_deposit "$DEPOSIT2" "$TXID2" "$RESERVE2" str: "$PW")" 'r is not None'
+  check "its native bond paid back from the escrow (no fees)" "$(zxmr collateral 2 0 str:)" "int(r['escrowBalance']) == $before - $BOND2"
 fi
 
 log "wallet module: the reserve wallet received it"
@@ -405,10 +469,23 @@ if [ "$LEZ" = 1 ]; then
   d=$(zxmr get deposit "$DEPOSIT")
   echo "deposit $d" >&2
 
+  log "zxmr_module: market 2's key image, signed by reserve2: zXMR-2 minted"
+  wallet_close
+  wallet_open reserve2
+  check "reserve2 output" "$(call monero_wallet_core_module receivedOutputs)" \
+    'any(o["amount"] == "1000000000000" and o["txid"] == "'"$TXID2"'" for o in r["value"])'
+  zxmr register_deposit_key_image "$DEPOSIT2" "$PW" > /dev/null
+  check "vault 2 issued 1 zXMR-2" "$(zxmr get vault "$VAULT2")" 'int(r["issued"]) == 1000000000000'
+  wallet_close
+  wallet_open reserve
+
   log "zxmr_module: lists and the token"
   records=$(zxmr records)
-  check "records list market 1 and the vault" "$records" "[m['id'] for m in r['market']] == [1] and [v['id'] for v in r['vault']] == [$VAULT]"
-  check "list vault" "$(zxmr list vault)" "[v['id'] for v in r] == [$VAULT] and r[0]['reserve_address'] == '$RESERVE' and r[0]['operator'] == '$ME'"
+  check "records list the markets and the vaults" "$records" "[m['id'] for m in r['market']] == [1, 2] and [v['id'] for v in r['vault']] == [$VAULT, $VAULT2]"
+  check "list vault" "$(zxmr list vault)" "[v['id'] for v in r] == [$VAULT, $VAULT2] and r[0]['reserve_address'] == '$RESERVE' and r[0]['operator'] == '$ME' and r[1]['reserve_address'] == '$RESERVE2'"
+  check "the depositor holds 1 zXMR-2" "$(zxmr token 2 str:)" "r['holdingExists'] and r['balance'] == '1000000000000' and r['name'] == 'zXMR market 2'"
+  check "market 1's token collateral: the payer's holding and the escrow's" "$(zxmr collateral 1 0 str:)" \
+    "r['asset'] == {'kind': 'token', 'definition': '$(get "$setup" 'r["collateral"]')'} and r['holding'] == '$(get "$setup" 'r["collateralHolding"]')' and int(r['escrowBalance']) > 0"
   token=$(zxmr token 1 str:)
   check "the depositor holds 1.5 zXMR-1" "$token" "r['holdingExists'] and r['balance'] == '1500000000000' and r['supply'] == '1500000000000' and r['name'] == 'zXMR market 1'"
 
@@ -418,25 +495,49 @@ if [ "$LEZ" = 1 ]; then
   check "redemption requested" "$red" '"id" in r'
   REDEMPTION=$(get "$red" 'r["id"]')
   check "0.5 zXMR-1 burned" "$(zxmr token 1 str:)" "r['balance'] == '1000000000000' and r['supply'] == '1000000000000'"
+  red2=$(zxmr submit "str:{\"op\":\"request_redemption\",\"vault\":$VAULT2,\"amount\":\"$REDEEM\",\"address\":\"$DEPOSITOR\"}")
+  check "market 2's redemption requested" "$red2" '"id" in r'
+  REDEMPTION2=$(get "$red2" 'r["id"]')
+  check "0.5 zXMR-2 burned" "$(zxmr token 2 str:)" "r['balance'] == '500000000000'"
 
   log "the operator's duties (tools/demo-operator.sh): pay it from the reserve, then justify the spend"
   export C PW OPERATOR_VAULT=$VAULT OPERATOR_RESERVE=$RESERVE OPERATOR_STATE=$work/operator-state.json
   mine 10 "$DEPOSITOR" # the reserve's output unlocks after 10 blocks
+  # The operator of market 2's vault: reserve2, its own state.
+  operator2() {
+    OPERATOR_VAULT=$VAULT2 OPERATOR_RESERVE=$RESERVE2 OPERATOR_WALLET=reserve2 \
+      OPERATOR_STATE=$work/operator-state-2.json "$root/tools/demo-operator.sh" >&2
+  }
   "$root/tools/demo-operator.sh" >&2
+  operator2
   PAYTX=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$OPERATOR_STATE" "$REDEMPTION")
   [ -n "$PAYTX" ] || die "the operator did not pay redemption $REDEMPTION"
   echo "ok: the reserve paid redemption $REDEMPTION in $PAYTX" >&2
+  PAYTX2=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$work/operator-state-2.json" "$REDEMPTION2")
+  [ -n "$PAYTX2" ] || die "the operator did not pay redemption $REDEMPTION2"
+  echo "ok: reserve2 paid redemption $REDEMPTION2 in $PAYTX2" >&2
   mine 3 "$DEPOSITOR"
   check "headers relayed" "$(CALL_TIMEOUT=1800000 att relay 50)" "r['to'] == $(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')"
   "$root/tools/demo-operator.sh" >&2
+  operator2
   check "redemption paid and justified" "$(zxmr get redemption "$REDEMPTION")" "'Paid' in r['status']"
   check "the vault owes nothing and holds the change" "$(zxmr get vault "$VAULT")" "int(r['to_be_redeemed']) == 0 and int(r['issued']) == 1000000000000 and 0 < int(r['held']) < 1000000000000"
+  check "market 2's redemption paid and justified" "$(zxmr get redemption "$REDEMPTION2")" "'Paid' in r['status']"
+  check "vault 2 owes nothing" "$(zxmr get vault "$VAULT2")" "int(r['to_be_redeemed']) == 0 and int(r['issued']) == 500000000000"
+
+  log "zxmr_module: vault 2 withdraws 100 native tokens of collateral, paid back from the escrow"
+  WITHDRAW=100000000000
+  before=$(get "$(zxmr collateral 2 0 str:)" 'r["escrowBalance"]')
+  zxmr submit "str:{\"op\":\"withdraw_collateral\",\"vault\":$VAULT2,\"amount\":\"$WITHDRAW\"}" > /dev/null
+  check "vault 2's collateral" "$(zxmr get vault "$VAULT2")" "int(r['collateral']) == $NATIVE_COLLATERAL - $WITHDRAW"
+  check "the escrow paid it out" "$(zxmr collateral 2 0 str:)" "int(r['escrowBalance']) == $before - $WITHDRAW"
 
   log "wallet module: the depositor wallet received the redemption"
   wallet_close
   wallet_open depositor
   outs=$(call monero_wallet_core_module receivedOutputs)
   check "depositor output of 0.5 XMR" "$outs" 'any(o["amount"] == "'"$REDEEM"'" and o["txid"] == "'"$PAYTX"'" for o in r["value"])'
+  check "depositor output of 0.5 XMR from reserve2" "$outs" 'any(o["amount"] == "'"$REDEEM"'" and o["txid"] == "'"$PAYTX2"'" for o in r["value"])'
 fi
 
 log "all checks passed"
@@ -456,6 +557,7 @@ d = {
     "moneroWallets": {
         "password": "$PW",
         "reserve": {"address": "$RESERVE", "role": "the operator's vault reserve"},
+        "reserve2": {"address": "${RESERVE2:-}", "role": "the reserve of the vault in market 2 (native collateral)"},
         "depositor": {"address": "$DEPOSITOR", "role": "the user: mined to, paid the deposit"},
     },
 }
@@ -469,6 +571,18 @@ if setup:
         "attestationConfig": setup.get("attestationConfig"),
         "market": 1, "vault": int("${VAULT:-0}"), "deposit": int("${DEPOSIT:-0}"),
         "redemption": int("${REDEMPTION:-0}"),
+        # Each vault the operator node serves (tools/demo-operator.sh --demo
+        # <dir> <index>): market 1's, collateral the token; market 2's,
+        # collateral LEZ's native token.
+        "vaults": [
+            {"market": 1, "vault": int("${VAULT:-0}"), "wallet": "reserve", "reserve": "$RESERVE",
+             "state": "operator-state.json"},
+            {"market": 2, "vault": int("${VAULT2:-0}"), "wallet": "reserve2", "reserve": "${RESERVE2:-}",
+             "state": "operator-state-2.json"},
+        ],
+        "nativeMarket": {"market": 2, "vault": int("${VAULT2:-0}"), "deposit": int("${DEPOSIT2:-0}"),
+                         "redemption": int("${REDEMPTION2:-0}"), "escrow": setup.get("nativeEscrow2"),
+                         "price": setup.get("nativePrice")},
         "zxmrModuleConfig": {"network": "regtest", "programId": setup["zxmr"], "stateAccount": "",
                              "account": "${ME:-}", "expectedImageId": setup.get("zxmrImageId", "")},
         "attestationModuleConfig": {"network": "regtest", "account": "${ME:-}",

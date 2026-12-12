@@ -18,8 +18,12 @@
 # tools/demo-relay.sh after each relay (one process, so the two never send
 # from the shared LEZ account at once).
 #
-# Usage: tools/demo-operator.sh [--demo RUN_DIR]
-#   --demo RUN_DIR  everything from RUN_DIR/demo.json (tools/demo-up.sh's run)
+# Usage: tools/demo-operator.sh [--demo RUN_DIR [N]]
+#   --demo RUN_DIR  everything from RUN_DIR/demo.json (tools/demo-up.sh's run);
+#                   N picks the vault from its `vaults` (default 0: market 1's;
+#                   1: market 2's, its collateral LEZ's native token, its
+#                   reserve the wallet reserve2). A demo.json without `vaults`
+#                   names one vault.
 # Or the environment (module/e2e/logosctl.sh sets it):
 #   C (logosctl), LOGOSCTL_CONFIG_DIR, HOME (the daemon's), PW (the wallet's
 #   password), OPERATOR_VAULT, OPERATOR_RESERVE (the reserve's address),
@@ -38,9 +42,17 @@ if [ "${1:-}" = --demo ]; then
   LOGOSCTL_CONFIG_DIR=$(j 'd["logosctlConfigDir"]')
   HOME=$(j 'd["home"]')
   PW=$(j 'd["moneroWallets"]["password"]')
-  OPERATOR_VAULT=$(j 'd["vault"]')
-  OPERATOR_RESERVE=$(j 'd["moneroWallets"]["reserve"]["address"]')
-  OPERATOR_STATE=${OPERATOR_STATE:-$2/operator-state.json}
+  n=${3:-0}
+  if [ "$(j '"vaults" in d')" = True ]; then
+    OPERATOR_VAULT=$(j "d['vaults'][$n]['vault']")
+    OPERATOR_RESERVE=$(j "d['vaults'][$n]['reserve']")
+    OPERATOR_WALLET=$(j "d['vaults'][$n]['wallet']")
+    OPERATOR_STATE=${OPERATOR_STATE:-$2/$(j "d['vaults'][$n]['state']")}
+  else
+    OPERATOR_VAULT=$(j 'd["vault"]')
+    OPERATOR_RESERVE=$(j 'd["moneroWallets"]["reserve"]["address"]')
+    OPERATOR_STATE=${OPERATOR_STATE:-$2/operator-state.json}
+  fi
   export LOGOSCTL_CONFIG_DIR HOME
 fi
 : "${C:?}" "${PW:?}" "${OPERATOR_VAULT:?}" "${OPERATOR_RESERVE:?}" "${LOGOSCTL_CONFIG_DIR:?}"

@@ -212,7 +212,8 @@ admitted by the root's `Apply`, which grants the record's seed
 (`with_pda_seeds`), so a message that creates records needs them declared but
 carries no evidence. The token accounts the program creates (a market's zXMR
 definition, its escrows, users' associated holdings) are admitted the same
-way, by the seed of the program that creates them. The `lez_core` module,
+way, by the seed of the program that creates them; a market's native escrow
+by a zero native transfer on its seed before the first lock (Tokens). The `lez_core` module,
 which cannot attach evidence, can therefore send every message except
 `Initialize`; the smoke client sends all of them this way (checked on a local
 v0.4.1 sequencer). An attestation's records are admitted the same way, by
@@ -232,7 +233,9 @@ two programs' messages (checked byte for byte against `token_core` and
 | --- | --- | --- |
 | zXMR definition of market `m` | `pda(program, SHA-256("zxmr/definition" ‖ m LE))`, its own mint authority, no initial supply | `CreateToken` |
 | escrow of market `m`, token `t` | `pda(program, SHA-256("zxmr/escrow" ‖ m LE ‖ t))`: the market's stakes, vault collateral and bonds in `t` | the first lock |
+| native escrow of market `m` | the same PDA with `t` = `NATIVE_TOKEN` (`[0; 32]`, the native token program's id): its own native balance is the market's stakes, vault collateral and bonds in LEZ's native token | the first native lock |
 | a user's holding of `t` | the ATA program's `pda(ata, SHA-256(token program ‖ user ‖ t))` | the user, or the program before crediting it |
+| a user's native balance | the user's account itself, under the native token program | LEZ |
 
 | Effect | Calls |
 | --- | --- |
@@ -240,6 +243,19 @@ two programs' messages (checked byte for byte against `token_core` and
 | `BurnZxmr { market, from, amount }` | ATA `Burn` at `(from, ATA)`, lending it `from`'s grant |
 | `LockCollateral { market, token, from, amount }` | token `InitializeHolding` at the escrow with its seed (creates it once, then pins it into the transaction); ATA `Transfer` at `(from, ATA)` to the escrow, lending `from`'s grant |
 | `PayCollateral { market, token, to, amount }` | ATA `Create` for `to`; token `Transfer` from the escrow with its seed to `to`'s holding |
+| `LockCollateral` with `token` = `NATIVE_TOKEN` | native `Transfer { to: escrow, amount: 0 }` at `(escrow, native)` with the escrow's seed (admits it, a no-op once it exists); native `Transfer { to: escrow, amount }` at `(from, native)`, lending `from`'s grant |
+| `PayCollateral` with `token` = `NATIVE_TOKEN` | native `Transfer { to, amount }` at `(escrow, native)` with the escrow's seed; `(to, native)` declared for the credit |
+
+LEZ's native token is a collateral like any other in the core: the market
+lists `NATIVE_TOKEN` as a `CollateralSpec`'s token, and the effects name it.
+Only this mapping tells it apart, and it needs neither the token program nor
+the ATA: the native token program is LEZ's own (`NATIVE_TOKEN_PROGRAM_ID`,
+`[0; 32]`), every account already holds a native balance, and its
+`Transfer` debits the actor it is delivered to (authorized by a grant or a
+seed) and sends the recipient an async `Credit`. `NativeMessage` mirrors
+its messages (checked against `lee_core::native_token` in the tests). No
+stored layout changed for it: `CollateralSpec`, `Effect`, the records and
+`zxmr-idl.json` are as before.
 
 A market pays only from its own escrows: the effects name the market, and the
 bridge's accounting never moves collateral between markets (the core tests
@@ -249,7 +265,9 @@ Taking tokens from a user (a stake, collateral, a bond, zXMR to burn) needs
 the user's grant: the transaction marks `(user, ATA program)` as a signer
 (`Authority::Signer`) and the user signs, the root receives that grant, and
 lends it to the ATA's `Transfer` or `Burn`, which the ATA forwards to the
-user's holding on its own seed. The root lends it only to the calls of the
+user's holding on its own seed. Native collateral is taken the same way
+with `(user, native token program)` marked as the signer, its grant lent to
+the native `Transfer` the root sends to that actor. The root lends it only to the calls of the
 transaction's effects, which take only from the caller. Crediting a user first
 creates their holding if missing (`Create` is open to anyone), so a credit to
 a third party (an operator's fee, a curator's stake, a reporter's reward)
@@ -378,6 +396,31 @@ A message with one record costs about 100k in all, so an `Apply` costs some
 tens of thousands of cycles. A header carries the main chain's difficulty
 window (about 12 KB here, at most 14 KB) twice, in its claim and its write, so
 most of its gas goes to moving those bytes.
+
+### Native-token collateral against a token
+
+The same smoke run (`zxmr_smoke`, LEZ v0.4.1 standalone sequencer, this
+build, one transaction per row): market 1's collateral and stake are a
+token, market 2's LEZ's native token, the messages otherwise the same
+(no fees, 1 % bonds).
+
+| Message | Token: calls | Token: exec gas | Native: calls | Native: exec gas | Native − token |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `OpenMarket` (stake in) | 2 | 225,454 | 2 | 133,894 | −91,560 |
+| `RegisterVault` (collateral in) | 2 | 3,048,593 | 2 | 2,971,880 | −76,713 |
+| `RequestDeposit` (bond in) | 2 | 357,692 | 2 | 296,743 | −60,949 |
+| `ProveDeposit` (bond back) | 2 | 3,347,695 | 1 | 3,290,888 | −56,807 |
+| `RegisterDepositKeyImage` (zXMR minted) | 2 | 3,437,091 | 2 | 3,433,364 | −3,727 |
+| `CancelDeposit` (bond out) | 2 | 320,368 | 1 | 256,823 | −63,545 |
+| `WithdrawCollateral` (collateral out) | 2 | 199,771 | 1 | 135,754 | −64,017 |
+
+A native lock (the escrow's admitting zero transfer, then the user's
+transfer) costs about 60k to 90k less than the token program's
+`InitializeHolding` and ATA `Transfer`; a native payout (one transfer from
+the escrow) about 60k less than the ATA `Create` and token `Transfer`.
+Storage is lower too (no holdings: `RegisterVault` 1,780 bytes against
+1,910). Every row stays far under the 10,000,000 cap; the zXMR mint is a
+token in both markets.
 
 ### Fraud-proof messages
 

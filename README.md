@@ -73,9 +73,9 @@ proofs) are explained where they are used.
 | **Cap** | The most a vault may owe, set by the curator for each operator it approves. |
 | **Vault** | One operator's position in one market, recorded on LEZ: its collateral, its reserve's address, and what it owes. It backs the zXMR minted against it. |
 | **Reserve** | The Monero side of a vault: an ordinary Monero wallet, run by the operator, that holds the deposited XMR. Its address, outputs and spends are the **reserve address**, **reserve outputs** and **reserve spends**. |
-| **Escrow** | The program-owned LEZ token accounts that hold vaults' collateral, curators' stakes and depositors' bonds until the program pays them out. |
+| **Escrow** | The program-owned LEZ accounts that hold vaults' collateral, curators' stakes and depositors' bonds until the program pays them out: a token account per token, and for LEZ's native token an account whose own native balance is the escrow. |
 | **Operator** | The LEZ account that opened a vault. It holds the reserve wallet's keys, registers key images, pays redemptions and justifies spends. |
-| **Collateral** | The LEZ token an operator locks in escrow for its vault, worth more than the XMR the vault owes at the price from the feed the curator chose for it. Users are paid from it if the operator fails them. A market accepts several collateral tokens, to spread risk, and each vault posts one of them. |
+| **Collateral** | The LEZ asset an operator locks in escrow for its vault, worth more than the XMR the vault owes at the price from the feed the curator chose for it: a token of LEZ's token program, or LEZ's native token. Users are paid from it if the operator fails them. A market accepts several collateral tokens, to spread risk, and each vault posts one of them. |
 | **Obligations** | Everything a vault's collateral backs: zXMR issued, deposits in progress and redemptions not yet paid. |
 | **Secure ratio** | Collateral value over obligations a vault needs to take a deposit or withdraw collateral. Each market sets it per collateral token. |
 | **Liquidation ratio** | Below this, anyone may liquidate the vault. Also per collateral token. |
@@ -109,7 +109,8 @@ and someone would have to set one policy for all. Markets split both:
   only the risk of that curator's operators. The cost is liquidity split across
   markets' tokens, as between stETH and rETH.
 * **The curator picks the collateral tokens** the market accepts, with a price
-  feed and ratios for each. Several tokens spread the operators' risk: a crash
+  feed and ratios for each: tokens of LEZ's token program, LEZ's native
+  token, or both side by side (below). Several tokens spread the operators' risk: a crash
   of one liquidates only the vaults backed by it. Holders share the loss all
   the same, because a market's zXMR is fungible: a holder of a failed vault's
   zXMR may redeem at par from a healthy vault first, and whoever redeems last
@@ -132,6 +133,18 @@ and someone would have to set one policy for all. Markets split both:
   the price. A change not executed within a second timelock expires.
   Changes that only lower risk apply at once: lowering a cap, raising the
   stake minimum, retiring a collateral token, removing an operator.
+
+* **LEZ's native token is a collateral option** beside tokens, under the
+  same rules: price, ratios, caps, retirement. It is the chain's own asset:
+  every LEZ account holds it, so an operator, curator or depositor posts it
+  from the balance it pays fees with, with no token program and no
+  associated token account to create; the market's escrow of it is an
+  account of the bridge whose native balance the program moves. A token
+  instead lets the curator take an asset whose price risk is not LEZ's own
+  (a stablecoin, for instance); a market may list both, and each vault
+  picks one. The program names the native token by the native token
+  program's id (all zeros), so markets, vaults and every payout treat it as
+  any other collateral id.
 
 The design, including how operators are added and removed, is in
 [Curated markets](docs/curated-markets.md).
@@ -988,9 +1001,10 @@ ways:
   with the `devnet` feature, as the prototype's guest is. Fork blocks deeper than an attestation's `max_fork_depth` can be
   pruned by anyone (`Prune`), which bounds how long fake forks occupy
   storage, not how many can be submitted.
-* **Trusted token programs.** zXMR and collateral are tokens of LEZ's token
-  program, held through its ATA program; the admin names both at
-  `Initialize`, and the program trusts them.
+* **Trusted token programs.** zXMR and token collateral are tokens of LEZ's
+  token program, held through its ATA program; the admin names both at
+  `Initialize`, and the program trusts them. Native-token collateral goes
+  through LEZ's native token program, which is part of the chain.
 * **The sender supplies the time**, bounded by the transaction's validity
   window, instead of the program reading LEZ's clock.
 
@@ -1041,8 +1055,8 @@ program is known (startup, `configure`), `zxmr_module` reads its header
 from LEZ's program loader and passes it only if its image id is the
 reviewed build's it ships with (`verify::ZXMR_IMAGE_ID`, the reproducible
 risc0 Docker build of `program/methods/guest` that CI's `guest-docker`
-job checks: `82eea315d784e2abf5ac0ac79b7d7493e9118dc98bf0b6cfa88263907ef1a05e`
-as of logos-monero-attestation v0.3.1) and it is immutable; until it passes, the module sends
+job checks: `af1f6b2dd22ef94933211b3dfbc14648274e977019de4ea980cf3f94f6f73ac6`
+as of native-token collateral) and it is immutable; until it passes, the module sends
 nothing and says why. `monero_attestation_module` does the same for the
 attestation (logos-monero-attestation's
 [How to verify the attestation program on LEZ](https://github.com/marclawclaw/logos-monero-attestation#how-to-verify-the-attestation-program-on-lez)).
@@ -1095,8 +1109,11 @@ configured with (tip, proof-of-work mode, config hash, catch-ups). Settings
 configures both modules.
 
 It reads with `get_config` and `state`, then the attestation module's
-`get_config` and `attestation("")`, then `records` and `token` per market,
-and writes through `submit` and `prove_deposit`. Operators, curators and
+`get_config` and `attestation("")`, then `records`, `token` per market and
+`collateral` per listed collateral (the account's balance of it and the
+market's escrow), and writes through `submit` and `prove_deposit`. LEZ's
+native token shows as LGO (9 decimals, as LEZ's wallet shows it), marked
+native, wherever collateral is shown. Operators, curators and
 relayers are meant to run nodes that do their duties; their pages show
 status only.
 
