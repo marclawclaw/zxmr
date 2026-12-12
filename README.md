@@ -1,7 +1,9 @@
 # zXMR: a bonded-vault Monero bridge for LEZ
 
 **Status: a design, with a Rust library, a prototype LEZ program, a Logos
-core module and a Basecamp app implementing it.** They are tested against
+core module and a Basecamp app implementing it.** Monero's light client, the
+state attestation program and the module that relays to it are
+[logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s, at v0.1.0. They are tested against
 synthetic Monero transactions, real mainnet blocks and real Monero wallets,
 and run end to end on a local LEZ sequencer, but nothing is audited, no
 Monero proof of work is checked on LEZ yet, and none of it is safe for real
@@ -515,222 +517,35 @@ work**:
 * transaction roots.
 
 Without the proof of work a fake chain costs nothing to make, so the one
-built here is devnet-only (`PowMode::Unchecked`).
+built so far is devnet-only (`PowMode::Unchecked`).
 
-The check exists: `zxmr-monero`'s `randomx` feature verifies RandomX with
-the reference library, and it is tested on mainnet blocks. It cannot run
-where it is needed:
+The check exists (`monero-lightclient`'s `randomx` feature verifies RandomX
+with the reference library, tested on mainnet blocks), but it cannot run
+where it is needed. A light-mode RandomX check needs a 256 MiB cache and
+roughly a billion cycles or more per header (an estimate), 100 to 1,000
+times a LEZ program's 10M cap; and LEZ sequencers will not verify Monero
+headers.
 
-* **Not in a LEZ program.** A light-mode RandomX check needs a 256 MiB
-  cache built from a seed that changes every 2048 blocks. Then it runs
-  about 16,000 cache-derived reads and about 4 million instructions of a
-  random program, with floating point that the zkVM can only emulate.
-  That comes to roughly a billion cycles or more per header (my
-  estimate), 100 to 1,000 times the 10M cap. No program can hold the
-  cache between messages.
-* **Not in LEZ itself.** LEZ sequencers will not verify Monero headers.
+That leaves two paths, both designed in
+[logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#checking-moneros-proof-of-work-fraud-proofs-or-a-zone),
+where the attestation program now lives. Both fit the bridge as it is: each
+is a different attestation program, which a curator names when opening a
+market, and neither changes the bridge.
 
-That leaves two paths. Both fit the bridge as it is: each is a different
-attestation program, which a curator names when opening a market, and
-neither changes the bridge.
-
-### Path 1: a Monero header zone
-
-**Blocked** until cross-zone messaging is back in LEZ: it was removed in
-[logos-execution-zone#1147](https://github.com/logos-blockchain/logos-execution-zone/pull/1147)
-("needs further research while introduces security holes"), and is being
-redesigned.
-
-A custom zone on the Logos blockchain runs sequencers that verify Monero
-headers natively, RandomX included, and sends the headers it accepts to
-LEZ by cross-zone messaging.
-
-**What a zone gives.** On the Logos blockchain a zone is a channel: anyone
-can create one, and its sequencers' keys decide what is written to it.
-The base layer orders and stores the zone's blocks. It does not interpret
-them, and it requires no validity proof. So RandomX does not come back as
-a proof problem: the zone's nodes check it on an ordinary CPU.
-
-Sources: `logos-blockchain` (`core/src/mantle/ops/channel/`,
-`core/src/mantle/channel.rs`) and `logos-docs`
-(`docs/blockchain/concepts/about-zones.md`).
-
-**Cross-zone messaging.** Zone A sends a message to zone B, and B's
-sequencer applies it in B's VM, where a program receives it as coming
-from A. Nothing is verified on the way: the receiving program trusts the
-sequencers of both zones, as anything in a zone already trusts that
-zone's sequencers.
-
-Here, the Monero zone sends each accepted header to LEZ. An attestation
-program on LEZ accepts headers only from messages that come from that
-zone. It is named at its `Initialize` and covered by its config hash.
-The program keeps checking links, difficulty and transaction roots, and
-keeps the stall history.
-
-LEZ shipped this messaging between LEZ zones in v0.3.2, then removed it
-before v0.4.0 (`logos-execution-zone` 3266687be, 2026-11-24). It is being
-redesigned, so the Monero zone has to wait for it.
-
-```mermaid
-flowchart LR
-    M[Monero network] -->|blocks| Z
-    subgraph Z [Monero header zone]
-        V[Sequencers check RandomX,<br/>links and difficulty natively]
-    end
-    Z -->|zone blocks| LB[(Logos blockchain:<br/>orders, stores,<br/>does not interpret)]
-    Z -->|cross-zone message:<br/>accepted header| S
-    subgraph LEZ
-        S[LEZ sequencer<br/>applies the message<br/>in LEZ's VM]
-        A[Zone attestation program<br/>takes headers only from<br/>the Monero zone; checks links,<br/>difficulty, tx roots]
-        B[zXMR bridge]
-        S --> A
-        A -->|Expect: chain state| B
-    end
-    W[Anyone with a Monero node] -.->|can recheck,<br/>cannot prove a lie on LEZ| A
-```
-
-**Trust.** Markets on this attestation trust the Monero zone's sequencers,
-on top of LEZ's, which LEZ users trust already. If the zone's sequencers
-send a fake header, every market on that attestation mints against it.
-Anyone running a Monero node can see the lie, but nothing on LEZ can
-prove it: that needs RandomX again, or a dispute as in path 2.
-
-How much that trust is worth depends on how the zone is run. Several
-operators, ideally independent of the curators, could share sequencing
-through the blockchain's planned decentralized sequencing, or by having
-each header signed by a threshold of them before the zone accepts it.
-Until then a market's `exposure_cap` is its main defence, kept below what
-it would take to corrupt the zone. A zone that stops sending only stalls
-the attestation, and the stall history already pauses deadlines for that.
-
-**What it needs.**
-* Cross-zone messaging from any zone to LEZ, from Logos' redesign.
-* The zone itself: a node that follows Monero, checks headers with the
-  `randomx` feature, and sends them on.
-* An attestation program on LEZ that takes headers from the zone's
-  messages in place of checking proof of work. It reuses the light
-  client.
-* Saying plainly, in this README and `docs/curated-markets.md`, that a
-  market on it trusts the zone's sequencers.
-
-It is fast: a header is usable as soon as LEZ applies the zone's message.
-
-### Path 2: optimistic headers with fraud proofs
-
-This is the path being built. The design, its attacks and its stages are in
-[docs/fraud-proofs.md](docs/fraud-proofs.md); which of its messages to send
-privately, in [docs/gas.md](docs/gas.md).
-
-The attestation program stays on LEZ and stays permissionless, but it
-stops checking proof of work itself. It accepts a header on a bond and
-treats it as **pending**. If nobody disputes the header within a challenge
-window, it becomes **final**. A dispute narrows the header's RandomX
-computation down to one step, and the program checks only that step.
-Neither side has to run RandomX on LEZ: they run it off-chain, the way
-any Monero node already does.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Pending: Submit (bond, all checks but PoW)
-    Pending --> Final: challenge window passes undisputed
-    Pending --> Disputed: Challenge (bond)
-    Disputed --> Pending: submitter wins, takes the challenger's bond; window resumes
-    Disputed --> Rejected: challenger wins, takes the submitter's bond
-    Rejected --> [*]: header and its descendants dropped
-    Final --> [*]: usable as evidence by markets
-```
-
-**What the step machine is.** RandomX in light mode is written as a
-deterministic step machine with software floats, in two parts. The cache
-part builds the 256 MiB cache from the seed. It runs once per seed epoch
-and is claimed and disputed on its own. The hash part hashes the header
-from that cache. One step is one bounded piece of work: an Argon2d block,
-a program generation, or one VM instruction. A state is a root over the
-small state (registers, counters, the current program) and Merkle trees of
-the cache and the scratchpad. The attestation can compute the starting
-state itself from the cache claim and the header. A submitter claims the
-RandomX hash and the number of steps, and the attestation checks at
-submission that the hash meets the header's difficulty. A dispute is over
-whether running the machine from the start really ends there.
-
-**The dispute.** A hash takes about 4.2 million steps and a cache about
-790,000 (estimates), so bisection takes about 20 to 23 rounds. Each move
-has a response deadline, and whoever misses one loses.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant S as Relay (submitter)
-    participant A as Attestation program (LEZ)
-    participant C as Watcher (challenger)
-    participant B as zXMR bridge
-    S->>A: Submit(header, final state root, bond)
-    Note over A: Checks links, difficulty, tx root and that<br/>the claimed hash meets the difficulty.<br/>Header pending.
-    C->>C: Recompute RandomX off-chain: hash differs
-    C->>A: Challenge(header, bond)
-    Note over A: Header disputed. Agreed: start state (step 0).<br/>Disputed: claimed final state (step N).
-    loop about 23 rounds, each with a deadline
-        S->>A: State root at the midpoint step m
-        C->>A: Agree or disagree with it
-        Note over A: Keeps the half where they disagree
-    end
-    Note over A: Narrowed to step i: both agree on state i,<br/>disagree on state i+1
-    S->>A: State i's touched registers and memory, with Merkle proofs
-    Note over A: Runs one step from state i and<br/>compares with the submitter's state i+1
-    alt submitter's state i+1 is wrong
-        A->>C: Submitter's bond
-        Note over A: Header and its descendants rejected
-    else submitter's state i+1 is right
-        A->>S: Challenger's bond
-        Note over A: Header back to pending, its window resumed
-    end
-    B->>A: Expect: reads only final headers
-```
-
-**How the bridge sees it.** The bridge does not change. A market names
-this attestation like any other, and the attestation shows markets only
-final headers: its tip is the heaviest chain of final headers. A dispute
-holds the tip back, and a tip that lags pauses the market's deadlines
-like any other stall, through the stall history the attestation already
-keeps. A fake branch falls with its first header: one successful
-challenge rejects every header built on it.
-
-**Trust.** At least one honest watcher must be online, able to recompute
-RandomX (any Monero node can), funded for a challenger's bond, and able
-to get its moves into LEZ before each deadline. So it also relies on LEZ
-not censoring the watcher for a whole response window. Nobody else is
-trusted, and anyone can submit or challenge.
-
-**Costs and limits.**
-
-* **Latency.** A deposit waits for its Monero confirmations and then for
-  the challenge window of the last header it needs. A window of a few
-  hours adds that much to each deposit.
-* **Griefing.** Disputing an honest header costs the challenger its bond,
-  but it holds that header back for the whole dispute: about 23 rounds
-  times two response windows, or about two days with hour-long windows.
-  Splitting each range into more than two parts per move cuts the rounds,
-  at the cost of bigger messages. Shorter windows cut it further but give a
-  censored watcher less time.
-* **Spam.** Every fake header costs its submitter a bond, but a watcher
-  must hold enough to challenge each fake at once. Bonds have to be sized
-  against both.
-* **Cache sharing.** The cache depends only on the seed, which changes
-  every 2048 blocks. Its root is claimed once per seed and disputed
-  separately, and each header's computation starts from it. A header
-  becomes final only once its seed's cache claim is final.
-* **Work to build it.** This path needs:
-  * RandomX written as a step machine, with floating-point results
-    identical to Monero's;
-  * Merkle commitments over its state, and the one-step check in the
-    attestation guest;
-  * the dispute state machine;
-  * a watcher that runs next to a Monero node.
-
-  It is the same kind of machine as Optimism's and Arbitrum's fault
-  proofs, applied to one function.
-
-### Comparing the paths
+* **Path 1: a Monero header zone.** A zone on the Logos blockchain whose
+  sequencers check RandomX natively sends the headers it accepts to an
+  attestation program on LEZ. Markets on it trust the zone's sequencers; a
+  market's `exposure_cap` is its main defence. **Blocked** until cross-zone
+  messaging is back in LEZ: it was removed in
+  [logos-execution-zone#1147](https://github.com/logos-blockchain/logos-execution-zone/pull/1147)
+  and is being redesigned.
+* **Path 2: optimistic headers with fraud proofs**, the path being built. A
+  header is accepted on a bond and becomes final if nobody disputes it within
+  a challenge window; a dispute bisects its RandomX computation, written as a
+  step machine, down to one step that the program checks. One honest, funded
+  watcher that LEZ does not censor is enough. The design, its attacks and
+  stages are in [its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md); which of its messages to send
+  privately, in [docs/gas.md](docs/gas.md).
 
 | | Path 1: header zone | Path 2: fraud proofs |
 |---|---|---|
@@ -739,11 +554,13 @@ trusted, and anyone can submit or challenge.
 | Delay a header adds | Delivery from the zone | Its challenge window, longer if disputed |
 | Who can relay | The zone's sequencers | Anyone, on a bond |
 | Needs from Logos | Cross-zone messaging into LEZ (removed, being redesigned): **blocked** | Nothing |
-| Size of the work | Zone node, zone attestation program | RandomX step machine, one-step check, disputes, watcher |
 | Main defence of a market | `exposure_cap` below the cost of corrupting the zone | Watchers and LEZ's censorship resistance |
 
-The two paths combine: the zone can be the submitter in path 2, so its
-headers are fast in the usual case and still disputable.
+**How the bridge sees it.** A market names either attestation like any
+other. The attestation shows markets only final headers, so a dispute holds
+its tip back, and a tip that lags pauses the market's deadlines like any
+other stall, through the stall history the attestation keeps. The two paths
+combine: the zone can be the submitter in path 2.
 
 ## Costs
 
@@ -753,8 +570,11 @@ rise by up to an eighth per full block. The figures below are **fee units at
 the floor**, `8 × (exec gas + bytes)`, measured on a local LEZ v0.4.1
 sequencer unless marked "est."; at other fee levels multiply by base fee ÷ 8.
 The details, and the measurements behind them, are in
-[docs/gas.md](docs/gas.md), [docs/fraud-proofs.md](docs/fraud-proofs.md#economics)
+[docs/gas.md](docs/gas.md), logos-monero-attestation's
+[fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md#economics)
 and [program/README.md](program/README.md#measured-lez-v041-local-standalone-sequencer).
+The relaying and dispute messages are the attestation program's, measured
+here before it moved; the move changed only its config hash's domain tag.
 
 ### Per message
 
@@ -789,7 +609,8 @@ message must land within minutes.
 
 ### Relaying
 
-Under fraud proofs a relayer claims each header and later finalizes it:
+Under fraud proofs a relayer (`monero_attestation_module`'s `relay`) claims
+each header and later finalizes it:
 about **18.2M per header** (claim 7.9M, finalize 10.3M), so **about 13.1G a
 day** for Monero's 720 blocks, plus 10.3M per seed epoch for the cache
 claim. That is about 4% of LEZ's target throughput per relayer. Nothing pays
@@ -828,7 +649,9 @@ higher.
   because no relayer was running. The fix is two phases: prove the check
   privately into a fact record that touches no live state, then consume it
   in a cheap public message. **It is not built**, nor is the alternative,
-  a monotone attestation read (`ExpectAtLeast`).
+  a monotone attestation read (`ExpectAtLeast`), which would be
+  logos-monero-attestation's
+  ([Known limits](https://github.com/marclawclaw/logos-monero-attestation#known-limits)).
 * Private messages that read only bridge records (`RegisterDepositKeyImage`)
   go stale too when another message changes those records first, such as
   another deposit on the same vault. The two-phase form fixes this as well.
@@ -862,11 +685,13 @@ higher.
 
 ## Implementation
 
-Three crates. Built without default features, `zxmr-monero` and `zxmr-core`
-are `no_std` (with `alloc`) and build for the RISC Zero guest target with
-Rust 1.88; `zxmr-randomx` is `no_std` too:
+One crate here, [`zxmr-core`](crates/zxmr-core), on logos-monero-attestation's
+crates (v0.1.0, by git tag). Built without default features, it is `no_std`
+(with `alloc`) and builds for the RISC Zero guest target with Rust 1.88, as
+they do:
 
-* [`zxmr-monero`](crates/zxmr-monero) checks Monero evidence:
+* [`monero-lightclient`](https://github.com/marclawclaw/logos-monero-attestation/tree/v0.1.0/crates/monero-lightclient)
+  (with `monero-evidence`, which it re-exports) checks Monero evidence:
   * **Transactions** are submitted pruned (prefix and RingCT base) with the
     hash of their prunable part. The transaction hash commits to both, so the
     verifier never parses CLSAG or Bulletproofs+ data.
@@ -898,8 +723,7 @@ Rust 1.88; `zxmr-randomx` is `no_std` too:
     blocks and follows the heaviest chain. It checks linkage, the
     60-block median timestamp, the difficulty (recomputed by Monero's
     algorithm) and RandomX proof of work, the last through a `PowVerifier`
-    trait. The `randomx` feature verifies with the reference C++ library on the
-    host. It does not check transaction validity. Monero's future-timestamp
+    trait. It does not check transaction validity. Monero's future-timestamp
     limit (two hours) is checked against LEZ time: a far-future tip would
     otherwise make a stalled client look current and lift the stall guard.
     A fork may start at most `max_fork_depth` blocks below the tip, a bound
@@ -912,7 +736,9 @@ Rust 1.88; `zxmr-randomx` is `no_std` too:
     checkpoint, fork bound, retention, proof-of-work mode, clock unit) whose
     hash names it, and a stall history (when the tip last advanced, and the
     catch-ups after stalls) that the bridge's deadlines read. It is its own
-    LEZ program (`program/`), separate from the bridge.
+    LEZ program, logos-monero-attestation's, separate from the bridge; its
+    messages and records are `monero-attestation-types`, which
+    `zxmr_program_types` re-exports as `attestation`.
 * [`zxmr-core`](crates/zxmr-core) is the bridge as a state machine. Every
   operation takes the caller and the time, checks everything before changing
   anything, and returns token effects (mint or burn zXMR, lock or pay
@@ -944,16 +770,19 @@ Rust 1.88; `zxmr-randomx` is `no_std` too:
   transaction's proof: a checked payment or key image result binds everything
   the check covered, and the bridge takes it in place of that check only
   (see [Costs](#costs)).
-* [`zxmr-randomx`](crates/zxmr-randomx) is RandomX light mode as a step
-  machine with software floats, bit-exact with the reference library, and the
-  one-step check a fraud-proof dispute ends in
-  ([docs/fraud-proofs.md](docs/fraud-proofs.md#stages), stages 1 and 2).
+* [`monero-randomx`](https://github.com/marclawclaw/logos-monero-attestation/tree/v0.1.0/crates/monero-randomx) (logos-monero-attestation)
+  is RandomX light mode as a step machine with software floats, bit-exact
+  with the reference library, and the one-step check a fraud-proof dispute
+  ends in ([its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md#stages), stages 1 and 2). zXMR uses it
+  only to measure the step's cycles (`program/cycles`).
 
 ### Architecture
 
-The crates exist in this repository, with a prototype of the programs that
-wrap them (see [below](#the-lez-program-prototype)), the core module and the
-Basecamp app. The dashed box is still missing.
+`zxmr-core`, the bridge program that wraps it (see
+[below](#the-lez-program-prototype)), the core module and the Basecamp app
+are in this repository; the light client, the attestation program and
+`monero_attestation_module` are logos-monero-attestation's. The dashed box is
+still missing.
 
 ```mermaid
 flowchart LR
@@ -964,13 +793,13 @@ flowchart LR
     end
     subgraph Host["Off-chain"]
         UI["UI"]
-        CM["Logos core module<br/>builds proofs from wallet output"]
-        RL["Header relay<br/>permissionless"]
+        CM["zxmr_module<br/>builds proofs from wallet output"]
+        RL["monero_attestation_module<br/>relays headers, permissionless;<br/>inclusion evidence"]
     end
     subgraph LEZ
         subgraph PR["zXMR program"]
             CORE["zxmr-core<br/>Bridge state machine"]
-            MON["zxmr-monero<br/>payment, key image and inclusion proofs"]
+            MON["monero-lightclient<br/>payment, key image and inclusion proofs"]
         end
         AT["State attestation program<br/>Monero light client, one per config,<br/>named by each market"]
         TK["Token programs<br/>zXMR and collateral"]
@@ -981,8 +810,9 @@ flowchart LR
     UI --> CM
     CM -->|get_tx_key, export_key_images| UW
     CM -->|get_tx_key, export_key_images| VW
-    MD -->|blocks| RL
+    MD -->|blocks, through monero_node_module| RL
     RL -->|Submit, Prune| AT
+    RL -->|evidence| CM
     CM -->|operations with proofs| CORE
     CORE -->|proof checks| MON
     CORE -->|Expect: the chain state it read| AT
@@ -993,7 +823,7 @@ flowchart LR
 ```
 
 The program runs `zxmr-core`, which returns token effects for the program to
-execute and checks Monero evidence through `zxmr-monero` against the chain
+execute and checks Monero evidence through `monero-lightclient` against the chain
 state of the market's attestation program, which it checks in the same
 transaction. Checking the proof of work is left to the attestation program,
 through a header zone or fraud proofs (see
@@ -1119,17 +949,20 @@ proof of work is checked only on the mainnet fixtures.
 program, deployed and driven on a local sequencer by its smoke test. Its
 README gives the interface: the borsh messages (`Initialize`, `Execute` of a
 borsh `Instruction`, `CreateToken` for a market's zXMR), the accounts (a small
-root PDA, one PDA per record: market, vault, request, header; token
+root PDA, one PDA per record: market, vault, request; token
 definitions and escrows), the token-program calls of the bridge's effects, the
 claims a
 message carries for the records it uses, signers, time and measured gas. A
 client learns the claims by running the message first on records it fetches
-as the run asks for them (`zxmr_monero::store`). It is a prototype in three
+as the run asks for them (`monero_lightclient::store`). The attestation
+program a market names is logos-monero-attestation's guest, deployed beside
+the bridge (`program/README.md`, "The attestation program"). It is a
+prototype in three
 ways:
 
 * **No proof of work.** The Monero chain comes from a separate state
   attestation program that each market names. Anyone may submit headers to
-  it, and the heaviest chain wins, but the one built here does not check
+  it, and the heaviest chain wins, but the one built so far does not check
   proofs of work (`PowMode::Unchecked`, published in its config), so anyone
   can forge a heavier chain and mint against payments that never happened.
   The bridge accepts it only when built with the `devnet` feature, as the
@@ -1155,55 +988,72 @@ proving and about 10 GB of RAM per transaction.
 ### The Logos core module
 
 `module/` is the client side, a Rust core module built with
-logos-module-builder. It reads transactions, blocks and headers from
-`monero_node_module`, turns them and the wallet's keys into the program's
-evidence (payment, inclusion and key image proofs, header submissions, spend
-justifications that prove change with the reserve's view key) and sends
-`Execute` messages through `lez_core`. The wallet calls that upstream
-`monero_wallet_core_module` lacks
+logos-module-builder. It turns the wallet's keys and Monero's chain into the
+program's evidence (payment and key image proofs, spend justifications that
+prove change with the reserve's view key) and sends `Execute` messages
+through `lez_core`. Monero's chain comes from `monero_attestation_module`
+(logos-monero-attestation v0.1.0), which reads monerod through
+`monero_node_module`: for each proof, `zxmr_module` calls its
+`evidence(txid)` (the pruned transaction, its inclusion proof, height, block
+hash and confirmations, as borsh) through the SDK's inter-module calls. The
+wallet calls that upstream `monero_wallet_core_module` lacks
 ([logos-monero-wallet-core-module#25](https://github.com/logos-co/logos-monero-wallet-core-module/issues/25):
 the transaction key, received outputs, signed key images, and a spend-key
 signature for the reserve) come from
 [marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module),
-checked against monero-wallet-rpc on regtest. It builds with
-`nix build` in `module/`, and its regtest test runs a deposit and a
-redemption end to end against monerod and monero-wallet-rpc with the program
-in memory.
+checked against monero-wallet-rpc on regtest. It builds with `nix build` in
+`module/`, and its regtest test runs a deposit and a redemption end to end
+against monerod (standing in for `monero_attestation_module`) and
+monero-wallet-rpc, with the programs in memory.
 
 Its calls, besides the operations that build evidence and submit
 (`register_vault`, `prove_deposit`, `register_deposit_key_image`,
-`justify_spend`, `report_spend`, `relay` for headers, and `submit` for any
-other instruction):
+`register_handover_key_image`, `justify_spend`, `report_spend`, and
+`submit` for any other instruction):
 
 * `list(kind)` and `records()`: every market, vault, deposit, redemption
   and handover, read record by record from LEZ (the bridge keeps no index);
 * `token(market, holder)`: a market's zXMR token id, its token and ATA
   programs, its supply, and a holder's holding and balance;
-* `state()`, `get(kind, id)`, `attestation()`, `evidence(txid)`,
-  `checkpoint(...)` and the config calls.
+* `state()`, `get(kind, id)`, `reserve_message(market)`,
+  `attestation_choice(...)` and the config calls.
+
+Relaying, checkpoints, attestation reads and evidence are
+`monero_attestation_module`'s calls (`relay`, `checkpoint`, `attestation`,
+`place`, `evidence`), configured with its own attestation program and
+relaying account.
 
 Replies are JSON any client can read, JavaScript included: accounts, hashes
 and keys in hex, Monero addresses as their strings, 128-bit amounts as
 decimal strings. `submit` takes the same shapes back.
 
 `module/e2e/logosctl.sh` runs the module in a Logos core (`logosctl`,
-logoscore 0.4.0) with the node module, the wallet fork and `lez_core`,
-driving it only through `logosctl call`. CI runs its Monero part, with the
-wallet fork and `lez_core` 0.8.1 installed from a module catalogue; locally,
-with `ZXMR_E2E_LEZ=1`, it continues on a local LEZ sequencer through a
-whole deposit to zXMR minted. The relaying and attestation code is moving to
-[logos-monero-attestation](#related-repositories). See
-[module/README.md](module/README.md).
+logoscore 0.4.0) with `monero_attestation_module`, the node module, the
+wallet fork and `lez_core`, driving them only through `logosctl call`. CI
+runs its Monero part, with the wallet fork and `lez_core` 0.8.1 installed
+from a module catalogue and `monero_attestation_module` built from its flake;
+locally, with `ZXMR_E2E_LEZ=1`, it continues on a local LEZ sequencer
+through a whole deposit to zXMR minted, the attestation module relaying the
+headers. See [module/README.md](module/README.md).
 
 ### The Basecamp app
 
-`ui/` is zXMR's app for Logos Basecamp, a QML module over `zxmr_module` with
-a tab for each role: Use (markets, minting, deposits, redemptions, token
-details), Operate, Curate and Relay (status from the program's state). It
-reads everything with two module calls, `records` and then `token` per
-market, and writes through `submit` and `prove_deposit`. Operators,
-curators and relayers are meant to run nodes that do their duties; their
-tabs show status only.
+`ui/` is zXMR's app for Logos Basecamp, a QML module over `zxmr_module` and,
+for Monero's chain, `monero_attestation_module`. A sidebar, as the design
+canvas has it, holds the app's name and refresh, four roles (Use, Operate,
+Curate, Relay), the chosen role's pages, the LEZ account and network the app
+acts as, and Settings; below 792 pixels wide it becomes a switcher over the
+content. Use has Markets (with each market's operators and the mint form),
+My zXMR, My deposits and Redeem; Operate shows the operator's vaults, Curate
+its markets, and Relay the attestation `monero_attestation_module` is
+configured with (tip, proof-of-work mode, config hash, catch-ups). Settings
+configures both modules.
+
+It reads with `get_config` and `state`, then the attestation module's
+`get_config` and `attestation("")`, then `records` and `token` per market,
+and writes through `submit` and `prove_deposit`. Operators, curators and
+relayers are meant to run nodes that do their duties; their pages show
+status only.
 
 `nix run ./ui` starts Basecamp's dev build with the app, `zxmr_module` and
 every module they need. CI builds the package, runs the QML tests and
@@ -1216,7 +1066,11 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
 
 * The module on a sequencer in CI: `module/e2e/logosctl.sh` runs it on a
   local LEZ sequencer through a deposit to zXMR minted, but CI runs only its
-  Monero part, as the LEZ part needs a sequencer and the guests built.
+  Monero part, as the LEZ part needs a sequencer and the guests built. So
+  `zxmr_module`'s proofs on `monero_attestation_module`'s evidence run in CI
+  only against the regtest test's stand-in for that module; CI's logosctl
+  run reads the evidence from the real one. The LEZ part has not been rerun
+  since the attestation moved.
 * A redemption through the token programs on a sequencer: the smoke run and
   the module's end-to-end run cover a full deposit (`ProveDeposit`,
   `RegisterDepositKeyImage`, zXMR minted) and stakes, collateral and bonds in
@@ -1229,11 +1083,17 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
   curator actions are listed, not offered.
 * A proof-of-work check: an attestation fed by a Monero header zone or a
   fraud-proof attestation (see [the proof-of-work gap](#the-proof-of-work-gap)).
-  The fraud-proof attestation runs disputes on a sequencer; the watcher that
-  follows Monero and challenges forged headers is not built.
-* The two-phase private messages (see [Costs](#costs)): the private paths
-  built are single-phase, and the address checks (`RegisterVault`,
-  `RequestRedemption`) and the reserve signature have no private form.
+  The fraud-proof attestation ran disputes on a sequencer (from this
+  repository, before it moved); the watcher that follows Monero and
+  challenges forged headers is not built. Both are logos-monero-attestation's
+  work now.
+* Relayer links: which relayers serve a curator's or an operator's markets,
+  a link both sides make. They belong in `monero_attestation_module`, which
+  does not have them yet, and the app's Relay page would show them.
+* The two-phase private messages, or the attestation's `ExpectAtLeast` (see
+  [Costs](#costs)): the private paths built are single-phase, and the
+  address checks (`RegisterVault`, `RequestRedemption`) and the reserve
+  signature have no private form.
 * Header batching and difficulty windows stored as deltas.
 * Spend justifications measured on LEZ. On a local sequencer
   `RegisterVault` takes about 3.0M of gas, `ProveDeposit` (reading the
@@ -1242,8 +1102,9 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
   8.8M cycles, so it also runs as
   one message per claimed output (`OpenJustification`, `ClaimSpendOutput`,
   `RegisterChangeKeyImage`, `SettleJustification`), each at most 3.1M.
-* Moving the attestation program, the light client and the relaying code to
-  [logos-monero-attestation](#related-repositories): under way.
+* A module catalogue for `zxmr_module` and `monero_attestation_module`: CI
+  installs the wallet fork and `lez_core` from fryorcraken's catalogue and
+  builds the two modules itself.
 
 ### Reshaping for LEZ (next step)
 
@@ -1259,7 +1120,8 @@ need:
 * Addresses decoded once, at vault registration and redemption request, and
   stored decoded, rather than on every payment proof.
 * Host helpers for the module: parsing `get_tx_key` and `export_key_images`
-  output, building headers from block blobs, and encoding addresses.
+  output and encoding addresses (done in the module). Building headers from
+  block blobs is `monero_attestation_module`'s.
 * A JSON shape for the UI (done in the module: hashes and accounts as hex,
   addresses as strings, 128-bit amounts as decimal strings).
 
@@ -1267,26 +1129,32 @@ need:
 
 ```sh
 cargo test --workspace                                # all tests
-cargo test --workspace --features zxmr-monero/randomx # plus RandomX PoW on mainnet blocks
 cargo build -p zxmr-core --no-default-features --target riscv32imac-unknown-none-elf
 # Against a real monerod and monero-wallet-rpc on regtest (needs them on PATH;
 # tools/install-monero.sh fetches a verified release):
 cargo test -p zxmr-core --test regtest -- --ignored
-tools/fetch_fixtures.py 3800000 > crates/zxmr-monero/tests/fixtures/mainnet-3800000.json
 ```
 
+The light client's own tests (RandomX on mainnet blocks, the fixtures, the
+step machine) run in [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#build-and-test).
+
 The LEZ program is a separate workspace; see [program/README.md](program/README.md)
-for running a local sequencer, the smoke test and its private runs:
+for running a local sequencer, the smoke test and its private runs. The
+smoke test deploys logos-monero-attestation's attestation guest, built in a
+clone of it at v0.1.0 beside this one:
 
 ```sh
 cd program
-make guest test                 # the guest (RISC Zero toolchain, no Docker) and its tests
+make guest test                 # the bridge's guest (RISC Zero toolchain, no Docker) and its tests
+(cd ../../logos-monero-attestation/program && make guest)   # the attestation's guest
 make smoke PAYER=<funded account>
 ZXMR_PRIVATE=<private account> make smoke PAYER=<funded account>  # deposit proofs sent privately
 ```
 
 The core module and the app build with Nix; see
-[module/README.md](module/README.md) and [ui/README.md](ui/README.md):
+[module/README.md](module/README.md) and [ui/README.md](ui/README.md). A
+local `nix build` needs a working host store (a Nix daemon that can write
+to `/nix/store`); where there is none, CI builds them:
 
 ```sh
 (cd module && nix build)        # zxmr_module
@@ -1296,25 +1164,38 @@ nix build ./ui#screenshots      # the app's QML tests and a PNG of every screen
 nix run ./ui                    # Basecamp with the app and zxmr_module
 ```
 
-CI runs formatting, clippy, the tests with RandomX, the regtest wallets, the
-`no_std` and MSRV builds, the module's tests, the `logosctl` run and the
-app's tests and screenshots.
+CI runs formatting, clippy, the tests, the regtest wallets, the `no_std` and
+MSRV builds, the module's tests (regtest included), the `logosctl` run (with
+`monero_attestation_module` built from the revision `module/flake.lock` pins)
+and the app's tests and screenshots.
 
 ## Related repositories
 
 * [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation):
-  the state attestation program, the Monero light client and the core module
-  that relays headers. The code is being moved there from this repository;
-  until the move is finished, it lives here.
+  the Monero light client (`monero-evidence`, `monero-lightclient`), RandomX
+  as a step machine (`monero-randomx`), the state attestation program and its
+  types, and `monero_attestation_module`, which relays headers and gives
+  evidence. zXMR depends on its v0.1.0 tag: the crates by git, the module by
+  flake input, and its attestation guest for deployments. Its
+  [Consumers](https://github.com/marclawclaw/logos-monero-attestation#consumers) table lists the programs that read Monero
+  through it: zXMR and logos-xmr-fundraise.
 * [logos-xmr-fundraise](https://github.com/marclawclaw/logos-xmr-fundraise):
-  a LEZ token sale for XMR, built on the attestation. Its sale logic and
-  program types are built.
+  a LEZ token sale for XMR, on the attestation (the design is
+  [docs/xmr-sale.md](docs/xmr-sale.md)). Its sale logic, program types and
+  core module are built and tested, in memory and on regtest; its guest
+  builds and is measured but has not run on a sequencer. It still takes
+  zXMR's light-client crates at an older revision, to switch to
+  logos-monero-attestation's.
 * [marclawclaw/logos-monero-wallet-core-module](https://github.com/marclawclaw/logos-monero-wallet-core-module):
   the fork of the Monero wallet module with the calls the bridge needs
   (transaction keys, received outputs, signed key images, the reserve's
   signature).
 * [lez-xmr-swap-poc](https://github.com/marclawclaw/lez-xmr-swap-poc): an
   atomic swap demo between LEZ and XMR.
+* A module catalogue of marclawclaw's (`marclawclaw/logos-modules`) is planned
+  for these modules; it does not exist yet. Until then the wallet fork and
+  `lez_core` 0.8.1 come from
+  [fryorcraken's catalogue](https://github.com/fryorcraken/logos-modules).
 
 **Other uses of the attestation.** The light client is not tied to zXMR:
 [docs/xmr-sale.md](docs/xmr-sale.md) sells a LEZ token for XMR directly
