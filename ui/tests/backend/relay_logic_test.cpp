@@ -79,6 +79,11 @@ private slots:
         QCOMPARE(choice.args.size(), 3);
         QCOMPARE(choice.args.at(2).toString(), QStringLiteral("1000000000000"));
         QVERIFY(!read(kZxmr, QStringLiteral("attestation_choice"), QStringLiteral("[\"%1\", \"%1\"]").arg(kTx)).error.isEmpty());
+        // The reserve message of a market, to show before a vault is opened.
+        const Call message = read(kZxmr, QStringLiteral("reserve_message"), QStringLiteral("[3]"));
+        QVERIFY2(message.error.isEmpty(), qPrintable(message.error));
+        QCOMPARE(message.args.at(0).toULongLong(), 3ULL);
+        QVERIFY(!read(kZxmr, QStringLiteral("reserve_message"), QStringLiteral("[\"3\\u0000\"]")).error.isEmpty());
 
         for (const QString &m : {QStringLiteral("configure"), QStringLiteral("submit")})
             QVERIFY(read(kZxmr, m, QStringLiteral("[\"{}\"]")).error.isEmpty());
@@ -267,6 +272,26 @@ private slots:
                             QStringLiteral("[4, \"%1\", \"41dMD\", \"\", \"pw\"]").arg(kTx));
         QVERIFY(!r.error.isEmpty());
         QVERIFY(r.error.contains(QStringLiteral("password")));
+        QVERIFY(r.args.isEmpty());
+    }
+
+    // A key image is registered with no password: the reserve wallet signs through its grant.
+    void register_deposit_key_image_takes_no_password() {
+        const Call ok = read(kZxmr, QStringLiteral("register_deposit_key_image"), QStringLiteral("[17, \"\"]"));
+        QVERIFY2(ok.error.isEmpty(), qPrintable(ok.error));
+        QCOMPARE(ok.args.at(0).toULongLong(), 17ULL);
+        const Call pw = read(kZxmr, QStringLiteral("register_deposit_key_image"), QStringLiteral("[17, \"pw\"]"));
+        QVERIFY(pw.error.contains(QStringLiteral("password")));
+        QVERIFY(pw.args.isEmpty());
+    }
+
+    // register_vault is the backend's own (openVault, after its checks of the wallet): the view
+    // cannot relay it, with a password or without.
+    void register_vault_is_not_relayed() {
+        const Call r = read(kZxmr, QStringLiteral("register_vault"),
+                            QStringLiteral("[1, 0, \"41dMD\", \"1000\", \"{}\", \"\"]"));
+        QVERIFY(!r.error.isEmpty());
+        QVERIFY(!r.method);
         QVERIFY(r.args.isEmpty());
     }
 

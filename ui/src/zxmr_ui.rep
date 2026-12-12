@@ -24,6 +24,20 @@ class ZxmrUi
     // monero.accounts.manage's answer: { state: "asking" | "ok" | "failed", error }.
     PROP(QString manageJson="" READONLY)
 
+    // The Monero wallets a vault's reserve may be chosen from, on the bridge's network:
+    // { state: "ok" | "failed", error, open, wallets: [{ name, label, address (primary; "" until
+    // the wallet is open), open }] }. Set by listReserveWallets and unlockReserve.
+    PROP(QString reserveJson="" READONLY)
+    // Opening a vault: { market, step: "unlock" | "grant" | "send" | "done",
+    //   state: "working" | "waiting" | "ok" | "cancelled" | "failed" | "needs_wallet" | "needs_grant",
+    //   wallet, reserve, error }. `needs_grant`: nothing was signed or sent; zxmr_module has no
+    // automation grant on the wallet, which its owner makes in the Monero wallet app.
+    PROP(QString vaultJson="" READONLY)
+
+    // The reserve wallet's XMR as the Monero wallet app reports it (readReserveBalance):
+    // { state: "ok" | "closed" | "busy" | "failed", wallet, balanceXmr, unlockedXmr, error }.
+    PROP(QString reserveBalanceJson="" READONLY)
+
     // `orderJson`: { deposit, reserve, amount (piconero, decimal), network (the bridge's), wallet? }.
     // Unlock if needed, prepare_send the exact amount to the reserve, review_send it, ask
     // monero.wallet.tx_key for its key, then zxmr_module.prove_deposit. One at a time.
@@ -43,6 +57,20 @@ class ZxmrUi
     SLOT(void chooseAddress(QString label))
     // monero.accounts.manage: the wallet app, to open a wallet or grant or revoke automation.
     SLOT(void manageWallets())
+
+    // Read the wallets the reserve may come from (wallet_status, list_wallets, receive_info).
+    SLOT(void listReserveWallets(QString network))
+    // monero.wallet.unlock for `wallet` (its password is asked in the wallet app), then read them again.
+    SLOT(void unlockReserve(QString wallet, QString network))
+    // `orderJson`: { market, index, reserve (the wallet's primary address), collateral (raw units,
+    // decimal), bondBps, feeBps, network, wallet }. Open the wallet if it is not (unlock), check that
+    // zxmr_module's automation grant on it is in force, then zxmr_module.register_vault with the
+    // password empty: the reserve message is signed through the grant. One at a time.
+    SLOT(void openVault(QString orderJson))
+    // Forget a flow that has ended.
+    SLOT(void dismissVault())
+    // The balance of `wallet`, if it is the open one (balances(0)).
+    SLOT(void readReserveBalance(QString wallet))
 
     // The view's calls to the core modules. In Basecamp's sandbox the view reaches this backend
     // only, so every call it made with logos.callModuleAsync comes here: `argsJson` is the

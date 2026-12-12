@@ -3,6 +3,7 @@
 #include "logos_sdk.h"
 #include "pay_logic.h"
 #include "relay_logic.h"
+#include "vault_logic.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -358,6 +359,184 @@ void ZxmrUiBackend::manageWallets()
     });
 }
 
+// ── Opening a vault ──────────────────────────────────────────────────────
+//
+// The reserve wallet signs the reserve message with its spend key. No intent of the Monero wallet
+// app signs a message yet, so the signature is made by zxmr_module inside register_vault, through
+// monero_wallet_backend's automation (sign_message on a wallet granted to zxmr_module, open): the
+// wallet's owner granted it in the wallet app, and no password crosses zXMR. Without that grant
+// register_vault would need the password, which this backend never asks for.
+
+namespace {
+const QString kZxmrModule = QStringLiteral("zxmr_module");
+}
+
+bool ZxmrUiBackend::vaultBusy() const
+{
+    return m_vaultState == QStringLiteral("working") || m_vaultState == QStringLiteral("waiting");
+}
+
+void ZxmrUiBackend::publishVault(const QString &step, const QString &state, const QString &error)
+{
+    m_vaultState = state;
+    setVaultJson(compact(QJsonObject{
+        {QStringLiteral("market"), static_cast<double>(m_vault.market)},
+        {QStringLiteral("step"), step},
+        {QStringLiteral("state"), state},
+        {QStringLiteral("wallet"), m_vault.wallet},
+        {QStringLiteral("reserve"), m_vault.reserve},
+        {QStringLiteral("error"), error},
+    }));
+}
+
+void ZxmrUiBackend::publishReserves(const QJsonObject &status, const QJsonObject &wallets, const QString &network)
+{
+    QJsonObject receive;
+    if (zxmrvault::openProblem(status, status.value(QStringLiteral("wallet")).toString(), network).isEmpty())
+        receive = parse(modules().monero_wallet_backend.receive_info(0));
+    setReserveJson(compact(zxmrvault::reserveWallets(status, wallets, receive, network)));
+}
+
+void ZxmrUiBackend::listReserveWallets(QString network)
+{
+    if (!isContextReady()) {
+        setReserveJson(compact(QJsonObject{{QStringLiteral("state"), QStringLiteral("failed")},
+                                           {QStringLiteral("error"), QStringLiteral("zXMR's backend is not connected yet: try again")},
+                                           {QStringLiteral("open"), QString()}, {QStringLiteral("wallets"), QJsonArray()}}));
+        return;
+    }
+    auto &b = modules().monero_wallet_backend;
+    publishReserves(parse(b.wallet_status()), parse(b.list_wallets()), network);
+}
+
+void ZxmrUiBackend::unlockReserve(QString wallet, QString network)
+{
+    if (wallet.isEmpty()) return;
+    ask(kUnlock, QJsonObject{{QStringLiteral("wallet"), wallet}},
+        [this, network](bool, const QJsonObject &, const QString &) { listReserveWallets(network); });
+}
+
+void ZxmrUiBackend::openVault(QString orderJson)
+{
+    if (vaultBusy()) return;
+    zxmrvault::Order order;
+    const QString why = zxmrvault::readOrder(orderJson, &order);
+    if (!why.isEmpty()) {
+        m_vault = {};
+        publishVault(QStringLiteral("unlock"), QStringLiteral("failed"), why);
+        return;
+    }
+    m_vault = order;
+    ++m_vaultFlow;
+    if (!isContextReady()) {
+        publishVault(QStringLiteral("unlock"), QStringLiteral("failed"), QStringLiteral("zXMR's backend is not connected yet: try again"));
+        return;
+    }
+    auto &b = modules().monero_wallet_backend;
+    const QJsonObject status = parse(b.wallet_status());
+    if (zxmrvault::openProblem(status, order.wallet, order.network).isEmpty()) {
+        checkReserve();
+        return;
+    }
+    // Not open: the wallet app asks for its password, in its own sheet.
+    const QJsonObject wallets = parse(b.list_wallets());
+    bool known = false;
+    for (const QJsonValue &v : wallets.value(QStringLiteral("wallets")).toArray()) {
+        const QJsonObject w = v.toObject();
+        known = known || (w.value(QStringLiteral("name")).toString() == order.wallet
+                          && w.value(QStringLiteral("network")).toString() == order.network
+                          && !w.value(QStringLiteral("viewOnly")).toBool());
+    }
+    if (!known) {
+        publishVault(QStringLiteral("unlock"), QStringLiteral("needs_wallet"),
+                     QStringLiteral("no %1 wallet named %2 that can spend in the Monero wallet app").arg(order.network, order.wallet));
+        return;
+    }
+    publishVault(QStringLiteral("unlock"), QStringLiteral("waiting"));
+    const quint64 flow = m_vaultFlow;
+    ask(kUnlock, QJsonObject{{QStringLiteral("wallet"), order.wallet}},
+        [this, flow](bool ok, const QJsonObject &, const QString &error) {
+            if (flow != m_vaultFlow) return;
+            if (!ok) {
+                publishVault(QStringLiteral("unlock"),
+                             error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"), error);
+                return;
+            }
+            const QString problem = zxmrvault::openProblem(parse(modules().monero_wallet_backend.wallet_status()),
+                                                          m_vault.wallet, m_vault.network);
+            if (!problem.isEmpty()) {
+                publishVault(QStringLiteral("unlock"), QStringLiteral("failed"), problem);
+                return;
+            }
+            checkReserve();
+        });
+}
+
+void ZxmrUiBackend::checkReserve()
+{
+    auto &b = modules().monero_wallet_backend;
+    const QJsonObject status = parse(b.wallet_status());
+    const QString primary = zxmrvault::primaryAddress(parse(b.list_wallets()), status, parse(b.receive_info(0)), m_vault.wallet);
+    // The reserve must be the wallet's primary address: a subaddress is refused by the program, and
+    // an address of another wallet could not be signed for.
+    if (primary.isEmpty() || primary != m_vault.reserve) {
+        publishVault(QStringLiteral("grant"), QStringLiteral("failed"),
+                     primary.isEmpty() ? QStringLiteral("the wallet's primary address is not known")
+                                       : QStringLiteral("%1's primary address is not the reserve chosen").arg(m_vault.wallet));
+        return;
+    }
+    const auto grant = zxmrvault::grantOn(parse(b.automation_status()), kZxmrModule, m_vault.wallet);
+    switch (grant.kind) {
+    case zxmrvault::GrantCheck::Open:
+        registerNow();
+        return;
+    case zxmrvault::GrantCheck::Unavailable:
+        publishVault(QStringLiteral("grant"), QStringLiteral("failed"), grant.why);
+        return;
+    case zxmrvault::GrantCheck::NotOpen:
+    case zxmrvault::GrantCheck::None:
+        // Nothing was signed or sent: grant it in the wallet app (the view offers it), then open again.
+        publishVault(QStringLiteral("grant"), QStringLiteral("needs_grant"), grant.why);
+        return;
+    }
+}
+
+void ZxmrUiBackend::registerNow()
+{
+    publishVault(QStringLiteral("send"), QStringLiteral("working"));
+    const quint64 flow = m_vaultFlow;
+    // The wallet password stays empty: zxmr_module signs through the grant.
+    modules().zxmr_module.register_vaultAsyncResult(m_vault.market, m_vault.index, m_vault.reserve, m_vault.collateral,
+                                                    zxmrvault::termsJson(m_vault), QString(),
+        [this, flow](logos::AsyncResult<QString> reply) {
+            const QJsonObject r = zxmrvault::decodeReply(reply.value);
+            QTimer::singleShot(0, this, [this, flow, r, ok = reply.ok()] {
+                if (flow != m_vaultFlow) return;
+                const auto done = zxmrvault::afterRegister(ok, r);
+                if (done.ok) publishVault(QStringLiteral("done"), QStringLiteral("ok"));
+                else publishVault(QStringLiteral("send"), QStringLiteral("failed"), done.error);
+            });
+        },
+        Timeout(kProveMs));
+}
+
+void ZxmrUiBackend::readReserveBalance(QString wallet)
+{
+    if (!isContextReady() || wallet.isEmpty()) return;
+    auto &b = modules().monero_wallet_backend;
+    const QJsonObject status = parse(b.wallet_status());
+    const bool open = zxmrvault::openProblem(status, wallet, status.value(QStringLiteral("network")).toString()).isEmpty();
+    setReserveBalanceJson(compact(zxmrvault::reserveBalance(status, open ? parse(b.balances(0)) : QJsonObject(), wallet)));
+}
+
+void ZxmrUiBackend::dismissVault()
+{
+    if (vaultBusy()) return;
+    ++m_vaultFlow;
+    m_vaultState.clear();
+    setVaultJson(QString());
+}
+
 // ── The view's calls to the core modules ─────────────────────────────────
 
 void ZxmrUiBackend::answerLater(const QString &callId, const QString &payload)
@@ -410,6 +589,9 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("submit")) return z.submitAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("attestation_choice"))
             return z.attestation_choiceAsyncResult(text(0), text(1), text(2), done, timeout);
+        if (method == QStringLiteral("reserve_message")) return z.reserve_messageAsyncResult(count(0), done, timeout);
+        if (method == QStringLiteral("register_deposit_key_image"))
+            return z.register_deposit_key_imageAsyncResult(count(0), text(1), done, timeout);
         if (method == QStringLiteral("prove_deposit"))
             return z.prove_depositAsyncResult(count(0), text(1), text(2), text(3), text(4), done, timeout);
         // The testnet price oracle (relay_logic.cpp, oracleCalls).

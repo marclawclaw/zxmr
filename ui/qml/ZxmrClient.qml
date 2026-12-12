@@ -118,6 +118,12 @@ QtObject {
     // monero.accounts.manage's answer.
     readonly property var walletApp: Z.parseOr(backend && backendReady ? backend.manageJson : "", null)
 
+    // The Monero wallets a vault's reserve may come from, and the flow that opens
+    // a vault with one (zxmr_ui.rep: reserveJson, vaultJson).
+    readonly property var reserves: Z.parseOr(backend && backendReady ? backend.reserveJson : "", null)
+    readonly property var reserveBalance: Z.parseOr(backend && backendReady ? backend.reserveBalanceJson : "", null)
+    readonly property var vaultFlow: Z.parseOr(backend && backendReady ? backend.vaultJson : "", null)
+
     // zxmr_module's wallet_automation(): the reserve wallet's grant in
     // monero_wallet_backend, read for operators only. null until read.
     property var automation: null
@@ -129,6 +135,12 @@ QtObject {
         property string addressJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.address
                                      ? JSON.stringify(client.fixture.walletApp.address) : ""
         property string manageJson: ""
+        property string reserveJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.reserve
+                                     ? JSON.stringify(client.fixture.walletApp.reserve) : ""
+        property string reserveBalanceJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.balance
+                                            ? JSON.stringify(client.fixture.walletApp.balance) : ""
+        property string vaultJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.vault
+                                   ? JSON.stringify(client.fixture.walletApp.vault) : ""
         function payDeposit(order) { client.calling("zxmr_ui.payDeposit", [order]) }
         function proveTxid(order, txid) { client.calling("zxmr_ui.proveTxid", [order, txid]) }
         function askTxKey() { client.calling("zxmr_ui.askTxKey", []) }
@@ -137,6 +149,11 @@ QtObject {
         function dismissPay() { client.calling("zxmr_ui.dismissPay", []); payJson = "" }
         function chooseAddress(label) { client.calling("zxmr_ui.chooseAddress", [label]); addressJson = JSON.stringify({ state: "asking" }) }
         function manageWallets() { client.calling("zxmr_ui.manageWallets", []); manageJson = JSON.stringify({ state: "asking" }) }
+        function listReserveWallets(network) { client.calling("zxmr_ui.listReserveWallets", [network]) }
+        function unlockReserve(wallet, network) { client.calling("zxmr_ui.unlockReserve", [wallet, network]) }
+        function openVault(order) { client.calling("zxmr_ui.openVault", [order]) }
+        function readReserveBalance(wallet) { client.calling("zxmr_ui.readReserveBalance", [wallet]) }
+        function dismissVault() { client.calling("zxmr_ui.dismissVault", []); vaultJson = "" }
     }
 
     // In Basecamp: the backend's replica, once its module is ready. Also from
@@ -248,6 +265,34 @@ QtObject {
         if (!backend || !backendReady) return false
         backend.manageWallets()
         return true
+    }
+
+    // Opening a vault (zxmr_ui's backend; src/vault_logic.h). An order is
+    // `{ market, index, reserve, collateral (raw units, decimal), bondBps,
+    // feeBps, network, wallet }`: the backend opens the wallet if it is not,
+    // checks zxmr_module's grant on it and calls register_vault with no
+    // password. Each goes out from a click, as the wallet app's sheets need.
+    function listReserveWallets() {
+        if (!backend || !backendReady) return false
+        backend.listReserveWallets(config.network || "")
+        return true
+    }
+    function unlockReserve(wallet) {
+        if (!backend || !backendReady) return false
+        backend.unlockReserve(wallet, config.network || "")
+        return true
+    }
+    function openVault(order) {
+        if (!backend || !backendReady) return false
+        backend.openVault(JSON.stringify(Object.assign({ network: config.network || "" }, order)))
+        return true
+    }
+    function dismissVault() { if (backend && backendReady) backend.dismissVault() }
+    function readReserveBalance(wallet) { if (backend && backendReady) backend.readReserveBalance(wallet) }
+    // The text the reserve wallet signs to open a vault in `marketId`:
+    // `done(error, text)`.
+    function reserveMessage(marketId, done) {
+        call("reserve_message", [Z.num(marketId)], done)
     }
 
     function readAutomation(then) {

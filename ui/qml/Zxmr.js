@@ -471,6 +471,165 @@ function vaultOpen(v) {
     return tag(v.status) === "Active" && v.accepting_deposits === true && !v.exit
 }
 
+// ── Opening a vault ─────────────────────────────────────────────────────
+
+// An amount of a token as its raw units, a decimal string: "1.25" with 9
+// decimals is "1250000000". null if it is not an amount, has more decimals
+// than the token, is nothing, or is more than a u128.
+function parseUnits(text, decimals) {
+    var t = String(text === undefined || text === null ? "" : text).trim().replace(/,/g, "")
+    var m = /^([0-9]*)(?:\.([0-9]*))?$/.exec(t)
+    if (!m || (m[1] === "" && (m[2] === undefined || m[2] === ""))) return null
+    var frac = m[2] || ""
+    if (frac.length > decimals) return null
+    while (frac.length < decimals) frac += "0"
+    var s = ((m[1] || "") + frac).replace(/^0+(?=\d)/, "")
+    if (s === "0" || s.length > 39 || (s.length === 39 && s > "340282366920938463463374607431768211455")) return null
+    return s
+}
+
+// A share typed as a percentage ("0.3", "5") in basis points (30, 500); null
+// if it is not one, or has more than two decimals.
+function percentToBps(text) {
+    var m = /^([0-9]{1,3})(?:\.([0-9]{1,2}))?$/.exec(String(text === undefined || text === null ? "" : text).trim())
+    if (!m) return null
+    var bps = Number(m[1]) * 100 + (m[2] ? Number((m[2] + "0").slice(0, 2)) : 0)
+    return bps <= 10000 ? bps : null
+}
+
+// Why a bond and an operator fee (basis points) are not valid terms in
+// `market`, as the program's check_terms says it: the bond covers the
+// operator's fee and the curator's, and is at most the market's limit. "" if
+// they are.
+function termsProblem(bondBps, feeBps, market) {
+    if (bondBps === null || feeBps === null) return "Give the bond and the fee as percentages, with at most two decimals."
+    var p = market.params
+    if (bondBps > num(p.max_bond_bps)) return "The bond is at most " + bps(p.max_bond_bps) + " in this market."
+    if (feeBps + num(p.curator_fee_bps) > bondBps)
+        return "The bond must cover your fee and the curator's " + bps(p.curator_fee_bps) + ": at least " + bps(feeBps + num(p.curator_fee_bps)) + "."
+    return ""
+}
+
+// How `account` stands toward opening a vault in `market`, `vaults` being
+// every vault: { state, cap, vault, change, executableAt }.
+//   "has_vault": it has one there already (one per market, ever), `vault`;
+//   "approved":  the curator's approval is in force, with `cap`;
+//   "pending":   an approval waits on the timelock (`change`, `cap`,
+//                `executableAt`, ms);
+//   "none":      nothing: the curator has not proposed it.
+function opening(market, vaults, account, now) {
+    var me = hex(account)
+    for (var i = 0; i < vaults.length; ++i)
+        if (num(vaults[i].market) === num(market.id) && hex(vaults[i].operator) === me)
+            return { state: "has_vault", vault: vaults[i], cap: null, change: null, executableAt: 0 }
+    var a = market.approvals ? market.approvals[me] : null
+    if (a) return { state: "approved", vault: null, cap: a.cap, change: null, executableAt: 0 }
+    var pend = market.pending || {}
+    var found = null
+    for (var k in pend) {
+        var b = pend[k] && pend[k].change && tag(pend[k].change) === "ApproveOperator" ? body(pend[k].change) : null
+        if (b && hex(b.operator) === me && (found === null || num(pend[k].executable_at) < num(found.p.executable_at)))
+            found = { id: k, p: pend[k], b: b }
+    }
+    if (found) return { state: "pending", vault: null, cap: found.b.cap, change: found.id, executableAt: found.p.executable_at }
+    return { state: "none", vault: null, cap: null, change: null, executableAt: 0 }
+}
+
+// The opening as one line for a list of markets.
+function openingText(o, now) {
+    switch (o.state) {
+    case "has_vault": return "You operate vault " + o.vault.id + " here"
+    case "approved": return "Approved, cap " + xmr(o.cap, 2) + " XMR: ready to open"
+    case "pending": return "Waiting for the curator's approval (cap " + xmr(o.cap, 2) + " XMR), "
+                           + (num(now) >= num(o.executableAt) ? "due: anyone can execute it now" : "executes " + relative(o.executableAt, now))
+    }
+    return "Not approved: ask the curator"
+}
+
+// The XMR (piconero) `collateral` (raw units) secures in `market`'s
+// collateral `index` at the secure ratio and the market's price; null
+// without a price.
+function securedXmr(collateral, market, index) {
+    var c = market && market.collaterals ? market.collaterals[index] : null
+    if (!c || !c.price || num(c.price.collateral_per_xmr) === 0) return null
+    return num(collateral) * PICONERO * 10000 / (num(c.spec.secure_ratio_bps) * num(c.price.collateral_per_xmr))
+}
+
+// ── An operator's vault: status, limits, fees, history ──────────────────
+
+// A vault's state as the Dashboard names it, and a tone for its badge:
+// { text, tone }. Flagged: under its liquidation ratio, waiting out the
+// liquidation delay. Exiting: it left, or was removed, and winds down.
+function vaultState(v) {
+    var t = tag(v.status)
+    if (t === "Liquidated") return { text: "Liquidated", tone: "bad" }
+    if (t === "Closed") return { text: "Closed", tone: "info" }
+    if (v.flagged_at !== undefined && v.flagged_at !== null) return { text: "Flagged", tone: "bad" }
+    if (v.exit) return { text: "Exiting", tone: "wait" }
+    return { text: v.accepting_deposits ? "Active" : "Active, closed to deposits", tone: "ok" }
+}
+
+// The collateral (raw units) the vault must keep at its collateral's secure
+// ratio for what it may owe (committed), at the market's price; null without a
+// price. As the program's required_collateral, as a double.
+function vaultRequired(v, market) {
+    var price = priceOf(market, v.collateral_index)
+    var c = market && market.collaterals ? market.collaterals[v.collateral_index] : null
+    if (!price || !c) return null
+    return Math.ceil(vaultCommitted(v) * num(c.spec.secure_ratio_bps) * num(price.collateral_per_xmr) / (PICONERO * 10000))
+}
+
+// The most collateral (raw units) the operator may withdraw: what the secure
+// ratio does not need, and nothing while a spend report is open. null when
+// the vault owes something and has no price to judge it by.
+function maxWithdraw(v, market) {
+    if (tag(v.status) !== "Active" || num(v.open_challenges) > 0) return 0
+    if (vaultCommitted(v) === 0) return num(v.collateral)
+    var need = vaultRequired(v, market)
+    return need === null ? null : Math.max(0, num(v.collateral) - need)
+}
+
+// The operator fees (collateral units) the vault earned: the fee of each
+// deposit it minted. The program pays each to the operator's account at the
+// mint and keeps no total.
+function feesEarned(v, deposits) {
+    var total = 0
+    for (var i = 0; i < deposits.length; ++i) {
+        var d = deposits[i]
+        if (num(d.vault) === num(v.id) && tag(d.status) === "Minted") total += num(body(d.status).fee)
+    }
+    return total
+}
+
+// What happened to the vault, newest first within each kind: { kind, id,
+// text, tone } for each deposit that ended, redemption paid or defaulted, and
+// handover, then its liquidation. The program stores no time for them.
+function vaultHistory(v, deposits, redemptions, handovers) {
+    var out = []
+    var id = num(v.id)
+    var t = tag(v.status)
+    if (t === "Liquidated") out.push({ kind: "Liquidation", id: v.id, tone: "bad", text: "Liquidated: " + tag(body(v.status).reason) })
+    var byId = function (a, b) { return num(b.id) - num(a.id) }
+    deposits.filter(function (d) { return num(d.vault) === id }).sort(byId).forEach(function (d) {
+        var s = tag(d.status), b = body(d.status)
+        if (s === "Minted") out.push({ kind: "Deposit", id: d.id, tone: "ok", text: "Minted " + xmr(b.credit, 4) + " XMR; fee " + b.fee })
+        else if (s === "Defaulted") out.push({ kind: "Deposit", id: d.id, tone: "bad", text: "Missed the key image deadline: the depositor was paid collateral" })
+        else if (s === "Cancelled") out.push({ kind: "Deposit", id: d.id, tone: "info", text: "Expired unpaid" })
+    })
+    redemptions.filter(function (r) { return num(r.vault) === id }).sort(byId).forEach(function (r) {
+        var s = tag(r.status)
+        if (s === "Paid") out.push({ kind: "Redemption", id: r.id, tone: "ok", text: "Paid " + xmr(r.amount, 4) + " XMR" })
+        else if (s === "Defaulted") out.push({ kind: "Redemption", id: r.id, tone: "bad", text: "Not paid in time: the redeemer was paid collateral" })
+    })
+    handovers.filter(function (h) { return num(h.from) === id || (body(h.status).to !== undefined && num(body(h.status).to) === id) })
+             .sort(byId).forEach(function (h) {
+        var s = tag(h.status)
+        if (["Done", "Cancelled", "Slashed"].indexOf(s) >= 0)
+            out.push({ kind: "Handover", id: h.id, tone: s === "Done" ? "ok" : "info", text: s + ": " + xmr(h.amount, 4) + " XMR" })
+    })
+    return out
+}
+
 // What a deposit of `piconero` into `v` locks and charges, in its
 // collateral's units: as RequestDeposit computes it.
 function depositQuote(piconero, v, market) {

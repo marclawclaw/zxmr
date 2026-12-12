@@ -38,6 +38,7 @@
     { "market": 8, "ok": true, "code": "ok", "reason": "", "attestation": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "imageId": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72" }
    ]
   },
+  "reserve_message": "zXMR reserve of operator 5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c in market 0a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a",
   "wallet_automation": {
    "available": true,
    "module": "zxmr_module",
@@ -452,6 +453,9 @@
      "approvals": {
       "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50": {
        "cap": 150000000000000
+      },
+      "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c": {
+       "cap": 50000000000000
       }
      },
      "pending": {},
@@ -1022,11 +1026,27 @@
  "personas": {
   "operate": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
   "curate": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f",
-  "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413"
+  "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+  "applicant": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+  "approved": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+  "keyimage": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+  "minted": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3"
+ },
+ "walletApp": {
+  "reserve": {
+   "state": "ok", "error": "", "open": "reserve-north",
+   "wallets": [
+    { "name": "reserve-north", "label": "North", "address": "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX", "open": true },
+    { "name": "cold", "label": "", "address": "41jZTxZwkdXPMNcvBEMFTwBupMzLKzoMxBxsNzdKvu4wfDRffcAF6GU2vzWDqLa4gxgeMkdqkRNFj85fc3Ts6dJZPuoydKm", "open": false }
+   ]
+  },
+  "balance": { "state": "ok", "wallet": "reserve-north", "balanceXmr": "4102.5", "unlockedXmr": "4100", "error": "" }
  },
  "extras": {
   "names": {
    "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f": "ember.lez",
+   "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c": "newcomer",
+   "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc": "applicant",
    "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572": "harbor.lez",
    "b7042e334f5924494fbe456f4c2f2c0170481f94f619b1da62c23bed5899e2aa": "lattice.lez",
    "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9": "quarry.lez",

@@ -24,6 +24,8 @@ logos_module(
         src/pay_logic.cpp
         src/relay_logic.h
         src/relay_logic.cpp
+        src/vault_logic.h
+        src/vault_logic.cpp
     INCLUDE_DIRS
         src
 )
