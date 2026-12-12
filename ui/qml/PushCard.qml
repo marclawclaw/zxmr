@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import QtQuick.Layouts
 
 import Logos.Theme
@@ -184,7 +185,7 @@ Card {
     LogosWarningDialog {
         id: stakeDialog
         objectName: "stakeDialog"
-        parent: card
+        parent: QQC.Overlay.overlay
         title: qsTr("Stake to relay?")
         message: card.fraud === null ? "" : qsTr(
             "Claiming headers needs a stake: %1 native units move from your account %2 into the attestation's vault. "

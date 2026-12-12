@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import QtQuick.Layouts
 
 import Logos.Theme
@@ -35,7 +36,7 @@ Page {
 
     headerTrailing: CurateMarketPicker { client: page.client; markets: page.markets; picked: page.picked; onChoose: i => page.marketChosen(i) }
 
-    CurateDialog { id: dlg; parent: page; client: page.client }
+    CurateDialog { id: dlg; parent: QQC.Overlay.overlay; client: page.client }
 
     function ask(spec) { dlg.begin(spec) }
 

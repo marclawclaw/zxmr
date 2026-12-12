@@ -1391,7 +1391,7 @@ Item {
             const states = []
             for (let i = 0; i < rows.count; ++i) states.push(rows.get(i).state)
             compare(states, ["pending", "pending", "pending", "pending", "match", "match", "match", "match", "match", "match"])
-            compare(rows.get(0).stateText, "Not attested yet")
+            compare(rows.get(0).stateText, "Not pushed to LEZ yet")
             compare(rows.get(0).lezHeight, "—")
             compare(rows.get(4).lezHeight, "3,412,086")
             compare(rows.get(4).attested, "included 4 min ago")
@@ -1401,7 +1401,7 @@ Item {
             // Removed: the checkpoint, and the address network (Mainnet on regtest).
             verify(!findChild(view, "programCard").visible === false)
 
-            compare(line("forkDepthLine"), "Deepest reorg followed: 60 blocks")
+            compare(line("forkDepthLine"), "Deepest reorg supported: 60 blocks")
             verify(findChild(view, "forkDepthLine").caption.indexOf("more than 60 blocks below the attested tip is never followed") > 0)
             verify(findChild(view, "relayGapsCard").visible)
         }
@@ -1430,7 +1430,6 @@ Item {
             compare(at(3412089).stateText, "Claim off Monero's chain")
             compare(at(3412090).stateText, "Not final yet")
             verify(view.client.attestedHeights === null)
-            compare(findChild(view, "verificationLine").children[0].text, "Verified optimistically, by fraud proofs")
             verify(findChild(view, "verificationText").text.indexOf("Challenge window 1 h") === 0)
             // No gaps recorded: the section is not shown.
             verify(!findChild(view, "relayGapsCard").visible)

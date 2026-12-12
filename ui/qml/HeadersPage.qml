@@ -47,8 +47,8 @@ Page {
              : r.state === "flagged" ? (r.reason === "not_on_main_chain" ? qsTr("Claim off Monero's chain") : qsTr("Forged claim"))
              : r.state === "unread" ? qsTr("Not read")
              : r.state === "window" ? qsTr("In challenge window")
-             : !page.fraud ? qsTr("Not attested yet")
-             : page.client.attestedHeights !== null ? qsTr("Not claimed yet") : qsTr("Not final yet")
+             : !page.fraud ? qsTr("Not pushed to LEZ yet")
+             : page.client.attestedHeights !== null ? qsTr("Not pushed to LEZ yet") : qsTr("Not final yet")
     }
     function stateTone(r) {
         return r.state === "match" ? "ok" : r.state === "differs" || r.state === "flagged" ? "bad"
@@ -184,25 +184,15 @@ Page {
                 return gap + why + " " + where
             }
         }
-        RowLayout {
-            objectName: "verificationLine"
+        LogosText {
+            objectName: "verificationText"
             Layout.fillWidth: true
-            spacing: Theme.spacing.small
-            Tone {
-                Layout.alignment: Qt.AlignTop
-                text: page.fraud ? qsTr("Verified optimistically, by fraud proofs") : qsTr("Devnet mode")
-                tone: page.fraud ? "ok" : "info"
-            }
-            LogosText {
-                objectName: "verificationText"
-                Layout.fillWidth: true
-                text: page.fraud
-                    ? qsTr("Challenge window %1: a relayer stakes on each header it claims, and any watcher can challenge a false one within the window with a fraud proof.")
-                        .arg(Z.duration(page.client.attestationMs(page.fraud.challenge_window)))
-                    : qsTr("Proof of work isn't verified on this test attestation; production attestations verify it with fraud proofs.")
-                color: Theme.palette.textSecondary
-                wrapMode: Text.Wrap
-            }
+            text: page.fraud
+                ? qsTr("Challenge window %1: a relayer stakes on each header it claims, and any watcher can challenge a false one within the window with a fraud proof.")
+                    .arg(Z.duration(page.client.attestationMs(page.fraud.challenge_window)))
+                : qsTr("Proof of work isn't verified on this test attestation; production attestations verify it with fraud proofs.")
+            color: Theme.palette.textSecondary
+            wrapMode: Text.Wrap
         }
     }
 
@@ -407,7 +397,7 @@ Page {
         title: qsTr("Details")
         TipLine {
             objectName: "forkDepthLine"
-            text: page.config ? qsTr("Deepest reorg followed: %1 blocks").arg(Z.group(String(page.config.max_fork_depth))) : ""
+            text: page.config ? qsTr("Deepest reorg supported: %1 blocks").arg(Z.group(String(page.config.max_fork_depth))) : ""
             caption: page.config ? qsTr("A fork that branches more than %1 blocks below the attested tip is never followed, so neither is a Monero reorg that deep; its blocks may be pruned. Fixed in the attestation's config when it started (max_fork_depth).")
                                    .arg(Z.group(String(page.config.max_fork_depth))) : ""
         }
