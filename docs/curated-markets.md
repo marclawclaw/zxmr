@@ -173,7 +173,9 @@ little and claim the whole vault.
 
 A market trusts one *state attestation* for everything it learns about
 Monero: a program, separate from the bridge, that runs a Monero light client
-(`program/methods/guest/src/bin/attestation.rs`, `zxmr_monero::attestation`).
+([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation): its guest
+`program/methods/guest/src/bin/attestation.rs` and
+`monero_lightclient::attestation`).
 Anyone submits headers to it and the heaviest chain wins; anyone prunes forks
 deeper than its fork bound. The curator names it in `OpenMarket`, for the
 market's life:

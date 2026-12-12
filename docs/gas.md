@@ -127,7 +127,10 @@ challengers bisect it to a loop end and to the convicting hash chunk, and L,
 the claimant, answers each privately: it wins the first and is slashed by
 its own verdict in the second), and the main smoke run with
 `ZXMR_PRIVATE` set (the deposit's two proofs sent privately, the zXMR
-minted).
+minted), both at zXMR 4e20f9e. The attestation program and its private-step
+run have since moved to [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)
+(`attestation_smoke private-step`), unchanged but for the config hash's
+domain tag.
 
 ## The design: check privately, settle publicly
 
@@ -208,7 +211,8 @@ Two prototypes, both integrated in the programs (not throwaway):
   chain (`ProveDeposit`, `JustifySpend`, `OpenJustification`) carries the
   attestation's root bytes and the records it read, and the attestation's
   `Expect` refuses unless the live root equals them byte for byte
-  (`program/methods/guest/src/bin/attestation.rs`, `M::Expect`). The root
+  (logos-monero-attestation's
+  [`attestation.rs`](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/program/methods/guest/src/bin/attestation.rs), `M::Expect`). The root
   (`AttestationHead`) holds the tip and the stall history, so it changes
   each time a header joins the main chain: about every 2 minutes on a live
   chain (each `Submit` in `Unchecked` mode, each `Finalize` under fraud
@@ -363,7 +367,7 @@ and reserve signatures would need two more kinds of `CheckRequest`.
 
 ## Effect on fraud-proof economics
 
-[docs/fraud-proofs.md](fraud-proofs.md#economics) sizes the challenger
+logos-monero-attestation's [fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md#economics) sizes the challenger
 bond to repay a griefed claimant's defence: 6 bisections (about 5.5M at the
 floor) and a one-step of up to 20.2M, about 26M. With the one-step sent
 privately the defence is about 16M (10.4M for the costliest step,
