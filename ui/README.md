@@ -73,8 +73,8 @@ generic call):
 
 | Module | Methods |
 |---|---|
-| `zxmr_module` | `get_config`, `state`, `records`, `token`, `wallet_automation`, `configure`, `submit`, `prove_deposit` (its wallet password empty) |
-| `monero_attestation_module` (v0.3.0) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge` |
+| `zxmr_module` | `get_config`, `state`, `records`, `token`, `wallet_automation`, `verification`, `configure`, `submit`, `prove_deposit` (its wallet password empty) |
+| `monero_attestation_module` (v0.3.x) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge` |
 | `monero_node_module` | `get_node_config`, `set_node_config`, `get_info` (Settings, the Monero node) |
 
 Anything else, wrong arguments or a wallet password are refused with

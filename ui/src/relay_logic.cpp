@@ -47,10 +47,11 @@ const QList<Method> &allowed()
         {kZxmr, QStringLiteral("records"), {}},
         {kZxmr, QStringLiteral("token"), {A::Count, A::Text}},
         {kZxmr, QStringLiteral("wallet_automation"), {}},
+        {kZxmr, QStringLiteral("verification"), {}},
         {kZxmr, QStringLiteral("configure"), {A::Text}},
         {kZxmr, QStringLiteral("submit"), {A::Text}},
         {kZxmr, QStringLiteral("prove_deposit"), {A::Count, A::Text, A::Text, A::Text, A::Text}},
-        // monero_attestation_module (logos-monero-attestation v0.3.0, module/rust-lib/src/glue.rs).
+        // monero_attestation_module (logos-monero-attestation v0.3.x, module/rust-lib/src/glue.rs).
         {kAttestation, QStringLiteral("get_config"), {}},
         {kAttestation, QStringLiteral("attestation"), {A::Text}},
         {kAttestation, QStringLiteral("suspicious_headers"), {A::Text}},
