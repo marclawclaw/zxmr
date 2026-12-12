@@ -111,3 +111,23 @@ jobs:
             fryorcraken-modules:lez_core:0.8.1
           PACKAGES: ""
         run: ZXMR_LGX=$HOME/e2e/zxmr/zxmr_module.lgx module/e2e/logosctl.sh
+
+  ui:
+    # zxmr_ui (ui/): the QML module as Basecamp installs it, then its QML
+    # tests and a PNG of every screen, offscreen, from the fixture in place
+    # of zxmr_module (ui/README.md). The PNGs are the job's artifact.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build the module
+        run: nix build ./ui -L -o ui-out && find -L ui-out -type f
+      - name: QML tests and screenshots
+        run: nix build ./ui#screenshots -L -o ui-out-shots && cp -rL ui-out-shots ui-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: ui-shots/
+          if-no-files-found: ignore

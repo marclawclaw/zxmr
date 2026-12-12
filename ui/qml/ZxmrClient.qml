@@ -49,16 +49,24 @@ QtObject {
     readonly property bool configured: !!config.programId && !!config.account
     readonly property bool ready: configured && head !== null
 
+    // Replies that come back after the view closed are dropped.
+    readonly property var life: ({ alive: true })
+    Component.onDestruction: life.alive = false
+
     signal submitted(string what, var result)
+    // Each call as it goes out, for tests.
+    signal calling(string method, var args)
 
     // ── Transport ───────────────────────────────────────────────────────
 
     // `done(error, result)`. `timeoutMs` 0 waits as long as the call takes:
     // a submission waits for its block, a proof for the wallet and the node.
     function call(method, args, done, timeoutMs) {
+        calling(method, args)
+        const life = client.life
         if (fixtureMode) {
             const r = fixtureReply(method, args)
-            Qt.callLater(function () { done(r[0], r[1]) })
+            Qt.callLater(function () { if (life.alive) done(r[0], r[1]) })
             return
         }
         if (!bridged) {
@@ -66,6 +74,7 @@ QtObject {
             return
         }
         logos.callModuleAsync("zxmr_module", method, args, function (payload) {
+            if (!life.alive) return
             const r = Z.unwrap(payload)
             done(r.error, r.result)
         }, timeoutMs === undefined ? 60000 : timeoutMs)
@@ -90,18 +99,18 @@ QtObject {
 
     function refresh() {
         if (loading) return
-        loading = true
-        error = ""
+        client.loading = true
+        client.error = ""
         call("get_config", [], function (err, cfg) {
             if (err) { finish(err); return }
-            config = cfg || {}
-            if (!configured) { head = null; finish(""); return }
+            client.config = cfg || {}
+            if (!configured) { client.head = null; finish(""); return }
             call("state", [], function (err2, st) {
                 if (err2) { finish(err2); return }
-                head = st
+                client.head = st
                 call("attestation", [], function (err3, att) {
-                    attestation = err3 ? null : att
-                    attestationError = err3 || ""
+                    client.attestation = err3 ? null : att
+                    client.attestationError = err3 || ""
                     scan(Z.num(st && st.bridge ? st.bridge.next_id : 1))
                 })
             })
@@ -109,10 +118,10 @@ QtObject {
     }
 
     function finish(err) {
-        error = err || ""
-        loading = false
-        refreshedAt = Date.now()
-        if (!fixtureMode) now = Date.now()
+        client.error = err || ""
+        client.loading = false
+        client.refreshedAt = Date.now()
+        if (!fixtureMode) client.now = Date.now()
     }
 
     // There is no call that lists records: ids are shared by markets, vaults,
@@ -124,18 +133,18 @@ QtObject {
         const found = { market: [], vault: [], deposit: [], redemption: [], handover: [] }
         const ids = []
         for (let id = 1; id < nextId; ++id) ids.push(id)
-        toScan = ids.length
-        scanned = 0
+        client.toScan = ids.length
+        client.scanned = 0
         let next = 0, running = 0, failed = ""
         const workers = 4
 
         function done() {
             const byId = (a, b) => Z.num(a.id) - Z.num(b.id)
-            markets = found.market.sort(byId)
-            vaults = found.vault.sort(byId)
-            deposits = found.deposit.sort(byId)
-            redemptions = found.redemption.sort(byId)
-            handovers = found.handover.sort(byId)
+            client.markets = found.market.sort(byId)
+            client.vaults = found.vault.sort(byId)
+            client.deposits = found.deposit.sort(byId)
+            client.redemptions = found.redemption.sort(byId)
+            client.handovers = found.handover.sort(byId)
             finish(failed)
         }
 
@@ -159,7 +168,7 @@ QtObject {
                 running++
                 readId(id, 0, function () {
                     running--
-                    scanned++
+                    client.scanned++
                     if (scanned === ids.length) done()
                     else pump()
                 })
