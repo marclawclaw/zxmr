@@ -33,7 +33,7 @@ depend on SPEL.
 >   `zxmr-core`'s `devnet` feature; without it, `OpenMarket` refuses one
 >   (`UncheckedPow`). An attestation initialized `PowMode::FraudProof` takes
 >   headers as claims of staked relayers, which anyone may dispute down to
->   one RandomX step ([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#checking-moneros-proof-of-work-fraud-proofs-or-a-zone));
+>   one RandomX step ([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#how-headers-are-verified-optimistically-with-fraud-proofs));
 >   it is only as safe as its watchers, and the watcher that follows Monero
 >   and challenges forged claims does not exist yet (stage 4 of
 >   [its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.1.0/docs/fraud-proofs.md#stages)).

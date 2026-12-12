@@ -222,8 +222,9 @@ programs and each market's token with the programs' own client
 the attestation's `Initialize` carries), then point the modules at them.
 
 The module builds `zxmr_program_types` with its `devnet` feature: the only
-attestation program there is checks no proof of work, and markets can name
-it only in a devnet build of the bridge.
+attestation deployed so far is a devnet one (`PowMode::Unchecked`, until the
+fraud-proof watcher lands), and markets can name it only in a devnet build of
+the bridge.
 
 Versions: LEZ v0.4.1, SPEL v0.8.1 and `lez_core` 0.8.1 (`5abb440`): 0.8.0
 sends no account as authorizing, so no transaction of the module's has a
@@ -302,7 +303,8 @@ for the attestation module and the e2e trees.
 * Relayer links (which relayers serve a curator's or an operator's markets),
   a watcher and fraud-proof reads come in logos-monero-attestation, not
   here.
-* The programs are a prototype (the attestation checks no proof of work): see
+* The programs are a prototype, on a devnet attestation until the fraud-proof
+  watcher lands: see
   `program/README.md` and [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation).
 
 ## Build and test
