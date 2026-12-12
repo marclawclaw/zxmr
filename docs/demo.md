@@ -184,11 +184,11 @@ section: the crates, `module/flake.lock`, `tools/lez-build.sh`'s
 
 1. **A redeploy.** v0.2 changed the attestation's record layout, so a v0.1
    attestation's state does not decode under v0.3: `demo-up --fresh`.
-   `lez-build.sh` skips a piece whose output exists, whatever the tag, so
-   remove the v0.1 builds first: `DIR/build/guests/attestation.bin`,
-   `DIR/build/guests/zxmr.bin` (the bridge's guest carries the
-   attestation's types) and `DIR/build/smoke/zxmr_smoke`. The lgx comes
-   from `module/flake.lock`, so it follows by itself.
+   `lez-build.sh` stamps each piece with what it was built from (the tags;
+   for the bridge's guest and `zxmr_smoke`, this repository's `program/`
+   and `crates/` trees), so the attestation guest, the bridge's guest and
+   `zxmr_smoke` rebuild by themselves. The lgx comes from
+   `module/flake.lock`, so it follows too.
 2. **Unchecked keeps working as it is.** `zxmr_smoke setup` initializes
    the attestation `Unchecked` and `demo-relay.sh` calls `relay`, which
    v0.3 keeps. The Relay page's Disputes section stays empty: an

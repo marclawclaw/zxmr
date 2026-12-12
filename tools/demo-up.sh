@@ -84,8 +84,8 @@ log "module/e2e/logosctl.sh, left running"
 b=$dir/build
 ZXMR_E2E_LEZ=1 ZXMR_E2E_DEMO=1 ZXMR_E2E_DIR=$run \
   MONEROD_PORT=${MONEROD_PORT:-18081} SEQ_PORT=${SEQ_PORT:-3040} \
-  CATALOGS=https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json \
-  CATALOG_DOWNLOADS="fryorcraken-modules:monero_wallet_core_module:0.0.1 fryorcraken-modules:lez_core:0.8.1" \
+  CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
+  CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1 marclawclaw-modules:lez_core:0.8.1" \
   PACKAGES="" ZXMR_LGX=$ZXMR_LGX ATTESTATION_LGX=$ATTESTATION_LGX \
   SEQUENCER=$b/lez-bin/bin/sequencer_service LEZ_WALLET=$b/lez-bin/bin/wallet LEZ_SRC=$b/lez-bin/src \
   SMOKE=$b/smoke/zxmr_smoke ZXMR_BIN=$b/guests/zxmr.bin ATTESTATION_BIN=$b/guests/attestation.bin \
