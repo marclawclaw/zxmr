@@ -6,7 +6,7 @@ import Logos.Controls
 
 import "Zxmr.js" as Z
 
-// Use · My deposits: each deposit this account requested, and the one open
+// Use · Mint: each deposit this account requested, and the one open
 // as five steps, from capacity reserved to zXMR minted.
 Page {
     id: page
@@ -89,10 +89,10 @@ Page {
     }
 
     canGoBack: deposit !== null
-    backText: qsTr("My deposits")
+    backText: qsTr("Mint")
     onBackRequested: depositOpened(-1)
     title: deposit ? qsTr("Deposit #%1 · %2 XMR into market %3").arg(deposit.id).arg(Z.xmr(deposit.requested, 12)).arg(vault ? vault.market : "?")
-                   : qsTr("My deposits")
+                   : qsTr("Mint")
     subtitle: !deposit ? qsTr("Deposits this account requested. Each holds an operator's capacity while you pay.")
             : vault ? qsTr("Vault %1, operated by %2.%3").arg(vault.id).arg(client.nameOf(vault.operator))
                       .arg(state === "AwaitingPayment" ? qsTr(" Capacity is held for you until %1.").arg(when(info.deadline)) : "")

@@ -39,8 +39,8 @@ Rectangle {
     // The role's pages: `title` in the sidebar, `short` where room is tight.
     readonly property var pages: {
         if (role === 0)
-            return [{ title: qsTr("Markets") }, { title: qsTr("My zXMR") },
-                    { title: qsTr("My deposits"), short: qsTr("Deposits") }, { title: qsTr("Redeem") }]
+            return [{ title: qsTr("Markets") }, { title: qsTr("zXMR Balances") },
+                    { title: qsTr("Mint") }, { title: qsTr("Burn & Redeem") }]
         if (role === 1)
             return myVaults.length > 1 ? myVaults.map(v => ({ title: qsTr("Vault %1").arg(v.id) })) : [{ title: qsTr("My vault") }]
         if (role === 2)

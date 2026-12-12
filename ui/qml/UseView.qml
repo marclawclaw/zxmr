@@ -4,14 +4,14 @@ import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
 
-// Use: for anyone holding or minting zXMR. Its pages (Markets, My zXMR, My
+// Use: for anyone holding or minting zXMR. Its pages (Markets, zXMR Balances, My
 // deposits, Redeem) are chosen in the sidebar; `section` is the one shown.
 Item {
     id: view
 
     required property ZxmrClient client
 
-    // 0 Markets, 1 My zXMR, 2 My deposits, 3 Redeem.
+    // 0 Markets, 1 zXMR Balances, 2 Mint, 3 Redeem.
     property int section: 0
     property int openMarket: -1
     property int openDeposit: -1

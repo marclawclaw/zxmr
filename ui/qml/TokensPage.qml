@@ -6,13 +6,13 @@ import Logos.Controls
 
 import "Zxmr.js" as Z
 
-// Use · My zXMR: balances, and each market's token as another wallet adds it.
+// Use · zXMR Balances: balances, and each market's token as another wallet adds it.
 Page {
     id: page
 
     required property ZxmrClient client
 
-    title: qsTr("My zXMR")
+    title: qsTr("zXMR Balances")
     subtitle: qsTr("Each market's zXMR is its own LEZ token. To see it in another wallet, add it by its token id: names can be copied, ids can't.")
 
     property int picked: 0

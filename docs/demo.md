@@ -163,7 +163,7 @@ What the run leaves, and so what the app should show by role (read from
 
 - **Use**: Markets has market 1, "zXMR market 1", with one approved
   operator (cap 1,000 XMR) and a price of 300000000 collateral units per
-  XMR; My zXMR, 1.0 zXMR-1 (the supply too); My deposits, deposit 4 of
+  XMR; zXMR Balances, 1.0 zXMR-1 (the supply too); Mint, deposit 4 of
   1.5 XMR, `Minted`, its key image registered. A new deposit from the mint
   form advances as the relayer (or `demo-mine.sh`) adds confirmations, and
   the operator registers its key image. Redeem: redemption 5 `Paid`; a new
