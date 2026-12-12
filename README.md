@@ -1114,7 +1114,7 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
   one message per claimed output (`OpenJustification`, `ClaimSpendOutput`,
   `RegisterChangeKeyImage`, `SettleJustification`), each at most 3.1M.
 * A module catalogue for `zxmr_module` and `monero_attestation_module`: CI
-  installs the wallet fork and `lez_core` from fryorcraken's catalogue and
+  installs the wallet fork and `lez_core` from marclawclaw's catalogue and
   builds the two modules itself.
 
 ### Reshaping for LEZ (next step)
@@ -1202,10 +1202,9 @@ and the app's tests and screenshots.
   signature).
 * [lez-xmr-swap-poc](https://github.com/marclawclaw/lez-xmr-swap-poc): an
   atomic swap demo between LEZ and XMR.
-* A module catalogue of marclawclaw's (`marclawclaw/logos-modules`) is planned
-  for these modules; it does not exist yet. Until then the wallet fork and
-  `lez_core` 0.8.1 come from
-  [fryorcraken's catalogue](https://github.com/fryorcraken/logos-modules).
+* marclawclaw's module catalogue,
+  [`marclawclaw/logos-modules`](https://github.com/marclawclaw/logos-modules)
+  (`marclawclaw-modules`), has the wallet fork and `lez_core` 0.8.1.
 
 **Other uses of the attestation.** The light client is not tied to zXMR:
 [docs/xmr-sale.md](docs/xmr-sale.md) sells a LEZ token for XMR directly

@@ -40,9 +40,9 @@
 #               `nix build "$ATTESTATION_MODULE#lgx-portable"` if unset, ATTESTATION_MODULE
 #               defaulting to github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module);
 #               then ZXMR_LGX (built with `nix build ./module#lgx-portable` if unset).
-#               CI: CATALOGS=https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json
-#               CATALOG_DOWNLOADS="fryorcraken-modules:monero_wallet_core_module:0.0.1
-#               fryorcraken-modules:lez_core:0.8.1" PACKAGES=
+#               CI: CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json
+#               CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1
+#               marclawclaw-modules:lez_core:0.8.1" PACKAGES=
 #   With neither MODULES nor PACKAGES set, `nix build ./module#e2e` provides MODULES.
 #   LOGOSCTL    a portable logosctl (the 0.4.0 release is fetched and checked if unset)
 #   monerod on PATH (tools/install-monero.sh)
