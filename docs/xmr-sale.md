@@ -6,8 +6,10 @@ the seller's Monero address from any wallet and later claim their share of a
 LEZ token pool. The seller ends up with real XMR, with no bridge, no vault and
 no bond involved.
 
-Status: a use case, not built. It needs a small sale program; the attestation
-and the evidence it reads already exist.
+Status: being built in
+[logos-xmr-fundraise](https://github.com/marclawclaw/logos-xmr-fundraise),
+whose sale logic and program types exist; its core module and program are
+next. The attestation and the evidence it reads already exist.
 
 ## Terms
 
