@@ -74,6 +74,8 @@ Window {
         { name: "relay-headers-fraud", screen: "headers", fraud: true, height: 2100 },
         { name: "relay-disputes", screen: "disputes", fraud: true, height: 2100 },
         { name: "relay-disputes-devnet", screen: "disputes", height: 700 },
+        { name: "relay-oracle", screen: "oracle", persona: "feed", height: 1500 },
+        { name: "relay-oracle-none", screen: "oracle", height: 800 },
         { name: "settings", screen: "settings", height: 900 },
         { name: "setup", screen: "markets", setup: true, height: 900 },
         { name: "use-markets-tablet", screen: "markets", height: 1300, width: 700 },
@@ -96,6 +98,7 @@ Window {
         { name: "relay-phone", screen: "headers", height: 3600, width: 390 },
         { name: "relay-headers-fraud-phone", screen: "headers", fraud: true, height: 3600, width: 390 },
         { name: "relay-disputes-phone", screen: "disputes", fraud: true, height: 3300, width: 390 },
+        { name: "relay-oracle-phone", screen: "oracle", persona: "feed", height: 3200, width: 390 },
         { name: "settings-phone", screen: "settings", height: 1300, width: 390 },
         { name: "setup-phone", screen: "markets", setup: true, height: 1300, width: 390 }
     ]

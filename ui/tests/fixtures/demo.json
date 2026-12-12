@@ -60,6 +60,116 @@
    },
    "second": 1000
   },
+  "oracle_status": {
+   "byAccount": {
+    "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413": {
+     "account": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+     "now": 1797069600000,
+     "auto": true,
+     "refreshSecs": 0,
+     "feeds": [
+      {
+       "market": 1,
+       "collateral": 0,
+       "asset": {
+        "kind": "token",
+        "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+       },
+       "retired": false,
+       "price": "165800000",
+       "updatedAt": 1797069480000,
+       "ageMs": 120000,
+       "maxPriceAgeMs": 3600000,
+       "state": "fresh",
+       "source": "manual",
+       "configuredPrice": null,
+       "keepFresh": false,
+       "refreshAfterMs": 1800000
+      },
+      {
+       "market": 1,
+       "collateral": 1,
+       "asset": {
+        "kind": "native"
+       },
+       "retired": false,
+       "price": "412000000000",
+       "updatedAt": 1797069480000,
+       "ageMs": 120000,
+       "maxPriceAgeMs": 3600000,
+       "state": "fresh",
+       "source": "manual",
+       "configuredPrice": "412000000000",
+       "keepFresh": true,
+       "refreshAfterMs": 1800000
+      },
+      {
+       "market": 5,
+       "collateral": 0,
+       "asset": {
+        "kind": "token",
+        "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+       },
+       "retired": false,
+       "price": "165800000",
+       "updatedAt": 1797069360000,
+       "ageMs": 240000,
+       "maxPriceAgeMs": 3600000,
+       "state": "fresh",
+       "source": "manual",
+       "configuredPrice": null,
+       "keepFresh": false,
+       "refreshAfterMs": 1800000
+      },
+      {
+       "market": 6,
+       "collateral": 0,
+       "asset": {
+        "kind": "native"
+       },
+       "retired": false,
+       "price": "412000000000",
+       "updatedAt": 1797069420000,
+       "ageMs": 180000,
+       "maxPriceAgeMs": 3600000,
+       "state": "fresh",
+       "source": "manual",
+       "configuredPrice": null,
+       "keepFresh": false,
+       "refreshAfterMs": 1800000
+      },
+      {
+       "market": 8,
+       "collateral": 0,
+       "asset": {
+        "kind": "token",
+        "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+       },
+       "retired": false,
+       "price": null,
+       "updatedAt": null,
+       "ageMs": null,
+       "maxPriceAgeMs": 3600000,
+       "state": "no_price",
+       "source": "manual",
+       "configuredPrice": null,
+       "keepFresh": false,
+       "refreshAfterMs": 1800000
+      }
+     ]
+    },
+    "*": {
+     "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "now": 1797069600000,
+     "auto": false,
+     "refreshSecs": 0,
+     "feeds": []
+    }
+   }
+  },
+  "oracle_post": {"market": 1, "collateral": 0, "price": "165800000"},
+  "oracle_keep_fresh": null,
+  "oracle_stop_keeping": null,
   "submit": {
    "id": 24
   },
@@ -911,7 +1021,8 @@
  },
  "personas": {
   "operate": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
-  "curate": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f"
+  "curate": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f",
+  "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413"
  },
  "extras": {
   "names": {

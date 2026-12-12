@@ -319,6 +319,12 @@ QtObject {
             const t = (calls.token || {})[String(args[0])]
             return t === undefined ? [qsTr("unknown market %1").arg(args[0]), null] : [null, t]
         }
+        // The testnet oracle's status depends on the account: `{ byAccount: { <hex>: status, "*": status } }`.
+        if (method === "oracle_status" && calls.oracle_status && calls.oracle_status.byAccount) {
+            const by = calls.oracle_status.byAccount
+            const v = by[account] !== undefined ? by[account] : by["*"]
+            return v === undefined ? [qsTr("Fixture mode: zxmr_module.oracle_status is not called."), null] : [null, v]
+        }
         if (calls[method] !== undefined) {
             const v = calls[method]
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
@@ -407,6 +413,7 @@ QtObject {
         client.loading = false
         client.refreshedAt = Date.now()
         if (!fixtureMode) client.now = Date.now()
+        if (oracleWanted && configured && !err) readOracle()
     }
 
     // Every record, by kind, in one call; then each market's token.
@@ -575,6 +582,60 @@ QtObject {
                 if (--left === 0) { client.placed = found; then() }
             })
         }
+    }
+
+    // ── The testnet price oracle (OraclePage.qml) ───────────────────────
+
+    // Read while the Oracle page shows: zxmr_module's `oracle_status()`, the
+    // feeds this account posts for. null until read; an old module without
+    // the call leaves `oracleError`. Testnet only.
+    property bool oracleWanted: false
+    property var oracle: null
+    property string oracleError: ""
+
+    onOracleWantedChanged: if (oracleWanted && configured) readOracle()
+
+    function readOracle(then) {
+        call("oracle_status", [], function (err, st) {
+            client.oracle = err ? null : st
+            client.oracleError = err || ""
+            if (then) then()
+        })
+    }
+
+    // Post `price` (base units of the collateral per XMR, a decimal string)
+    // as this account, the feed of `market`'s collateral `index`.
+    function oraclePost(market, index, price, done) {
+        call("oracle_post", [Z.num(market), Z.num(index), String(price)], function (err, r) {
+            if (!err) {
+                submitted("oracle_post", r)
+                refresh()
+                readOracle()
+            }
+            done(err, r)
+        }, 0)
+    }
+
+    // Keep a feed fresh by itself: the module posts `price` again before it
+    // goes stale (empty: the price configured, else the one on LEZ).
+    function oracleKeepFresh(market, index, price, done) {
+        call("oracle_keep_fresh", [Z.num(market), Z.num(index), String(price || "")], function (err, st) {
+            if (!err) {
+                if (st) client.oracle = st
+                refresh()
+            }
+            done(err, st)
+        })
+    }
+
+    function oracleStopKeeping(market, index, done) {
+        call("oracle_stop_keeping", [Z.num(market), Z.num(index)], function (err, st) {
+            if (!err) {
+                if (st) client.oracle = st
+                refresh()
+            }
+            done(err, st)
+        })
     }
 
     // ── Lookups ─────────────────────────────────────────────────────────

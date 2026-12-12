@@ -23,7 +23,9 @@ struct Method {
     QList<Arg> args;
 };
 
-// The allow-list, in the order the view uses it.
+// The allow-list, in the order the view uses it. The testnet price oracle's calls (oracle_*) come
+// last, as a group of their own (relay_logic.cpp, oracleCalls): its price arguments are checked
+// too, as a decimal number more than zero.
 const QList<Method> &allowed();
 
 // A call, read: its pair from the allow-list and its arguments, or why it is refused.
