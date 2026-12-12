@@ -22,6 +22,7 @@ private slots:
         const QList<QPair<QString, QString>> calls{
             {kZxmr, QStringLiteral("get_config")}, {kZxmr, QStringLiteral("state")},
             {kZxmr, QStringLiteral("records")}, {kZxmr, QStringLiteral("wallet_automation")},
+            {kZxmr, QStringLiteral("verification")},
             {kAtt, QStringLiteral("get_config")}, {kAtt, QStringLiteral("disputes")},
         };
         for (const auto &c : calls) {

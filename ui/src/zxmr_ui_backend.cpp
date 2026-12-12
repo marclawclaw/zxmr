@@ -402,6 +402,7 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("records")) return z.recordsAsyncResult(done, timeout);
         if (method == QStringLiteral("token")) return z.tokenAsyncResult(count(0), text(1), done, timeout);
         if (method == QStringLiteral("wallet_automation")) return z.wallet_automationAsyncResult(done, timeout);
+        if (method == QStringLiteral("verification")) return z.verificationAsyncResult(done, timeout);
         if (method == QStringLiteral("configure")) return z.configureAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("submit")) return z.submitAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("prove_deposit"))

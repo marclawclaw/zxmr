@@ -218,7 +218,7 @@ Item {
             property bool answering: true
             readonly property var allowed: [
                 "zxmr_module.get_config", "zxmr_module.state", "zxmr_module.records", "zxmr_module.token",
-                "zxmr_module.wallet_automation", "zxmr_module.configure", "zxmr_module.submit", "zxmr_module.prove_deposit",
+                "zxmr_module.wallet_automation", "zxmr_module.verification", "zxmr_module.configure", "zxmr_module.submit", "zxmr_module.prove_deposit",
                 "monero_attestation_module.get_config", "monero_attestation_module.attestation",
                 "monero_attestation_module.suspicious_headers", "monero_attestation_module.disputes",
                 "monero_attestation_module.configure", "monero_attestation_module.challenge",
@@ -264,8 +264,9 @@ Item {
             compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
             compare(c.attestation.chain.tip.height, 3412086)
             const sent = relay.sent.map(s => s.module + "." + s.method)
-            compare(sent.slice(0, 5), ["zxmr_module.get_config", "zxmr_module.state", "monero_attestation_module.get_config",
-                                       "monero_attestation_module.attestation", "zxmr_module.records"])
+            compare(sent.slice(0, 4), ["zxmr_module.get_config", "zxmr_module.state", "monero_attestation_module.get_config",
+                                       "monero_attestation_module.attestation"])
+            verify(sent.indexOf("zxmr_module.records") > 0)
             const token = relay.sent.find(s => s.method === "token" && s.args[0] === 1)
             compare(token.args, [1, ""])
             compare(token.timeoutMs, 60000)

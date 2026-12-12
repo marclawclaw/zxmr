@@ -22,7 +22,7 @@
     },
     {
       "name": "monero_attestation_module",
-      "version": "~0.3.0"
+      "version": "~0.3.1"
     },
     {
       "name": "monero_node_module",
