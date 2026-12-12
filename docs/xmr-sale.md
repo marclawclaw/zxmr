@@ -75,9 +75,22 @@ buyer out, and nobody can register a payment that wasn't made. What remains:
     because it holds the spend key.
   * Anyone who sees one of those key images used on Monero before `R` reports
     it with the attestation, as a vault's unjustified spend is reported.
-  * A missing key image or a reported spend costs the seller a bond it posted
-    on LEZ, paid to the buyers. Simply not counting the payment would let the
-    seller drop buyers by refusing to register their key images.
+  * A missing key image or a reported spend is punished, as below. Simply not
+    counting the payment would let the seller drop buyers by refusing to
+    register their key images.
+
+  **The punishment.** Before `A`, the seller locks a bond in a stable LEZ
+  asset and its own token allocation (team or treasury) in the program. If a
+  key image misses its deadline, or a spend before `B` is proven, both are
+  burned, apart from a reward to whoever reported it. The sale goes on, and
+  buyers still claim. The penalty is burned rather than paid to buyers pro
+  rata, because a pro-rata payout returns `X / (X + Y)` of it to a seller that
+  faked `X` against `Y` of real contributions. When `X` is far larger than
+  `Y`, the seller would lose almost nothing. A cheat gains at most the pool's
+  value, so an allocation at least as large as the pool makes cheating a loss.
+  The bond only has to make missing a deadline more expensive than meeting
+  it. Detection works backwards: once a key image is registered, a spend from
+  any earlier block can be proven.
 
   With the rule, faking `X` XMR of contributions takes `X` XMR held for the
   whole window. The seller gets it back afterwards, so this raises the cost
@@ -93,7 +106,7 @@ buyer out, and nobody can register a payment that wasn't made. What remains:
   * few wallets let users set `unlock_time`;
   * a non-zero `unlock_time` is rare, so contributions stand out on Monero;
   * the FCMP++ upgrade is set to remove `unlock_time`. After it, only the key
-    image rule works.
+    image rule works, so the sale design uses the key image rule.
 
   The parser reads `unlock_time` only as locked or not (`timelocked` in
   `crates/zxmr-monero/src/tx.rs`); the sale needs its height.
