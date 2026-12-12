@@ -303,6 +303,113 @@ function tokenLabel(token, metas) {
     return m && m.symbol ? m.symbol : "token " + short(token)
 }
 
+// ── Price feeds ─────────────────────────────────────────────────────────
+
+// How zxmr_module's calls name a token: `native` for LEZ's native token (nobody
+// types 64 zeros), else its definition account, 64 hexadecimal digits.
+function tokenArg(token) {
+    return isNative(token) ? "native" : hex(token)
+}
+
+// A token as an id (64 hex digits): "native" and the all-zero id are LEZ's native token.
+function tokenId(token) {
+    var t = hex(token).trim()
+    return t === "native" || t === "lgo" ? NATIVE_TOKEN : t
+}
+
+// An account or a token id: 64 hexadecimal digits.
+function isAccountId(v) {
+    return /^[0-9a-f]{64}$/.test(hex(v))
+}
+
+// What a token choice amounts to, as TokenField and the market wizard read it: the
+// choice (`kind` 0: LEZ's native token, 1: a token of the token program), the
+// address typed for the latter, and what `token_info` answered for it (`info`, or
+// `infoError`). `{ id (64 hex digits, "" while there is none), fresh (the answer
+// is for this address), loaded (the token is known to exist), problem (why it
+// cannot be used yet, "" if it can), meta ({ symbol, decimals } as far as known,
+// or null), symbol, display }`.
+function tokenState(kind, address, info, infoError) {
+    var native = Number(kind) === 0
+    var addr = String(address === undefined || address === null ? "" : address).trim()
+    var id = native ? NATIVE_TOKEN : (isAccountId(addr) ? hex(addr) : "")
+    var fresh = !!info && id !== "" && hex(info.id || "") === id
+    var loaded = native || (fresh && info.exists === true)
+    var problem = ""
+    if (!native) {
+        if (addr === "") problem = "Enter the token's definition account."
+        else if (!isAccountId(addr)) problem = "A token is its definition account: 64 hexadecimal digits."
+        else if (infoError) problem = String(infoError)
+        else if (fresh && info.exists !== true) problem = info.error ? String(info.error) : "That account is not a token definition."
+    }
+    var meta = native ? NATIVE
+        : loaded ? { symbol: info.name || "", decimals: info.decimals === null || info.decimals === undefined ? undefined : Number(info.decimals) } : null
+    var symbol = native ? NATIVE.symbol : (loaded && info.name ? String(info.name) : "")
+    var display = native ? tokenLabel(NATIVE_TOKEN, ({})) : (symbol !== "" ? symbol : (id !== "" ? "token " + short(id) : ""))
+    return { id: id, fresh: fresh, loaded: loaded, problem: problem, meta: meta, symbol: symbol, display: display }
+}
+
+// The feeds `oracle_status` lists (`oracle` is its answer, or null).
+function feedsOf(oracle) {
+    return oracle && oracle.feeds ? oracle.feeds : []
+}
+
+// The feed at `account` (and, when given, of `program`), or null.
+function feedAt(oracle, account, program) {
+    var feeds = feedsOf(oracle), a = hex(account)
+    for (var i = 0; i < feeds.length; ++i)
+        if (hex(feeds[i].account) === a && (program === undefined || program === null || hex(program) === "" || hex(feeds[i].program) === hex(program)))
+            return feeds[i]
+    return null
+}
+
+// The id of the token a feed prices XMR in: its quote asset's id, compared by id
+// (a symbol is display only and is not unique).
+function feedQuote(feed) {
+    if (!feed) return ""
+    if (feed.quote !== undefined && feed.quote !== null && hex(feed.quote) !== "") return hex(feed.quote)
+    if (feed.asset && feed.asset.kind === "native") return NATIVE_TOKEN
+    return feed.asset && feed.asset.definition ? hex(feed.asset.definition) : ""
+}
+
+// The feeds that price XMR in `token` (an id, "native" or an account), by id.
+function feedsFor(oracle, token) {
+    var id = tokenId(token)
+    return feedsOf(oracle).filter(function (f) { return f.baseIsXmr !== false && feedQuote(f) === id })
+}
+
+// "XMR / LGO (native)", "XMR / USDL": a feed's pair for reading. `metas` are the
+// view's symbols; a token with none shows its short id.
+function feedPair(feed, metas) {
+    return "XMR / " + tokenLabel(feedQuote(feed), metas)
+}
+
+// The pair and the feed's short address: "XMR / USDL · c8bc…5413".
+function feedLabel(feed, metas) {
+    return feedPair(feed, metas) + " · " + short(feed.account)
+}
+
+// `markets` with each collateral's price read from its feed in `oracle` (the
+// records no longer carry one): `{ collateral_per_xmr, updated_at }`, as the
+// bridge's arithmetic here reads it, or none while the feed holds no price or is
+// not listed. A copy: the records are not changed.
+function withFeedPrices(markets, oracle) {
+    return (markets || []).map(function (m) {
+        if (!m.collaterals) return m
+        var copy = Object.assign({}, m)
+        copy.collaterals = m.collaterals.map(function (c) {
+            var f = c.spec ? feedAt(oracle, c.spec.feed, c.spec.feed_program) : null
+            var out = Object.assign({}, c)
+            if (f && f.price !== null && f.price !== undefined && f.timestamp !== null && f.timestamp !== undefined)
+                out.price = { collateral_per_xmr: String(f.price), updated_at: f.timestamp }
+            else if (c.price !== undefined && !f) out.price = c.price
+            else delete out.price
+            return out
+        })
+        return copy
+    })
+}
+
 // ── Time ────────────────────────────────────────────────────────────────
 
 // A span in milliseconds (the program's clock counts 1000 units a second).

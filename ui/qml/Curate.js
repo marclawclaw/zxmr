@@ -14,7 +14,9 @@
 //                      SetFeed | Unstake }, then anyone's execute once it is
 //                      due and before it expires (a second timelock later);
 //                      cancel_change (curator) drops a proposal
-//   the feed's         set_price (the collateral's feed account, not the curator)
+//   the feed's own     a collateral's price is a feed account of its own (a price-feed
+//                      program's, Relay · Oracle), read by the bridge at every use; a
+//                      curator names it (ListCollateral, SetFeed), nobody sets a price here
 //   fixed              the market's attestation and exposure cap (ChainSource),
 //                      a listing's ratios (retire it and list the token again)
 //
@@ -38,19 +40,19 @@ var HOUR = 3600000
 var PARAMS = [
     { group: "Fees and bonds", items: [
         { key: "curator_fee_bps", label: "Curator fee", kind: "bps",
-          help: "A share of each deposit's value, kept from the depositor's bond beside the operator's fee. At most the highest bond." },
+          help: "What you earn on each deposit, as a share of its value. It comes out of the depositor's bond, beside the operator's fee, so it is at most the highest bond." },
         { key: "max_bond_bps", label: "Highest bond", kind: "bps",
-          help: "The most an operator may ask of depositors, as a share of the deposit's value. Both fees come out of it." },
+          help: "The most a depositor is asked to bond, as a share of the deposit's value: the operator's fee and the curator fee both come out of it, and the rest is returned." },
         { key: "handover_bond_bps", label: "Handover bond", kind: "bps",
-          help: "What an operator locks when it asks to hand obligations over, as a share of their value." }
+          help: "What an operator locks (a share of the collateral backing the amount) when it asks to hand its obligations to another vault. It compensates the new vault if the old one never pays, and is returned once it pays." }
     ] },
     { group: "First-loss stake", items: [
         { key: "min_stake_bps", label: "Stake minimum", kind: "bps",
-          help: "The stake you commit per unit of supply, at the stake token's price. Below it the market takes no deposits." }
+          help: "How much first-loss stake the market needs per unit of zXMR in circulation, valued at the stake token's feed price. Below it the market takes no deposits." }
     ] },
     { group: "Penalties", items: [
         { key: "penalty_bps", label: "Default penalty", kind: "bps",
-          help: "The premium over the XMR's value a user is paid when an operator defaults." },
+          help: "The premium over the XMR's value that a user is paid, in collateral, when an operator defaults on a redemption or is liquidated." },
         { key: "removal_penalty_bps", label: "Removal penalty", kind: "bps",
           help: "Extra premium when a removed or leaving vault is liquidated at its deadline." },
         { key: "reporter_reward_bps", label: "Reporter reward", kind: "bps",
@@ -66,7 +68,7 @@ var PARAMS = [
         { key: "handover_period", label: "Handover", kind: "time", help: "Time an old vault has to pay an accepted handover." },
         { key: "removal_notice", label: "Removal notice", kind: "time",
           help: "Time an operator who leaves, or is removed, has to wind its vault down before anyone may liquidate it." },
-        { key: "max_price_age", label: "Oldest price", kind: "time", help: "The oldest price accepted." },
+        { key: "max_price_age", label: "Oldest price", kind: "time", help: "How old a feed's price may be and still be used. Past it, deposits and liquidations wait for a new price." },
         { key: "max_chain_lag", label: "Chain lag", kind: "time",
           help: "How far the attestation's tip may trail LEZ time before the chain counts as behind and deadlines wait." },
         { key: "liquidation_delay", label: "Liquidation delay", kind: "time",
@@ -508,6 +510,21 @@ function sourceOf(attestation) {
 
 var NETWORKS = ["Mainnet", "Stagenet", "Testnet"]
 
+// The feed a collateral listing names: `feedText` (an account) must be a feed of the
+// price-feed program that prices XMR in `token`, compared by id (`env.oracle` is
+// oracle_status's answer). `{ feed, feed_program }`, or `{ error }`; `who` begins the error.
+function feedChoice(feedText, token, env, who) {
+    var feed = Z.hex(feedText)
+    if (!/^[0-9a-f]{64}$/.test(feed)) return { field: "feed", error: who + "the price feed is an account of 64 hexadecimal digits." }
+    var f = Z.feedAt(env.oracle, feed)
+    if (!f) return { field: "feed", error: who + "that account is not a feed of the price-feed program (Relay · Oracle lists them, and creates one)." }
+    if (f.baseIsXmr === false) return { field: "feed", error: who + "that feed does not price XMR." }
+    if (Z.feedQuote(f) !== Z.tokenId(token))
+        return { field: "feed", error: who + "that feed prices XMR in " + Z.tokenLabel(Z.feedQuote(f), env.meta) + ", not in " + Z.tokenLabel(token, env.meta) + "." }
+    return { feed: feed, feed_program: Z.hex(f.program) }
+}
+
+
 // The form's values `v` (`program`, `image`, `cap`, `network`, `stake_in`,
 // `stake`, `c1_*`, `c2_*`, `p_<param>`) as an OpenMarket. `choice` is the
 // attestation as zxmr_module.attestation_choice gives it (it reads the config
@@ -521,21 +538,22 @@ function planOpenMarket(v, env, choice) {
     var network = String(v.network || "").trim()
     if (NETWORKS.indexOf(network) < 0) return { error: "The Monero network is Mainnet, Stagenet or Testnet." }
     var specs = []
-    for (var n = 1; n <= 2; ++n) {
-        var tok = Z.hex(v["c" + n + "_token"] || "")
-        if (tok === "" && n === 2) continue
-        var feed = Z.hex(v["c" + n + "_feed"] || "")
-        if (!/^[0-9a-f]{64}$/.test(tok)) return { error: "Collateral " + n + ": the token is an account of 64 hexadecimal digits (a native token's is all zeros)." }
-        if (!/^[0-9a-f]{64}$/.test(feed)) return { error: "Collateral " + n + ": the price feed is an account of 64 hexadecimal digits." }
+    for (var n = 1; n <= MAX_COLLATERALS; ++n) {
+        if (n > 1 && v["c" + n + "_token"] === undefined) break
+        var tok = Z.tokenId(v["c" + n + "_token"] || "")
+        if (tok === "" && n > 1) continue
+        if (!/^[0-9a-f]{64}$/.test(tok)) return { error: "Collateral " + n + ": the token is native or an account of 64 hexadecimal digits." }
+        var fc = feedChoice(v["c" + n + "_feed"] || "", tok, env, "Collateral " + n + ": ")
+        if (fc.error !== undefined) return fc
         var secure = parseBps(v["c" + n + "_secure"]), liq = parseBps(v["c" + n + "_liq"])
         if (secure === null || liq === null) return { error: "Collateral " + n + ": ratios are percentages (for example 150)." }
         if (secure < liq) return { error: "Collateral " + n + ": the secure ratio is at least the liquidation ratio." }
         for (var i = 0; i < specs.length; ++i)
             if (specs[i].token === tok) return { error: "A token is listed once." }
-        specs.push({ token: tok, feed: feed, secure_ratio_bps: secure, liquidation_ratio_bps: liq })
+        specs.push({ token: tok, feed: fc.feed, feed_program: fc.feed_program, secure_ratio_bps: secure, liquidation_ratio_bps: liq })
     }
     var stakeIn = Number(String(v.stake_in || "1").trim())
-    if (!(stakeIn >= 1 && stakeIn <= specs.length && Math.floor(stakeIn) === stakeIn)) return { error: "The stake is held in collateral 1" + (specs.length > 1 ? " or 2" : "") + "." }
+    if (!(stakeIn >= 1 && stakeIn <= specs.length && Math.floor(stakeIn) === stakeIn)) return { error: "The stake is held in collateral 1" + (specs.length > 1 ? " to " + specs.length : "") + "." }
     var meta = env.meta ? env.meta[specs[stakeIn - 1].token] || null : null
     var stake = parseUnits(v.stake, meta)
     if (stake === null || stake === "0") return { error: meta && meta.decimals !== undefined ? "The stake is an amount of " + (meta.symbol || "the token") + " above zero." : "The stake is a whole number of units above zero." }
@@ -555,13 +573,257 @@ function planOpenMarket(v, env, choice) {
     var caveats = [
         "The attestation and the exposure cap are fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
         "The market's zXMR token is created first, in a transaction of its own (CreateToken, for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
-        "The market takes no deposits until a price feed has set a price for its collateral and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (" + Z.duration(params.timelock) + ")."]
+        "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (" + Z.duration(params.timelock) + ")."]
     if (!env.source) caveats.push("The attestation's fork bound and retention are not known here, so the parameters could not be checked against them: the program checks them.")
     return { ix: { op: "open_market", attestation: attestation, network: network, params: params, collaterals: specs, stake_index: stakeIn - 1, stake: stake },
              raw: raw, mode: "now", title: "Open a market", createToken: true,
              summary: "Open a market on " + network + " in " + specs.map(function (c) { return Z.tokenLabel(c.token, env.meta) }).join(" and ") + ", staking "
                       + Z.units(stake, meta) + ", curated by you",
              effect: "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.", caveats: caveats }
+}
+
+// ── The Open a market wizard (MarketWizard.qml) ─────────────────────────
+//
+// Three steps, then a review: 1 Collaterals (each a token and its price feed, which one
+// is the stake's, the attestation the market trusts), 2 Rates and fees (the ratios of each
+// collateral and the market's parameters, prefilled), 3 The first-loss stake and the
+// attestation's exposure cap. The functions below are the wizard's rules, on a draft
+//
+//   { rows: [{ id, kind (0 native, 1 a token), address, info, infoError, feed, check,
+//              secure, liq }], stakeId, att: { program, image, network }, params: { key: text },
+//     stake, cap }
+//
+// and an `env` as the plans take (`{ now, names, meta, oracle }`). A problem is
+// `{ field, short, message }`: `field` names what to mark, `short` is what the button's
+// reason lists ("price feed for collateral 2"), `message` what the field says.
+
+var WIZARD_STEPS = ["Collaterals", "Rates and fees", "Stake and cap"]
+
+function wizardRow(id) {
+    return { id: id, kind: 0, address: "", info: null, infoError: "", feed: "", check: null, secure: "150", liq: "120" }
+}
+
+// Every parameter as a field starts with it: MarketParams' defaults.
+function wizardParamTexts() {
+    var t = {}
+    for (var g = 0; g < PARAMS.length; ++g)
+        for (var i = 0; i < PARAMS[g].items.length; ++i) {
+            var f = PARAMS[g].items[i]
+            t[f.key] = paramInput(f, DEFAULT_PARAMS[f.key])
+        }
+    return t
+}
+
+// A fresh draft: one native collateral, the Settings attestation, the defaults.
+function wizardDraft() {
+    return { rows: [wizardRow(1)], nextId: 2, stakeId: 1, att: { custom: false, program: "", image: "", network: "" },
+             params: wizardParamTexts(), stake: "", cap: "", step: 0 }
+}
+
+// What each step's "Reset to defaults" puts back: its own fields only.
+function wizardReset(d, step) {
+    if (step === 0) {
+        d.rows = [wizardRow(d.nextId++)]
+        d.stakeId = d.rows[0].id
+        d.att = { custom: false, program: "", image: "", network: "" }
+    } else if (step === 1) {
+        d.rows.forEach(function (r) { r.secure = "150"; r.liq = "120" })
+        d.params = wizardParamTexts()
+    } else if (step === 2) {
+        d.stake = ""
+        d.cap = ""
+    }
+}
+
+// The key a feed's check is for: it is stale once the feed or the token changes.
+function wizardCheckKey(row) {
+    var ts = Z.tokenState(row.kind, row.address, row.info, row.infoError)
+    return Z.hex(row.feed) + "|" + Z.tokenArg(ts.id)
+}
+
+function wizardRowNumber(d, id) {
+    for (var i = 0; i < d.rows.length; ++i) if (d.rows[i].id === id) return i + 1
+    return 0
+}
+
+// What a collateral's feed is, for reading: its pair, short address, price and age.
+function feedLine(env, accountText) {
+    var f = Z.feedAt(env.oracle, accountText)
+    if (!f) return ""
+    var price = f.price === null || f.price === undefined ? "no price yet"
+        : Z.group(String(f.price)) + " base units per XMR" + (f.ageMs === null || f.ageMs === undefined ? "" : ", " + Z.duration(f.ageMs) + " old")
+    return Z.feedLabel(f, env.meta) + " · " + price + (f.state === "stale" ? " (stale: deposits wait for a new price)" : "")
+}
+
+// Step 1. The attestation `att` (program, image id, network) too.
+function wizardStep1(d, env) {
+    var out = [], seen = {}
+    d.rows.forEach(function (r, i) {
+        var n = i + 1, ts = Z.tokenState(r.kind, r.address, r.info, r.infoError)
+        var tokenOk = false
+        if (ts.problem !== "")
+            out.push({ field: "token" + r.id, short: (String(r.address).trim() === "" ? "token" : "a valid token") + " for collateral " + n, message: ts.problem })
+        else if (!ts.loaded)
+            out.push({ field: "token" + r.id, short: "details of the token for collateral " + n, message: "Load the token's details: a market lists a token that exists." })
+        else if (seen[ts.id] !== undefined)
+            out.push({ field: "token" + r.id, short: "a different token for collateral " + n,
+                       message: "A token is listed once: " + ts.display + " is collateral " + seen[ts.id] + "." })
+        else { seen[ts.id] = n; tokenOk = true }
+        var feed = Z.hex(r.feed)
+        if (feed === "") {
+            out.push({ field: "feed" + r.id, short: "price feed for collateral " + n, message: "Choose the feed that prices XMR in this token." })
+            return
+        }
+        var f = Z.feedAt(env.oracle, feed)
+        if (!f) {
+            out.push({ field: "feed" + r.id, short: "a price feed of the program for collateral " + n, message: "That account is not a feed of the price-feed program." })
+            return
+        }
+        if (ts.id !== "" && Z.feedQuote(f) !== ts.id) {
+            out.push({ field: "feed" + r.id, short: "a price feed in the token of collateral " + n,
+                       message: "That feed prices XMR in " + Z.tokenLabel(Z.feedQuote(f), env.meta) + ", not in " + ts.display + "." })
+            return
+        }
+        if (ts.id === "") return
+        var check = r.check && r.check.key === wizardCheckKey(r) ? r.check : null
+        if (check === null) out.push({ field: "feed" + r.id, short: "the check of the price feed for collateral " + n, message: "Checking that feed…" })
+        else if (!check.ok) out.push({ field: "feed" + r.id, short: "a usable price feed for collateral " + n, message: check.reason || check.code || "The feed cannot price this token." })
+    })
+    var att = d.att || {}
+    var program = Z.hex(att.program), image = Z.hex(att.image)
+    if (!/^[0-9a-f]{64}$/.test(program)) out.push({ field: "attProgram", short: "attestation program", message: "The attestation program is an account of 64 hexadecimal digits." })
+    else if (!/^[0-9a-f]{64}$/.test(image)) out.push({ field: "attImage", short: "attestation image id", message: "The attestation's image id is 64 hexadecimal digits." })
+    else if (NETWORKS.indexOf(String(att.network || "").trim()) < 0) out.push({ field: "attNetwork", short: "Monero network", message: "The Monero network is Mainnet, Stagenet or Testnet." })
+    return out
+}
+
+// Step 2: every ratio and parameter reads, and the program accepts the set.
+function wizardStep2(d, env) {
+    var out = []
+    d.rows.forEach(function (r, i) {
+        var n = i + 1, secure = parseBps(r.secure), liq = parseBps(r.liq)
+        if (secure === null) out.push({ field: "secure" + r.id, short: "secure ratio of collateral " + n, message: "Not a percentage (for example 150)." })
+        if (liq === null) out.push({ field: "liq" + r.id, short: "liquidation ratio of collateral " + n, message: "Not a percentage (for example 120)." })
+        if (secure !== null && liq !== null && secure < liq)
+            out.push({ field: "secure" + r.id, short: "secure ratio of collateral " + n + " at least its liquidation ratio", message: "The secure ratio is at least the liquidation ratio." })
+    })
+    var parsed = {}, clean = true
+    for (var g = 0; g < PARAMS.length; ++g)
+        for (var i = 0; i < PARAMS[g].items.length; ++i) {
+            var f = PARAMS[g].items[i]
+            var text = d.params ? d.params[f.key] : ""
+            var r = parseParam(f, text)
+            if (r.error !== undefined) {
+                clean = false
+                out.push({ field: "p_" + f.key, short: f.label.toLowerCase(), message: r.error })
+            } else parsed[f.key] = r.value
+        }
+    if (clean) {
+        var err = paramsError(parsed, env.source || null)
+        if (err !== "") out.push({ field: "params", short: "parameters the program accepts", message: err })
+    }
+    return out
+}
+
+// The row the stake is held in.
+function wizardStakeRow(d) {
+    for (var i = 0; i < d.rows.length; ++i) if (d.rows[i].id === d.stakeId) return d.rows[i]
+    return d.rows[0]
+}
+
+// The stake token's `{ symbol, decimals }` as far as the wizard knows it.
+function wizardStakeMeta(d) {
+    var r = wizardStakeRow(d)
+    return Z.tokenState(r.kind, r.address, r.info, r.infoError).meta
+}
+
+// Step 3: a stake above zero, in the stake token's units, and a cap that reads (or none).
+function wizardStep3(d, env) {
+    var out = []
+    var meta = wizardStakeMeta(d)
+    var stake = parseUnits(d.stake, meta)
+    if (stake === null || stake === "0")
+        out.push({ field: "stake", short: "stake", message: meta && meta.decimals !== undefined ? "The stake is an amount of " + (meta.symbol || "the token") + " above zero." : "The stake is a whole number of units above zero." })
+    var cap = String(d.cap === undefined ? "" : d.cap).trim()
+    if (cap !== "" && Z.parseXmr(cap) === null) out.push({ field: "cap", short: "attestation exposure cap", message: "An amount of XMR (up to 12 decimals), or empty for none." })
+    return out
+}
+
+// "Needed before going on: a, b" for a step's problems, or "".
+function wizardReason(problems) {
+    if (problems.length === 0) return ""
+    return "Needed before going on: " + problems.map(function (p) { return p.short }).join("; ") + "."
+}
+
+// The draft as the values planOpenMarket reads.
+function wizardValues(d) {
+    var v = { program: d.att ? d.att.program : "", image: d.att ? d.att.image : "", network: d.att ? d.att.network : "", cap: d.cap, stake: d.stake, stake_in: "1" }
+    d.rows.forEach(function (r, i) {
+        var n = i + 1, ts = Z.tokenState(r.kind, r.address, r.info, r.infoError)
+        v["c" + n + "_token"] = ts.id
+        v["c" + n + "_feed"] = r.feed
+        v["c" + n + "_secure"] = r.secure
+        v["c" + n + "_liq"] = r.liq
+        if (r.id === d.stakeId) v.stake_in = String(n)
+    })
+    for (var k in d.params) v["p_" + k] = d.params[k]
+    return v
+}
+
+// The meta of every collateral token the draft names, by id, over `base`: the view's own.
+function wizardMeta(d, base) {
+    var meta = {}
+    for (var k in base || {}) meta[k] = base[k]
+    d.rows.forEach(function (r) {
+        var ts = Z.tokenState(r.kind, r.address, r.info, r.infoError)
+        if (ts.id !== "" && ts.meta) meta[ts.id] = ts.meta
+    })
+    return meta
+}
+
+// ── Conversions at a feed's price ───────────────────────────────────────
+
+// The price of 1 XMR in the feed's quote token's base units, or null with no price.
+function feedPrice(env, accountText) {
+    var f = Z.feedAt(env.oracle, accountText)
+    if (!f || f.price === null || f.price === undefined || !(Number(f.price) > 0)) return null
+    return Number(f.price)
+}
+
+// `base` units of the quote token (a decimal string) as XMR, at `price` (base units per XMR).
+function quoteToXmr(base, price) {
+    if (!price || base === null || base === undefined) return null
+    var b = Number(base)
+    return isFinite(b) ? b / price : null
+}
+
+// `xmr` (text of an amount of XMR) as the quote token's base units, at `price`.
+function xmrToQuote(xmrText, price) {
+    var pico = Z.parseXmr(xmrText)
+    if (pico === null || !price) return null
+    return Number(pico) / 1e12 * price
+}
+
+// An XMR amount with enough digits to read: "12.5 XMR", "0.000123 XMR".
+function approxXmr(x) {
+    if (x === null || !isFinite(x)) return ""
+    var d = x >= 100 ? 2 : x >= 1 ? 4 : 8
+    var s = x.toFixed(d)
+    if (s.indexOf(".") >= 0) s = s.replace(/0+$/, "").replace(/\.$/, "")
+    var parts = s.split(".")
+    return Z.group(parts[0]) + (parts.length > 1 ? "." + parts[1] : "") + " XMR"
+}
+
+// Base units of a token (a number) for reading, in its units if the wizard knows its decimals.
+function approxUnits(base, meta) {
+    if (base === null || !isFinite(base)) return ""
+    if (meta && meta.decimals !== undefined) {
+        var x = base / Math.pow(10, meta.decimals)
+        var s = x >= 1000 ? x.toFixed(0) : x >= 1 ? x.toFixed(2) : x.toPrecision(3)
+        var parts = s.split(".")
+        return Z.group(parts[0]) + (parts.length > 1 ? "." + parts[1].replace(/0+$/, "") : "").replace(/\.$/, "") + (meta.symbol ? " " + meta.symbol : "")
+    }
+    return Z.group(Math.round(base).toLocaleString("en-US", { useGrouping: false })) + " base units"
 }
 
 // ── Plans ───────────────────────────────────────────────────────────────
@@ -706,33 +968,34 @@ function planRetire(market, index, env) {
 
 // List a collateral token, on the timelock.
 function planList(market, tokenText, feedText, secureText, liquidationText, env) {
-    var token = Z.hex(tokenText), feed = Z.hex(feedText)
-    if (!/^[0-9a-f]{64}$/.test(token)) return { error: "The token is an account of 64 hexadecimal digits (a native token's is all zeros)." }
-    if (!/^[0-9a-f]{64}$/.test(feed)) return { error: "The price feed is an account of 64 hexadecimal digits." }
+    var token = Z.tokenId(tokenText)
+    if (!/^[0-9a-f]{64}$/.test(token)) return { field: "token", error: "The token is native or an account of 64 hexadecimal digits." }
+    var fc = feedChoice(feedText, token, env, "")
+    if (fc.error !== undefined) return fc
     var secure = parseBps(secureText), liq = parseBps(liquidationText)
-    if (secure === null || liq === null) return { error: "Ratios are percentages (for example 150)." }
-    if (secure < liq) return { error: "The secure ratio is at least the liquidation ratio." }
+    if (secure === null || liq === null) return { field: secure === null ? "secure" : "liquidation", error: "Ratios are percentages (for example 150)." }
+    if (secure < liq) return { field: "secure", error: "The secure ratio is at least the liquidation ratio." }
     if (market.collaterals.length >= MAX_COLLATERALS) return { error: "A market lists at most " + MAX_COLLATERALS + " tokens." }
     for (var i = 0; i < market.collaterals.length; ++i)
         if (!market.collaterals[i].retired && Z.hex(market.collaterals[i].spec.token) === token)
             return { error: Z.tokenLabel(token, env.meta) + " is listed already. To change its ratios, retire that listing first." }
-    return planTimelock(market, env, propose(market, { ListCollateral: { token: token, feed: feed, secure_ratio_bps: secure, liquidation_ratio_bps: liq } }), [],
+    return planTimelock(market, env, propose(market, { ListCollateral: { token: token, feed: fc.feed, feed_program: fc.feed_program, secure_ratio_bps: secure, liquidation_ratio_bps: liq } }), [],
                         "List a collateral token",
-                        "List " + Z.tokenLabel(token, env.meta) + ": secure at " + Z.bps(secure) + ", liquidated below " + Z.bps(liq) + ", priced by " + Z.short(feed),
+                        "List " + Z.tokenLabel(token, env.meta) + ": secure at " + Z.bps(secure) + ", liquidated below " + Z.bps(liq) + ", priced by " + Z.short(fc.feed),
                         ["The program checks again when it executes: the token must not be listed (unretired) by then.",
-                         "It has no price until its feed sets one; vaults cannot take deposits on it before."])
+                         "It has no price until its feed holds one; vaults cannot take deposits on it before."])
 }
 
 // Point a listed token at another price feed, on the timelock.
 function planFeed(market, index, feedText, env) {
     var c = market.collaterals[index]
     if (!c) return { error: "No such collateral." }
-    var feed = Z.hex(feedText)
-    if (!/^[0-9a-f]{64}$/.test(feed)) return { error: "The price feed is an account of 64 hexadecimal digits." }
-    if (feed === Z.hex(c.spec.feed)) return { error: "That is its feed now." }
-    return planTimelock(market, env, propose(market, { SetFeed: { index: Z.num(index), feed: feed } }), [], "Change a price feed",
-                        "Point " + Z.tokenLabel(c.spec.token, env.meta) + " at the feed " + Z.short(feed) + " (now " + Z.short(c.spec.feed) + ")",
-                        ["The last price stays until the new feed sets one."])
+    var fc = feedChoice(feedText, c.spec.token, env, "")
+    if (fc.error !== undefined) return fc
+    if (fc.feed === Z.hex(c.spec.feed) && fc.feed_program === Z.hex(c.spec.feed_program)) return { error: "That is its feed now." }
+    return planTimelock(market, env, propose(market, { SetFeed: { index: Z.num(index), feed: fc.feed, feed_program: fc.feed_program } }), [], "Change a price feed",
+                        "Point " + Z.tokenLabel(c.spec.token, env.meta) + " at the feed " + Z.short(fc.feed) + " (now " + Z.short(c.spec.feed) + ")",
+                        ["The last price is not kept: the bridge reads the new feed's price at every use, so deposits wait while it holds none or an old one."])
 }
 
 // Drop a proposal.
@@ -842,28 +1105,6 @@ function planLiquidateExited(v, market, env) {
     return planVaultDuty(v, market, env, "liquidateExited", "liquidate_exited", "Liquidate a leaving vault", "Liquidate the exited", [
         "It is settled as an under-collateralised vault is, with the removal penalty of " + Z.bps(v.exit && v.exit.params ? v.exit.params.removal_penalty_bps : market.params.removal_penalty_bps) + " on top of the default penalty, under the rules frozen when it started to wind down.",
         "The program refuses it while the market's attestation is behind, and while a paid handover is past its key image deadline."])
-}
-
-// The price feed's own action: set the price of collateral `index` (units of
-// the token per 1 XMR). Only the feed account may; for the curator's account
-// that is the case when it is its own feed.
-function priceSetter(market, index, account) {
-    var c = market.collaterals[index]
-    if (!c) return "No such collateral."
-    if (!Z.sameAccount(c.spec.feed, account))
-        return "Only the price feed (" + Z.short(c.spec.feed) + ") sets this price; you are signed in as " + Z.short(account) + ". Point the token at another feed to change who does."
-    return ""
-}
-
-function planSetPrice(market, index, text, env) {
-    var c = market.collaterals[index]
-    if (!c) return { error: "No such collateral." }
-    var meta = env.meta ? env.meta[Z.hex(c.spec.token)] || null : null
-    var price = parseUnits(text, meta)
-    if (price === null || price === "0") return { error: "A price above zero" + (meta && meta.decimals !== undefined ? " in " + (meta.symbol || "the token") + "." : ", in the token's smallest units.") }
-    return planNow({ op: "set_price", market: Z.num(market.id), index: Z.num(index), collateral_per_xmr: price }, ["collateral_per_xmr"],
-                   "Set a price", "Set the price of " + Z.tokenLabel(c.spec.token, env.meta) + " to " + Z.units(price, meta) + " per XMR",
-                   ["Liquidations and deposits read it; it counts as fresh for " + Z.duration(market.params.max_price_age) + "."])
 }
 
 // ── What is sent ────────────────────────────────────────────────────────

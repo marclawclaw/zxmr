@@ -74,6 +74,22 @@ GridLayout {
             font.pixelSize: Theme.typography.secondaryText
             wrapMode: Text.Wrap
         }
+        // Why an action is greyed out, written, not only in a tooltip.
+        LogosText {
+            objectName: "rowReasons"
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: {
+                const r = []
+                if (row.showEdit && row.editReason !== "") r.push(row.actionText + ": " + row.editReason)
+                if (row.showAlso && row.alsoReason !== "") r.push(row.alsoText + ": " + row.alsoReason)
+                if (row.showThird && row.thirdReason !== "") r.push(row.thirdText + ": " + row.thirdReason)
+                return r.join("\n")
+            }
+            color: Theme.palette.textTertiary
+            font.pixelSize: Theme.typography.secondaryText
+            wrapMode: Text.Wrap
+        }
         LogosText {
             Layout.fillWidth: true
             visible: row.help !== ""

@@ -134,59 +134,95 @@ private slots:
                      QStringLiteral("[\"regtest\", \"{\\\"url\\\":\\\"http://127.0.0.1:18081\\\"}\"]")).error.isEmpty());
     }
 
-    // The testnet oracle's group: its status, a post, keeping a feed fresh or not.
+    // The price feeds' group: their status, what a token or a feed is, creating a feed, posting a
+    // price, keeping a feed fresh or not.
     void the_oracles_calls_are_allowed() {
+        const QString feed = QString(64, QLatin1Char('f'));
+        const QString token = QString(64, QLatin1Char('a'));
         const Call status = read(kZxmr, QStringLiteral("oracle_status"), QStringLiteral("[]"));
         QVERIFY2(status.error.isEmpty(), qPrintable(status.error));
-        const Call post = read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, 0, \"165800000\"]"));
+        // oracle_post is gone with set_price: a price is posted to a feed account.
+        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, 0, \"165800000\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("set_price"), QStringLiteral("[1, 0, \"165800000\"]")).error.isEmpty());
+        const Call post = read(kZxmr, QStringLiteral("feed_post"), QStringLiteral("[\"%1\", \"165800000\"]").arg(feed));
         QVERIFY2(post.error.isEmpty(), qPrintable(post.error));
-        QCOMPARE(post.args.size(), 3);
-        QCOMPARE(post.args.at(0).typeId(), QMetaType::ULongLong);
-        QCOMPARE(post.args.at(1).toULongLong(), 0ULL);
-        QCOMPARE(post.args.at(2).toString(), QStringLiteral("165800000"));
+        QCOMPARE(post.args.size(), 2);
+        QCOMPARE(post.args.at(0).toString(), feed);
+        QCOMPARE(post.args.at(1).toString(), QStringLiteral("165800000"));
         // A u128's worth of digits.
-        QVERIFY(read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, 0, \"340282366920938463463374607431768211455\"]")).error.isEmpty());
+        QVERIFY(read(kZxmr, QStringLiteral("feed_post"), QStringLiteral("[\"%1\", \"340282366920938463463374607431768211455\"]").arg(feed)).error.isEmpty());
         // Keep fresh: at a price, or at the one configured (empty).
-        QVERIFY(read(kZxmr, QStringLiteral("oracle_keep_fresh"), QStringLiteral("[2, 1, \"412000000000\"]")).error.isEmpty());
-        QVERIFY(read(kZxmr, QStringLiteral("oracle_keep_fresh"), QStringLiteral("[2, 1, \"\"]")).error.isEmpty());
-        const Call stop = read(kZxmr, QStringLiteral("oracle_stop_keeping"), QStringLiteral("[2, 1]"));
+        QVERIFY(read(kZxmr, QStringLiteral("oracle_keep_fresh"), QStringLiteral("[\"%1\", \"412000000000\"]").arg(feed)).error.isEmpty());
+        QVERIFY(read(kZxmr, QStringLiteral("oracle_keep_fresh"), QStringLiteral("[\"%1\", \"\"]").arg(feed)).error.isEmpty());
+        const Call stop = read(kZxmr, QStringLiteral("oracle_stop_keeping"), QStringLiteral("[\"%1\"]").arg(feed));
         QVERIFY2(stop.error.isEmpty(), qPrintable(stop.error));
-        QCOMPARE(stop.args.size(), 2);
-        // Every oracle call is on the list once, and none of them is a password-taking duty.
+        QCOMPARE(stop.args.size(), 1);
+        // Creating a feed: native, or a token definition.
+        QVERIFY(read(kZxmr, QStringLiteral("feed_create"), QStringLiteral("[\"native\"]")).error.isEmpty());
+        QVERIFY(read(kZxmr, QStringLiteral("feed_create"), QStringLiteral("[\"%1\"]").arg(token)).error.isEmpty());
+        // Reads: what a token is, whether a feed prices it.
+        QVERIFY(read(kZxmr, QStringLiteral("token_info"), QStringLiteral("[\"native\"]")).error.isEmpty());
+        const Call info = read(kZxmr, QStringLiteral("token_info"), QStringLiteral("[\"%1\"]").arg(token));
+        QVERIFY2(info.error.isEmpty(), qPrintable(info.error));
+        QCOMPARE(info.args.at(0).toString(), token);
+        const Call check = read(kZxmr, QStringLiteral("feed_check"), QStringLiteral("[\"%1\", \"native\"]").arg(feed));
+        QVERIFY2(check.error.isEmpty(), qPrintable(check.error));
+        QCOMPARE(check.args.size(), 2);
+        // Every feed or oracle call is on the list once, and none of them is a password-taking duty.
         int n = 0;
         for (const Method &m : allowed())
-            if (m.method.startsWith(QStringLiteral("oracle_"))) {
+            if (m.method.startsWith(QStringLiteral("oracle_")) || m.method.startsWith(QStringLiteral("feed_"))
+                || m.method == QStringLiteral("token_info")) {
                 QCOMPARE(m.module, kZxmr);
                 ++n;
             }
-        QCOMPARE(n, 4);
+        QCOMPARE(n, 7);
     }
 
-    // A price is digits, more than zero, as many as a u128 has; a post needs one.
-    void the_oracles_prices_are_checked() {
+    // A price is digits, more than zero, as many as a u128 has; a post needs one. A feed is an
+    // account (64 hex digits), a token is `native` or one.
+    void the_oracles_arguments_are_checked() {
+        const QString feed = QString(64, QLatin1Char('f'));
         const QStringList bad{QStringLiteral("0"), QStringLiteral("000"), QStringLiteral("-5"), QStringLiteral("1.5"),
                               QStringLiteral("1e6"), QStringLiteral("0x10"), QStringLiteral(" 5"), QStringLiteral("1,000"),
                               QStringLiteral("1234567890123456789012345678901234567890"), QStringLiteral("abc")};
         for (const QString &p : bad) {
-            const QString args = QStringLiteral("[1, 0, \"%1\"]").arg(p);
-            const Call post = read(kZxmr, QStringLiteral("oracle_post"), args);
+            const QString args = QStringLiteral("[\"%1\", \"%2\"]").arg(feed, p);
+            const Call post = read(kZxmr, QStringLiteral("feed_post"), args);
             QVERIFY2(!post.error.isEmpty(), qPrintable(p));
             QVERIFY(post.args.isEmpty());
             QVERIFY2(!read(kZxmr, QStringLiteral("oracle_keep_fresh"), args).error.isEmpty(), qPrintable(p));
         }
         // A post has no "keep the configured one".
-        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, 0, \"\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("feed_post"), QStringLiteral("[\"%1\", \"\"]").arg(feed)).error.isEmpty());
+        // A feed is 64 hex digits: not a market's number, not short, not hex-looking text.
+        for (const QString &f : {QStringLiteral("1"), QStringLiteral("abc"), QString(63, QLatin1Char('f')), QString(65, QLatin1Char('f')),
+                                 QString(64, QLatin1Char('g')), QStringLiteral("native"), QString()}) {
+            QVERIFY2(!read(kZxmr, QStringLiteral("feed_post"), QStringLiteral("[\"%1\", \"5\"]").arg(f)).error.isEmpty(), qPrintable(f));
+            QVERIFY2(!read(kZxmr, QStringLiteral("oracle_keep_fresh"), QStringLiteral("[\"%1\", \"5\"]").arg(f)).error.isEmpty(), qPrintable(f));
+            QVERIFY2(!read(kZxmr, QStringLiteral("oracle_stop_keeping"), QStringLiteral("[\"%1\"]").arg(f)).error.isEmpty(), qPrintable(f));
+            QVERIFY2(!read(kZxmr, QStringLiteral("feed_check"), QStringLiteral("[\"%1\", \"native\"]").arg(f)).error.isEmpty(), qPrintable(f));
+        }
+        // A token is `native` or 64 hex digits: no symbol, no empty (nobody types 64 zeros for native).
+        for (const QString &t : {QStringLiteral("LGO"), QStringLiteral("lgo"), QString(), QStringLiteral("Native"), QString(63, QLatin1Char('a')),
+                                 QString(64, QLatin1Char('z'))}) {
+            QVERIFY2(!read(kZxmr, QStringLiteral("feed_create"), QStringLiteral("[\"%1\"]").arg(t)).error.isEmpty(), qPrintable(t));
+            QVERIFY2(!read(kZxmr, QStringLiteral("token_info"), QStringLiteral("[\"%1\"]").arg(t)).error.isEmpty(), qPrintable(t));
+            QVERIFY2(!read(kZxmr, QStringLiteral("feed_check"), QStringLiteral("[\"%1\", \"%2\"]").arg(feed, t)).error.isEmpty(), qPrintable(t));
+        }
         // Types and counts, as any call's.
-        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, 0, 5]")).error.isEmpty());
-        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[1, \"165\"]")).error.isEmpty());
-        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[\"x\", 0, \"5\"]")).error.isEmpty());
-        QVERIFY(!read(kZxmr, QStringLiteral("oracle_post"), QStringLiteral("[-1, 0, \"5\"]")).error.isEmpty());
-        QVERIFY(!read(kZxmr, QStringLiteral("oracle_stop_keeping"), QStringLiteral("[2]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("feed_post"), QStringLiteral("[\"%1\", 5]").arg(feed)).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("feed_post"), QStringLiteral("[1, 0, \"5\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("feed_post"), QStringLiteral("[\"%1\"]").arg(feed)).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("oracle_stop_keeping"), QStringLiteral("[1, 0]")).error.isEmpty());
         QVERIFY(!read(kZxmr, QStringLiteral("oracle_status"), QStringLiteral("[1]")).error.isEmpty());
         // Nothing else of the oracle's goes out.
-        for (const QString &m : {QStringLiteral("oracle_set_config"), QStringLiteral("oracle_refresh"), QStringLiteral("oracle")})
+        for (const QString &m : {QStringLiteral("oracle_set_config"), QStringLiteral("oracle_refresh"), QStringLiteral("oracle"),
+                                 QStringLiteral("oracle_post"), QStringLiteral("set_price")})
             QVERIFY(!read(kZxmr, m, QStringLiteral("[]")).error.isEmpty());
         QVERIFY(!read(kAtt, QStringLiteral("oracle_status"), QStringLiteral("[]")).error.isEmpty());
+        // The Deploy page's group takes the price-feed program as the others (a name and a path).
+        QVERIFY(read(kZxmr, QStringLiteral("deploy"), QStringLiteral("[\"feed\", \"/guests/feed.bin\"]")).error.isEmpty());
     }
 
     // Anything else is refused, and nothing goes out.

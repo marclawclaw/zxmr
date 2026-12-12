@@ -71,6 +71,9 @@ QtObject {
         return Z.num(units) * 1000 / second
     }
     property var markets: []
+    // The "Open a market" wizard's draft (Curate.js wizardDraft): kept until the market
+    // is opened or the draft discarded.
+    property var marketDraft: null
     property var vaults: []
     property var deposits: []
     property var redemptions: []
@@ -377,14 +380,23 @@ QtObject {
             const t = (calls.token || {})[String(args[0])]
             return t === undefined ? [qsTr("unknown market %1").arg(args[0]), null] : [null, t]
         }
-        // The testnet oracle's status depends on the account: `{ byAccount: { <hex>: status, "*": status } }`.
-        if (method === "oracle_status" && calls.oracle_status && calls.oracle_status.byAccount) {
-            const by = calls.oracle_status.byAccount
-            const v = by[account] !== undefined ? by[account] : by["*"]
-            return v === undefined ? [qsTr("Fixture mode: zxmr_module.oracle_status is not called."), null] : [null, v]
+        // The feeds are the chain's; which one this account posts (`mine`, and what it keeps fresh) is its own.
+        if (method === "oracle_status" && calls.oracle_status && calls.oracle_status.feeds) {
+            const st = Object.assign({}, calls.oracle_status, { account: account })
+            st.feeds = calls.oracle_status.feeds.map(f => Z.hex(f.source) === account ? Object.assign({}, f, { mine: true })
+                : Object.assign({}, f, { mine: false, keepFresh: false, configuredPrice: null }))
+            return [null, st]
         }
         if (calls[method] !== undefined) {
-            const v = calls[method]
+            let v = calls[method]
+            // A reply that depends on arguments: `{ byArg: i | [i, j], answers: { <args[i]> | "<args[i]>|<args[j]>": reply } }`.
+            if (v && v.byArg !== undefined && v.answers) {
+                const key = [].concat(v.byArg).map(i => String(args[i])).join("|")
+                v = v.answers[key] !== undefined ? v.answers[key] : v.answers["*"]
+                if (v === undefined) return [qsTr("Fixture mode: zxmr_module.%1 is not called with that.").arg(method), null]
+            }
+            // A token the fixture knows nothing of: the answer names it.
+            if (method === "token_info" && v && v.id === undefined) v = Object.assign({ id: Z.tokenId(args[0]) }, v)
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
         return [qsTr("Fixture mode: zxmr_module.%1 is not called.").arg(method), null]
@@ -595,6 +607,7 @@ QtObject {
     function forgetBridge() {
         client.head = null
         client.markets = []
+        client.rawMarkets = []
         client.vaults = []
         client.deposits = []
         client.redemptions = []
@@ -609,6 +622,10 @@ QtObject {
     }
 
     function finish(err) {
+        settleRead(err)
+    }
+
+    function settleRead(err) {
         const code = Z.setupCode(err)
         client.setup = code
         client.setupDetail = code !== "" ? err : ""
@@ -617,7 +634,6 @@ QtObject {
         client.loading = false
         client.refreshedAt = Date.now()
         if (!fixtureMode) client.now = Date.now()
-        if (oracleWanted && configured && !err) readOracle()
     }
 
     // Every record, by kind, in one call; then each market's token.
@@ -625,14 +641,19 @@ QtObject {
         call("records", [], function (err, rs) {
             if (err) { finish(err); return }
             const r = rs || {}
-            client.markets = r.market || []
             client.vaults = r.vault || []
             client.deposits = r.deposit || []
             client.redemptions = r.redemption || []
             client.handovers = r.handover || []
-            readTokens()
+            // The records carry no prices: each collateral's is its feed's, so the
+            // feeds are read before the markets are shown.
+            client.rawMarkets = r.market || []
+            readOracle(function () { readTokens() })
         })
     }
+
+    // The markets as the bridge holds them (no prices: they are the feeds').
+    property var rawMarkets: []
 
     function readTokens() {
         const found = ({})
@@ -806,14 +827,18 @@ QtObject {
         }
     }
 
-    // ── The testnet price oracle (OraclePage.qml) ───────────────────────
+    // ── The price feeds (OraclePage.qml) ────────────────────────────────
 
-    // Read while the Oracle page shows: zxmr_module's `oracle_status()`, the
-    // feeds this account posts for. null until read; an old module without
-    // the call leaves `oracleError`. Testnet only.
+    // zxmr_module's `oracle_status()`: every feed of the price-feed program
+    // (an RFP-019 price account, created before any market), each with its
+    // pair, price, age, poster and the markets naming it. Read with every
+    // refresh (the markets' prices come from it) and again while the Oracle
+    // page shows. null until read; an old module without the call leaves
+    // `oracleError`. The manual feed is testnet only.
     property bool oracleWanted: false
     property var oracle: null
     property string oracleError: ""
+    readonly property var feeds: Z.feedsOf(oracle)
 
     onOracleWantedChanged: if (oracleWanted && configured) readOracle()
 
@@ -822,18 +847,32 @@ QtObject {
             client.oracle = err ? null : st
             // Not set up: the setup card says so, not an error here.
             client.oracleError = Z.setupCode(err) !== "" ? "" : (err || "")
+            // Each collateral's price is its feed's.
+            const priced = Z.withFeedPrices(client.rawMarkets, client.oracle)
+            if (JSON.stringify(priced) !== JSON.stringify(client.markets)) client.markets = priced
             if (then) then()
         })
     }
 
-    // Post `price` (base units of the collateral per XMR, a decimal string)
-    // as this account, the feed of `market`'s collateral `index`.
-    function oraclePost(market, index, price, done) {
-        call("oracle_post", [Z.num(market), Z.num(index), String(price)], function (err, r) {
+    // The feed of XMR in `quote` ("native" or a token definition, hex) for this
+    // account, with no price yet: `done(err, feed)`.
+    function feedCreate(quote, done) {
+        call("feed_create", [quote], function (err, feed) {
             if (!err) {
-                submitted("oracle_post", r)
-                refresh()
+                submitted("feed_create", feed)
                 readOracle()
+            }
+            done(err, feed)
+        }, 0)
+    }
+
+    // Post `price` (the quote's base units per XMR, a decimal string) to `feed`
+    // (hex), which this account posts.
+    function feedPost(feed, price, done) {
+        call("feed_post", [Z.hex(feed), String(price)], function (err, r) {
+            if (!err) {
+                submitted("feed_post", r)
+                refresh()
             }
             done(err, r)
         }, 0)
@@ -841,8 +880,8 @@ QtObject {
 
     // Keep a feed fresh by itself: the module posts `price` again before it
     // goes stale (empty: the price configured, else the one on LEZ).
-    function oracleKeepFresh(market, index, price, done) {
-        call("oracle_keep_fresh", [Z.num(market), Z.num(index), String(price || "")], function (err, st) {
+    function oracleKeepFresh(feed, price, done) {
+        call("oracle_keep_fresh", [Z.hex(feed), String(price || "")], function (err, st) {
             if (!err) {
                 if (st) client.oracle = st
                 refresh()
@@ -851,14 +890,27 @@ QtObject {
         })
     }
 
-    function oracleStopKeeping(market, index, done) {
-        call("oracle_stop_keeping", [Z.num(market), Z.num(index)], function (err, st) {
+    function oracleStopKeeping(feed, done) {
+        call("oracle_stop_keeping", [Z.hex(feed)], function (err, st) {
             if (!err) {
                 if (st) client.oracle = st
                 refresh()
             }
             done(err, st)
         })
+    }
+
+    // What a token is: `token_info(token)`, `token` being "native" or a token
+    // definition (hex). `done(err, { id, asset, exists, name, decimals,
+    // totalSupply, authority, error })`.
+    function tokenInfo(token, done) {
+        call("token_info", [Z.tokenArg(token)], done)
+    }
+
+    // Whether `feed` prices XMR in `token`, compared by id: `done(err, { ok,
+    // code, reason, feed })`.
+    function feedCheck(feed, token, done) {
+        call("feed_check", [Z.hex(feed), Z.tokenArg(token)], done)
     }
 
     // ── Lookups ─────────────────────────────────────────────────────────
@@ -964,6 +1016,34 @@ QtObject {
                 if (err2 && String(err2).indexOf("exists already") < 0) { done(err2, null); return }
                 done("", id)
             }, 0)
+        })
+    }
+
+    // Send a plan of Curate.js (what the person confirmed): the market's token first
+    // when it names one (an OpenMarket), then the instruction. `done(err, note)`: the
+    // reason it did not go through, in words, or "" and what to tell the person.
+    function sendPlan(p, done) {
+        const submitIt = function (tokenFor) {
+            submit(p.title, p.ix, p.raw, function (err, result) {
+                if (err) {
+                    done(tokenFor !== null ? qsTr("The token of market %1 is made, but the market is not opened: %2").arg(tokenFor).arg(err) : err, "")
+                    return
+                }
+                let note = p.mode === "timelock"
+                    ? (result && result.id !== undefined ? qsTr("Change #%1 is on the timelock.").arg(result.id) : qsTr("The change is on the timelock."))
+                    : qsTr("It is applied.")
+                // The market took another id than the token was made for
+                // (someone opened one in between): the token is not its.
+                if (tokenFor !== null && result && result.id !== undefined && Z.num(result.id) !== tokenFor)
+                    note = qsTr("The market took id %1, but its token was made for market %2: make market %1's token with create_token before it mints.").arg(result.id).arg(tokenFor)
+                done("", note)
+            })
+        }
+        if (!p.createToken) { submitIt(null); return }
+        // A market's token first: it is named by the id the market will take.
+        createNextToken(function (err, id) {
+            if (err) { done(qsTr("The market's token was not created: %1").arg(err), ""); return }
+            submitIt(id)
         })
     }
 

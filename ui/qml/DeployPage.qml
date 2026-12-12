@@ -7,7 +7,7 @@ import Logos.Layouts
 
 import "Zxmr.js" as Z
 
-// Deploy: put the four programs on the LEZ network the wallet is connected
+// Deploy: put the five programs on the LEZ network the wallet is connected
 // to (a devnet's sequencer now, a testnet's later) and start the two that
 // have state. It is a page of its own, outside the four roles: it reads and
 // calls nothing but zxmr_module (`deploy_status`, `deploy`, `initialize`) and
@@ -15,7 +15,8 @@ import "Zxmr.js" as Z
 // the resulting ids to Settings with the client's `configure`.
 //
 // The programs are RISC Zero binaries on this machine, one file each
-// (`<folder>/zxmr.bin`, `attestation.bin`, `token.bin`, `ata.bin`). The
+// (`<folder>/zxmr.bin`, `attestation.bin`, `token.bin`, `ata.bin`, `feed.bin`: the
+// manual price-feed program, testnet only). The
 // module deploys them immutable, and the chain says what is deployed and
 // whether each is the build this app expects; a build that is not the
 // reviewed one (a devnet's own) is accepted only under its own image id,
@@ -88,6 +89,7 @@ Page {
         if (!p || !p.program) return false
         if (name === "zxmr") return Z.hex(client.config.programId || "") === Z.hex(p.program)
         if (name === "attestation") return client.attestationProgram === Z.hex(p.program)
+        if (name === "feed") return Z.hex(client.config.feedProgram || "") === Z.hex(p.program)
         return true
     }
 
@@ -112,6 +114,11 @@ Page {
         } else if (name === "attestation") {
             client.configure(Object.assign({}, client.config), Z.hex(p.program), function (err) { callError = err; if (then) then() },
                              own || client.attestationConfig.expectedImageId || "")
+        } else if (name === "feed") {
+            // The price-feed program the markets name and the oracle reads, and its own image id if it is not the reviewed build.
+            const cfg = Object.assign({}, client.config, { feedProgram: Z.hex(p.program) })
+            if (own) cfg.expectedFeedImageId = own
+            client.configure(cfg, client.attestationProgram, function (err) { callError = err; if (then) then() })
         }
     }
 
@@ -158,7 +165,7 @@ Page {
             seenDeploying = seen
             status = s
             for (const name of fresh)
-                if (name === "zxmr" || name === "attestation") useInSettings(name)
+                if (name === "zxmr" || name === "attestation" || name === "feed") useInSettings(name)
         }, 20000)
     }
 
@@ -205,7 +212,7 @@ Page {
     Card {
         Layout.maximumWidth: 760
         title: qsTr("Programs folder")
-        subtitle: qsTr("Where the program binaries are: zxmr.bin, attestation.bin, token.bin and ata.bin. The reviewed bridge and attestation builds come from the repositories' reproducible Docker builds.")
+        subtitle: qsTr("Where the program binaries are: zxmr.bin, attestation.bin, token.bin, ata.bin and feed.bin (the manual price-feed program, testnet only; tools/lez-build.sh builds it beside zxmr.bin). The reviewed bridge and attestation builds come from the repositories' reproducible Docker builds.")
         LogosFormLayout {
             Layout.fillWidth: true
             LogosFormField {
@@ -226,16 +233,18 @@ Page {
         }
     }
 
-    // The four rows stay as they are while the status changes: a row is
+    // The five rows stay as they are while the status changes: a row is
     // not made again each time it is read.
     Repeater {
-        model: ["zxmr", "attestation", "token", "ata"]
+        model: ["zxmr", "attestation", "token", "ata", "feed"]
         delegate: Card {
             id: row
             required property string modelData
             readonly property var p: page.byName(modelData) || ({ name: modelData, label: "", state: "not_deployed" })
             visible: page.status !== null
             readonly property bool hasState: p.name === "zxmr" || p.name === "attestation"
+            // What Settings can hold of it: the bridge's and the attestation's ids, and the price-feed program's.
+            readonly property bool hasUse: hasState || p.name === "feed"
             readonly property var check: page.checkLine(p)
             objectName: "deployRow_" + p.name
             Layout.maximumWidth: 760
@@ -307,7 +316,7 @@ Page {
                 }
                 ActionButton {
                     objectName: "useButton"
-                    visible: row.hasState
+                    visible: row.hasUse
                     text: qsTr("Use in Settings")
                     reason: page.useReason(p.name)
                     onClicked: page.useInSettings(p.name)
