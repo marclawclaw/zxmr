@@ -38,6 +38,23 @@ fn handle_message(input: &ReceiveInput, message: Message) -> Response {
         }
         m => m,
     };
+    if let Message::Initialize { admin, .. } = &message {
+        if input.receiver != root_actor {
+            // The admin's own actor, a signer the transaction admits, hands
+            // the message to the root by naming its seed: the root, with no
+            // account yet, is admitted by that, as each record is, so a
+            // sender that cannot attach the root's PDA evidence (the
+            // module's generic send) initializes it.
+            let admin = AccountId::new(*admin);
+            assert_eq!(input.receiver, Actor::new(admin, program), "zxmr: initialize goes to the admin's actor");
+            require_signer(input, admin);
+            return Response::keep_state().send(
+                SyncMessage::new(root_actor, &message)
+                    .with_pda_seeds([PdaSeed::new(state_seed())])
+                    .with_grants([input.receiver]),
+            );
+        }
+    }
     assert_eq!(input.receiver, root_actor, "zxmr: messages go to the program's root actor");
     match message {
         Message::Initialize { admin, tokens } => {
