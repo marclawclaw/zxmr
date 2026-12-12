@@ -1089,7 +1089,7 @@ canvas has it, holds the app's name and refresh, four roles (Use, Operate,
 Curate, Relay), the chosen role's pages, the LEZ account and network the app
 acts as, and Settings; below 792 pixels wide it becomes a switcher over the
 content. Use has Markets (with each market's operators and the mint form),
-My zXMR, My deposits and Redeem; Operate shows the operator's vaults, Curate
+zXMR Balances, Mint and Redeem; Operate shows the operator's vaults, Curate
 its markets, and Relay the attestation `monero_attestation_module` is
 configured with (tip, proof-of-work mode, config hash, catch-ups). Settings
 configures both modules.

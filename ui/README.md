@@ -15,7 +15,7 @@ One app, a role for each kind of user, chosen in a sidebar:
 
 | Role | Pages | For | Shows | Signs |
 |---|---|---|---|---|
-| **Use** | Markets, My zXMR, My deposits, Redeem | anyone holding or minting zXMR | Markets, a market's operators and the mint form, My deposits (each as five steps), Redeem, My zXMR (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
+| **Use** | Markets, zXMR Balances, Mint, Redeem | anyone holding or minting zXMR | Markets, a market's operators and the mint form, Mint (each as five steps), Redeem, zXMR Balances (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
 | **Operate** | My vault (Vault N each, with several) | an operator | its vault as the program holds it: ratio, what it owes, collateral, cap, what is due on chain, its reserve, and whether its wallet is automated | nothing yet (automation is granted in the Monero wallet app) |
 | **Curate** | My market (Market N each, with several) | a curator | its market: supply, backing, stake, every vault, changes on the timelock, approved operators | nothing yet |
 | **Relay** | Headers and disputes | a relayer, or anyone watching | the attestation `monero_attestation_module` is configured with: tip, when it last advanced, proof-of-work mode, config hash, catch-ups; on a `FraudProof` attestation, **Disputes**: the headers the module finds forged, and your disputes | a challenge (`challenge`), after a warning |
@@ -127,7 +127,7 @@ The view reads the backend's state as JSON PROPs (`payJson`, `addressJson`,
 | `monero.wallet.tx_key` | once sent, or Ask my Monero wallet for its key (a txid alone) | `{ txid, wallet? }` | `{ txKey }`, to `prove_deposit(deposit, txid, reserve, txKey, "")` |
 | `monero.wallet.receive_address` | Redeem's Choose in my Monero wallet | `{ label: "zXMR redemption", fresh: true }` | `{ address, network, … }`: filled in if `network` is the bridge's |
 
-**Pay and prove a deposit** (My deposits, a deposit awaiting payment) shows a
+**Pay and prove a deposit** (Mint, a deposit awaiting payment) shows a
 row per step (unlock, prepare, review, key, prove), each done, now, yours
 (waiting on you in the wallet app), next or stopped, then what stopped it
 and what to do:
@@ -173,8 +173,8 @@ again.
 |---|---|---|---|
 | Use · Markets | every market | `state`, `records` (markets, vaults); `monero_attestation_module.attestation("")` for the header status | relaying column |
 | Use · Markets | a market: whether it reads the verified attestation, choose an operator, mint | `records`, `verification` (its market check, under the title); `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
-| Use · My zXMR | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
-| Use · My deposits | the list, and a deposit's tracker: Pay from my Monero wallet and its steps, or a payment from another wallet | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`, then `prove_deposit` with the key); `prove_deposit` (txid, tx key, no password) for another wallet; `submit` `claim_deposit_default` once the operator is late | — |
+| Use · zXMR Balances | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
+| Use · Mint | the list, and a deposit's tracker: Pay from my Monero wallet and its steps, or a payment from another wallet | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`, then `prove_deposit` with the key); `prove_deposit` (txid, tx key, no password) for another wallet; `submit` `claim_deposit_default` once the operator is late | — |
 | Use · Redeem | burn for XMR | `records`, `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
 | Operate · My vault | your vault, and whether its reserve wallet is automated | `records` (your vaults, their requests); `wallet_automation` (read for operators only); `monero.accounts.manage` (Grant / Revoke) | node log, gas, duty key |
 | Curate · My market | your market | `records` (your markets, vaults, pending changes) | node status, relaying, fees earned |
@@ -307,7 +307,7 @@ With a LEZ sequencer, the bridge deployed and a regtest monerod (as
    node settings and zXMR's *Monero node* are the same `monero_node_module`
    entry for the network, so one setting serves both. The chip says
    *REGTEST · SYNCED* and Balance shows the wallet's XMR.
-6. Paying a deposit (My deposits, *Pay from my Monero wallet*) and Redeem's
+6. Paying a deposit (Mint, *Pay from my Monero wallet*) and Redeem's
    *Choose in my Monero wallet* now open Basecamp's *Use this app?* chooser,
    then the Monero Wallet's sheet: review and send for a deposit, *Share an
    address* for a redemption (the address lands in zXMR's field).
