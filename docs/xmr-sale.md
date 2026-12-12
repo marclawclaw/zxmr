@@ -95,9 +95,17 @@ buyer out, and nobody can register a payment that wasn't made. What remains:
   its way to `X` far larger than `Y`, is caught, and has its treasury burned
   holds `X / (X + Y)` of what's left: close to 100%, plus every buyer's XMR.
   Fake contributions can't be told apart from real ones, so no rule can strip
-  only the fakes. The most a punishment can do is halt the sale at the first
-  spend that's proven. That limits the damage to the hours before detection
-  (finality alone is about 7 h, about 20 recycles), but doesn't rule it out.
+  only the fakes. Halting the sale at the first proven spend limits the damage
+  to the hours before detection (finality alone is about 7 h, about 20
+  recycles), but doesn't rule it out.
+
+  **What does deter is a bond in a stable LEZ asset worth at least the sale
+  pool.** It's priced at the sale price, posted by the seller before `A`,
+  returned after `B` if nothing was spent early, and burned otherwise. The
+  most a cheat can gain is the pool's share of the token's value: half of it
+  in a 50/50 split. So a bond worth at least the pool, for example USDL worth
+  1,000 XMR for a 1,000 XMR raise, makes cheating a loss. That's the same
+  capital a zXMR vault needs for the same raise, here posted by the seller.
 
 ## Selling through zXMR instead
 
@@ -121,9 +129,14 @@ The seller needs no bond, key images or punishment. The limit is capacity: a
 sale can raise only as much XMR as its market's vaults have bonded capacity
 for, with collateral at 150% or more of the XMR. A small or medium raise fits
 an existing market, and the operators earn the minting fees. A large raise
-needs a large market, or one opened for the sale. This is the recommended
-design; selling for XMR directly, with key images and a halt on the first
-proven spend, is the alternative when no market has the capacity.
+needs a large market, or one opened for the sale.
+
+| | Direct, with a seller bond | Through zXMR |
+|---|---|---|
+| Seller receives | XMR | zXMR on LEZ, redeemable |
+| Seller's capital | A stable bond worth the raise, for the window | None |
+| Limit | The bond the seller can post | The market's bonded capacity |
+| Seller's duties | Register key images, spend nothing before `B` | None |
 
   With the rule, faking `X` XMR of contributions takes `X` XMR held for the
   whole window. The seller gets it back afterwards, so this raises the cost
