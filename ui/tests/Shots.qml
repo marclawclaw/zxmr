@@ -77,10 +77,11 @@ Window {
     function fixtureFor(s) {
         const f = JSON.parse(JSON.stringify(fixture))
         if (s.persona) f.calls.get_config.account = f.personas[s.persona]
-        if (s.setup) f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "", attestation: "" }
+        if (s.setup) f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
         if (s.noAttestation) {
-            f.calls.get_config.attestation = ""
-            f.calls.attestation = { error: "no attestation program configured" }
+            const att = f.modules.monero_attestation_module
+            att.get_config.attestation = ""
+            att.attestation = { error: "no attestation program configured" }
         }
         if (gaps) delete f.extras
         return f

@@ -2,10 +2,10 @@ import QtQuick
 
 import "Zxmr.js" as Z
 
-// Every call the view makes to zxmr_module goes through here, and what it
-// read is kept here: the module's config, the bridge's globals, the
-// configured attestation, every record the bridge holds and each market's
-// zXMR token.
+// Every call the view makes to zxmr_module and monero_attestation_module
+// goes through here, and what it read is kept here: the modules' configs, the
+// bridge's globals, the attestation monero_attestation_module is configured
+// with, every record the bridge holds and each market's zXMR token.
 //
 // The view calls the module straight from QML, with Basecamp's
 // logos.callModuleAsync: zxmr_module already answers in JSON, so a C++
@@ -13,9 +13,9 @@ import "Zxmr.js" as Z
 // access deprecated; when it goes, `call` is the one function to move into
 // a backend (README, "How it calls zxmr_module").
 //
-// `fixture` replaces the module for tests and screenshots: its `calls` are
-// the module's replies, its `extras` what no call gives yet (README, "Gaps").
-// Nothing sets it in Basecamp.
+// `fixture` replaces the modules for tests and screenshots: its `calls` are
+// zxmr_module's replies, `modules.<name>` another module's, its `extras` what
+// no call gives yet (README, "Gaps"). Nothing sets it in Basecamp.
 QtObject {
     id: client
 
@@ -31,6 +31,9 @@ QtObject {
 
     property var config: ({})
     property var head: null
+    // monero_attestation_module's config (`{ network, account, attestation }`)
+    // and the root of the attestation it is configured with.
+    property var attestationConfig: ({})
     property var attestation: null
     property string attestationError: ""
     property var markets: []
@@ -49,6 +52,7 @@ QtObject {
     property real now: fixtureMode && fixture.now ? fixture.now : Date.now()
 
     readonly property string account: Z.hex(config.account || "")
+    readonly property string attestationProgram: Z.hex(attestationConfig.attestation || "")
     readonly property bool configured: !!config.programId && !!config.account
     readonly property bool ready: configured && head !== null
 
@@ -57,33 +61,51 @@ QtObject {
     Component.onDestruction: life.alive = false
 
     signal submitted(string what, var result)
-    // Each call as it goes out, for tests.
+    // Each call as it goes out, for tests: zxmr_module's by method,
+    // another module's as `<module>.<method>`.
     signal calling(string method, var args)
+
+    // The module Monero's chain is read through: headers relayed, attestations
+    // read, evidence built (logos-monero-attestation's).
+    readonly property string attestationModule: "monero_attestation_module"
 
     // ── Transport ───────────────────────────────────────────────────────
 
-    // `done(error, result)`. `timeoutMs` 0 waits as long as the call takes:
-    // a submission waits for its block, a proof for the wallet and the node.
+    // A zxmr_module call: `done(error, result)`. `timeoutMs` 0 waits as long
+    // as the call takes: a submission waits for its block, a proof for the
+    // wallet and the node.
     function call(method, args, done, timeoutMs) {
-        calling(method, args)
+        callModule("zxmr_module", method, args, done, timeoutMs)
+    }
+
+    // A call to `module`, which answers as zxmr_module does (`{ ok, result |
+    // error }`).
+    function callModule(module, method, args, done, timeoutMs) {
+        calling(module === "zxmr_module" ? method : module + "." + method, args)
         const life = client.life
         if (fixtureMode) {
-            const r = fixtureReply(method, args)
+            const r = fixtureReply(module, method, args)
             Qt.callLater(function () { if (life.alive) done(r[0], r[1]) })
             return
         }
         if (!bridged) {
-            Qt.callLater(function () { done(qsTr("Not running in Basecamp: there is no logos bridge to call zxmr_module with."), null) })
+            Qt.callLater(function () { done(qsTr("Not running in Basecamp: there is no logos bridge to call %1 with.").arg(module), null) })
             return
         }
-        logos.callModuleAsync("zxmr_module", method, args, function (payload) {
+        logos.callModuleAsync(module, method, args, function (payload) {
             if (!life.alive) return
             const r = Z.unwrap(payload)
             done(r.error, r.result)
         }, timeoutMs === undefined ? 60000 : timeoutMs)
     }
 
-    function fixtureReply(method, args) {
+    function fixtureReply(module, method, args) {
+        if (method === "configure") return [null, null]
+        if (module !== "zxmr_module") {
+            const v = ((fixture.modules || {})[module] || {})[method]
+            if (v === undefined) return [qsTr("Fixture mode: %1.%2 is not called.").arg(module).arg(method), null]
+            return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
+        }
         const calls = fixture.calls || {}
         if (method === "get") {
             const found = ((calls.records || {})[args[0]] || []).filter(r => Z.num(r.id) === Z.num(args[1]))
@@ -94,7 +116,6 @@ QtObject {
             const t = (calls.token || {})[String(args[0])]
             return t === undefined ? [qsTr("unknown market %1").arg(args[0]), null] : [null, t]
         }
-        if (method === "configure") return [null, null]
         if (calls[method] !== undefined) {
             const v = calls[method]
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
@@ -115,11 +136,26 @@ QtObject {
             call("state", [], function (err2, st) {
                 if (err2) { finish(err2); return }
                 client.head = st
-                call("attestation", [], function (err3, att) {
-                    client.attestation = err3 ? null : att
-                    client.attestationError = err3 || ""
-                    readRecords()
-                })
+                readAttestation(readRecords)
+            })
+        })
+    }
+
+    // monero_attestation_module's config, then the attestation it names: an
+    // error there leaves the bridge readable.
+    function readAttestation(then) {
+        callModule(attestationModule, "get_config", [], function (err, cfg) {
+            client.attestationConfig = err ? ({}) : (cfg || {})
+            if (err || !attestationProgram) {
+                client.attestation = null
+                client.attestationError = err || ""
+                then()
+                return
+            }
+            callModule(attestationModule, "attestation", [""], function (err2, att) {
+                client.attestation = err2 ? null : att
+                client.attestationError = err2 || ""
+                then()
             })
         })
     }
@@ -226,10 +262,22 @@ QtObject {
 
     // ── Writes ──────────────────────────────────────────────────────────
 
-    function configure(cfg, done) {
+    // `cfg` is zxmr_module's config; `attestation` (hex, or empty) the
+    // attestation program monero_attestation_module relays to and reads,
+    // stored in that module's config with the same network. Its relaying
+    // account is kept, or is yours if it has none.
+    function configure(cfg, attestation, done) {
         call("configure", [JSON.stringify(cfg)], function (err) {
-            if (!err) refresh()
-            done(err)
+            if (err) { done(err); return }
+            const att = {
+                network: cfg.network,
+                account: attestationConfig.account || cfg.account,
+                attestation: attestation
+            }
+            callModule(attestationModule, "configure", [JSON.stringify(att)], function (err2) {
+                refresh()
+                done(err2 ? qsTr("monero_attestation_module: %1").arg(err2) : "")
+            })
         })
     }
 

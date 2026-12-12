@@ -7,8 +7,8 @@ import Logos.Layouts
 
 import "Zxmr.js" as Z
 
-// Relay: the attestation program the module feeds, the Monero chain as LEZ
-// knows it. A relayer's node pushes headers on its own server; this screen
+// Relay: the attestation program monero_attestation_module feeds and reads,
+// the Monero chain as LEZ knows it. A relayer's node pushes headers on its own server; this screen
 // shows how far the chain on LEZ has got.
 Page {
     id: page
@@ -16,7 +16,9 @@ Page {
     required property ZxmrClient client
     signal settingsRequested()
 
-    readonly property bool unset: !client.config.attestation
+    // No attestation configured, as monero_attestation_module says; an error
+    // reaching that module shows as one.
+    readonly property bool unset: !client.attestationProgram && client.attestationError === ""
 
     readonly property var head: client.attestation
     readonly property var chain: head ? head.chain : null
@@ -27,7 +29,7 @@ Page {
     function clock(units) { return Z.num(units) * 1000 / second }
 
     title: qsTr("Headers and disputes")
-    subtitle: qsTr("The attestation program this app relays to: Monero's chain as LEZ knows it. Every market names one as its source of chain state; a relayer's node pushes its headers.")
+    subtitle: qsTr("The attestation program monero_attestation_module relays to: Monero's chain as LEZ knows it. Every market names one as its source of chain state; a relayer's node pushes its headers.")
 
     // In place of the chain: why there is none. A plain empty state when no
     // attestation is configured (nothing is being read, so no spinner); the
@@ -93,7 +95,8 @@ Page {
         Card {
             Layout.alignment: Qt.AlignTop
             title: qsTr("The attestation")
-            Field { label: qsTr("Program"); mono: true; copyable: true; value: page.client.config.attestation || "" }
+            Field { label: qsTr("Program"); mono: true; copyable: true; value: page.client.attestationProgram }
+            Field { label: qsTr("Config hash"); mono: true; copyable: true; value: page.head && page.head.configHash ? Z.hex(page.head.configHash) : "" }
             Field { label: qsTr("Monero network"); value: page.config ? String(page.config.network) : "" }
             Field { label: qsTr("Tip hash"); mono: true; copyable: true; value: page.chain ? Z.hex(page.chain.tip.hash) : "" }
             Field { label: qsTr("Checkpoint"); value: page.config ? qsTr("height %1").arg(Z.group(String(page.config.checkpoint.height))) : "" }
@@ -134,6 +137,6 @@ Page {
     }
 
     Gap {
-        message: qsTr("Disputes, relayers' stakes and who pushed which header are not readable yet: the devnet attestation checks no proof of work, and zxmr_module has no call for a fraud-proof attestation's claims and disputes. A relayer's node, which would report its own, does not exist yet.")
+        message: qsTr("Disputes, relayers' stakes and who pushed which header are not readable yet: the devnet attestation checks no proof of work, and monero_attestation_module has no call for a fraud-proof attestation's claims and disputes. A relayer's node, which would report its own, does not exist yet.")
     }
 }

@@ -7,8 +7,9 @@ import Logos.Layouts
 
 import "Zxmr.js" as Z
 
-// Settings: which bridge, on which network, as which LEZ account. Stored by
-// zxmr_module (configure), so every app that uses the module shares it.
+// Settings: which bridge, on which network, as which LEZ account, and which
+// attestation to watch. Stored by zxmr_module and monero_attestation_module
+// (configure), so every app that uses the modules shares them.
 Page {
     id: page
 
@@ -29,7 +30,7 @@ Page {
         programId.text = c.programId || ""
         stateAccount.text = c.stateAccount || ""
         account.text = c.account || ""
-        attestation.text = c.attestation || ""
+        attestation.text = client.attestationProgram
     }
     Component.onCompleted: load()
     onVisibleChanged: if (visible) load()
@@ -63,7 +64,7 @@ Page {
             }
             LogosFormField {
                 label: qsTr("Attestation program")
-                help: qsTr("The Monero light client headers are relayed to. Optional.")
+                help: qsTr("The Monero light client monero_attestation_module relays headers to and Relay shows. Optional; shared with other apps that read Monero through that module.")
                 LogosTextField { id: attestation }
             }
             rightActions: [
@@ -78,9 +79,8 @@ Page {
                             network: page.networks[network.currentIndex],
                             programId: Z.hex(programId.text.trim()),
                             stateAccount: Z.hex(stateAccount.text.trim()),
-                            account: Z.hex(account.text.trim()),
-                            attestation: Z.hex(attestation.text.trim())
-                        }, function (err) {
+                            account: Z.hex(account.text.trim())
+                        }, Z.hex(attestation.text.trim()), function (err) {
                             page.saving = false
                             if (err) page.saveError = err
                             else page.done()

@@ -1,13 +1,12 @@
 {
- "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/attestation/records/token return them (u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings; `get` and `list` answer from `records`); `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as.",
+ "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token return them, and `modules` other modules', by name (monero_attestation_module's get_config and attestation(\"\")); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as.",
  "now": 1797069600000,
  "calls": {
   "get_config": {
    "network": "regtest",
    "programId": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",
    "stateAccount": "",
-   "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
-   "attestation": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2"
+   "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0"
   },
   "state": {
    "bridge": {
@@ -15,45 +14,6 @@
     "bridge_id": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121"
    },
    "second": 1000
-  },
-  "attestation": {
-   "chain": {
-    "tip": {
-     "hash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397",
-     "prev": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6",
-     "height": 3412086,
-     "timestamp": 1797069340,
-     "cumulative_difficulty": "1000000000000000000"
-    },
-    "base": 3392086,
-    "max_fork_depth": 60,
-    "network": "Mainnet"
-   },
-   "config": {
-    "network": "Mainnet",
-    "checkpoint": {
-     "height": 3400000,
-     "hash": "e44b4bd707c540bca8615b21f850fb41e02029701df241d179c1a5f3acbf5bf1",
-     "cumulative_difficulty": "900000000000000000"
-    },
-    "max_fork_depth": 60,
-    "retention": 20000,
-    "pow": "Unchecked",
-    "second": 1000
-   },
-   "stalls": {
-    "advanced_at": 1797069360000,
-    "stalls": [
-     [
-      1796810400000,
-      7200000
-     ],
-     [
-      1796976000000,
-      1500000
-     ]
-    ]
-   }
   },
   "submit": {
    "id": 24
@@ -64,7 +24,7 @@
      "id": 1,
      "source": {
       "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
-      "config": "e67d23e7820c49a8051dac2831f38290f5e72f66c8db5079eeb60d82f14894c0",
+      "config": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc",
       "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
       "exposure_cap": null,
       "network": "Mainnet",
@@ -193,7 +153,7 @@
      "id": 5,
      "source": {
       "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
-      "config": "e67d23e7820c49a8051dac2831f38290f5e72f66c8db5079eeb60d82f14894c0",
+      "config": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc",
       "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
       "exposure_cap": null,
       "network": "Mainnet",
@@ -261,7 +221,7 @@
      "id": 6,
      "source": {
       "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
-      "config": "e67d23e7820c49a8051dac2831f38290f5e72f66c8db5079eeb60d82f14894c0",
+      "config": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc",
       "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
       "exposure_cap": null,
       "network": "Mainnet",
@@ -326,7 +286,7 @@
      "id": 8,
      "source": {
       "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
-      "config": "e67d23e7820c49a8051dac2831f38290f5e72f66c8db5079eeb60d82f14894c0",
+      "config": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc",
       "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
       "exposure_cap": null,
       "network": "Mainnet",
@@ -925,6 +885,56 @@
    "5": "zXMR-HBR",
    "6": "zXMR-LTC",
    "8": "zXMR-QRY"
+  }
+ },
+ "modules": {
+  "monero_attestation_module": {
+   "get_config": {
+    "network": "regtest",
+    "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+    "attestation": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2"
+   },
+   "attestation": {
+    "chain": {
+     "tip": {
+      "hash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397",
+      "prev": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6",
+      "height": 3412086,
+      "timestamp": 1797069340,
+      "cumulative_difficulty": "1000000000000000000"
+     },
+     "base": 3392086,
+     "max_fork_depth": 60,
+     "network": "Mainnet"
+    },
+    "config": {
+     "network": "Mainnet",
+     "checkpoint": {
+      "height": 3400000,
+      "hash": "e44b4bd707c540bca8615b21f850fb41e02029701df241d179c1a5f3acbf5bf1",
+      "cumulative_difficulty": "900000000000000000"
+     },
+     "max_fork_depth": 60,
+     "retention": 20000,
+     "pow": "Unchecked",
+     "second": 1000
+    },
+    "stalls": {
+     "advanced_at": 1797069360000,
+     "stalls": [
+      [
+       1796810400000,
+       7200000
+      ],
+      [
+       1796976000000,
+       1500000
+      ]
+     ]
+    },
+    "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+    "configHash": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc"
+   }
   }
  }
 }
