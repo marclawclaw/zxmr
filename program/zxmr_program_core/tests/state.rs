@@ -844,4 +844,35 @@ fn an_execute_message_is_tag_caller_now_ix_claims_and_attestation() {
     expected.extend(7u64.to_le_bytes());
     expected.extend([4u8; 32]);
     assert_eq!(borsh::to_vec(&create).unwrap(), expected);
+    // The private proof checks: tag 4, the checks, then `Execute`'s fields;
+    // the root's run of their results: tag 5, `Execute`'s fields, then the
+    // results.
+    let fields = borsh::to_vec(&with).unwrap()[1..].to_vec();
+    let checks = vec![zxmr_core::CheckRequest::KeyImage {
+        one_time_key: [1; 32],
+        key_image: [2; 32],
+        proof: zxmr_monero::key_image::KeyImageProof { c: [3; 32], r: [4; 32] },
+    }];
+    let Message::Execute { caller, now, ix, claims, attestation } = with else { unreachable!() };
+    let prove = Message::ProveChecks {
+        checks: checks.clone(),
+        caller,
+        now,
+        ix: ix.clone(),
+        claims: claims.clone(),
+        attestation: attestation.clone(),
+    };
+    let mut expected = vec![4u8];
+    expected.extend(borsh::to_vec(&checks).unwrap());
+    expected.extend(&fields);
+    assert_eq!(borsh::to_vec(&prove).unwrap(), expected);
+    let checked = zxmr_core::Checked {
+        payments: vec![],
+        key_images: vec![zxmr_core::CheckedKeyImage { one_time_key: [1; 32], key_image: [2; 32] }],
+    };
+    let run = Message::ExecuteChecked { caller, now, ix, claims, attestation, checked: checked.clone() };
+    let mut expected = vec![5u8];
+    expected.extend(&fields);
+    expected.extend(borsh::to_vec(&checked).unwrap());
+    assert_eq!(borsh::to_vec(&run).unwrap(), expected);
 }

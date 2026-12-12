@@ -101,7 +101,7 @@ pub use tokens::TokenPrograms;
 pub use zxmr_attestation_types as attestation;
 pub use zxmr_attestation_types::{
     is_chain_key, pda, record_account, record_seed, state_account, state_seed, AccountId, Apply, AttestationClaims,
-    AttestationMessage, Claim, Write, CLOCK_UNITS_PER_SECOND, MAX_CLOCK_SKEW, STATE_SEED,
+    AttestationMessage, Claim, Write, CLOCK_UNITS_PER_SECOND, MAX_CLOCK_SKEW, MAX_PROVING_SKEW, STATE_SEED,
 };
 use zxmr_monero::attestation::Attestation;
 
@@ -161,6 +161,47 @@ pub enum Message {
         /// What to do with it.
         write: Write,
     },
+    /// Run one bridge instruction with its proof checks made off the root:
+    /// sent to an actor of this program other than the root, normally the
+    /// caller's own private actor in a privacy-preserving transaction, which
+    /// makes the checks `checks` asks for (`zxmr_core::Checked::check`: the
+    /// curve arithmetic of payment and key image proofs, proven by the
+    /// caller instead of metered) and sends the root an
+    /// [`Message::ExecuteChecked`] with the other fields and the results,
+    /// lending the caller's grant.
+    ProveChecks {
+        /// The checks to make.
+        checks: Vec<zxmr_core::CheckRequest>,
+        /// The caller; it signs, its actor under this program marked.
+        caller: AccountId,
+        /// The LEZ time (milliseconds) when the proof is made: the root's
+        /// run is valid in `[now, now + MAX_PROVING_SKEW)`.
+        now: u64,
+        /// Borsh of a `zxmr_core::Instruction`.
+        ix: Vec<u8>,
+        /// The records the instruction uses, in key order.
+        claims: Vec<Claim>,
+        /// The attestation state the instruction uses, as in `Execute`.
+        attestation: Option<AttestationClaims>,
+    },
+    /// [`Message::Execute`] taking the proof checks made by an actor of this
+    /// program ([`Message::ProveChecks`]) in place of making them
+    /// (`zxmr_core::Program::execute_checked`). The root takes it only from
+    /// an actor of its own program, never from the transaction's author.
+    ExecuteChecked {
+        /// The caller (its grant lent by the sender).
+        caller: AccountId,
+        /// The LEZ time (milliseconds) the proof was made at.
+        now: u64,
+        /// Borsh of a `zxmr_core::Instruction`.
+        ix: Vec<u8>,
+        /// The records the instruction uses, in key order.
+        claims: Vec<Claim>,
+        /// The attestation state the instruction uses, as in `Execute`.
+        attestation: Option<AttestationClaims>,
+        /// The checks made.
+        checked: zxmr_core::Checked,
+    },
 }
 
 /// The root actor's state.
@@ -216,8 +257,20 @@ impl State {
         now: u64,
         ix: Instruction,
     ) -> Result<Outcome<Returned>, zxmr_core::Error> {
+        self.execute_checked(caller, now, ix, zxmr_core::Checked::default())
+    }
+
+    /// [`State::execute`] taking the proof checks `checked` made off the
+    /// root in place of making them.
+    pub fn execute_checked(
+        &mut self,
+        caller: [u8; 32],
+        now: u64,
+        ix: Instruction,
+        checked: zxmr_core::Checked,
+    ) -> Result<Outcome<Returned>, zxmr_core::Error> {
         let ctx = Context { caller, now };
-        self.program.execute(&ctx, ix, self.attestation.as_ref())
+        self.program.execute_checked(&ctx, ix, self.attestation.as_ref(), checked)
     }
 }
 

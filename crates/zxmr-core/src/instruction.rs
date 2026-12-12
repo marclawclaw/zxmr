@@ -392,6 +392,31 @@ impl Program {
         instruction: Instruction,
         attestation: Option<&Attestation>,
     ) -> Result<Outcome<Returned>, Error> {
+        self.execute_checked(ctx, instruction, attestation, crate::Checked::default())
+    }
+
+    /// [`Program::execute`], taking the proof checks `checked` made away
+    /// from the bridge in place of making them ([`Bridge::set_checked`]).
+    /// The caller must have made them ([`crate::Checked::check`]).
+    pub fn execute_checked(
+        &mut self,
+        ctx: &Context,
+        instruction: Instruction,
+        attestation: Option<&Attestation>,
+        checked: crate::Checked,
+    ) -> Result<Outcome<Returned>, Error> {
+        self.bridge.set_checked(checked);
+        let outcome = self.execute_unchecked(ctx, instruction, attestation);
+        self.bridge.set_checked(crate::Checked::default());
+        outcome
+    }
+
+    fn execute_unchecked(
+        &mut self,
+        ctx: &Context,
+        instruction: Instruction,
+        attestation: Option<&Attestation>,
+    ) -> Result<Outcome<Returned>, Error> {
         let clock = attestation.map(|a| ChainClock {
             config: a.config_hash(),
             tip: a.chain().tip().timestamp.saturating_mul(self.second),

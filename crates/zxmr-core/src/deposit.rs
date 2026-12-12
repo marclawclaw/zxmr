@@ -4,6 +4,7 @@ use zxmr_monero::{
     block::InclusionProof,
     chain::ChainView,
     key_image::KeyImageProof,
+    keys::Address,
     payment::{verify_payment_to_checked, OutputProof, PaidOutput},
     tx::{Tx, TxEvidence},
     wide::mul_div,
@@ -305,7 +306,7 @@ impl Bridge {
         if tx.key_images.iter().any(|ki| self.outputs.contains_key(ki)) {
             return Err(Error::SpendsRegisteredOutput);
         }
-        let paid = verify_payment_to_checked(tx, output, &vault.reserve_address, message)?;
+        let paid = self.payment_to(tx, output, &vault.reserve_address, message)?;
         if paid.amount == 0 {
             return Err(Error::ZeroAmount);
         }
@@ -325,8 +326,27 @@ impl Bridge {
         proof: &KeyImageProof,
     ) -> Result<(), Error> {
         self.key_image_free(vault, key_image)?;
-        proof.verify(one_time_key, key_image)?;
+        if !self.checked.key_image(one_time_key, key_image) {
+            proof.verify(one_time_key, key_image)?;
+        }
         Ok(())
+    }
+
+    /// What `output` of `tx` pays `to` (an address the bridge validated when
+    /// storing it), proven for `message`: from a matching check made away
+    /// from the bridge ([`Bridge::set_checked`]) if there is one, else
+    /// checked here.
+    pub(crate) fn payment_to(
+        &self,
+        tx: &Tx,
+        output: &OutputProof,
+        to: &Address,
+        message: &Hash,
+    ) -> Result<PaidOutput, Error> {
+        match self.checked.payment(&tx.hash, output, to, message) {
+            Some(paid) => Ok(paid),
+            None => Ok(verify_payment_to_checked(tx, output, to, message)?),
+        }
     }
 
     /// Check a key image is neither registered nor seen spent under

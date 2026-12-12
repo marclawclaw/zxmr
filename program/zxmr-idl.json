@@ -109,6 +109,106 @@
           "docs": "What to do with it."
         }
       ]
+    },
+    {
+      "name": "ProveChecks",
+      "tag": 4,
+      "docs": "Run one bridge instruction with its proof checks made off the root:\nsent to an actor of this program other than the root, normally the\ncaller's own private actor in a privacy-preserving transaction, which\nmakes the checks `checks` asks for and sends the root an\n`ExecuteChecked` with the other fields and the results, lending the\ncaller's grant.",
+      "fields": [
+        {
+          "name": "checks",
+          "type": {
+            "vec": {
+              "defined": "CheckRequest"
+            }
+          },
+          "docs": "The checks to make."
+        },
+        {
+          "name": "caller",
+          "type": "account_id",
+          "docs": "The caller; it signs, its actor under this program marked."
+        },
+        {
+          "name": "now",
+          "type": "u64",
+          "docs": "The LEZ time (milliseconds) when the proof is made: the root's\nrun is valid in `[now, now + MAX_PROVING_SKEW)`."
+        },
+        {
+          "name": "ix",
+          "type": {
+            "vec": "u8"
+          },
+          "docs": "Borsh of a `zxmr_core::Instruction`."
+        },
+        {
+          "name": "claims",
+          "type": {
+            "vec": {
+              "defined": "Claim"
+            }
+          },
+          "docs": "The records the instruction uses, in key order."
+        },
+        {
+          "name": "attestation",
+          "type": {
+            "option": {
+              "defined": "AttestationClaims"
+            }
+          },
+          "docs": "The state of the market's attestation the instruction uses, if\nany: checked with an `AttestationMessage::Expect` to the\nattestation program the market names. Ignored, and not checked,\nif the instruction did not consult one."
+        }
+      ]
+    },
+    {
+      "name": "ExecuteChecked",
+      "tag": 5,
+      "docs": "`Execute` taking the proof checks made by an actor of this program\n(`ProveChecks`) in place of making them. The root takes it only from\nan actor of its own program, never from the transaction's author.",
+      "fields": [
+        {
+          "name": "caller",
+          "type": "account_id",
+          "docs": "The caller (its grant lent by the sender)."
+        },
+        {
+          "name": "now",
+          "type": "u64",
+          "docs": "The LEZ time (milliseconds) the proof was made at."
+        },
+        {
+          "name": "ix",
+          "type": {
+            "vec": "u8"
+          },
+          "docs": "Borsh of a `zxmr_core::Instruction`."
+        },
+        {
+          "name": "claims",
+          "type": {
+            "vec": {
+              "defined": "Claim"
+            }
+          },
+          "docs": "The records the instruction uses, in key order."
+        },
+        {
+          "name": "attestation",
+          "type": {
+            "option": {
+              "defined": "AttestationClaims"
+            }
+          },
+          "docs": "The state of the market's attestation the instruction uses, if\nany: checked with an `AttestationMessage::Expect` to the\nattestation program the market names. Ignored, and not checked,\nif the instruction did not consult one."
+        },
+        {
+          "name": "checked",
+          "type": {
+            "defined": "Checked"
+          },
+          "docs": "The checks made."
+        }
+      ]
     }
   ],
   "types": [
@@ -194,6 +294,332 @@
             }
           },
           "docs": "The records used, in strictly increasing key order."
+        }
+      ]
+    },
+    {
+      "name": "TxEvidence",
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "pruned_tx",
+          "type": {
+            "vec": "u8"
+          },
+          "docs": "The pruned transaction: prefix and RingCT base."
+        },
+        {
+          "name": "prunable_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "Keccak-256 of the prunable RingCT data."
+        }
+      ]
+    },
+    {
+      "name": "OutputProof",
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "index",
+          "type": "u32",
+          "docs": "The output's index in the transaction."
+        },
+        {
+          "name": "tx_pubkey",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The transaction public key used for the output."
+        },
+        {
+          "name": "derivation",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "`rA = aR`."
+        },
+        {
+          "name": "by_receiver",
+          "type": "bool",
+          "docs": "Proven by the recipient with its view key."
+        },
+        {
+          "name": "c",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The equality proof's challenge."
+        },
+        {
+          "name": "s",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The equality proof's response."
+        }
+      ]
+    },
+    {
+      "name": "Address",
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "spend",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The public spend key."
+        },
+        {
+          "name": "view",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The public view key."
+        },
+        {
+          "name": "subaddress",
+          "type": "bool",
+          "docs": "Whether this is a subaddress."
+        }
+      ]
+    },
+    {
+      "name": "KeyImageProof",
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "c",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The challenge."
+        },
+        {
+          "name": "r",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The response."
+        }
+      ]
+    },
+    {
+      "name": "PaidOutput",
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "index",
+          "type": "u32",
+          "docs": "The output's index in the transaction."
+        },
+        {
+          "name": "one_time_key",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The one-time output key."
+        },
+        {
+          "name": "amount",
+          "type": "u64",
+          "docs": "The amount, in piconero."
+        }
+      ]
+    },
+    {
+      "name": "CheckRequest",
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "Payment",
+          "fields": [
+            {
+              "name": "tx",
+              "type": {
+                "defined": "TxEvidence"
+              }
+            },
+            {
+              "name": "output",
+              "type": {
+                "defined": "OutputProof"
+              }
+            },
+            {
+              "name": "to",
+              "type": {
+                "defined": "Address"
+              }
+            },
+            {
+              "name": "message",
+              "type": {
+                "array": [
+                  "u8",
+                  32
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "KeyImage",
+          "fields": [
+            {
+              "name": "one_time_key",
+              "type": {
+                "array": [
+                  "u8",
+                  32
+                ]
+              }
+            },
+            {
+              "name": "key_image",
+              "type": {
+                "array": [
+                  "u8",
+                  32
+                ]
+              }
+            },
+            {
+              "name": "proof",
+              "type": {
+                "defined": "KeyImageProof"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "CheckedPayment",
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "tx",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The transaction's hash."
+        },
+        {
+          "name": "output",
+          "type": {
+            "defined": "OutputProof"
+          },
+          "docs": "The output proof."
+        },
+        {
+          "name": "to",
+          "type": {
+            "defined": "Address"
+          },
+          "docs": "The address paid."
+        },
+        {
+          "name": "message",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The message the proof is made for."
+        },
+        {
+          "name": "paid",
+          "type": {
+            "defined": "PaidOutput"
+          },
+          "docs": "What the output pays."
+        }
+      ]
+    },
+    {
+      "name": "CheckedKeyImage",
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "one_time_key",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "The output's one-time key."
+        },
+        {
+          "name": "key_image",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          },
+          "docs": "Its key image."
+        }
+      ]
+    },
+    {
+      "name": "Checked",
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "payments",
+          "type": {
+            "vec": {
+              "defined": "CheckedPayment"
+            }
+          },
+          "docs": "Payment proofs checked."
+        },
+        {
+          "name": "key_images",
+          "type": {
+            "vec": {
+              "defined": "CheckedKeyImage"
+            }
+          },
+          "docs": "Key image proofs checked."
         }
       ]
     }

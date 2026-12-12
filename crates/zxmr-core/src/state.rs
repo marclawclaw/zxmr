@@ -86,6 +86,11 @@ pub struct Bridge {
     #[borsh(skip)]
     #[serde(skip)]
     pub(crate) consulted: Cell<Option<Hash>>,
+    /// Proof checks made away from the bridge for this run
+    /// ([`Bridge::set_checked`]).
+    #[borsh(skip)]
+    #[serde(skip)]
+    pub(crate) checked: crate::Checked,
 }
 
 /// What a spend that was justified did, so that it can be undone if its block
@@ -267,6 +272,7 @@ impl Bridge {
             folded: BTreeMap::new(),
             clock: None,
             consulted: Cell::new(None),
+            checked: crate::Checked::default(),
         }
     }
 
@@ -532,6 +538,16 @@ impl Bridge {
     /// deadline runs. [`crate::Program`] sets it from the attestation's state.
     pub fn set_clock(&mut self, clock: Option<ChainClock>) {
         self.clock = clock;
+    }
+
+    /// Set the proof checks made away from the bridge that the next
+    /// instructions may use in place of making them ([`crate::checked`]):
+    /// a payment proof whose transaction, output proof, address and message
+    /// all match, a key image proof whose one-time key and key image match.
+    /// Everything else an instruction checks, it still checks. The caller
+    /// must have made them ([`crate::Checked::check`]).
+    pub fn set_checked(&mut self, checked: crate::Checked) {
+        self.checked = checked;
     }
 
     /// The attestation program the instructions since the last settle

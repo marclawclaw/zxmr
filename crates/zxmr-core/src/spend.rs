@@ -6,7 +6,7 @@ use zxmr_monero::{
     block::InclusionProof,
     chain::{BlockStatus, ChainView},
     key_image::KeyImageProof,
-    payment::{verify_payment_to_checked, OutputProof},
+    payment::OutputProof,
     tx::TxEvidence,
     wide::mul_div,
     Hash,
@@ -419,7 +419,7 @@ impl Bridge {
                 if r.vault != vault {
                     return Err(Error::WrongVault);
                 }
-                let out = verify_payment_to_checked(tx, output, &r.address, &message)?;
+                let out = self.payment_to(tx, output, &r.address, &message)?;
                 if out.amount != r.amount {
                     return Err(Error::WrongAmount);
                 }
@@ -434,14 +434,14 @@ impl Bridge {
                     return Err(Error::WrongStatus);
                 };
                 let dest = self.vault_ref(to)?;
-                let out = verify_payment_to_checked(tx, output, &dest.reserve_address, &message)?;
+                let out = self.payment_to(tx, output, &dest.reserve_address, &message)?;
                 if out.amount != h.amount {
                     return Err(Error::WrongAmount);
                 }
                 (out, ProvenUse::Handover { id, to })
             }
             SpendOutputUse::Change => {
-                let out = verify_payment_to_checked(tx, output, &v.reserve_address, &message)?;
+                let out = self.payment_to(tx, output, &v.reserve_address, &message)?;
                 (out, ProvenUse::Change { key_image: None })
             }
         };
