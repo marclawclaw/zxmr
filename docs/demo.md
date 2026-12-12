@@ -84,10 +84,13 @@ and wallet module, with the reserve wallet open (it opens it if another is):
   `OpenJustification`, a `ClaimSpendOutput` for the payment and for the
   change, `RegisterChangeKeyImage`, `SettleJustification`.
 
-So a redemption asked for in the app is paid in the round after its block
-(within an interval), the XMR is in the payout wallet a block later and
-spendable after Monero's 10, and the redemption is `Paid` about three
-rounds (a minute) after the payment. A failed duty is logged in
+So a redemption asked for in the app is paid in the next round (within an
+interval), or, while the reserve's last change is younger than Monero's 10
+blocks, once it unlocks (up to about 3 minutes at 20 s a block; the log says
+"not enough money"); the XMR is in the payout wallet a block later and
+spendable after 10, and the redemption is `Paid` about three rounds (a
+minute) after the payment. Measured on a second stack: asked at 11:10:54,
+paid at 11:13:06 (the change unlocking), justified at 11:14:14. A failed duty is logged in
 `run/relay.log` and tried again next round. The reserve must have an
 unlocked output that covers the payment and the fee: the run leaves one of
 about 1 XMR.
