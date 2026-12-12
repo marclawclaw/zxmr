@@ -208,8 +208,9 @@ real build says "not available yet" where these would go; the fixture
 7. **The wallet's side, packaged.** The backend module depends on
    marclawclaw's `monero_wallet_backend` fork (branch `automation`), in no
    catalogue yet, and the intents need the Monero wallet app from
-   marclawclaw's `zxmr-intents` branch, installed beside this app. Without
-   them, pay from any wallet and prove it with the txid and its key.
+   marclawclaw's `zxmr-intents` branch, installed beside this app (`nix run
+   ./ui` opens it). Without them, pay from any wallet and prove it with the
+   txid and its key.
 8. **Adding the token to a LEZ wallet.** No intent for it: Copy all as JSON
    instead.
 9. **Owner and curator actions** (deposit terms, collateral, closing,
@@ -255,10 +256,22 @@ nix flake check ./ui            # the same, as a check
 needs: `monero_attestation_module` (logos-monero-attestation v0.3.1, a
 `module/flake.nix` input) and `tor_module` included (the flakes name it for
 `monero_node_module`, whose flake does not publish its dependencies). It also
-opens the **LEZ Wallet** app (logos-execution-zone-wallet-ui 1.4.1, built on
-`zxmr_module`'s `lez_core`): `zxmr_module` signs through `lez_core`, which
-signs with the wallet that app opens. A local nix build needs a working host
-store.
+opens two wallet apps beside it:
+
+- the **LEZ Wallet** app (logos-execution-zone-wallet-ui 1.4.1, built on
+  `zxmr_module`'s `lez_core`): `zxmr_module` signs through `lez_core`, which
+  signs with the wallet that app opens;
+- the **Monero Wallet** app (marclawclaw/logos-monero-wallet-ui, branch
+  `zxmr-intents` at 2cfcdc0), which answers the backend's intents (pay a
+  deposit, Choose in my Monero wallet, a transaction key). It is built here
+  from its source on this app's `monero_wallet_backend` (the fork's
+  `automation` branch, 0.2.1), so the run has one backend and one wallet
+  core. Its metadata asks for `monero_wallet_core_module` `~0.2.1`
+  (logos-co's numbering) and Basecamp refuses its backend on that range, so
+  `flake.nix` sets the range to the fork's core version (0.0.2); the app
+  calls only `monero_wallet_backend`, never the core.
+
+A local nix build needs a working host store.
 
 ### Against a local devnet
 
@@ -270,20 +283,34 @@ With a LEZ sequencer, the bridge deployed and a regtest monerod (as
    the devnet wallet's storage file (`run/lez-wallet/storage.json`) and
    config file (`run/lez-wallet/wallet_config.json`, which names the
    sequencer), password empty; *Open Wallet*. Use a copy: the app saves to
-   it. One wallet per `lez_core`: to switch, restart Basecamp.
+   it. One wallet per `lez_core`: to switch, restart Basecamp. After a
+   restart the app remembers the files and asks only *Unlock*; until then
+   zXMR's pages say "the program is not initialized".
 2. **zXMR** tab, **Settings**: network `regtest`, the bridge program id
-   (`programs.zxmr`), your LEZ account (`account`, the wallet's) and the
-   attestation program (`programs.attestation`); *Save*.
+   (`programs.zxmr`), your LEZ account (`account`, the wallet's), the
+   attestation program (`programs.attestation`) and each program's image id
+   (`zxmrModuleConfig.expectedImageId`,
+   `attestationModuleConfig.expectedImageId`); *Save*.
 3. Same page, **Monero node**: the devnet's monerod (`monerod`, e.g.
    `http://127.0.0.1:28081`), *Use this node*; it says *Reached: height N*.
    In a fresh data dir `monero_node_module` has no regtest node at all
    ("network not configured: regtest") until this is set.
 4. ⟳ (or any page): Markets lists the bridge's markets.
-
-The Monero wallets (`reserve`, `depositor`) are the Monero wallet app's,
-which `nix run ./ui` does not open: copy them into
-`<data dir>/module_data/monero_wallet_core_module/<id>/wallets/` for
-`zxmr_module`'s own wallet calls.
+5. **Monero Wallet** tab: the devnet's wallets (`depositor`, which pays
+   deposits, and `reserve`, the operator's) are files to copy, with their
+   `.keys`, into
+   `<data dir>/module_data/monero_wallet_core_module/<id>/wallets/` (`<id>`
+   is the one directory there, made when Basecamp first starts; restart
+   Basecamp or reopen the app after copying). In the app, pick **regtest**
+   in the network chip while no wallet is open, then *Open* on `depositor`,
+   password `pw` (demo-up's). The app reaches the node set in step 3: its
+   node settings and zXMR's *Monero node* are the same `monero_node_module`
+   entry for the network, so one setting serves both. The chip says
+   *REGTEST · SYNCED* and Balance shows the wallet's XMR.
+6. Paying a deposit (My deposits, *Pay from my Monero wallet*) and Redeem's
+   *Choose in my Monero wallet* now open Basecamp's *Use this app?* chooser,
+   then the Monero Wallet's sheet: review and send for a deposit, *Share an
+   address* for a redemption (the address lands in zXMR's field).
 
 A second Basecamp beside one on the display: offscreen, with its own data
 dir, inspector port and config dir (the LEZ Wallet app keeps its last wallet

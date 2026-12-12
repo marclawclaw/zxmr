@@ -33,6 +33,15 @@
       url = "github:logos-blockchain/logos-execution-zone-wallet-ui/1e5362ec0679562e7a07f5542e2cd2dcfba7a013";
       inputs.lez_core.follows = "zxmr_module/lez_core";
     };
+    # The Monero wallet app, opened next to zXMR by `nix run`: it answers the
+    # intents the backend raises (unlock, review_send, tx_key,
+    # receive_address, accounts.manage). marclawclaw's branch zxmr-intents at
+    # 2cfcdc0, the last on backend 0.2.1: its source only, built below on
+    # this app's monero_wallet_backend, so the run has one backend.
+    monero_wallet_ui = {
+      url = "github:marclawclaw/logos-monero-wallet-ui/2cfcdc08bd7ab3b5147e557aceb8d1328b991084";
+      flake = false;
+    };
     # contracts/intents.lidl, for the backend's modules().bind_intents(): the
     # file only, so nothing of intents_module is built or bundled.
     logos-intents-module = {
@@ -47,7 +56,7 @@
     };
   };
 
-  outputs = inputs@{ logos-module-builder, logos-design-system, lez_wallet_ui, ... }:
+  outputs = inputs@{ logos-module-builder, logos-design-system, lez_wallet_ui, monero_wallet_ui, ... }:
     let
       module = logos-module-builder.lib.mkLogosQmlModule {
         src = ./.;
@@ -104,15 +113,52 @@
         '';
       linux = lib.filterAttrs (system: _: lib.hasSuffix "-linux" system) module.packages;
 
+      # The Monero wallet app on this app's backend (f453deb, 0.2.1, branch
+      # automation) and so on its wallet core, marclawclaw's fork 0.0.2. The
+      # app's metadata asks for the core at ~0.2.1 (logos-co's), and Basecamp
+      # refuses its backend module on that range; the app never calls the core
+      # itself (only monero_wallet_backend), so the range is the fork's here.
+      moneroWalletUiSrc =
+        let
+          meta = builtins.fromJSON (builtins.readFile "${monero_wallet_ui}/metadata.json");
+          coreVersion = (builtins.fromJSON (builtins.readFile
+            "${inputs.monero_wallet_backend.inputs.monero_wallet_core_module}/metadata.json")).version;
+          patched = meta // {
+            dependencies = map
+              (d: if d.name == "monero_wallet_core_module" then d // { version = "~${coreVersion}"; } else d)
+              meta.dependencies;
+          };
+        in
+        builtins.toFile "metadata.json" (builtins.toJSON patched);
+      moneroWalletUi = system:
+        let
+          pkgs = logos-module-builder.inputs.nixpkgs.legacyPackages.${system};
+          src = pkgs.runCommand "monero-wallet-ui-src" { } ''
+            cp -r ${monero_wallet_ui} $out
+            chmod -R u+w $out
+            cp ${moneroWalletUiSrc} $out/metadata.json
+          '';
+        in
+        (logos-module-builder.lib.mkLogosQmlModule {
+          inherit src;
+          configFile = moneroWalletUiSrc;
+          flakeInputs = {
+            inherit logos-module-builder;
+            inherit (inputs) monero_wallet_backend monero_node_module logos-intents-module;
+            monero_wallet_core_module = inputs.monero_wallet_backend.inputs.monero_wallet_core_module;
+          };
+        }).packages.${system}.install;
+
       # `nix run`: Basecamp with zXMR, as the builder runs it, and the LEZ
-      # wallet app next to it (Basecamp's `--module`, repeatable).
+      # and Monero wallet apps next to it (Basecamp's `--module`, repeatable).
       run = system:
         let pkgs = logos-module-builder.inputs.nixpkgs.legacyPackages.${system};
         in {
           type = "app";
           program = "${pkgs.writeShellScript "zxmr-basecamp" ''
             exec ${module.apps.${system}.default.program} \
-              --module ${lez_wallet_ui.packages.${system}.install} "$@"
+              --module ${lez_wallet_ui.packages.${system}.install} \
+              --module ${moneroWalletUi system} "$@"
           ''}";
         };
     in
