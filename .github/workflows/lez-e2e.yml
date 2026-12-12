@@ -17,6 +17,7 @@ on:
       - crates/**
       - module/**
       - tools/install-monero.sh
+      - tools/lez-build.sh
       - .github/workflows/lez-e2e.yml
   workflow_dispatch:
 
@@ -25,8 +26,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # tools/lez-build.sh's pins, named here for the cache keys.
   LEZ_TAG: v0.4.1
-  # lez-programs' refactor/lez-v0.4.x, as program/Makefile names it.
   LEZ_PROGRAMS_REV: 73b901efa04129614f659b60445b2a787d6b6e6a
   ATTESTATION_TAG: v0.1.0
 
@@ -51,18 +52,13 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
+      - uses: actions/checkout@v4
+        if: steps.cache.outputs.cache-hit != 'true'
       - name: Build sequencer_service and wallet
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -q && sudo apt-get install -yq libpcsclite-dev libclang-dev
-          git clone -q --depth 1 --branch "$LEZ_TAG" https://github.com/logos-blockchain/logos-execution-zone.git "$RUNNER_TEMP/lez"
-          cd "$RUNNER_TEMP/lez"
-          cargo build --release --locked -p sequencer_service -p wallet --features sequencer_service/standalone
-          mkdir -p ~/lez/bin ~/lez/src/lez/sequencer/service/networks ~/lez/src/lez/wallet/configs/debug
-          cp target/release/sequencer_service target/release/wallet ~/lez/bin/
-          strip ~/lez/bin/*
-          cp lez/sequencer/service/networks/local.json ~/lez/src/lez/sequencer/service/networks/
-          cp lez/wallet/configs/debug/wallet_config.json ~/lez/src/lez/wallet/configs/debug/
+          tools/lez-build.sh lez ~/lez "$RUNNER_TEMP/work"
       - run: ls -l ~/lez/bin && du -sh ~/lez
 
   guests:
@@ -112,29 +108,13 @@ jobs:
           "$HOME/.risc0/bin/rzup" install cargo-risczero 3.1.0
       - name: zxmr.bin
         if: steps.zxmr.outputs.cache-hit != 'true'
-        working-directory: program
-        run: |
-          cargo build --release --locked -p zxmr-methods
-          mkdir -p ~/guests/zxmr
-          cp target/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/zxmr.bin ~/guests/zxmr/
+        run: tools/lez-build.sh zxmr ~/guests/zxmr "$RUNNER_TEMP/work"
       - name: attestation.bin (logos-monero-attestation ${{ env.ATTESTATION_TAG }})
         if: steps.attestation.outputs.cache-hit != 'true'
-        run: |
-          git clone -q --depth 1 --branch "$ATTESTATION_TAG" https://github.com/marclawclaw/logos-monero-attestation "$RUNNER_TEMP/att"
-          cd "$RUNNER_TEMP/att/program"
-          cargo build --release --locked -p monero-attestation-methods
-          mkdir -p ~/guests/attestation
-          cp target/riscv-guest/monero-attestation-methods/monero-attestation-guest/riscv32im-risc0-zkvm-elf/release/attestation.bin ~/guests/attestation/
+        run: tools/lez-build.sh attestation ~/guests/attestation "$RUNNER_TEMP/work"
       - name: token.bin and ata.bin (lez-programs)
         if: steps.tokens.outputs.cache-hit != 'true'
-        run: |
-          git init -q "$RUNNER_TEMP/lp" && cd "$RUNNER_TEMP/lp"
-          git fetch -q --depth 1 https://github.com/logos-blockchain/lez-programs.git "$LEZ_PROGRAMS_REV"
-          git checkout -q FETCH_HEAD
-          cargo build --release --locked -p token-methods -p ata-methods
-          mkdir -p ~/guests/tokens
-          cp target/riscv-guest/token-methods/token-guest/riscv32im-risc0-zkvm-elf/release/token.bin \
-            target/riscv-guest/ata-methods/ata-guest/riscv32im-risc0-zkvm-elf/release/ata.bin ~/guests/tokens/
+        run: tools/lez-build.sh tokens ~/guests/tokens "$RUNNER_TEMP/work"
       - name: Guests
         run: |
           ls -l ~/guests/*/
@@ -161,13 +141,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Build zxmr_smoke
         if: steps.cache.outputs.cache-hit != 'true'
-        working-directory: program
-        env:
-          RISC0_SKIP_BUILD: "1"
         run: |
           sudo apt-get update -q && sudo apt-get install -yq libpcsclite-dev libclang-dev
-          cargo build --release --locked -p zxmr-smoke
-          mkdir -p ~/smoke && cp target/release/zxmr_smoke ~/smoke/ && strip ~/smoke/zxmr_smoke
+          tools/lez-build.sh smoke ~/smoke "$RUNNER_TEMP/work"
       - run: ls -l ~/smoke
 
   e2e:
@@ -259,6 +235,13 @@ jobs:
           ATTESTATION_BIN=$HOME/guests/attestation/attestation.bin \
           TOKEN_BIN=$HOME/guests/tokens/token.bin ATA_BIN=$HOME/guests/tokens/ata.bin \
           TMPDIR=$RUNNER_TEMP module/e2e/logosctl.sh
+      - name: The modules, for tools/demo-up.sh
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-lgx
+          path: ~/e2e/
+          retention-days: 30
       - name: Logs
         if: always()
         uses: actions/upload-artifact@v4

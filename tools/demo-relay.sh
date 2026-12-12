@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# The demo's relayer (tools/demo-up.sh starts it): every INTERVAL seconds it
+# mines a regtest block to the depositor and has monero_attestation_module
+# relay the new headers to the attestation (Unchecked: no proof of work), so
+# the attestation's clock and confirmations keep up with Monero.
+#
+# Usage: tools/demo-relay.sh <run dir> [INTERVAL]
+set -uo pipefail
+
+run=${1:?run dir}
+interval=${2:-20}
+j() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$run/demo.json" "$1"; }
+monerod=$(j 'd["monerod"]')
+addr=$(j 'd["moneroWallets"]["depositor"]["address"]')
+ctl=$(j 'd["logosctl"]')
+export LOGOSCTL_CONFIG_DIR HOME
+LOGOSCTL_CONFIG_DIR=$(j 'd["logosctlConfigDir"]')
+HOME=$(j 'd["home"]')
+
+while true; do
+  curl -fsS "$monerod/json_rpc" -H 'content-type: application/json' \
+    -d "{\"jsonrpc\":\"2.0\",\"id\":\"0\",\"method\":\"generateblocks\",\"params\":{\"amount_of_blocks\":1,\"wallet_address\":\"$addr\"}}" \
+    > /dev/null || echo "$(date -Is) mining failed"
+  out=$("$ctl" --json --timeout 600000 call monero_attestation_module relay 50 2>&1)
+  echo "$(date -Is) relay: $out"
+  sleep "$interval"
+done
