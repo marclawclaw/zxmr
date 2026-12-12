@@ -1,0 +1,270 @@
+name: LEZ e2e
+
+# zxmr_module end to end on a local LEZ v0.4.1 sequencer: module/e2e/logosctl.sh
+# with ZXMR_E2E_LEZ=1, as module/README.md runs it locally. The sequencer
+# (standalone, no Bedrock) and LEZ's wallet are built from source, the four
+# guests (the bridge, logos-monero-attestation v0.1.0's attestation,
+# lez-programs' token and ATA) locally with risc0's toolchain, and
+# zxmr_smoke; each is cached on what it is built from, so a run that changes
+# none of them only runs the script. The modules are built as the CI
+# workflow's logosctl job builds them, under the same cache keys.
+
+on:
+  push:
+    branches: [master, spike/lez-ci]
+    paths:
+      - program/**
+      - crates/**
+      - module/**
+      - tools/install-monero.sh
+      - .github/workflows/lez-e2e.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  LEZ_TAG: v0.4.1
+  # lez-programs' refactor/lez-v0.4.x, as program/Makefile names it.
+  LEZ_PROGRAMS_REV: 73b901efa04129614f659b60445b2a787d6b6e6a
+  ATTESTATION_TAG: v0.1.0
+
+jobs:
+  lez:
+    # sequencer_service (--features standalone) and the wallet CLI, with the
+    # two configs the script reads from a LEZ checkout.
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - id: key
+        run: echo "key=lez-bin-${{ env.LEZ_TAG }}-standalone-${{ runner.os }}-1" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/lez
+          key: ${{ steps.key.outputs.key }}
+      - name: Disk space for the build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Build sequencer_service and wallet
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq libpcsclite-dev libclang-dev
+          git clone -q --depth 1 --branch "$LEZ_TAG" https://github.com/logos-blockchain/logos-execution-zone.git "$RUNNER_TEMP/lez"
+          cd "$RUNNER_TEMP/lez"
+          cargo build --release --locked -p sequencer_service -p wallet --features sequencer_service/standalone
+          mkdir -p ~/lez/bin ~/lez/src/lez/sequencer/service/networks ~/lez/src/lez/wallet/configs/debug
+          cp target/release/sequencer_service target/release/wallet ~/lez/bin/
+          strip ~/lez/bin/*
+          cp lez/sequencer/service/networks/local.json ~/lez/src/lez/sequencer/service/networks/
+          cp lez/wallet/configs/debug/wallet_config.json ~/lez/src/lez/wallet/configs/debug/
+      - run: ls -l ~/lez/bin && du -sh ~/lez
+
+  guests:
+    # The bridge's guest (program/), logos-monero-attestation's attestation
+    # guest and lez-programs' token and ATA guests, built locally with risc0's
+    # toolchain (no Docker), as program/README.md builds them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      zxmr: ${{ steps.key.outputs.zxmr }}
+      attestation: ${{ steps.key.outputs.attestation }}
+      tokens: ${{ steps.key.outputs.tokens }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - id: key
+        run: |
+          echo "zxmr=guest-zxmr-${{ runner.os }}-${{ hashFiles('program/methods/**', 'program/zxmr_program_types/**', 'program/vendor/**', 'crates/zxmr-core/**') }}" >> "$GITHUB_OUTPUT"
+          echo "attestation=guest-attestation-${{ env.ATTESTATION_TAG }}-${{ runner.os }}-1" >> "$GITHUB_OUTPUT"
+          echo "tokens=guest-token-ata-${{ env.LEZ_PROGRAMS_REV }}-${{ runner.os }}-1" >> "$GITHUB_OUTPUT"
+      - id: zxmr
+        uses: actions/cache@v4
+        with:
+          path: ~/guests/zxmr
+          key: ${{ steps.key.outputs.zxmr }}
+      - id: attestation
+        uses: actions/cache@v4
+        with:
+          path: ~/guests/attestation
+          key: ${{ steps.key.outputs.attestation }}
+      - id: tokens
+        uses: actions/cache@v4
+        with:
+          path: ~/guests/tokens
+          key: ${{ steps.key.outputs.tokens }}
+      - name: risc0 toolchain
+        if: steps.zxmr.outputs.cache-hit != 'true' || steps.attestation.outputs.cache-hit != 'true' || steps.tokens.outputs.cache-hit != 'true'
+        # rzup asks GitHub's API for releases: authenticated, or the shared
+        # runner IP's anonymous limit fails it.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL https://risczero.com/install | bash
+          echo "$HOME/.risc0/bin" >> "$GITHUB_PATH"
+          "$HOME/.risc0/bin/rzup" install rust 1.94.1
+          "$HOME/.risc0/bin/rzup" install cpp 2024.1.5
+          "$HOME/.risc0/bin/rzup" install cargo-risczero 3.1.0
+      - name: zxmr.bin
+        if: steps.zxmr.outputs.cache-hit != 'true'
+        working-directory: program
+        run: |
+          cargo build --release --locked -p zxmr-methods
+          mkdir -p ~/guests/zxmr
+          cp target/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/zxmr.bin ~/guests/zxmr/
+      - name: attestation.bin (logos-monero-attestation ${{ env.ATTESTATION_TAG }})
+        if: steps.attestation.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 --branch "$ATTESTATION_TAG" https://github.com/marclawclaw/logos-monero-attestation "$RUNNER_TEMP/att"
+          cd "$RUNNER_TEMP/att/program"
+          cargo build --release --locked -p monero-attestation-methods
+          mkdir -p ~/guests/attestation
+          cp target/riscv-guest/monero-attestation-methods/monero-attestation-guest/riscv32im-risc0-zkvm-elf/release/attestation.bin ~/guests/attestation/
+      - name: token.bin and ata.bin (lez-programs)
+        if: steps.tokens.outputs.cache-hit != 'true'
+        run: |
+          git init -q "$RUNNER_TEMP/lp" && cd "$RUNNER_TEMP/lp"
+          git fetch -q --depth 1 https://github.com/logos-blockchain/lez-programs.git "$LEZ_PROGRAMS_REV"
+          git checkout -q FETCH_HEAD
+          cargo build --release --locked -p token-methods -p ata-methods
+          mkdir -p ~/guests/tokens
+          cp target/riscv-guest/token-methods/token-guest/riscv32im-risc0-zkvm-elf/release/token.bin \
+            target/riscv-guest/ata-methods/ata-guest/riscv32im-risc0-zkvm-elf/release/ata.bin ~/guests/tokens/
+      - name: Guests
+        run: |
+          ls -l ~/guests/*/
+          { echo '| guest | sha256 |'; echo '|---|---|'
+            for f in ~/guests/*/*.bin; do echo "| $(basename "$f") | $(sha256sum "$f" | cut -c1-64) |"; done; } >> "$GITHUB_STEP_SUMMARY"
+
+  smoke:
+    # zxmr_smoke (program/smoke): `setup` deploys and initializes what the
+    # modules cannot.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        run: echo "key=zxmr-smoke-${{ runner.os }}-${{ hashFiles('program/Cargo.lock', 'program/**/Cargo.toml', 'program/smoke/**', 'program/zxmr_program_core/**', 'program/zxmr_program_types/**', 'crates/zxmr-core/**') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/smoke
+          key: ${{ steps.key.outputs.key }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build zxmr_smoke
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: program
+        env:
+          RISC0_SKIP_BUILD: "1"
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq libpcsclite-dev libclang-dev
+          cargo build --release --locked -p zxmr-smoke
+          mkdir -p ~/smoke && cp target/release/zxmr_smoke ~/smoke/ && strip ~/smoke/zxmr_smoke
+      - run: ls -l ~/smoke
+
+  e2e:
+    # module/e2e/logosctl.sh with ZXMR_E2E_LEZ=1: the Monero part as the CI
+    # workflow's logosctl job runs it, then the LEZ part on the sequencer.
+    needs: [lez, guests, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/lez
+          key: ${{ needs.lez.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/guests/zxmr
+          key: ${{ needs.guests.outputs.zxmr }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/guests/attestation
+          key: ${{ needs.guests.outputs.attestation }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/guests/tokens
+          key: ${{ needs.guests.outputs.tokens }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/smoke
+          key: ${{ needs.smoke.outputs.key }}
+          fail-on-cache-miss: true
+      # The modules, as ci.yml's logosctl job builds and caches them (same keys).
+      - name: zxmr_module (cache)
+        id: zxmr
+        uses: actions/cache@v4
+        with:
+          path: ~/e2e/zxmr
+          key: e2e-lgx-${{ runner.os }}-zxmr-${{ hashFiles('module/flake.lock', 'module/flake.nix', 'module/metadata.json', 'module/CMakeLists.txt', 'module/rust-lib/Cargo.*', 'module/rust-lib/src/**') }}
+      - name: monero_attestation_module (cache)
+        id: attestation
+        uses: actions/cache@v4
+        with:
+          path: ~/e2e/attestation
+          key: e2e-lgx-${{ runner.os }}-attestation-${{ hashFiles('module/flake.lock') }}
+      - name: logosctl 0.4.0 (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/zxmr-e2e
+          key: logosctl-0.4.0-${{ runner.os }}
+      - if: steps.zxmr.outputs.cache-hit != 'true' || steps.attestation.outputs.cache-hit != 'true'
+        uses: cachix/install-nix-action@v31
+      - name: Build monero_attestation_module
+        if: steps.attestation.outputs.cache-hit != 'true'
+        run: |
+          rev=$(python3 -c 'import json; print(json.load(open("module/flake.lock"))["nodes"]["monero_attestation_module"]["locked"]["rev"])')
+          nix build "github:marclawclaw/logos-monero-attestation/$rev?dir=module#lgx-portable" --accept-flake-config -o attestation-out
+          mkdir -p ~/e2e/attestation && cp attestation-out/*.lgx ~/e2e/attestation/monero_attestation_module.lgx
+      - name: Build zxmr_module
+        if: steps.zxmr.outputs.cache-hit != 'true'
+        run: |
+          nix build ./module#lgx-portable -o zxmr-out
+          mkdir -p ~/e2e/zxmr && cp zxmr-out/*.lgx ~/e2e/zxmr/zxmr_module.lgx
+      - name: r0vm (the sequencer and zxmr_smoke execute guests through it)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL https://risczero.com/install | bash
+          "$HOME/.risc0/bin/rzup" install r0vm 3.1.0
+          echo "$HOME/.risc0/bin" >> "$GITHUB_PATH"
+      - run: tools/install-monero.sh "$HOME/monero" && echo "$HOME/monero" >> "$GITHUB_PATH"
+      - name: End to end through logosctl, on the sequencer
+        env:
+          CATALOGS: https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json
+          CATALOG_DOWNLOADS: >-
+            fryorcraken-modules:monero_wallet_core_module:0.0.1
+            fryorcraken-modules:lez_core:0.8.1
+          PACKAGES: ""
+          ZXMR_E2E_LEZ: "1"
+          ZXMR_E2E_KEEP: "1"
+        run: |
+          ATTESTATION_LGX=$HOME/e2e/attestation/monero_attestation_module.lgx \
+          ZXMR_LGX=$HOME/e2e/zxmr/zxmr_module.lgx \
+          SEQUENCER=$HOME/lez/bin/sequencer_service LEZ_WALLET=$HOME/lez/bin/wallet LEZ_SRC=$HOME/lez/src \
+          SMOKE=$HOME/smoke/zxmr_smoke ZXMR_BIN=$HOME/guests/zxmr/zxmr.bin \
+          ATTESTATION_BIN=$HOME/guests/attestation/attestation.bin \
+          TOKEN_BIN=$HOME/guests/tokens/token.bin ATA_BIN=$HOME/guests/tokens/ata.bin \
+          TMPDIR=$RUNNER_TEMP module/e2e/logosctl.sh
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lez-e2e-logs
+          path: |
+            ${{ runner.temp }}/zxmr-e2e.*/*.log
+            ${{ runner.temp }}/zxmr-e2e.*/session/logs/
+          if-no-files-found: ignore
