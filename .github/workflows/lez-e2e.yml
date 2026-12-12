@@ -8,6 +8,12 @@ name: LEZ e2e
 # zxmr_smoke; each is cached on what it is built from, so a run that changes
 # none of them only runs the script. The modules are built as the CI
 # workflow's logosctl job builds them, under the same cache keys.
+#
+# The attestation verifies proofs of work optimistically, by fraud proofs
+# (FraudProof, a devnet's windows): the relayer relays on its own
+# (`autoRelay`), the deposit and the redemption wait for final headers, and
+# a watcher (a second daemon) challenges one false claim
+# (tools/demo-forge.sh) and wins it.
 
 on:
   push:
@@ -18,6 +24,9 @@ on:
       - module/**
       - tools/install-monero.sh
       - tools/lez-build.sh
+      - tools/regtest-history.py
+      - tools/demo-forge.sh
+      - tools/demo-operator.sh
       - .github/workflows/lez-e2e.yml
   workflow_dispatch:
 
@@ -250,4 +259,5 @@ jobs:
           path: |
             ${{ runner.temp }}/zxmr-e2e.*/*.log
             ${{ runner.temp }}/zxmr-e2e.*/session/logs/
+            ${{ runner.temp }}/zxmr-e2e.*/watcher/session/logs/
           if-no-files-found: ignore

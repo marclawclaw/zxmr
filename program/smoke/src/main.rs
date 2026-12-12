@@ -47,6 +47,7 @@
 //! `-` for zxmr and the attestation deploys fresh ones (a program
 //! initializes once).
 
+mod forge;
 mod proven;
 mod setup;
 
@@ -117,6 +118,9 @@ async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "setup") {
         return setup::run(&args[1..]).await;
+    }
+    if args.first().is_some_and(|a| a == "forge") {
+        return forge::run(&args[1..]).await;
     }
     let [zxmr_bin, att_bin, token_bin, ata_bin, payer, rest @ ..] = args.as_slice() else {
         bail!(
