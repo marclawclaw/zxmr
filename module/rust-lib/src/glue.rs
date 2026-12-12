@@ -13,7 +13,10 @@
 //! (marclawclaw's fork, which adds the transaction key, received outputs,
 //! signed key images and spend-key signatures) and `lez_core`. Checkpoints,
 //! relaying and attestation reads are `monero_attestation_module`'s own calls. The wallet's sensitive calls
-//! take its password, which a method passes as `wallet_password`. The payment
+//! take its password, which a method passes as `wallet_password`. With none
+//! given, the wallet calls go to `monero_wallet_backend`'s automation (its
+//! owner's grant to this module on the reserve wallet, made in the Monero
+//! wallet app) when that backend offers `automation_status`. The payment
 //! builders also take a transaction key as an argument (`tx_key`, for a
 //! payment from another wallet): an empty string means "ask the wallet".
 
@@ -22,7 +25,11 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 use zxmr_core::{monero::Hash, DepositTerms, Instruction};
 
-use crate::{view, wallet, Chain, Config, Evidence, Kind, Lez, Payment, ReceivedOutput, Result, Wallet, Zxmr};
+use crate::{
+    view,
+    wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
+    Chain, Config, Evidence, Kind, Lez, Payment, ReceivedOutput, Result, Wallet, Zxmr,
+};
 
 pub trait ZxmrModule: Send + 'static {
     /// Store the module's config: `{ network, programId, stateAccount,
@@ -33,8 +40,19 @@ pub trait ZxmrModule: Send + 'static {
     /// The stored config.
     fn get_config(&mut self) -> String;
     /// Which wallet calls the wallet module offers (all, from marclawclaw's
-    /// fork 0.0.1).
+    /// fork 0.0.1), and whether they can go through `monero_wallet_backend`'s
+    /// automation.
     fn wallet_support(&mut self) -> String;
+    /// The reserve wallet's automation in `monero_wallet_backend`
+    /// (marclawclaw's fork, branch `automation`; testnet only):
+    /// `{ available, module, grants, wallet, error }`. `available`: the
+    /// backend answers `automation_status`; `grants`: this module's, each
+    /// `{ wallet, module, scope, grantedAt, expiresAt, hot, open }`;
+    /// `wallet`: the one its duties use now (the granted wallet that is
+    /// open), or null with `error` saying why. Without automation, the
+    /// duties need the wallet password. Grants are made and revoked in the
+    /// Monero wallet app, never here.
+    fn wallet_automation(&mut self) -> String;
 
     /// The text a reserve wallet signs (wallet RPC `sign`, spend key) to open
     /// a vault in `market` for the configured account.
@@ -138,15 +156,93 @@ impl Chain for ChainClient {
     }
 }
 
-/// `monero_wallet_core_module` (marclawclaw's fork). The calls that reveal
-/// secrets or sign take the password.
+/// How long `monero_wallet_backend` may take for a duty call (one engine
+/// call), and to say whether it has automation at all: a core without the
+/// backend should not hold a proof up for long.
+const BACKEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+const BACKEND_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// `monero_wallet_backend`, called by name. This module does not list it as a
+/// dependency (module/README.md, "Automation": the backend's fork is in no
+/// catalogue yet), so a core without it loads this module as before, and the
+/// wallet calls go to `monero_wallet_core_module` with the password.
+struct BackendClient {
+    timeout: std::time::Duration,
+}
+
+impl Backend for BackendClient {
+    fn call(&self, method: &str, args: &[&str]) -> Result<Value> {
+        let args = Value::Array(args.iter().map(|a| Value::String((*a).to_owned())).collect());
+        let v = logos_rust_sdk::LogosModuleSDK::new()
+            .plugin(BACKEND_MODULE)
+            .call_json_with_timeout(method, &args, self.timeout)
+            .map_err(|e| format!("{BACKEND_MODULE}: {e}"))?;
+        // A Rust module's reply is its JSON string.
+        match v {
+            Value::String(s) => {
+                serde_json::from_str(&s).map_err(|e| format!("{BACKEND_MODULE}.{method}: bad reply {s:?}: {e}"))
+            }
+            v => Ok(v),
+        }
+    }
+}
+
+/// `monero_wallet_backend.automation_status()`'s grants, if it has automation.
+fn automation_status() -> Result<Vec<wallet::Grant>> {
+    let r = BackendClient { timeout: BACKEND_PROBE_TIMEOUT }.call("automation_status", &[])?;
+    wallet::parse_automation_status(&wallet::backend_reply("automation_status", r)?)
+}
+
+/// Where the wallet calls go, chosen at the first one.
+enum Chosen {
+    /// `monero_wallet_core_module`, with the password if one was given.
+    Core,
+    /// `monero_wallet_backend`'s automation, on the wallet granted to this
+    /// module that is open.
+    Backend(BackendWallet<BackendClient>),
+}
+
+/// The wallet: `monero_wallet_core_module` (marclawclaw's fork) when the
+/// caller gave the password; otherwise `monero_wallet_backend`'s automation
+/// when the backend offers `automation_status`, and the core without a
+/// password (which refuses the secrets) when it does not. Chosen at the first
+/// wallet call, so reads and submissions that need no wallet never ask the
+/// backend.
 struct WalletClient {
     password: Option<String>,
+    chosen: std::cell::OnceCell<Result<Chosen>>,
 }
 
 impl WalletClient {
+    fn new(password: Option<String>) -> Self {
+        WalletClient { password, chosen: std::cell::OnceCell::new() }
+    }
+
+    fn chosen(&self) -> Result<&Chosen> {
+        self.chosen.get_or_init(|| self.choose()).as_ref().map_err(Clone::clone)
+    }
+
+    fn choose(&self) -> Result<Chosen> {
+        if self.password.is_some() {
+            return Ok(Chosen::Core);
+        }
+        match automation_status() {
+            Ok(grants) => Ok(Chosen::Backend(BackendWallet {
+                backend: BackendClient { timeout: BACKEND_TIMEOUT },
+                wallet: wallet::duty_wallet(&grants, THIS_MODULE)?,
+            })),
+            // No backend loaded, or one without automation.
+            Err(_) => Ok(Chosen::Core),
+        }
+    }
+
     fn password(&self, what: &str) -> Result<&str> {
-        self.password.as_deref().ok_or_else(|| format!("the wallet password is needed for {what}"))
+        self.password.as_deref().ok_or_else(|| {
+            format!(
+                "the wallet password is needed for {what} (or {THIS_MODULE}'s automation on the reserve wallet, \
+                 granted in the Monero wallet app)"
+            )
+        })
     }
 }
 
@@ -158,27 +254,42 @@ fn wallet_reply(r: std::result::Result<Value, impl std::fmt::Display>) -> Result
 
 impl Wallet for WalletClient {
     fn tx_key(&self, txid: &str) -> Result<Vec<u8>> {
+        if let Chosen::Backend(b) = self.chosen()? {
+            return b.tx_key(txid);
+        }
         let password = self.password("the transaction key")?;
         wallet::parse_tx_key(&wallet_reply(modules().monero_wallet_core_module.reveal_tx_key(password, txid))?)
     }
 
     fn received_outputs(&self) -> Result<Vec<ReceivedOutput>> {
+        if let Chosen::Backend(b) = self.chosen()? {
+            return b.received_outputs();
+        }
         wallet::parse_received_outputs(&wallet_reply(modules().monero_wallet_core_module.received_outputs())?)
     }
 
     fn signed_key_images(&self) -> Result<Vec<(Hash, [u8; 64])>> {
+        if let Chosen::Backend(b) = self.chosen()? {
+            return b.signed_key_images();
+        }
         let password = self.password("the signed key images")?;
         let r = modules().monero_wallet_core_module.export_signed_key_images(password, true);
         wallet::parse_signed_key_images(&wallet_reply(r)?)
     }
 
     fn sign_with_spend_key(&self, address: &str, message: &str) -> Result<String> {
+        if let Chosen::Backend(b) = self.chosen()? {
+            return b.sign_with_spend_key(address, message);
+        }
         let password = self.password("a spend-key signature")?;
         let r = modules().monero_wallet_core_module.sign_message(password, message, address);
         wallet::parse_signature(&wallet_reply(r)?)
     }
 
     fn view_secret(&self) -> Result<Hash> {
+        if let Chosen::Backend(b) = self.chosen()? {
+            return b.view_secret();
+        }
         let password = self.password("the view key")?;
         let r = wallet_reply(modules().monero_wallet_core_module.reveal_view_key(password))?;
         crate::hash(r["viewKey"].as_str().ok_or("no viewKey")?)
@@ -295,7 +406,7 @@ struct ZxmrModuleImpl {
 
 impl ZxmrModuleImpl {
     fn zxmr(&self, password: Option<String>) -> Zxmr<ChainClient, WalletClient, LezClient> {
-        Zxmr { chain: ChainClient, wallet: WalletClient { password }, lez: LezClient, config: self.config.clone() }
+        Zxmr { chain: ChainClient, wallet: WalletClient::new(password), lez: LezClient, config: self.config.clone() }
     }
 
     /// Build an instruction and submit it.
@@ -376,7 +487,27 @@ impl ZxmrModule for ZxmrModuleImpl {
             "receivedOutputs": true,
             "signedKeyImages": true,
             "signWithSpendKey": true,
+            // Without the password, through monero_wallet_backend's automation
+            // when it has it (wallet_automation).
+            "backendAutomation": true,
         }))
+    }
+
+    fn wallet_automation(&mut self) -> String {
+        let status = match automation_status() {
+            Ok(grants) => grants,
+            Err(e) => {
+                return ok(json!({
+                    "available": false, "module": THIS_MODULE, "grants": [], "wallet": null, "error": e,
+                }))
+            }
+        };
+        let mine: Vec<&wallet::Grant> = wallet::grants_for(&status, THIS_MODULE);
+        let (chosen, error) = match wallet::duty_wallet(&status, THIS_MODULE) {
+            Ok(w) => (Value::String(w), Value::Null),
+            Err(e) => (Value::Null, Value::String(e)),
+        };
+        ok(json!({ "available": true, "module": THIS_MODULE, "grants": mine, "wallet": chosen, "error": error }))
     }
 
     fn reserve_message(&mut self, market: u64) -> String {
