@@ -473,6 +473,7 @@ fn module(node: &Rc<Regtest>, wallet: Box<dyn Wallet>, lez: &MemoryLez, who: u8)
             program_id: hex::encode(PROGRAM),
             state_account: String::new(),
             account: hex_account(who),
+            ..Config::default()
         },
     }
 }

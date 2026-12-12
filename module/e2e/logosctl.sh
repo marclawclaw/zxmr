@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # zxmr_module end to end inside a real Logos core: every step is a `logosctl`
 # call into a daemon that loads zxmr_module with monero_attestation_module
-# (logos-monero-attestation v0.3.0; it brings monero_node_module and
+# (logos-monero-attestation v0.3.1; it brings monero_node_module and
 # tor_module), monero_wallet_core_module (marclawclaw's fork) and lez_core,
 # against a regtest monerod and, with ZXMR_E2E_LEZ=1, a local LEZ v0.4.1
 # sequencer.
@@ -45,7 +45,7 @@
 #               lez_core and monero_wallet_core_module); then the .lgx files in PACKAGES;
 #               then ATTESTATION_LGX (monero_attestation_module, built with
 #               `nix build "$ATTESTATION_MODULE#lgx-portable"` if unset, ATTESTATION_MODULE
-#               defaulting to github:marclawclaw/logos-monero-attestation/v0.3.0?dir=module);
+#               defaulting to github:marclawclaw/logos-monero-attestation/v0.3.1?dir=module);
 #               then ZXMR_LGX (built with `nix build ./module#lgx-portable` if unset).
 #               CI: CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json
 #               CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1
@@ -152,7 +152,7 @@ if [ -n "${MODULES:-}" ]; then
   [ -d "$MODULES/modules/zxmr_module" ] || die "no zxmr_module in $MODULES/modules"
 else
   if [ -z "${ATTESTATION_LGX:-}" ]; then
-    ATTESTATION_MODULE=${ATTESTATION_MODULE:-github:marclawclaw/logos-monero-attestation/v0.3.0?dir=module}
+    ATTESTATION_MODULE=${ATTESTATION_MODULE:-github:marclawclaw/logos-monero-attestation/v0.3.1?dir=module}
     log "building monero_attestation_module (nix build $ATTESTATION_MODULE#lgx-portable)"
     ATTESTATION_LGX=$(echo "$(nix build "$ATTESTATION_MODULE#lgx-portable" --accept-flake-config --no-link --print-out-paths)"/*.lgx)
   fi
@@ -313,8 +313,12 @@ EOF
   check "lez_core opened the wallet" "$opened" 'r["result"] == 0'
 
   log "zxmr_module and monero_attestation_module: pointed at the programs"
-  call zxmr_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","programId":r["zxmr"],"stateAccount":"","account":r["payer"]})')" > /dev/null
-  call monero_attestation_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","account":r["payer"],"attestation":r["attestation"]})')" > /dev/null
+  # Both programs are this run's local builds, deployed immutable: the
+  # modules check them against those image ids (expectedImageId), not the
+  # reviewed Docker builds they ship with.
+  call zxmr_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","programId":r["zxmr"],"stateAccount":"","account":r["payer"],"expectedImageId":r["zxmrImageId"]})')" > /dev/null
+  call monero_attestation_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","account":r["payer"],"attestation":r["attestation"],"expectedImageId":r["attestationImageId"]})')" > /dev/null
+  check "monero_attestation_module verified the attestation" "$(att program_check)" 'r["ok"] and r["immutable"] and r["expectedFrom"] == "override"'
   head=$(att attestation str:)
   check "the attestation starts at the checkpoint" "$head" "r['chain']['tip']['height'] == $((HEIGHT - 1)) and r['program'] == '$(get "$setup" 'r["attestation"]')'"
   state=$(zxmr state)
@@ -328,6 +332,8 @@ EOF
   echo "ok: attestation_choice names the deployed attestation" >&2
   check "the market names the config hash monero_attestation_module reads" "$setup" "r['attestationConfig'] == '$(get "$head" 'r["configHash"]')'"
   check "market opened" "$(zxmr submit "str:$open")" 'r == {"id": 1}'
+  check "zxmr_module verified its program and market 1" "$(zxmr verification)" \
+    'r["program"]["ok"] and r["program"]["immutable"] and r["attestation"]["ok"] and [m["ok"] for m in r["markets"]] == [True]'
   # Accounts may go as hex and amounts as decimal strings, as records come.
   approve="{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"$ME\",\"cap\":\"1000000000000000\"}}}"
   change=$(zxmr submit "str:$approve")
@@ -464,9 +470,10 @@ if setup:
         "market": 1, "vault": int("${VAULT:-0}"), "deposit": int("${DEPOSIT:-0}"),
         "redemption": int("${REDEMPTION:-0}"),
         "zxmrModuleConfig": {"network": "regtest", "programId": setup["zxmr"], "stateAccount": "",
-                             "account": "${ME:-}"},
+                             "account": "${ME:-}", "expectedImageId": setup.get("zxmrImageId", "")},
         "attestationModuleConfig": {"network": "regtest", "account": "${ME:-}",
-                                    "attestation": setup["attestation"]},
+                                    "attestation": setup["attestation"],
+                                    "expectedImageId": setup.get("attestationImageId", "")},
     })
 json.dump(d, open(sys.argv[1], "w"), indent=2)
 EOF

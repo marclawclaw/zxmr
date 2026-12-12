@@ -153,14 +153,14 @@ again.
 | Role · page | Screen | zxmr_module calls | From the fixture only (Gaps) |
 |---|---|---|---|
 | Use · Markets | every market | `state`, `records` (markets, vaults); `monero_attestation_module.attestation("")` for the header status | relaying column |
-| Use · Markets | a market: choose an operator, mint | `records`; `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
+| Use · Markets | a market: whether it reads the verified attestation, choose an operator, mint | `records`, `verification` (its market check, under the title); `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
 | Use · My zXMR | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
 | Use · My deposits | the list, and a deposit's tracker: Pay from my Monero wallet and its steps, or a payment from another wallet | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`, then `prove_deposit` with the key); `prove_deposit` (txid, tx key, no password) for another wallet; `submit` `claim_deposit_default` once the operator is late | — |
 | Use · Redeem | burn for XMR | `records`, `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
 | Operate · My vault | your vault, and whether its reserve wallet is automated | `records` (your vaults, their requests); `wallet_automation` (read for operators only); `monero.accounts.manage` (Grant / Revoke) | node log, gas, duty key |
 | Curate · My market | your market | `records` (your markets, vaults, pending changes) | node status, relaying, fees earned |
-| Relay · Headers and disputes | the attestation; with none configured, an empty state and Open Settings; on a `FraudProof` attestation, Disputes | `monero_attestation_module`: `get_config`, `attestation("")`; `suspicious_headers("")`, `disputes()`, `challenge("", claim)` (v0.3.0) | relayers, stakes |
-| Settings | the config | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
+| Relay · Headers and disputes | the attestation; with none configured, an empty state and Open Settings; on a `FraudProof` attestation, Disputes | `monero_attestation_module`: `get_config`, `attestation("")` (its `programCheck`: Program check, verified or why not); `suspicious_headers("")`, `disputes()`, `challenge("", claim)` (v0.3.0) | relayers, stakes |
+| Settings | the config, and a devnet's own builds (each module's `expectedImageId`) | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
 
 Deadlines and ages compare the program's clock (milliseconds) with this
 device's.
@@ -233,7 +233,7 @@ nix flake check ./ui            # the same, as a check
 
 `nix run ./ui` (Basecamp's `dev` build, with the QML inspector on port
 3768) loads the view and `zxmr_module` from this tree, with every module it
-needs: `monero_attestation_module` (logos-monero-attestation v0.3.0, a
+needs: `monero_attestation_module` (logos-monero-attestation v0.3.1, a
 `module/flake.nix` input) and `tor_module` included (the flakes name it for
 `monero_node_module`, whose flake does not publish its dependencies). A local
 nix build needs a working host store.

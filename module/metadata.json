@@ -10,7 +10,7 @@
   "main": "zxmr_module_plugin",
   "dependencies": [
     { "name": "monero_wallet_core_module", "version": "~0.0.1" },
-    { "name": "monero_attestation_module", "version": "~0.3.0" },
+    { "name": "monero_attestation_module", "version": "~0.3.1" },
     { "name": "lez_core", "version": "~0.8.1" }
   ],
   "include": [],

@@ -5,7 +5,7 @@
 **Status: a design, with a Rust library, a prototype LEZ program, a Logos
 core module and a Basecamp app implementing it.** Monero's light client, the
 state attestation program and the module that relays to it are
-[logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s, at v0.3.0. They are tested against
+[logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s, at v0.3.1. They are tested against
 synthetic Monero transactions, real mainnet blocks and real Monero wallets,
 and run end to end on a local LEZ sequencer, but nothing is audited and
 none of it is safe for real funds. Monero's proof of work is verified
@@ -540,7 +540,7 @@ will not verify Monero headers.
 
 Where it stands: both halves are built. The on-chain half (claims,
 bisection disputes, the one-step check, slashing) has run on a sequencer.
-The off-chain half is logos-monero-attestation v0.3.0's module, which zXMR
+The off-chain half is logos-monero-attestation v0.3.1's module, which zXMR
 depends on: it relays on a stake, defends its claims, flags a forged
 header, and plays a dispute to the end once a person has started it from
 the app's Relay page; it is tested in process with the real program. No
@@ -1010,7 +1010,7 @@ logos-module-builder. It turns the wallet's keys and Monero's chain into the
 program's evidence (payment and key image proofs, spend justifications that
 prove change with the reserve's view key) and sends `Execute` messages
 through `lez_core`. Monero's chain comes from `monero_attestation_module`
-(logos-monero-attestation v0.3.0), which reads monerod through
+(logos-monero-attestation v0.3.1), which reads monerod through
 `monero_node_module`: for each proof, `zxmr_module` calls its
 `evidence(txid)` (the pruned transaction, its inclusion proof, height, block
 hash and confirmations, as borsh) through the SDK's inter-module calls. The
@@ -1035,6 +1035,32 @@ Its calls, besides the operations that build evidence and submit
   programs, its supply, and a holder's holding and balance;
 * `state()`, `get(kind, id)`, `reserve_message(market)`,
   `attestation_choice(...)` and the config calls.
+
+**It checks the programs it relies on, at startup.** Once the zXMR
+program is known (startup, `configure`), `zxmr_module` reads its header
+from LEZ's program loader and passes it only if its image id is the
+reviewed build's it ships with (`verify::ZXMR_IMAGE_ID`, the reproducible
+risc0 Docker build of `program/methods/guest` that CI's `guest-docker`
+job checks: `82eea315d784e2abf5ac0ac79b7d7493e9118dc98bf0b6cfa88263907ef1a05e`
+as of logos-monero-attestation v0.3.1) and it is immutable; until it passes, the module sends
+nothing and says why. `monero_attestation_module` does the same for the
+attestation (logos-monero-attestation's
+[How to verify the attestation program on LEZ](https://github.com/marclawclaw/logos-monero-attestation#how-to-verify-the-attestation-program-on-lez)).
+Each market is checked too: its `ChainSource` must name the attestation
+`monero_attestation_module` verified, with that attestation's image id;
+otherwise the market is flagged unverified. `verification()` gives all of
+it (`{ program, attestation, markets }`), and the app shows it on the
+Relay page and in each market's header. A devnet that deploys its own
+builds says so in the configs, and the checks report it:
+
+```json
+{ "network": "regtest", "programId": "…", "stateAccount": "", "account": "…",
+  "expectedImageId": "<the devnet build's image id, hex>", "allowMutable": false }
+```
+
+(`monero_attestation_module` takes the same two keys.) The e2e run and the
+demo deploy both programs immutable and pass their local builds' image ids
+this way; nothing skips a check.
 
 Relaying, checkpoints, attestation reads and evidence are
 `monero_attestation_module`'s calls (`relay`, `checkpoint`, `attestation`,
@@ -1083,15 +1109,15 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
 
 ### Not done
 
-* The on-chain check of the attestation's image id: the bridge records it
-  as the curator declared it. The curator checks it off-chain before
-  opening a market, and anyone can re-check it: the program header (image
-  id and immutable flag) is the program loader's actor state on the
-  program's account, readable through the node's account read. On-chain,
-  LEZ v0.4.1's program loader has `AssertMutable` but no counterpart such as
-  `AssertHeader { image_id, immutable: true }`, which the bridge would send
-  in the (public) market-opening transaction. The fix is that one-message
-  addition to LEZ's program loader, not a node API change.
+* An on-chain check of the attestation's image id, as defence in depth:
+  the modules check both programs at startup (see
+  [the Logos core module](#the-logos-core-module)), and a user's client can
+  repeat the check from the market's `ChainSource`, but the bridge itself
+  records the image id as the curator declared it. LEZ v0.4.1's program
+  loader has `AssertMutable` but no counterpart such as `AssertHeader {
+  image_id, immutable: true }`, which the bridge would send in the
+  (public) market-opening transaction: a one-message addition to LEZ's
+  program loader, not a node API change.
 * The app against a live bridge: Basecamp loads the app and the module
   together, but the screens are tested against a fixture, and owner and
   curator actions are listed, not offered.

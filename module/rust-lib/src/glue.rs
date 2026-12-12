@@ -19,6 +19,13 @@
 //! wallet app) when that backend offers `automation_status`. The payment
 //! builders also take a transaction key as an argument (`tx_key`, for a
 //! payment from another wallet): an empty string means "ask the wallet".
+//!
+//! The zXMR program is checked once it is known (startup, `configure`):
+//! its header in LEZ's program loader must carry the reviewed build's image
+//! id and be immutable ([`crate::verify`]). Until it passes, every send is
+//! refused with the reason. Each market is checked against the attestation
+//! `monero_attestation_module` verified, and flagged if it differs
+//! (`verification`).
 
 use std::path::PathBuf;
 
@@ -26,6 +33,7 @@ use serde_json::{json, Value};
 use zxmr_core::{monero::Hash, DepositTerms, Instruction};
 
 use crate::{
+    verify::{self, MarketCheck, ProgramCheck},
     view,
     wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
     Chain, Config, Evidence, Kind, Lez, Payment, ReceivedOutput, Result, Wallet, Zxmr,
@@ -33,12 +41,29 @@ use crate::{
 
 pub trait ZxmrModule: Send + 'static {
     /// Store the module's config: `{ network, programId, stateAccount,
-    /// account }` (network `mainnet`|`stagenet`|`testnet`|`regtest`; the
-    /// rest hex). `monero_attestation_module` has its own: its node's network,
-    /// and the attestation it relays to.
+    /// account, expectedImageId, allowMutable }` (network
+    /// `mainnet`|`stagenet`|`testnet`|`regtest`; the rest hex;
+    /// `expectedImageId`: the zXMR program's image id for a devnet's own
+    /// build, empty for the reviewed build this module ships with;
+    /// `allowMutable`: accept a mutable program, for a devnet).
+    /// `monero_attestation_module` has its own: its node's network, and the
+    /// attestation it relays to. The result is the program check, as
+    /// `verification().program` gives it.
     fn configure(&mut self, config_json: String) -> String;
     /// The stored config.
     fn get_config(&mut self) -> String;
+    /// What is verified: `{ program, attestation, markets }`. `program`: the
+    /// zXMR program's check (`{ program, ok, code (ok|not_a_program|
+    /// wrong_image_id|mutable|unreadable), reason, imageId, expected,
+    /// expectedFrom (shipped|override), immutable, allowMutable }`, null if
+    /// none is configured); until it is `ok` the module sends nothing.
+    /// `attestation`: `monero_attestation_module`'s `program_check()`, or
+    /// null with `attestationError`. `markets`: each market's `{ market, ok,
+    /// code (ok|attestation_unverified|other_attestation|wrong_image_id),
+    /// reason, attestation, imageId }`: verified when it names the
+    /// attestation that module verified, with its image id; flagged
+    /// otherwise.
+    fn verification(&mut self) -> String;
     /// Which wallet calls the wallet module offers (all, from marclawclaw's
     /// fork 0.0.1), and whether they can go through `monero_wallet_backend`'s
     /// automation.
@@ -300,8 +325,11 @@ impl Wallet for WalletClient {
 /// see it in a block.
 const LEZ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
-/// `lez_core`.
-struct LezClient;
+/// `lez_core`. `refuse`: why nothing may be sent (the zXMR program failed
+/// its check), if so.
+struct LezClient {
+    refuse: Option<String>,
+}
 
 impl Lez for LezClient {
     fn send(
@@ -312,6 +340,9 @@ impl Lez for LezClient {
         message: Vec<u8>,
         actor_programs: Vec<String>,
     ) -> Result<Value> {
+        if let Some(why) = &self.refuse {
+            return Err(format!("refused: {why}"));
+        }
         // The first funded signer pays, with the wallet's default fees. The
         // wallet simulates the transaction first and refuses one that would
         // revert; it answers `{ success, tx_hash, error, … }` once the
@@ -402,11 +433,82 @@ fn opt(s: &str) -> Option<&str> {
 struct ZxmrModuleImpl {
     config: Config,
     path: Option<PathBuf>,
+    /// The zXMR program's check, for the config it was made under.
+    check: Mutex<Option<ProgramCheck>>,
+}
+
+/// `monero_attestation_module.program_check()`, called by name (a module
+/// built before it has the call answers with an error).
+fn attestation_check() -> Result<Value> {
+    let v = logos_rust_sdk::LogosModuleSDK::new()
+        .plugin("monero_attestation_module")
+        .call_json_with_timeout("program_check", &Value::Array(Vec::new()), CHAIN_TIMEOUT)
+        .map_err(|e| format!("monero_attestation_module: {e}"))?;
+    match v {
+        Value::String(s) => unwrap_ok(&s).map_err(|e| format!("monero_attestation_module: {e}")),
+        v => Ok(v),
+    }
 }
 
 impl ZxmrModuleImpl {
+    /// The zXMR program's check: the kept one if it is for the current config
+    /// and settled, else a new one. None without a program configured.
+    fn ensure_check(&self) -> Option<ProgramCheck> {
+        if self.config.program_id.is_empty() {
+            return None;
+        }
+        let mut slot = self.check.lock().ok()?;
+        if let Some(c) = slot.as_ref().filter(|c| c.is_for(&self.config) && c.settled()) {
+            return Some(c.clone());
+        }
+        let program = crate::hash(&self.config.program_id).ok()?;
+        let c = match verify::check_program(&LezClient { refuse: None }, &program, &self.config) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("zxmr_module: program check: {e}");
+                return None;
+            }
+        };
+        if c.settled() && slot.as_ref() != Some(&c) {
+            if c.ok {
+                eprintln!(
+                    "zxmr_module: program {} verified: image id {} ({}), immutable {}{}",
+                    c.program,
+                    c.expected,
+                    c.expected_from,
+                    c.immutable.unwrap_or(false),
+                    if c.allow_mutable { " (allowMutable: a devnet)" } else { "" }
+                );
+            } else {
+                eprintln!("zxmr_module: program refused: {}", c.reason);
+            }
+        }
+        *slot = Some(c.clone());
+        Some(c)
+    }
+
     fn zxmr(&self, password: Option<String>) -> Zxmr<ChainClient, WalletClient, LezClient> {
-        Zxmr { chain: ChainClient, wallet: WalletClient::new(password), lez: LezClient, config: self.config.clone() }
+        let refuse = match (self.config.program_id.is_empty(), self.ensure_check()) {
+            (true, _) => None,
+            (false, Some(c)) if c.ok => None,
+            (false, Some(c)) => Some(c.reason),
+            (false, None) => Some("the zXMR program is not checked yet".into()),
+        };
+        Zxmr {
+            chain: ChainClient,
+            wallet: WalletClient::new(password),
+            lez: LezClient { refuse },
+            config: self.config.clone(),
+        }
+    }
+
+    /// Each market against the attestation module's verified attestation.
+    fn market_checks(&self, verified: &Value) -> Result<Vec<MarketCheck>> {
+        let markets = self.zxmr(None).list_kind(Kind::Market)?.market;
+        Ok(markets
+            .iter()
+            .map(|m| verify::check_market(m.id, &m.source.program, &m.source.image_id, verified))
+            .collect())
     }
 
     /// Build an instruction and submit it.
@@ -457,6 +559,9 @@ impl ZxmrModule for ZxmrModuleImpl {
             self.config = c;
         }
         self.path = Some(path);
+        // The program's check, once LEZ answers (again on each call until
+        // it does).
+        self.ensure_check();
     }
 
     fn configure(&mut self, config_json: String) -> String {
@@ -473,11 +578,29 @@ impl ZxmrModule for ZxmrModuleImpl {
             }
         }
         self.config = config;
-        ok(Value::Null)
+        reply(Ok(self.ensure_check()))
     }
 
     fn get_config(&mut self) -> String {
         reply(Ok(&self.config))
+    }
+
+    fn verification(&mut self) -> String {
+        let run = || -> Result<Value> {
+            let program = self.ensure_check();
+            let (attestation, error) = match attestation_check() {
+                Ok(v) => (v, None),
+                Err(e) => (Value::Null, Some(e)),
+            };
+            let markets =
+                if self.config.program_id.is_empty() { Vec::new() } else { self.market_checks(&attestation)? };
+            let mut v = json!({ "program": program, "attestation": attestation, "markets": markets });
+            if let Some(e) = error {
+                v["attestationError"] = Value::String(e);
+            }
+            Ok(v)
+        };
+        reply_value(run())
     }
 
     fn wallet_support(&mut self) -> String {

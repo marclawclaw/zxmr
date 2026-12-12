@@ -1,7 +1,37 @@
 {
- "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token/wallet_automation return them, and `modules` other modules', by name (monero_attestation_module's get_config and attestation(\"\")); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as. `walletApp`, if set, is zxmr_ui's backend's state (`pay`: its payJson, `address`: its addressJson), which tests and the harness set to show each step of paying from the Monero wallet app.",
+ "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token/wallet_automation/verification return them, and `modules` other modules', by name (monero_attestation_module's get_config and attestation(\"\")); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as. `walletApp`, if set, is zxmr_ui's backend's state (`pay`: its payJson, `address`: its addressJson), which tests and the harness set to show each step of paying from the Monero wallet app.",
  "now": 1797069600000,
  "calls": {
+  "verification": {
+   "program": {
+    "program": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",
+    "ok": true,
+    "code": "ok",
+    "reason": "",
+    "imageId": "26a4315d09d5ed621098bb607a8a204d4b5ad2c2f5e854c40670b47a8761e9dc",
+    "expected": "26a4315d09d5ed621098bb607a8a204d4b5ad2c2f5e854c40670b47a8761e9dc",
+    "expectedFrom": "shipped",
+    "immutable": true,
+    "allowMutable": false
+   },
+   "attestation": {
+    "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+    "ok": true,
+    "code": "ok",
+    "reason": "",
+    "imageId": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+    "expected": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+    "expectedFrom": "shipped",
+    "immutable": true,
+    "allowMutable": false
+   },
+   "markets": [
+    { "market": 1, "ok": true, "code": "ok", "reason": "", "attestation": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "imageId": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72" },
+    { "market": 5, "ok": true, "code": "ok", "reason": "", "attestation": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "imageId": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72" },
+    { "market": 6, "ok": true, "code": "ok", "reason": "", "attestation": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "imageId": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72" },
+    { "market": 8, "ok": true, "code": "ok", "reason": "", "attestation": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "imageId": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72" }
+   ]
+  },
   "wallet_automation": {
    "available": true,
    "module": "zxmr_module",
@@ -904,6 +934,17 @@
     "attestation": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2"
    },
    "attestation": {
+    "programCheck": {
+     "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+     "ok": true,
+     "code": "ok",
+     "reason": "",
+     "imageId": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+     "expected": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+     "expectedFrom": "shipped",
+     "immutable": true,
+     "allowMutable": false
+    },
     "chain": {
      "tip": {
       "hash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397",

@@ -20,7 +20,7 @@ set -euo pipefail
 LEZ_TAG=${LEZ_TAG:-v0.4.1}
 # lez-programs' refactor/lez-v0.4.x, as program/Makefile names it.
 LEZ_PROGRAMS_REV=${LEZ_PROGRAMS_REV:-73b901efa04129614f659b60445b2a787d6b6e6a}
-ATTESTATION_TAG=${ATTESTATION_TAG:-v0.3.0}
+ATTESTATION_TAG=${ATTESTATION_TAG:-v0.3.1}
 
 piece=${1:?piece: lez, zxmr, attestation, tokens or smoke}
 out=${2:?OUT directory}

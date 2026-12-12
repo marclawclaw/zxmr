@@ -31,7 +31,7 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
 2. `tools/lez-build.sh` builds, once, into `DIR/build`: LEZ v0.4.1's
    `sequencer_service` (`--features standalone`: no Bedrock node) and `wallet`
    from source, the four guests with risc0's local toolchain (the bridge from
-   `program/`, logos-monero-attestation v0.3.0's attestation, lez-programs'
+   `program/`, logos-monero-attestation v0.3.1's attestation, lez-programs'
    token and ATA), and `zxmr_smoke`. Needs cargo, rzup's toolchain (`rust`,
    `cpp`, `cargo-risczero`) and `r0vm` 3.1 on `PATH`; no Docker. Local image
    ids differ from CI's; the run reads them back from the program loader.
@@ -150,8 +150,12 @@ Then, with the values `demo-up` printed:
    Basecamp's, or create new ones and mine to them with
    `tools/demo-mine.sh N <address>`.
 3. zXMR's Settings: network `regtest`, the bridge program and your LEZ
-   account (`zxmrModuleConfig`), and the attestation
-   (`attestationModuleConfig`). Settings writes both modules' configs.
+   account (`zxmrModuleConfig`), the attestation
+   (`attestationModuleConfig`), and the two devnet image ids (their
+   `expectedImageId`s: the demo deploys its own builds, not the reviewed
+   ones the modules ship). Settings writes both modules' configs. Relay
+   and each market's header then say "Verified: a devnet's own build
+   (expectedImageId), immutable".
 
 What the run leaves, and so what the app should show by role (read from
 `zxmr_module`'s `records` and `token` and `monero_attestation_module`'s
@@ -177,6 +181,28 @@ What the run leaves, and so what the app should show by role (read from
 
 Basecamp's relaying, operating and curating stay in the demo's own daemon
 (`tools/demo-relay.sh`): the app shows their status.
+
+## For the program checks (logos-monero-attestation v0.3.1)
+
+Since logos-monero-attestation v0.3.1, `monero_attestation_module` and
+`zxmr_module` check their program once it is configured: its header in
+LEZ's program loader must have the reviewed build's image id and be
+immutable, or the module sends nothing to it (README, the Logos core
+module). What the demo needs, all of it already in `module/e2e/logosctl.sh`
+and `zxmr_smoke setup`, so `tools/demo-up.sh` needs no change:
+
+1. **Immutable deploys.** Both programs are deployed immutable, as they
+   were; `zxmr_smoke setup` now fails if either is not.
+2. **The demo's own image ids.** The demo builds its guests on the machine,
+   so their image ids are not the reviewed (Docker) builds'. `setup`
+   prints `zxmrImageId` beside `attestationImageId`, and `logosctl.sh`
+   configures both modules with them as `expectedImageId`; `demo.json`'s
+   `zxmrModuleConfig` and `attestationModuleConfig` carry them, so
+   `demo-up`'s summary prints them, and Basecamp's Settings takes them
+   (step 3 above).
+3. **A restart.** The daemon's modules come from `module/flake.lock`, now
+   at v0.3.1: a running demo keeps its v0.3.0 modules until restarted.
+   `--fresh` is not needed: the attestation guest is v0.3.0's.
 
 ## For logos-monero-attestation v0.3.0
 

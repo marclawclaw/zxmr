@@ -72,6 +72,19 @@ Page {
         }
     }
 
+    // Whether the market reads the attestation monero_attestation_module
+    // verified: the reviewed build, immutable.
+    LogosText {
+        objectName: "marketCheck"
+        readonly property var line: Z.marketCheckLine(page.market ? page.client.marketCheck(page.market.id) : null, page.client.attestationCheck)
+        visible: page.market !== null
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        text: line.text
+        color: line.tone === "ok" ? Theme.palette.success : line.tone === "bad" ? Theme.palette.error : Theme.palette.warning
+        font.pixelSize: Theme.typography.secondaryText
+    }
+
     GridLayout {
         Layout.fillWidth: true
         columns: page.width >= 1000 ? 2 : 1

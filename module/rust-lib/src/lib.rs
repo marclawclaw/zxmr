@@ -51,6 +51,7 @@ use zxmr_program_types::{
     Message, State,
 };
 
+pub mod verify;
 pub mod view;
 pub mod wallet;
 
@@ -116,6 +117,12 @@ pub struct Config {
     /// reads; which one headers are relayed to is `monero_attestation_module`'s
     /// config.
     pub account: String,
+    /// The image id the zXMR program must have, as hex, for a devnet that
+    /// deploys its own build; empty for the reviewed build this module ships
+    /// with ([`verify::ZXMR_IMAGE_ID`]).
+    pub expected_image_id: String,
+    /// Accept a mutable zXMR program, for a devnet. Off by default.
+    pub allow_mutable: bool,
 }
 
 impl Config {

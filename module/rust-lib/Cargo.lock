@@ -275,7 +275,7 @@ dependencies = [
 [[package]]
 name = "monero-attestation-types"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.0#d00449897f326baa880c6d909fb5899b19912442"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.1#5f6316ce5698c2b86af6035e06cffc5049b58add"
 dependencies = [
  "borsh",
  "monero-lightclient",
@@ -372,7 +372,7 @@ dependencies = [
 [[package]]
 name = "monero-evidence"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.0#d00449897f326baa880c6d909fb5899b19912442"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.1#5f6316ce5698c2b86af6035e06cffc5049b58add"
 dependencies = [
  "borsh",
  "curve25519-dalek",
@@ -396,7 +396,7 @@ dependencies = [
 [[package]]
 name = "monero-lightclient"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.0#d00449897f326baa880c6d909fb5899b19912442"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.1#5f6316ce5698c2b86af6035e06cffc5049b58add"
 dependencies = [
  "borsh",
  "monero-evidence",
@@ -786,7 +786,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[package]]
 name = "zxmr-core"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/zxmr?rev=2659c12#2659c128acf0910c127cf191500a443ca81dd295"
+source = "git+https://github.com/marclawclaw/zxmr?rev=a1ad47f#a1ad47fa0a9f7fcd7fae74a15ed7b39c67548564"
 dependencies = [
  "borsh",
  "monero-lightclient",
@@ -802,6 +802,7 @@ dependencies = [
  "curve25519-dalek",
  "hex",
  "logos-rust-sdk",
+ "monero-attestation-types",
  "monero-base58",
  "monero-lightclient",
  "monero-oxide",
@@ -815,7 +816,7 @@ dependencies = [
 [[package]]
 name = "zxmr_program_types"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/zxmr?rev=2659c12#2659c128acf0910c127cf191500a443ca81dd295"
+source = "git+https://github.com/marclawclaw/zxmr?rev=a1ad47f#a1ad47fa0a9f7fcd7fae74a15ed7b39c67548564"
 dependencies = [
  "borsh",
  "monero-attestation-types",

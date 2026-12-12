@@ -96,6 +96,13 @@ Page {
             Layout.alignment: Qt.AlignTop
             title: qsTr("The attestation")
             Field { label: qsTr("Program"); mono: true; copyable: true; value: page.client.attestationProgram }
+            Field {
+                objectName: "attestationCheck"
+                readonly property var line: Z.programCheckLine(page.client.attestationCheck)
+                label: qsTr("Program check")
+                value: line.text
+                valueColor: line.tone === "ok" ? Theme.palette.success : line.tone === "bad" ? Theme.palette.error : Theme.palette.warning
+            }
             Field { label: qsTr("Config hash"); mono: true; copyable: true; value: page.head && page.head.configHash ? Z.hex(page.head.configHash) : "" }
             Field { label: qsTr("Monero network"); value: page.config ? String(page.config.network) : "" }
             Field { label: qsTr("Tip hash"); mono: true; copyable: true; value: page.chain ? Z.hex(page.chain.tip.hash) : "" }

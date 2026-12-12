@@ -51,6 +51,36 @@ jobs:
       - run: tools/install-monero.sh "$HOME/monero" && echo "$HOME/monero" >> "$GITHUB_PATH"
       - run: cargo test -p zxmr-core --locked --test regtest -- --ignored --test-threads 2
 
+  guest-docker:
+    # The reproducible build of the bridge's guest: risc0's pinned Docker
+    # image, from the repository root, so its image id does not depend on
+    # the machine or the checkout's path. zxmr_module ships this image id
+    # (ZXMR_IMAGE_ID) and checks the deployed program against it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      # risc0-build reads the risc0 Rust toolchain's version for the guest's
+      # flags, even when it builds in Docker.
+      - name: risc0 toolchain (its version only)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL https://risczero.com/install | bash
+          "$HOME/.risc0/bin/rzup" install rust 1.94.1
+      - name: Guest, in risc0's Docker image
+        working-directory: program
+        env:
+          RUSTFLAGS: ""
+          RISC0_USE_DOCKER: "1"
+        run: |
+          cargo build --release --locked -p zxmr-methods
+          id=$(target/release/image_id)
+          echo "reproducible image id: $id" | tee -a "$GITHUB_STEP_SUMMARY"
+          shipped=$(sed -n 's/^pub const ZXMR_IMAGE_ID: &str = "\([0-9a-f]*\)";/\1/p' ../module/rust-lib/src/verify.rs)
+          echo "zxmr_module ships: $shipped" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$id" = "$shipped" ] || { echo "::error::module/rust-lib/src/verify.rs ZXMR_IMAGE_ID is not this build's"; exit 1; }
+
   no-std:
     # zxmr-core must build without std to run in a RISC Zero guest (LEZ
     # program). The Monero crates it uses are logos-monero-attestation's,

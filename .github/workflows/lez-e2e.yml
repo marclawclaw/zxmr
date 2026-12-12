@@ -3,7 +3,7 @@ name: LEZ e2e
 # zxmr_module end to end on a local LEZ v0.4.1 sequencer: module/e2e/logosctl.sh
 # with ZXMR_E2E_LEZ=1, as module/README.md runs it locally. The sequencer
 # (standalone, no Bedrock) and LEZ's wallet are built from source, the four
-# guests (the bridge, logos-monero-attestation v0.3.0's attestation,
+# guests (the bridge, logos-monero-attestation v0.3.1's attestation,
 # lez-programs' token and ATA) locally with risc0's toolchain, and
 # zxmr_smoke; each is cached on what it is built from, so a run that changes
 # none of them only runs the script. The modules are built as the CI
@@ -29,7 +29,7 @@ env:
   # tools/lez-build.sh's pins, named here for the cache keys.
   LEZ_TAG: v0.4.1
   LEZ_PROGRAMS_REV: 73b901efa04129614f659b60445b2a787d6b6e6a
-  ATTESTATION_TAG: v0.3.0
+  ATTESTATION_TAG: v0.3.1
 
 jobs:
   lez:

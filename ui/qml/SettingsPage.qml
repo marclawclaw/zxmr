@@ -31,6 +31,8 @@ Page {
         stateAccount.text = c.stateAccount || ""
         account.text = c.account || ""
         attestation.text = client.attestationProgram
+        zxmrImage.text = c.expectedImageId || ""
+        attestationImage.text = client.attestationConfig.expectedImageId || ""
     }
     Component.onCompleted: load()
     onVisibleChanged: if (visible) load()
@@ -67,11 +69,25 @@ Page {
                 help: qsTr("The Monero light client monero_attestation_module relays headers to and Relay shows. Optional; shared with other apps that read Monero through that module.")
                 LogosTextField { id: attestation }
             }
+            LogosFormField {
+                label: qsTr("Bridge image id (devnet build)")
+                help: qsTr("Empty to require the reviewed build zxmr_module ships. A devnet that deploys its own build gives that build's image id; the program check then reports it as the devnet's own.")
+                error: zxmrImage.text !== "" && !page.isHex32(zxmrImage.text) ? qsTr("32 bytes of hex") : ""
+                LogosTextField { id: zxmrImage; objectName: "zxmrImageField" }
+            }
+            LogosFormField {
+                label: qsTr("Attestation image id (devnet build)")
+                help: qsTr("Likewise for the attestation program, checked by monero_attestation_module.")
+                error: attestationImage.text !== "" && !page.isHex32(attestationImage.text) ? qsTr("32 bytes of hex") : ""
+                LogosTextField { id: attestationImage; objectName: "attestationImageField" }
+            }
             rightActions: [
                 LogosButton {
                     text: page.saving ? qsTr("Saving…") : qsTr("Save")
                     variant: LogosButton.Variant.Primary
                     enabled: !page.saving && page.isHex32(programId.text) && page.isHex32(account.text)
+                             && (zxmrImage.text === "" || page.isHex32(zxmrImage.text))
+                             && (attestationImage.text === "" || page.isHex32(attestationImage.text))
                     onClicked: {
                         page.saving = true
                         page.saveError = ""
@@ -79,12 +95,13 @@ Page {
                             network: page.networks[network.currentIndex],
                             programId: Z.hex(programId.text.trim()),
                             stateAccount: Z.hex(stateAccount.text.trim()),
-                            account: Z.hex(account.text.trim())
+                            account: Z.hex(account.text.trim()),
+                            expectedImageId: Z.hex(zxmrImage.text.trim())
                         }, Z.hex(attestation.text.trim()), function (err) {
                             page.saving = false
                             if (err) page.saveError = err
                             else page.done()
-                        })
+                        }, Z.hex(attestationImage.text.trim()))
                     }
                 }
             ]
