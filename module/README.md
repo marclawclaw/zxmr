@@ -12,6 +12,7 @@ through `monero_attestation_module`
 | `monero_attestation_module` (logos-monero-attestation v0.1.0) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); it brings `monero_node_module` and `tor_module` |
 | `monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
 | `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records |
+| `monero_wallet_backend` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation), optional, called by name: not listed) | the same wallet calls without the password, on the reserve wallet its owner granted `zxmr_module` automation on (see Automation) |
 
 ## Contract
 
@@ -23,7 +24,8 @@ any client, JavaScript included (`rust-lib/src/view.rs`): `u128` amounts
 their strings on the configured network. `u64`s stay numbers.
 
 * Config: `configure({ network, programId, stateAccount, account })` (ids in
-  hex; `stateAccount` may be empty), `get_config`, `wallet_support`. The
+  hex; `stateAccount` may be empty), `get_config`, `wallet_support`,
+  `wallet_automation` (the reserve wallet's automation grant, below). The
   attestation headers are relayed to is `monero_attestation_module`'s config,
   not this module's.
 * `reserve_message(market)`: the text the reserve wallet signs, which names
@@ -95,13 +97,76 @@ the fork also takes `monero_c` from
 which adds `LOGOS_Wallet_exportSignedKeyImages` to it.
 
 The transaction key, the signed key images and signatures are what only the
-wallet's owner should give out, so the wallet module asks for its password:
+wallet's owner should give out, so the wallet module asks for its password
+(or, for an operator's node, its owner grants automation: below):
 the methods that use them (`register_vault`, `prove_deposit`,
 `register_deposit_key_image`, `register_handover_key_image`, `justify_spend`)
 take `wallet_password`. `register_vault`'s reserve must be one of the wallet
 module's addresses: it signs for it. `prove_deposit` and `justify_spend` still
 take `tx_key` too, for a payment made from another wallet (a depositor's own
 `monero-wallet-cli`, say); empty means "ask the wallet module".
+
+## Automation: the duties without the password (testnet)
+
+The wallet password is a person's: an operator's node should not hold it.
+[marclawclaw's fork of `monero_wallet_backend`](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation)
+(branch `automation`, `docs/automation.md`) lets the wallet's owner grant a
+named module **automation** on one wallet, in the Monero wallet app
+([marclawclaw/logos-monero-wallet-ui](https://github.com/marclawclaw/logos-monero-wallet-ui/tree/zxmr-intents),
+branch `zxmr-intents`). While that wallet is open, the granted module makes
+the duty calls without a password; the person revokes the grant there, and
+it can expire. The wallet is **hot** meanwhile: testnet only.
+
+| `Wallet` (the seam, `rust-lib/src/wallet.rs`) | `monero_wallet_backend` duty call | its reply |
+|---|---|---|
+| `tx_key(txid)` | `tx_key(wallet, txid)` | `{ ok, txid, txKey }` |
+| `received_outputs()` | `received_outputs(wallet)` | `{ ok, outputs: [...] }` |
+| `signed_key_images()` | `signed_key_images(wallet)` | `{ ok, offset, signedKeyImages }` |
+| `sign_with_spend_key(address, message)` | `sign_message(wallet, address, message)` | `{ ok, address, signature }` |
+| `view_secret()` | `view_secret(wallet)` | `{ ok, viewKey, address }` |
+
+`BackendWallet` implements `Wallet` with them, over a `Backend` (one call:
+method and string arguments in, the backend's flat `{ ok, … }` out), so the
+tests drive it against a fake backend that keeps grants per (wallet, module),
+one open wallet and the gate's `not authorized`. In the module, the wallet a
+method uses is chosen at its first wallet call:
+
+1. a `wallet_password` given: `monero_wallet_core_module` with it, as before;
+2. none, and `monero_wallet_backend` answers `automation_status()`: its duty
+   calls, on the wallet granted to `zxmr_module` that is open (the engine
+   holds one open wallet at a time). Granted but closed, or not granted, is
+   an error that says so;
+3. none, and no backend with automation: `monero_wallet_core_module`, which
+   refuses the secrets without the password.
+
+`wallet_automation()` reports it for the app: `{ available, module,
+grants, wallet, error }`, `grants` being `zxmr_module`'s, each `{ wallet,
+module, scope, grantedAt, expiresAt, hot, open }`. This module never grants
+or revokes: only the wallet app (the backend's custodian) can, and the zXMR
+app sends the person there with `monero.accounts.manage`. Payouts
+(`prepare_payout`, then `confirm_send` with `duties+payouts`) are not used:
+this module sends no XMR.
+
+**What is not packaged yet.** The module calls the backend by name
+(`LogosModuleSDK::plugin("monero_wallet_backend")`), not through a typed
+client: `metadata.json` does not list it, because a dependency must be
+installable where the module is, and
+
+* the backend's fork is in no catalogue: CI's `logosctl` job installs
+  `monero_wallet_core_module` 0.0.1 and `lez_core` from the
+  fryorcraken-modules catalogue, which has no `monero_wallet_backend`, so
+  listing it would stop that core from loading this module;
+* the backend's fork needs `monero_wallet_core_module` at the fork's
+  `automation` branch (`0e0664f`, version 0.0.2, which adds the
+  `…Unlocked` calls), while this module and that catalogue are on `fa82d5b`
+  (0.0.1). One core can load one of them.
+
+With both published (the backend and core 0.0.2 in a catalogue, this module
+moved to core 0.0.2), the backend becomes a dependency and the by-name
+calls a typed client. Until then a core without the backend runs this
+module as before. Whether a core lets a module call one it does not list
+has not been tried in Basecamp: the unit tests cover the client, not the
+host.
 
 ## The program it talks to
 
