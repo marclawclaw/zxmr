@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # zxmr_module end to end inside a real Logos core: every step is a `logosctl`
 # call into a daemon that loads zxmr_module with monero_attestation_module
-# (logos-monero-attestation v0.3.2; it brings monero_node_module and
+# (logos-monero-attestation v0.3.3; it brings monero_node_module and
 # tor_module), monero_wallet_core_module (marclawclaw's fork) and lez_core,
 # against a regtest monerod and, with ZXMR_E2E_LEZ=1, a local LEZ v0.4.1
 # sequencer.
@@ -27,7 +27,12 @@
 #   collateral (the setup's second OpenMarket): its stake, a second vault's
 #   collateral (a second reserve wallet, reserve2) and the deposit's bond are
 #   the payer's native balance, locked in the market's native escrow; the
-#   bond comes back when the payment is proven. Then it lists the records
+#   bond comes back when the payment is proven. The attestation verifies
+#   proofs of work optimistically, by fraud proofs (`FraudProof`, a devnet's
+#   windows of minutes): monero_attestation_module stakes the payer as a
+#   relayer and relays on its own (`autoRelay`: ClaimHeaders, then FinalizeAll
+#   once a claim's challenge window has run), so a payment is proven once the
+#   headers it needs are final. Then it lists the records
 #   (`records`, `list`) and reads the tokens, the depositor's balances
 #   (`token`) and each market's collateral escrow (`collateral`, the native
 #   one through lez_core's balance). Then a redemption: the depositor
@@ -39,7 +44,13 @@
 #   SettleJustification); the redemption is Paid and the depositor wallet
 #   holds the output. Market 2's redemption is paid and justified the same
 #   way from reserve2; then its operator withdraws native collateral, paid
-#   back from the escrow.
+#   back from the escrow. Then a dispute: a watcher, a second daemon with an
+#   account of its own (`autoWatch`), and `zxmr_smoke forge`, one false header
+#   claim by a staked forger; the watcher lists it in `suspicious_headers`, is
+#   told to challenge it (as a person would, with the app's Challenge button),
+#   and wins it once the forger lets its response window run out.
+#   ZXMR_E2E_POW=unchecked initializes the attestation `Unchecked` instead
+#   (headers taken as relayed, with `relay`; no watcher, no dispute).
 #
 # Inputs (environment). The modules come one of two ways:
 #   MODULES     a modules tree (`nix build ./module#e2e`: zxmr_module and its dependencies,
@@ -53,7 +64,7 @@
 #               lez_core and monero_wallet_core_module); then the .lgx files in PACKAGES;
 #               then ATTESTATION_LGX (monero_attestation_module, built with
 #               `nix build "$ATTESTATION_MODULE#lgx-portable"` if unset, ATTESTATION_MODULE
-#               defaulting to github:marclawclaw/logos-monero-attestation/v0.3.2?dir=module);
+#               defaulting to github:marclawclaw/logos-monero-attestation/v0.3.3?dir=module);
 #               then ZXMR_LGX (built with `nix build ./module#lgx-portable` if unset).
 #               CI: CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json
 #               CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1
@@ -71,6 +82,13 @@
 #                   monerod and the sequencer detached (PIDs in <dir>/*.pid), the daemon,
 #                   and <dir>/demo.json saying what is where. tools/demo-down.sh stops them.
 #   MONEROD_PORT, SEQ_PORT  fixed ports (default free ones).
+#   ZXMR_E2E_POW    fraudproof (default) or unchecked: the attestation's mode.
+#   ZXMR_E2E_BARE=1 with ZXMR_E2E_DEMO=1 (tools/demo-up.sh --bare): stop once the
+#                   programs are deployed and the attestation initialized, the
+#                   modules configured but not relaying; mine to the reserve
+#                   wallet too; write demo.json. No market, vault or deposit.
+#   CHALLENGE_WINDOW_MS, RESPONSE_WINDOW_MS  the FraudProof attestation's windows
+#                   (default 120000 and 60000, `zxmr_smoke setup`'s).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -86,6 +104,9 @@ else
 fi
 LEZ=${ZXMR_E2E_LEZ:-0}
 DEMO=${ZXMR_E2E_DEMO:-0}
+POW=${ZXMR_E2E_POW:-fraudproof}
+BARE=${ZXMR_E2E_BARE:-0}
+case "$POW" in fraudproof | unchecked) ;; *) die "ZXMR_E2E_POW: fraudproof or unchecked" ;; esac
 PW=pw
 pids=()
 
@@ -98,6 +119,9 @@ cleanup() {
   fi
   if [ -n "${C:-}" ]; then
     "$C" daemon stop > /dev/null 2>&1 || true
+    if [ -d "$work/watcher/session" ]; then
+      LOGOSCTL_CONFIG_DIR=$work/watcher/session HOME=$work/watcher/home "$C" daemon stop > /dev/null 2>&1 || true
+    fi
   fi
   for p in "${pids[@]}"; do kill "$p" 2> /dev/null || true; done
   wait 2> /dev/null || true
@@ -160,7 +184,7 @@ if [ -n "${MODULES:-}" ]; then
   [ -d "$MODULES/modules/zxmr_module" ] || die "no zxmr_module in $MODULES/modules"
 else
   if [ -z "${ATTESTATION_LGX:-}" ]; then
-    ATTESTATION_MODULE=${ATTESTATION_MODULE:-github:marclawclaw/logos-monero-attestation/v0.3.2?dir=module}
+    ATTESTATION_MODULE=${ATTESTATION_MODULE:-github:marclawclaw/logos-monero-attestation/v0.3.3?dir=module}
     log "building monero_attestation_module (nix build $ATTESTATION_MODULE#lgx-portable)"
     ATTESTATION_LGX=$(echo "$(nix build "$ATTESTATION_MODULE#lgx-portable" --accept-flake-config --no-link --print-out-paths)"/*.lgx)
   fi
@@ -175,46 +199,152 @@ export HOME=$work/home   # the daemon's package downloader keeps state in $HOME
 mkdir -p "$LOGOSCTL_CONFIG_DIR" "$HOME"
 C=$LOGOSCTL
 
+# write_demo_json: what is left running, for tools/demo-*.sh and for a
+# Basecamp pointed at it (<dir>/demo.json).
+write_demo_json() {
+  python3 - "$work/demo.json" "${setup:-null}" << EOF
+import json, sys
+setup = json.loads(sys.argv[2])
+d = {
+    "dir": "$work",
+    "logosctl": "$C",
+    "logosctlConfigDir": "$LOGOSCTL_CONFIG_DIR",
+    "home": "$HOME",
+    "monerod": "http://127.0.0.1:$MONEROD_PORT",
+    "network": "regtest",
+    "moneroWallets": {
+        "password": "$PW",
+        "reserve": {"address": "$RESERVE", "role": "the operator's vault reserve"},
+        "reserve2": {"address": "${RESERVE2:-}", "role": "the reserve of the vault in market 2 (native collateral)"},
+        "depositor": {"address": "$DEPOSITOR", "role": "the user: mined to, paid the deposit"},
+    },
+}
+if setup:
+    d.update({
+        "sequencer": "http://127.0.0.1:${SEQ_PORT:-}",
+        "lezWallet": {"home": "${LEE_WALLET_HOME_DIR:-}", "password": ""},
+        "account": "${ME:-}",
+        "programs": {k: setup[k] for k in ("zxmr", "attestation", "token", "ata") if k in setup},
+        "attestationImageId": setup.get("attestationImageId"),
+        "attestationConfig": setup.get("attestationConfig"),
+        "market": 1, "vault": int("${VAULT:-0}"), "deposit": int("${DEPOSIT:-0}"),
+        "redemption": int("${REDEMPTION:-0}"),
+        # Each vault the operator node serves (tools/demo-operator.sh --demo
+        # <dir> <index>): market 1's, collateral the token; market 2's,
+        # collateral LEZ's native token.
+        "vaults": [
+            {"market": 1, "vault": int("${VAULT:-0}"), "wallet": "reserve", "reserve": "$RESERVE",
+             "state": "operator-state.json"},
+            {"market": 2, "vault": int("${VAULT2:-0}"), "wallet": "reserve2", "reserve": "${RESERVE2:-}",
+             "state": "operator-state-2.json"},
+        ],
+        "nativeMarket": {"market": 2, "vault": int("${VAULT2:-0}"), "deposit": int("${DEPOSIT2:-0}"),
+                         "redemption": int("${REDEMPTION2:-0}"), "escrow": setup.get("nativeEscrow2"),
+                         "price": setup.get("nativePrice")},
+        "zxmrModuleConfig": {"network": "regtest", "programId": setup["zxmr"], "stateAccount": "",
+                             "account": "${ME:-}", "expectedImageId": setup.get("zxmrImageId", "")},
+        "pow": setup.get("pow", "Unchecked"),
+        "smoke": "${SMOKE:-}",
+        # The relayer's daemon (this one): the payer relays on its own.
+        "relayerModuleConfig": {"network": "regtest", "account": "${ME:-}",
+                                "attestation": setup["attestation"],
+                                "expectedImageId": setup.get("attestationImageId", ""),
+                                "autoRelay": setup.get("pow") == "FraudProof" and "$BARE" != "1", "batch": 16},
+        # For Basecamp's monero_attestation_module: the watcher's account,
+        # watching, so the Relay page lists false claims and Challenge posts
+        # the watcher's bond (the relayer's account stays the daemon's).
+        "bare": "$BARE" == "1",
+        "attestationModuleConfig": {"network": "regtest",
+                                    "account": "${ME:-}" if "$BARE" == "1" else setup.get("watcher", "${ME:-}"),
+                                    "attestation": setup["attestation"],
+                                    "expectedImageId": setup.get("attestationImageId", ""),
+                                    "autoWatch": setup.get("pow") == "FraudProof"},
+        "watcher": {"account": setup.get("watcher"), "accountBase58": setup.get("watcherBase58"),
+                    "logosctlConfigDir": "$work/watcher/session", "home": "$work/watcher/home",
+                    "lezWallet": "$work/watcher-lez-wallet"}
+                   if setup.get("pow") == "FraudProof" and "$BARE" != "1" else None,
+        "secondAccount": {"account": setup.get("watcher"), "accountBase58": setup.get("watcherBase58"),
+                          "role": "funded with 10 native tokens: a watcher's or challenger's"},
+    })
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+EOF
+  cat "$work/demo.json"
+}
+
+# attested_to_node_tip: the attestation's tip reaches the node's. Unchecked:
+# `relay` submits the headers. FraudProof: the relayer (autoRelay) claims
+# them and finalizes them once their challenge window has run; wait for it.
+attested_to_node_tip() {
+  local top t0 tip
+  top=$(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"] - 1')
+  if [ "$POW" = unchecked ]; then
+    check "headers relayed" "$(CALL_TIMEOUT=1800000 att relay 50)" "r['to'] == $((top + 1))"
+    return
+  fi
+  t0=$(date +%s)
+  while :; do
+    # A read may time out while the relayer's worker holds lez_core: try again.
+    tip=$("$C" --json --timeout 60000 call monero_attestation_module attestation str: 2> /dev/null | python3 -c '
+import json, sys
+try:
+    out = json.load(sys.stdin)
+    print(json.loads(out["result"])["result"]["chain"]["tip"]["height"])
+except Exception:
+    print(-1)')
+    [ "$tip" -ge "$top" ] && break
+    [ $(($(date +%s) - t0)) -lt "${ATTEST_TIMEOUT:-900}" ] || die "the attestation's tip is $tip after ${ATTEST_TIMEOUT:-900} s, not $top"
+    sleep 5
+  done
+  echo "ok: the attestation's tip reached $top in $(($(date +%s) - t0)) s (claimed, then final)" >&2
+}
+
 # ------------------------------------------------------------------ monerod
 log "regtest monerod"
 MONEROD_PORT=${MONEROD_PORT:-$(free_port)}
 mkdir -p "$work/monerod"
-spawn monerod monerod --regtest --offline --fixed-difficulty 1 --no-zmq --non-interactive --log-level 0 \
+# Monero's own proof of work (no --fixed-difficulty): the difficulty a
+# FraudProof attestation checks claims against is Monero's, from the
+# timestamps (tools/regtest-history.py).
+spawn monerod monerod --regtest --offline --no-zmq --non-interactive --log-level 0 \
   --data-dir "$work/monerod" --rpc-bind-ip 127.0.0.1 --rpc-bind-port "$MONEROD_PORT" \
   --p2p-bind-port "$(free_port)"
 wait_for monerod 60 curl -fs "http://127.0.0.1:$MONEROD_PORT/get_info"
 
 # ------------------------------------------------------------------ the daemon
 "$C" --version | head -1
-if [ -n "${MODULES:-}" ]; then
-  log "logosctl daemon, modules from $MODULES"
-  printf 'modules_dirs: [%s]\n' "$MODULES/modules" | "$C" daemon config set - > /dev/null
-  "$C" daemon start --detach
-else
-  log "logosctl daemon, modules installed as packages"
-  "$C" daemon start --detach
-  "$C" catalog source http > /dev/null
-  for url in ${CATALOGS:-}; do "$C" catalog add "$url" > /dev/null; done
-  [ -z "${CATALOGS:-}" ] || "$C" catalog refresh > /dev/null
-  # shellcheck disable=SC2086 # lists of names and paths
-  "$C" --json install ${CATALOG_PACKAGES:-monero_node_module} -y > "$work/install.json" \
-    || die "install from the catalogue: $(cat "$work/install.json")"
-  downloaded=()
-  for entry in ${CATALOG_DOWNLOADS:-}; do
-    IFS=: read -r cat name version <<< "$entry"
-    "$C" --json package download "$name" --catalog "$cat" --version "$version" -o "$work/dl" \
-      > "$work/download.json" || die "download $entry: $(cat "$work/download.json")"
-    downloaded+=("$(get "$(cat "$work/download.json")" 'r["path"]')")
-  done
-  for f in "${downloaded[@]}" $PACKAGES "$ATTESTATION_LGX" "$ZXMR_LGX"; do
-    "$C" --json install "$f" -y > "$work/install.json" || die "install $f: $(cat "$work/install.json")"
-  done
-  "$C" --json package ls | python3 -c '
-import json, sys
-for p in json.load(sys.stdin):
-    if p.get("installType") == "user":
-        print("installed %s %s" % (p["name"], p["version"]), file=sys.stderr)'
-fi
+# daemon_up: start a daemon in $LOGOSCTL_CONFIG_DIR and give it the modules.
+daemon_up() {
+  if [ -n "${MODULES:-}" ]; then
+    log "logosctl daemon, modules from $MODULES"
+    printf 'modules_dirs: [%s]\n' "$MODULES/modules" | "$C" daemon config set - > /dev/null
+    "$C" daemon start --detach
+  else
+    log "logosctl daemon, modules installed as packages"
+    "$C" daemon start --detach
+    "$C" catalog source http > /dev/null
+    for url in ${CATALOGS:-}; do "$C" catalog add "$url" > /dev/null; done
+    [ -z "${CATALOGS:-}" ] || "$C" catalog refresh > /dev/null
+    # shellcheck disable=SC2086 # lists of names and paths
+    "$C" --json install ${CATALOG_PACKAGES:-monero_node_module} -y > "$work/install.json" \
+      || die "install from the catalogue: $(cat "$work/install.json")"
+    downloaded=()
+    for entry in ${CATALOG_DOWNLOADS:-}; do
+      IFS=: read -r cat name version <<< "$entry"
+      "$C" --json package download "$name" --catalog "$cat" --version "$version" -o "$work/dl" \
+        > "$work/download.json" || die "download $entry: $(cat "$work/download.json")"
+      downloaded+=("$(get "$(cat "$work/download.json")" 'r["path"]')")
+    done
+    for f in "${downloaded[@]}" $PACKAGES "$ATTESTATION_LGX" "$ZXMR_LGX"; do
+      "$C" --json install "$f" -y > "$work/install.json" || die "install $f: $(cat "$work/install.json")"
+    done
+    "$C" --json package ls | python3 -c '
+  import json, sys
+  for p in json.load(sys.stdin):
+      if p.get("installType") == "user":
+          print("installed %s %s" % (p["name"], p["version"]), file=sys.stderr)'
+  fi
+}
+daemon_up
 "$C" --json module load zxmr_module
 loaded=$("$C" --json module ls --loaded)
 for m in zxmr_module monero_attestation_module monero_node_module monero_wallet_core_module lez_core tor_module; do
@@ -257,7 +387,8 @@ fi
 log "wallet module: the depositor wallet, mined to"
 job create_wallet "{\"name\":\"depositor\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
 DEPOSITOR=$(get "$(call monero_wallet_core_module status)" 'r["address"]')
-mine 800 "$DEPOSITOR"
+# The chain's first blocks, stamped two minutes apart in the past.
+python3 "$root/tools/regtest-history.py" "http://127.0.0.1:$MONEROD_PORT" 800 "$DEPOSITOR" > /dev/null
 wallet_synced
 unlocked=$(call monero_wallet_core_module unlockedBalance 0)
 check "depositor has unlocked coinbase" "$unlocked" 'int(r) > 10**12'
@@ -313,7 +444,11 @@ EOF
 
   log "programs: deploy and initialize (zxmr_smoke setup, from the module's checkpoint)"
   CHECKPOINT=$(get "$cp" 'r["borsh"]')
-  timeout "${SETUP_TIMEOUT:-900}" "$SMOKE" setup "$ZXMR_BIN" "$ATTESTATION_BIN" "$TOKEN_BIN" "$ATA_BIN" \
+  setup_flags=()
+  [ "$POW" = unchecked ] && setup_flags+=(--unchecked)
+  [ -n "${CHALLENGE_WINDOW_MS:-}" ] && setup_flags+=(--challenge-window "$CHALLENGE_WINDOW_MS")
+  [ -n "${RESPONSE_WINDOW_MS:-}" ] && setup_flags+=(--response-window "$RESPONSE_WINDOW_MS")
+  timeout "${SETUP_TIMEOUT:-900}" "$SMOKE" setup "${setup_flags[@]}" "$ZXMR_BIN" "$ATTESTATION_BIN" "$TOKEN_BIN" "$ATA_BIN" \
     "$PAYER" "$CHECKPOINT" > "$work/setup.log" 2>&1 || {
     echo "--- setup.log (tail)" >&2; tail -n 40 "$work/setup.log" >&2
     echo "--- sequencer.log (tail)" >&2; tail -n 60 "$work/sequencer.log" >&2
@@ -322,6 +457,10 @@ EOF
   setup=$(sed -n 's/^setup: //p' "$work/setup.log")
   [ -n "$setup" ] || die "no setup output"
   ME=$(get "$setup" 'r["payer"]')
+  WATCHER=$(get "$setup" 'r["watcher"]')
+  ATT=$(get "$setup" 'r["attestation"]')
+  # The watcher's node gets a copy of the wallet (it holds the watcher's key).
+  cp -a "$LEE_WALLET_HOME_DIR" "$work/watcher-lez-wallet"
 
   log "lez_core: the payer's wallet, over RPC"
   opened=$("$C" --json call lez_core open "$LEE_WALLET_HOME_DIR/wallet_config.json" \
@@ -337,6 +476,19 @@ EOF
   check "monero_attestation_module verified the attestation" "$(att program_check)" 'r["ok"] and r["immutable"] and r["expectedFrom"] == "override"'
   head=$(att attestation str:)
   check "the attestation starts at the checkpoint" "$head" "r['chain']['tip']['height'] == $((HEIGHT - 1)) and r['program'] == '$(get "$setup" 'r["attestation"]')'"
+  if [ "$BARE" = 1 ]; then
+    log "bare: the programs are up; the reserve wallet gets regtest XMR; no relaying, market or vault"
+    mine 70 "$RESERVE" # 60 blocks until coinbase unlocks
+    write_demo_json
+    exit 0
+  fi
+  if [ "$POW" = fraudproof ]; then
+    check "the attestation verifies proofs of work by fraud proofs" "$head" "'FraudProof' in r['config']['pow']"
+    log "monero_attestation_module: the payer stakes as a relayer and relays on its own (autoRelay)"
+    check "relayer staked" "$(att stake)" 'int(r["amount"]) > 0'
+    call monero_attestation_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","account":r["payer"],"attestation":r["attestation"],"expectedImageId":r["attestationImageId"],"autoRelay":True,"batch":16})')" > /dev/null
+    check "relaying on its own" "$(att get_config)" 'r.get("autoRelay") is True'
+  fi
   state=$(zxmr state)
   check "the bridge is initialized" "$state" 'r is not None'
 
@@ -441,12 +593,13 @@ ev=$(att evidence "$TXID")
 check "evidence for the payment" "$ev" "r['height'] > 0 and r['confirmations'] >= 3 and len(r['borsh']) > 200"
 
 if [ "$LEZ" = 1 ]; then
-  log "monero_attestation_module: relay the headers; zxmr_module: prove the deposit"
-  relayed=$(CALL_TIMEOUT=1800000 att relay 50)   # a message per header
-  check "headers relayed" "$relayed" "r['to'] == $(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')"
+  log "monero_attestation_module: the headers attested; zxmr_module: prove the deposits"
+  PAID_AT=$(date +%s)
+  attested_to_node_tip
   placed=$(att place str: "$TXID")
   check "the attestation places the payment" "$placed" "r['height'] == $(get "$ev" 'r["height"]')"
   check "deposit proven" "$(zxmr prove_deposit "$DEPOSIT" "$TXID" "$RESERVE" str: "$PW")" 'r is not None'
+  PROVEN_AT=$(date +%s)
   check "the attestation places market 2's payment" "$(att place str: "$TXID2")" 'r["height"] > 0'
   before=$(get "$(zxmr collateral 2 0 str:)" 'r["escrowBalance"]')
   check "market 2's deposit proven" "$(zxmr prove_deposit "$DEPOSIT2" "$TXID2" "$RESERVE2" str: "$PW")" 'r is not None'
@@ -464,6 +617,7 @@ check "signed key image" "$ki" 'len(r["value"]["signedKeyImages"]) >= 1 and len(
 if [ "$LEZ" = 1 ]; then
   log "zxmr_module: the key image, signed by the reserve wallet: zXMR minted"
   zxmr register_deposit_key_image "$DEPOSIT" "$PW" > /dev/null
+  echo "ok: minted $(($(date +%s) - PAID_AT)) s after the payment was mined (attested and proven in $((PROVEN_AT - PAID_AT)) s; $POW)" >&2
   v=$(zxmr get vault "$VAULT")
   check "vault issued 1.5 zXMR" "$v" 'int(r["issued"]) == 1500000000000'
   d=$(zxmr get deposit "$DEPOSIT")
@@ -508,8 +662,13 @@ if [ "$LEZ" = 1 ]; then
     OPERATOR_VAULT=$VAULT2 OPERATOR_RESERVE=$RESERVE2 OPERATOR_WALLET=reserve2 \
       OPERATOR_STATE=$work/operator-state-2.json "$root/tools/demo-operator.sh" >&2
   }
-  "$root/tools/demo-operator.sh" >&2
-  operator2
+  paid() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$1" "$2" 2> /dev/null; }
+  for round in 1 2 3 4; do
+    "$root/tools/demo-operator.sh" >&2 || echo "operator round $round failed; again" >&2
+    operator2 || echo "operator 2 round $round failed; again" >&2
+    [ -n "$(paid "$OPERATOR_STATE" "$REDEMPTION")" ] && [ -n "$(paid "$work/operator-state-2.json" "$REDEMPTION2")" ] && break
+    sleep 10
+  done
   PAYTX=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$OPERATOR_STATE" "$REDEMPTION")
   [ -n "$PAYTX" ] || die "the operator did not pay redemption $REDEMPTION"
   echo "ok: the reserve paid redemption $REDEMPTION in $PAYTX" >&2
@@ -517,9 +676,15 @@ if [ "$LEZ" = 1 ]; then
   [ -n "$PAYTX2" ] || die "the operator did not pay redemption $REDEMPTION2"
   echo "ok: reserve2 paid redemption $REDEMPTION2 in $PAYTX2" >&2
   mine 3 "$DEPOSITOR"
-  check "headers relayed" "$(CALL_TIMEOUT=1800000 att relay 50)" "r['to'] == $(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')"
-  "$root/tools/demo-operator.sh" >&2
-  operator2
+  attested_to_node_tip
+  # A round's call may time out while the relayer's worker holds lez_core:
+  # the operator's node tries again next round, as here.
+  for round in 1 2 3 4; do
+    "$root/tools/demo-operator.sh" >&2 || echo "operator round $round failed; again" >&2
+    operator2 || echo "operator 2 round $round failed; again" >&2
+    case $(zxmr get redemption "$REDEMPTION")$(zxmr get redemption "$REDEMPTION2") in *Paid*Paid*) break ;; esac
+    sleep 10
+  done
   check "redemption paid and justified" "$(zxmr get redemption "$REDEMPTION")" "'Paid' in r['status']"
   check "the vault owes nothing and holds the change" "$(zxmr get vault "$VAULT")" "int(r['to_be_redeemed']) == 0 and int(r['issued']) == 1000000000000 and 0 < int(r['held']) < 1000000000000"
   check "market 2's redemption paid and justified" "$(zxmr get redemption "$REDEMPTION2")" "'Paid' in r['status']"
@@ -538,58 +703,57 @@ if [ "$LEZ" = 1 ]; then
   outs=$(call monero_wallet_core_module receivedOutputs)
   check "depositor output of 0.5 XMR" "$outs" 'any(o["amount"] == "'"$REDEEM"'" and o["txid"] == "'"$PAYTX"'" for o in r["value"])'
   check "depositor output of 0.5 XMR from reserve2" "$outs" 'any(o["amount"] == "'"$REDEEM"'" and o["txid"] == "'"$PAYTX2"'" for o in r["value"])'
+
+  if [ "$POW" = fraudproof ]; then
+    log "a watcher: a second daemon, signing as the watcher's account, watching (autoWatch)"
+    WS=$work/watcher
+    mkdir -p "$WS/session" "$WS/home"
+    (export LOGOSCTL_CONFIG_DIR=$WS/session HOME=$WS/home; daemon_up > "$WS/daemon-up.log" 2>&1) \
+      || die "the watcher's daemon: $(tail -n 20 "$WS/daemon-up.log")"
+    wcall() { LOGOSCTL_CONFIG_DIR=$WS/session HOME=$WS/home call "$@"; }
+    watt() { get "$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} wcall monero_attestation_module "$@")" 'r["result"]'; }
+    LOGOSCTL_CONFIG_DIR=$WS/session HOME=$WS/home "$C" --json module load monero_attestation_module > /dev/null
+    wcall monero_node_module set_node_config regtest "str:{\"url\":\"http://127.0.0.1:$MONEROD_PORT\"}" > /dev/null
+    opened=$(LOGOSCTL_CONFIG_DIR=$WS/session HOME=$WS/home "$C" --json call lez_core open \
+      "$work/watcher-lez-wallet/wallet_config.json" "$work/watcher-lez-wallet/storage.json" "str:" true)
+    check "the watcher's lez_core opened its wallet" "$opened" 'r["result"] == 0'
+    WATCHER_CONFIG=$(get "$setup" 'json.dumps({"network":"regtest","account":r["watcher"],"attestation":r["attestation"],"expectedImageId":r["attestationImageId"],"autoWatch":True})')
+    wcall monero_attestation_module configure "str:$WATCHER_CONFIG" > /dev/null
+    check "the watcher verified the attestation" "$(watt program_check)" 'r["ok"]'
+
+    log "a false header claim (tools/demo-forge.sh: zxmr_smoke forge)"
+    mine 1 "$DEPOSITOR"
+    FORGE_STARTED=$(date +%s)
+    forged=$(PAYER=$ME ATTESTATION=$ATT "$root/tools/demo-forge.sh" | sed -n 's/^forge: //p')
+    [ -n "$forged" ] || die "no forge output"
+    CLAIM=$(get "$forged" 'r["claim"]')
+    FORGER=$(get "$forged" 'r["forger"]')
+    echo "ok: forged claim $CLAIM by $FORGER in $(($(date +%s) - FORGE_STARTED)) s" >&2
+
+    log "the watcher finds it; challenged through it, as the app's Challenge button does"
+    t0=$(date +%s)
+    until [ "$(get "$(watt suspicious_headers str:)" "any(s['claimHash'] == '$CLAIM' for s in r)")" = true ]; do
+      [ $(($(date +%s) - t0)) -lt 300 ] || die "the watcher did not list claim $CLAIM: $(watt suspicious_headers str:)"
+      sleep 5
+    done
+    sus=$(watt suspicious_headers str:)
+    check "the watcher lists it, challengeable: invalid proof of work" "$sus" \
+      "any(s['claimHash'] == '$CLAIM' and s['reason'] == 'invalid_pow' and s['challengeable'] for s in r)"
+    echo "ok: listed $(($(date +%s) - t0)) s after the claim" >&2
+    check "challenged" "$(watt challenge str: "$CLAIM")" "r['outcome'] == 'open' and r['role'] == 'challenger'"
+    t0=$(date +%s)
+    while :; do
+      [ $(($(date +%s) - t0)) -lt 600 ] || die "the dispute is still open: ${st:-}"
+      st=$(watt dispute_status str: "$CLAIM" 2> /dev/null) || { sleep 5; continue; }
+      [ "$(get "$st" 'r["outcome"]')" = open ] || break
+      sleep 5
+    done
+    check "the watcher won: the forger let its response window run out" "$st" "r['outcome'] == 'won'"
+    echo "ok: won $(($(date +%s) - t0)) s after the challenge" >&2
+    check "the forger is slashed" "$(att relayer str: "$FORGER")" "r.get('status') == 'slashed' or not r['staked']"
+  fi
 fi
 
 log "all checks passed"
 
-if [ "$DEMO" = 1 ]; then
-  # What is left running, for tools/demo-*.sh and for a Basecamp pointed at it.
-  python3 - "$work/demo.json" "${setup:-null}" << EOF
-import json, sys
-setup = json.loads(sys.argv[2])
-d = {
-    "dir": "$work",
-    "logosctl": "$C",
-    "logosctlConfigDir": "$LOGOSCTL_CONFIG_DIR",
-    "home": "$HOME",
-    "monerod": "http://127.0.0.1:$MONEROD_PORT",
-    "network": "regtest",
-    "moneroWallets": {
-        "password": "$PW",
-        "reserve": {"address": "$RESERVE", "role": "the operator's vault reserve"},
-        "reserve2": {"address": "${RESERVE2:-}", "role": "the reserve of the vault in market 2 (native collateral)"},
-        "depositor": {"address": "$DEPOSITOR", "role": "the user: mined to, paid the deposit"},
-    },
-}
-if setup:
-    d.update({
-        "sequencer": "http://127.0.0.1:${SEQ_PORT:-}",
-        "lezWallet": {"home": "${LEE_WALLET_HOME_DIR:-}", "password": ""},
-        "account": "${ME:-}",
-        "programs": {k: setup[k] for k in ("zxmr", "attestation", "token", "ata") if k in setup},
-        "attestationImageId": setup.get("attestationImageId"),
-        "attestationConfig": setup.get("attestationConfig"),
-        "market": 1, "vault": int("${VAULT:-0}"), "deposit": int("${DEPOSIT:-0}"),
-        "redemption": int("${REDEMPTION:-0}"),
-        # Each vault the operator node serves (tools/demo-operator.sh --demo
-        # <dir> <index>): market 1's, collateral the token; market 2's,
-        # collateral LEZ's native token.
-        "vaults": [
-            {"market": 1, "vault": int("${VAULT:-0}"), "wallet": "reserve", "reserve": "$RESERVE",
-             "state": "operator-state.json"},
-            {"market": 2, "vault": int("${VAULT2:-0}"), "wallet": "reserve2", "reserve": "${RESERVE2:-}",
-             "state": "operator-state-2.json"},
-        ],
-        "nativeMarket": {"market": 2, "vault": int("${VAULT2:-0}"), "deposit": int("${DEPOSIT2:-0}"),
-                         "redemption": int("${REDEMPTION2:-0}"), "escrow": setup.get("nativeEscrow2"),
-                         "price": setup.get("nativePrice")},
-        "zxmrModuleConfig": {"network": "regtest", "programId": setup["zxmr"], "stateAccount": "",
-                             "account": "${ME:-}", "expectedImageId": setup.get("zxmrImageId", "")},
-        "attestationModuleConfig": {"network": "regtest", "account": "${ME:-}",
-                                    "attestation": setup["attestation"],
-                                    "expectedImageId": setup.get("attestationImageId", "")},
-    })
-json.dump(d, open(sys.argv[1], "w"), indent=2)
-EOF
-  cat "$work/demo.json"
-fi
+if [ "$DEMO" = 1 ]; then write_demo_json; fi

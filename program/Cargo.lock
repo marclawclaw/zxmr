@@ -5230,6 +5230,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "monero-randomx"
+version = "0.1.0"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.1#5f6316ce5698c2b86af6035e06cffc5049b58add"
+dependencies = [
+ "borsh",
+ "monero-lightclient",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "monero_attestation_module"
+version = "0.3.1"
+source = "git+https://github.com/marclawclaw/logos-monero-attestation?tag=v0.3.1#5f6316ce5698c2b86af6035e06cffc5049b58add"
+dependencies = [
+ "borsh",
+ "hex",
+ "monero-attestation-types",
+ "monero-base58",
+ "monero-lightclient",
+ "monero-oxide",
+ "monero-randomx",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "multiaddr"
 version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9547,6 +9573,8 @@ dependencies = [
  "lee",
  "lee_core",
  "monero-lightclient",
+ "monero-randomx",
+ "monero_attestation_module",
  "program_loader_core",
  "rand 0.8.6",
  "risc0-binfmt",

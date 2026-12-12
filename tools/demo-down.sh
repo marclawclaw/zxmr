@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Stops what tools/demo-up.sh left running: the relayer, the logosctl daemon,
+# Stops what tools/demo-up.sh left running: the relayer, the logosctl daemon
+# (and the watcher's, on a FraudProof attestation),
 # the sequencer and monerod, each by its PID file (and the daemon through
 # logosctl). The run's state stays in DIR/run; `demo-up.sh --fresh` replaces it.
 #
@@ -35,6 +36,10 @@ else
 fi
 if [ -d "$run/session" ] && [ -x "$ctl" ]; then
   LOGOSCTL_CONFIG_DIR=$run/session HOME=$run/home "$ctl" daemon stop > /dev/null 2>&1 && echo "stopped the logosctl daemon"
+fi
+if [ -d "$run/watcher/session" ] && [ -x "$ctl" ]; then
+  LOGOSCTL_CONFIG_DIR=$run/watcher/session HOME=$run/watcher/home "$ctl" daemon stop > /dev/null 2>&1 \
+    && echo "stopped the watcher's logosctl daemon"
 fi
 stop sequencer sequencer_service
 stop monerod monerod

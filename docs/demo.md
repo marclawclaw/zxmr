@@ -3,8 +3,13 @@
 A live local bridge to try the app against, before any public testnet:
 regtest Monero, a standalone LEZ v0.4.1 sequencer, the bridge and
 logos-monero-attestation's attestation deployed on it, two markets, each
-with an operator's vault and a deposit already minted, and a relayer that
-keeps mining Monero blocks and relaying their headers. Market 1 takes a
+with an operator's vault and a deposit already minted, a miner that keeps
+adding Monero blocks, a relayer that claims their headers and a watcher
+that checks the claims. The attestation verifies proofs of work
+optimistically, by fraud proofs (`FraudProof`), with a devnet's windows: a
+header claim can be challenged for 2 minutes, then is final; each move of
+a dispute has 1 minute. A deposit mints about 3 minutes after its payment
+is mined (measured below). Market 1 takes a
 token or LEZ's native token as collateral (its vault is in the token);
 market 2 takes LEZ's native token only, and its vault, stake and bonds are
 in it.
@@ -15,7 +20,8 @@ parallel by hand, 26 min: LEZ 16 min, the guests 8 min, `zxmr_smoke` 6 min;
 `demo-up` alone builds them one after another).
 
 ```sh
-tools/demo-up.sh [--dir DIR] [--fresh] [--interval SECONDS]   # build, start, set up; leaves it running
+tools/demo-up.sh [--dir DIR] [--fresh] [--bare] [--interval SECONDS]   # build, start, set up; leaves it running
+tools/demo-forge.sh [--dir DIR]                               # one false header claim, to challenge
 tools/demo-mine.sh [--dir DIR] [N] [ADDRESS]                  # mine N regtest blocks (confirmations)
 tools/demo-down.sh [--dir DIR]                                # stop it all (by PID file)
 ```
@@ -55,9 +61,27 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
      transaction take 30 s) imports the genesis-funded test account
      `7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain` (hex
      `6060d0087b51759e8a0c646ad897664728f32dbc1acde8f339e64c81d085890b`);
-   - `zxmr_smoke setup` deploys the four programs and initializes the
-     attestation (Unchecked: no proof of work) from
-     `monero_attestation_module`'s checkpoint, and the bridge;
+   - monerod with Monero's own proof of work (no `--fixed-difficulty`): its
+     first 800 blocks come from block templates stamped two minutes apart
+     in the past (`tools/regtest-history.py`), so the difficulty stays at
+     1; later blocks, mined at the wall clock, meet a difficulty that rises
+     slowly (2 after 50 blocks in a burst) and monerod grinds them. A
+     `FraudProof` attestation computes each header's difficulty itself and
+     checks the claimed RandomX hash against it, so the node's must be
+     Monero's: with `--fixed-difficulty 1`, blocks mined in a burst give a
+     difficulty in the thousands that their hashes do not meet;
+   - `zxmr_smoke setup` deploys the four programs (immutable) and
+     initializes the attestation from `monero_attestation_module`'s
+     checkpoint in `FraudProof` mode (challenge window 2 min, response
+     window 1 min, relayer stake 10 LGO, challenger bond 1 LGO; flags
+     `--challenge-window`, `--response-window`, and `--unchecked` for a
+     test attestation that takes headers as relayed), and the bridge; it
+     creates and funds (10 LGO) a second account, the watcher's;
+   - `monero_attestation_module` stakes the account as a relayer and
+     relays on its own (`autoRelay`, batches of 16): every 20 s it claims
+     the node's new headers (`ClaimHeaders`, its seed's cache claimed
+     first) and finalizes them (`FinalizeAll`) once their challenge window
+     has run; payments are proven once the headers they need are final;
    - through `zxmr_module`: market 1 opened on the attestation, listing the
      setup's token (index 0, the stake's) and LEZ's native token (index 1);
      market 2 opened beside it with the native token its only collateral,
@@ -80,12 +104,62 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
    - vault 6 withdraws 100 LGO of collateral, paid back from market 2's
      native escrow (`zxmr_module.collateral` reads the escrow's balance
      before and after, through `lez_core`).
+   - a watcher: a second logosctl daemon (`run/watcher/`) signing as the
+     watcher's account, with `monero_attestation_module`'s `autoWatch` on;
+     `tools/demo-forge.sh` makes a false claim, the watcher lists it in
+     `suspicious_headers`, is told to challenge it and wins (below).
 5. `tools/demo-relay.sh` in the background, every `--interval` seconds (20):
-   a block to the depositor, `monero_attestation_module.relay`, then a round
-   of the operator's duties for each vault in `demo.json`'s `vaults`
-   (`tools/demo-operator.sh --demo <run> <n>`; `OPERATOR=0` turns it off),
-   all in one process, as the relayer and the operator sign as the same LEZ
-   account.
+   a block to the depositor, then a round of the operator's duties for each
+   vault in `demo.json`'s `vaults` (`tools/demo-operator.sh --demo <run>
+   <n>`; `OPERATOR=0` turns it off). Relaying is the daemon's own loop
+   (`autoRelay`); on an `Unchecked` attestation (`ZXMR_E2E_POW=unchecked`)
+   this loop calls `relay` before the operator's rounds instead.
+
+### Deposit to mint, measured
+
+On the development pod on 2026-12-12 (`demo-up` on a second stack, the
+FraudProof attestation, challenge window 2 min): the deposit's payment was
+mined, its headers were claimed and final 151 s later, the deposit proven
+161 s and minted 170 s after the payment was mined. Most of it is the
+challenge window; the rest is the relayer's 20 s round, the claim and the
+`FinalizeAll`. A redemption's justification waits the same for its
+payment's headers.
+
+### A dispute: `tools/demo-forge.sh`
+
+`tools/demo-forge.sh [--dir DIR]` makes one false header claim, as
+logos-monero-attestation's `attestation_smoke duties` forges its claims:
+`zxmr_smoke forge` funds a new account (the forger) from the demo's
+account with the stake and its fees, stakes it, claims its own (true)
+cache of the seed, then claims the node's next block above the attested
+tip with its nonce changed (a block the node never had) and a RandomX
+hash of zero. That hash meets any difficulty but is not the block's, so
+every watcher lists the claim in `suspicious_headers` as `invalid_pow`,
+challengeable. Then, in Basecamp's Relay pages (Disputes), press
+Challenge on it within the challenge window (2 minutes from the claim;
+its `windowEndsAt`): the module posts the bond (1 LGO) from its account
+and plays the rounds. The forger never answers, so one response window
+(1 minute) later the challenger's module claims the win by `Timeout`:
+the bond back, half the forger's stake, the other half burnt; the
+forger's stake is `slashed`. The module must stay running until then.
+
+The e2e (and so `demo-up`) does the same once with the watcher's daemon in
+place of the button: the claim was listed within a round of the watcher
+(20 s), and won about a minute after the challenge.
+
+### `--bare`: the chains and the programs only
+
+`tools/demo-up.sh --bare` stops after the programs: monerod and the
+sequencer, the four programs deployed immutable, the FraudProof
+attestation and the bridge initialized, the account (LEZ genesis funds
+it) and the second one funded with native tokens, regtest XMR in the
+depositor wallet (800 blocks) and the reserve wallet (70), and a block
+every `--interval` seconds. No relaying, no market, vault or deposit: the
+user does those from the app (Relay: stake and push headers or turn on
+automatic pushing; Curate: open a market; Operate: open a vault; Use:
+mint and redeem). It prints the program ids, both image ids and where the
+wallet files are; `demo.json`'s `attestationModuleConfig` is the
+account's, with nothing automatic on.
 
 ### The operator node
 
@@ -162,9 +236,8 @@ Then, with the values `demo-up` printed:
 1. LEZ: open the demo's LEZ wallet in `lez_core` (its `wallet_config.json`
    names the demo's sequencer, its `storage.json` holds the funded account),
    from `run/lez-wallet/`. The demo's own daemon signs with the same
-   account (the relayer's `relay`), so the two may race for a nonce: send
-   from the app between the relayer's calls, or stop the relayer
-   (`kill $(cat DIR/run/relay.pid)`) and mine with `demo-mine.sh`. Any `lez_core` client does; from a shell into
+   account (its relaying loop every 20 s, and the operator's rounds), so
+   the two may race for a nonce: a refused send can be sent again. Any `lez_core` client does; from a shell into
    Basecamp's core it is `lez_core.open(<dir>/wallet_config.json,
    <dir>/storage.json, "", true)`.
 2. Monero: point `monero_node_module` at the demo's monerod
@@ -182,6 +255,13 @@ Then, with the values `demo-up` printed:
    ones the modules ship). Settings writes both modules' configs. Relay
    and each market's header then say "Verified: a devnet's own build
    (expectedImageId), immutable".
+4. The attestation module's account: `demo.json`'s
+   `attestationModuleConfig` is the watcher's account with `autoWatch` on
+   (the daemon relays as the main account), so the Relay pages list false
+   claims and Challenge posts the watcher's bond. Settings keeps a
+   configured account; set it once from a shell into Basecamp's core:
+   `monero_attestation_module.configure(<attestationModuleConfig>)`.
+   With `--bare`, it is the main account with nothing automatic.
 
 What the run leaves, and so what the app should show by role (read from
 `zxmr_module`'s `records` and `token` and `monero_attestation_module`'s
@@ -208,12 +288,15 @@ What the run leaves, and so what the app should show by role (read from
   and LGO (native) (liquidation at 120 %, secure at 150 %), the stake in
   the token, 1.0 XMR liable, the approved operator, no changes pending (the
   approval executed). Market 2: the stake 50 LGO, 0.5 XMR liable.
-- **Relay**: the attestation's tip, one block behind monerod at most and at
-  most an interval old (the relayer's log shows `relay` from height to
-  height+1 every 20 s), proof of work Unchecked, config hash as printed.
+- **Relay**: the attested tip about a challenge window and a round behind
+  monerod (2 to 3 minutes; newer headers are claimed and in their window),
+  proof of work verified optimistically, by fraud proofs, the challenge
+  window 2 min; one won dispute in the watcher's daemon; a claim made with
+  `tools/demo-forge.sh` listed to challenge.
 
 Basecamp's relaying, operating and curating stay in the demo's own daemon
-(`tools/demo-relay.sh`): the app shows their status.
+(the relaying loop, `tools/demo-relay.sh`'s operator rounds): the app shows
+their status. With `--bare` they are the app's to do.
 
 ## For the program checks (logos-monero-attestation v0.3.1)
 
@@ -255,21 +338,8 @@ section: the crates, `module/flake.lock`, `tools/lez-build.sh`'s
    the attestation `Unchecked` and `demo-relay.sh` calls `relay`, which
    v0.3 keeps. The Relay page's Disputes section stays empty: an
    `Unchecked` attestation takes no challenges.
-3. **For disputes, a `FraudProof` attestation**, a second setup:
-   * `zxmr_smoke setup` initializes with `PowMode::FraudProof` (its
-     challenge window, response window, relayer stake and challenger bond;
-     minutes, not hours, for a demo) and opens market 1 on it. The bridge
-     takes a `FraudProof` attestation without its `devnet` feature.
-   * The relayer stakes (`monero_attestation_module` `stake`, or
-     `autoRelay` in its config with a batch size) and relays with
-     `ClaimHeaders` and `FinalizeAll` in place of `relay`'s `Submit`;
-     `demo-relay.sh`'s `relay` call becomes the module's own loop.
-   * A second account runs the module with `autoWatch` on: it checks
-     each pending claim against RandomX (regtest blocks carry real RandomX
-     hashes) and lists a forged one in `suspicious_headers`. It never
-     challenges by itself: the app's Challenge button does, and the module
-     then plays the rounds, so that node must stay up for the dispute.
-   * To have something to challenge, a forged claim: `attestation_smoke
-     duties` in logos-monero-attestation shows how one is made.
-   * Deposits wait for the challenge window of the last header they need
-     before they can be proven, so the demo's minting slows by that much.
+3. **Done: a `FraudProof` attestation** is the demo's and CI's default
+   since the commit that marks this item; see "What `demo-up` does", "A
+   dispute" and "Deposit to mint, measured" above. Relaying on a sequencer
+   needs logos-monero-attestation v0.3.3 (the module paid no fees for
+   `FinalizeAll` and `Timeout`, which no account signs).
