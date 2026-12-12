@@ -18,7 +18,7 @@ One app, a role for each kind of user, chosen in a sidebar:
 | **Use** | Markets, zXMR Balances, Mint, Redeem | anyone holding or minting zXMR | Markets, a market's operators and the mint form, Mint (each as five steps), Redeem, zXMR Balances (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
 | **Operate** | My vault (Vault N each, with several) | an operator | its vault as the program holds it: ratio, what it owes, collateral, cap, what is due on chain, its reserve, and whether its wallet is automated | nothing yet (automation is granted in the Monero wallet app) |
 | **Curate** | My market (Market N each, with several) | a curator | its market: supply, backing, stake, every vault, changes on the timelock, approved operators | nothing yet |
-| **Relay** | Headers and disputes | a relayer, or anyone watching | the attestation `monero_attestation_module` is configured with: tip, when it last advanced, proof-of-work mode, config hash, catch-ups; on a `FraudProof` attestation, **Disputes**: the headers the module finds forged, and your disputes | a challenge (`challenge`), after a warning |
+| **Relay** | Headers, Disputes | a relayer, or anyone watching | **Headers**: Monero's chain tip beside the attested one, how headers are verified (optimistically, by fraud proofs; or Devnet mode), the last ten heights side by side, the deepest reorg followed, the attestation, relay gaps; **Disputes** (a `FraudProof` attestation's): the claims the module finds false, ongoing disputes, past outcomes | a challenge (`challenge`), after a warning |
 
 Operators, curators and relayers run nodes on their own servers that do their
 duties; the UI shows status and, later, only what the owner's key signs. Remote
@@ -74,8 +74,8 @@ generic call):
 | Module | Methods |
 |---|---|
 | `zxmr_module` | `get_config`, `state`, `records`, `token`, `wallet_automation`, `verification`, `configure`, `submit`, `prove_deposit` (its wallet password empty) |
-| `monero_attestation_module` (v0.3.x) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge` |
-| `monero_node_module` | `get_node_config`, `set_node_config`, `get_info` (Settings, the Monero node) |
+| `monero_attestation_module` (v0.3.x) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge`, `place` (Headers: where it places a block's miner transaction) |
+| `monero_node_module` | `get_node_config`, `set_node_config`, `get_info` (Settings, the Monero node; Headers); `raw_json_rpc` for `get_block_headers_range` only, `{ start_height, end_height }`, at most 20 headers (Headers) |
 
 Anything else, wrong arguments or a wallet password are refused with
 `{ ok: false, error }` and nothing goes out. The modules speak JSON
@@ -178,7 +178,8 @@ again.
 | Use · Redeem | burn for XMR | `records`, `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
 | Operate · My vault | your vault, and whether its reserve wallet is automated | `records` (your vaults, their requests); `wallet_automation` (read for operators only); `monero.accounts.manage` (Grant / Revoke) | node log, gas, duty key |
 | Curate · My market | your market | `records` (your markets, vaults, pending changes) | node status, relaying, fees earned |
-| Relay · Headers and disputes | the attestation; with none configured, an empty state and Open Settings; on a `FraudProof` attestation, Disputes | `monero_attestation_module`: `get_config`, `attestation("")` (its `programCheck`: Program check, verified or why not); `suspicious_headers("")`, `disputes()`, `challenge("", claim)` (v0.3.0) | relayers, stakes |
+| Relay · Headers | Monero's tip ("mined X ago") and the attested tip ("included X ago": the attestation's clock, `stalls.advanced_at`, when the tip last moved on LEZ); Verified optimistically, by fraud proofs, with the challenge window, or Devnet mode; the last ten heights, Monero's hash beside the attested one, green when they match, red with a link to Disputes when they differ or a forged claim sits there; the deepest reorg followed (`max_fork_depth`), evidence kept; the attestation and its Program check; relay gaps (the stall history), when any; with none configured, an empty state and Open Settings | `monero_node_module`: `get_info`, `raw_json_rpc("get_block_headers_range")`; `monero_attestation_module`: `get_config`, `attestation("")` (the tip and its parent, `programCheck`), `place("", miner tx)` for each lower height, `suspicious_headers("")` | every pending claim and its window (the module lists only the false ones); the attestation's hash at a height (asked of `place` instead) |
+| Relay · Disputes | the claims the module finds false, each with Challenge; ongoing disputes (round, deadline); past outcomes; Devnet mode on an `Unchecked` attestation | `suspicious_headers("")`, `disputes()`, `challenge("", claim)` (v0.3.0) | relayers, stakes |
 | Settings | the config, and a devnet's own builds (each module's `expectedImageId`) | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
 
 Deadlines and ages compare the program's clock (milliseconds) with this
@@ -199,8 +200,8 @@ real build says "not available yet" where these would go; the fixture
    for deposits.
 4. **Relaying.** Who relays for a market, header shares and relayers'
    stakes are not shown yet. Disputes are (logos-monero-attestation
-   v0.3.0), on a `FraudProof` attestation only: the markets' devnet
-   attestation is `Unchecked`, which takes no challenges.
+   v0.3.0), on a `FraudProof` attestation; a devnet's `Unchecked` test
+   attestation shows Devnet mode instead.
 5. **Nodes.** No operator, curator or relayer node exists to report its
    duties, gas or health, and Basecamp cannot reach a server's Logos core yet.
 6. **History.** Fees earned over time and past duties need events or an
@@ -221,7 +222,7 @@ real build says "not available yet" where these would go; the fixture
 
 ## Disputes: a person challenges, the module plays
 
-On a `FraudProof` attestation, Relay's **Disputes** section lists what
+On a `FraudProof` attestation, Relay's **Disputes** page lists what
 `monero_attestation_module` finds wrong among the pending headers
 (`suspicious_headers("")`): a forged proof of work or RandomX cache, with
 **Challenge · bond N**; a header that relies on a forged cache (the button
@@ -350,9 +351,12 @@ as the real build shows it today. Every screen has a phone render
 desktop one (1280, with the sidebar); `use-markets-tablet.png` and
 `operate-tablet.png` are 700 wide. `setup.png` is the app with no config
 stored, `relay-unset.png` Relay with no attestation configured,
-`relay-disputes.png` (and `-phone`) Relay on a `FraudProof` attestation:
-two forged headers, one already challenged, a header off the node's
-chain that cannot be challenged, and two disputes.
+`relay.png` Headers on the fixture's `Unchecked` attestation,
+`relay-headers-fraud.png` (and `-phone`) Headers on a `FraudProof` one with
+its forged claims flagged, `relay-disputes.png` (and `-phone`) Disputes on it:
+two forged headers, one already challenged, a header off the node's chain
+that cannot be challenged, and two disputes; `relay-disputes-devnet.png`
+Disputes in Devnet mode.
 `use-deposit-review`, `-uncertain`, `-key` and `-prove` are deposit 17 while
 it is paid from the Monero wallet app (waiting on the review; may have gone
 out; paid, key declined; paid, proof refused), the first three also as
