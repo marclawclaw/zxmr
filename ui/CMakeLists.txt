@@ -8,7 +8,8 @@ else()
 endif()
 
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/metadata.json" METADATA_JSON)
-string(JSON MODULE_NAME GET ${METADATA_JSON} name)
+# Quoted: the description has a semicolon, which would split the argument.
+string(JSON MODULE_NAME GET "${METADATA_JSON}" name)
 
 # The view is QML (qml/); its backend module, zxmr_ui_backend, asks the Monero
 # wallet app through intents_module (src/zxmr_ui.rep).
