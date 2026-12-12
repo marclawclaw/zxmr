@@ -6,9 +6,9 @@ edition = "2021"
 [dependencies]
 zxmr-cycles-methods = { path = "../methods" }
 risc0-zkvm = { version = "3.1.0" }
-monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.1.0", features = ["sim"] }
+monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.0", features = ["sim"] }
 zxmr-core = { path = "../../../crates/zxmr-core", features = ["devnet"] }
-monero-randomx = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.1.0" }
+monero-randomx = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.0" }
 monero-oxide = { version = "0.1", features = ["std"] }
 monero-address = "0.1"
 curve25519-dalek = "4.1.3"
