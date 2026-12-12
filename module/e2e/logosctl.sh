@@ -23,10 +23,15 @@
 #   MODULES     a modules tree (`nix build ./module#e2e`: zxmr_module and its dependencies,
 #               all built from source), handed to the daemon as a modules directory; or
 #   PACKAGES    installed with `logosctl install`, as CI does: CATALOG_PACKAGES (default
-#               monero_node_module, which brings tor_module) from the official catalogue and
-#               any repository in CATALOGS (logos-repo.json URLs), then the .lgx files in
-#               PACKAGES (e.g. the wallet fork's and lez_core's), then ZXMR_LGX (built with
-#               `nix build ./module#lgx-portable` if unset).
+#               monero_node_module, which brings tor_module) from the official catalogue;
+#               then CATALOG_DOWNLOADS, `catalog:name:version` entries fetched with `package
+#               download` from a repository in CATALOGS (logos-repo.json URLs) and installed
+#               (`install` does not pick a catalogue, and the official one has its own
+#               lez_core and monero_wallet_core_module); then the .lgx files in PACKAGES;
+#               then ZXMR_LGX (built with `nix build ./module#lgx-portable` if unset).
+#               CI: CATALOGS=https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json
+#               CATALOG_DOWNLOADS="fryorcraken-modules:monero_wallet_core_module:0.0.1
+#               fryorcraken-modules:lez_core:0.8.1" PACKAGES=
 #   With neither MODULES nor PACKAGES set, `nix build ./module#e2e` provides MODULES.
 #   LOGOSCTL    a portable logosctl (the 0.4.0 release is fetched and checked if unset)
 #   monerod on PATH (tools/install-monero.sh)
@@ -200,10 +205,18 @@ else
   "$C" daemon start --detach
   "$C" catalog source http > /dev/null
   for url in ${CATALOGS:-}; do "$C" catalog add "$url" > /dev/null; done
+  [ -z "${CATALOGS:-}" ] || "$C" catalog refresh > /dev/null
   # shellcheck disable=SC2086 # lists of names and paths
   "$C" --json install ${CATALOG_PACKAGES:-monero_node_module} -y > "$work/install.json" \
     || die "install from the catalogue: $(cat "$work/install.json")"
-  for f in $PACKAGES "$ZXMR_LGX"; do
+  downloaded=()
+  for entry in ${CATALOG_DOWNLOADS:-}; do
+    IFS=: read -r cat name version <<< "$entry"
+    "$C" --json package download "$name" --catalog "$cat" --version "$version" -o "$work/dl" \
+      > "$work/download.json" || die "download $entry: $(cat "$work/download.json")"
+    downloaded+=("$(get "$(cat "$work/download.json")" 'r["path"]')")
+  done
+  for f in "${downloaded[@]}" $PACKAGES "$ZXMR_LGX"; do
     "$C" --json install "$f" -y > "$work/install.json" || die "install $f: $(cat "$work/install.json")"
   done
   "$C" --json package ls | python3 -c '

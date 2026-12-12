@@ -161,12 +161,21 @@ ZXMR_E2E_LEZ=1 SEQUENCER=... LEZ_WALLET=... LEZ_SRC=... SMOKE=... \
 
 Or, as CI's `logosctl` job does, with only this module built: the script
 installs `monero_node_module` and `tor_module` from the official catalogue,
-then the prebuilt wallet fork and `lez_core` 0.8.1 packages, then this one:
+the wallet fork (0.0.1) and `lez_core` 0.8.1 from
+[fryorcraken's catalogue](https://github.com/fryorcraken/logos-modules)
+(downloaded with `logosctl package download --catalog fryorcraken-modules`,
+since the official catalogue has upstream's wallet module and `lez_core`
+0.8.0 under the same names), then this one:
 
 ```sh
 nix build .#lgx-portable -o zxmr-lgx
-PACKAGES="monero_wallet_core_module.lgx lez_core.lgx" ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
+CATALOGS=https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json \
+CATALOG_DOWNLOADS="fryorcraken-modules:monero_wallet_core_module:0.0.1 fryorcraken-modules:lez_core:0.8.1" \
+PACKAGES= ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
 ```
+
+`PACKAGES` takes local `.lgx` files too (a wallet fork or `lez_core` built
+with `nix build github:...#lgx-portable`).
 
 CI runs the Monero part (see the script's header for the inputs of the LEZ
 part).
