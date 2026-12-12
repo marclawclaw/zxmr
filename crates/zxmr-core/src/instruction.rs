@@ -1,6 +1,6 @@
 //! The program's instructions: one per [`Bridge`] operation, and
 //! [`Program`], the state they act on. Monero chain state comes from each
-//! market's attestation ([`zxmr_monero::attestation`]), a separate program
+//! market's attestation ([`monero_lightclient::attestation`]), a separate program
 //! whose state an instruction is given, read-only.
 //!
 //! This is the ABI a LEZ program would expose and a client would encode
@@ -10,7 +10,7 @@
 //! calls.
 //!
 //! A [`Program`] can run with all its records at hand, or partially, with
-//! only those an instruction needs loaded (see [`zxmr_monero::store`]): a
+//! only those an instruction needs loaded (see [`monero_lightclient::store`]): a
 //! program that keeps each record in an account of its own runs the
 //! instruction once off-chain to learn which records it touches, then
 //! on-chain with exactly those.
@@ -18,8 +18,7 @@
 use alloc::vec::Vec;
 
 use borsh::{BorshDeserialize, BorshSerialize};
-use serde::{Deserialize, Serialize};
-use zxmr_monero::{
+use monero_lightclient::{
     attestation::Attestation,
     block::InclusionProof,
     key_image::KeyImageProof,
@@ -30,6 +29,7 @@ use zxmr_monero::{
     tx::TxEvidence,
     Hash,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{
     AccountId, AttestationChoice, Bridge, BridgeGlobals, ChainClock, ChainSource, Change, ChangeId, Collateral,

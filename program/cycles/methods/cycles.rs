@@ -4,7 +4,7 @@ use std::hint::black_box;
 
 use curve25519_dalek::{edwards::CompressedEdwardsY, traits::VartimeMultiscalarMul, EdwardsPoint, Scalar};
 use risc0_zkvm::guest::env;
-use zxmr_monero::{
+use monero_lightclient::{
     keys::{Address, Network},
     payment::{verify_payment, verify_payment_to_checked},
 };
@@ -95,7 +95,7 @@ fn main() {
     let steps: Vec<u8> = env::read();
     let steps: Vec<Step> = borsh::from_slice(&steps).unwrap();
     for step in steps {
-        use zxmr_monero::{attestation::Attestation, store::Partial};
+        use monero_lightclient::{attestation::Attestation, store::Partial};
         let size = |c: &[(Vec<u8>, Option<Vec<u8>>)]| c.iter().map(|(k, v)| k.len() + v.as_ref().map_or(0, Vec::len)).sum::<usize>();
         let read = step.attestation.as_ref().map_or(0, |(_, c)| c.len());
         let bytes = size(&step.claims) + step.attestation.as_ref().map_or(0, |(h, c)| h.len() + size(c));

@@ -1,6 +1,6 @@
 use alloc::vec;
 
-use zxmr_monero::wide::mul_div;
+use monero_lightclient::wide::mul_div;
 
 use crate::{
     market::pay,

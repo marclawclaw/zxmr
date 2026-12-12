@@ -14,7 +14,7 @@
 //! operation leaves the state as it was), and returns
 //! the token [`Effect`]s (mint and burn zXMR, move collateral) that the
 //! surrounding program must execute in the same transaction. Monero evidence
-//! is checked with [`zxmr_monero`] against a [`ChainView`].
+//! is checked with [`monero_lightclient`] against a [`ChainView`].
 //!
 //! Vaults are grouped into markets ([`Bridge::open_market`], open to anyone).
 //! Each market mints its own zXMR and has a curator, who stakes first-loss
@@ -74,9 +74,9 @@ pub use checked::{CheckRequest, Checked, CheckedKeyImage, CheckedPayment};
 pub use deposit::deposit_message;
 pub use error::Error;
 pub use instruction::{Instruction, Program, ProgramHead, Returned};
+pub use monero_lightclient::{self as monero, chain::ChainView, Hash};
 pub use params::{CollateralSpec, MarketParams, EVIDENCE_MARGIN_BLOCKS, MAX_COLLATERALS, MAX_PERIOD, MAX_RATIO_BPS};
 pub use spend::{spend_message, OutputClaim, OutputUse, PendingJustification, ProvenOutput, ProvenUse, SpendOutputUse};
 pub use state::{tags, Bridge, BridgeGlobals, Justification};
 pub use types::*;
 pub use vault::{reserve_message, surplus_message};
-pub use zxmr_monero::{self as monero, chain::ChainView, Hash};

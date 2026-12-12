@@ -1,13 +1,13 @@
 use alloc::vec::Vec;
 
 use borsh::{BorshDeserialize, BorshSerialize};
-use serde::{Deserialize, Serialize};
-use zxmr_monero::{
+use monero_lightclient::{
     chain::ChainView,
     difficulty::TARGET_SECONDS,
     keys::{Address, Network},
     Hash,
 };
+use serde::{Deserialize, Serialize};
 
 /// A LEZ account.
 pub type AccountId = [u8; 32];
@@ -168,7 +168,7 @@ pub struct AttestationChoice {
     /// The attestation program's account: on LEZ, where its state is read.
     pub program: AccountId,
     /// The hash of the config the curator checked
-    /// ([`zxmr_monero::attestation::AttestationConfig::hash`]): the market
+    /// ([`monero_lightclient::attestation::AttestationConfig::hash`]): the market
     /// opens only if the program's config has this hash.
     pub config: Hash,
     /// The image id of the attestation program's code, as the curator
@@ -213,7 +213,7 @@ pub struct ChainSource {
     /// One Monero block's target time (two minutes), in LEZ time units.
     pub block_time: Time,
     /// How the attestation checks proofs of work ([`ChainView::pow`]).
-    pub pow: zxmr_monero::attestation::PowMode,
+    pub pow: monero_lightclient::attestation::PowMode,
 }
 
 impl ChainSource {
@@ -253,7 +253,7 @@ pub struct ChainClock {
     /// Its tip's timestamp, in LEZ time units.
     pub tip: Time,
     /// Its stalls, in LEZ time units.
-    pub stalls: zxmr_monero::attestation::StallHistory,
+    pub stalls: monero_lightclient::attestation::StallHistory,
 }
 
 /// What everything signed or proven for market `market` of the bridge
@@ -271,7 +271,7 @@ pub fn market_domain(bridge: &Hash, source: &ChainSource, market: MarketId) -> H
     data[33..41].copy_from_slice(&market.to_le_bytes());
     data[41..73].copy_from_slice(&source.program);
     data[73..].copy_from_slice(&source.config);
-    zxmr_monero::payment::message(b"zXMR market v2", &data)
+    monero_lightclient::payment::message(b"zXMR market v2", &data)
 }
 
 /// A market: vaults that mint the same zXMR under one curator's rules.

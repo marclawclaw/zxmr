@@ -20,14 +20,14 @@
 use alloc::vec::Vec;
 
 use borsh::{BorshDeserialize, BorshSerialize};
-use serde::{Deserialize, Serialize};
-use zxmr_monero::{
+use monero_lightclient::{
     key_image::KeyImageProof,
     keys::Address,
     payment::{verify_payment_to_checked, OutputProof, PaidOutput},
     tx::TxEvidence,
     Hash,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::Error;
 

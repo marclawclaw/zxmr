@@ -1,7 +1,7 @@
 //! The zXMR program on LEZ: the bonded-vault bridge of `zxmr-core`, kept in a
 //! root actor and one actor per record, moving zXMR and collateral with
 //! LEZ's token program, and reading Monero chain state from each market's
-//! attestation program (`attestation.rs`). See `zxmr_program_types` for the
+//! attestation program (logos-monero-attestation's guest). See `zxmr_program_types` for the
 //! messages, the state, the claims that carry records to the root, the
 //! attestation reads, the token calls, and the prototype's trust assumptions
 //! (no proof-of-work check).

@@ -1,9 +1,9 @@
+use monero_lightclient::sim::SimWallet;
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
     monero::keys::Network, reserve_message, AttestationChoice, Change, CollateralSpec, Context, DepositTerms,
     Instruction, MarketParams, Program,
 };
-use zxmr_monero::sim::SimWallet;
 use zxmr_program_core::{attestation::PowMode, devnet, CLOCK_UNITS_PER_SECOND};
 
 #[test]

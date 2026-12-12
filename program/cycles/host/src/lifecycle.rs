@@ -1,16 +1,16 @@
 //! A vault's lifecycle through `zxmr_core::Program`, and its attestation's
 //! headers, recorded step by step so the guests can time each instruction
 //! from the state just before it.
-use rand::{rngs::StdRng, SeedableRng};
-use zxmr_core::{
-    deposit_message, monero::keys::Network, reserve_message, spend_message, AttestationChoice, Change, CollateralSpec,
-    Context, DepositTerms, Instruction, MarketParams, OutputClaim, OutputUse, Program, Returned, SpendOutputUse,
-};
-use zxmr_monero::{
+use monero_lightclient::{
     attestation::{Attestation, AttestationConfig, PowMode},
     sim::{random_key_image, SimChain, SimTxBuilder, SimWallet},
     store::{run_loading, Misses, Partial, StoreError, StoredChange},
     PICONERO_PER_XMR as XMR,
+};
+use rand::{rngs::StdRng, SeedableRng};
+use zxmr_core::{
+    deposit_message, monero::keys::Network, reserve_message, spend_message, AttestationChoice, Change, CollateralSpec,
+    Context, DepositTerms, Instruction, MarketParams, OutputClaim, OutputUse, Program, Returned, SpendOutputUse,
 };
 
 pub use crate::Step;
@@ -160,7 +160,7 @@ pub fn steps() -> Vec<Step> {
         parent = r.sim.mine_on(parent, &[]);
         fork.push(parent);
     }
-    r.sim.mine_empty(zxmr_monero::chain::DEFAULT_MAX_FORK_DEPTH + 1);
+    r.sim.mine_empty(monero_lightclient::chain::DEFAULT_MAX_FORK_DEPTH + 1);
     r.now = r.sim.chain.tip().timestamp;
     r.sync();
     let _ = holder;

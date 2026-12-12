@@ -9,20 +9,20 @@ repository.workspace = true
 
 [features]
 default = ["std"]
-std = ["zxmr-monero/std", "borsh/std", "serde/std"]
+std = ["monero-lightclient/std", "borsh/std", "serde/std"]
 # The toy token ledger, for tests and demos.
 sim = []
 # Accept attestations that do not check proofs of work: for devnets only.
 devnet = []
 
 [dependencies]
-zxmr-monero.workspace = true
+monero-lightclient.workspace = true
 borsh.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
 zxmr-core = { path = ".", features = ["sim", "devnet"] }
-zxmr-monero = { workspace = true, features = ["std", "sim"] }
+monero-lightclient = { workspace = true, features = ["std", "sim"] }
 rand.workspace = true
 borsh.workspace = true
 curve25519-dalek.workspace = true

@@ -1,4 +1,4 @@
-use zxmr_monero::{key_image::KeyImageProof, wide::mul_div, Hash};
+use monero_lightclient::{key_image::KeyImageProof, wide::mul_div, Hash};
 
 use crate::{
     market::{lock, pay},

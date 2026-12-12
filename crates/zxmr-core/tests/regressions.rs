@@ -4,11 +4,11 @@
 mod common;
 
 use common::*;
-use zxmr_core::{Change, DepositTerms, Error, HandoverStatus, LiquidationReason, MarketParams, OutputClaim, OutputUse};
-use zxmr_monero::{
+use monero_lightclient::{
     sim::{SimTxBuilder, SimWallet},
     Error as MoneroError,
 };
+use zxmr_core::{Change, DepositTerms, Error, HandoverStatus, LiquidationReason, MarketParams, OutputClaim, OutputUse};
 
 const FEE: u64 = 40_000_000;
 
@@ -243,7 +243,7 @@ fn a_timelocked_theft_can_be_reported() {
     // A timelocked payment pays nobody now, so it proves no deposit.
     let d = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
     let tx = SimTxBuilder::new()
-        .spend(zxmr_monero::sim::random_key_image(&mut w.rng))
+        .spend(monero_lightclient::sim::random_key_image(&mut w.rng))
         .pay(w.reserve_wallet.address(), XMR)
         .unlock_time(1)
         .build(&mut w.rng);
@@ -498,11 +498,11 @@ fn a_redemption_to_a_subaddress_can_be_justified() {
 
 /// A subaddress-shaped address of `wallet`: spend key `D = (b + m)G` and view
 /// key `aD`, as a real subaddress has, for some `m`.
-fn subaddress(wallet: &SimWallet) -> zxmr_monero::keys::Address {
+fn subaddress(wallet: &SimWallet) -> monero_lightclient::keys::Address {
     use curve25519_dalek::{EdwardsPoint, Scalar};
     let spend = EdwardsPoint::mul_base(&(wallet.spend_secret + Scalar::from(7u64)));
     let view = wallet.view_secret * spend;
-    zxmr_monero::keys::Address {
+    monero_lightclient::keys::Address {
         spend: spend.compress().to_bytes(),
         view: view.compress().to_bytes(),
         subaddress: true,

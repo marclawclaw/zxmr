@@ -24,12 +24,12 @@
 //!
 //! Accounts are base58 (optionally `Public/`) or 64 hex characters.
 
+use monero_lightclient::sim::SimWallet;
 use rand::{rngs::StdRng, SeedableRng};
 use zxmr_core::{
     market_domain, monero::keys::Network, reserve_message, AttestationChoice, ChainSource, CollateralSpec,
     DepositTerms, Instruction, MarketParams,
 };
-use zxmr_monero::sim::SimWallet;
 use zxmr_program_core::{
     attestation::{AttestationHead, PowMode},
     devnet, state_account, Root, CLOCK_UNITS_PER_SECOND,

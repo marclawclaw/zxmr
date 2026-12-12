@@ -1,4 +1,4 @@
-//! Times the step machine's one-step check (`zxmr_randomx::verified_step`)
+//! Times the step machine's one-step check (`monero_randomx::verified_step`)
 //! on each witness the host sends, and commits `(name, cycles)` pairs. A
 //! loop end decodes the cache's superscalar programs from their borsh, as
 //! the attestation does from the record its cache claim stores: the time
@@ -17,7 +17,7 @@ fn main() {
     let mut out: Vec<(String, u64)> = Vec::new();
     for (name, root, witness, next) in cases {
         let start = env::cycle_count();
-        let r = zxmr_randomx::verified_step(&root, &witness, || borsh::from_slice(&programs).ok());
+        let r = monero_randomx::verified_step(&root, &witness, || borsh::from_slice(&programs).ok());
         let cycles = env::cycle_count() - start;
         assert_eq!(r, Ok(next), "{name}");
         out.push((name, cycles));

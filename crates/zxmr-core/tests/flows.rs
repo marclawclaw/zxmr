@@ -4,14 +4,14 @@ mod common;
 
 use common::*;
 use curve25519_dalek::constants::EIGHT_TORSION;
-use zxmr_core::{
-    deposit_message, ChallengeStatus, Change, CheckRequest, Checked, CheckedKeyImage, CheckedPayment, DepositStatus,
-    DepositTerms, Error, LiquidationReason, OutputClaim, OutputStatus, OutputUse, RedemptionStatus, VaultStatus,
-};
-use zxmr_monero::{
+use monero_lightclient::{
     keys::decode_point,
     sim::{random_key_image, SimTxBuilder, SimWallet},
     Error as MoneroError,
+};
+use zxmr_core::{
+    deposit_message, ChallengeStatus, Change, CheckRequest, Checked, CheckedKeyImage, CheckedPayment, DepositStatus,
+    DepositTerms, Error, LiquidationReason, OutputClaim, OutputStatus, OutputUse, RedemptionStatus, VaultStatus,
 };
 
 #[test]
@@ -94,7 +94,7 @@ fn checks_made_elsewhere_stand_in_only_for_what_they_name() {
     // A result for a forged proof stands in for the check only if it names
     // the vault's address and this deposit's message: the bridge trusts
     // whoever made it, which the program restricts to its own code.
-    let forged = zxmr_monero::payment::OutputProof { s: [1; 32], ..out };
+    let forged = monero_lightclient::payment::OutputProof { s: [1; 32], ..out };
     let paid = checked.payments[0].paid;
     let result = |to, message| Checked {
         payments: vec![CheckedPayment { tx: tx.hash, output: forged, to, message, paid }],
@@ -125,9 +125,9 @@ fn checks_made_elsewhere_stand_in_only_for_what_they_name() {
     // one-time key and key image only; the key image must still be free.
     let (ki, ki_proof) = w.reserve_wallet.key_image_proof(&tx, 0, &mut w.rng);
     let otk = paid.one_time_key;
-    let bad = zxmr_monero::key_image::KeyImageProof { c: [1; 32], ..ki_proof };
+    let bad = monero_lightclient::key_image::KeyImageProof { c: [1; 32], ..ki_proof };
     let with = |checked: Checked| {
-        move |b: &mut zxmr_core::Bridge, ctx: &zxmr_core::Context, _: &zxmr_monero::chain::HeaderChain| {
+        move |b: &mut zxmr_core::Bridge, ctx: &zxmr_core::Context, _: &monero_lightclient::chain::HeaderChain| {
             b.set_checked(checked.clone());
             let r = b.register_deposit_key_image(ctx, id, &ki, &bad);
             b.set_checked(Checked::default());

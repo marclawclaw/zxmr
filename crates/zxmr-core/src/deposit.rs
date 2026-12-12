@@ -1,6 +1,6 @@
 use alloc::vec;
 
-use zxmr_monero::{
+use monero_lightclient::{
     block::InclusionProof,
     chain::ChainView,
     key_image::KeyImageProof,
@@ -28,7 +28,7 @@ pub fn deposit_message(domain: &Hash, deposit: RequestId) -> Hash {
     let mut data = [0u8; 40];
     data[..32].copy_from_slice(domain);
     data[32..].copy_from_slice(&deposit.to_le_bytes());
-    zxmr_monero::payment::message(b"zXMR deposit", &data)
+    monero_lightclient::payment::message(b"zXMR deposit", &data)
 }
 
 impl Bridge {
@@ -301,7 +301,7 @@ impl Bridge {
         message: &Hash,
     ) -> Result<PaidOutput, Error> {
         if tx.timelocked {
-            return Err(Error::Monero(zxmr_monero::Error::Timelocked));
+            return Err(Error::Monero(monero_lightclient::Error::Timelocked));
         }
         if tx.key_images.iter().any(|ki| self.outputs.contains_key(ki)) {
             return Err(Error::SpendsRegisteredOutput);

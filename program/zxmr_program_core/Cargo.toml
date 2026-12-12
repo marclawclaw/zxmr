@@ -7,19 +7,19 @@ license = "MIT OR Apache-2.0"
 
 [features]
 default = []
-# A synthetic Monero chain for devnets and tests.
-devnet = ["dep:monero-oxide"]
+# A synthetic Monero chain for devnets and tests (monero-attestation-types's).
+devnet = ["monero-attestation-types/devnet"]
 
 [dependencies]
 zxmr_program_types = { path = "../zxmr_program_types", features = ["devnet"] }
 zxmr-core = { path = "../../crates/zxmr-core" }
-zxmr-monero = { path = "../../crates/zxmr-monero" }
+monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.1.0" }
+monero-attestation-types = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.1.0" }
 borsh = { version = "1.5", features = ["derive"] }
-monero-oxide = { version = "0.1", optional = true }
 
 [dev-dependencies]
 zxmr_program_core = { path = ".", features = ["devnet"] }
-zxmr-monero = { path = "../../crates/zxmr-monero", features = ["sim"] }
+monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.1.0", features = ["sim"] }
 lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["host"] }
 rand = "0.8"
 # The token and ATA programs' messages, to check the mirrors in

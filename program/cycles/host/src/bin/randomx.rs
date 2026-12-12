@@ -1,4 +1,4 @@
-//! The RandomX step machine's one-step check (`zxmr_randomx::verified_step`)
+//! The RandomX step machine's one-step check (`monero_randomx::verified_step`)
 //! in the RISC Zero executor: for each kind of step, witnesses taken from a
 //! real cache and a real hash (the costliest cases of each kind, and samples
 //! across the run), their cycles and their size. A loop end's programs come
@@ -7,14 +7,14 @@
 //! `cargo run --release -p zxmr-cycles --bin randomx`
 use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
-use risc0_zkvm::{default_executor, ExecutorEnv};
-use zxmr_cycles_methods::CYCLES_RANDOMX_ELF;
-use zxmr_randomx::{
+use monero_randomx::{
     machine::ARGON_STEPS,
     prover::{Run, SealedCache},
     vm::{Kind, OPCODES},
     StepKind,
 };
+use risc0_zkvm::{default_executor, ExecutorEnv};
+use zxmr_cycles_methods::CYCLES_RANDOMX_ELF;
 
 /// The cap on a transaction's execution gas (cycles), LEZ v0.4.1
 /// `lez/programs/fee/core/src/market.rs` `MAX_GAS_EXEC`.

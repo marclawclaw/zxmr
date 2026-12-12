@@ -1,10 +1,10 @@
 //! Builds real Monero evidence and a vault's lifecycle with the simulator,
 //! runs the cycle guests in the executor and prints what each check and each
 //! instruction costs, without and with risc0's accelerated curve arithmetic.
+use monero_lightclient::sim::{SimChain, SimTxBuilder, SimWallet};
 use rand::{rngs::StdRng, SeedableRng};
 use risc0_zkvm::{default_executor, ExecutorEnv};
 use zxmr_cycles_methods::{CYCLES_ACCEL_ELF, CYCLES_ELF};
-use zxmr_monero::sim::{SimChain, SimTxBuilder, SimWallet};
 
 include!("../../vectors.rs");
 
@@ -26,7 +26,7 @@ fn vectors() -> Vectors {
     let message = b"zXMR reserve of operator 00 in market 1".to_vec();
     let signature = reserve.sign(&message, &mut rng);
     // A payment to the user with change back to the reserve, as a redemption.
-    let ki = zxmr_monero::sim::random_key_image(&mut rng);
+    let ki = monero_lightclient::sim::random_key_image(&mut rng);
     let tx = SimTxBuilder::new().spend(ki).pay(user.address(), 5_000).change(&reserve, 7_000).build(&mut rng);
     let proof_message = [9u8; 32];
     let sent = tx.prove_output(0, &proof_message, &mut rng);

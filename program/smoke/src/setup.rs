@@ -17,9 +17,9 @@
 
 use anyhow::{anyhow, bail, Context as _, Result};
 use lee::AccountId;
+use monero_lightclient::keys::Network;
 use wallet::WalletCore;
 use zxmr_core::{AttestationChoice, CollateralSpec, Instruction, MarketParams};
-use zxmr_monero::keys::Network;
 use zxmr_program_core::{
     attestation::{Checkpoint, PowMode},
     tokens::{zxmr_definition, TokenPlan, TokenPrograms},
