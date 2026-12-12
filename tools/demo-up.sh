@@ -83,8 +83,8 @@ if [ -z "${ZXMR_LGX:-}" ] || [ -z "${ATTESTATION_LGX:-}" ]; then
   if nix --version > /dev/null 2>&1 && nix build "$root/module#lgx-portable" -o "$dir/lgx/zxmr-out" 2> /dev/null; then
     rev=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["nodes"]["monero_attestation_module"]["locked"]["rev"])' "$root/module/flake.lock")
     nix build "github:marclawclaw/logos-monero-attestation/$rev?dir=module#lgx-portable" --accept-flake-config -o "$dir/lgx/att-out"
-    ZXMR_LGX=$(echo "$dir"/lgx/zxmr-out/*.lgx)
-    ATTESTATION_LGX=$(echo "$dir"/lgx/att-out/*.lgx)
+    ZXMR_LGX=${ZXMR_LGX:-$(echo "$dir"/lgx/zxmr-out/*.lgx)}
+    ATTESTATION_LGX=${ATTESTATION_LGX:-$(echo "$dir"/lgx/att-out/*.lgx)}
   else
     if [ -z "${LGX_RUN:-}" ]; then
       LGX_RUN=$(gh run list -R marclawclaw/zxmr -w lez-e2e.yml -b master -s success -L 1 --json databaseId --jq '.[0].databaseId')
@@ -93,8 +93,8 @@ if [ -z "${ZXMR_LGX:-}" ] || [ -z "${ATTESTATION_LGX:-}" ]; then
     echo "the modules from lez-e2e run $LGX_RUN" >&2
     rm -rf "$dir/lgx/run-$LGX_RUN"
     gh run download "$LGX_RUN" -R marclawclaw/zxmr -n e2e-lgx -D "$dir/lgx/run-$LGX_RUN"
-    ZXMR_LGX=$dir/lgx/run-$LGX_RUN/zxmr/zxmr_module.lgx
-    ATTESTATION_LGX=$dir/lgx/run-$LGX_RUN/attestation/monero_attestation_module.lgx
+    ZXMR_LGX=${ZXMR_LGX:-$dir/lgx/run-$LGX_RUN/zxmr/zxmr_module.lgx}
+    ATTESTATION_LGX=${ATTESTATION_LGX:-$dir/lgx/run-$LGX_RUN/attestation/monero_attestation_module.lgx}
   fi
 fi
 
