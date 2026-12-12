@@ -12,7 +12,7 @@ repository = "https://github.com/marclawclaw/zxmr"
 [workspace.dependencies]
 # The Monero light client and evidence checks: logos-monero-attestation's
 # crates, pinned by tag (https://github.com/marclawclaw/logos-monero-attestation).
-monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.0", default-features = false }
+monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", default-features = false }
 monero-oxide = { version = "0.1", default-features = false }
 # Precomputed basepoint tables: about 3x cheaper fixed-base multiplications
 # in the RISC Zero guest, for some 30 KB of static data.
