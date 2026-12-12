@@ -1,7 +1,9 @@
 // zxmr_ui's backend: what the view cannot do from QML. It asks the Monero wallet app through
 // intents_module (only modules ask; Basecamp opens a request just after a click in the asking
 // app's screen) and prepares the send review_send hands over (the module that prepares a send must
-// be the one that hands it over). Everything else, the view still calls zxmr_module for.
+// be the one that hands it over). It also relays the view's calls to zxmr_module,
+// monero_attestation_module and monero_node_module (callModule), which the sandboxed view cannot
+// reach itself.
 //
 // No wallet password crosses here: the wallet app asks for it, in its own sheets. The transaction
 // key monero.wallet.tx_key answers stays in this backend, which hands it to zxmr_module's
@@ -41,4 +43,13 @@ class ZxmrUi
     SLOT(void chooseAddress(QString label))
     // monero.accounts.manage: the wallet app, to open a wallet or grant or revoke automation.
     SLOT(void manageWallets())
+
+    // The view's calls to the core modules. In Basecamp's sandbox the view reaches this backend
+    // only, so every call it made with logos.callModuleAsync comes here: `argsJson` is the
+    // arguments as a JSON array, `timeoutMs` 0 waits as long as the call takes. Only the pairs
+    // of zxmr_ui_backend.cpp's allow-list go out; the answer, always one per `callId`, is
+    // `answered` with the module's JSON ({ ok, result | error }), or { ok: false, error } for a
+    // pair it refuses, bad arguments or a call that failed.
+    SLOT(void callModule(QString callId, QString module, QString method, QString argsJson, int timeoutMs))
+    SIGNAL(answered(QString callId, QString payload))
 }
