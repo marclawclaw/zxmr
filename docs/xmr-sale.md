@@ -82,6 +82,21 @@ buyer out, and nobody can register a payment that wasn't made. What remains:
   With the rule, faking `X` XMR of contributions takes `X` XMR held for the
   whole window. The seller gets it back afterwards, so this raises the cost
   from nothing to the capital it locks up.
+
+  **A simpler rule while Monero still has `unlock_time`:** a payment counts
+  only if the buyer locked it until height `B` or later (`unlock_time >= B`,
+  as a height). The seller's payments to itself must be locked to count, so
+  they can't come back inside the window, and the seller has nothing to
+  register and no bond to post. The catches:
+  * the lock covers the whole transaction, including the buyer's change,
+    unless the buyer pays from an output of exactly the amount;
+  * few wallets let users set `unlock_time`;
+  * a non-zero `unlock_time` is rare, so contributions stand out on Monero;
+  * the FCMP++ upgrade is set to remove `unlock_time`. After it, only the key
+    image rule works.
+
+  The parser reads `unlock_time` only as locked or not (`timelocked` in
+  `crates/zxmr-monero/src/tx.rs`); the sale needs its height.
 * **The attestation is honest and live.** As for zXMR: one honest watcher per
   challenge window, and relayers pushing the window's headers
   ([fraud proofs](fraud-proofs.md)). If headers stall past `R`, payments made
