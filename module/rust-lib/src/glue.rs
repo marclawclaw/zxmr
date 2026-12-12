@@ -167,6 +167,32 @@ pub trait ZxmrModule: Send + 'static {
     /// are `lez_core`'s `get_balance`.
     fn collateral(&mut self, market: u64, index: u64, holder: String) -> String;
 
+    /// **Testnet only.** The testnet price oracle (`oracle.rs`): the feeds the
+    /// configured account posts for, that is the collateral of every market
+    /// whose price feed it is: `{ account, now, auto, refreshSecs, feeds: [{
+    /// market, collateral, asset, retired, price, updatedAt, ageMs,
+    /// maxPriceAgeMs, state (fresh|stale|no_price), configuredPrice,
+    /// keepFresh, refreshAfterMs }] }`, times in milliseconds, `price` in the
+    /// collateral's base units per XMR. No feeds when the account is no
+    /// market's. The prices are typed in by the feed's operator, not taken
+    /// from a market.
+    fn oracle_status(&mut self) -> String;
+    /// **Testnet only.** Post `price` (a decimal string: base units of the
+    /// collateral per XMR) as the configured account, which must be the price
+    /// feed of `market`'s collateral `collateral` (`SetPrice`). Returns
+    /// `{ market, collateral, price }`.
+    fn oracle_post(&mut self, market: u64, collateral: u64, price: String) -> String;
+    /// **Testnet only.** Keep a feed fresh: the module posts `price` (a
+    /// decimal string; empty for the one configured, else the one on LEZ)
+    /// again before it goes stale, and saves it in the config's `oracle`.
+    /// Turns `oracle.auto` on. Returns `oracle_status()`. The module signs by
+    /// itself while it is on, as a hot account does.
+    fn oracle_keep_fresh(&mut self, market: u64, collateral: u64, price: String) -> String;
+    /// **Testnet only.** Stop keeping a feed fresh: forget its price in the
+    /// config's `oracle`; the last one turns `oracle.auto` off. Returns
+    /// `oracle_status()`.
+    fn oracle_stop_keeping(&mut self, market: u64, collateral: u64) -> String;
+
     fn on_context_ready(&mut self, _ctx: &RustModuleContext) {}
 }
 
@@ -457,7 +483,11 @@ struct ZxmrModuleImpl {
     config: Config,
     path: Option<PathBuf>,
     /// The zXMR program's check, for the config it was made under.
-    check: Mutex<Option<ProgramCheck>>,
+    check: std::sync::Arc<std::sync::Mutex<Option<ProgramCheck>>>,
+    /// The config as the oracle's worker reads it.
+    shared: std::sync::Arc<std::sync::Mutex<Config>>,
+    /// The oracle's worker runs.
+    worker: bool,
 }
 
 /// `monero_attestation_module.program_check()`, called by name (a module
@@ -473,55 +503,143 @@ fn attestation_check() -> Result<Value> {
     }
 }
 
-impl ZxmrModuleImpl {
-    /// The zXMR program's check: the kept one if it is for the current config
-    /// and settled, else a new one. None without a program configured.
-    fn ensure_check(&self) -> Option<ProgramCheck> {
-        if self.config.program_id.is_empty() {
+/// The zXMR program's check: the kept one in `slot` if it is for `config` and
+/// settled, else a new one. None without a program configured.
+fn ensure_check(config: &Config, slot: &std::sync::Mutex<Option<ProgramCheck>>) -> Option<ProgramCheck> {
+    if config.program_id.is_empty() {
+        return None;
+    }
+    let mut slot = slot.lock().ok()?;
+    let program = crate::hash(&config.program_id).ok()?;
+    let c = match verify::kept_or_new(slot.as_ref(), &LezClient { refuse: None }, &program, config) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("zxmr_module: program check: {e}");
             return None;
         }
-        let mut slot = self.check.lock().ok()?;
-        let program = crate::hash(&self.config.program_id).ok()?;
-        let c = match verify::kept_or_new(slot.as_ref(), &LezClient { refuse: None }, &program, &self.config) {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("zxmr_module: program check: {e}");
-                return None;
-            }
-        };
-        if slot.as_ref() != Some(&c) {
-            if !c.settled() {
-                eprintln!("zxmr_module: program not checked yet: {}", c.reason);
-            } else if c.ok {
-                eprintln!(
-                    "zxmr_module: program {} verified: image id {} ({}), immutable {}{}",
-                    c.program,
-                    c.expected,
-                    c.expected_from,
-                    c.immutable.unwrap_or(false),
-                    if c.allow_mutable { " (allowMutable: a devnet)" } else { "" }
-                );
-            } else {
-                eprintln!("zxmr_module: program refused: {}", c.reason);
-            }
+    };
+    if slot.as_ref() != Some(&c) {
+        if !c.settled() {
+            eprintln!("zxmr_module: program not checked yet: {}", c.reason);
+        } else if c.ok {
+            eprintln!(
+                "zxmr_module: program {} verified: image id {} ({}), immutable {}{}",
+                c.program,
+                c.expected,
+                c.expected_from,
+                c.immutable.unwrap_or(false),
+                if c.allow_mutable { " (allowMutable: a devnet)" } else { "" }
+            );
+        } else {
+            eprintln!("zxmr_module: program refused: {}", c.reason);
         }
-        *slot = Some(c.clone());
-        Some(c)
+    }
+    *slot = Some(c.clone());
+    Some(c)
+}
+
+/// The module's logic for `config`, which refuses every send until the zXMR
+/// program has passed its check (`check`).
+fn zxmr_for(
+    config: &Config,
+    check: &std::sync::Mutex<Option<ProgramCheck>>,
+    password: Option<String>,
+) -> Zxmr<ChainClient, WalletClient, LezClient> {
+    let refuse = match (config.program_id.is_empty(), ensure_check(config, check)) {
+        (true, _) => None,
+        (false, Some(c)) if c.ok => None,
+        (false, Some(c)) => Some(c.reason),
+        (false, None) => Some("the zXMR program is not checked yet".into()),
+    };
+    Zxmr { chain: ChainClient, wallet: WalletClient::new(password), lez: LezClient { refuse }, config: config.clone() }
+}
+
+/// How often the oracle's worker looks at the feeds it keeps fresh. Prices
+/// are re-posted at half of `max_price_age` (an hour by default), so this is
+/// fine-grained enough.
+const ORACLE_TICK: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The testnet oracle's worker: while `oracle.auto` is on, post the feeds
+/// that are due. It reads the config each tick, so a change in the app
+/// takes effect at once. It does nothing while the zXMR program is unchecked.
+fn spawn_oracle(
+    shared: std::sync::Arc<std::sync::Mutex<Config>>,
+    check: std::sync::Arc<std::sync::Mutex<Option<ProgramCheck>>>,
+) {
+    std::thread::spawn(move || {
+        // What the last tick said, so that a standing problem is said once.
+        let mut said = String::new();
+        loop {
+            std::thread::sleep(ORACLE_TICK);
+            let config = match shared.lock() {
+                Ok(c) => c.clone(),
+                Err(_) => return,
+            };
+            if !config.oracle.auto {
+                said.clear();
+                continue;
+            }
+            let line = match zxmr_for(&config, &check, None).oracle_refresh() {
+                Ok(posted) => {
+                    for p in &posted {
+                        match &p.error {
+                            None => {
+                                eprintln!("zxmr_module: oracle posted {} for {}/{}", p.price, p.market, p.collateral)
+                            }
+                            Some(e) => eprintln!("zxmr_module: oracle: {}/{}: {e}", p.market, p.collateral),
+                        }
+                    }
+                    posted.iter().filter_map(|p| p.error.clone()).collect::<Vec<_>>().join("; ")
+                }
+                Err(e) => {
+                    let line = format!("oracle: {e}");
+                    if line != said {
+                        eprintln!("zxmr_module: {line}");
+                    }
+                    line
+                }
+            };
+            said = line;
+        }
+    });
+}
+
+impl ZxmrModuleImpl {
+    /// The zXMR program's check for the current config ([`ensure_check`]).
+    fn ensure_check(&self) -> Option<ProgramCheck> {
+        ensure_check(&self.config, &self.check)
     }
 
     fn zxmr(&self, password: Option<String>) -> Zxmr<ChainClient, WalletClient, LezClient> {
-        let refuse = match (self.config.program_id.is_empty(), self.ensure_check()) {
-            (true, _) => None,
-            (false, Some(c)) if c.ok => None,
-            (false, Some(c)) => Some(c.reason),
-            (false, None) => Some("the zXMR program is not checked yet".into()),
-        };
-        Zxmr {
-            chain: ChainClient,
-            wallet: WalletClient::new(password),
-            lez: LezClient { refuse },
-            config: self.config.clone(),
+        zxmr_for(&self.config, &self.check, password)
+    }
+
+    /// Keep a feed fresh (`keep`) or not, save the config, and answer with
+    /// the oracle's status.
+    fn oracle_keep(
+        &mut self,
+        market: u64,
+        collateral: u64,
+        keep: bool,
+        price: Option<u128>,
+    ) -> Result<crate::oracle::OracleStatus> {
+        let index = u16::try_from(collateral).map_err(|_| format!("no collateral {collateral}"))?;
+        let oracle = self.zxmr(None).oracle_keep_fresh(market, index, keep, price)?;
+        self.keep_config(Config { oracle, ..self.config.clone() })?;
+        self.zxmr(None).oracle_status()
+    }
+
+    /// Keep the config: on disk, and for the oracle's worker.
+    fn keep_config(&mut self, config: Config) -> Result<()> {
+        if let Some(path) = &self.path {
+            std::fs::write(path, serde_json::to_string_pretty(&config).expect("serializable"))
+                .map_err(|e| format!("cannot save the config: {e}"))?;
         }
+        if let Ok(mut shared) = self.shared.lock() {
+            *shared = config.clone();
+        }
+        self.config = config;
+        Ok(())
     }
 
     /// Each market against the attestation module's verified attestation.
@@ -581,25 +699,41 @@ impl ZxmrModule for ZxmrModuleImpl {
             self.config = c;
         }
         self.path = Some(path);
+        if let Ok(mut shared) = self.shared.lock() {
+            *shared = self.config.clone();
+        }
         // The program's check, once LEZ answers (again on each call until
         // it does).
         self.ensure_check();
+        // Testnet only: the oracle posts prices by itself while `oracle.auto` is on.
+        if self.config.oracle.auto {
+            eprintln!(
+                "zxmr_module: account {} posts prices by itself (oracle.auto): a hot account, for a testnet only",
+                self.config.account
+            );
+        }
+        if !self.worker {
+            self.worker = true;
+            spawn_oracle(std::sync::Arc::clone(&self.shared), std::sync::Arc::clone(&self.check));
+        }
     }
 
     fn configure(&mut self, config_json: String) -> String {
-        let config: Config = match serde_json::from_str(&config_json) {
+        let mut config: Config = match serde_json::from_str(&config_json) {
             Ok(c) => c,
             Err(e) => return err(format!("bad config: {e}")),
         };
-        if let Err(e) = config.address_network().and(config.account_id()) {
+        if let Err(e) = config.address_network().and(config.account_id()).and(config.oracle.check()) {
             return err(e);
         }
-        if let Some(path) = &self.path {
-            if let Err(e) = std::fs::write(path, serde_json::to_string_pretty(&config).expect("serializable")) {
-                return err(format!("cannot save the config: {e}"));
-            }
+        // A config that does not mention the oracle leaves it as it is.
+        let names_oracle = serde_json::from_str::<Value>(&config_json).is_ok_and(|v| v.get("oracle").is_some());
+        if !names_oracle {
+            config.oracle = self.config.oracle.clone();
         }
-        self.config = config;
+        if let Err(e) = self.keep_config(config) {
+            return err(e);
+        }
         reply(Ok(self.ensure_check()))
     }
 
@@ -774,6 +908,30 @@ impl ZxmrModule for ZxmrModuleImpl {
             self.zxmr(None).collateral(market, index, holder)
         };
         self.view_reply(run())
+    }
+
+    fn oracle_status(&mut self) -> String {
+        self.view_reply(self.zxmr(None).oracle_status())
+    }
+
+    fn oracle_post(&mut self, market: u64, collateral: u64, price: String) -> String {
+        let run = || {
+            let index = u16::try_from(collateral).map_err(|_| format!("no collateral {collateral}"))?;
+            let price: u128 = price.trim().parse().map_err(|e| format!("price: {e}"))?;
+            self.zxmr(None).oracle_post(market, index, price)
+        };
+        self.view_reply(run())
+    }
+
+    fn oracle_keep_fresh(&mut self, market: u64, collateral: u64, price: String) -> String {
+        let price = opt(price.trim()).map(|p| p.parse::<u128>().map_err(|e| format!("price: {e}"))).transpose();
+        let r = price.and_then(|price| self.oracle_keep(market, collateral, true, price));
+        self.view_reply(r)
+    }
+
+    fn oracle_stop_keeping(&mut self, market: u64, collateral: u64) -> String {
+        let r = self.oracle_keep(market, collateral, false, None);
+        self.view_reply(r)
     }
 }
 

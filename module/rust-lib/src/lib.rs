@@ -51,6 +51,7 @@ use zxmr_program_types::{
     Message, State,
 };
 
+pub mod oracle;
 pub mod verify;
 pub mod view;
 pub mod wallet;
@@ -132,6 +133,10 @@ pub struct Config {
     pub expected_image_id: String,
     /// Accept a mutable zXMR program, for a devnet. Off by default.
     pub allow_mutable: bool,
+    /// The testnet price oracle: prices the configured account posts for the
+    /// collateral whose feed it is, and whether the module keeps them fresh
+    /// ([`oracle`]). Testnet only.
+    pub oracle: oracle::OracleConfig,
 }
 
 impl Config {

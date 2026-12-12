@@ -35,6 +35,7 @@ use zxmr_core::{
     },
     AccountId, Change, CollateralSpec, DepositTerms, Instruction, MarketParams, Program, RedemptionStatus, Returned,
 };
+use zxmr_module::oracle::{FeedState, OracleConfig};
 use zxmr_module::{Chain, Config, Evidence, Kind, Lez, Payment, ReceivedOutput, Result, TokenState, Wallet, Zxmr};
 use zxmr_program_types::{
     applies,
@@ -633,4 +634,48 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     // A watcher reporting the justified spend is refused.
     let watcher = module(&node, Box::new(NoWallet), &lez, 12);
     assert!(watcher.submit(&watcher.report_spend(vault, &spend).unwrap()).is_err());
+
+    // The testnet oracle: the feed account posts the market's price and, with
+    // `auto` on, again once it is half as old as the market allows (this
+    // market's max_price_age is 3600 clock units). The clock is LEZ's.
+    let mut oracle = module(&node, Box::new(NoWallet), &lez, FEED);
+    let key = format!("{market}/0");
+    oracle.config.oracle = OracleConfig { auto: true, prices: [(key.clone(), 310_000_000)].into(), refresh_secs: 0 };
+    let on_lez = || lez.with(|p| p.bridge.market(market).unwrap().collaterals[0].price.unwrap());
+    // Only the feed's account has a feed to post for.
+    assert!(alice.oracle_status().unwrap().feeds.is_empty());
+    assert!(alice.oracle_post(market, 0, 5).is_err());
+    assert!(oracle.oracle_post(market, 1, 5).is_err(), "no such collateral");
+    assert!(oracle.oracle_post(market, 0, 0).is_err());
+    lez.tick();
+    oracle.oracle_post(market, 0, 305_000_000).unwrap();
+    assert_eq!(on_lez().collateral_per_xmr, 305_000_000);
+    let status = oracle.oracle_status().unwrap();
+    assert_eq!(status.feeds.len(), 1);
+    let feed = &status.feeds[0];
+    assert_eq!((feed.market, feed.collateral, feed.state), (market, 0, FeedState::Fresh));
+    assert_eq!(
+        (feed.price, feed.max_price_age_ms, feed.configured_price),
+        (Some(305_000_000), 3_600, Some(310_000_000))
+    );
+    // Fresh: nothing to post. Past half of its max age: the configured price.
+    assert!(oracle.oracle_refresh().unwrap().is_empty());
+    lez.0.borrow_mut().clock += 2_000;
+    let posted = oracle.oracle_refresh().unwrap();
+    assert_eq!((posted.len(), posted[0].price, posted[0].error.clone()), (1, 310_000_000, None));
+    assert_eq!(on_lez().collateral_per_xmr, 310_000_000);
+    // Left alone past its max age, a price is stale; the next refresh sets it.
+    lez.0.borrow_mut().clock += 4_000;
+    assert_eq!(oracle.oracle_status().unwrap().feeds[0].state, FeedState::Stale);
+    assert_eq!(oracle.oracle_refresh().unwrap().len(), 1);
+    assert_eq!(oracle.oracle_status().unwrap().feeds[0].state, FeedState::Fresh);
+    // Turning it off: no more posts, and the last feed off turns auto off.
+    let off = oracle.oracle_keep_fresh(market, 0, false, None).unwrap();
+    assert!(!off.auto && off.prices.is_empty());
+    let on = oracle.oracle_keep_fresh(market, 0, true, Some(7)).unwrap();
+    assert!(on.auto);
+    assert_eq!(on.prices.get(&key), Some(&7));
+    oracle.config.oracle = OracleConfig { auto: false, ..on };
+    lez.0.borrow_mut().clock += 8_000;
+    assert!(oracle.oracle_refresh().unwrap().is_empty());
 }
