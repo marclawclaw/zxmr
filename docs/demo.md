@@ -1,14 +1,15 @@
 # A local zXMR demo
 
-**Status: work in progress.** The pieces build in this pod (see below), but
-`demo-up` has not yet run to the end here: it needs the `e2e-lgx` artifact of
-a green `lez-e2e` run.
-
 A live local bridge to try the app against, before any public testnet:
 regtest Monero, a standalone LEZ v0.4.1 sequencer, the bridge and
 logos-monero-attestation's attestation deployed on it, market 1 with an
 operator's vault and a deposit already minted, and a relayer that keeps
 mining Monero blocks and relaying their headers.
+
+Run in the development pod on 2026-12-12: `demo-up` took 8 min with the
+builds done (`build/` kept), about 35 min from nothing (the builds, in
+parallel by hand, 26 min: LEZ 16 min, the guests 8 min, `zxmr_smoke` 6 min;
+`demo-up` alone builds them one after another).
 
 ```sh
 tools/demo-up.sh [--dir DIR] [--fresh] [--interval SECONDS]   # build, start, set up; leaves it running
@@ -46,16 +47,18 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
    - Monero wallets `reserve` (the operator's vault reserve) and `depositor`
      (the user, mined to), password `pw`;
    - the sequencer from LEZ's `local.json` genesis, blocks every 2 s; the
-     LEZ wallet imports the genesis-funded test account
-     `7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain`;
+     LEZ wallet (polling every second: the debug config's 30 s made each
+     transaction take 30 s) imports the genesis-funded test account
+     `7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain` (hex
+     `6060d0087b51759e8a0c646ad897664728f32dbc1acde8f339e64c81d085890b`);
    - `zxmr_smoke setup` deploys the four programs and initializes the
      attestation (Unchecked: no proof of work) from
      `monero_attestation_module`'s checkpoint, and the bridge;
    - through `zxmr_module`: market 1 opened on the attestation, the operator
      approved (after the 30 s timelock), a price set, a vault registered (the
-     reserve wallet signs), a deposit of 1.5 XMR requested, paid from the
-     depositor wallet, relayed, proven, and its key image registered: 1.5
-     zXMR-1 minted.
+     reserve wallet signs; vault 3), a deposit of 1.5 XMR requested (deposit
+     4), paid from the depositor wallet, relayed, proven, and its key image
+     registered: 1.5 zXMR-1 minted.
 5. `tools/demo-relay.sh` in the background: a block to the depositor every
    `--interval` seconds (20), then `monero_attestation_module.relay`.
 
@@ -90,34 +93,43 @@ Then, with the values `demo-up` printed:
 
 1. LEZ: open the demo's LEZ wallet in `lez_core` (its `wallet_config.json`
    names the demo's sequencer, its `storage.json` holds the funded account),
-   from `run/lez-wallet/`. Any `lez_core` client does; from a shell into
+   from `run/lez-wallet/`. The demo's own daemon signs with the same
+   account (the relayer's `relay`), so the two may race for a nonce: send
+   from the app between the relayer's calls, or stop the relayer
+   (`kill $(cat DIR/run/relay.pid)`) and mine with `demo-mine.sh`. Any `lez_core` client does; from a shell into
    Basecamp's core it is `lez_core.open(<dir>/wallet_config.json,
    <dir>/storage.json, "", true)`.
 2. Monero: point `monero_node_module` at the demo's monerod
    (`set_node_config("regtest", {"url": "http://127.0.0.1:18081"})`), and give
-   the wallet module the demo's wallets: copy `reserve*` and `depositor*` from
-   the demo daemon's wallets directory (`find DIR/run/home -name '*.keys'`)
-   into Basecamp's, or create new ones and mine to them with
+   the wallet module the demo's wallets: copy `reserve`, `reserve.keys`,
+   `depositor` and `depositor.keys` from the demo daemon's wallets directory,
+   `DIR/run/session/data/monero_wallet_core_module/<id>/wallets/`, into
+   Basecamp's, or create new ones and mine to them with
    `tools/demo-mine.sh N <address>`.
 3. zXMR's Settings: network `regtest`, the bridge program and your LEZ
    account (`zxmrModuleConfig`), and the attestation
    (`attestationModuleConfig`). Settings writes both modules' configs.
 
-What the app should then show, by role (expected from the records the run
-leaves; not yet seen in Basecamp):
+What the run leaves, and so what the app should show by role (read from
+`zxmr_module`'s `records` and `token` and `monero_attestation_module`'s
+`attestation` after a run; not yet seen in Basecamp):
 
-- **Use**: Markets lists market 1 (zXMR-1, on the demo attestation) with its
-  one operator; My zXMR shows 1.5 zXMR-1; My deposits shows the minted
-  deposit with all five steps done. A new deposit from the mint form
-  advances as `demo-mine.sh` adds confirmations and the relayer relays them.
-  Redeem takes a payout address, but the operator's payout is not automated
-  in the demo.
-- **Operate**: the vault: its collateral, ratio, the 1.5 XMR it owes, its
-  reserve address.
-- **Curate**: market 1: supply 1.5 zXMR-1, its stake, the vault, the
-  executed approval, the approved operator.
-- **Relay**: the attestation's tip a block behind monerod at most an
-  interval old, Unchecked proof of work, its config hash.
+- **Use**: Markets has market 1, "zXMR market 1", with one approved
+  operator (cap 1,000 XMR) and a price of 300000000 collateral units per
+  XMR; My zXMR, 1.5 zXMR-1 (the supply too); My deposits, deposit 4 of
+  1.5 XMR, `Minted`, its key image registered. A new deposit from the mint
+  form advances as the relayer (or `demo-mine.sh`) adds confirmations.
+  Redeem takes a payout address; nothing pays it in the demo (the operator's
+  payout is not automated).
+- **Operate**: vault 3, `Active`, accepting deposits: collateral
+  10000000000, 1.5 XMR held and issued, one live output, the reserve's
+  address, terms of 1 % bond and no fee.
+- **Curate**: market 1: the account as curator, one collateral (liquidation
+  at 120 %, secure at 150 %), 1.5 XMR liable, the approved operator, no
+  changes pending (the approval executed).
+- **Relay**: the attestation's tip, one block behind monerod at most and at
+  most an interval old (the relayer's log shows `relay` from height to
+  height+1 every 20 s), proof of work Unchecked, config hash as printed.
 
 Basecamp's relaying, operating and curating stay in the demo's own daemon
 (`tools/demo-relay.sh`): the app shows their status.
