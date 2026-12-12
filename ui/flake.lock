@@ -3431,6 +3431,23 @@
         "type": "github"
       }
     },
+    "monero_wallet_ui": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797064007,
+        "narHash": "sha256-JSwguAlPT2FQ12IA1svj3ZvnpwC6bryBww0k7AUqEV4=",
+        "owner": "marclawclaw",
+        "repo": "logos-monero-wallet-ui",
+        "rev": "2cfcdc08bd7ab3b5147e557aceb8d1328b991084",
+        "type": "github"
+      },
+      "original": {
+        "owner": "marclawclaw",
+        "repo": "logos-monero-wallet-ui",
+        "rev": "2cfcdc08bd7ab3b5147e557aceb8d1328b991084",
+        "type": "github"
+      }
+    },
     "monerod_module": {
       "inputs": {
         "logos-module-builder": [
@@ -5331,6 +5348,7 @@
           "monero_node_module"
         ],
         "monero_wallet_backend": "monero_wallet_backend",
+        "monero_wallet_ui": "monero_wallet_ui",
         "zxmr_module": "zxmr_module"
       }
     },
