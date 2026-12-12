@@ -3,19 +3,38 @@
   "display_name": "zXMR",
   "version": "0.1.0",
   "type": "ui_qml",
+  "interface": "universal",
   "category": "wallet",
   "description": "zXMR, the bonded-vault Monero bridge on LEZ: mint zXMR from XMR through a market's operators, track deposits, redeem, and see the token's details to add it to other wallets. Operators, curators and relayers see their status; their nodes do the duties.",
   "author": "marclawclaw",
+  "main": "zxmr_ui_plugin",
+  "backend": "module",
   "view": "qml/Main.qml",
   "icon": "icons/zxmr.png",
   "dependencies": [
     {
       "name": "zxmr_module",
       "version": "~0.1.0"
+    },
+    {
+      "name": "monero_wallet_backend",
+      "version": "~0.2.1"
     }
   ],
+  "interface_dependencies": [
+    { "name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module" }
+  ],
   "provides": [],
-  "uses": [],
+  "uses": [
+    { "intent": "monero.wallet.unlock" },
+    { "intent": "monero.accounts.manage" },
+    { "intent": "monero.wallet.review_send" },
+    { "intent": "monero.wallet.tx_key" },
+    { "intent": "monero.wallet.receive_address" }
+  ],
+  "codegen": {
+    "rep": "src/zxmr_ui.rep"
+  },
   "nix": {
     "external_libraries": [],
     "packages": {

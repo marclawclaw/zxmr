@@ -1,7 +1,16 @@
 {
- "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token return them, and `modules` other modules', by name (monero_attestation_module's get_config and attestation(\"\")); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as.",
+ "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token/wallet_automation return them, and `modules` other modules', by name (monero_attestation_module's get_config and attestation(\"\")); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as. `walletApp`, if set, is zxmr_ui's backend's state (`pay`: its payJson, `address`: its addressJson), which tests and the harness set to show each step of paying from the Monero wallet app.",
  "now": 1797069600000,
  "calls": {
+  "wallet_automation": {
+   "available": true,
+   "module": "zxmr_module",
+   "grants": [
+    { "wallet": "reserve-north", "module": "zxmr_module", "scope": "duties", "grantedAt": 1797040000, "expiresAt": 1797644800, "hot": true, "open": true }
+   ],
+   "wallet": "reserve-north",
+   "error": null
+  },
   "get_config": {
    "network": "regtest",
    "programId": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",

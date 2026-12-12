@@ -91,7 +91,7 @@ Page {
             id: due
             objectName: "dutiesCard"
             Layout.alignment: Qt.AlignTop
-            Layout.rowSpan: 2
+            Layout.rowSpan: 3
             title: qsTr("Due from the vault, on chain")
             subtitle: qsTr("What the program waits for from this vault. Your node does each; the deadline is the program's.")
 
@@ -154,6 +154,90 @@ Page {
 
             Gap {
                 message: qsTr("Your node's own log (what it sent, its fees, when it was last seen) needs the operator node, which does not exist yet; Basecamp cannot reach a server's Logos core either.")
+            }
+        }
+
+        Card {
+            id: auto
+            objectName: "automationCard"
+            Layout.alignment: Qt.AlignTop
+            title: qsTr("Reserve wallet")
+
+            // zxmr_module's wallet_automation(): the grant the wallet's owner
+            // made in the Monero wallet app (monero_wallet_backend, testnet).
+            readonly property var a: page.client.automation
+            readonly property var grant: a && a.grants && a.grants.length > 0
+                                         ? (a.grants.find(g => g.open) || a.grants[0]) : null
+            readonly property bool hot: grant !== null
+            readonly property var manage: page.client.walletApp
+
+            trailing: Tone {
+                objectName: "automationBadge"
+                text: auto.hot ? qsTr("Hot · automated by %1").arg(auto.grant.module) : qsTr("Not automated")
+                tone: auto.hot ? (auto.grant.open ? "ok" : "wait") : "bad"
+            }
+
+            LogosText {
+                objectName: "automationLead"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font.weight: Theme.typography.weightMedium
+                text: auto.hot ? qsTr("Your node does the reserve's duties on %1, without your password.").arg(auto.grant.wallet)
+                               : qsTr("Not automated: duties need you.")
+            }
+            LogosText {
+                objectName: "automationText"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                text: {
+                    const p = page.market ? page.market.params : null
+                    const ki = p ? Z.duration(p.key_image_period) : "?", red = p ? Z.duration(p.redemption_period) : "?"
+                    if (auto.hot) {
+                        const what = auto.grant.scope === "duties+payouts"
+                            ? qsTr("its duties without your password (view key, transaction keys, outputs and key images, spend-key signatures), and it may send the payouts it builds")
+                            : qsTr("its duties without your password: the view key, transaction keys, outputs and key images, and spend-key signatures")
+                        return qsTr("Wallet %1 is hot: %2 does %3. Its funds are at risk from that module: testnet only.")
+                               .arg(auto.grant.wallet).arg(auto.grant.module).arg(what)
+                    }
+                    return qsTr("Each key image is due %1 after a deposit is proven, each redemption %2 after it is asked; without automation zxmr_module needs the reserve wallet's password for each, so you do them yourself, in time, or the vault defaults and users are paid from its collateral, with the penalty.")
+                           .arg(ki).arg(red)
+                }
+            }
+            Field {
+                visible: auto.hot
+                label: qsTr("Grant"); labelWidth: 120
+                value: !auto.hot ? "" : [auto.grant.open ? qsTr("open now, so it acts") : qsTr("closed: open it in the Monero wallet app, or the node cannot act"),
+                                         auto.grant.expiresAt ? qsTr("ends %1").arg(Qt.formatDateTime(new Date(Z.num(auto.grant.expiresAt) * 1000), "ddd d MMM hh:mm")) : qsTr("no end set")].join(" · ")
+                valueColor: auto.hot && !auto.grant.open ? Theme.palette.warning : Theme.palette.text
+            }
+            LogosText {
+                objectName: "automationUnavailable"
+                Layout.fillWidth: true
+                visible: !auto.hot && (page.client.automationError !== "" || (auto.a !== null && !auto.a.available))
+                text: page.client.automationError !== ""
+                      ? qsTr("zxmr_module could not say (%1).").arg(page.client.automationError)
+                      : qsTr("The Monero wallet backend here offers no automation (it needs marclawclaw's fork, branch automation).")
+                color: Theme.palette.textTertiary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
+            LogosButton {
+                objectName: "manageWalletButton"
+                Layout.fillWidth: true
+                text: auto.hot ? qsTr("Revoke in the Monero wallet app") : qsTr("Grant in the Monero wallet app")
+                enabled: page.client.backendReady
+                onClicked: page.client.manageWallets()
+            }
+            LogosText {
+                Layout.fillWidth: true
+                text: auto.manage && auto.manage.state === "failed"
+                      ? qsTr("The Monero wallet app did not open (%1).").arg(auto.manage.error)
+                      : qsTr("zXMR never grants or revokes automation itself: the wallet app asks you, on the wallet you open there, and shows it as hot.")
+                color: auto.manage && auto.manage.state === "failed" ? Theme.palette.error : Theme.palette.textTertiary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
             }
         }
 

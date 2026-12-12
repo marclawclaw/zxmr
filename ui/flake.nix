@@ -1,11 +1,32 @@
 {
-  description = "zxmr_ui: the zXMR app for Logos Basecamp, a QML view over zxmr_module.";
+  description = "zxmr_ui: the zXMR app for Logos Basecamp, a QML view over zxmr_module, with a backend module that asks the Monero wallet app.";
 
   inputs = {
     # The core module this view calls, from this repository: its contract
     # (packages.lidl) is what the builder reads for the dependency.
-    zxmr_module.url = "path:../module";
+    zxmr_module = {
+      url = "path:../module";
+      # One monero_wallet_core_module in the app: the backend fork's (0.0.2,
+      # which adds the password-free calls its automation serves), a
+      # superset of the 0.0.1 zxmr_module pins on its own.
+      inputs.monero_wallet_core_module.follows = "monero_wallet_backend/monero_wallet_core_module";
+    };
     logos-module-builder.follows = "zxmr_module/logos-module-builder";
+    # The backend module prepares the deposit's payment here (prepare_send,
+    # send_status, cancel_send) and reads wallet_status and list_wallets:
+    # marclawclaw's fork, branch automation (automation_status and the duty
+    # calls zxmr_module makes by name).
+    monero_wallet_backend = {
+      url = "github:marclawclaw/logos-monero-wallet-backend/f453deb6d119bdc31aeb2e444049f95059e26a5d";
+      inputs.logos-module-builder.follows = "logos-module-builder";
+      inputs.monero_node_module.follows = "zxmr_module/monero_node_module";
+    };
+    # contracts/intents.lidl, for the backend's modules().bind_intents(): the
+    # file only, so nothing of intents_module is built or bundled.
+    logos-intents-module = {
+      url = "github:logos-co/logos-intents-module/76b1901b9dd6d76991ba58c1bdae78708354a8b8";
+      inputs.logos-module-builder.follows = "logos-module-builder";
+    };
     # The design system's QML, for the tests and screenshots only (Basecamp
     # ships its own): the revision logos-basecamp pins.
     logos-design-system = {
@@ -23,9 +44,29 @@
       };
       lib = logos-module-builder.inputs.nixpkgs.lib;
 
+      # The backend's pay flow decisions (src/pay_logic.*), with Qt Core
+      # alone: tests/backend.
+      payLogic = system:
+        let pkgs = logos-module-builder.inputs.nixpkgs.legacyPackages.${system};
+        in pkgs.stdenv.mkDerivation {
+          name = "zxmr-ui-pay-logic-test";
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [ ./src/pay_logic.h ./src/pay_logic.cpp ./tests/backend ];
+          };
+          nativeBuildInputs = [ pkgs.cmake pkgs.qt6.qtbase ];
+          buildInputs = [ pkgs.qt6.qtbase ];
+          dontWrapQtApps = true;
+          cmakeDir = "../tests/backend";
+          doCheck = true;
+          checkPhase = "QT_QPA_PLATFORM=offscreen ./pay_logic_test";
+          installPhase = "mkdir -p $out && echo passed > $out/pay-logic";
+        };
+
       # The QML tests (tests/tst_zxmr.qml) and a PNG of every screen
       # (tests/Shots.qml), offscreen, from the fixture in place of
-      # zxmr_module. Qt is the builder's, as Basecamp's.
+      # zxmr_module, once the backend's logic test passed. Qt is the
+      # builder's, as Basecamp's.
       view = system:
         let
           pkgs = logos-module-builder.inputs.nixpkgs.legacyPackages.${system};
@@ -42,6 +83,7 @@
           cp -r ${./.} src
           chmod -R u+w src
           cd src
+          cat ${payLogic system}/pay-logic
           qmltestrunner -import ${logos-design-system}/src/qml -input tests/tst_zxmr.qml
           mkdir -p $out/gaps
           qml -I ${logos-design-system}/src/qml tests/Shots.qml -- $PWD/tests/fixtures/demo.json $out

@@ -1,7 +1,9 @@
 # zxmr_ui
 
 zXMR in Logos Basecamp: a `ui_qml` module, a QML view over
-[`zxmr_module`](../module/README.md) and, for Monero's chain,
+[`zxmr_module`](../module/README.md), with a backend module (`src/`) that
+asks the Monero wallet app to pay and to share a key or an address, and, for
+Monero's chain,
 `monero_attestation_module`
 ([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)),
 styled with the
@@ -13,7 +15,7 @@ One app, a role for each kind of user, chosen in a sidebar:
 | Role | Pages | For | Shows | Signs |
 |---|---|---|---|---|
 | **Use** | Markets, My zXMR, My deposits, Redeem | anyone holding or minting zXMR | Markets, a market's operators and the mint form, My deposits (each as five steps), Redeem, My zXMR (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
-| **Operate** | My vault (Vault N each, with several) | an operator | its vault as the program holds it: ratio, what it owes, collateral, cap, what is due on chain, its reserve | nothing yet |
+| **Operate** | My vault (Vault N each, with several) | an operator | its vault as the program holds it: ratio, what it owes, collateral, cap, what is due on chain, its reserve, and whether its wallet is automated | nothing yet (automation is granted in the Monero wallet app) |
 | **Curate** | My market (Market N each, with several) | a curator | its market: supply, backing, stake, every vault, changes on the timelock, approved operators | nothing yet |
 | **Relay** | Headers and disputes | a relayer | the attestation `monero_attestation_module` is configured with: tip, when it last advanced, proof-of-work mode, config hash, catch-ups | nothing yet |
 
@@ -55,7 +57,7 @@ on a role then changes nothing, visibly. Colours are the design system's
 ## How it calls zxmr_module
 
 From QML, with Basecamp's `logos.callModuleAsync("zxmr_module", method, args,
-callback)`: there is no C++ backend. `zxmr_module` already speaks JSON
+callback)`. `zxmr_module` already speaks JSON
 (`{ ok, result | error }`), so a `.rep` backend would only pass strings
 through, and a QML-only module needs no compilation. Every call goes through
 one function, `ZxmrClient.callModule` (`qml/ZxmrClient.qml`; `call` is
@@ -66,9 +68,75 @@ loaded as `zxmr_module`'s dependency.
 
 Basecamp marks QML's core access deprecated ("QML will lose core access in
 the next breaking release", logos-module-builder's `create-qml-module.md`).
-When that lands, this module needs a backend (`"backend": "module"`, a `.rep`
-with one slot that forwards a call); `ZxmrClient.callModule` is the only
-function that changes.
+When that lands, the backend module below gets a slot that forwards a call;
+`ZxmrClient.callModule` is the only function that changes.
+
+## The Monero wallet app: intents, through the backend module
+
+Paying a deposit, sharing its transaction key and choosing a payout address
+are the person's decisions, made in the Monero wallet app
+([marclawclaw/logos-monero-wallet-ui](https://github.com/marclawclaw/logos-monero-wallet-ui/tree/zxmr-intents),
+branch `zxmr-intents`, whose README documents each intent). zXMR asks for
+them with intents, and **never takes the Monero wallet password**: the
+wallet app asks for it, in its own sheets.
+
+Only a module asks: the wallet app answers through `intents_module` from its
+backend, and a QML view's `logos.request` reaches only QML providers. A core
+module has no screen, so Basecamp would hold what it asks unseen; an app's
+backend asking right after a click in the app's screen is opened at once. And
+`review_send` hands over a send only to the module that prepared it. So the
+app has a backend module, `zxmr_ui_backend` (`"backend": "module"`,
+`src/zxmr_ui.rep`, `src/zxmr_ui_backend.*`, its decisions in
+`src/pay_logic.*`), that
+
+* asks `intents_module` (`request`, then `result` once `settled`) for the
+  five intents in `metadata.json`'s `uses`;
+* calls `monero_wallet_backend` itself: `wallet_status`, `list_wallets`,
+  `prepare_send`, `send_status`, `cancel_send`;
+* hands the transaction key `monero.wallet.tx_key` shares straight to
+  `zxmr_module.prove_deposit`: the key is never a PROP, so the view never
+  sees it.
+
+The view reads the backend's state as JSON PROPs (`payJson`, `addressJson`,
+`manageJson`) through `ZxmrClient` (`pay`, `chosenAddress`, `walletApp`).
+
+| Intent | Raised from | Params | Its answer, used for |
+|---|---|---|---|
+| `monero.wallet.unlock` | Pay from my Monero wallet, with no wallet open and one on the bridge's network to open | `{ wallet }` | paying on |
+| `monero.accounts.manage` | the same, with none or several to choose from; Operate's Grant / Revoke | `{}` (a hand-off) | the person opens a wallet, or grants or revokes automation, there |
+| `monero.wallet.review_send` | right after `prepare_send({ address: reserve, amount })` | `{ requestId, exactAmount }` (the deposit's amount: one transaction, the fee on top) | `{ requestId, txids }`: the payment's txid |
+| `monero.wallet.tx_key` | once sent, or Ask my Monero wallet for its key (a txid alone) | `{ txid, wallet? }` | `{ txKey }`, to `prove_deposit(deposit, txid, reserve, txKey, "")` |
+| `monero.wallet.receive_address` | Redeem's Choose in my Monero wallet | `{ label: "zXMR redemption", fresh: true }` | `{ address, network, … }`: filled in if `network` is the bridge's |
+
+**Pay and prove a deposit** (My deposits, a deposit awaiting payment) shows a
+row per step (unlock, prepare, review, key, prove), each done, now, yours
+(waiting on you in the wallet app), next or stopped, then what stopped it
+and what to do:
+
+* refused before or at the review (cancelled, a split or another amount
+  under `exactAmount`, the preview expired, Tor not ready): **nothing was
+  sent**, Pay again. On any refusal the backend reads `send_status` first
+  (the wallet README's rule: `failed` is no proof nothing was sent), and
+  `cancel_send`s a send still preparing or previewed;
+* `send_status` committing, unknown, or forgotten: **the payment may have
+  gone out**. The page says to check the wallet's activity first and offers
+  Check the payment again (`send_status` again), never Pay again;
+* sent, but the key not shared: Ask my wallet for the key again (the txid
+  is all it needs);
+* the proof refused (not deep enough yet, headers not relayed): Prove again,
+  with the key the backend holds.
+
+Paid from another wallet stays: the transaction id and its key, proven with
+`prove_deposit(…, txKey, "")`. The password field is gone.
+
+**Operate's reserve wallet** shows `zxmr_module.wallet_automation()`: **Hot ·
+automated by zxmr_module**, with its scope and whether the wallet is open
+(it acts only then), or **Not automated: duties need you**, with what that
+means for the key image and redemption deadlines. Grant or Revoke raises
+`monero.accounts.manage`: zXMR never grants automation itself.
+
+Until the backend module is ready, the buttons that need it are disabled and
+the deposit says to pay from any wallet.
 
 Reads go to the modules on start and on ⟳: `get_config`, `state`, then
 `monero_attestation_module`'s `get_config` and, with an attestation
@@ -87,9 +155,9 @@ again.
 | Use · Markets | every market | `state`, `records` (markets, vaults); `monero_attestation_module.attestation("")` for the header status | relaying column |
 | Use · Markets | a market: choose an operator, mint | `records`; `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
 | Use · My zXMR | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
-| Use · My deposits | the list, and a deposit's tracker | `records` (deposits, vaults, markets); `prove_deposit` (txid, optional tx key, wallet password); `submit` `claim_deposit_default` once the operator is late | — |
-| Use · Redeem | burn for XMR | `records`, `token` (your balance); `submit` `request_redemption` (the address as typed, checked here); `submit` `claim_redemption_default` | — |
-| Operate · My vault | your vault | `records` (your vaults, their requests) | node log, gas, duty key |
+| Use · My deposits | the list, and a deposit's tracker: Pay from my Monero wallet and its steps, or a payment from another wallet | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`, then `prove_deposit` with the key); `prove_deposit` (txid, tx key, no password) for another wallet; `submit` `claim_deposit_default` once the operator is late | — |
+| Use · Redeem | burn for XMR | `records`, `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
+| Operate · My vault | your vault, and whether its reserve wallet is automated | `records` (your vaults, their requests); `wallet_automation` (read for operators only); `monero.accounts.manage` (Grant / Revoke) | node log, gas, duty key |
 | Curate · My market | your market | `records` (your markets, vaults, pending changes) | node status, relaying, fees earned |
 | Relay · Headers and disputes | the attestation; with none configured, an empty state and Open Settings | `monero_attestation_module`: `get_config`, `attestation("")` | disputes, relayers, stakes |
 | Settings | the config | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
@@ -117,10 +185,11 @@ real build says "not available yet" where these would go; the fixture
    duties, gas or health, and Basecamp cannot reach a server's Logos core yet.
 6. **History.** Fees earned over time and past duties need events or an
    indexer.
-7. **Paying from this app.** `zxmr_module` does not send XMR; paying the
-   reserve from the Monero wallet module (or by an intent to the Monero
-   wallet app) is not built. Pay from any wallet and prove it with the txid
-   and, from another wallet, its transaction key.
+7. **The wallet's side, packaged.** The backend module depends on
+   marclawclaw's `monero_wallet_backend` fork (branch `automation`), in no
+   catalogue yet, and the intents need the Monero wallet app from
+   marclawclaw's `zxmr-intents` branch, installed beside this app. Without
+   them, pay from any wallet and prove it with the txid and its key.
 8. **Adding the token to a LEZ wallet.** No intent for it: Copy all as JSON
    instead.
 9. **Owner and curator actions** (deposit terms, collateral, closing,
@@ -132,10 +201,10 @@ real build says "not available yet" where these would go; the fixture
 ## Build, test, screenshots
 
 ```sh
-nix build ./ui                  # the module (lib/qml + metadata), QML only
+nix build ./ui                  # the module (lib/qml, the backend plugin, metadata)
 nix build ./ui#lgx              # the package Basecamp installs (with icons/zxmr.png)
 nix run ./ui                    # Basecamp with zxmr_module and this view
-nix build ./ui#screenshots      # the QML tests, then a PNG of every screen
+nix build ./ui#screenshots      # the backend's logic test, the QML tests, then a PNG of every screen
 nix flake check ./ui            # the same, as a check
 ```
 
@@ -150,23 +219,34 @@ With no config stored, the view opens on Settings, filled from the real
 module's `get_config`; the other screens need a LEZ sequencer with the bridge
 deployed.
 
-`screenshots` runs `tests/tst_zxmr.qml` (qmltestrunner: the encodings and
+`screenshots` runs the backend's pay-flow decisions (`tests/backend`, Qt Core
+alone: which wallet to unlock, what a `review_send` answer means given
+`send_status`, the amounts), then `tests/tst_zxmr.qml` (qmltestrunner: the encodings and
 arithmetic, the client against the fixture, the mint submitting the right
 instruction, the sidebar and the switcher opening what they name, navigation
 disabled before setup, Relay's empty state, fields taking focus and keys,
-every screen loading without a QML warning at 1280, 700 and 390 wide) and
+every screen loading without a QML warning at 1280, 700 and 390 wide; and,
+at 1280 and 390, each state of paying from the Monero wallet app, a payment
+from another wallet sent with no password, each answer to Choose in my
+Monero wallet and each automation state on Operate, against a fake backend
+that records the calls) and
 `tests/Shots.qml`, which renders each screen offscreen twice:
 `<screen>.png` with the fixture's extras, `gaps/<screen>.png` without them,
 as the real build shows it today. Every screen has a phone render
 (`<screen>-phone.png`, 390 wide, the switcher over the content) besides the
 desktop one (1280, with the sidebar); `use-markets-tablet.png` and
 `operate-tablet.png` are 700 wide. `setup.png` is the app with no config
-stored, `relay-unset.png` Relay with no attestation configured. The harness
+stored, `relay-unset.png` Relay with no attestation configured.
+`use-deposit-review`, `-uncertain`, `-key` and `-prove` are deposit 17 while
+it is paid from the Monero wallet app (waiting on the review; may have gone
+out; paid, key declined; paid, proof refused), the first three also as
+phones; `operate-manual` is Operate with the reserve wallet not automated. The harness
 sets `Theme.viewWidth` to each render's width, as Basecamp does, so type and
 touch sizes follow the width class. Without nix, with Qt 6 and the design
 system checked out:
 
 ```sh
+cmake -S ui/tests/backend -B build && cmake --build build && build/pay_logic_test
 export QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1
 qmltestrunner -import $DESIGN_SYSTEM/src/qml -input ui/tests/tst_zxmr.qml
 qml -I $DESIGN_SYSTEM/src/qml ui/tests/Shots.qml -- $PWD/ui/tests/fixtures/demo.json shots/ [pattern]
@@ -183,7 +263,8 @@ The fixture is a module's worth of replies in their real shapes (`calls`,
 generated from `zxmr_core`'s types; `modules.monero_attestation_module`, that
 module's `get_config` and `attestation("")`, whose `configHash` the markets'
 `source.config` names), the accounts the Operate and Curate
-shots act as (`personas`), and `extras` for the gaps. It is loaded only by
+shots act as (`personas`), `extras` for the gaps, and `walletApp`, the
+backend's state (`pay`, `address`) that a test or a shot sets. It is loaded only by
 the tests and the harness, which set `Main.fixture`; it is not in the
 package (`lib/qml` holds only `qml/`).
 

@@ -29,6 +29,65 @@ Page {
     property string actionError: ""
     property bool busy: false
 
+    // Paying from the Monero wallet app (zxmr_ui's backend): its flow, if
+    // it is this deposit's.
+    readonly property var flow: client.pay && deposit && Z.num(client.pay.deposit) === Z.num(deposit.id) ? client.pay : null
+    readonly property bool flowBusy: client.pay !== null && (client.pay.state === "working" || client.pay.state === "waiting")
+    readonly property bool otherFlowBusy: flowBusy && flow === null
+    readonly property string payNext: Z.payNext(flow)
+    readonly property bool txidValid: /^[0-9a-fA-F]{64}$/.test(txid.text.trim())
+    readonly property string amountText: deposit ? Z.xmrExact(deposit.requested).replace(/,/g, "").replace(/\.?0+$/, "") + " XMR" : ""
+    // A proof read again once it landed.
+    onFlowChanged: if (flow && flow.state === "ok") client.refresh()
+
+    function payStepText(row) {
+        const f = page.flow
+        const wallet = f && f.wallet ? f.wallet : qsTr("your wallet")
+        switch (row.step) {
+        case "unlock":
+            return row.state === "wait" ? qsTr("Unlock %1 in the Monero wallet app.").arg(wallet)
+                 : row.state === "done" ? qsTr("%1 is open.").arg(wallet) : qsTr("Open your Monero wallet.")
+        case "prepare":
+            return row.state === "now" ? qsTr("Preparing exactly %1 to the reserve…").arg(page.amountText)
+                                       : qsTr("Prepare exactly %1 to the reserve.").arg(page.amountText)
+        case "review":
+            return row.state === "wait" ? qsTr("Review and send it in the Monero wallet app: one transaction for exactly %1, the fee on top.").arg(page.amountText)
+                 : row.state === "done" && f.txid ? qsTr("Sent in %1.").arg(Z.short(f.txid, 8)) : qsTr("Review and send it in the Monero wallet app.")
+        case "txkey":
+            return row.state === "wait" ? qsTr("Share its transaction key in the Monero wallet app. It proves what this transaction paid, and spends nothing.")
+                                        : qsTr("Share the transaction's key.")
+        case "prove":
+            return row.state === "now" ? qsTr("Proving the payment on LEZ…") : qsTr("Prove the payment on LEZ.")
+        }
+        return row.step
+    }
+
+    // What the flow's state means, said once.
+    readonly property var payNotice: {
+        const f = flow
+        if (!f) return { text: "", title: "", severity: LogosNotice.Info }
+        const err = f.error ? f.error : ""
+        if (f.state === "ok")
+            return { severity: LogosNotice.Success, title: qsTr("Proven"), text: qsTr("Your payment is proven. The operator registers the output next.") }
+        if (f.state === "uncertain")
+            return { severity: LogosNotice.Warning, title: qsTr("The payment may have gone out"),
+                     text: qsTr("The wallet could not say whether it was sent (%1). Check its activity before paying again: paying twice pays twice.").arg(err) }
+        if (f.state === "needs_wallet")
+            return { severity: LogosNotice.Info, title: qsTr("Open a wallet to pay from"),
+                     text: qsTr("The Monero wallet app is open: open the wallet to pay from there (%1), then pay again.").arg(err) }
+        if (f.state === "working" || f.state === "waiting") return { text: "", title: "", severity: LogosNotice.Info }
+        if (f.step === "unlock" || f.step === "prepare" || f.step === "review")
+            return { severity: f.state === "cancelled" ? LogosNotice.Info : LogosNotice.Error,
+                     title: f.state === "cancelled" ? qsTr("Cancelled: nothing was sent") : qsTr("Not paid: nothing was sent"),
+                     text: f.state === "cancelled" ? qsTr("You can pay again.") : qsTr("%1. You can pay again.").arg(err) }
+        if (f.step === "txkey")
+            return { severity: LogosNotice.Warning, title: qsTr("Paid, not proven yet"),
+                     text: qsTr("Sent in %1, but its key was not shared (%2). The key is what proves the payment; ask for it again.").arg(Z.short(f.txid, 8)).arg(f.state === "cancelled" ? qsTr("declined") : err) }
+        return { severity: LogosNotice.Warning, title: qsTr("Paid, not proven yet"),
+                 text: qsTr("Sent in %1. The proof was refused: %2. Once the payment is %3 blocks deep and the attestation has its headers, prove again.")
+                       .arg(Z.short(f.txid, 8)).arg(err).arg(market ? Z.num(market.params.min_confirmations) : "") }
+    }
+
     canGoBack: deposit !== null
     backText: qsTr("My deposits")
     onBackRequested: depositOpened(-1)
@@ -102,7 +161,7 @@ Page {
                                             : s === "Cancelled" ? qsTr("Cancelled before a payment was proven.") : qsTr("Paid.") },
             { state: proven ? "done" : s === "Cancelled" ? "todo" : "todo", title: qsTr("Prove the payment on LEZ"),
               body: proven ? qsTr("Proven: %1 XMR credited.").arg(Z.xmr(info.credit, 12))
-                           : qsTr("Once the payment is %1 blocks deep and the attestation has its headers, prove it below with the transaction id.").arg(confirmations) },
+                           : qsTr("Once the payment is %1 blocks deep and the attestation has its headers: from your Monero wallet, with the key it shares; from another wallet, with the transaction id and key.").arg(confirmations) },
             { state: s === "Defaulted" ? "failed" : page.overdue ? "failed" : mark(3, nowIdx), title: qsTr("Operator registers the output"),
               body: s === "AwaitingKeyImage" ? (page.overdue ? qsTr("%1 missed its deadline (%2). You can claim its collateral instead.").arg(operator).arg(when(info.deadline))
                                                              : qsTr("%1 has until %2. If it misses the deadline, you can claim its collateral instead.").arg(operator).arg(when(info.deadline)))
@@ -179,42 +238,123 @@ Page {
                 objectName: "payCard"
                 visible: page.state === "AwaitingPayment"
                 title: qsTr("Pay the reserve")
-                subtitle: qsTr("Send exactly this amount, in one transaction, from any Monero wallet.")
-                note: qsTr("This app does not pay from a wallet yet: pay from any wallet, then prove the payment below. From another wallet, paste its transaction key.")
+                subtitle: qsTr("Exactly this amount, in one transaction, the fee on top.")
                 Field { label: qsTr("Amount"); value: page.deposit ? Z.xmrExact(page.deposit.requested) + " XMR" : ""; labelWidth: 120; copyable: true
                         copyValue: page.deposit ? Z.xmrExact(page.deposit.requested).replace(/,/g, "") : "" }
                 Field { objectName: "reserveAddress"; label: qsTr("Reserve address"); value: page.reserve; mono: true; copyable: true; labelWidth: 120 }
+
+                LogosButton {
+                    objectName: "payWalletButton"
+                    Layout.fillWidth: true
+                    visible: page.payNext === "pay" || page.payNext === "manage"
+                    variant: LogosButton.Variant.Primary
+                    text: page.flow ? qsTr("Pay again from my Monero wallet") : qsTr("Pay from my Monero wallet")
+                    enabled: page.reserve !== "" && page.client.backendReady && !page.otherFlowBusy
+                    onClicked: page.client.payDeposit(page.deposit.id, page.reserve, page.deposit.requested)
+                }
+                LogosText {
+                    Layout.fillWidth: true
+                    visible: !page.client.backendReady || page.otherFlowBusy
+                    text: page.otherFlowBusy ? qsTr("Paying deposit #%1 from your wallet: one payment at a time.").arg(page.client.pay.deposit)
+                                             : qsTr("zXMR's backend module is not running, so it cannot ask the Monero wallet app. Pay from any wallet, then prove it below.")
+                    color: Theme.palette.textTertiary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
+
+                // The flow, a row per step, once it started for this deposit.
+                ColumnLayout {
+                    objectName: "paySteps"
+                    Layout.fillWidth: true
+                    visible: page.flow !== null
+                    spacing: Theme.spacing.small
+                    Repeater {
+                        model: page.flow ? Z.payRows(page.flow) : []
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: Theme.spacing.small
+                            Tone {
+                                Layout.alignment: Qt.AlignTop
+                                text: modelData.state === "done" ? qsTr("Done") : modelData.state === "wait" ? qsTr("You")
+                                    : modelData.state === "now" ? qsTr("Now") : modelData.state === "failed" ? qsTr("Stopped") : qsTr("Next")
+                                tone: modelData.state === "done" ? "ok" : modelData.state === "wait" ? "wait"
+                                    : modelData.state === "failed" ? "bad" : "info"
+                            }
+                            LogosText {
+                                Layout.fillWidth: true
+                                text: page.payStepText(modelData)
+                                color: modelData.state === "todo" ? Theme.palette.textSecondary : Theme.palette.text
+                                font.pixelSize: Theme.typography.secondaryText
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                    }
+                }
+
+                LogosNotice {
+                    objectName: "payNotice"
+                    Layout.fillWidth: true
+                    visible: page.flow !== null && page.payNotice.text !== ""
+                    severity: page.payNotice.severity
+                    title: page.payNotice.title
+                    message: page.payNotice.text
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: page.payNext === "check" || page.payNext === "key" || page.payNext === "prove"
+                    spacing: Theme.spacing.small
+                    LogosButton {
+                        objectName: "payNextButton"
+                        Layout.fillWidth: true
+                        variant: LogosButton.Variant.Primary
+                        text: page.payNext === "check" ? qsTr("Check the payment again")
+                            : page.payNext === "key" ? qsTr("Ask my wallet for the key again") : qsTr("Prove again")
+                        onClicked: page.payNext === "check" ? page.client.checkSend()
+                                 : page.payNext === "key" ? page.client.askTxKey() : page.client.proveAgain()
+                    }
+                }
+
+                LogosText {
+                    Layout.fillWidth: true
+                    text: qsTr("Or pay from any wallet: send exactly the amount above to the reserve address, then prove it below with the transaction id and key.")
+                    color: Theme.palette.textTertiary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
             }
 
             Card {
                 objectName: "proveCard"
                 visible: page.state === "AwaitingPayment"
-                title: qsTr("Prove your payment")
-                subtitle: qsTr("zxmr_module builds the proof from the transaction and its key and sends it to LEZ. The wallet module's password unlocks the key; leave the key empty if this app's wallet paid.")
-                LogosTextField { id: txid; Layout.fillWidth: true; placeholderText: qsTr("Transaction id (hex)") }
-                LogosTextField { id: txKey; Layout.fillWidth: true; placeholderText: qsTr("Transaction key, if another wallet paid") }
-                LogosTextField {
-                    id: password
-                    Layout.fillWidth: true
-                    placeholderText: qsTr("Wallet password")
-                    echoMode: TextInput.Password
-                    Component.onCompleted: textInput.passwordMaskDelay = 0
-                }
+                title: qsTr("Paid from another wallet?")
+                subtitle: qsTr("Give the transaction id and its transaction key (get_tx_key in monero-wallet-cli, or the wallet's \"transaction key\"). zxmr_module builds the proof and sends it to LEZ. Paid from your Monero wallet app, but the key was not shared? Ask it for the key instead.")
+                LogosTextField { id: txid; objectName: "txidField"; Layout.fillWidth: true; placeholderText: qsTr("Transaction id (hex)") }
+                LogosTextField { id: txKey; objectName: "txKeyField"; Layout.fillWidth: true; placeholderText: qsTr("Transaction key (hex)") }
                 LogosButton {
+                    objectName: "proveButton"
                     Layout.fillWidth: true
                     variant: LogosButton.Variant.Primary
                     text: page.busy ? qsTr("Proving…") : qsTr("Prove payment")
-                    enabled: !page.busy && /^[0-9a-fA-F]{64}$/.test(txid.text.trim()) && page.reserve !== ""
+                    enabled: !page.busy && page.txidValid && /^([0-9a-fA-F]{64})+$/.test(txKey.text.trim()) && page.reserve !== ""
                     onClicked: {
                         page.busy = true
                         page.actionError = ""
-                        page.client.proveDeposit(Z.num(page.deposit.id), txid.text.trim(), page.reserve, txKey.text.trim(), password.text,
+                        page.client.proveDeposit(Z.num(page.deposit.id), txid.text.trim(), page.reserve, txKey.text.trim(),
                                                  function (err) {
                             page.busy = false
-                            password.text = ""
                             if (err) page.actionError = err
+                            else txKey.text = ""
                         })
                     }
+                }
+                LogosButton {
+                    objectName: "askKeyButton"
+                    Layout.fillWidth: true
+                    text: qsTr("Ask my Monero wallet for its key")
+                    enabled: page.txidValid && page.reserve !== "" && page.client.backendReady && !page.flowBusy
+                    onClicked: page.client.proveTxid(page.deposit.id, page.reserve, page.deposit.requested, txid.text.trim())
                 }
             }
 
