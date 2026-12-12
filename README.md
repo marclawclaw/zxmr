@@ -1,3 +1,5 @@
+<p><img src="docs/logo/zxmr.svg" width="96" height="96" alt="zXMR: the Monero symbol with a Logos badge"></p>
+
 # zXMR: a bonded-vault Monero bridge for LEZ
 
 **Status: a design, with a Rust library, a prototype LEZ program, a Logos
