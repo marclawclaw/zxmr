@@ -1047,12 +1047,13 @@ decimal strings. `submit` takes the same shapes back.
 
 `module/e2e/logosctl.sh` runs the module in a Logos core (`logosctl`,
 logoscore 0.4.0) with `monero_attestation_module`, the node module, the
-wallet fork and `lez_core`, driving them only through `logosctl call`. CI
-runs its Monero part, with the wallet fork and `lez_core` 0.8.1 installed
-from a module catalogue and `monero_attestation_module` built from its flake;
-locally, with `ZXMR_E2E_LEZ=1`, it continues on a local LEZ sequencer
-through a whole deposit to zXMR minted, the attestation module relaying the
-headers. See [module/README.md](module/README.md).
+wallet fork and `lez_core`, driving them only through `logosctl call`, with
+the wallet fork and `lez_core` 0.8.1 installed from a module catalogue and
+`monero_attestation_module` built from its flake. With `ZXMR_E2E_LEZ=1` it
+continues on a local LEZ sequencer through a whole deposit to zXMR minted,
+the attestation module relaying the headers: CI's `lez-e2e` workflow runs it
+so, and `tools/demo-up.sh` leaves it running as a local demo
+([docs/demo.md](docs/demo.md)). See [module/README.md](module/README.md).
 
 ### The Basecamp app
 
@@ -1082,13 +1083,6 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
 
 ### Not done
 
-* The module on a sequencer in CI: `module/e2e/logosctl.sh` runs it on a
-  local LEZ sequencer through a deposit to zXMR minted, but CI runs only its
-  Monero part, as the LEZ part needs a sequencer and the guests built. So
-  `zxmr_module`'s proofs on `monero_attestation_module`'s evidence run in CI
-  only against the regtest test's stand-in for that module; CI's logosctl
-  run reads the evidence from the real one. The LEZ part has not been rerun
-  since the attestation moved.
 * A redemption through the token programs on a sequencer: the smoke run and
   the module's end-to-end run cover a full deposit (`ProveDeposit`,
   `RegisterDepositKeyImage`, zXMR minted) and stakes, collateral and bonds in

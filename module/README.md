@@ -277,8 +277,11 @@ PACKAGES= ATTESTATION_LGX=$(echo att-lgx/*.lgx) ZXMR_LGX=$(echo zxmr-lgx/*.lgx) 
 `PACKAGES` takes local `.lgx` files too (a wallet fork or `lez_core` built
 with `nix build github:...#lgx-portable`).
 
-CI runs the Monero part (see the script's header for the inputs of the LEZ
-part).
+CI runs the Monero part in `ci.yml`'s `logosctl` job, and the whole run,
+LEZ part included, in `lez-e2e.yml`: a standalone LEZ v0.4.1 sequencer, the
+four guests and `zxmr_smoke` built by `../tools/lez-build.sh` and cached
+(see the script's header for the inputs of the LEZ part). The same run, left
+running, is the local demo: `../tools/demo-up.sh` ([../docs/demo.md](../docs/demo.md)).
 
 `flake.nix` takes `monero_attestation_module` from
 `github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module`, its
@@ -293,13 +296,12 @@ for the attestation module and the e2e trees.
 ## Not done
 
 * Basecamp loads it with the zXMR app (`nix run ../ui`), but the app has
-  not run against a deployed bridge in Basecamp: that needs a sequencer.
-* CI does not run the LEZ part: it needs a sequencer and the guests built.
-  So the call to `monero_attestation_module.evidence` from `prove_deposit`,
-  `justify_spend` and `report_spend` runs only there and in the regtest
-  test's stand-in for that module (the same calls on monerod, the evidence
-  passed as its borsh); CI's logosctl job reads the evidence from the real
-  module.
+  not run against a deployed bridge in Basecamp: `../tools/demo-up.sh` now
+  runs one locally ([../docs/demo.md](../docs/demo.md)).
+* `justify_spend` and `report_spend` call `monero_attestation_module.evidence`
+  only in the regtest test's stand-in for that module (the same calls on
+  monerod, the evidence passed as its borsh); `prove_deposit` calls the real
+  one in `lez-e2e`.
 * Relayer links (which relayers serve a curator's or an operator's markets),
   a watcher and fraud-proof reads come in logos-monero-attestation, not
   here.

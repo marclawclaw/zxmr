@@ -11,7 +11,7 @@ name: LEZ e2e
 
 on:
   push:
-    branches: [master, spike/lez-ci]
+    branches: [master]
     paths:
       - program/**
       - crates/**
