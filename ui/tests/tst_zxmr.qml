@@ -123,10 +123,11 @@ Item {
             compare(c.redemptions.length, 4)
             compare(c.mine(c.deposits, "user").length, 3)
             // One call lists every record; then each market's token.
-            // The attestation from monero_attestation_module, as it is configured.
-            compare(calls.slice(0, 5), ["get_config", "state", "monero_attestation_module.get_config",
-                                        "monero_attestation_module.attestation ", "records"])
-            compare(calls.slice(5).sort(), ["token 1 ", "token 5 ", "token 6 ", "token 8 "])
+            // The attestation from monero_attestation_module, as it is
+            // configured, then what zxmr_module verified.
+            compare(calls.slice(0, 6), ["get_config", "state", "monero_attestation_module.get_config",
+                                        "monero_attestation_module.attestation ", "verification", "records"])
+            compare(calls.slice(6).sort(), ["token 1 ", "token 5 ", "token 6 ", "token 8 "])
             compare(c.attestationProgram, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
             compare(c.attestation.chain.tip.height, 3412086)
             compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
@@ -139,7 +140,8 @@ Item {
         }
 
         // Settings stores the bridge in zxmr_module and the attestation in
-        // monero_attestation_module, keeping that module's relaying account.
+        // monero_attestation_module, keeping that module's relaying account;
+        // a devnet's own builds go to each module as its expectedImageId.
         function test_configure_sets_both_modules() {
             const c = createTemporaryObject(clientComponent, top, { fixture: top.loadFixture() })
             c.refresh()
@@ -147,8 +149,9 @@ Item {
             const calls = []
             c.calling.connect((m, a) => calls.push([m, a]))
             let done = null
-            const cfg = { network: "stagenet", programId: "ab".repeat(32), stateAccount: "", account: "cd".repeat(32) }
-            c.configure(cfg, "ef".repeat(32), e => done = e)
+            const cfg = { network: "stagenet", programId: "ab".repeat(32), stateAccount: "", account: "cd".repeat(32),
+                          expectedImageId: "12".repeat(32) }
+            c.configure(cfg, "ef".repeat(32), e => done = e, "34".repeat(32))
             tryVerify(() => done !== null, 5000)
             compare(done, "")
             compare(calls[0][0], "configure")
@@ -157,7 +160,8 @@ Item {
             compare(JSON.parse(calls[1][1][0]), {
                 network: "stagenet",
                 account: "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
-                attestation: "ef".repeat(32)
+                attestation: "ef".repeat(32),
+                expectedImageId: "34".repeat(32)
             })
         }
 
@@ -378,6 +382,39 @@ Item {
             view.client.loading = false
             mouseClick(findChild(view, "relaySettingsButton"))
             compare(findChild(view, "screens").currentIndex, 4)
+        }
+
+        // The checks the modules make: the attestation program on Relay, the
+        // market's attestation in its header; verified, or why not.
+        function test_program_checks() {
+            let view = loaded(top.loadFixture())
+            view.show("relay")
+            compare(findChild(view, "attestationCheck").value, "Verified: reviewed build, immutable")
+            view.show("market/1")
+            compare(findChild(view, "marketCheck").text, "Verified: reviewed build, immutable")
+
+            const f = top.loadFixture()
+            const c = f.modules.monero_attestation_module.attestation.programCheck
+            c.ok = false
+            c.code = "mutable"
+            c.immutable = false
+            c.reason = "the program at 813a is mutable: its deployer can replace its code"
+            f.calls.verification.markets[0].ok = false
+            f.calls.verification.markets[0].code = "other_attestation"
+            f.calls.verification.markets[0].reason = "market 1 reads attestation b0b0, not 813a, the one monero_attestation_module verified"
+            view = loaded(f)
+            view.show("relay")
+            compare(findChild(view, "attestationCheck").value, "Not verified: " + c.reason)
+            view.show("market/1")
+            compare(findChild(view, "marketCheck").text, "Unverified: " + f.calls.verification.markets[0].reason)
+
+            // A module without the call: not checked, never "verified".
+            const old = top.loadFixture()
+            delete old.calls.verification
+            delete old.modules.monero_attestation_module.attestation.programCheck
+            view = loaded(old)
+            view.show("market/1")
+            compare(findChild(view, "marketCheck").text, "Not checked yet")
         }
 
         // The fixture's attestation as a FraudProof one: the module's

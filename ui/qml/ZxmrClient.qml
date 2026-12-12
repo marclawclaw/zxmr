@@ -45,6 +45,11 @@ QtObject {
     // On a FraudProof attestation (monero_attestation_module v0.3.0): the
     // pending claims the module finds false (`suspicious_headers("")`) and
     // the disputes its account is party to (`disputes()`). Empty otherwise.
+    // What is verified: zxmr_module's verification() ({ program,
+    // attestation, markets }), null until read.
+    property var verification: null
+    readonly property var attestationCheck: attestation && attestation.programCheck ? attestation.programCheck
+                                          : (verification ? verification.attestation : null)
     property var suspicious: []
     property var disputes: []
     property string disputesError: ""
@@ -252,15 +257,31 @@ QtObject {
             if (err || !attestationProgram) {
                 client.attestation = null
                 client.attestationError = err || ""
-                then()
+                readVerification(then)
                 return
             }
             callModule(attestationModule, "attestation", [""], function (err2, att) {
                 client.attestation = err2 ? null : att
                 client.attestationError = err2 || ""
-                readDisputes(then)
+                readDisputes(function () { readVerification(then) })
             })
         })
+    }
+
+    // zxmr_module's checks: its program, the attestation module's, and each
+    // market against it. A module without the call leaves it null.
+    function readVerification(then) {
+        call("verification", [], function (err, v) {
+            client.verification = err ? null : v
+            then()
+        })
+    }
+
+    // The check of market `id`, if read.
+    function marketCheck(id) {
+        if (!verification || !verification.markets) return null
+        for (const m of verification.markets) if (Z.num(m.market) === Z.num(id)) return m
+        return null
     }
 
     // A FraudProof attestation's suspicious claims, then this account's
@@ -400,16 +421,21 @@ QtObject {
     // `cfg` is zxmr_module's config; `attestation` (hex, or empty) the
     // attestation program monero_attestation_module relays to and reads,
     // stored in that module's config with the same network. Its relaying
-    // account is kept, or is yours if it has none.
-    function configure(cfg, attestation, done) {
-        call("configure", [JSON.stringify(cfg)], function (err) {
+    // account is kept, or is yours if it has none. `attestationImageId`, if
+    // given, is the devnet build that module checks the attestation
+    // against (empty: the reviewed build it ships).
+    function configure(cfg, attestation, done, attestationImageId) {
+        // zxmr_module's other settings (allowMutable) are kept.
+        call("configure", [JSON.stringify(Object.assign({}, config, cfg))], function (err) {
             if (err) { done(err); return }
-            // Its other settings (autoRelay, autoWatch, batch) are kept.
+            // Its other settings (autoRelay, autoWatch, batch, allowMutable)
+            // are kept.
             const att = Object.assign({}, attestationConfig, {
                 network: cfg.network,
                 account: attestationConfig.account || cfg.account,
                 attestation: attestation
             })
+            if (attestationImageId !== undefined) att.expectedImageId = attestationImageId
             callModule(attestationModule, "configure", [JSON.stringify(att)], function (err2) {
                 refresh()
                 done(err2 ? qsTr("monero_attestation_module: %1").arg(err2) : "")
