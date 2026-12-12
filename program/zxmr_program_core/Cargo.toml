@@ -13,13 +13,13 @@ devnet = ["monero-attestation-types/devnet"]
 [dependencies]
 zxmr_program_types = { path = "../zxmr_program_types", features = ["devnet"] }
 zxmr-core = { path = "../../crates/zxmr-core" }
-monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.0" }
-monero-attestation-types = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.0" }
+monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1" }
+monero-attestation-types = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1" }
 borsh = { version = "1.5", features = ["derive"] }
 
 [dev-dependencies]
 zxmr_program_core = { path = ".", features = ["devnet"] }
-monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.0", features = ["sim"] }
+monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", features = ["sim"] }
 lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["host"] }
 rand = "0.8"
 # The token and ATA programs' messages, to check the mirrors in

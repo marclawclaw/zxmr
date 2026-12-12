@@ -10,7 +10,7 @@ path = "src/bin/zxmr_devnet.rs"
 [dependencies]
 zxmr_program_core = { path = "../zxmr_program_core", features = ["devnet"] }
 zxmr-core = { path = "../../crates/zxmr-core" }
-monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.0", features = ["sim"] }
+monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", features = ["sim"] }
 borsh = "1.5"
 hex = "0.4"
 bs58 = "0.5"

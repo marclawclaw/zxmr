@@ -16,7 +16,7 @@ devnet = ["zxmr-core/devnet"]
 [dependencies]
 zxmr-core = { path = "../../crates/zxmr-core", default-features = false }
 # The Monero light client and the attestation program's types: logos-monero-attestation's.
-monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.0", default-features = false }
-monero-attestation-types = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.0", default-features = false }
+monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", default-features = false }
+monero-attestation-types = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", default-features = false }
 borsh = { version = "1.5", default-features = false, features = ["derive"] }
 sha2 = { version = "0.10", default-features = false }

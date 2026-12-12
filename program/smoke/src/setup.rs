@@ -15,7 +15,7 @@
 //!     <checkpoint hex> [<token> <ata>]
 //! ```
 
-use anyhow::{anyhow, bail, Context as _, Result};
+use anyhow::{anyhow, bail, ensure, Context as _, Result};
 use lee::AccountId;
 use monero_lightclient::keys::Network;
 use wallet::WalletCore;
@@ -58,7 +58,11 @@ pub async fn run(args: &[String]) -> Result<()> {
     };
     let tokens = TokenPrograms { token: *token.value(), ata: *ata.value() };
     let mut s = Smoke { w, payer, zxmr, att, tokens };
-    let (att_image, _) = s.program_header(att).await?;
+    // Both deployed immutable (`deploy`): the modules' program checks
+    // require it.
+    let (att_image, att_immutable) = s.program_header(att).await?;
+    let (zxmr_image, zxmr_immutable) = s.program_header(zxmr).await?;
+    ensure!(att_immutable && zxmr_immutable, "a program was deployed mutable");
     let collateral = s.collateral_token().await?;
 
     // The attestation, from the node's checkpoint.
@@ -109,6 +113,7 @@ pub async fn run(args: &[String]) -> Result<()> {
         "zxmr": hex(&zxmr),
         "attestation": hex(&att),
         "attestationImageId": hex::encode(att_image),
+        "zxmrImageId": hex::encode(zxmr_image),
         "attestationConfig": hex::encode(head.config.hash()),
         "token": hex(&token),
         "ata": hex(&ata),
