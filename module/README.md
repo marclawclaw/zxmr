@@ -1,12 +1,15 @@
 # zxmr_module
 
 The zXMR bridge client as a Logos core module, written in Rust. It turns what
-a Monero wallet and node know into the evidence the zXMR program checks, and
-submits instructions to the program on LEZ.
+a Monero wallet and Monero's chain say into the evidence the zXMR program
+checks, and submits instructions to the program on LEZ. Monero's chain comes
+through `monero_attestation_module`
+([logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation) v0.1.0), which reads monerod through
+`monero_node_module`, relays headers to attestation programs and reads them.
 
 | Depends on | For |
 |---|---|
-| `monero_node_module` | transactions, blocks and headers from monerod (`raw_json_rpc`, `raw_endpoint`) |
+| `monero_attestation_module` (logos-monero-attestation v0.1.0) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); it brings `monero_node_module` and `tor_module` |
 | `monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
 | `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records |
 
@@ -19,20 +22,21 @@ any client, JavaScript included (`rust-lib/src/view.rs`): `u128` amounts
 (accounts, hashes, keys, blobs) hex, map keys included, and Monero addresses
 their strings on the configured network. `u64`s stay numbers.
 
-* Config: `configure({ network, programId, stateAccount, account, attestation })`
-  (ids in hex; `stateAccount` may be empty; `attestation` is the attestation
-  program `relay` feeds, empty if none), `get_config`, `wallet_support`.
-* Monero evidence: `evidence(txid)`, `checkpoint(top, max_fork_depth)` (to
-  start an attestation program: its tip and the borsh its `Initialize`
-  carries), `relay(max_blocks)` (submit headers the configured attestation
-  has not seen; anyone may), `reserve_message(market)` (the text the reserve
-  wallet signs, which names the market's bridge, network, attestation and
-  market).
-* Attestations: `attestation()` (the configured one's tip, published config
-  and stall history), `attestation_choice(program, image_id, exposure_cap)`
-  (the `attestation` field of an `OpenMarket`: the program, the hash of the
-  config it publishes, and the image id as its deployer published it, which
-  no program can check).
+* Config: `configure({ network, programId, stateAccount, account })` (ids in
+  hex; `stateAccount` may be empty), `get_config`, `wallet_support`. The
+  attestation headers are relayed to is `monero_attestation_module`'s config,
+  not this module's.
+* `reserve_message(market)`: the text the reserve wallet signs, which names
+  the market's bridge, network, attestation and market.
+* `attestation_choice(program, image_id, exposure_cap)`: the `attestation`
+  field of an `OpenMarket`: the program, the hash of the config it publishes,
+  and the image id as its deployer published it, which no program can check.
+* Monero's chain is `monero_attestation_module`'s: `evidence(txid)`,
+  `checkpoint(top, max_fork_depth)`, `attestation(program)` (an
+  attestation's tip, config, stall history and config hash), `place(program,
+  txid)`, `relay(max_blocks)` and `submit_header(height)` are its calls. This
+  module's own `evidence`, `checkpoint`, `relay` and `attestation` went with
+  the move; it calls the other module's `evidence` for every proof it builds.
 * Operations that build evidence and submit: `register_vault`, `prove_deposit`,
   `register_deposit_key_image`, `register_handover_key_image`, `justify_spend`
   (finds which output pays each listed redemption or handover; the rest must be
@@ -101,9 +105,9 @@ take `tx_key` too, for a payment made from another wallet (a depositor's own
 
 ## The program it talks to
 
-Two programs on LEZ v0.4.1 (`../program`, SPEL v0.8.1): the zXMR bridge and
-the state attestation programs, Monero light clients that each market names
-as its source of chain state. Each keeps its root on its PDA with seed
+Two programs on LEZ v0.4.1 (SPEL v0.8.1): the zXMR bridge (`../program`) and
+the state attestation programs (logos-monero-attestation's), Monero light
+clients that each market names as its source of chain state. Each keeps its root on its PDA with seed
 `"state"` (`state_account`) and each record (a market, vault, request; a
 header, a height…) on its own PDA (`record_account`). The bridge's root
 (`zxmr_program_types::Root`) holds its globals and token programs; an
@@ -128,7 +132,10 @@ token effects. The transaction then declares:
   (`TokenPrograms::effects(..).actors()`), with the caller's `(caller, ATA)`
   actor signing when it locks collateral or burns zXMR.
 
-Headers go to the configured attestation program the same way: a dry run of
+The module reads the market's attestation itself, through `lez_core`, for
+these dry runs: its root and records are claims of the bridge's
+transaction. Headers go to attestation programs from
+`monero_attestation_module`, the same way: a dry run of
 `Attestation::submit_header` gives the claims of a `Submit`.
 
 No account needs admission evidence: the programs grant the seeds of the
@@ -146,8 +153,8 @@ root PDA, the root of its own transaction, which only admission evidence can
 admit and `lez_core`'s public send cannot attach; and `CreateToken` needs a
 fresh, empty account to sign as the token's first holding. Start the
 programs and each market's token with the programs' own client
-(`program/README.md`; `checkpoint` gives what the attestation's `Initialize`
-carries), then point the module at them.
+(`program/README.md`; `monero_attestation_module`'s `checkpoint` gives what
+the attestation's `Initialize` carries), then point the modules at them.
 
 The module builds `zxmr_program_types` with its `devnet` feature: the only
 attestation program there is checks no proof of work, and markets can name
@@ -161,17 +168,20 @@ current module builder.
 ## In a Logos core
 
 `e2e/logosctl.sh` loads the module in a `logosctl` daemon (logoscore 0.4.0)
-with `monero_node_module`, the wallet module and `lez_core`, and drives it
-with `logosctl call` only: regtest monerod through the node module; a reserve
-and a depositor wallet in the wallet module (view key, spend-key signature,
-a payment, its transaction key, received outputs, signed key images); the
-module's checkpoint and the payment's evidence. With `ZXMR_E2E_LEZ=1`, on a
-local LEZ v0.4.1 sequencer: `zxmr_smoke setup` deploys and initializes the
-programs from the module's checkpoint (what the module cannot send), then the
-module opens market 1, approves an operator, sets a price, registers a vault
-(the reserve wallet signs), requests a deposit, relays the headers, proves
-the payment and registers its key image: zXMR is minted; `records`, `list`
-and `token` then show the vault and the depositor's balance.
+with `monero_attestation_module`, `monero_node_module`, the wallet module and
+`lez_core`, and drives it with `logosctl call` only: regtest monerod through
+the node module; a reserve and a depositor wallet in the wallet module (view
+key, spend-key signature, a payment, its transaction key, received outputs,
+signed key images); `monero_attestation_module`'s checkpoint and the
+payment's evidence. With `ZXMR_E2E_LEZ=1`, on a local LEZ v0.4.1 sequencer:
+`zxmr_smoke setup` deploys and initializes the programs (the attestation is
+logos-monero-attestation's guest) from that checkpoint (what the modules
+cannot send), then this module opens market 1, approves an operator, sets a
+price, registers a vault (the reserve wallet signs) and requests a deposit;
+`monero_attestation_module` relays the headers and places the payment; this
+module proves the payment and registers its key image: zXMR is minted;
+`records`, `list` and `token` then show the vault and the depositor's
+balance.
 
 ```sh
 nix build .#e2e        # this module and its dependencies' portable installs, as one modules tree
@@ -180,19 +190,22 @@ ZXMR_E2E_LEZ=1 SEQUENCER=... LEZ_WALLET=... LEZ_SRC=... SMOKE=... \
   ZXMR_BIN=... ATTESTATION_BIN=... TOKEN_BIN=... ATA_BIN=... MODULES=result e2e/logosctl.sh
 ```
 
-Or, as CI's `logosctl` job does, with only this module built: the script
-installs `monero_node_module` and `tor_module` from the official catalogue,
-the wallet fork (0.0.1) and `lez_core` 0.8.1 from
+Or, as CI's `logosctl` job does, with only this module and
+`monero_attestation_module` built: the script installs `monero_node_module`
+and `tor_module` from the official catalogue, the wallet fork (0.0.1) and
+`lez_core` 0.8.1 from
 [fryorcraken's catalogue](https://github.com/fryorcraken/logos-modules)
 (downloaded with `logosctl package download --catalog fryorcraken-modules`,
 since the official catalogue has upstream's wallet module and `lez_core`
-0.8.0 under the same names), then this one:
+0.8.0 under the same names), then those two (no catalogue has
+`monero_attestation_module` yet):
 
 ```sh
 nix build .#lgx-portable -o zxmr-lgx
+nix build 'github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module#lgx-portable' -o att-lgx
 CATALOGS=https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json \
 CATALOG_DOWNLOADS="fryorcraken-modules:monero_wallet_core_module:0.0.1 fryorcraken-modules:lez_core:0.8.1" \
-PACKAGES= ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
+PACKAGES= ATTESTATION_LGX=$(echo att-lgx/*.lgx) ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
 ```
 
 `PACKAGES` takes local `.lgx` files too (a wallet fork or `lez_core` built
@@ -201,23 +214,31 @@ with `nix build github:...#lgx-portable`).
 CI runs the Monero part (see the script's header for the inputs of the LEZ
 part).
 
-`flake.nix` adds `tor_module` to the module's dependencies for bundling
-(`configFor`; `tor_module` follows `monero_node_module`'s): the node module
-needs it but its flake publishes no config, so a bundle of this module (the
-app's `nix run ./ui`, say) would leave Tor out. `metadata.json` still lists
-only what the module calls.
+`flake.nix` takes `monero_attestation_module` from
+`github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module`, its
+builder, `monero_node_module` and `lez_core` following this flake's. It adds
+`tor_module` to the module's dependencies for bundling (`configFor`;
+`tor_module` follows `monero_node_module`'s): the node module needs it but its
+flake publishes no config, so a bundle of this module (the app's
+`nix run ./ui`, say) would leave Tor out. `metadata.json` lists only what the
+module calls: `monero_node_module` is no longer one, but it stays an input,
+for the attestation module and the e2e trees.
 
 ## Not done
 
 * Basecamp loads it with the zXMR app (`nix run ../ui`), but the app has
   not run against a deployed bridge in Basecamp: that needs a sequencer.
 * CI does not run the LEZ part: it needs a sequencer and the guests built.
-* The relaying and evidence calls (`relay`, `checkpoint`, `evidence`,
-  `attestation`) are moving to `monero_attestation_module` in
-  [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation);
-  this module will call it.
+  So the call to `monero_attestation_module.evidence` from `prove_deposit`,
+  `justify_spend` and `report_spend` runs only there and in the regtest
+  test's stand-in for that module (the same calls on monerod, the evidence
+  passed as its borsh); CI's logosctl job reads the evidence from the real
+  module.
+* Relayer links (which relayers serve a curator's or an operator's markets),
+  a watcher and fraud-proof reads come in logos-monero-attestation, not
+  here.
 * The programs are a prototype (the attestation checks no proof of work): see
-  `program/README.md`.
+  `program/README.md` and [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation).
 
 ## Build and test
 
@@ -226,12 +247,16 @@ only what the module calls.
 nix build github:logos-co/logos-module-builder#rust-sdk-src -o logos-rust-sdk-src
 cargo test --manifest-path rust-lib/Cargo.toml --no-default-features
 # End to end against regtest monerod and monero-wallet-rpc (on PATH), with
-# the programs' roots and records held in memory in place of LEZ:
+# monerod standing in for monero_attestation_module and the programs' roots
+# and records held in memory in place of LEZ:
 cargo test --manifest-path rust-lib/Cargo.toml --no-default-features --test regtest -- --ignored
-# The module:
+# The module (needs a working host store for a local nix build):
 nix build
 ```
 
-The crate depends on `zxmr-core`, `zxmr-monero` and `zxmr_program_types` by git revision: the builder
-compiles only `rust-lib/`, so a path dependency on `../../crates` would not
-resolve. Bump the `rev` in `rust-lib/Cargo.toml` after changing the library.
+The crate depends on `zxmr-core` and `zxmr_program_types` by git revision,
+and on logos-monero-attestation's `monero-lightclient` by its `v0.1.0` tag, as
+`zxmr-core` does (one source, so the types agree): the builder compiles only
+`rust-lib/`, so a path dependency on `../../crates` would not resolve. Bump
+the `rev` in `rust-lib/Cargo.toml` after changing the library. The generated
+client of `monero_attestation_module` comes from its flake input's contract.

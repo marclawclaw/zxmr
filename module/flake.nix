@@ -18,6 +18,14 @@
       url = "github:logos-blockchain/logos-execution-zone-module/5abb440364b73549b4c1787f6a3affd9f654f629";
       inputs.logos-module-builder.follows = "logos-module-builder";
     };
+    # The Monero light client's module: relaying, attestation reads and
+    # inclusion evidence, which this module calls for its proofs.
+    monero_attestation_module = {
+      url = "github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module";
+      inputs.logos-module-builder.follows = "logos-module-builder";
+      inputs.monero_node_module.follows = "monero_node_module";
+      inputs.lez_core.follows = "lez_core";
+    };
     # monero_node_module's own dependency, which it does not publish (below).
     tor_module.follows = "monero_node_module/tor_module";
   };
@@ -49,6 +57,7 @@
         inputs.monero_node_module.packages.${system}.install-portable
         inputs.tor_module.packages.${system}.install-portable
         inputs.monero_wallet_core_module.packages.${system}.install-portable
+        inputs.monero_attestation_module.packages.${system}.install-portable
         inputs.lez_core.packages.${system}.install-portable
       ];
       e2e = system: {

@@ -1677,6 +1677,40 @@
         "type": "github"
       }
     },
+    "monero_attestation_module": {
+      "inputs": {
+        "lez_core": [
+          "lez_core"
+        ],
+        "logos-module-builder": [
+          "logos-module-builder"
+        ],
+        "monero_node_module": [
+          "monero_node_module"
+        ],
+        "tor_module": [
+          "monero_attestation_module",
+          "monero_node_module",
+          "tor_module"
+        ]
+      },
+      "locked": {
+        "dir": "module",
+        "lastModified": 1797058484,
+        "narHash": "sha256-58PNVvZdR6SmLNY0Rt+piyhxVi8AHRy4b4D4vUPKZjE=",
+        "owner": "marclawclaw",
+        "repo": "logos-monero-attestation",
+        "rev": "7a5d57b5ed62b58f202f428e983840dbde5a0900",
+        "type": "github"
+      },
+      "original": {
+        "dir": "module",
+        "owner": "marclawclaw",
+        "ref": "v0.1.0",
+        "repo": "logos-monero-attestation",
+        "type": "github"
+      }
+    },
     "monero_node_module": {
       "inputs": {
         "logos-module-builder": [
@@ -2756,6 +2790,7 @@
       "inputs": {
         "lez_core": "lez_core",
         "logos-module-builder": "logos-module-builder",
+        "monero_attestation_module": "monero_attestation_module",
         "monero_node_module": "monero_node_module",
         "monero_wallet_core_module": "monero_wallet_core_module",
         "tor_module": [

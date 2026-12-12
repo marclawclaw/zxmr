@@ -1,35 +1,44 @@
 #!/usr/bin/env bash
 # zxmr_module end to end inside a real Logos core: every step is a `logosctl`
-# call into a daemon that loads zxmr_module with monero_node_module,
-# monero_wallet_core_module (marclawclaw's fork) and lez_core, against a
-# regtest monerod and, with ZXMR_E2E_LEZ=1, a local LEZ v0.4.1 sequencer.
+# call into a daemon that loads zxmr_module with monero_attestation_module
+# (logos-monero-attestation v0.1.0; it brings monero_node_module and
+# tor_module), monero_wallet_core_module (marclawclaw's fork) and lez_core,
+# against a regtest monerod and, with ZXMR_E2E_LEZ=1, a local LEZ v0.4.1
+# sequencer.
 #
 # The Monero part (always):
 #   the node module dials regtest monerod; the wallet module creates a
 #   reserve wallet (view key, spend-key signature) and a depositor wallet,
-#   mines to it and pays the reserve; zxmr_module reads a light-client
-#   checkpoint and the payment's evidence through the node module; the
-#   reserve wallet sees the output (received outputs, signed key images).
+#   mines to it and pays the reserve; monero_attestation_module reads a
+#   light-client checkpoint and the payment's evidence through the node
+#   module; the reserve wallet sees the output (received outputs, signed key
+#   images).
 # The LEZ part (ZXMR_E2E_LEZ=1):
-#   `zxmr_smoke setup` deploys the bridge, attestation, token and ATA
-#   programs, initializes the attestation from zxmr_module's checkpoint and
-#   the bridge (what the module cannot send); then zxmr_module opens market 1
-#   on it, approves an operator, sets a price, registers a vault (the reserve
-#   wallet signs), requests a deposit, relays the headers, proves the payment
-#   (the depositor wallet's transaction key) and registers its key image (the
-#   reserve wallet's signed key image): zXMR is minted. Then it lists the
-#   records (`records`, `list`) and reads the token and the depositor's
-#   balance (`token`).
+#   `zxmr_smoke setup` deploys the bridge, attestation (logos-monero-attestation's
+#   guest), token and ATA programs, initializes the attestation from
+#   monero_attestation_module's checkpoint and the bridge (what the modules
+#   cannot send); then zxmr_module opens market 1 on it, approves an
+#   operator, sets a price, registers a vault (the reserve wallet signs) and
+#   requests a deposit; monero_attestation_module relays the headers and
+#   places the payment; zxmr_module proves the payment (its evidence from
+#   monero_attestation_module, the depositor wallet's transaction key) and
+#   registers its key image (the reserve wallet's signed key image): zXMR is
+#   minted. Then it lists the records (`records`, `list`) and reads the token
+#   and the depositor's balance (`token`).
 #
 # Inputs (environment). The modules come one of two ways:
 #   MODULES     a modules tree (`nix build ./module#e2e`: zxmr_module and its dependencies,
-#               all built from source), handed to the daemon as a modules directory; or
+#               monero_attestation_module included, all built from source), handed to the
+#               daemon as a modules directory; or
 #   PACKAGES    installed with `logosctl install`, as CI does: CATALOG_PACKAGES (default
 #               monero_node_module, which brings tor_module) from the official catalogue;
 #               then CATALOG_DOWNLOADS, `catalog:name:version` entries fetched with `package
 #               download` from a repository in CATALOGS (logos-repo.json URLs) and installed
 #               (`install` does not pick a catalogue, and the official one has its own
 #               lez_core and monero_wallet_core_module); then the .lgx files in PACKAGES;
+#               then ATTESTATION_LGX (monero_attestation_module, built with
+#               `nix build "$ATTESTATION_MODULE#lgx-portable"` if unset, ATTESTATION_MODULE
+#               defaulting to github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module);
 #               then ZXMR_LGX (built with `nix build ./module#lgx-portable` if unset).
 #               CI: CATALOGS=https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json
 #               CATALOG_DOWNLOADS="fryorcraken-modules:monero_wallet_core_module:0.0.1
@@ -39,7 +48,8 @@
 #   monerod on PATH (tools/install-monero.sh)
 #   For ZXMR_E2E_LEZ=1: SEQUENCER (sequencer_service, built with --features standalone),
 #   LEZ_WALLET (LEZ's `wallet` CLI), LEZ_SRC (a logos-execution-zone v0.4.1 checkout, for its
-#   configs), SMOKE (program's zxmr_smoke), ZXMR_BIN, ATTESTATION_BIN, TOKEN_BIN, ATA_BIN.
+#   configs), SMOKE (program's zxmr_smoke), ZXMR_BIN, ATTESTATION_BIN (logos-monero-attestation
+#   v0.1.0's guest: program/README.md), TOKEN_BIN, ATA_BIN.
 #   ZXMR_E2E_KEEP=1 keeps the work directory.
 set -euo pipefail
 
@@ -101,9 +111,16 @@ if [ -z "${MODULES:-}" ] && [ -z "${PACKAGES+x}" ]; then
 fi
 if [ -n "${MODULES:-}" ]; then
   [ -d "$MODULES/modules/zxmr_module" ] || die "no zxmr_module in $MODULES/modules"
-elif [ -z "${ZXMR_LGX:-}" ]; then
-  log "building zxmr_module (nix build ./module#lgx-portable)"
-  ZXMR_LGX=$(echo "$(nix build "$root/module#lgx-portable" --no-link --print-out-paths)"/*.lgx)
+else
+  if [ -z "${ATTESTATION_LGX:-}" ]; then
+    ATTESTATION_MODULE=${ATTESTATION_MODULE:-github:marclawclaw/logos-monero-attestation/v0.1.0?dir=module}
+    log "building monero_attestation_module (nix build $ATTESTATION_MODULE#lgx-portable)"
+    ATTESTATION_LGX=$(echo "$(nix build "$ATTESTATION_MODULE#lgx-portable" --accept-flake-config --no-link --print-out-paths)"/*.lgx)
+  fi
+  if [ -z "${ZXMR_LGX:-}" ]; then
+    log "building zxmr_module (nix build ./module#lgx-portable)"
+    ZXMR_LGX=$(echo "$(nix build "$root/module#lgx-portable" --no-link --print-out-paths)"/*.lgx)
+  fi
 fi
 
 export LOGOSCTL_CONFIG_DIR=$work/session
@@ -142,6 +159,9 @@ check() { # check <what> <json> <python condition on r>
 
 # zxmr <method> [args...]: a zxmr_module result (`{ ok, result }` unwrapped).
 zxmr() { get "$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} call zxmr_module "$@")" 'r["result"]'; }
+
+# att <method> [args...]: a monero_attestation_module result, likewise.
+att() { get "$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} call monero_attestation_module "$@")" 'r["result"]'; }
 
 # job <kind> <params json>: run a wallet module job to the end; its result.
 job() {
@@ -218,7 +238,7 @@ else
       > "$work/download.json" || die "download $entry: $(cat "$work/download.json")"
     downloaded+=("$(get "$(cat "$work/download.json")" 'r["path"]')")
   done
-  for f in "${downloaded[@]}" $PACKAGES "$ZXMR_LGX"; do
+  for f in "${downloaded[@]}" $PACKAGES "$ATTESTATION_LGX" "$ZXMR_LGX"; do
     "$C" --json install "$f" -y > "$work/install.json" || die "install $f: $(cat "$work/install.json")"
   done
   "$C" --json package ls | python3 -c '
@@ -229,7 +249,7 @@ for p in json.load(sys.stdin):
 fi
 "$C" --json module load zxmr_module
 loaded=$("$C" --json module ls --loaded)
-for m in zxmr_module monero_node_module monero_wallet_core_module lez_core tor_module; do
+for m in zxmr_module monero_attestation_module monero_node_module monero_wallet_core_module lez_core tor_module; do
   check "$m loaded" "$loaded" "any(x.get('name') == '$m' for x in r)"
 done
 
@@ -238,11 +258,13 @@ call monero_node_module set_node_config regtest "str:{\"url\":\"http://127.0.0.1
 health=$(call monero_node_module node_health regtest)
 check "monerod reachable through monero_node_module" "$health" 'r["reachable"] is True'
 
-log "zxmr_module: config"
+log "zxmr_module and monero_attestation_module: config"
 ZERO=0000000000000000000000000000000000000000000000000000000000000000
-call zxmr_module configure "str:{\"network\":\"regtest\",\"programId\":\"$ZERO\",\"stateAccount\":\"\",\"account\":\"$ZERO\",\"attestation\":\"\"}" > /dev/null
+call zxmr_module configure "str:{\"network\":\"regtest\",\"programId\":\"$ZERO\",\"stateAccount\":\"\",\"account\":\"$ZERO\"}" > /dev/null
 check "config stored" "$(zxmr get_config)" 'r["network"] == "regtest"'
 check "wallet calls offered" "$(zxmr wallet_support)" 'all(r.values())'
+call monero_attestation_module configure "str:{\"network\":\"regtest\",\"account\":\"\",\"attestation\":\"\"}" > /dev/null
+check "attestation module config stored" "$(att get_config)" 'r["network"] == "regtest" and r["attestation"] == ""'
 
 log "wallet module: the reserve wallet"
 job create_wallet "{\"name\":\"reserve\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
@@ -264,9 +286,9 @@ wallet_synced
 unlocked=$(call monero_wallet_core_module unlockedBalance 0)
 check "depositor has unlocked coinbase" "$unlocked" 'int(r) > 10**12'
 
-log "zxmr_module: a light-client checkpoint read through the node module"
+log "monero_attestation_module: a light-client checkpoint read through the node module"
 HEIGHT=$(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')
-cp=$(zxmr checkpoint "$((HEIGHT - 1))" 100)
+cp=$(att checkpoint "$((HEIGHT - 1))" 100)
 check "checkpoint ends at the tip" "$cp" "r['height'] == $((HEIGHT - 1)) and len(r['borsh']) > 1000"
 
 if [ "$LEZ" = 1 ]; then
@@ -317,10 +339,11 @@ EOF
     "$LEE_WALLET_HOME_DIR/storage.json" "str:" true)
   check "lez_core opened the wallet" "$opened" 'r["result"] == 0'
 
-  log "zxmr_module: pointed at the programs"
-  call zxmr_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","programId":r["zxmr"],"stateAccount":"","account":r["payer"],"attestation":r["attestation"]})')" > /dev/null
-  att=$(zxmr attestation)
-  check "the attestation starts at the checkpoint" "$att" "r['chain']['tip']['height'] == $((HEIGHT - 1))"
+  log "zxmr_module and monero_attestation_module: pointed at the programs"
+  call zxmr_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","programId":r["zxmr"],"stateAccount":"","account":r["payer"]})')" > /dev/null
+  call monero_attestation_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","account":r["payer"],"attestation":r["attestation"]})')" > /dev/null
+  head=$(att attestation str:)
+  check "the attestation starts at the checkpoint" "$head" "r['chain']['tip']['height'] == $((HEIGHT - 1)) and r['program'] == '$(get "$setup" 'r["attestation"]')'"
   state=$(zxmr state)
   check "the bridge is initialized" "$state" 'r is not None'
 
@@ -330,6 +353,7 @@ EOF
   open=$(python3 -c 'import json,sys; s=json.loads(sys.argv[1]); o=s["openMarket"]; c=json.loads(sys.argv[2]); assert c==o["attestation"], (c, o["attestation"]); print(json.dumps(o))' "$setup" "$choice") \
     || die "attestation_choice differs from the setup's: $choice"
   echo "ok: attestation_choice names the deployed attestation" >&2
+  check "the market names the config hash monero_attestation_module reads" "$setup" "r['attestationConfig'] == '$(get "$head" 'r["configHash"]')'"
   check "market opened" "$(zxmr submit "str:$open")" 'r == {"id": 1}'
   # Accounts may go as hex and amounts as decimal strings, as records come.
   approve="{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"$ME\",\"cap\":\"1000000000000000\"}}}"
@@ -373,14 +397,16 @@ txkey=$(call monero_wallet_core_module revealTxKey "$PW" "$TXID")
 check "transaction key revealed" "$txkey" 'len(r["value"]["txKey"]) >= 64'
 mine 3 "$DEPOSITOR"
 
-log "zxmr_module: the payment's evidence, through the node module"
-ev=$(zxmr evidence "$TXID")
-check "evidence for the payment" "$ev" 'r is not None'
+log "monero_attestation_module: the payment's evidence, through the node module"
+ev=$(att evidence "$TXID")
+check "evidence for the payment" "$ev" "r['height'] > 0 and r['confirmations'] >= 3 and len(r['borsh']) > 200"
 
 if [ "$LEZ" = 1 ]; then
-  log "zxmr_module: relay the headers, prove the deposit"
-  relayed=$(CALL_TIMEOUT=1800000 zxmr relay 50)   # a message per header
+  log "monero_attestation_module: relay the headers; zxmr_module: prove the deposit"
+  relayed=$(CALL_TIMEOUT=1800000 att relay 50)   # a message per header
   check "headers relayed" "$relayed" "r['to'] == $(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')"
+  placed=$(att place str: "$TXID")
+  check "the attestation places the payment" "$placed" "r['height'] == $(get "$ev" 'r["height"]')"
   check "deposit proven" "$(zxmr prove_deposit "$DEPOSIT" "$TXID" "$RESERVE" str: "$PW")" 'r is not None'
 fi
 
