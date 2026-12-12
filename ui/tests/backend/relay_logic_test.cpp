@@ -38,6 +38,16 @@ private slots:
         QCOMPARE(token.args.at(0).toULongLong(), 1ULL);
         QCOMPARE(token.args.at(1).toString(), QString());
 
+        // A market's collateral as this account holds it: market, index, holder.
+        const Call collateral = read(kZxmr, QStringLiteral("collateral"), QStringLiteral("[2, 0, \"\"]"));
+        QVERIFY2(collateral.error.isEmpty(), qPrintable(collateral.error));
+        QCOMPARE(collateral.args.size(), 3);
+        QCOMPARE(collateral.args.at(0).typeId(), QMetaType::ULongLong);
+        QCOMPARE(collateral.args.at(0).toULongLong(), 2ULL);
+        QCOMPARE(collateral.args.at(1).typeId(), QMetaType::ULongLong);
+        QCOMPARE(collateral.args.at(1).toULongLong(), 0ULL);
+        QCOMPARE(collateral.args.at(2).toString(), QString());
+
         const Call prove = read(kZxmr, QStringLiteral("prove_deposit"),
                                 QStringLiteral("[4, \"%1\", \"41dMD\", \"%1\", \"\"]").arg(kTx));
         QVERIFY2(prove.error.isEmpty(), qPrintable(prove.error));
@@ -104,6 +114,9 @@ private slots:
         QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[1, 2]")).error.isEmpty());
         QVERIFY(!read(kZxmr, QStringLiteral("token"), QStringLiteral("[1, null]")).error.isEmpty());
         QVERIFY(!read(kZxmr, QStringLiteral("configure"), QStringLiteral("[{}]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("collateral"), QStringLiteral("[2, \"\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("collateral"), QStringLiteral("[2, \"0\", 3]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("collateral"), QStringLiteral("[2, -1, \"\"]")).error.isEmpty());
         // Not an array.
         QVERIFY(!read(kZxmr, QStringLiteral("state"), QStringLiteral("{}")).error.isEmpty());
         QVERIFY(!read(kZxmr, QStringLiteral("state"), QStringLiteral("nope")).error.isEmpty());

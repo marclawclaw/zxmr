@@ -149,7 +149,10 @@ Item {
             // configured, then what zxmr_module verified.
             compare(calls.slice(0, 6), ["get_config", "state", "monero_attestation_module.get_config",
                                         "monero_attestation_module.attestation ", "verification", "records"])
-            compare(calls.slice(6).sort(), ["token 1 ", "token 5 ", "token 6 ", "token 8 "])
+            compare(calls.slice(6, 10).sort(), ["token 1 ", "token 5 ", "token 6 ", "token 8 "])
+            // Then each listed collateral as this account holds it.
+            compare(calls.slice(10).sort(), ["collateral 1 0 ", "collateral 1 1 ", "collateral 5 0 ",
+                                             "collateral 6 0 ", "collateral 8 0 "])
             compare(c.attestationProgram, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
             compare(c.attestation.chain.tip.height, 3412086)
             compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
@@ -185,6 +188,38 @@ Item {
                 attestation: "ef".repeat(32),
                 expectedImageId: "34".repeat(32)
             })
+        }
+
+        // LEZ's native token as collateral: the native token program's id,
+        // shown as LGO with 9 decimals beside a token's symbol.
+        function test_native_collateral() {
+            const f = top.loadFixture()
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            const m1 = c.markets.find(m => m.id === 1), m6 = c.markets.find(m => m.id === 6)
+            compare(Z.assetOf(m1.collaterals[1].spec), { kind: "native" })
+            compare(Z.assetOf(m1.collaterals[0].spec).kind, "token")
+            compare(Z.assetOf({ token: "00".repeat(32) }), { kind: "native" })
+            compare(Z.assetOf({ token: "ab".repeat(32) }), { kind: "token", definition: "ab".repeat(32) })
+            verify(Z.isNative(new Array(32).fill(0)))
+            verify(!Z.isNative("01" + "00".repeat(31)))
+            compare(c.collateralName(m1, 0), "USDL")
+            compare(c.collateralName(m1, 1), "LGO (native)")
+            compare(c.collateralName(m6, 0), "LGO (native)")
+            compare(c.collateral(m6, 0, "5000000000000"), "5,000 LGO")
+            compare(c.collateral(m1, 1, "2500000000"), "2.50 LGO")
+            // This account's balances: LEZ's own for the native token.
+            compare(c.balanceOf(m1, 1), "2,400 LGO")
+            compare(c.balanceOf(m1, 0), "1,250 USDL")
+            compare(c.collaterals["6/0"].holding, null)
+            // A collateral that could not be read shows nothing.
+            delete f.calls.collateral["6"]
+            const d = createTemporaryObject(clientComponent, top, { fixture: f })
+            d.refresh()
+            tryVerify(() => !d.loading && d.refreshedAt > 0, 5000)
+            compare(d.error, "")
+            compare(d.balanceOf(d.markets.find(m => m.id === 6), 0), "")
         }
 
         function test_token_error_is_kept_apart() {
@@ -239,7 +274,7 @@ Item {
             // Answer at once, or keep the calls for the test to answer.
             property bool answering: true
             readonly property var allowed: [
-                "zxmr_module.get_config", "zxmr_module.state", "zxmr_module.records", "zxmr_module.token",
+                "zxmr_module.get_config", "zxmr_module.state", "zxmr_module.records", "zxmr_module.token", "zxmr_module.collateral",
                 "zxmr_module.wallet_automation", "zxmr_module.verification", "zxmr_module.configure", "zxmr_module.submit", "zxmr_module.prove_deposit",
                 "monero_attestation_module.get_config", "monero_attestation_module.attestation",
                 "monero_attestation_module.suspicious_headers", "monero_attestation_module.disputes",
@@ -256,7 +291,9 @@ Item {
                     return JSON.stringify({ ok: false, error: module + "." + method + " is not a call zXMR's view makes" })
                 let v
                 if (module === "zxmr_module")
-                    v = method === "token" ? fixture.calls.token[String(args[0])] : fixture.calls[method]
+                    v = method === "token" ? fixture.calls.token[String(args[0])]
+                      : method === "collateral" ? (fixture.calls.collateral[String(args[0])] || {})[String(args[1])]
+                      : fixture.calls[method]
                 else
                     v = (fixture.modules[module] || {})[method]
                 if (v && v.byArg !== undefined && v.answers) v = v.answers[String(args[v.byArg])]
@@ -294,6 +331,9 @@ Item {
             const token = relay.sent.find(s => s.method === "token" && s.args[0] === 1)
             compare(token.args, [1, ""])
             compare(token.timeoutMs, 60000)
+            const collateral = relay.sent.find(s => s.method === "collateral" && s.args[0] === 1 && s.args[1] === 1)
+            compare(collateral.args, [1, 1, ""])
+            compare(c.collaterals["1/1"].asset.kind, "native")
             // Ids are unique, one answer each.
             compare(new Set(relay.sent.map(s => s.id)).size, relay.sent.length)
             compare(Object.keys(c.relayed).length, 0)

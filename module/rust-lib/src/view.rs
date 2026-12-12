@@ -254,7 +254,10 @@ impl ser::SerializeTupleStruct for Seq {
     }
 }
 
-/// A struct. An `Address` is written as its string when a network is given.
+/// A struct. An `Address` is written as its string when a network is given;
+/// a `CollateralSpec` gains `asset`, what its token is
+/// (`zxmr_core::CollateralAsset`: `{ "kind": "native" }` or
+/// `{ "kind": "token", "definition": … }`).
 struct Struct {
     ser: Ser,
     name: &'static str,
@@ -262,10 +265,17 @@ struct Struct {
 }
 
 impl Struct {
-    fn finish(self) -> R {
+    fn finish(mut self) -> R {
         if let (Some(network), "Address") = (self.ser.network, self.name) {
             if let Some(a) = address_of(&self.map) {
                 return Ok(Value::String(address_string(&a, network)));
+            }
+        }
+        if self.name == "CollateralSpec" {
+            let token = self.map.get("token").and_then(Value::as_str).and_then(|t| hex::decode(t).ok());
+            if let Some(token) = token.and_then(|t| <[u8; 32]>::try_from(t).ok()) {
+                let asset = zxmr_core::CollateralAsset::of(&token).serialize(self.ser)?;
+                self.map.insert("asset".to_owned(), asset);
             }
         }
         Ok(Value::Object(self.map))

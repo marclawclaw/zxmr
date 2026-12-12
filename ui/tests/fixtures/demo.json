@@ -1,5 +1,5 @@
 {
- "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token/wallet_automation/verification return them, and `modules` other modules', by name (monero_attestation_module's get_config, attestation(\"\") and place(\"\", txid), its answers by txid, `byArg` naming the argument; monero_node_module's get_info and raw_json_rpc's get_block_headers_range: Monero's last ten blocks, two of them the attestation's tip and its parent); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as. `walletApp`, if set, is zxmr_ui's backend's state (`pay`: its payJson, `address`: its addressJson), which tests and the harness set to show each step of paying from the Monero wallet app.",
+ "_comment": "Fixture for tests and screenshots only, never loaded in Basecamp. `calls` are zxmr_module's replies, shaped as its get_config/state/records/token/collateral/wallet_automation/verification return them, and `modules` other modules', by name (monero_attestation_module's get_config, attestation(\"\") and place(\"\", txid), its answers by txid, `byArg` naming the argument; monero_node_module's get_info and raw_json_rpc's get_block_headers_range: Monero's last ten blocks, two of them the attestation's tip and its parent); all with u128 amounts as decimal strings, accounts and hashes as hex, Monero addresses as strings (`get` and `list` answer from `records`). `extras` is what no call gives yet (ui/README.md, Gaps). `personas` are the accounts the Operate and Curate screenshots act as. `walletApp`, if set, is zxmr_ui's backend's state (`pay`: its payJson, `address`: its addressJson), which tests and the harness set to show each step of paying from the Monero wallet app.",
  "now": 1797069600000,
  "calls": {
   "verification": {
@@ -102,6 +102,7 @@
       {
        "spec": {
         "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+        "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" },
         "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
         "secure_ratio_bps": 15000,
         "liquidation_ratio_bps": 12000
@@ -114,7 +115,8 @@
       },
       {
        "spec": {
-        "token": "b0d59defd1046bc2cf5b38ebb2ca60ff1c9b34e5194afc212433e638b6f79121",
+        "token": "0000000000000000000000000000000000000000000000000000000000000000",
+        "asset": { "kind": "native" },
         "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
         "secure_ratio_bps": 17500,
         "liquidation_ratio_bps": 13000
@@ -231,6 +233,7 @@
       {
        "spec": {
         "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+        "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" },
         "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
         "secure_ratio_bps": 15000,
         "liquidation_ratio_bps": 12000
@@ -298,7 +301,8 @@
      "collaterals": [
       {
        "spec": {
-        "token": "b0d59defd1046bc2cf5b38ebb2ca60ff1c9b34e5194afc212433e638b6f79121",
+        "token": "0000000000000000000000000000000000000000000000000000000000000000",
+        "asset": { "kind": "native" },
         "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
         "secure_ratio_bps": 17500,
         "liquidation_ratio_bps": 13000
@@ -364,6 +368,7 @@
       {
        "spec": {
         "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+        "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" },
         "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
         "secure_ratio_bps": 15000,
         "liquidation_ratio_bps": 12000
@@ -815,6 +820,21 @@
    ],
    "handover": []
   },
+  "collateral": {
+   "1": {
+    "0": { "market": 1, "index": 0, "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": "4f81e99abb7ee70be930b3d9af1eb9f347e146030f655214911a6b26bfd97c73", "balance": "1250000000", "escrow": "809a21989f9d6f750060d33600a2c932bc92e0dd8a1030ba624b5580b1d4121b", "escrowBalance": "23000000000000" },
+    "1": { "market": 1, "index": 1, "asset": { "kind": "native" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": null, "balance": "2400000000000", "escrow": "557458a191e8c76c41e4fb64326e89f0cb43c6f9754233c003ffb1766956c2e1", "escrowBalance": "78447000000000" }
+   },
+   "5": {
+    "0": { "market": 5, "index": 0, "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": "0a8b9f2b156a4eb86a0b79df30c94ab30c322a4ae70d5ea5f49fb899cd557d67", "balance": "1250000000", "escrow": "033583ded337864f7bd13da68d42050f1075135a881d458241b745f4d97d95d4", "escrowBalance": "9100000000000" }
+   },
+   "6": {
+    "0": { "market": 6, "index": 0, "asset": { "kind": "native" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": null, "balance": "2400000000000", "escrow": "e1f81bd53bed506bada6fc082d7972acf403917811373f73d07d0e7386337348", "escrowBalance": "5400000000000000" }
+   },
+   "8": {
+    "0": { "market": 8, "index": 0, "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": "3f2d8178f150449597b242a6ee8656e64efb4bc3522d73136b7ade74659a5b01", "balance": "1250000000", "escrow": "5b429af6318cf5bdbff65a23328bc3e497fe9adff67eff8b8dba8edf2d7e0fdf", "escrowBalance": "2600000000000" }
+   }
+  },
   "token": {
    "1": {
     "market": 1,
@@ -892,10 +912,6 @@
    "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a": {
     "symbol": "USDL",
     "decimals": 6
-   },
-   "b0d59defd1046bc2cf5b38ebb2ca60ff1c9b34e5194afc212433e638b6f79121": {
-    "symbol": "LGS",
-    "decimals": 9
    }
   },
   "relaying": {

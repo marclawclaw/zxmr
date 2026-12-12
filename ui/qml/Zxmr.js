@@ -230,9 +230,35 @@ function ratioText(r) {
     return Math.round(r * 100) + "%"
 }
 
+// LEZ's native token as collateral: the native token program's id (all
+// zeros), which zxmr_module also marks `asset: { kind: "native" }`. Its
+// symbol and decimals are the chain's own, as LEZ's wallet shows them:
+// 1 LGO is 10^9 of the balance's units.
+var NATIVE_TOKEN = "0000000000000000000000000000000000000000000000000000000000000000"
+var NATIVE = { symbol: "LGO", decimals: 9, native: true }
+
+function isNative(token) {
+    return hex(token) === NATIVE_TOKEN
+}
+
+// A collateral spec's asset, as zxmr_module writes it (`{ kind: "native" }`
+// or `{ kind: "token", definition }`), or read from its token.
+function assetOf(spec) {
+    if (!spec) return null
+    if (spec.asset && spec.asset.kind) return spec.asset
+    return isNative(spec.token) ? { kind: "native" } : { kind: "token", definition: hex(spec.token) }
+}
+
+// What the view knows of a collateral token, `{ symbol, decimals }`: the
+// native token's, or `metas[token]` (the fixture's; no call names a token's
+// symbol or decimals yet: README, "Gaps").
+function tokenMeta(token, metas) {
+    if (isNative(token)) return NATIVE
+    return metas ? metas[hex(token)] || null : null
+}
+
 // Collateral (raw units of `token`) for reading. `meta` is what the view
-// knows of the token, `{ symbol, decimals }`, or nothing: no call names a
-// collateral token's symbol or decimals yet (README, "Gaps").
+// knows of the token, `{ symbol, decimals }` (tokenMeta), or nothing.
 function units(v, meta) {
     var n = num(v)
     if (meta && meta.decimals !== undefined) {
@@ -245,7 +271,10 @@ function units(v, meta) {
     return (/^[0-9]+$/.test(str) ? group(str) : str) + " units"
 }
 
+// A collateral's name: the native token's symbol, marked native; a token's
+// symbol, or its short id.
 function tokenLabel(token, metas) {
+    if (isNative(token)) return NATIVE.symbol + " (native)"
     var m = metas ? metas[hex(token)] : null
     return m && m.symbol ? m.symbol : "token " + short(token)
 }

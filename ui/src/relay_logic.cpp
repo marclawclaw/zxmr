@@ -64,6 +64,7 @@ const QList<Method> &allowed()
         {kZxmr, QStringLiteral("state"), {}},
         {kZxmr, QStringLiteral("records"), {}},
         {kZxmr, QStringLiteral("token"), {A::Count, A::Text}},
+        {kZxmr, QStringLiteral("collateral"), {A::Count, A::Count, A::Text}},
         {kZxmr, QStringLiteral("wallet_automation"), {}},
         {kZxmr, QStringLiteral("verification"), {}},
         {kZxmr, QStringLiteral("configure"), {A::Text}},

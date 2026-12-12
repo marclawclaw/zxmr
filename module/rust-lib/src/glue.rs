@@ -145,7 +145,9 @@ pub trait ZxmrModule: Send + 'static {
     /// The program's root, read from LEZ: the bridge's globals.
     fn state(&mut self) -> String;
     /// One of the program's records, read from LEZ: `kind` is `market`,
-    /// `vault`, `deposit`, `redemption` or `handover`; null if absent.
+    /// `vault`, `deposit`, `redemption` or `handover`; null if absent. A
+    /// market's collateral specs carry `asset`: `{ "kind": "native" }` for
+    /// LEZ's native token, `{ "kind": "token", "definition": … }` for a token.
     fn get(&mut self, kind: String, id: u64) -> String;
     /// Every record of `kind` (as `get` names it), in id order: one LEZ read
     /// per id the bridge gave out.
@@ -157,6 +159,13 @@ pub trait ZxmrModule: Send + 'static {
     /// id), tokenProgram, ataProgram, supply, holder, holding, holdingExists,
     /// balance }`, for `holder` (hex) or, if empty, the configured account.
     fn token(&mut self, market: u64, holder: String) -> String;
+    /// Collateral `index` of market `market`: `{ market, index, asset
+    /// ({ kind: "native" } or { kind: "token", definition }), holder,
+    /// holding (a token's associated holding; null for the native token),
+    /// balance, escrow (the market's), escrowBalance }`, for `holder` (hex)
+    /// or, if empty, the configured account. The native token's balances
+    /// are `lez_core`'s `get_balance`.
+    fn collateral(&mut self, market: u64, index: u64, holder: String) -> String;
 
     fn on_context_ready(&mut self, _ctx: &RustModuleContext) {}
 }
@@ -389,6 +398,17 @@ impl Lez for LezClient {
             return Ok(Value::Null);
         }
         serde_json::from_str(&r).map_err(|e| e.to_string())
+    }
+
+    fn native_balance(&self, id: &str) -> Result<u128> {
+        // A decimal string; empty when the wallet could not read it, for
+        // instance an account the sequencer does not hold yet: then the
+        // account's state says.
+        let r = modules().lez_core.get_balance(id, true).map_err(|e| format!("lez_core: {e}"))?;
+        match r.trim() {
+            "" => crate::native_balance_of(&self.account(id)?),
+            b => b.parse().map_err(|e| format!("lez_core: balance {b:?}: {e}")),
+        }
     }
 }
 
@@ -743,6 +763,15 @@ impl ZxmrModule for ZxmrModuleImpl {
         let run = || {
             let holder = opt(&holder).map(|h| crate::hash(h).map_err(|e| format!("holder: {e}"))).transpose()?;
             self.zxmr(None).token(market, holder)
+        };
+        self.view_reply(run())
+    }
+
+    fn collateral(&mut self, market: u64, index: u64, holder: String) -> String {
+        let run = || {
+            let holder = opt(&holder).map(|h| crate::hash(h).map_err(|e| format!("holder: {e}"))).transpose()?;
+            let index = u16::try_from(index).map_err(|_| format!("no collateral {index}"))?;
+            self.zxmr(None).collateral(market, index, holder)
         };
         self.view_reply(run())
     }

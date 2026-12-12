@@ -71,6 +71,10 @@ QtObject {
     // Each market's zXMR token, by market id (`token(market, "")`).
     property var tokens: ({})
     property string tokensError: ""
+    // Each market's listed collaterals as this account holds them, by
+    // "market/index" (`collateral(market, index, "")`): `{ asset, balance,
+    // escrow, escrowBalance, … }`; the native token's balances are LEZ's own.
+    property var collaterals: ({})
 
     property bool loading: false
     property string error: ""
@@ -303,6 +307,10 @@ QtObject {
             return [null, found.length ? found[0] : null]
         }
         if (method === "list") return [null, (calls.records || {})[args[0]] || []]
+        if (method === "collateral") {
+            const c = ((calls.collateral || {})[String(args[0])] || {})[String(args[1])]
+            return c === undefined ? [qsTr("market %1 has no collateral %2").arg(args[0]).arg(args[1]), null] : [null, c]
+        }
         if (method === "token") {
             const t = (calls.token || {})[String(args[0])]
             return t === undefined ? [qsTr("unknown market %1").arg(args[0]), null] : [null, t]
@@ -423,10 +431,37 @@ QtObject {
                 if (--left === 0) {
                     client.tokens = found
                     client.tokensError = failed
+                    readCollaterals()
+                }
+            })
+        }
+    }
+
+    // Each listed collateral of each market: this account's balance of it
+    // and the market's escrow. A collateral that cannot be read is left out.
+    function readCollaterals() {
+        const found = ({})
+        const wanted = []
+        for (const m of markets)
+            (m.collaterals || []).forEach((c, i) => { if (!c.retired) wanted.push([Z.num(m.id), i]) })
+        let left = wanted.length
+        if (left === 0) { client.collaterals = found; readOperatorWallet(); return }
+        for (const w of wanted) {
+            call("collateral", [w[0], w[1], ""], function (err, c) {
+                if (!err && c) found[w[0] + "/" + w[1]] = c
+                if (--left === 0) {
+                    client.collaterals = found
                     readOperatorWallet()
                 }
             })
         }
+    }
+
+    // This account's balance of collateral `index` of `market`, for reading
+    // ("" if not read).
+    function balanceOf(market, index) {
+        const c = market ? collaterals[Z.num(market.id) + "/" + Z.num(index)] : null
+        return c ? collateral(market, index, c.balance) : ""
     }
 
     // An operator's reserve wallet: is it automated (wallet_automation)? Read
@@ -567,8 +602,10 @@ QtObject {
         return Z.nameOf(acct, names)
     }
 
+    // `{ symbol, decimals }` of a collateral token: LEZ's native token's, or
+    // what the fixture knows of a token.
     function tokenOf(token) {
-        return tokenMeta[Z.hex(token)] || null
+        return Z.tokenMeta(token, tokenMeta)
     }
 
     // The collateral a vault or a market's stake is in, for reading.
