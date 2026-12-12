@@ -7,9 +7,12 @@ core module and a Basecamp app implementing it.** Monero's light client, the
 state attestation program and the module that relays to it are
 [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)'s, at v0.1.0. They are tested against
 synthetic Monero transactions, real mainnet blocks and real Monero wallets,
-and run end to end on a local LEZ sequencer, but nothing is audited, no
-Monero proof of work is checked on LEZ yet, and none of it is safe for real
-funds. See [Implementation](#implementation) and [Costs](#costs).
+and run end to end on a local LEZ sequencer, but nothing is audited and
+none of it is safe for real funds. Monero's proof of work is verified
+optimistically, by fraud proofs, as an optimistic rollup verifies its
+state; the watcher that challenges a forged header is still being built,
+so the runs so far use a devnet attestation that skips it
+([how Monero is verified](#how-monero-is-verified-optimistically-with-fraud-proofs)). See [Implementation](#implementation) and [Costs](#costs).
 
 zXMR brings XMR to LEZ (Logos Execution Zone) as tokens issued by
 **curators**. There is no single zXMR: each curator runs a **market** with its
@@ -453,8 +456,8 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
   of sequencers merely signs that a deposit happened, 2/3 of them can mint
   unbacked zXMR. Running RandomX inside a program is far beyond LEZ's cycle
   cap, and LEZ sequencers will not verify Monero headers, so the proof of
-  work has to be checked by a Monero header zone (trusting its sequencers)
-  or through fraud proofs: see [the proof-of-work gap](#the-proof-of-work-gap). Header
+  work is verified optimistically, through fraud proofs, which need one
+  honest watcher: see [how Monero is verified](#how-monero-is-verified-optimistically-with-fraud-proofs). Header
   verification also does not check that transactions are valid, so it still
   assumes honest majority hash power.
 * **Reorgs.** A reorg deeper than the confirmation wait leaves zXMR unbacked.
@@ -507,41 +510,53 @@ offers XMR prices on LEZ, and RFP-003 makers could use it to rebalance.
 * **FCMP++.** The key image proof will need rechecking against Monero's coming
   proof system.
 
-## The proof-of-work gap
+## How Monero is verified: optimistically, with fraud proofs
 
-Everything a market knows about Monero comes from its attestation program,
-and that program checks everything about a header **except its proof of
-work**:
+Everything a market knows about Monero comes from its attestation program.
+On every header, as it arrives, that program checks:
 
 * the links between blocks;
 * median timestamps;
 * the difficulty rule and cumulative work;
 * transaction roots.
 
-Without the proof of work a fake chain costs nothing to make, so the one
-built so far is devnet-only (`PowMode::Unchecked`).
+Monero's proof of work, each header's RandomX hash, is verified
+**optimistically**, the way an optimistic rollup verifies its state: a
+header is claimed on a bond and becomes final once its challenge window
+passes undisputed; anyone who finds the hash wrong challenges it, and the
+dispute ends with one RandomX step checked on LEZ and the loser's bond
+forfeited. One honest, funded watcher that LEZ does not censor keeps a
+market safe. The app detects a forged header for its users, and a person
+starts the challenge.
 
-The check exists (`monero-lightclient`'s `randomx` feature verifies RandomX
-with the reference library, tested on mainnet blocks), but it cannot run
-where it is needed. A light-mode RandomX check needs a 256 MiB cache and
-roughly a billion cycles or more per header (an estimate), 100 to 1,000
-times a LEZ program's 10M cap; and LEZ sequencers will not verify Monero
-headers.
+Optimistically, because the direct check cannot run where it would be
+needed: `monero-lightclient`'s `randomx` feature verifies RandomX with the
+reference library (tested on mainnet blocks), but a light-mode check needs
+a 256 MiB cache and roughly a billion cycles or more per header (an
+estimate), 100 to 1,000 times a LEZ program's 10M cap, and LEZ sequencers
+will not verify Monero headers.
 
-That leaves two paths, both designed in
-[logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#checking-moneros-proof-of-work-fraud-proofs-or-a-zone),
-where the attestation program now lives. Both fit the bridge as it is: each
-is a different attestation program, which a curator names when opening a
-market, and neither changes the bridge.
+Where it stands: the on-chain half (claims, bisection disputes, the
+one-step check, slashing) is built and has run on a sequencer; the watcher
+comes with logos-monero-attestation v0.3.0. Until then markets run on a
+devnet attestation (`PowMode::Unchecked`, published in its config), which
+skips the proof of work, and the bridge accepts one only when built with
+its `devnet` feature.
 
-* **Path 1: a Monero header zone.** A zone on the Logos blockchain whose
+The design is in
+[logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#how-headers-are-verified-optimistically-with-fraud-proofs),
+where the attestation program lives. A Monero header zone is the
+alternative considered. Either is a different attestation program, which a
+curator names when opening a market, and neither changes the bridge.
+
+* **Alternative, path 1: a Monero header zone.** A zone on the Logos blockchain whose
   sequencers check RandomX natively sends the headers it accepts to an
   attestation program on LEZ. Markets on it trust the zone's sequencers; a
   market's `exposure_cap` is its main defence. **Blocked** until cross-zone
   messaging is back in LEZ: it was removed in
   [logos-execution-zone#1147](https://github.com/logos-blockchain/logos-execution-zone/pull/1147)
   and is being redesigned.
-* **Path 2: optimistic headers with fraud proofs**, the path being built. A
+* **The design, path 2: optimistic headers with fraud proofs.** A
   header is accepted on a bond and becomes final if nobody disputes it within
   a challenge window; a dispute bisects its RandomX computation, written as a
   step machine, down to one step that the program checks. One honest, funded
@@ -829,7 +844,7 @@ execute and checks Monero evidence through `monero-lightclient` against the chai
 state of the market's attestation program, which it checks in the same
 transaction. Checking the proof of work is left to the attestation program,
 through a header zone or fraud proofs (see
-[the proof-of-work gap](#the-proof-of-work-gap)); the light client is the
+[how Monero is verified](#how-monero-is-verified-optimistically-with-fraud-proofs)); the light client is the
 logic both run.
 
 ### Choices the design left open
@@ -962,14 +977,13 @@ the bridge (`program/README.md`, "The attestation program"). It is a
 prototype in three
 ways:
 
-* **No proof of work.** The Monero chain comes from a separate state
-  attestation program that each market names. Anyone may submit headers to
-  it, and the heaviest chain wins, but the one built so far does not check
-  proofs of work (`PowMode::Unchecked`, published in its config), so anyone
-  can forge a heavier chain and mint against payments that never happened.
-  The bridge accepts it only when built with the `devnet` feature, as the
-  prototype's guest is. The paths to a real check are in
-  [the proof-of-work gap](#the-proof-of-work-gap). Fork blocks deeper than an attestation's `max_fork_depth` can be
+* **A devnet attestation.** The Monero chain comes from a separate state
+  attestation program that each market names, which verifies proofs of work
+  by fraud proofs ([how Monero is verified](#how-monero-is-verified-optimistically-with-fraud-proofs)).
+  Until its watcher is built, the prototype's markets use a devnet
+  attestation (`PowMode::Unchecked`, published in its config), on which
+  anyone could forge a heavier chain; the bridge accepts it only when built
+  with the `devnet` feature, as the prototype's guest is. Fork blocks deeper than an attestation's `max_fork_depth` can be
   pruned by anyone (`Prune`), which bounds how long fake forks occupy
   storage, not how many can be submitted.
 * **Trusted token programs.** zXMR and collateral are tokens of LEZ's token
@@ -1083,12 +1097,11 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
 * The app against a live bridge: Basecamp loads the app and the module
   together, but the screens are tested against a fixture, and owner and
   curator actions are listed, not offered.
-* A proof-of-work check: an attestation fed by a Monero header zone or a
-  fraud-proof attestation (see [the proof-of-work gap](#the-proof-of-work-gap)).
-  The fraud-proof attestation ran disputes on a sequencer (from this
-  repository, before it moved); the watcher that follows Monero and
-  challenges forged headers is not built. Both are logos-monero-attestation's
-  work now.
+* The fraud-proof watcher: the attestation's disputes ran on a sequencer
+  (from this repository, before it moved), but the watcher that follows
+  Monero and lets a person challenge a forged header comes with
+  logos-monero-attestation v0.3.0, and the app's Disputes section with it
+  ([how Monero is verified](#how-monero-is-verified-optimistically-with-fraud-proofs)).
 * Relayer links: which relayers serve a curator's or an operator's markets,
   a link both sides make. They belong in `monero_attestation_module`, which
   does not have them yet, and the app's Relay page would show them.

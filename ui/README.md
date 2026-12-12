@@ -179,8 +179,9 @@ real build says "not available yet" where these would go; the fixture
    last set (`SetPrice`). The view shows its age and says when it is too old
    for deposits.
 4. **Relaying.** Who relays for a market, header shares, relayers' stakes and
-   disputes are not on chain: the devnet attestation checks no proof of work,
-   and no call reads a fraud-proof attestation's claims and disputes.
+   disputes are not shown yet: the markets run on a devnet attestation until
+   the fraud-proof watcher lands (logos-monero-attestation v0.3.0), which
+   brings the Disputes section.
 5. **Nodes.** No operator, curator or relayer node exists to report its
    duties, gas or health, and Basecamp cannot reach a server's Logos core yet.
 6. **History.** Fees earned over time and past duties need events or an
