@@ -6,7 +6,7 @@ use crate::{
     state::{done, value},
     AccountId, Approval, Bridge, ChainSource, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context,
     Effect, Error, Exit, ExitKind, Market, MarketCollateral, MarketId, MarketParams, Outcome, PendingChange, Piconero,
-    Price, Time, VaultStatus,
+    Time, VaultStatus,
 };
 
 impl Bridge {
@@ -54,10 +54,7 @@ impl Bridge {
                 domain: market_domain(&self.globals.bridge_id, &source, id),
                 curator: ctx.caller,
                 params,
-                collaterals: collaterals
-                    .into_iter()
-                    .map(|spec| MarketCollateral { spec, price: None, retired: false })
-                    .collect(),
+                collaterals: collaterals.into_iter().map(|spec| MarketCollateral { spec, retired: false }).collect(),
                 stake_index,
                 stake,
                 approvals: BTreeMap::new(),
@@ -67,28 +64,6 @@ impl Bridge {
             },
         );
         Ok(Outcome { value: id, effects: lock(id, token, ctx.caller, stake) })
-    }
-
-    /// Set the price of 1 XMR in collateral token `index` of `market` (that
-    /// token's feed only).
-    pub fn set_price(
-        &mut self,
-        ctx: &Context,
-        market: MarketId,
-        index: CollateralIndex,
-        collateral_per_xmr: u128,
-    ) -> Result<Outcome<()>, Error> {
-        let m = self.market_ref(market)?;
-        let c = m.collaterals.get(usize::from(index)).ok_or(Error::UnknownCollateral)?;
-        if c.spec.feed != ctx.caller {
-            return Err(Error::Unauthorized);
-        }
-        if collateral_per_xmr == 0 {
-            return Err(Error::InvalidParams);
-        }
-        self.markets.get_mut(&market).expect("checked").collaterals[usize::from(index)].price =
-            Some(Price { collateral_per_xmr, updated_at: ctx.now });
-        Ok(done(()))
     }
 
     /// Propose a change that waits for the market's timelock (curator only).
@@ -148,12 +123,13 @@ impl Bridge {
                 if next.collaterals.iter().any(|c| !c.retired && c.spec.token == spec.token) {
                     return Err(Error::DuplicateCollateral);
                 }
-                next.collaterals.push(MarketCollateral { spec, price: None, retired: false });
+                next.collaterals.push(MarketCollateral { spec, retired: false });
             }
-            Change::SetFeed { index, feed } => {
+            Change::SetFeed { index, feed, feed_program } => {
                 let c = next.collaterals.get_mut(usize::from(index)).ok_or(Error::UnknownCollateral)?;
-                // The last price stays until the new feed sets one.
+                // The price is read from the new feed from now on.
                 c.spec.feed = feed;
+                c.spec.feed_program = feed_program;
             }
             Change::Unstake { amount } => {
                 next.stake = next.stake.checked_sub(amount).ok_or(Error::InsufficientStake)?;

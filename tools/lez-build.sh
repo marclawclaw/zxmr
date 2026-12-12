@@ -7,7 +7,7 @@
 #   lez          OUT/bin/{sequencer_service,wallet} (LEZ $LEZ_TAG, the sequencer
 #                with --features standalone: no Bedrock) and the two configs the
 #                script reads, as OUT/src/lez/... (LEZ_SRC=OUT/src)
-#   zxmr         OUT/zxmr.bin: this repository's guest (program/, risc0 toolchain)
+#   zxmr         OUT/zxmr.bin and OUT/feed.bin: this repository's guests (program/, risc0 toolchain)
 #   attestation  OUT/attestation.bin: logos-monero-attestation $ATTESTATION_TAG's guest
 #   tokens       OUT/{token,ata}.bin: lez-programs at $LEZ_PROGRAMS_REV
 #   smoke        OUT/zxmr_smoke (program/smoke)
@@ -80,11 +80,12 @@ case $piece in
     cp "$src/lez/wallet/configs/debug/wallet_config.json" "$out/src/lez/wallet/configs/debug/"
     ;;
   zxmr)
-    have zxmr.bin && exit 0
+    have zxmr.bin feed.bin && exit 0
     log "cargo build -p zxmr-methods"
     (cd "$root/program" && CARGO_TARGET_DIR=$work/target-program RUSTFLAGS="" \
       cargo build --release --locked -p zxmr-methods)
-    cp "$work/target-program/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release/zxmr.bin" "$out/"
+    g=$work/target-program/riscv-guest/zxmr-methods/zxmr-guest/riscv32im-risc0-zkvm-elf/release
+    cp "$g/zxmr.bin" "$g/feed.bin" "$out/"
     ;;
   attestation)
     have attestation.bin && exit 0

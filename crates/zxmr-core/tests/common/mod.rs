@@ -68,6 +68,8 @@ pub const TOKEN: u8 = 20;
 /// A second collateral token, with its own feed.
 pub const TOKEN2: u8 = 21;
 pub const FEED2: u8 = 22;
+/// The oracle program that owns the test feeds.
+pub const FEED_PROGRAM: u8 = 23;
 /// The curator's first-loss stake: covers 10% of 33 XMR at `PRICE`.
 pub const STAKE: u128 = 1_000 * 1_000_000;
 /// Operators' caps.
@@ -222,9 +224,16 @@ impl World {
 
     /// Set both tokens' price: `price` for `TOKEN`, half of it for `TOKEN2`.
     pub fn set_price(&mut self, price: u128) {
-        let market = self.market;
-        self.run(FEED, |b, ctx, _| b.set_price(ctx, market, 0, price)).unwrap();
-        self.run(FEED2, |b, ctx, _| b.set_price(ctx, market, 1, price / 2)).unwrap();
+        self.post(FEED, TOKEN, price);
+        self.post(FEED2, TOKEN2, price / 2);
+    }
+
+    /// Have the feed account `feed` (of `FEED_PROGRAM`) price XMR at
+    /// `per_xmr` units of `token`, observed now.
+    pub fn post(&mut self, feed: u8, token: u8, per_xmr: u128) {
+        let data = feed_data(acct(token), per_xmr, self.now);
+        self.bridge.put_feed(acct(FEED_PROGRAM), acct(feed), data);
+        self.bridge.forget_changes();
     }
 
     pub fn token(&self) -> AccountId {
@@ -350,7 +359,24 @@ impl World {
     }
 }
 
-/// A collateral token at a 150% secure ratio and a 120% liquidation ratio.
+/// A collateral token at a 150% secure ratio and a 120% liquidation ratio,
+/// priced by the feed account `feed` of `FEED_PROGRAM`.
 pub fn spec(token: u8, feed: u8) -> CollateralSpec {
-    CollateralSpec { token: acct(token), feed: acct(feed), secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 }
+    CollateralSpec {
+        token: acct(token),
+        feed: acct(feed),
+        feed_program: acct(FEED_PROGRAM),
+        secure_ratio_bps: 15_000,
+        liquidation_ratio_bps: 12_000,
+    }
+}
+
+/// A price account of XMR in `token` at `per_xmr` units per XMR, observed at
+/// `now`, posted by `FEED`.
+pub fn feed_data(token: AccountId, per_xmr: u128, now: Time) -> zxmr_core::PriceAccount {
+    zxmr_core::PriceAccount {
+        price: zxmr_core::feed::price_of(per_xmr).expect("a price"),
+        timestamp: now,
+        ..zxmr_core::PriceAccount::new_xmr(token, acct(FEED))
+    }
 }

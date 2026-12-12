@@ -71,6 +71,11 @@ pub struct Bridge {
     /// The zXMR in circulation or in progress over all markets trusting each
     /// attestation program ([`Bridge::exposure`]), by program.
     pub(crate) exposure: Table<Hash, u128>,
+    /// The price feeds' accounts this run reads, by `(program, account)`:
+    /// read-only copies of another program's accounts, which the program
+    /// checks against their owner in the same transaction
+    /// ([`Bridge::put_feed`], [`crate::feed`]).
+    pub(crate) feeds: Table<(AccountId, AccountId), crate::PriceAccount>,
     pub(crate) globals: BridgeGlobals,
     /// The contribution of each vault changed since the last
     /// [`Bridge::settle`] to its market's totals, as last folded.
@@ -178,6 +183,10 @@ pub mod tags {
     pub const JUSTIFYING: u8 = 0x1D;
     /// Exposure per attestation program.
     pub const EXPOSURE: u8 = 0x1E;
+    /// Price feeds' accounts, keyed by `(program, account)`: not the
+    /// bridge's records but copies of an oracle program's accounts, which
+    /// the program checks with their owner rather than storing them.
+    pub const FEED: u8 = 0x1F;
 }
 
 macro_rules! each_table {
@@ -197,6 +206,7 @@ macro_rules! each_table {
         $self.operator_vaults.$m(tags::OPERATOR_VAULT $(, $arg)*);
         $self.justifying.$m(tags::JUSTIFYING $(, $arg)*);
         $self.exposure.$m(tags::EXPOSURE $(, $arg)*);
+        $self.feeds.$m(tags::FEED $(, $arg)*);
     }};
 }
 
@@ -219,6 +229,20 @@ impl Partial for Bridge {
             tags::OPERATOR_VAULT => self.operator_vaults.load_stored(k, value),
             tags::JUSTIFYING => self.justifying.load_stored(k, value),
             tags::EXPOSURE => self.exposure.load_stored(k, value),
+            tags::FEED => {
+                // Another program's account: read the price account's
+                // fields and ignore any appended after them (RFP-019 lets
+                // the struct grow at its end).
+                let key = <(AccountId, AccountId)>::try_from_slice(k).map_err(|_| StoreError::Malformed)?;
+                let value = value
+                    .filter(|v| !v.is_empty())
+                    .map(|mut v| {
+                        <crate::PriceAccount as BorshDeserialize>::deserialize(&mut v)
+                            .map_err(|_| StoreError::Malformed)
+                    })
+                    .transpose()?;
+                self.feeds.load(key, value)
+            }
             _ => Err(StoreError::UnknownTag),
         }
     }
@@ -268,6 +292,7 @@ impl Bridge {
             bonds: Table::partial(),
             operator_vaults: Table::partial(),
             exposure: Table::partial(),
+            feeds: Table::partial(),
             globals,
             folded: BTreeMap::new(),
             clock: None,
@@ -398,6 +423,7 @@ impl Bridge {
         self.bonds.settle();
         self.operator_vaults.settle();
         self.exposure.settle();
+        self.feeds.settle();
         self.folded.clear();
         self.consulted.set(None);
     }
@@ -650,22 +676,57 @@ impl Bridge {
     /// The price of XMR in collateral token `index` of `market`, if fresh.
     pub(crate) fn fresh_price(&self, market: MarketId, index: CollateralIndex, now: Time) -> Result<u128, Error> {
         let max_age = self.market_ref(market)?.params.max_price_age;
-        self.price_within(market, index, now, max_age)
+        self.price_within(market, index, now, max_age).map(|(p, _)| p)
     }
 
     /// The price of `v`'s collateral, if fresh under the rules that apply to it.
     pub(crate) fn vault_price(&self, v: &Vault, now: Time) -> Result<u128, Error> {
-        self.price_within(v.market, v.collateral_index, now, self.params_of(v)?.max_price_age)
+        self.price_within(v.market, v.collateral_index, now, self.params_of(v)?.max_price_age).map(|(p, _)| p)
     }
 
-    fn price_within(&self, market: MarketId, index: CollateralIndex, now: Time, max_age: Time) -> Result<u128, Error> {
-        let m = self.market_ref(market)?;
-        let c = m.collaterals.get(usize::from(index)).ok_or(Error::UnknownCollateral)?;
-        let p = c.price.ok_or(Error::NoPrice)?;
-        if now.saturating_sub(p.updated_at) > max_age {
+    /// The price of `v`'s collateral and when it was observed, fresh or not.
+    pub(crate) fn last_vault_price(&self, v: &Vault) -> Result<(u128, Time), Error> {
+        self.feed_price(v.market, v.collateral_index)
+    }
+
+    /// The price of collateral `index` of `market` and when it was
+    /// observed, read from the feed the market names, if it is no older than
+    /// `max_age` (and not dated further ahead of `now` than that).
+    fn price_within(
+        &self,
+        market: MarketId,
+        index: CollateralIndex,
+        now: Time,
+        max_age: Time,
+    ) -> Result<(u128, Time), Error> {
+        let (price, at) = self.feed_price(market, index)?;
+        if now.saturating_sub(at) > max_age || at.saturating_sub(now) > max_age {
             return Err(Error::StalePrice);
         }
-        Ok(p.collateral_per_xmr)
+        Ok((price, at))
+    }
+
+    /// The price of collateral `index` of `market` in its units per XMR, and
+    /// when it was observed, as its feed's account has it: the feed must
+    /// price XMR ([`crate::XMR_ASSET_ID`]) in that very token, and hold a
+    /// price.
+    pub(crate) fn feed_price(&self, market: MarketId, index: CollateralIndex) -> Result<(u128, Time), Error> {
+        let m = self.market_ref(market)?;
+        let spec = &m.collaterals.get(usize::from(index)).ok_or(Error::UnknownCollateral)?.spec;
+        let feed = self.feeds.get(&(spec.feed_program, spec.feed)).ok_or(Error::NoPrice)?;
+        if feed.base_asset != crate::XMR_ASSET_ID || feed.quote_asset != spec.token {
+            return Err(Error::WrongFeed);
+        }
+        let price = feed.collateral_per_xmr().ok_or(Error::NoPrice)?;
+        Ok((price, feed.timestamp))
+    }
+
+    /// Put a copy of the feed account `account` of the oracle program
+    /// `program`, as it is now, where the bridge reads prices from. On LEZ
+    /// the copy comes with the transaction (a claim) and the program checks
+    /// it with the feed's owner; tests and simulations put it here.
+    pub fn put_feed(&mut self, program: AccountId, account: AccountId, data: crate::PriceAccount) {
+        self.feeds.insert((program, account), data);
     }
 
     pub(crate) fn vault_ref(&self, id: VaultId) -> Result<&Vault, Error> {
@@ -738,7 +799,7 @@ impl Bridge {
             }
             _ => {
                 let price = match self.vault_price(vault, now) {
-                    Err(Error::StalePrice) => self.collateral_of(vault)?.price.expect("stale").collateral_per_xmr,
+                    Err(Error::StalePrice) => self.last_vault_price(vault)?.0,
                     p => p?,
                 };
                 let penalty = self.params_of(vault)?.penalty_bps;

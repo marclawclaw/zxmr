@@ -341,9 +341,6 @@ fn deposit_requests_need_collateral_and_a_fresh_price() {
     assert_eq!(w.balance(OPERATOR) - operator_before, 66_000_000);
     w.set_price(PRICE);
     w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
-    let market = w.market;
-    assert_eq!(w.run(ALICE, |b, ctx, _| b.set_price(ctx, market, 0, 1)), Err(Error::Unauthorized));
-    assert_eq!(w.run(FEED, |b, ctx, _| b.set_price(ctx, market, 1, 1)), Err(Error::Unauthorized));
     w.run(OPERATOR, |b, ctx, _| b.set_accepting_deposits(ctx, vault, false)).unwrap();
     assert_eq!(
         w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)),

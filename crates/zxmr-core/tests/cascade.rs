@@ -29,9 +29,8 @@ fn token2_vault(w: &mut World) -> (VaultId, SimWallet) {
 }
 
 fn price(w: &mut World, index: u16, p: u128) {
-    let market = w.market;
-    let feed = if index == 0 { FEED } else { FEED2 };
-    w.run(feed, |b, ctx, _| b.set_price(ctx, market, index, p)).unwrap();
+    let (feed, token) = if index == 0 { (FEED, TOKEN) } else { (FEED2, TOKEN2) };
+    w.post(feed, token, p);
 }
 
 /// Flag `vault`, wait out the delay, set `TOKEN` at `PRICE` and token
@@ -364,12 +363,14 @@ fn a_dead_feed_does_not_strand_its_vaults() {
     let h = w.run(OPERATOR2, |b, ctx, _| b.request_handover(ctx, b2, 5 * XMR)).unwrap();
     assert_eq!(w.bridge.handover(h).unwrap().bond, (COLLATERAL - 825_000_000) / 100);
 
-    let id =
-        w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetFeed { index: 1, feed: acct(WATCHER) })).unwrap();
+    let set_feed = Change::SetFeed { index: 1, feed: acct(WATCHER), feed_program: acct(FEED_PROGRAM) };
+    let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, set_feed)).unwrap();
     w.advance(w.params().timelock);
     w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)).unwrap();
-    assert_eq!(w.run(FEED2, |b, ctx, _| b.set_price(ctx, market, 1, PRICE / 2)), Err(Error::Unauthorized));
-    w.run(WATCHER, |b, ctx, _| b.set_price(ctx, market, 1, PRICE / 2)).unwrap();
+    // The old feed's prices no longer count; the new one's do.
+    w.post(FEED2, TOKEN2, PRICE / 2);
+    assert_eq!(w.bridge.is_undercollateralized(b2, w.now), Err(Error::NoPrice));
+    w.post(WATCHER, TOKEN2, PRICE / 2);
     price(&mut w, 0, PRICE);
     assert!(!w.bridge.is_undercollateralized(b2, w.now).unwrap());
     w.check_books();

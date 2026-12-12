@@ -203,9 +203,12 @@ pub struct CollateralSpec {
     /// The token: on LEZ, a token program token's definition account, or
     /// [`crate::NATIVE_TOKEN`] for LEZ's native token ([`CollateralSpec::asset`]).
     pub token: AccountId,
-    /// The account allowed to set its price. On LEZ, the program would read
-    /// an oracle's price account instead.
+    /// Its price feed: an account holding a [`crate::PriceAccount`] of XMR in
+    /// this token, read at every use of the price ([`crate::feed`]).
     pub feed: AccountId,
+    /// The oracle program that owns `feed`: the market trusts this
+    /// program's account, not a copy another program holds.
+    pub feed_program: AccountId,
     /// Collateral value over obligations a vault needs to take deposits or
     /// withdraw (basis points).
     pub secure_ratio_bps: u32,

@@ -9,6 +9,10 @@ edition = "2021"
 name = "zxmr"
 path = "src/bin/zxmr.rs"
 
+[[bin]]
+name = "feed"
+path = "src/bin/feed.rs"
+
 [dependencies]
 lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
 risc0-zkvm = { version = "3.1.0", default-features = false, features = ["std"] }

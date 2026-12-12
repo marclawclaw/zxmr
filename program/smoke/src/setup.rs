@@ -15,8 +15,15 @@
 //!
 //! ```text
 //! LEE_WALLET_HOME_DIR=<wallet> zxmr_smoke setup [--unchecked] [--challenge-window <ms>] [--response-window <ms>] \
-//!     <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> <checkpoint hex> [<token> <ata>]
+//!     [--feed-bin <feed.bin>] <zxmr.bin> <attestation.bin> <token.bin> <ata.bin> <payer> <checkpoint hex> [<token> <ata>]
 //! ```
+//!
+//! It deploys the manual price-feed program too (`--feed-bin`, by default
+//! `feed.bin` beside `zxmr.bin`), but creates no feed: the run creates the
+//! payer's feeds of XMR in the token and in the native token through the
+//! module (`feed_create`) before it opens the markets, whose listings name
+//! them (`feedToken`, `feedNative` in the output: each feed's account is
+//! fixed by its poster and pair).
 //!
 //! The attestation verifies proofs of work optimistically, by fraud proofs
 //! (`PowMode::FraudProof`), with a devnet's windows: a header claim is open
@@ -41,7 +48,8 @@ use zxmr_program_core::{
     AttestationMessage, Message,
 };
 
-use crate::{deploy, now_ms, Smoke, LAG, XMR};
+use crate::{deploy, feed_bin_beside, now_ms, Smoke, LAG, XMR};
+use zxmr_program_core::feed::{feed_account, XMR_ASSET_ID};
 
 /// The markets the setup prepares: market 1 in the token and the native
 /// token, market 2 in the native token alone.
@@ -59,7 +67,7 @@ const CHALLENGER_BOND: u128 = 1_000_000_000;
 const WATCHER_FUNDS: u128 = 10_000_000_000;
 
 pub async fn run(args: &[String]) -> Result<()> {
-    let (pow, args) = pow_mode(args)?;
+    let (pow, feed_bin, args) = pow_mode(args)?;
     let args = args.as_slice();
     let [zxmr_bin, att_bin, token_bin, ata_bin, payer, checkpoint, rest @ ..] = args else {
         bail!(
@@ -74,6 +82,8 @@ pub async fn run(args: &[String]) -> Result<()> {
     let read = |name: &str, path: &String| std::fs::read(path).with_context(|| format!("{name} binary"));
     let zxmr = deploy(&mut w, "zxmr", read("zxmr", zxmr_bin)?, payer).await?;
     let att = deploy(&mut w, "attestation", read("attestation", att_bin)?, payer).await?;
+    let feed_bin = feed_bin.unwrap_or_else(|| feed_bin_beside(zxmr_bin));
+    let feed = deploy(&mut w, "feed", read("feed", &feed_bin)?, payer).await?;
     let (token, ata) = match rest {
         [t, a] => {
             let parse = |s: &String| -> Result<AccountId> { s.parse().map_err(|e| anyhow!("program: {e:?}")) };
@@ -86,12 +96,13 @@ pub async fn run(args: &[String]) -> Result<()> {
         _ => bail!("give both token program addresses or neither"),
     };
     let tokens = TokenPrograms { token: *token.value(), ata: *ata.value() };
-    let mut s = Smoke { w, payer, zxmr, att, tokens };
+    let mut s = Smoke { w, payer, zxmr, att, tokens, feed };
     // Both deployed immutable (`deploy`): the modules' program checks
     // require it.
     let (att_image, att_immutable) = s.program_header(att).await?;
     let (zxmr_image, zxmr_immutable) = s.program_header(zxmr).await?;
-    ensure!(att_immutable && zxmr_immutable, "a program was deployed mutable");
+    let (feed_image, feed_immutable) = s.program_header(feed).await?;
+    ensure!(att_immutable && zxmr_immutable && feed_immutable, "a program was deployed mutable");
     let collateral = s.collateral_token().await?;
 
     // The attestation, from the node's checkpoint.
@@ -120,8 +131,8 @@ pub async fn run(args: &[String]) -> Result<()> {
     let plan = tokens.create_token(zxmr.value(), NATIVE_MARKET, *first_holding.value());
     s.send_to("create token (market 2)", zxmr, &create, &[], vec![], &plan, false, &[first_holding]).await?;
 
-    // Market 1, for the module to open: the payer is curator, price feed
-    // and operator. A change executes between one and two timelocks after
+    // Market 1, for the module to open: the payer is curator, poster of
+    // the price feeds and operator. A change executes between one and two timelocks after
     // it is proposed (a zero timelock leaves only the proposal's own
     // millisecond), so a short one.
     let me = *payer.value();
@@ -134,7 +145,14 @@ pub async fn run(args: &[String]) -> Result<()> {
         image_id: att_image,
         exposure_cap: Some(u128::from(100 * XMR)),
     };
-    let spec = |token| CollateralSpec { token, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+    let feed_of = |quote: &[u8; 32]| feed_account(feed.value(), &me, &XMR_ASSET_ID, quote);
+    let spec = |token: [u8; 32]| CollateralSpec {
+        token,
+        feed: feed_of(&token),
+        feed_program: *feed.value(),
+        secure_ratio_bps: 15_000,
+        liquidation_ratio_bps: 12_000,
+    };
     let open = Instruction::OpenMarket {
         attestation,
         network: Network::Mainnet,
@@ -159,6 +177,10 @@ pub async fn run(args: &[String]) -> Result<()> {
         "attestation": hex(&att),
         "attestationImageId": hex::encode(att_image),
         "zxmrImageId": hex::encode(zxmr_image),
+        "feed": hex(&feed),
+        "feedImageId": hex::encode(feed_image),
+        "feedToken": hex::encode(feed_of(collateral.value())),
+        "feedNative": hex::encode(feed_of(&NATIVE_TOKEN)),
         "attestationConfig": hex::encode(head.config.hash()),
         "token": hex(&token),
         "ata": hex(&ata),
@@ -183,14 +205,17 @@ pub async fn run(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// The attestation's mode from the flags, and the other arguments.
-fn pow_mode(args: &[String]) -> Result<(PowMode, Vec<String>)> {
+/// The attestation's mode and the feed program's binary from the flags,
+/// and the other arguments.
+fn pow_mode(args: &[String]) -> Result<(PowMode, Option<String>, Vec<String>)> {
     let (mut unchecked, mut challenge_window, mut response_window) = (false, 120_000u64, 60_000u64);
+    let mut feed_bin = None;
     let mut rest = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--unchecked" => unchecked = true,
+            "--feed-bin" => feed_bin = Some(it.next().ok_or(anyhow!("--feed-bin: a path"))?.clone()),
             "--challenge-window" | "--response-window" => {
                 let v: u64 = it.next().ok_or(anyhow!("{a}: a value in ms"))?.parse().context("window")?;
                 *(if a == "--challenge-window" { &mut challenge_window } else { &mut response_window }) = v;
@@ -199,7 +224,7 @@ fn pow_mode(args: &[String]) -> Result<(PowMode, Vec<String>)> {
         }
     }
     if unchecked {
-        return Ok((PowMode::Unchecked, rest));
+        return Ok((PowMode::Unchecked, feed_bin, rest));
     }
     let params = FraudProofParams {
         machine: RandomX.id(),
@@ -212,5 +237,5 @@ fn pow_mode(args: &[String]) -> Result<(PowMode, Vec<String>)> {
         split: 16,
     };
     params.validate().map_err(|e| anyhow!("fraud-proof params: {e:?}"))?;
-    Ok((PowMode::FraudProof(params), rest))
+    Ok((PowMode::FraudProof(params), feed_bin, rest))
 }

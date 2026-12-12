@@ -58,6 +58,7 @@ mod amount;
 pub mod checked;
 mod deposit;
 mod error;
+pub mod feed;
 mod handover;
 pub mod instruction;
 #[cfg(feature = "sim")]
@@ -74,6 +75,7 @@ mod vault;
 pub use checked::{CheckRequest, Checked, CheckedKeyImage, CheckedPayment};
 pub use deposit::deposit_message;
 pub use error::Error;
+pub use feed::{PriceAccount, XMR_ASSET_ID};
 pub use instruction::{Instruction, Program, ProgramHead, Returned};
 pub use monero_lightclient::{self as monero, chain::ChainView, Hash};
 pub use params::{CollateralSpec, MarketParams, EVIDENCE_MARGIN_BLOCKS, MAX_COLLATERALS, MAX_PERIOD, MAX_RATIO_BPS};

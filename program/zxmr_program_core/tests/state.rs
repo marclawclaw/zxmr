@@ -11,7 +11,9 @@ use zxmr_program_core::{
     applies,
     attestation::{self, Attestation, AttestationHead, PowMode},
     devnet::{self, Header, Relay},
-    dry_run, is_chain_key, pda, record_account, record_seed, state_account, state_seed,
+    dry_run,
+    feed::{self, feed_account, parse_feed_key, PriceAccount, XMR_ASSET_ID},
+    feed_reads, is_chain_key, pda, record_account, record_seed, state_account, state_seed,
     tokens::{
         ata_seed, definition_seed, escrow, escrow_seed, zxmr_definition, zxmr_name, ActorId, AtaMessage, NativeMessage,
         TokenMessage, TokenPlan, TokenPrograms, NATIVE_TOKEN_PROGRAM,
@@ -26,6 +28,8 @@ const COLLATERAL: [u8; 32] = [0xc0; 32];
 const ATT: [u8; 32] = [0xa5; 32];
 /// Another attestation program, started from the same checkpoint.
 const OTHER: [u8; 32] = [0xee; 32];
+/// The price-feed program.
+const FEEDS: [u8; 32] = [0xfe; 32];
 
 /// A token actor's state in the emulated token program.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -269,6 +273,8 @@ struct Emulated {
     records: BTreeMap<StoredKey, Vec<u8>>,
     attestations: BTreeMap<[u8; 32], Attested>,
     tokens: TokenWorld,
+    /// Price feeds' accounts, by `(program, account)`.
+    feeds: BTreeMap<([u8; 32], [u8; 32]), Vec<u8>>,
 }
 
 /// An attestation program's state.
@@ -347,7 +353,20 @@ impl Emulated {
         let mut tokens = TokenWorld::default();
         tokens.state.insert(COLLATERAL, Tok::Definition { supply: 0, authority: None });
         let attestations = [(ATT, Attested::start(0))].into_iter().collect();
-        Emulated { root, records, attestations, tokens }
+        Emulated { root, records, attestations, tokens, feeds: BTreeMap::new() }
+    }
+
+    /// `poster`'s feed of XMR in `quote` on the feed program, at `per_xmr`
+    /// units per XMR observed at `now`: its account.
+    fn post(&mut self, poster: [u8; 32], quote: [u8; 32], per_xmr: u128, now: u64) -> [u8; 32] {
+        let account = feed_account(&FEEDS, &poster, &XMR_ASSET_ID, &quote);
+        let data = PriceAccount {
+            price: feed::price_of(per_xmr).unwrap(),
+            timestamp: now,
+            ..PriceAccount::new_xmr(quote, poster)
+        };
+        self.feeds.insert((FEEDS, account), borsh::to_vec(&data).unwrap());
+        account
     }
 
     fn att(&mut self) -> &mut Attested {
@@ -387,7 +406,11 @@ impl Emulated {
         let dry = {
             let records = &self.records;
             let attested = att.map(|a| &self.attestations[&a]);
+            let feeds = &self.feeds;
             let fetch = |k: &[u8]| {
+                if let Some(id) = parse_feed_key(k) {
+                    return Ok::<_, ()>(feeds.get(&id).cloned());
+                }
                 Ok::<_, ()>(match (is_chain_key(k), attested) {
                     (true, Some(a)) => a.records.get(k).cloned(),
                     (true, None) => None,
@@ -431,6 +454,12 @@ impl Emulated {
             (Some(_), None) => unreachable!("a run that consulted an attestation was given one"),
             (None, _) => 0,
         };
+        // Each feed read gets an Expect, to its actor under its program.
+        for (program, account, data) in feed_reads(&claims) {
+            if self.feeds.get(&(program, account)) != data.as_ref() {
+                return Err("feed: the account does not hold what was read".into());
+            }
+        }
         self.tokens.run(&plan, &[signed])?;
         for (key, expect, write) in writes {
             assert_eq!(self.records.get(&key), expect.as_ref(), "the record holds what was claimed");
@@ -528,7 +557,13 @@ fn stakes_collateral_and_bonds_move_through_the_token_program() {
     params.timelock = 0;
     params.deposit_period = 5_000;
     params.payment_grace = 5_000;
-    let spec = CollateralSpec { token: COLLATERAL, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+    let spec = CollateralSpec {
+        token: COLLATERAL,
+        feed: feed_account(&FEEDS, &me, &XMR_ASSET_ID, &COLLATERAL),
+        feed_program: FEEDS,
+        secure_ratio_bps: 15_000,
+        liquidation_ratio_bps: 12_000,
+    };
     let stake = 1_000_000_000;
     let mut now = 1_000;
     let choice = lez.choice(ATT);
@@ -549,7 +584,7 @@ fn stakes_collateral_and_bonds_move_through_the_token_program() {
     let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
     lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
     lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
-    lez.execute(me, now, Instruction::SetPrice { market, index: 0, collateral_per_xmr: 300_000_000 }).unwrap();
+    lez.post(me, COLLATERAL, 300_000_000, now);
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
     let source = ChainSource::of(&choice, &Attestation::partial(lez.att().root.clone()), 1000).unwrap();
     let domain = market_domain(&PROGRAM, &source, market);
@@ -651,7 +686,13 @@ fn a_market_reads_only_its_own_attestation_program() {
     let now = lez.att().root.chain.tip.timestamp * 1000;
     let mut params = MarketParams::with_defaults(1000);
     (params.timelock, params.deposit_period, params.payment_grace, params.min_stake_bps) = (0, 5_000, 5_000, 0);
-    let spec = CollateralSpec { token: COLLATERAL, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+    let spec = CollateralSpec {
+        token: COLLATERAL,
+        feed: feed_account(&FEEDS, &me, &XMR_ASSET_ID, &COLLATERAL),
+        feed_program: FEEDS,
+        secure_ratio_bps: 15_000,
+        liquidation_ratio_bps: 12_000,
+    };
     let choice = lez.choice(ATT);
     let open = |attestation| Instruction::OpenMarket {
         attestation,
@@ -679,7 +720,7 @@ fn a_market_reads_only_its_own_attestation_program() {
     let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
     lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
     lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
-    lez.execute(me, now, Instruction::SetPrice { market, index: 0, collateral_per_xmr: 300_000_000 }).unwrap();
+    lez.post(me, COLLATERAL, 300_000_000, now);
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
     let source = ChainSource::of(&choice, &Attestation::partial(lez.att().root.clone()), 1000).unwrap();
     let ownership = reserve.sign(
@@ -776,8 +817,13 @@ fn stakes_collateral_and_bonds_move_through_the_native_token_program() {
     params.timelock = 0;
     params.deposit_period = 5_000;
     params.payment_grace = 5_000;
-    let spec =
-        CollateralSpec { token: NATIVE_TOKEN, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+    let spec = CollateralSpec {
+        token: NATIVE_TOKEN,
+        feed: feed_account(&FEEDS, &me, &XMR_ASSET_ID, &NATIVE_TOKEN),
+        feed_program: FEEDS,
+        secure_ratio_bps: 15_000,
+        liquidation_ratio_bps: 12_000,
+    };
     let stake = 50_000_000_000;
     let mut now = 1_000;
     let choice = lez.choice(ATT);
@@ -799,7 +845,7 @@ fn stakes_collateral_and_bonds_move_through_the_native_token_program() {
     lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
     lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
     // 100 native units (10^9 each) per XMR.
-    lez.execute(me, now, Instruction::SetPrice { market, index: 0, collateral_per_xmr: 100_000_000_000 }).unwrap();
+    lez.post(me, NATIVE_TOKEN, 100_000_000_000, now);
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
     let source = ChainSource::of(&choice, &Attestation::partial(lez.att().root.clone()), 1000).unwrap();
     let domain = market_domain(&PROGRAM, &source, market);
@@ -1047,4 +1093,80 @@ fn an_execute_message_is_tag_caller_now_ix_claims_and_attestation() {
     expected.extend(&fields);
     expected.extend(borsh::to_vec(&checked).unwrap());
     assert_eq!(borsh::to_vec(&run).unwrap(), expected);
+}
+
+/// A run that needs a price reads the market's feed from the claims, and the
+/// feed's own program confirms the copy: a forged price fails, and a feed
+/// that prices XMR in another token is refused by the bridge.
+#[test]
+fn prices_are_read_from_the_named_feed_and_confirmed_by_its_program() {
+    let mut lez = Emulated::initialize();
+    let me = [7u8; 32];
+    lez.fund(me, 1_000_000_000_000);
+    let mut params = MarketParams::with_defaults(1000);
+    params.timelock = 0;
+    let feed = feed_account(&FEEDS, &me, &XMR_ASSET_ID, &COLLATERAL);
+    let spec = CollateralSpec {
+        token: COLLATERAL,
+        feed,
+        feed_program: FEEDS,
+        secure_ratio_bps: 15_000,
+        liquidation_ratio_bps: 12_000,
+    };
+    let now = 1_000;
+    let open = Instruction::OpenMarket {
+        attestation: lez.choice(ATT),
+        network: Network::Mainnet,
+        params,
+        collaterals: vec![spec],
+        stake_index: 0,
+        stake: 1_000_000_000,
+    };
+    lez.execute(me, now, open).unwrap();
+    let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    lez.execute(me, now, Instruction::Propose { market: 1, change: approve }).unwrap();
+    lez.execute(me, now, Instruction::Execute { market: 1, change: 2 }).unwrap();
+    lez.post(me, COLLATERAL, 300_000_000, now);
+    let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
+    let source = ChainSource::of(&lez.choice(ATT), &Attestation::partial(lez.att().root.clone()), 1000).unwrap();
+    let ownership = reserve
+        .sign(reserve_message(&market_domain(&PROGRAM, &source, 1), &me).as_bytes(), &mut StdRng::seed_from_u64(8));
+    let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
+    let register = Instruction::RegisterVault {
+        market: 1,
+        collateral_index: 0,
+        reserve_address: reserve.address(),
+        ownership,
+        collateral: 10_000_000_000,
+        terms,
+    };
+    lez.execute(me, now, register).unwrap();
+    // A deposit request reads the vault's collateral price.
+    let raise = Instruction::RequestDeposit { vault: 3, amount: 1_000_000_000_000, terms, curator_fee_bps: 0 };
+    let held = lez.feeds.remove(&(FEEDS, feed)).unwrap();
+    assert!(lez.execute(me, now, raise.clone()).unwrap_err().contains("NoPrice"), "no feed account");
+    lez.feeds.insert((FEEDS, feed), held);
+    // A client that forges the feed's copy (twice the price): the feed's
+    // program refuses it.
+    let mut forged = lez.feeds.clone();
+    let mut data: PriceAccount = borsh::from_slice(&forged[&(FEEDS, feed)]).unwrap();
+    data.price *= 2;
+    forged.insert((FEEDS, feed), borsh::to_vec(&data).unwrap());
+    let dry = {
+        let records = &lez.records;
+        let fetch = |k: &[u8]| {
+            Ok::<_, ()>(parse_feed_key(k).map_or_else(|| records.get(k).cloned(), |id| forged.get(&id).cloned()))
+        };
+        dry_run(&lez.root, None, fetch, |s| s.execute(me, now, raise.clone())).unwrap()
+    };
+    let reads = feed_reads(&dry.claims);
+    assert_eq!(reads.len(), 1, "one feed read");
+    assert_eq!((reads[0].0, reads[0].1), (FEEDS, feed), "the market's feed, under its program");
+    let refused = lez.deliver(me, dry.claims, None, |s| s.execute(me, now, raise.clone()), dry.out).unwrap_err();
+    assert!(refused.contains("does not hold what was read"), "{refused}");
+    lez.execute(me, now, raise.clone()).unwrap();
+    // The feed now prices XMR in another token: the bridge refuses it.
+    let wrong = PriceAccount { quote_asset: NATIVE_TOKEN, ..borsh::from_slice(&lez.feeds[&(FEEDS, feed)]).unwrap() };
+    lez.feeds.insert((FEEDS, feed), borsh::to_vec(&wrong).unwrap());
+    assert!(lez.execute(me, now, raise).unwrap_err().contains("WrongFeed"));
 }

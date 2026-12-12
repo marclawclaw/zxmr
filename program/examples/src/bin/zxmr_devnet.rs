@@ -6,9 +6,9 @@
 //! zxmr_devnet config                          the devnet attestation's config and its hash, as JSON
 //! zxmr_devnet header <n>                      the n-th synthetic header (from 1), as JSON
 //! zxmr_devnet ix '<json>'                     hex of any zxmr_core::Instruction given as JSON
-//! zxmr_devnet open-market <curator> <token> <attestation>
+//! zxmr_devnet open-market <curator> <token> <attestation> <feed program>
 //!                                             OpenMarket on the devnet attestation program `attestation`:
-//!                                             one collateral `token` priced by the curator
+//!                                             one collateral `token` priced by the curator's feed on `feed program`
 //! zxmr_devnet register-vault <operator> <program> <attestation>
 //!                                             RegisterVault in market 1 with a synthetic reserve wallet
 //! zxmr_devnet state-account <program>         a program's root actor's account (base58)
@@ -68,10 +68,19 @@ fn main() {
         Some("ix") => print_ix(&parse(arg(1))),
         Some("open-market") => {
             let (curator, token, attestation) = (account(arg(1)), account(arg(2)), account(arg(3)));
+            // The curator's own feed of XMR in the token, on the feed program.
+            let feed_program = account(arg(4));
+            let feed = zxmr_program_core::feed::feed_account(
+                &feed_program,
+                &curator,
+                &zxmr_program_core::feed::XMR_ASSET_ID,
+                &token,
+            );
             let mut params = MarketParams::with_defaults(1000);
             params.timelock = 30_000;
             params.min_stake_bps = 0;
-            let spec = CollateralSpec { token, feed: curator, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+            let spec =
+                CollateralSpec { token, feed, feed_program, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
             print_ix(&Instruction::OpenMarket {
                 attestation: devnet_choice(attestation),
                 network: Network::Mainnet,

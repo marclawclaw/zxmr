@@ -13,6 +13,10 @@ use zxmr_core::{
     Context, DepositTerms, Instruction, MarketParams, OutputClaim, OutputUse, Program, Returned, SpendOutputUse,
 };
 
+/// The market's price feed and the program that owns it.
+const FEED: [u8; 32] = [0xfe; 32];
+const FEED_PROGRAM: [u8; 32] = [0xf0; 32];
+
 pub use crate::Step;
 
 /// The bridge with the attestation it reads, as one partial state for a dry
@@ -120,8 +124,15 @@ impl Run {
         self.sync();
     }
 
+    /// Have the market's feed account hold a fresh price (the feed
+    /// program's own `Post` is not the bridge's to time).
     fn price(&mut self, feeder: [u8; 32]) {
-        self.run(None, feeder, Instruction::SetPrice { market: 1, index: 0, collateral_per_xmr: 300_000_000 });
+        let price = zxmr_core::PriceAccount {
+            price: zxmr_core::feed::price_of(300_000_000).unwrap(),
+            timestamp: self.now,
+            ..zxmr_core::PriceAccount::new_xmr([9; 32], feeder)
+        };
+        self.program.bridge.put_feed(FEED_PROGRAM, FEED, price);
     }
 }
 
@@ -170,8 +181,13 @@ pub fn steps() -> Vec<Step> {
 
     let mut params = MarketParams::with_defaults(1);
     params.timelock = 10;
-    let spec =
-        CollateralSpec { token: [9; 32], feed: operator, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+    let spec = CollateralSpec {
+        token: [9; 32],
+        feed: FEED,
+        feed_program: FEED_PROGRAM,
+        secure_ratio_bps: 15_000,
+        liquidation_ratio_bps: 12_000,
+    };
     let market = id(r.run(
         Some("OpenMarket"),
         operator,
@@ -196,7 +212,7 @@ pub fn steps() -> Vec<Step> {
     ));
     r.now += 11;
     r.run(None, operator, Instruction::Execute { market, change });
-    r.run(Some("SetPrice"), operator, Instruction::SetPrice { market: 1, index: 0, collateral_per_xmr: 300_000_000 });
+    r.price(operator);
 
     let reserve = SimWallet::random(&mut rng);
     let user = SimWallet::random(&mut rng);

@@ -88,7 +88,7 @@ use zxmr_core::{
 use zxmr_program_core::{
     attestation::{self, Attestation, AttestationHead, PowMode},
     devnet::{self, Header},
-    dry_run, is_chain_key, record_account, state_seed,
+    dry_run, feed, is_chain_key, record_account, state_seed,
     tokens::{escrow, zxmr_definition, AtaMessage, TokenMessage, TokenPlan, TokenPrograms},
     AttestationClaims, AttestationMessage, Message, Root, State, CLOCK_UNITS_PER_SECOND,
 };
@@ -111,6 +111,8 @@ struct Smoke {
     zxmr: AccountId,
     att: AccountId,
     tokens: TokenPrograms,
+    /// The manual price-feed program.
+    feed: AccountId,
 }
 
 #[tokio::main]
@@ -149,7 +151,10 @@ async fn main() -> Result<()> {
         }
         _ => bail!("give all four program addresses or none"),
     };
-    println!("programs: zxmr {zxmr} attestation {att} token {token} ata {ata}");
+    // The manual price feed, from feed.bin beside the bridge's binary.
+    let feed_bin = feed_bin_beside(zxmr_bin);
+    let feed = deploy(&mut w, "feed", std::fs::read(&feed_bin).with_context(|| feed_bin.clone())?, payer).await?;
+    println!("programs: zxmr {zxmr} attestation {att} token {token} ata {ata} feed {feed}");
     // With `ZXMR_PRIVATE=<a private account of the wallet>`, the deposit's
     // payment and key image proofs are checked in privacy-preserving
     // transactions, which prove every program the simulation runs.
@@ -167,7 +172,7 @@ async fn main() -> Result<()> {
     }
     let mut proven: Vec<proven::Proven> = Vec::new();
     let tokens = TokenPrograms { token: *token.value(), ata: *ata.value() };
-    let mut s = Smoke { w, payer, zxmr, att, tokens };
+    let mut s = Smoke { w, payer, zxmr, att, tokens, feed };
     let (_, zxmr_immutable) = s.program_header(zxmr).await?;
     let (att_image, att_immutable) = s.program_header(att).await?;
     println!(
@@ -217,9 +222,12 @@ async fn main() -> Result<()> {
     params.deposit_period = DEPOSIT_PERIOD;
     params.payment_grace = DEPOSIT_PERIOD;
     params.min_confirmations = 2;
+    // The token's price feed, created before the market that names it.
+    let token_feed = s.create_feed(*collateral.value()).await?;
     let spec = CollateralSpec {
         token: *collateral.value(),
-        feed: me,
+        feed: token_feed,
+        feed_program: *s.feed.value(),
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
     };
@@ -247,8 +255,7 @@ async fn main() -> Result<()> {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     s.execute("execute approval", Instruction::Execute { market, change }).await?;
-    let price = Instruction::SetPrice { market, index: 0, collateral_per_xmr: 300_000_000 };
-    s.execute("set price", price).await?;
+    s.post_price(token_feed, 300_000_000).await?;
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
     let source = ChainSource::of(&choice, &Attestation::partial(head), CLOCK_UNITS_PER_SECOND)?;
     let domain = market_domain(zxmr.value(), &source, market);
@@ -334,8 +341,14 @@ async fn main() -> Result<()> {
     s.send_to("create token (market 2)", zxmr, &create, &[], vec![], &plan, false, &[first_holding]).await?;
     let native_escrow = AccountId::new(zxmr_program_core::tokens::escrow(zxmr.value(), market2, &NATIVE_TOKEN));
     println!("native: payer holds {}, market 2's escrow {native_escrow}", s.native_balance(payer).await?);
-    let spec =
-        CollateralSpec { token: NATIVE_TOKEN, feed: me, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+    let native_feed = s.create_feed(NATIVE_TOKEN).await?;
+    let spec = CollateralSpec {
+        token: NATIVE_TOKEN,
+        feed: native_feed,
+        feed_program: *s.feed.value(),
+        secure_ratio_bps: 15_000,
+        liquidation_ratio_bps: 12_000,
+    };
     // 100 native units (10^9 base units each) per XMR; the stake covers 10%
     // of 5 XMR.
     let (native_price, stake2, collateral2) = (100_000_000_000u128, 50_000_000_000u128, 500_000_000_000u128);
@@ -356,8 +369,7 @@ async fn main() -> Result<()> {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     s.execute("execute approval (market 2)", Instruction::Execute { market: market2, change: change2 }).await?;
-    let price = Instruction::SetPrice { market: market2, index: 0, collateral_per_xmr: native_price };
-    s.execute("set price (market 2)", price).await?;
+    s.post_price(native_feed, native_price).await?;
     let reserve2 = SimWallet::random(&mut StdRng::seed_from_u64(17));
     let domain2 = market_domain(zxmr.value(), &source, market2);
     let ownership = reserve2.sign(reserve_message(&domain2, &me).as_bytes(), &mut StdRng::seed_from_u64(18));
@@ -554,6 +566,34 @@ impl Smoke {
         Ok(definition)
     }
 
+    /// Create the payer's feed of XMR in `quote` (a token definition, or
+    /// the native token) on the feed program: its account.
+    async fn create_feed(&mut self, quote: [u8; 32]) -> Result<[u8; 32]> {
+        let (program, me) = (self.feed, *self.payer.value());
+        let account = feed::feed_account(program.value(), &me, &feed::XMR_ASSET_ID, &quote);
+        let root = AccountId::new(zxmr_program_core::state_account(program.value()));
+        let create = feed::FeedMessage::Create { creator: me, base: feed::XMR_ASSET_ID, quote };
+        let actors = vec![
+            (Actor::new(self.payer, program), Authority::Signer),
+            (Actor::new(root, program), Authority::None),
+            (Actor::new(AccountId::new(account), program), Authority::None),
+        ];
+        self.submit("feed: create", Actor::new(self.payer, program), &create, actors, &[], &[]).await?;
+        println!("feed of XMR in {}: {}", hex::encode(quote), hex::encode(account));
+        Ok(account)
+    }
+
+    /// Post `per_xmr` units per XMR to the payer's feed `account`.
+    async fn post_price(&mut self, account: [u8; 32], per_xmr: u128) -> Result<()> {
+        let program = self.feed;
+        let price = feed::price_of(per_xmr).ok_or(anyhow!("price out of range"))?;
+        let post = feed::FeedMessage::Post { poster: *self.payer.value(), now: now_ms()? - LAG, price, confidence: 0 };
+        let to = Actor::new(AccountId::new(account), program);
+        let actors = vec![(to, Authority::None), (Actor::new(self.payer, program), Authority::Signer)];
+        self.submit("feed: post", to, &post, actors, &[], &[]).await?;
+        Ok(())
+    }
+
     /// Run `ix` as the payer, reading the attestation if the run needs it,
     /// returning the `now` it was sent with.
     async fn execute(&mut self, what: &str, ix: Instruction) -> Result<u64> {
@@ -604,7 +644,7 @@ impl Smoke {
         let mut actors: Vec<(Actor, bool)> =
             vec![(Actor::new(self.payer, zxmr), true), (Actor::new(root, zxmr), false)];
         for c in &claims {
-            actors.push((Actor::new(AccountId::new(record_account(zxmr.value(), &c.key)), zxmr), false));
+            actors.push((claim_actor(zxmr, &c.key), false));
         }
         if let Some(a) = &attestation {
             actors.push((Actor::new(AccountId::new(attestation::state_account(att.value())), att), false));
@@ -661,8 +701,15 @@ impl Smoke {
                     return Ok((out, run.claims, run.attestation));
                 }
                 Err(RunError::Fetch(key)) => {
-                    let program = if is_chain_key(&key) { self.att } else { self.zxmr };
-                    let value = self.record_bytes(program, &key).await?;
+                    let value = match feed::parse_feed_key(&key) {
+                        Some((program, account)) => {
+                            self.actor_bytes(AccountId::new(account), AccountId::new(program)).await?
+                        }
+                        None => {
+                            let program = if is_chain_key(&key) { self.att } else { self.zxmr };
+                            self.record_bytes(program, &key).await?
+                        }
+                    };
                     fetched.insert(key, value);
                 }
                 Err(e) => bail!("dry run: {e:?}"),
@@ -715,8 +762,7 @@ impl Smoke {
         let root = Actor::new(state, program);
         let mut actors = vec![(root, Authority::None), (Actor::new(self.payer, program), Authority::Signer)];
         for key in records {
-            let account = AccountId::new(record_account(program.value(), key));
-            actors.push((Actor::new(account, program), Authority::None));
+            actors.push((claim_actor(program, key), Authority::None));
         }
         let extras = extra.len();
         actors.extend(extra);
@@ -826,7 +872,11 @@ impl Smoke {
 
     /// A record of `program`'s, `None` if absent.
     async fn record_bytes(&self, program: AccountId, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        let account = AccountId::new(record_account(program.value(), key));
+        self.actor_bytes(AccountId::new(record_account(program.value(), key)), program).await
+    }
+
+    /// `program`'s state on `account`, `None` if absent.
+    async fn actor_bytes(&self, account: AccountId, program: AccountId) -> Result<Option<Vec<u8>>> {
         let view =
             self.w.client_owned().get_account_view(Actor::new(account, program)).await.map_err(|e| anyhow!("{e}"))?;
         let bytes: Option<Vec<u8>> = view.map(|a| a.data.actor_state(program).to_vec());
@@ -891,6 +941,20 @@ impl Smoke {
     async fn att_root(&self) -> Result<AttestationHead> {
         Ok(borsh::from_slice(&self.root_bytes(self.att).await?)?)
     }
+}
+
+/// The actor a claim of `program`'s message names: a price feed's account
+/// under its oracle program, or `program`'s record.
+fn claim_actor(program: AccountId, key: &[u8]) -> Actor {
+    match feed::parse_feed_key(key) {
+        Some((p, a)) => Actor::new(AccountId::new(a), AccountId::new(p)),
+        None => Actor::new(AccountId::new(record_account(program.value(), key)), program),
+    }
+}
+
+/// The feed program's binary: `feed.bin` beside the bridge's.
+fn feed_bin_beside(zxmr_bin: &str) -> String {
+    std::path::Path::new(zxmr_bin).with_file_name("feed.bin").to_string_lossy().into_owned()
 }
 
 fn now_ms() -> Result<u64> {
