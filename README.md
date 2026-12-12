@@ -1071,10 +1071,10 @@ program is known (startup, `configure`), `zxmr_module` reads its header
 from LEZ's program loader and passes it only if its image id is the
 reviewed build's it ships with (`verify::ZXMR_IMAGE_ID`, the reproducible
 risc0 Docker build of `program/methods/guest` that CI's `guest-docker`
-job checks: `92e044f1e94e0a09c33df56dd804d8ad5528ee4499bd8214b4320d293be63810`
-as of the price feeds read from their own accounts; the manual feed's,
+job checks: `d33e1a8763cc6ed61382b2d44eee8a4308ff57bf90344107c0cde3a0f1358fb8`
+as of the price feeds read from their own accounts, built with LTO; the manual feed's,
 `verify::FEED_IMAGE_ID`, is
-`286488543d80b2c9c304818c23545ddc76a08db82fe90cbd292958548a374be2`) and it is immutable; until it passes, the module sends
+`8e27b8e8a46d1e301fb25626abef5542a3543a1804bc0ca7fe9984a0b02fbf5d`) and it is immutable; until it passes, the module sends
 nothing and says why. `monero_attestation_module` does the same for the
 attestation (logos-monero-attestation's
 [How to verify the attestation program on LEZ](https://github.com/marclawclaw/logos-monero-attestation#how-to-verify-the-attestation-program-on-lez)).
