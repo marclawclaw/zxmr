@@ -64,6 +64,24 @@ buyer out, and nobody can register a payment that wasn't made. What remains:
   partial answers: a proof-of-burn sale, paying an address nobody can spend
   from, which funds nothing; or a sale whose proceeds go to a vesting program
   instead of the seller. Buyers should take it into account either way.
+
+  Without a further rule it needs almost no XMR. Monero lets an output be
+  spent again 10 blocks after it's received, about 20 minutes. So the seller
+  can pay itself, wait, and pay itself again: about 500 times in a 7-day
+  window. 10 XMR could then register about 5,000 XMR of contributions for a
+  few transaction fees. The fix is the vaults' own rule: **received outputs
+  can't be spent until `R`**.
+  * The seller registers each registered payment's key image. Only it can,
+    because it holds the spend key.
+  * Anyone who sees one of those key images used on Monero before `R` reports
+    it with the attestation, as a vault's unjustified spend is reported.
+  * A missing key image or a reported spend costs the seller a bond it posted
+    on LEZ, paid to the buyers. Simply not counting the payment would let the
+    seller drop buyers by refusing to register their key images.
+
+  With the rule, faking `X` XMR of contributions takes `X` XMR held for the
+  whole window. The seller gets it back afterwards, so this raises the cost
+  from nothing to the capital it locks up.
 * **The attestation is honest and live.** As for zXMR: one honest watcher per
   challenge window, and relayers pushing the window's headers
   ([fraud proofs](fraud-proofs.md)). If headers stall past `R`, payments made
@@ -112,7 +130,8 @@ apart can register from a fresh account.
 ## What it would take
 
 * A sale program: the terms, `Register` and `Claim`, and a deadline that
-  stall history can push back.
+  stall history can push back. Also the seller's bond, key image
+  registration and spend reports, which the vaults already have.
 * A reusable Monero attestation module and library, outside zXMR, offering:
   * relaying;
   * checking inclusion and confirmations;
