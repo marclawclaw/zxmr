@@ -220,10 +220,10 @@ jobs:
       - run: tools/install-monero.sh "$HOME/monero" && echo "$HOME/monero" >> "$GITHUB_PATH"
       - name: End to end through logosctl, on the sequencer
         env:
-          CATALOGS: https://raw.githubusercontent.com/fryorcraken/logos-modules/main/logos-repo.json
+          CATALOGS: https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json
           CATALOG_DOWNLOADS: >-
-            fryorcraken-modules:monero_wallet_core_module:0.0.1
-            fryorcraken-modules:lez_core:0.8.1
+            marclawclaw-modules:monero_wallet_core_module:0.0.1
+            marclawclaw-modules:lez_core:0.8.1
           PACKAGES: ""
           ZXMR_E2E_LEZ: "1"
           ZXMR_E2E_KEEP: "1"

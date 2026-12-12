@@ -33,7 +33,28 @@ work=$(cd "$work" && pwd)
 
 log() { printf '== lez-build %s: %s\n' "$piece" "$*" >&2; }
 
-have() { for f in "$@"; do [ -s "$out/$f" ] || return 1; done; log "present in $out"; }
+# What a piece is built from: the pins, and for this repository's pieces the
+# git trees they build (plus uncommitted changes there). A piece is rebuilt
+# when its stamp (OUT/.<piece>.stamp) differs.
+source_id() {
+  local tree
+  case $piece in
+    lez) echo "lez $LEZ_TAG" ;;
+    attestation) echo "attestation $ATTESTATION_TAG" ;;
+    tokens) echo "tokens $LEZ_PROGRAMS_REV" ;;
+    zxmr | smoke)
+      tree=$(git -C "$root" rev-parse HEAD:program HEAD:crates 2> /dev/null | tr '\n' ' ')
+      echo "$piece $ATTESTATION_TAG $tree $(git -C "$root" diff HEAD -- program crates 2> /dev/null | sha256sum | cut -c1-16)"
+      ;;
+  esac
+}
+stamp=$out/.$piece.stamp
+
+have() {
+  for f in "$@"; do [ -s "$out/$f" ] || return 1; done
+  [ "$(cat "$stamp" 2> /dev/null)" = "$(source_id)" ] || { log "outdated: rebuilding"; return 1; }
+  log "present in $out"
+}
 
 # clone <url> <ref> <dir>: a shallow checkout of a tag or a commit.
 clone() {
@@ -96,4 +117,5 @@ case $piece in
     exit 2
     ;;
 esac
+source_id > "$stamp"
 log "built into $out"
