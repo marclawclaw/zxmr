@@ -523,6 +523,8 @@ Item {
                 "monero_attestation_module.get_config", "monero_attestation_module.attestation",
                 "monero_attestation_module.suspicious_headers", "monero_attestation_module.disputes",
                 "monero_attestation_module.configure", "monero_attestation_module.challenge", "monero_attestation_module.place",
+                "monero_attestation_module.headers", "monero_attestation_module.push_headers",
+                "monero_attestation_module.relayer", "monero_attestation_module.stake",
                 "monero_node_module.get_node_config", "monero_node_module.set_node_config", "monero_node_module.get_info",
                 "monero_node_module.raw_json_rpc",
                 // The testnet oracle's group.
@@ -547,6 +549,8 @@ Item {
                 if (v && v.byArg !== undefined && v.answers) v = v.answers[String(args[v.byArg])]
                 if (method === "configure") v = null
                 if (v === undefined) return JSON.stringify({ ok: false, error: "not in the fixture" })
+                // A refusal, as the module answers one.
+                if (v && v.error !== undefined && Object.keys(v).length === 1) return JSON.stringify({ ok: false, error: v.error })
                 return JSON.stringify({ ok: true, result: v })
             }
         }
@@ -991,7 +995,9 @@ Item {
         function test_program_checks() {
             let view = loaded(top.loadFixture())
             view.show("relay")
-            compare(findChild(view, "attestationCheck").value, "Verified: reviewed build, immutable")
+            compare(findChild(view, "programCheckText").text, "Verified: reviewed build, immutable")
+            compare(findChild(view, "immutableField").value, "yes: its code can never be replaced")
+            compare(findChild(view, "imageIdField").value, "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72")
             view.show("market/1")
             compare(findChild(view, "marketCheck").text, "Verified: reviewed build, immutable")
 
@@ -1004,9 +1010,13 @@ Item {
             f.calls.verification.markets[0].ok = false
             f.calls.verification.markets[0].code = "other_attestation"
             f.calls.verification.markets[0].reason = "market 1 reads attestation b0b0, not 813a, the one monero_attestation_module verified"
+            // One view at a time: each one's reads would go on under the next.
+            view.destroy()
+            wait(0)
             view = loaded(f)
             view.show("relay")
-            compare(findChild(view, "attestationCheck").value, "Not verified: " + c.reason)
+            compare(findChild(view, "programCheckText").text, "Not verified: " + c.reason)
+            compare(findChild(view, "immutableField").value, "no: its deployer can replace its code")
             view.show("market/1")
             compare(findChild(view, "marketCheck").text, "Unverified: " + f.calls.verification.markets[0].reason)
 
@@ -1014,6 +1024,8 @@ Item {
             const old = top.loadFixture()
             delete old.calls.verification
             delete old.modules.monero_attestation_module.attestation.programCheck
+            view.destroy()
+            wait(0)
             view = loaded(old)
             view.show("market/1")
             compare(findChild(view, "marketCheck").text, "Not checked yet")
@@ -1027,6 +1039,9 @@ Item {
             att.attestation.config.pow = f.fraudProof.pow
             att.suspicious_headers = f.fraudProof.suspicious_headers
             att.disputes = f.fraudProof.disputes
+            att.headers = f.fraudProof.headers
+            att.relayer = f.fraudProof.relayer
+            att.stake = f.fraudProof.stake
             att.challenge = f.fraudProof.disputes[0]
             return f
         }
@@ -1063,12 +1078,13 @@ Item {
             view.client.calling.connect((m, a) => calls.push([m, a]))
             view.show("relay")
             tryVerify(() => view.client.moneroHeaders.length === 10, 2000)
-            tryVerify(() => Object.keys(view.client.placed).length === 4, 2000)
+            tryVerify(() => view.client.attestedHeights !== null, 2000)
             const range = calls.find(c => c[0] === "monero_node_module.raw_json_rpc")
             compare(range[1].slice(0, 2), ["regtest", "get_block_headers_range"])
             compare(JSON.parse(range[1][2]), { start_height: 3412081, end_height: 3412090 })
-            // place for the blocks below the tip's parent only, by their miner transactions.
-            compare(calls.filter(c => c[0] === "monero_attestation_module.place").length, 4)
+            // The attestation's side in one call; place is not needed.
+            compare(calls.find(c => c[0] === "monero_attestation_module.headers")[1], ["", 3412081, 3412090])
+            compare(calls.filter(c => c[0] === "monero_attestation_module.place").length, 0)
 
             const line = text => findChild(findChild(view, text), "lineText").text
             compare(line("moneroTipLine"), "Monero chain tip: 3,412,090, mined ")
@@ -1084,8 +1100,14 @@ Item {
             for (let i = 0; i < rows.count; ++i) states.push(rows.get(i).state)
             compare(states, ["pending", "pending", "pending", "pending", "match", "match", "match", "match", "match", "match"])
             compare(rows.get(0).stateText, "Not attested yet")
-            compare(rows.get(4).attested, "4 min ago")
-            compare(rows.get(5).attested, "Final")
+            compare(rows.get(0).lezHeight, "—")
+            compare(rows.get(4).lezHeight, "3,412,086")
+            compare(rows.get(4).attested, "included 4 min ago")
+            compare(rows.get(5).attested, "final")
+            // An Unchecked attestation records no relayer.
+            compare(rows.get(5).relayer, "—")
+            // Removed: the checkpoint, and the address network (Mainnet on regtest).
+            verify(!findChild(view, "programCard").visible === false)
 
             compare(line("forkDepthLine"), "Deepest reorg followed: 60 blocks")
             verify(findChild(view, "forkDepthLine").caption.indexOf("more than 60 blocks below the attested tip is never followed") > 0)
@@ -1094,8 +1116,11 @@ Item {
 
         // Rows the attestation, or a pending claim, disagrees with: red, and
         // a link to the claim's entry on Disputes.
+        // From a module without `headers` (before v0.3.4): each block placed
+        // through its miner transaction.
         function test_headers_flag_what_differs() {
             const f = fraudFixture()
+            delete f.modules.monero_attestation_module.headers
             // The attestation holds another block at 3,412,082.
             const h82 = f.modules.monero_node_module.raw_json_rpc.headers.find(h => h.height === 3412082)
             f.modules.monero_attestation_module.place.answers[h82.miner_tx_hash] = { error: "the attestation does not place it: UnknownBlock" }
@@ -1112,6 +1137,7 @@ Item {
             compare(at(3412088).claim, "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6")
             compare(at(3412089).stateText, "Claim off Monero's chain")
             compare(at(3412090).stateText, "Not final yet")
+            verify(view.client.attestedHeights === null)
             compare(findChild(view, "verificationLine").children[0].text, "Verified optimistically, by fraud proofs")
             verify(findChild(view, "verificationText").text.indexOf("Challenge window 1 h") === 0)
             // No gaps recorded: the section is not shown.
@@ -1125,6 +1151,33 @@ Item {
             const entry = findChild(view, "suspicious0")
             tryVerify(() => entry.visible && entry.focused, 1000)
             verify(!findChild(view, "suspicious1").focused)
+        }
+
+        // FraudProof through `headers`: claims in their window, ours marked,
+        // forged ones flagged with their relayer.
+        function test_headers_claims_and_relayers() {
+            const view = loaded(fraudFixture())
+            view.show("headers")
+            tryVerify(() => view.client.attestedHeights !== null && view.client.moneroHeaders.length === 10, 2000)
+            const rows = findChild(view, "headersTable").model
+            const at = height => { for (let i = 0; i < rows.count; ++i) if (rows.get(i).height === Z.group(String(height))) return rows.get(i) }
+            const us = view.client.attestationConfig.account
+            compare(at(3412090).state, "window")
+            compare(at(3412090).stateText, "In challenge window")
+            verify(at(3412090).ours)
+            compare(at(3412090).relayer, "us · " + Z.short(us))
+            compare(at(3412090).attested, "final in 59 min")
+            verify(at(3412090).attestedAt.indexOf("Claimed 20 s ago") === 0, at(3412090).attestedAt)
+            compare(at(3412090).lezHeight, "3,412,090")
+            // A forged claim beside ours: the forged one shows, and its relayer.
+            compare(at(3412088).state, "flagged")
+            compare(at(3412088).relayer, Z.short("6363636363636363636363636363636363636363636363636363636363636363"))
+            verify(!at(3412088).ours)
+            compare(at(3412088).claim, "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6")
+            compare(at(3412087).attested, "in dispute")
+            compare(at(3412086).state, "match")
+            compare(at(3412086).relayer, "—")
+            verify(!findChild(view, "headersGap") || !findChild(view, "headersGap").visible)
         }
 
         // Disputes: open ones, then past outcomes apart.
@@ -1384,6 +1437,106 @@ Item {
             compare(err.message, "no such method: oracle_status")
             verify(findChild(view, "oracleBanner").visible)
             verify(!findChild(view, "oracleNoFeeds").visible)
+        }
+
+        // Push missing headers by hand, up to Monero's tip by default: on an
+        // Unchecked attestation, submitted at once; the signing account
+        // marked as a hot wallet.
+        function test_push_headers_unchecked() {
+            const view = loaded(top.loadFixture())
+            view.show("headers")
+            const field = findChild(view, "pushHeightField")
+            tryVerify(() => field.text === "3412090", 2000)
+            compare(findChild(view, "hotTone").text, "Hot wallet")
+            verify(findChild(view, "hotText").text.indexOf("signs on its own") >= 0)
+            compare(findChild(view, "missingField").value, "4 blocks (attested 3,412,086, Monero 3,412,090)")
+            verify(!findChild(view, "stakeField").visible)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            field.text = "3412089"
+            findChild(view, "pushButton").clicked()
+            tryVerify(() => findChild(view, "pushDone").visible, 2000)
+            compare(calls.find(c => c[0] === "monero_attestation_module.push_headers")[1], [3412089])
+            compare(calls.filter(c => c[0] === "monero_attestation_module.stake").length, 0)
+            compare(findChild(view, "pushDone").text, "Submitted 5 headers, 3,412,087 to 3,412,091.")
+            // A height at or below the attested tip is not sent.
+            field.text = "3412086"
+            findChild(view, "pushButton").clicked()
+            verify(findChild(view, "pushError").text.indexOf("above the attested tip") >= 0)
+        }
+
+        // Under FraudProof: staking first, after the person confirms the amount.
+        function test_push_headers_stakes_first() {
+            const view = loaded(fraudFixture())
+            view.show("headers")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3412090" && view.client.standing !== null, 2000)
+            compare(findChild(view, "stakeField").value, "not staked: 3,200,000,000 native units to stake before the first claim")
+            verify(findChild(view, "hotText").text.indexOf("stake is at risk") >= 0)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            findChild(view, "pushButton").clicked()
+            const dialog = findChild(view, "pushCard").stakeDialog
+            tryVerify(() => dialog.opened, 2000)
+            verify(dialog.message.indexOf("3,200,000,000") >= 0, dialog.message)
+            compare(calls.length, 0, "nothing is sent before the person confirms")
+            dialog.rightActions[0].clicked()
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.push_headers"), 2000)
+            verify(calls.findIndex(c => c[0] === "monero_attestation_module.stake")
+                   < calls.findIndex(c => c[0] === "monero_attestation_module.push_headers"))
+            tryVerify(() => findChild(view, "pushDone").visible, 2000)
+            verify(findChild(view, "pushDone").text.indexOf("Claimed 5 headers") === 0)
+
+            // Automatic pushing: staking first too, then autoRelay on, the other settings kept.
+            calls.length = 0
+            findChild(view, "autoRelaySwitch").toggle()
+            findChild(view, "autoRelaySwitch").toggled()
+            tryVerify(() => dialog.opened, 2000)
+            dialog.rightActions[0].clicked()
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.configure"), 2000)
+            const cfg = JSON.parse(calls.find(c => c[0] === "monero_attestation_module.configure")[1][0])
+            compare(cfg.autoRelay, true)
+            compare(cfg.attestation, view.client.attestationConfig.attestation)
+        }
+
+        // A busy module (its duties worker holds what the call needs): said
+        // plainly, and Push stays there to try again.
+        function test_push_headers_busy() {
+            const f = top.loadFixture()
+            f.modules.monero_attestation_module.push_headers = { error: "busy: the duties are running" }
+            const view = loaded(f)
+            view.show("headers")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3412090", 2000)
+            findChild(view, "pushButton").clicked()
+            tryVerify(() => findChild(view, "pushError").visible, 2000)
+            compare(findChild(view, "pushError").text, "Your node is busy with its duties right now; nothing was sent. Try again in a few seconds.")
+            verify(findChild(view, "pushButton").enabled)
+        }
+
+        // With autoRelay on, pushing by hand is not offered, and says why.
+        function test_push_headers_blocked_while_automatic() {
+            const f = top.loadFixture()
+            f.modules.monero_attestation_module.get_config.autoRelay = true
+            const view = loaded(f)
+            view.show("headers")
+            tryVerify(() => findChild(view, "pushBlocked").visible, 2000)
+            compare(findChild(view, "pushBlocked").text, "Automatic pushing is on: your node pushes the headers itself.")
+            verify(!findChild(view, "pushButton").enabled)
+            verify(findChild(view, "autoRelaySwitch").checked)
+        }
+
+        // The watcher toggle sets the module's autoWatch.
+        function test_watch_toggle() {
+            const view = loaded(fraudFixture())
+            view.show("disputes")
+            const sw = findChild(view, "autoWatchSwitch")
+            tryVerify(() => sw.visible, 2000)
+            verify(!sw.checked)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            sw.toggle()
+            sw.toggled()
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.configure"), 2000)
+            compare(JSON.parse(calls.find(c => c[0] === "monero_attestation_module.configure")[1][0]).autoWatch, true)
         }
 
         // A click on a field focuses its editor, and keys typed then land in

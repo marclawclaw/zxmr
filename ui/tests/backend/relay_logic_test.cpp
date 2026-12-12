@@ -90,6 +90,16 @@ private slots:
         const Call place = read(kAtt, QStringLiteral("place"), QStringLiteral("[\"\", \"%1\"]").arg(kTx));
         QVERIFY2(place.error.isEmpty(), qPrintable(place.error));
         QCOMPARE(place.args.at(1).toString(), kTx);
+        // What the attestation holds at the last heights; pushing headers by hand.
+        const Call hs = read(kAtt, QStringLiteral("headers"), QStringLiteral("[\"\", 3412081, 3412090]"));
+        QVERIFY2(hs.error.isEmpty(), qPrintable(hs.error));
+        QCOMPARE(hs.args.at(2).toULongLong(), 3412090ULL);
+        const Call push = read(kAtt, QStringLiteral("push_headers"), QStringLiteral("[3412090]"));
+        QVERIFY2(push.error.isEmpty(), qPrintable(push.error));
+        QCOMPARE(push.args.at(0).toULongLong(), 3412090ULL);
+        QVERIFY(!read(kAtt, QStringLiteral("push_headers"), QStringLiteral("[-1]")).error.isEmpty());
+        QVERIFY(read(kAtt, QStringLiteral("relayer"), QStringLiteral("[\"\", \"\"]")).error.isEmpty());
+        QVERIFY(read(kAtt, QStringLiteral("stake"), QStringLiteral("[]")).error.isEmpty());
         const Call range = read(kNode, QStringLiteral("raw_json_rpc"),
                                 QStringLiteral("[\"regtest\", \"get_block_headers_range\", "
                                                "\"{\\\"start_height\\\":3412081,\\\"end_height\\\":3412090}\"]"));
@@ -162,6 +172,8 @@ private slots:
             {kZxmr, QStringLiteral("justify_spend")},
             {kZxmr, QStringLiteral("get")},                     // real, but not one the view makes
             {kAtt, QStringLiteral("relay")},
+            {kAtt, QStringLiteral("unstake")},                  // not offered yet
+            {kAtt, QStringLiteral("withdraw")},
             {kNode, QStringLiteral("generateblocks")},
             {QStringLiteral("lez_core"), QStringLiteral("open")},
             // lez_core is read only here: it never creates accounts, signs or sends.
