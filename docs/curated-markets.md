@@ -247,9 +247,18 @@ A curator, and an operator before registering a vault, checks:
 
 1. **The code.** The program's image id, from LEZ's program loader (the
    program header holds it), matches a build of reviewed source; the header
-   is **immutable**. LEZ v0.4.1 lets a program be deployed immutable but gives
-   other programs no way to check it, so the bridge records the image id as
-   declared and cannot enforce it: check it yourself.
+   is **immutable**. You check this off-chain, and anyone can re-check it at
+   any time: the header (image id and immutable flag) is the program
+   loader's actor state on the program's account, readable through the
+   node's account read. The bridge cannot check it on-chain yet, so it
+   records the image id as you declare it: LEZ v0.4.1's program loader has
+   `AssertMutable`, a message any program can send to fail unless a header
+   is mutable, but no counterpart such as `AssertHeader { image_id,
+   immutable: true }` that fails unless the header has that image id and is
+   immutable. With one, the bridge would send it in the market-opening
+   transaction (loader messages run only in public execution, and opening a
+   market is public). The fix is that one-message addition to LEZ's
+   program loader, not a node API change.
 2. **No admin.** The program has no owner and no parameter anyone can change:
    everything is fixed at `Initialize`. (The zXMR attestation program has
    none.)

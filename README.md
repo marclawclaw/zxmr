@@ -551,39 +551,30 @@ one only when built with its `devnet` feature.
 
 The design is in
 [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#how-headers-are-verified-optimistically-with-fraud-proofs),
-where the attestation program lives. A Monero header zone is the
-alternative considered. Either is a different attestation program, which a
-curator names when opening a market, and neither changes the bridge.
+where the attestation program lives: claims on a stake, a challenge
+window, a bisection of the header's RandomX computation (written as a step
+machine) down to one step the program checks, and the loser's stake or
+bond forfeited. Its attacks and stages are in
+[its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.3.0/docs/fraud-proofs.md);
+which of its messages to send privately, in [docs/gas.md](docs/gas.md).
 
-* **Alternative, path 1: a Monero header zone.** A zone on the Logos blockchain whose
-  sequencers check RandomX natively sends the headers it accepts to an
-  attestation program on LEZ. Markets on it trust the zone's sequencers; a
-  market's `exposure_cap` is its main defence. **Blocked** until cross-zone
-  messaging is back in LEZ: it was removed in
-  [logos-execution-zone#1147](https://github.com/logos-blockchain/logos-execution-zone/pull/1147)
-  and is being redesigned.
-* **The design, path 2: optimistic headers with fraud proofs.** A
-  header is accepted on a bond and becomes final if nobody disputes it within
-  a challenge window; a dispute bisects its RandomX computation, written as a
-  step machine, down to one step that the program checks. One honest, funded
-  watcher that LEZ does not censor is enough. The design, its attacks and
-  stages are in [its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.3.0/docs/fraud-proofs.md); which of its messages to send
-  privately, in [docs/gas.md](docs/gas.md).
+**How the bridge sees it.** A market names its attestation like any other
+program. The attestation shows markets only final headers, so a dispute
+holds its tip back, and a tip that lags pauses the market's deadlines like
+any other stall, through the stall history the attestation keeps.
 
-| | Path 1: header zone | Path 2: fraud proofs |
-|---|---|---|
-| Who must be honest | The Monero zone's sequencers (and LEZ's, as always) | One online watcher with a bond (and LEZ's sequencers not censoring it) |
-| A lie | Visible to anyone, punishable by nobody | Disproved on LEZ, liar loses its bond |
-| Delay a header adds | Delivery from the zone | Its challenge window, longer if disputed |
-| Who can relay | The zone's sequencers | Anyone, on a bond |
-| Needs from Logos | Cross-zone messaging into LEZ (removed, being redesigned): **blocked** | Nothing |
-| Main defence of a market | `exposure_cap` below the cost of corrupting the zone | Watchers and LEZ's censorship resistance |
-
-**How the bridge sees it.** A market names either attestation like any
-other. The attestation shows markets only final headers, so a dispute holds
-its tip back, and a tip that lags pauses the market's deadlines like any
-other stall, through the stall history the attestation keeps. The two paths
-combine: the zone can be the submitter in path 2.
+**A potential alternative: a Monero header zone.** Not the current
+implementation, and not being built: a zone on the Logos blockchain whose
+sequencers check RandomX natively would send the headers it accepts to an
+attestation program on LEZ. It needs cross-zone messaging into LEZ, removed
+in
+[logos-execution-zone#1147](https://github.com/logos-blockchain/logos-execution-zone/pull/1147)
+and being redesigned, and markets on it would trust the zone's sequencers,
+with `exposure_cap` as their main defence. It would be cheaper per header
+and add no challenge window; see
+[logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation#a-potential-alternative-a-monero-header-zone)
+for what would make it worth revisiting. It would be another attestation
+program a curator names, and would not change the bridge.
 
 ## Costs
 
@@ -848,10 +839,10 @@ flowchart LR
 The program runs `zxmr-core`, which returns token effects for the program to
 execute and checks Monero evidence through `monero-lightclient` against the chain
 state of the market's attestation program, which it checks in the same
-transaction. Checking the proof of work is left to the attestation program,
-through a header zone or fraud proofs (see
+transaction. Checking the proof of work is left to the attestation program, which
+verifies it optimistically, by fraud proofs (see
 [how Monero is verified](#how-monero-is-verified-optimistically-with-fraud-proofs)); the light client is the
-logic both run.
+logic it runs.
 
 ### Choices the design left open
 
@@ -1091,9 +1082,15 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
   the module's end-to-end run cover a full deposit (`ProveDeposit`,
   `RegisterDepositKeyImage`, zXMR minted) and stakes, collateral and bonds in
   and out, and the program tests cover burning on an emulated token program.
-* A way for a program to check another program's image id and immutability
-  on LEZ: the bridge records the attestation's image id as the curator
-  declared it.
+* The on-chain check of the attestation's image id: the bridge records it
+  as the curator declared it. The curator checks it off-chain before
+  opening a market, and anyone can re-check it: the program header (image
+  id and immutable flag) is the program loader's actor state on the
+  program's account, readable through the node's account read. On-chain,
+  LEZ v0.4.1's program loader has `AssertMutable` but no counterpart such as
+  `AssertHeader { image_id, immutable: true }`, which the bridge would send
+  in the (public) market-opening transaction. The fix is that one-message
+  addition to LEZ's program loader, not a node API change.
 * The app against a live bridge: Basecamp loads the app and the module
   together, but the screens are tested against a fixture, and owner and
   curator actions are listed, not offered.
