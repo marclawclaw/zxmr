@@ -1,0 +1,237 @@
+import QtQuick
+import QtQuick.Layouts
+
+import Logos.Theme
+import Logos.Controls
+
+import "Zxmr.js" as Z
+
+// Use · a market: choose an operator, then mint.
+Page {
+    id: page
+
+    required property ZxmrClient client
+    property int marketId: -1
+    signal depositRequested(int id)
+
+    readonly property var market: marketId >= 0 ? client.market(marketId) : null
+    readonly property var vaults: market ? client.marketVaults(marketId).filter(v => Z.tag(v.status) === "Active") : []
+    property int picked: -1
+    readonly property var vault: {
+        for (const v of vaults) if (Z.num(v.id) === picked) return v
+        return null
+    }
+    readonly property string symbol: market ? client.symbolOf(market.id) : ""
+
+    readonly property string amountPico: Z.parseXmr(amountField.text) || ""
+    readonly property var quote: vault && market && amountPico !== "" ? Z.depositQuote(amountPico, vault, market) : null
+    property string sendError: ""
+    property bool sending: false
+
+    onMarketIdChanged: { picked = -1; sendError = ""; pickFirst() }
+    onVaultsChanged: if (picked < 0) pickFirst()
+    function pickFirst() {
+        for (const v of vaults) if (Z.vaultOpen(v)) { picked = Z.num(v.id); return }
+    }
+
+    canGoBack: true
+    backText: qsTr("Markets")
+    title: market ? qsTr("Market %1 · %2").arg(market.id).arg(symbol) : qsTr("Market")
+    subtitle: market ? qsTr("Curated by %1 · Monero %2").arg(client.nameOf(market.curator)).arg(market.source.network) : ""
+
+    function priceLine(index) {
+        const p = Z.priceOf(market, index)
+        if (!p) return qsTr("no price yet")
+        const age = client.now - Z.num(p.updated_at)
+        const stale = age > Z.num(market.params.max_price_age)
+        return qsTr("%1 per XMR, %2 old%3").arg(client.collateral(market, index, p.collateral_per_xmr))
+                   .arg(Z.duration(age)).arg(stale ? qsTr(" (stale: deposits wait for a new price)") : "")
+    }
+
+    // The market's terms, as the mock's header row.
+    Flow {
+        Layout.fillWidth: true
+        spacing: Theme.spacing.large
+        visible: page.market !== null
+
+        Repeater {
+            model: page.market ? [
+                [qsTr("Curator fee"), Z.bps(page.market.params.curator_fee_bps)],
+                [qsTr("Secure ratio"), page.market.collaterals.map(c => Z.bps(c.spec.secure_ratio_bps) + " " + Z.tokenLabel(c.spec.token, page.client.tokenMeta)).join(" · ")],
+                [qsTr("First-loss stake"), page.client.collateral(page.market, page.market.stake_index, page.market.stake)],
+                [qsTr("Price"), page.priceLine(page.vault ? page.vault.collateral_index : 0)],
+                [qsTr("Minimum"), Z.xmr(page.market.params.min_amount) + " XMR"],
+                [qsTr("Confirmations"), String(page.market.params.min_confirmations)]
+            ] : []
+            delegate: ColumnLayout {
+                required property var modelData
+                spacing: 2
+                LogosText { text: modelData[0]; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
+                LogosText { text: modelData[1]; font.weight: Theme.typography.weightMedium }
+            }
+        }
+    }
+
+    GridLayout {
+        Layout.fillWidth: true
+        columns: page.width >= 1000 ? 2 : 1
+        columnSpacing: Theme.spacing.large
+        rowSpacing: Theme.spacing.large
+
+        Card {
+            Layout.alignment: Qt.AlignTop
+            title: qsTr("Choose an operator")
+            note: qsTr("Every operator mints the same %1. The operator you pick only changes your fees, your bond, and whose collateral pays you if it fails to register your deposit.").arg(page.symbol)
+
+            LogosText {
+                visible: page.vaults.length === 0
+                text: qsTr("No vault in this market yet.")
+                color: Theme.palette.textSecondary
+            }
+
+            Repeater {
+                model: page.vaults
+                delegate: Rectangle {
+                    id: op
+                    required property var modelData
+                    readonly property var v: modelData
+                    readonly property bool open: Z.vaultOpen(v)
+                    readonly property bool chosen: Z.num(v.id) === page.picked
+                    readonly property real ratio: Z.vaultRatio(v, page.market) ?? NaN
+                    objectName: "operator" + v.id
+                    Layout.fillWidth: true
+                    implicitHeight: opRow.implicitHeight + 2 * Theme.spacing.medium
+                    radius: Theme.spacing.radiusMedium
+                    color: Theme.palette.surfaceRaised
+                    border.width: chosen ? 2 : Theme.size.borderWidth
+                    border.color: chosen ? Theme.palette.primary : Theme.palette.borderHairline
+                    opacity: open ? 1 : 0.55
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: op.open
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.picked = Z.num(op.v.id)
+                    }
+
+                    GridLayout {
+                        id: opRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: Theme.spacing.medium
+                        columns: page.width >= 700 ? 5 : 2
+                        columnSpacing: Theme.spacing.large
+                        rowSpacing: Theme.spacing.small
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 3
+                            spacing: 2
+                            LogosText { text: page.client.nameOf(op.v.operator); font.weight: Theme.typography.weightMedium }
+                            LogosText {
+                                text: qsTr("Vault %1 · %2").arg(op.v.id).arg(page.client.collateralName(page.market, op.v.collateral_index))
+                                      + (op.v.exit ? qsTr(" · leaving") : !op.v.accepting_deposits ? qsTr(" · not taking deposits") : "")
+                                color: Theme.palette.textTertiary
+                                font.pixelSize: Theme.typography.secondaryText
+                            }
+                        }
+                        Repeater {
+                            model: [
+                                [qsTr("Operator fee"), Z.bps(op.v.terms.operator_fee_bps), Theme.palette.text],
+                                [qsTr("Bond"), Z.bps(op.v.terms.bond_bps), Theme.palette.text],
+                                [qsTr("Collateral ratio"), Z.ratioText(op.ratio),
+                                 isNaN(op.ratio) ? Theme.palette.textSecondary
+                                 : op.ratio * 10000 < Z.num(page.market.collaterals[op.v.collateral_index].spec.liquidation_ratio_bps) ? Theme.palette.error
+                                 : op.ratio * 10000 < Z.num(page.market.collaterals[op.v.collateral_index].spec.secure_ratio_bps) ? Theme.palette.warning
+                                 : Theme.palette.success],
+                                [qsTr("Free capacity"), op.open ? Z.xmr(Z.vaultCapacity(op.v, page.market), 1) + " XMR" : qsTr("Closed"), Theme.palette.text]
+                            ]
+                            delegate: ColumnLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 2
+                                spacing: 2
+                                LogosText { text: modelData[0]; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
+                                LogosText { text: modelData[1]; color: modelData[2] }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card {
+            id: mint
+            objectName: "mintCard"
+            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: page.width >= 1000 ? 400 : -1
+            Layout.maximumWidth: page.width >= 1000 ? 400 : -1
+            title: page.vault ? qsTr("Mint with %1").arg(page.client.nameOf(page.vault.operator)) : qsTr("Mint")
+            note: qsTr("The bond comes back, less both fees, once your payment is proven. If you never pay, the operator keeps it.")
+
+            LogosText { text: qsTr("Amount of XMR"); color: Theme.palette.textSecondary }
+            LogosTextField {
+                id: amountField
+                objectName: "amountField"
+                Layout.fillWidth: true
+                placeholderText: "2.5"
+                text: page.client.fixtureMode && page.client.extras.mintAmount ? page.client.extras.mintAmount : ""
+            }
+
+            Repeater {
+                model: page.quote ? [
+                    [qsTr("Bond locked now"), page.client.collateral(page.market, page.vault.collateral_index, page.quote.bond)],
+                    [qsTr("Operator fee (%1)").arg(Z.bps(page.vault.terms.operator_fee_bps)), page.client.collateral(page.market, page.vault.collateral_index, page.quote.fee)],
+                    [qsTr("Curator fee (%1)").arg(Z.bps(page.market.params.curator_fee_bps)), page.client.collateral(page.market, page.vault.collateral_index, page.quote.curatorFee)],
+                    [qsTr("Pay within"), Z.duration(page.market.params.deposit_period)],
+                    [qsTr("You receive"), Z.xmr(page.amountPico, 12) + " " + page.symbol]
+                ] : []
+                delegate: Field {
+                    required property var modelData
+                    label: modelData[0]
+                    value: modelData[1]
+                    labelWidth: 160
+                }
+            }
+            LogosText {
+                Layout.fillWidth: true
+                visible: page.vault !== null && page.amountPico !== "" && page.quote === null
+                text: qsTr("This collateral has no price yet, so no deposit can be quoted or taken.")
+                color: Theme.palette.warning
+                wrapMode: Text.Wrap
+            }
+
+            LogosText {
+                Layout.fillWidth: true
+                visible: page.sendError !== ""
+                text: page.sendError
+                color: Theme.palette.error
+                wrapMode: Text.Wrap
+            }
+
+            LogosButton {
+                objectName: "reserveButton"
+                Layout.fillWidth: true
+                variant: LogosButton.Variant.Primary
+                text: page.sending ? qsTr("Reserving…") : qsTr("Reserve capacity and get address")
+                enabled: !page.sending && page.vault !== null && page.amountPico !== "" && page.amountPico !== "0"
+                onClicked: {
+                    page.sending = true
+                    page.sendError = ""
+                    page.client.submit("request_deposit", {
+                        op: "request_deposit",
+                        vault: Z.num(page.vault.id),
+                        amount: page.amountPico,
+                        terms: page.vault.terms,
+                        curator_fee_bps: Z.num(page.market.params.curator_fee_bps)
+                    }, ["amount"], function (err, result) {
+                        page.sending = false
+                        if (err) { page.sendError = err; return }
+                        page.depositRequested(Z.num(result && result.id !== undefined ? result.id : -1))
+                    })
+                }
+            }
+        }
+    }
+}

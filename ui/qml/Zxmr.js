@@ -1,0 +1,518 @@
+.pragma library
+
+// What the view needs from zxmr_module's JSON, with nothing of Qt in it so
+// the tests can call it directly.
+//
+// Records come from `get(kind, id)` as serde's JSON of zxmr_core's types:
+// accounts and hashes are arrays of 32 numbers, enums are externally tagged
+// (`"Active"`, `{ "AwaitingPayment": { "deadline": … } }`), amounts are
+// numbers (piconero, u64; collateral, u128) except the few the module sends
+// as decimal strings. JavaScript reads numbers as doubles: exact to 2^53, so
+// collateral above that is shown rounded (README, "Gaps").
+
+var PICONERO = 1e12
+var DECIMALS = 12
+
+// ── Module replies ──────────────────────────────────────────────────────
+
+// A reply from logos.callModuleAsync: the bridge's JSON of what the module
+// returned. zxmr_module returns a JSON string, `{ ok, result | error }`, so
+// that string arrives JSON-encoded once more. The bridge's own failures are
+// `{ error, module?, method?, message? }`; a C++ module's LogosResult is
+// `{ success, value, error }`.
+function unwrap(payload) {
+    var v = payload
+    try {
+        if (typeof v === "string") v = JSON.parse(v)
+        if (typeof v === "string") v = JSON.parse(v)
+    } catch (e) {
+        return { error: "unreadable reply: " + String(payload).slice(0, 200), result: null }
+    }
+    if (v === null || typeof v !== "object") return { error: null, result: v }
+    if (v.ok === true) return { error: null, result: v.result === undefined ? null : v.result }
+    if (v.ok === false) return { error: errorText(v.error), result: null }
+    if (v.success === true) return { error: null, result: v.value === undefined ? null : v.value }
+    if (v.success === false) return { error: errorText(v.error), result: null }
+    if (v.error !== undefined) {
+        var e = errorText(v.error)
+        if (v.message) e += ": " + v.message
+        return { error: e, result: null }
+    }
+    return { error: null, result: v }
+}
+
+function errorText(e) {
+    if (e === undefined || e === null) return "failed"
+    return typeof e === "string" ? e : JSON.stringify(e)
+}
+
+// An instruction as the JSON `submit` takes. `raw` names fields whose value
+// is a decimal string to be written as a JSON number, digit for digit (a
+// double would round piconero above 2^53).
+function instructionJson(ix, raw) {
+    var marked = {}
+    for (var k in ix) marked[k] = ix[k]
+    var names = raw || []
+    for (var i = 0; i < names.length; ++i) marked[names[i]] = "@@raw" + i + "@@"
+    var s = JSON.stringify(marked)
+    for (var j = 0; j < names.length; ++j) {
+        var digits = String(ix[names[j]])
+        if (!/^[0-9]+$/.test(digits)) throw new Error(names[j] + " is not a whole number")
+        s = s.replace('"@@raw' + j + '@@"', digits)
+    }
+    return s
+}
+
+// ── Bytes, hex, accounts ────────────────────────────────────────────────
+
+function hex(v) {
+    if (v === undefined || v === null) return ""
+    if (typeof v === "string") return v.replace(/^0x/, "").toLowerCase()
+    var s = ""
+    for (var i = 0; i < v.length; ++i) s += (v[i] < 16 ? "0" : "") + (v[i] & 255).toString(16)
+    return s
+}
+
+function bytesOfHex(h) {
+    h = hex(h)
+    if (h.length % 2 !== 0 || /[^0-9a-f]/.test(h)) throw new Error("not hex")
+    var out = []
+    for (var i = 0; i < h.length; i += 2) out.push(parseInt(h.substr(i, 2), 16))
+    return out
+}
+
+function bytesOfText(s) {
+    var out = []
+    for (var i = 0; i < s.length; ++i) {
+        var c = s.charCodeAt(i)
+        if (c < 0x80) out.push(c)
+        else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63))
+        else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
+    }
+    return out
+}
+
+// `abcd…wxyz`, as the mocks write accounts.
+function short(v, n) {
+    var h = hex(v)
+    var k = n || 4
+    return h.length <= 2 * k + 1 ? h : h.slice(0, k) + "…" + h.slice(-k)
+}
+
+function sameAccount(a, b) {
+    var x = hex(a), y = hex(b)
+    return x !== "" && x === y
+}
+
+// ── Enums ───────────────────────────────────────────────────────────────
+
+// The variant of an externally tagged enum: `"Active"` or `{ "Liquidated": … }`.
+function tag(v) {
+    if (v === undefined || v === null) return ""
+    if (typeof v === "string") return v
+    var keys = Object.keys(v)
+    return keys.length ? keys[0] : ""
+}
+
+function body(v) {
+    if (v === undefined || v === null || typeof v === "string") return ({})
+    var t = tag(v)
+    return t !== "" && v[t] !== null && typeof v[t] === "object" ? v[t] : ({})
+}
+
+// ── Amounts ─────────────────────────────────────────────────────────────
+
+function num(v) {
+    if (v === undefined || v === null || v === "") return 0
+    return typeof v === "number" ? v : Number(v)
+}
+
+function group(intDigits) {
+    return intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+}
+
+// Piconero as XMR, exact (a decimal string or a safe integer), with every
+// digit: what a payer must send.
+function xmrExact(p) {
+    var s = typeof p === "string" ? p.replace(/^0+(?=\d)/, "") : Math.round(num(p)).toString()
+    if (!/^[0-9]+$/.test(s)) return "?"
+    while (s.length <= DECIMALS) s = "0" + s
+    return group(s.slice(0, s.length - DECIMALS)) + "." + s.slice(s.length - DECIMALS)
+}
+
+// Piconero as XMR for reading: at most `digits` decimals, trailing zeros cut.
+function xmr(p, digits) {
+    var d = digits === undefined ? 4 : digits
+    var x = num(p) / PICONERO
+    var s = x.toFixed(d)
+    if (s.indexOf(".") >= 0) s = s.replace(/0+$/, "").replace(/\.$/, "")
+    var parts = s.split(".")
+    return group(parts[0]) + (parts.length > 1 ? "." + parts[1] : "")
+}
+
+// "2.5" → "2500000000000" (piconero, a decimal string); null if it isn't
+// an amount of XMR.
+function parseXmr(text) {
+    var t = String(text || "").trim().replace(/,/g, "")
+    var m = /^([0-9]*)(?:\.([0-9]*))?$/.exec(t)
+    if (!m || (m[1] === "" && (m[2] === undefined || m[2] === ""))) return null
+    var frac = m[2] || ""
+    if (frac.length > DECIMALS) return null
+    while (frac.length < DECIMALS) frac += "0"
+    var s = ((m[1] || "") + frac).replace(/^0+(?=\d)/, "")
+    // u64
+    if (s.length > 20 || (s.length === 20 && s > "18446744073709551615")) return null
+    return s
+}
+
+function bps(b) {
+    var x = num(b) / 100
+    return (Math.round(x * 100) / 100).toString() + "%"
+}
+
+function ratioText(r) {
+    if (r === null || r === undefined || !isFinite(r)) return "—"
+    return Math.round(r * 100) + "%"
+}
+
+// Collateral (raw units of `token`) for reading. `meta` is what the view
+// knows of the token, `{ symbol, decimals }`, or nothing: no call names a
+// collateral token's symbol or decimals yet (README, "Gaps").
+function units(v, meta) {
+    var n = num(v)
+    if (meta && meta.decimals !== undefined) {
+        var x = n / Math.pow(10, meta.decimals)
+        var s = x.toFixed(x >= 1000 ? 0 : 2)
+        var parts = s.split(".")
+        return group(parts[0]) + (parts.length > 1 ? "." + parts[1] : "") + (meta.symbol ? " " + meta.symbol : "")
+    }
+    var str = typeof v === "string" ? v : (n >= 1e21 ? n.toExponential(3) : Math.round(n).toString())
+    return (/^[0-9]+$/.test(str) ? group(str) : str) + " units"
+}
+
+function tokenLabel(token, metas) {
+    var m = metas ? metas[hex(token)] : null
+    return m && m.symbol ? m.symbol : "token " + short(token)
+}
+
+// ── Time ────────────────────────────────────────────────────────────────
+
+// A span in milliseconds (the program's clock counts 1000 units a second).
+function duration(ms) {
+    var s = Math.max(0, Math.round(num(ms) / 1000))
+    var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60)
+    if (d >= 2) return d + " days" + (h ? " " + h + " h" : "")
+    if (d === 1) h += 24
+    if (h > 0) return h + " h" + (m ? " " + m + " min" : "")
+    if (m > 0) return m + " min"
+    return s + " s"
+}
+
+// "in 3 h" / "3 h ago", from `now` (ms).
+function relative(when, now) {
+    var dt = num(when) - num(now)
+    return dt >= 0 ? "in " + duration(dt) : duration(-dt) + " ago"
+}
+
+// ── The bridge's arithmetic, as zxmr_core does it ───────────────────────
+
+// A collateral's price, or null: `{ collateral_per_xmr, updated_at }`.
+function priceOf(market, index) {
+    var c = market && market.collaterals ? market.collaterals[index] : null
+    return c && c.price ? c.price : null
+}
+
+// The value of `piconero` at `price` collateral units per XMR.
+function value(piconero, price) {
+    return price ? num(piconero) * num(price.collateral_per_xmr) / PICONERO : null
+}
+
+function vaultObligations(v) {
+    return num(v.issued) + num(v.to_be_issued) + num(v.to_be_redeemed)
+}
+
+function vaultOwed(v) {
+    return vaultObligations(v) - num(v.unpaid)
+}
+
+function vaultLiable(v) {
+    return vaultOwed(v) + num(v.to_be_received)
+}
+
+function vaultCommitted(v) {
+    return vaultObligations(v) + num(v.to_be_received)
+}
+
+// Collateral over what the vault is liable for, at the market's price.
+function vaultRatio(v, market) {
+    var price = priceOf(market, v.collateral_index)
+    var owed = value(vaultLiable(v), price)
+    if (owed === null) return null
+    return owed > 0 ? num(v.collateral) / owed : Infinity
+}
+
+// How much more a vault can take, in piconero: under its operator's cap and
+// under what its collateral secures at the market's price. The market's stake
+// and exposure cap bound it further; the program checks those.
+function vaultCapacity(v, market) {
+    var approval = market && market.approvals ? market.approvals[hex(v.operator)] : null
+    var cap = approval ? num(approval.cap) : 0
+    var byCap = cap - vaultCommitted(v)
+    var c = market && market.collaterals ? market.collaterals[v.collateral_index] : null
+    var price = c ? c.price : null
+    if (!price || !c) return Math.max(0, byCap)
+    var secured = num(v.collateral) * PICONERO * 10000 / (num(c.spec.secure_ratio_bps) * num(price.collateral_per_xmr))
+    return Math.max(0, Math.min(byCap, secured - vaultCommitted(v)))
+}
+
+function vaultOpen(v) {
+    return tag(v.status) === "Active" && v.accepting_deposits === true && !v.exit
+}
+
+// What a deposit of `piconero` into `v` locks and charges, in its
+// collateral's units: as RequestDeposit computes it.
+function depositQuote(piconero, v, market) {
+    var price = priceOf(market, v.collateral_index)
+    var worth = value(piconero, price)
+    if (worth === null) return null
+    return {
+        worth: worth,
+        bond: Math.ceil(worth * num(v.terms.bond_bps) / 10000),
+        fee: Math.floor(worth * num(v.terms.operator_fee_bps) / 10000),
+        curatorFee: Math.floor(worth * num(market.params.curator_fee_bps) / 10000)
+    }
+}
+
+// Collateral and stake over supply, each at its own price; null without one.
+function marketBacking(market, vaults) {
+    var supply = num(market.supply)
+    var total = 0
+    for (var i = 0; i < vaults.length; ++i) {
+        var v = vaults[i]
+        if (tag(v.status) !== "Active") continue
+        var p = priceOf(market, v.collateral_index)
+        if (!p) return null
+        total += num(v.collateral) * PICONERO / num(p.collateral_per_xmr)
+    }
+    var sp = priceOf(market, market.stake_index)
+    if (!sp) return null
+    total += num(market.stake) * PICONERO / num(sp.collateral_per_xmr)
+    return supply > 0 ? total / supply : Infinity
+}
+
+// ── Keccak-256 (Monero's cn_fast_hash: the original Keccak padding) ─────
+
+var RC = [
+    [0x00000001, 0x00000000], [0x00008082, 0x00000000], [0x0000808a, 0x80000000], [0x80008000, 0x80000000],
+    [0x0000808b, 0x00000000], [0x80000001, 0x00000000], [0x80008081, 0x80000000], [0x00008009, 0x80000000],
+    [0x0000008a, 0x00000000], [0x00000088, 0x00000000], [0x80008009, 0x00000000], [0x8000000a, 0x00000000],
+    [0x8000808b, 0x00000000], [0x0000008b, 0x80000000], [0x00008089, 0x80000000], [0x00008003, 0x80000000],
+    [0x00008002, 0x80000000], [0x00000080, 0x80000000], [0x0000800a, 0x00000000], [0x8000000a, 0x80000000],
+    [0x80008081, 0x80000000], [0x00008080, 0x80000000], [0x80000001, 0x00000000], [0x80008008, 0x80000000]
+]
+// Rotation of lane x + 5y.
+var ROT = [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14]
+
+function rotl(lo, hi, n) {
+    if (n === 0) return [lo, hi]
+    if (n >= 32) { var t = lo; lo = hi; hi = t; n -= 32 }
+    if (n === 0) return [lo, hi]
+    return [((lo << n) | (hi >>> (32 - n))) >>> 0, ((hi << n) | (lo >>> (32 - n))) >>> 0]
+}
+
+function keccakF(s) {
+    var c = new Array(10), b = new Array(50)
+    for (var round = 0; round < 24; ++round) {
+        var x, y, i
+        for (x = 0; x < 5; ++x) {
+            c[2 * x] = s[2 * x] ^ s[2 * x + 10] ^ s[2 * x + 20] ^ s[2 * x + 30] ^ s[2 * x + 40]
+            c[2 * x + 1] = s[2 * x + 1] ^ s[2 * x + 11] ^ s[2 * x + 21] ^ s[2 * x + 31] ^ s[2 * x + 41]
+        }
+        for (x = 0; x < 5; ++x) {
+            var n1 = (x + 1) % 5, p1 = (x + 4) % 5
+            var r = rotl(c[2 * n1] >>> 0, c[2 * n1 + 1] >>> 0, 1)
+            var dlo = c[2 * p1] ^ r[0], dhi = c[2 * p1 + 1] ^ r[1]
+            for (y = 0; y < 5; ++y) {
+                s[2 * (x + 5 * y)] ^= dlo
+                s[2 * (x + 5 * y) + 1] ^= dhi
+            }
+        }
+        for (x = 0; x < 5; ++x) {
+            for (y = 0; y < 5; ++y) {
+                i = x + 5 * y
+                var rr = rotl(s[2 * i] >>> 0, s[2 * i + 1] >>> 0, ROT[i])
+                var j = y + 5 * ((2 * x + 3 * y) % 5)
+                b[2 * j] = rr[0]
+                b[2 * j + 1] = rr[1]
+            }
+        }
+        for (y = 0; y < 5; ++y) {
+            for (x = 0; x < 5; ++x) {
+                i = x + 5 * y
+                var i1 = (x + 1) % 5 + 5 * y, i2 = (x + 2) % 5 + 5 * y
+                s[2 * i] = b[2 * i] ^ (~b[2 * i1] & b[2 * i2])
+                s[2 * i + 1] = b[2 * i + 1] ^ (~b[2 * i1 + 1] & b[2 * i2 + 1])
+            }
+        }
+        s[0] ^= RC[round][0]
+        s[1] ^= RC[round][1]
+    }
+}
+
+function keccak256(bytes) {
+    var rate = 136
+    var msg = bytes.slice()
+    msg.push(0x01)
+    while (msg.length % rate !== 0) msg.push(0)
+    msg[msg.length - 1] |= 0x80
+    var s = new Array(50)
+    for (var k = 0; k < 50; ++k) s[k] = 0
+    for (var off = 0; off < msg.length; off += rate) {
+        for (var w = 0; w < rate / 4; ++w) {
+            var o = off + 4 * w
+            s[w] ^= msg[o] | (msg[o + 1] << 8) | (msg[o + 2] << 16) | (msg[o + 3] << 24)
+        }
+        keccakF(s)
+    }
+    var out = []
+    for (var q = 0; q < 8; ++q) {
+        var word = s[q] >>> 0
+        out.push(word & 255, (word >>> 8) & 255, (word >>> 16) & 255, (word >>> 24) & 255)
+    }
+    return out
+}
+
+// ── Monero addresses ────────────────────────────────────────────────────
+
+var B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+var BLOCK_CHARS = [0, 2, 3, 5, 6, 7, 9, 10, 11]
+
+// Network bytes: standard address, subaddress. Regtest uses mainnet's.
+var PREFIXES = {
+    mainnet: [18, 42],
+    testnet: [53, 63],
+    stagenet: [24, 36]
+}
+
+function networkKey(n) {
+    var k = String(n || "").toLowerCase()
+    return k === "regtest" ? "mainnet" : k
+}
+
+function encodeBlock(block) {
+    var digits = block.slice() // big-endian, divided down by 58
+    var out = ""
+    var size = BLOCK_CHARS[block.length]
+    for (var k = 0; k < size; ++k) {
+        var rem = 0
+        for (var i = 0; i < digits.length; ++i) {
+            var cur = rem * 256 + digits[i]
+            digits[i] = Math.floor(cur / 58)
+            rem = cur % 58
+        }
+        out = B58[rem] + out
+    }
+    return out
+}
+
+function decodeBlock(chars, size) {
+    var bytes = []
+    for (var k = 0; k < size; ++k) bytes.push(0)
+    for (var i = 0; i < chars.length; ++i) {
+        var d = B58.indexOf(chars[i])
+        if (d < 0) throw new Error("not base58")
+        var carry = d
+        for (var j = size - 1; j >= 0; --j) {
+            var cur = bytes[j] * 58 + carry
+            bytes[j] = cur & 255
+            carry = Math.floor(cur / 256)
+        }
+        if (carry !== 0) throw new Error("base58 block overflows")
+    }
+    return bytes
+}
+
+function base58(bytes) {
+    var out = ""
+    for (var i = 0; i < bytes.length; i += 8) out += encodeBlock(bytes.slice(i, Math.min(i + 8, bytes.length)))
+    return out
+}
+
+function unbase58(s) {
+    var out = []
+    for (var i = 0; i < s.length; i += 11) {
+        var chunk = s.slice(i, i + 11)
+        var size = BLOCK_CHARS.indexOf(chunk.length)
+        if (size < 0) throw new Error("bad length")
+        var block = decodeBlock(chunk, size)
+        // A block must be the canonical encoding of its bytes.
+        if (encodeBlock(block) !== chunk) throw new Error("not canonical")
+        out = out.concat(block)
+    }
+    return out
+}
+
+// zxmr_monero's Address, `{ spend, view, subaddress }`, as the string a
+// wallet pays to, on `network` (`Mainnet`, `stagenet`, …).
+function addressString(addr, network) {
+    var p = PREFIXES[networkKey(network)]
+    if (!p || !addr || !addr.spend || !addr.view) return ""
+    var data = [addr.subaddress ? p[1] : p[0]].concat(bytesOfHex(hex(addr.spend)), bytesOfHex(hex(addr.view)))
+    return base58(data.concat(keccak256(data).slice(0, 4)))
+}
+
+// A standard address or subaddress on `network` as zxmr_monero's Address
+// (what `request_redemption` takes), or `{ error }`. Integrated addresses are
+// refused, as the bridge refuses them.
+function parseAddress(s, network) {
+    var p = PREFIXES[networkKey(network)]
+    if (!p) return { error: "unknown network " + network }
+    var t = String(s || "").trim()
+    if (t.length !== 95) return { error: t.length === 106 ? "integrated addresses are not supported" : "not a Monero address" }
+    var bytes
+    try { bytes = unbase58(t) } catch (e) { return { error: "not a Monero address" } }
+    if (bytes.length !== 69) return { error: "not a Monero address" }
+    var data = bytes.slice(0, 65)
+    var sum = keccak256(data).slice(0, 4)
+    for (var i = 0; i < 4; ++i) if (sum[i] !== bytes[65 + i]) return { error: "the address's checksum is wrong" }
+    var sub
+    if (bytes[0] === p[0]) sub = false
+    else if (bytes[0] === p[1]) sub = true
+    else return { error: "not a " + networkKey(network) + " address" }
+    return { spend: bytes.slice(1, 33), view: bytes.slice(33, 65), subaddress: sub }
+}
+
+// ── Records the view shows ──────────────────────────────────────────────
+
+function vaultsOf(marketId, vaults) {
+    return vaults.filter(function (v) { return num(v.market) === num(marketId) })
+}
+
+// Operator fee range and count of vaults open to deposits.
+function operatorFees(vs) {
+    var open = vs.filter(vaultOpen)
+    if (open.length === 0) return { text: "—", count: 0 }
+    var fees = open.map(function (v) { return num(v.terms.operator_fee_bps) })
+    var lo = Math.min.apply(null, fees), hi = Math.max.apply(null, fees)
+    return { text: lo === hi ? bps(lo) : bps(lo).replace("%", "") + "–" + bps(hi), count: open.length }
+}
+
+// A change on the timelock, in words.
+function changeText(change, names) {
+    var t = tag(change), b = body(change)
+    switch (t) {
+    case "ApproveOperator": return "Approve operator " + nameOf(b.operator, names) + " with a " + xmr(b.cap, 2) + " XMR cap"
+    case "SetParams": return "New market parameters: curator fee " + bps(b.curator_fee_bps) + ", bond at most " + bps(b.max_bond_bps)
+    case "ListCollateral": return "List collateral token " + short(b.token) + ", secure ratio " + bps(b.secure_ratio_bps)
+    case "SetFeed": return "New price feed " + short(b.feed) + " for collateral " + b.index
+    case "Unstake": return "Unstake " + units(b.amount) + " of the first-loss stake"
+    default: return t
+    }
+}
+
+// An account with its name, if the view knows one (no call names accounts).
+function nameOf(account, names) {
+    var h = hex(account)
+    var n = names ? names[h] : ""
+    return n ? n + " · " + short(h) : short(h)
+}
