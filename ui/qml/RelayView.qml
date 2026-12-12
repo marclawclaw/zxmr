@@ -14,6 +14,9 @@ Page {
     id: page
 
     required property ZxmrClient client
+    signal settingsRequested()
+
+    readonly property bool unset: !client.config.attestation
 
     readonly property var head: client.attestation
     readonly property var chain: head ? head.chain : null
@@ -26,14 +29,31 @@ Page {
     title: qsTr("Headers and disputes")
     subtitle: qsTr("The attestation program this app relays to: Monero's chain as LEZ knows it. Every market names one as its source of chain state; a relayer's node pushes its headers.")
 
+    // In place of the chain: why there is none. A plain empty state when no
+    // attestation is configured (nothing is being read, so no spinner); the
+    // spinner only while one is configured and being read.
     LogosStateView {
+        objectName: "relayState"
         Layout.fillWidth: true
         Layout.preferredHeight: 240
         visible: page.head === null
-        kind: page.client.loading ? LogosStateView.Loading : page.client.attestationError !== "" ? LogosStateView.Error : LogosStateView.Empty
-        title: page.client.loading ? qsTr("Reading the attestation") : qsTr("No attestation configured")
-        message: page.client.attestationError !== "" ? page.client.attestationError
-                 : qsTr("Set the attestation program in Settings to see its chain.")
+        kind: page.unset ? LogosStateView.Empty
+            : page.client.attestationError !== "" ? LogosStateView.Error
+            : page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
+        title: page.unset ? qsTr("No attestation configured")
+             : page.client.attestationError !== "" ? qsTr("Could not read the attestation")
+             : page.client.loading ? qsTr("Reading the attestation") : qsTr("Not read yet")
+        message: page.unset ? qsTr("Set the attestation program in Settings to see Monero's chain as LEZ knows it.")
+               : page.client.attestationError !== "" ? page.client.attestationError
+               : page.client.loading ? "" : qsTr("Refresh to read it.")
+        rightActions: [
+            LogosButton {
+                objectName: "relaySettingsButton"
+                visible: page.unset
+                text: qsTr("Open Settings")
+                onClicked: page.settingsRequested()
+            }
+        ]
     }
 
     LogosCardGrid {

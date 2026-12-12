@@ -5,20 +5,46 @@ zXMR in Logos Basecamp: a `ui_qml` module, a QML view over
 [Logos design system](https://github.com/logos-co/logos-design-system)
 (`Logos.Theme`, `Logos.Controls`, `Logos.Layouts`).
 
-One app, a tab for each role:
+One app, a role for each kind of user, chosen in a sidebar:
 
-| Tab | For | Shows | Signs |
-|---|---|---|---|
-| **Use** | anyone holding or minting zXMR | Markets, a market's operators and the mint form, My deposits (each as five steps), Redeem, My zXMR (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
-| **Operate** | an operator | its vault as the program holds it: ratio, what it owes, collateral, cap, what is due on chain, its reserve | nothing yet |
-| **Curate** | a curator | its market: supply, backing, stake, every vault, changes on the timelock, approved operators | nothing yet |
-| **Relay** | a relayer | the configured attestation: tip, when it last advanced, proof-of-work mode, catch-ups | nothing yet |
+| Role | Pages | For | Shows | Signs |
+|---|---|---|---|---|
+| **Use** | Markets, My zXMR, My deposits, Redeem | anyone holding or minting zXMR | Markets, a market's operators and the mint form, My deposits (each as five steps), Redeem, My zXMR (balances and each token's details) | deposit requests, payment proofs, redemptions, default claims |
+| **Operate** | My vault (Vault N each, with several) | an operator | its vault as the program holds it: ratio, what it owes, collateral, cap, what is due on chain, its reserve | nothing yet |
+| **Curate** | My market (Market N each, with several) | a curator | its market: supply, backing, stake, every vault, changes on the timelock, approved operators | nothing yet |
+| **Relay** | Headers and disputes | a relayer | the configured attestation: tip, when it last advanced, proof-of-work mode, catch-ups | nothing yet |
 
 Operators, curators and relayers run nodes on their own servers that do their
 duties; the UI shows status and, later, only what the owner's key signs. Remote
 control of a server's Logos core is planned by Logos and not built here.
 **Settings** holds `zxmr_module`'s config (network, bridge program, your LEZ
 account, attestation); with none stored the app opens there.
+
+## Layout
+
+As the design canvas has it (the zXMR app design, one board per screen):
+a sidebar (`qml/Sidebar.qml`), in a `LogosSidebarLayout`, with
+
+1. the app's name and ⟳ (refresh);
+2. the four roles as a 2×2 grid: Use, Operate, Curate, Relay;
+3. the role's pages, as above;
+4. the LEZ account and network the app acts as, and **Settings**.
+
+Where the content would get narrower than the layout's minimum (560) beside
+it, that is under 792 wide (a phone, a tablet, a narrow pane), the same
+choices are a switcher over the content (`qml/Switcher.qml`): name, account,
+⟳ and Settings; the roles in a row; the role's pages in a row when it has more
+than one (short labels: Deposits, Headers). There is no ☰ drawer: the design
+system keeps navigation out of drawers on a phone (its `mobile-ready-ui`
+skill also asks hosted apps not to draw a sidebar; the design chose one, so
+it is the layout component's, and goes at narrow widths). Each page's own
+header puts what it holds beside the title (the chain's status, a vault's
+state) under it below desktop width.
+
+Until `zxmr_module` has a config, the roles and pages are disabled, with a
+line under them, "Set up the bridge first", and Settings is the page: a click
+on a role then changes nothing, visibly. Colours are the design system's
+(`Theme.palette`), not the canvas's.
 
 ## How it calls zxmr_module
 
@@ -46,17 +72,17 @@ again.
 
 ## Screens, and what feeds them
 
-| Screen | zxmr_module calls | From the fixture only (Gaps) |
-|---|---|---|
-| Markets | `state`, `attestation`, `records` (markets, vaults) | relaying column |
-| Market: choose an operator, mint | `records`; `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
-| My deposits, deposit tracker | `records` (deposits, vaults, markets); `prove_deposit` (txid, optional tx key, wallet password); `submit` `claim_deposit_default` once the operator is late | — |
-| Redeem | `records`, `token` (your balance); `submit` `request_redemption` (the address as typed, checked here); `submit` `claim_redemption_default` | — |
-| My zXMR | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
-| Operate | `records` (your vaults, their requests) | node log, gas, duty key |
-| Curate | `records` (your markets, vaults, pending changes) | node status, relaying, fees earned |
-| Relay | `attestation` | disputes, relayers, stakes |
-| Settings | `get_config`, `configure` | — |
+| Role · page | Screen | zxmr_module calls | From the fixture only (Gaps) |
+|---|---|---|---|
+| Use · Markets | every market | `state`, `attestation`, `records` (markets, vaults) | relaying column |
+| Use · Markets | a market: choose an operator, mint | `records`; `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
+| Use · My zXMR | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
+| Use · My deposits | the list, and a deposit's tracker | `records` (deposits, vaults, markets); `prove_deposit` (txid, optional tx key, wallet password); `submit` `claim_deposit_default` once the operator is late | — |
+| Use · Redeem | burn for XMR | `records`, `token` (your balance); `submit` `request_redemption` (the address as typed, checked here); `submit` `claim_redemption_default` | — |
+| Operate · My vault | your vault | `records` (your vaults, their requests) | node log, gas, duty key |
+| Curate · My market | your market | `records` (your markets, vaults, pending changes) | node status, relaying, fees earned |
+| Relay · Headers and disputes | the attestation; with none configured, an empty state and Open Settings | `attestation` | disputes, relayers, stakes |
+| Settings | the config | `get_config`, `configure` | — |
 
 Deadlines and ages compare the program's clock (milliseconds) with this
 device's.
@@ -114,17 +140,28 @@ deployed.
 
 `screenshots` runs `tests/tst_zxmr.qml` (qmltestrunner: the encodings and
 arithmetic, the client against the fixture, the mint submitting the right
-instruction, every screen loading without a QML warning) and
+instruction, the sidebar and the switcher opening what they name, navigation
+disabled before setup, Relay's empty state, fields taking focus and keys,
+every screen loading without a QML warning at 1280, 700 and 390 wide) and
 `tests/Shots.qml`, which renders each screen offscreen twice:
 `<screen>.png` with the fixture's extras, `gaps/<screen>.png` without them,
-as the real build shows it today. Without nix, with Qt 6 and the design
+as the real build shows it today. Every screen has a phone render
+(`<screen>-phone.png`, 390 wide, the switcher over the content) besides the
+desktop one (1280, with the sidebar); `use-markets-tablet.png` and
+`operate-tablet.png` are 700 wide. `setup.png` is the app with no config
+stored, `relay-unset.png` Relay with no attestation configured. The harness
+sets `Theme.viewWidth` to each render's width, as Basecamp does, so type and
+touch sizes follow the width class. Without nix, with Qt 6 and the design
 system checked out:
 
 ```sh
 export QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1
 qmltestrunner -import $DESIGN_SYSTEM/src/qml -input ui/tests/tst_zxmr.qml
-qml -I $DESIGN_SYSTEM/src/qml ui/tests/Shots.qml -- $PWD/ui/tests/fixtures/demo.json shots/
+qml -I $DESIGN_SYSTEM/src/qml ui/tests/Shots.qml -- $PWD/ui/tests/fixtures/demo.json shots/ [pattern]
 ```
+
+(`pattern`, a regular expression, renders only the screens it matches, e.g.
+`phone`.)
 
 Offscreen renders use Qt's software renderer, which has no `MultiEffect`: the
 design system's icons (copy, refresh, the notices' glyphs) are blank in the
@@ -135,3 +172,20 @@ generated from `zxmr_core`'s types), the accounts the Operate and Curate
 shots act as (`personas`), and `extras` for the gaps. It is loaded only by
 the tests and the harness, which set `Main.fixture`; it is not in the
 package (`lib/qml` holds only `qml/`).
+
+## Driving it with the QML inspector
+
+`nix run ./ui` starts Basecamp with the QML inspector (logos-qt-mcp) on port
+3768. Find items by `objectName`: `sideRole0`–`sideRole3` and `sidePage0`… in
+the sidebar, `topRole…`, `topPage…` and `topSettings` in the switcher,
+`sideSettings`, `refreshButton`, `screens` (the page shown: 0–3 the roles, 4
+Settings), `relayState`, `programIdField`.
+
+`qml_send_keys` types into the application's focus widget
+(`QApplication::focusWidget()`), falling back to the main window when there
+is none, which is the case while Basecamp's window is not the active one (a
+headless compositor, a VNC session with focus elsewhere): the keys then miss
+the field even after a click on it. The view's fields do take focus on a
+click and take keys after it (`test_fields_take_focus_and_keys`), so this is
+the inspector's limit, not the app's. Set the field's `text` with
+`qml_set_property` instead, or activate the window first.

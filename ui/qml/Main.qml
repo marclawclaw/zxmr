@@ -3,15 +3,20 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
-import Logos.Icons
+import Logos.Layouts
 
-import "Zxmr.js" as Z
-
-// zXMR in Basecamp: one app, a tab for each role. Use is for holders: mint
-// zXMR through a market's operator, follow a deposit, redeem, and read the
-// token's details. Operate, Curate and Relay show the status of what an
-// operator's, a curator's or a relayer's node does on its own server; what
-// only an owner's key may sign stays on this device.
+// zXMR in Basecamp: one app, a role for each kind of user, chosen in a
+// sidebar. Use is for holders: mint zXMR through a market's operator, follow
+// a deposit, redeem, and read the token's details. Operate, Curate and Relay
+// show the status of what an operator's, a curator's or a relayer's node does
+// on its own server; what only an owner's key may sign stays on this device.
+//
+// The sidebar (Sidebar.qml) holds the roles, the role's pages, the account
+// and Settings. Where the content would get narrower than
+// LogosSidebarLayout's minimum beside it (a phone, a narrow pane), the same
+// choices are a switcher over the content (Switcher.qml): no drawer, which
+// the design system keeps off phones. Until zxmr_module has a config, both
+// are disabled and say so, and Settings is the page.
 Rectangle {
     id: root
     objectName: "zxmrRoot"
@@ -20,9 +25,35 @@ Rectangle {
     // (ZxmrClient). Basecamp never sets it.
     property var fixture: null
     readonly property alias client: client
-    property alias role: roles.currentIndex
+
+    // 0 Use, 1 Operate, 2 Curate, 3 Relay.
+    property int role: 0
     property bool settingsOpen: false
-    readonly property bool narrow: width < 760
+    property int operatePage: 0
+    property int curatePage: 0
+
+    readonly property var roles: [qsTr("Use"), qsTr("Operate"), qsTr("Curate"), qsTr("Relay")]
+    readonly property var useKeys: ["markets", "tokens", "deposits", "redeem"]
+    readonly property var myVaults: client.mine(client.vaults, "operator")
+    readonly property var myMarkets: client.mine(client.markets, "curator")
+    // The role's pages: `title` in the sidebar, `short` where room is tight.
+    readonly property var pages: {
+        if (role === 0)
+            return [{ title: qsTr("Markets") }, { title: qsTr("My zXMR") },
+                    { title: qsTr("My deposits"), short: qsTr("Deposits") }, { title: qsTr("Redeem") }]
+        if (role === 1)
+            return myVaults.length > 1 ? myVaults.map(v => ({ title: qsTr("Vault %1").arg(v.id) })) : [{ title: qsTr("My vault") }]
+        if (role === 2)
+            return myMarkets.length > 1 ? myMarkets.map(m => ({ title: qsTr("Market %1").arg(m.id) })) : [{ title: qsTr("My market") }]
+        return [{ title: qsTr("Headers and disputes"), short: qsTr("Headers") }]
+    }
+    readonly property int page: role === 0 ? useView.section : role === 1 ? operatePage : role === 2 ? curatePage : 0
+
+    // Nothing but Settings until the module knows which bridge and account.
+    readonly property bool navEnabled: client.configured
+    readonly property bool needsSetup: !client.configured && !client.loading && client.refreshedAt > 0
+    readonly property bool settingsShown: settingsOpen || needsSetup
+    readonly property bool sideShown: body.sideShown
 
     color: Theme.palette.background
     implicitWidth: 1280
@@ -34,6 +65,24 @@ Rectangle {
     }
 
     Component.onCompleted: client.refresh()
+
+    function openRole(i) {
+        if (!navEnabled) return
+        settingsOpen = false
+        role = i
+    }
+
+    function openPage(i) {
+        if (!navEnabled) return
+        settingsOpen = false
+        if (role === 0) useView.show(useKeys[i], -1)
+        else if (role === 1) operatePage = i
+        else if (role === 2) curatePage = i
+    }
+
+    function openSettings() {
+        settingsOpen = true
+    }
 
     // Open a screen by name: "markets", "market/<id>", "deposits",
     // "deposit/<id>", "redeem", "tokens", "operate", "curate", "relay",
@@ -51,123 +100,50 @@ Rectangle {
         }
     }
 
-    ColumnLayout {
+    LogosSidebarLayout {
+        id: body
         anchors.fill: parent
+        sideWidth: 232
         spacing: 0
 
-        // The app's bar: its name, the roles, and whose account it acts as.
-        // On a phone the roles take a row of their own.
-        GridLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: Theme.pageMargin(root.width)
-            Layout.rightMargin: Theme.pageMargin(root.width)
-            Layout.topMargin: Theme.spacing.medium
-            columns: root.narrow ? 5 : 6
-            columnSpacing: Theme.spacing.large
-            rowSpacing: 0
+        side: Sidebar { app: root }
 
-            LogosText {
-                Layout.row: 0
-                Layout.column: 0
-                text: "zXMR"
-                font.pixelSize: Theme.typography.panelTitleText
-                font.weight: Theme.typography.weightBold
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
+
+            Switcher {
+                Layout.fillWidth: true
+                visible: !body.sideShown
+                app: root
             }
 
-            LogosTabBar {
-                id: roles
-                objectName: "roleTabs"
-                Layout.row: root.narrow ? 1 : 0
-                Layout.column: root.narrow ? 0 : 1
-                Layout.columnSpan: root.narrow ? 5 : 1
-                Layout.preferredWidth: 4 * 92
-                Layout.alignment: Qt.AlignBottom
-                LogosTabButton { text: qsTr("Use") }
-                LogosTabButton { text: qsTr("Operate") }
-                LogosTabButton { text: qsTr("Curate") }
-                LogosTabButton { text: qsTr("Relay") }
-                onCurrentIndexChanged: root.settingsOpen = false
+            LogosNotice {
+                objectName: "errorNotice"
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.pageMargin(width)
+                Layout.rightMargin: Theme.pageMargin(width)
+                Layout.topMargin: Theme.spacing.large
+                visible: client.error !== ""
+                severity: LogosNotice.Error
+                title: qsTr("zxmr_module answered with an error")
+                message: client.error
             }
 
-            Item { Layout.row: 0; Layout.column: root.narrow ? 1 : 2; Layout.fillWidth: true }
+            StackLayout {
+                objectName: "screens"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: root.settingsShown ? 4 : root.role
 
-            ColumnLayout {
-                Layout.row: 0
-                Layout.column: root.narrow ? 2 : 3
-                spacing: 0
-                visible: client.configured && root.width >= 520
-                LogosText {
-                    Layout.alignment: Qt.AlignRight
-                    text: qsTr("LEZ account")
-                    color: Theme.palette.textTertiary
-                    font.pixelSize: Theme.typography.secondaryText
+                UseView { id: useView; client: client }
+                OperateView { client: client; picked: root.operatePage }
+                CurateView { client: client; picked: root.curatePage }
+                RelayView { client: client; onSettingsRequested: root.openSettings() }
+                SettingsPage {
+                    client: client
+                    onDone: root.settingsOpen = false
                 }
-                LogosText {
-                    objectName: "accountLabel"
-                    Layout.alignment: Qt.AlignRight
-                    text: Z.short(client.account) + " · " + (client.config.network || "")
-                    font.family: Theme.typography.mono
-                }
-            }
-
-            LogosSpinner {
-                Layout.row: 0
-                Layout.column: root.narrow ? 3 : 4
-                visible: client.loading
-                implicitWidth: 20
-                implicitHeight: 20
-            }
-
-            LogosIconButton {
-                Layout.row: 0
-                Layout.column: root.narrow ? 3 : 4
-                visible: !client.loading
-                objectName: "refreshButton"
-                iconSource: LogosIcons.refresh
-                enabled: !client.loading
-                onClicked: client.refresh()
-            }
-
-            LogosButton {
-                Layout.row: 0
-                Layout.column: root.narrow ? 4 : 5
-                objectName: "settingsButton"
-                text: qsTr("Settings")
-                compact: true
-                onClicked: root.settingsOpen = !root.settingsOpen
-            }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: Theme.size.borderWidth
-            color: Theme.palette.borderHairline
-        }
-
-        LogosNotice {
-            objectName: "errorNotice"
-            Layout.fillWidth: true
-            Layout.leftMargin: Theme.pageMargin(root.width)
-            Layout.rightMargin: Theme.pageMargin(root.width)
-            Layout.topMargin: Theme.spacing.medium
-            visible: client.error !== ""
-            severity: LogosNotice.Error
-            title: qsTr("zxmr_module answered with an error")
-            message: client.error
-        }
-
-        StackLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            currentIndex: root.settingsOpen || (!client.configured && !client.loading && client.refreshedAt > 0) ? 4 : roles.currentIndex
-
-            UseView { id: useView; client: client; onSettingsRequested: root.settingsOpen = true }
-            OperateView { client: client }
-            CurateView { client: client }
-            RelayView { client: client }
-            SettingsPage {
-                client: client
-                onDone: root.settingsOpen = false
             }
         }
     }

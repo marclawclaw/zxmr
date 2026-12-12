@@ -38,9 +38,13 @@ Item {
                 onClicked: page.backRequested()
             }
 
-            RowLayout {
+            // The title, and what the page puts beside it: under it below
+            // desktop width, where beside it would squeeze the title.
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: Theme.spacing.large
+                columns: Theme.windowClass(page.width) === "desktop" ? 2 : 1
+                columnSpacing: Theme.spacing.large
+                rowSpacing: Theme.spacing.medium
                 LogosPageHeader {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
@@ -50,6 +54,8 @@ Item {
                 RowLayout {
                     id: headerRow
                     Layout.alignment: Qt.AlignTop
+                    Layout.maximumWidth: scroll.availableWidth - Theme.spacing.medium
+                    visible: children.length > 0
                     spacing: Theme.spacing.medium
                 }
             }

@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Window
 
+import Logos.Theme
+
 import "../qml"
 
 // Renders every screen from a fixture and saves each as a PNG, offscreen:
@@ -26,7 +28,12 @@ Window {
     }
     readonly property string fixturePath: args[0]
     readonly property string outDir: args[1]
+    // Optional: only the screens whose name matches this pattern.
+    readonly property var only: args.length > 2 ? new RegExp(args[2]) : null
 
+    // Every screen at a desktop width beside the sidebar, and at a phone's
+    // (390, the switcher over the content); a few at a tablet's (700). `setup`
+    // renders with no config stored, `noAttestation` with none configured.
     readonly property var screens: [
         { name: "use-markets", screen: "markets", height: 900 },
         { name: "use-market", screen: "market/1", height: 1000 },
@@ -37,9 +44,22 @@ Window {
         { name: "operate", screen: "operate", persona: "operate", height: 1300 },
         { name: "curate", screen: "curate", persona: "curate", height: 1400 },
         { name: "relay", screen: "relay", height: 1100 },
+        { name: "relay-unset", screen: "relay", noAttestation: true, height: 700 },
         { name: "settings", screen: "settings", height: 900 },
-        { name: "use-markets-phone", screen: "markets", height: 1200, width: 420 },
-        { name: "use-market-phone", screen: "market/1", height: 1900, width: 420 }
+        { name: "setup", screen: "markets", setup: true, height: 900 },
+        { name: "use-markets-tablet", screen: "markets", height: 1300, width: 700 },
+        { name: "operate-tablet", screen: "operate", persona: "operate", height: 2000, width: 700 },
+        { name: "use-markets-phone", screen: "markets", height: 1700, width: 390 },
+        { name: "use-market-phone", screen: "market/1", height: 2300, width: 390 },
+        { name: "use-deposit-phone", screen: "deposit/17", height: 2000, width: 390 },
+        { name: "use-deposits-phone", screen: "deposits", height: 1000, width: 390 },
+        { name: "use-redeem-phone", screen: "redeem", height: 1900, width: 390 },
+        { name: "use-tokens-phone", screen: "tokens", height: 1800, width: 390 },
+        { name: "operate-phone", screen: "operate", persona: "operate", height: 2600, width: 390 },
+        { name: "curate-phone", screen: "curate", persona: "curate", height: 3000, width: 390 },
+        { name: "relay-phone", screen: "relay", height: 2000, width: 390 },
+        { name: "settings-phone", screen: "settings", height: 1300, width: 390 },
+        { name: "setup-phone", screen: "markets", setup: true, height: 1300, width: 390 }
     ]
     property var fixture: null
     property int index: -1
@@ -57,6 +77,11 @@ Window {
     function fixtureFor(s) {
         const f = JSON.parse(JSON.stringify(fixture))
         if (s.persona) f.calls.get_config.account = f.personas[s.persona]
+        if (s.setup) f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "", attestation: "" }
+        if (s.noAttestation) {
+            f.calls.get_config.attestation = ""
+            f.calls.attestation = { error: "no attestation program configured" }
+        }
         if (gaps) delete f.extras
         return f
     }
@@ -72,8 +97,12 @@ Window {
             index = 0
         }
         const s = screens[index]
+        if (only && !only.test(s.name)) { next(); return }
         win.width = s.width || 1280
         win.height = s.height
+        // As Basecamp does (ThemeManager::followViewWidth): type and touch
+        // sizes follow the view's width class.
+        Theme.viewWidth = win.width
         view = mainComponent.createObject(win.contentItem, { fixture: fixtureFor(s), width: win.width, height: win.height })
         settle.restart()
     }
