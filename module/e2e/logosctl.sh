@@ -546,10 +546,6 @@ EOF
   # The prices, posted to the feeds (the native one serves both markets).
   zxmr feed_post "str:$FEED1" str:300000000 > /dev/null
   zxmr feed_post "str:$FEED2" "str:$NATIVE_PRICE" > /dev/null
-  # Kept fresh by the daemon's module (oracle.auto: the account signs by
-  # itself, a hot account), so that a demo left running still prices.
-  check "kept fresh" "$(zxmr oracle_keep_fresh "str:$FEED1" str:)" 'r["auto"] and r["feeds"][0]["keepFresh"]'
-  check "both kept fresh" "$(zxmr oracle_keep_fresh "str:$FEED2" str:)" 'all(f["keepFresh"] for f in r["feeds"])'
   market=$(zxmr get market 1)
   check "operator approved" "$market" 'len(r["approvals"]) == 1'
   check "operator approved in market 2" "$(zxmr get market 2)" 'len(r["approvals"]) == 1'
@@ -777,5 +773,14 @@ if [ "$LEZ" = 1 ]; then
 fi
 
 log "all checks passed"
+
+# A demo left running keeps its prices fresh (max_price_age is an hour): the
+# daemon's module posts them again by itself (oracle.auto: the account signs
+# by itself, as a hot account does). Not during the checks: its worker's
+# reads would compete with theirs for lez_core.
+if [ "$DEMO" = 1 ] && [ -n "${FEED1:-}" ]; then
+  check "kept fresh" "$(zxmr oracle_keep_fresh "str:$FEED1" str:)" 'r["auto"] and r["feeds"][0]["keepFresh"]'
+  check "both kept fresh" "$(zxmr oracle_keep_fresh "str:$FEED2" str:)" 'all(f["keepFresh"] for f in r["feeds"])'
+fi
 
 if [ "$DEMO" = 1 ]; then write_demo_json; fi
