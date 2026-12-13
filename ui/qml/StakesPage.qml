@@ -14,9 +14,9 @@ import "Stakes.js" as S
 //
 //  * A relayer's stake (`stake`, `unstake`, `withdraw`) moves from the
 //    account's balance into the attestation and answers for every header the
-//    account claims, until the claim's challenge window has passed. Leaving
-//    is two steps: unstake (no new claims), then withdraw once the wait has
-//    run and no claim of the account is pending.
+//    account pushes, until the header's challenge window has passed. Leaving
+//    is two steps: unstake (no new headers), then withdraw once the wait has
+//    run and no header of the account is still in its window.
 //  * A challenger has no stake. Its bond is posted with each challenge from
 //    the account's balance (`challenge`, on Disputes), so what it needs here
 //    is a balance that covers one.
@@ -47,15 +47,21 @@ Page {
     readonly property alias unstakeDialog: confirmUnstake
 
     title: qsTr("Stakes")
-    subtitle: qsTr("A relayer stakes before it claims headers, and the stake answers for each claim until its challenge window passes. A challenger posts a bond with each challenge, from its balance. Here is what this account holds for each, and what is missing.")
+    subtitle: qsTr("A relayer stakes before it pushes headers, and the stake stands behind each header until its challenge window has passed. A challenger posts a bond with each challenge. Here is what this account holds for each, and what is missing.")
 
     // Why each action cannot be done now, or "".
     readonly property var reasons: S.stakeReason(client.readiness, page.stake)
     readonly property string stakeBlocked: reasons.stake
     readonly property string unstakeBlocked: reasons.unstake !== "" ? reasons.unstake
-        : client.autoRelay ? qsTr("Automatic pushing is on: turn it off on Headers first, or your node keeps claiming against a stake that is leaving.")
+        : client.autoRelay ? qsTr("Automatic pushing is on: turn it off on Headers first, or your node keeps pushing headers against a stake that is leaving.")
         : ""
     readonly property string withdrawBlocked: reasons.withdraw
+    // What each button waits for, a transaction in flight first; said once when all three wait for the same.
+    readonly property string waitingText: qsTr("Waiting for the last transaction.")
+    readonly property string stakeWhy: busy ? waitingText : stakeBlocked
+    readonly property string unstakeWhy: busy ? waitingText : unstakeBlocked
+    readonly property string withdrawWhy: busy ? waitingText : withdrawBlocked
+    readonly property string sharedWhy: stakeWhy !== "" && stakeWhy === unstakeWhy && unstakeWhy === withdrawWhy ? stakeWhy : ""
 
     function doStake() {
         page.error = ""
@@ -65,7 +71,7 @@ Page {
             page.busy = false
             confirmStake.close()
             if (err) { page.error = Z.busyText(err); return }
-            page.done = qsTr("Staked %1: your account can claim headers.").arg(S.lgo(r && r.amount !== undefined ? r.amount : page.fraud.stake))
+            page.done = qsTr("Staked %1: your account can push headers.").arg(S.lgo(r && r.amount !== undefined ? r.amount : page.fraud.stake))
         })
     }
     function doUnstake() {
@@ -76,7 +82,7 @@ Page {
             page.busy = false
             confirmUnstake.close()
             if (err) { page.error = Z.busyText(err); return }
-            page.done = qsTr("Leaving: no new claims. Withdraw once the wait has run (%1).")
+            page.done = qsTr("Leaving: no new headers. Withdraw once the wait has run (%1).")
                 .arg(Z.duration(client.attestationMs(page.fraud.withdraw_delay)))
         })
     }
@@ -115,7 +121,7 @@ Page {
              : qsTr("Nothing to stake")
         message: page.unset ? qsTr("Set the attestation program in Settings to see its stakes.")
                : page.head === null ? page.client.attestationError
-               : qsTr("This attestation does not verify proof of work (a devnet's), so a relayer needs no stake and a challenge has nothing to post a bond for.")
+               : qsTr("This test attestation does not check proof of work, so a relayer needs no stake and a challenge has no bond to post.")
         rightActions: [
             LogosButton {
                 visible: page.unset
@@ -128,7 +134,6 @@ Page {
     component Readiness: RowLayout {
         id: row
         required property var readiness
-        property string label: ""
         property string objectPrefix: ""
         Layout.fillWidth: true
         spacing: Theme.spacing.medium
@@ -142,17 +147,17 @@ Page {
 
     // ── Ready? ───────────────────────────────────────────────────────────
 
+    // Words only: what the account can do now, or what is missing. Its own
+    // balance is under Challenging, its account in the sidebar.
     Card {
         objectName: "readyCard"
         visible: page.fraud !== null
-        title: qsTr("Ready?")
+        title: qsTr("What this account can do")
         Readiness { objectPrefix: "readyPush"; readiness: page.client.pushReady }
         Readiness { objectPrefix: "readyChallenge"; readiness: page.client.challengeReady }
-        Field { label: qsTr("Account"); mono: true; copyable: true; value: page.account ? Z.hex(page.account) : qsTr("none: set one in Settings") }
-        Field {
-            objectName: "balanceField"
-            label: qsTr("Free balance")
-            value: page.client.accountBalance === null ? qsTr("not read") : S.lgo(page.client.accountBalance)
+        Details {
+            objectName: "accountDetails"
+            Field { label: qsTr("Account"); mono: true; copyable: true; value: page.account ? Z.hex(page.account) : qsTr("none: set one in Settings") }
         }
     }
 
@@ -162,33 +167,22 @@ Page {
         objectName: "relayerCard"
         visible: page.fraud !== null
         title: qsTr("Relayer stake")
-        subtitle: page.fraud ? qsTr("Staking %1 lets this account claim headers. If a claim is proven false the stake is slashed; claims that stand free it again. Unstaking stops new claims, and the stake can be withdrawn after waiting %2, once none of its claims is pending.")
+        subtitle: page.fraud ? qsTr("Staking %1 lets this account push headers. If a header it pushed is proven forged, the stake is lost; headers that stand free it again. Unstaking stops new headers, and the stake can be withdrawn after waiting %2, once none of its headers is still in its challenge window.")
                                    .arg(S.lgo(page.fraud.stake)).arg(Z.duration(page.client.attestationMs(page.fraud.withdraw_delay))) : ""
 
-        Field {
-            objectName: "requiredStakeField"
-            label: qsTr("Required stake")
-            value: page.fraud ? S.lgo(page.fraud.stake) : ""
-        }
         Field {
             objectName: "heldStakeField"
             label: qsTr("Your stake")
             value: !page.stake ? qsTr("not read")
                  : page.stake.state === "none" ? qsTr("not staked")
-                 : qsTr("%1, %2").arg(S.lgo(page.stake.amount)).arg(page.client.standing.status)
+                 : qsTr("%1, %2").arg(S.lgo(page.stake.amount)).arg(S.statusText(page.client.standing.status))
             valueColor: page.stake && page.stake.state === "slashed" ? Theme.palette.error : Theme.palette.text
-        }
-        Field {
-            objectName: "lockedStakeField"
-            visible: page.stake !== null && page.stake.state !== "none"
-            label: qsTr("Locked")
-            value: page.stake ? (page.stake.locked > 0 ? S.lgo(page.stake.locked) : qsTr("nothing")) : ""
         }
         Field {
             objectName: "freeStakeField"
             visible: page.stake !== null && page.stake.state !== "none"
             label: qsTr("Free to withdraw")
-            value: page.stake ? (page.stake.free > 0 ? S.lgo(page.stake.free) : qsTr("nothing")) : ""
+            value: page.stake ? (page.stake.free > 0 ? S.lgo(page.stake.free) : qsTr("nothing yet")) : ""
         }
         LogosText {
             objectName: "stakeWhy"
@@ -202,63 +196,71 @@ Page {
         Field {
             objectName: "claimsField"
             visible: page.stake !== null && page.stake.state !== "none"
-            label: qsTr("Claims")
+            label: qsTr("Headers pushed")
             value: page.client.standing
-                   ? qsTr("%1 in their challenge window, %2 made, %3 final").arg(Z.num(page.client.standing.pending)).arg(Z.num(page.client.standing.claimed)).arg(Z.num(page.client.standing.finalized))
+                   ? qsTr("%1 in their challenge window, %2 pushed, %3 final").arg(Z.num(page.client.standing.pending)).arg(Z.num(page.client.standing.claimed)).arg(Z.num(page.client.standing.finalized))
                    : ""
         }
         Field {
             objectName: "challengedField"
             visible: page.challenged > 0
             label: qsTr("In dispute")
-            value: qsTr("%1 of your claims are challenged: their windows are paused, and your node defends them").arg(page.challenged)
+            value: qsTr("%1 of your headers are challenged: their windows are paused, and your node defends them").arg(page.challenged)
             valueColor: Theme.palette.error
         }
         Field {
             objectName: "waitField"
             visible: page.fraud !== null
-            label: qsTr("Unstaking wait")
+            label: qsTr("Wait before withdrawing")
             value: !page.fraud ? ""
                  : page.stake && page.stake.state === "leaving" && page.stake.waitLeft > 0
                    ? qsTr("%1 left (of %2)").arg(Z.duration(page.stake.waitLeft)).arg(Z.duration(page.client.attestationMs(page.fraud.withdraw_delay)))
-                 : page.stake && page.stake.state === "leaving" ? qsTr("over: it can be withdrawn once no claim is pending")
+                 : page.stake && page.stake.state === "leaving" ? qsTr("over: it can be withdrawn once none of its headers is in its window")
                  : Z.duration(page.client.attestationMs(page.fraud.withdraw_delay))
         }
 
-        RowLayout {
+        // Each button's reason is written under it; when all three wait for the same, once above them.
+        // One column on a phone, side by side beyond.
+        Reason { objectName: "stakeSharedReason"; Layout.fillWidth: true; text: page.sharedWhy }
+        GridLayout {
             Layout.fillWidth: true
-            spacing: Theme.spacing.medium
+            columns: Theme.windowClass(page.width) === "phone" ? 1 : 3
+            columnSpacing: Theme.spacing.small
+            rowSpacing: Theme.spacing.medium
             ActionButton {
                 objectName: "stakeButton"
-                showReason: false
-                variant: LogosButton.Variant.Primary
+                Layout.alignment: Qt.AlignTop | Qt.AlignLeft
+                // A column of its own on a phone: the reason wraps at the card's width, not at the button's.
+                Layout.fillWidth: Theme.windowClass(page.width) === "phone"
+                primary: true
                 text: page.fraud ? qsTr("Stake %1").arg(S.lgo(page.fraud.stake)) : qsTr("Stake")
-                reason: page.busy ? qsTr("Waiting for the last transaction.") : page.stakeBlocked
+                sharedReason: page.sharedWhy
+                reason: page.sharedWhy !== "" ? "" : page.stakeWhy
                 onClicked: { page.error = ""; page.done = ""; confirmStake.open() }
             }
             ActionButton {
                 objectName: "unstakeButton"
-                showReason: false
+                Layout.alignment: Qt.AlignTop | Qt.AlignLeft
+                // A column of its own on a phone: the reason wraps at the card's width, not at the button's.
+                Layout.fillWidth: Theme.windowClass(page.width) === "phone"
+                reasonWidth: 220
                 text: qsTr("Unstake")
-                reason: page.busy ? qsTr("Waiting for the last transaction.") : page.unstakeBlocked
+                sharedReason: page.sharedWhy
+                reason: page.sharedWhy !== "" ? "" : page.unstakeWhy
                 onClicked: { page.error = ""; page.done = ""; confirmUnstake.open() }
             }
             ActionButton {
                 objectName: "withdrawButton"
-                showReason: false
+                Layout.alignment: Qt.AlignTop | Qt.AlignLeft
+                // A column of its own on a phone: the reason wraps at the card's width, not at the button's.
+                Layout.fillWidth: Theme.windowClass(page.width) === "phone"
+                // The same reason as Unstake's is written once, under Unstake.
+                showReason: page.withdrawWhy !== page.unstakeWhy
                 text: page.stake && page.stake.free > 0 ? qsTr("Withdraw %1").arg(S.lgo(page.stake.free)) : qsTr("Withdraw")
-                reason: page.busy ? qsTr("Waiting for the last transaction.") : page.withdrawBlocked
+                sharedReason: page.sharedWhy
+                reason: page.sharedWhy !== "" ? "" : page.withdrawWhy
                 onClicked: page.doWithdraw()
             }
-        }
-        // The reasons, in words: a tooltip alone is missed.
-        LogosText {
-            objectName: "stakeBlocked"
-            Layout.fillWidth: true
-            visible: text !== ""
-            text: page.stakeBlocked !== "" && page.stake && page.stake.state === "none" ? page.stakeBlocked : ""
-            color: Theme.palette.textTertiary
-            wrapMode: Text.Wrap
         }
         LogosText {
             objectName: "stakeError"
@@ -283,8 +285,8 @@ Page {
     Card {
         objectName: "challengerCard"
         visible: page.fraud !== null
-        title: qsTr("Challenger bonds")
-        subtitle: qsTr("Challenging needs no stake and no deposit: the bond is posted with each challenge, from your account's free balance, and comes back with part of the relayer's stake if the header is proven false.")
+        title: qsTr("Challenging")
+        subtitle: qsTr("To challenge a forged header you post a bond with the challenge, from your account's balance. It comes back, with part of the relayer's stake, if the header is proven forged; you lose it if the header was true.")
 
         Field {
             objectName: "bondPerChallengeField"
@@ -293,12 +295,12 @@ Page {
         }
         Field {
             objectName: "bondBalanceField"
-            label: qsTr("Free balance")
+            label: qsTr("Your balance")
             value: page.client.accountBalance === null ? qsTr("not read") : S.lgo(page.client.accountBalance)
         }
         Field {
             objectName: "bondCoverField"
-            label: qsTr("Covers")
+            label: qsTr("You can start")
             readonly property var n: S.bondsCovered(page.client.accountBalance, page.fraud)
             value: n === null ? qsTr("not read") : n === 0 ? qsTr("no challenge: the balance is below one bond")
                  : n === 1 ? qsTr("1 challenge at a time") : qsTr("%1 challenges at a time").arg(n)
@@ -306,13 +308,13 @@ Page {
         }
         Field {
             objectName: "bondLockedField"
-            label: qsTr("Locked in open disputes")
+            label: qsTr("Held in open disputes")
             value: page.bonds.count === 0 ? qsTr("nothing")
                  : qsTr("%1, in %2 dispute%3").arg(S.lgo(page.bonds.amount)).arg(page.bonds.count).arg(page.bonds.count === 1 ? "" : "s")
         }
         LogosText {
             Layout.fillWidth: true
-            text: page.fraud ? qsTr("Your node plays each move of a dispute you started within %1; a round it misses forfeits the bond, as does a header that turns out true.")
+            text: page.fraud ? qsTr("Your node plays each move of a dispute you started within %1; a move it misses forfeits the bond, as does a header that turns out true.")
                                    .arg(Z.duration(page.client.attestationMs(page.fraud.response_window))) : ""
             color: Theme.palette.textTertiary
             font.pixelSize: Theme.typography.secondaryText
@@ -328,9 +330,9 @@ Page {
         parent: QQC.Overlay.overlay
         title: qsTr("Stake to relay?")
         message: page.fraud === null ? "" : qsTr(
-            "Claiming headers needs a stake: %1 move from your account %2 into the attestation. "
-            + "It answers for every header your node claims: if one is proven false, you lose it. "
-            + "You can unstake later; withdrawing waits %3 and until no claim of yours is pending.")
+            "Pushing headers needs a stake: %1 move from your account %2 into the attestation. "
+            + "It stands behind every header your node pushes: if one is proven forged, you lose it. "
+            + "You can unstake later; withdrawing waits %3 and until none of your headers is still in its challenge window.")
             .arg(S.lgo(page.fraud.stake)).arg(Z.short(page.account))
             .arg(Z.duration(page.client.attestationMs(page.fraud.withdraw_delay)))
         leftActions: [
@@ -352,9 +354,9 @@ Page {
         parent: QQC.Overlay.overlay
         title: qsTr("Unstake?")
         message: page.fraud === null || !page.stake ? "" : qsTr(
-            "Your stake of %1 stops backing new claims: your node can no longer claim headers as %2. "
-            + "Claims already made stay open and your node keeps defending them. "
-            + "You can withdraw after waiting %3, once none of them is pending (%4 now). To relay again you stake again.")
+            "Your stake of %1 stops backing new headers: your node can no longer push headers as %2. "
+            + "Headers already pushed stay open and your node keeps defending them. "
+            + "You can withdraw after waiting %3, once none of them is in its challenge window (%4 now). To relay again you stake again.")
             .arg(S.lgo(page.stake.amount)).arg(Z.short(page.account))
             .arg(Z.duration(page.client.attestationMs(page.fraud.withdraw_delay))).arg(page.stake.pending)
         leftActions: [

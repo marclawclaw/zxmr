@@ -48,12 +48,19 @@ Rectangle {
             return [{ title: qsTr("Dashboard") }, { title: qsTr("Activities") }, { title: qsTr("Parameters") }, { title: qsTr("Balances") }]
         if (role === 2)
             return [{ title: qsTr("Dashboard") }, { title: qsTr("Operators") }, { title: qsTr("Parameters") }, { title: qsTr("Balances") }]
-        return [{ title: qsTr("Headers") },
+        // Relay: Stakes first; on a test attestation Stakes and Disputes have nothing to do, so they are greyed with why.
+        return [{ title: qsTr("Stakes"), reason: testAttestation ? qsTr("A test attestation asks for no stake.") : "" },
+                { title: qsTr("Headers") },
                 { title: client.suspicious.length > 0 ? qsTr("Disputes · %1").arg(client.suspicious.length) : qsTr("Disputes"),
-                  short: qsTr("Disputes") },
-                { title: qsTr("Stakes") },
+                  short: qsTr("Disputes"),
+                  reason: testAttestation ? qsTr("A test attestation does not check proof of work: there is nothing to dispute.") : "" },
                 { title: qsTr("Oracle") }]
     }
+    // The attestation is read, and it takes headers without checking their proof of work.
+    readonly property bool testAttestation: client.attestation !== null && !client.fraudProof
+    // Said under the role's pages when one is greyed out (written, not only a tooltip).
+    readonly property string pagesNote: role === 3 && testAttestation
+        ? qsTr("Stakes and Disputes are for an attestation that checks headers with fraud proofs. This one is a test attestation.") : ""
     readonly property int page: role === 0 ? useView.section : role === 1 ? operatePage : role === 2 ? curatePage : relayView.section
 
     // Nothing but Settings until the module knows which bridge and account.
@@ -89,7 +96,7 @@ Rectangle {
         if (role === 0) useView.show(useKeys[i], -1)
         else if (role === 1) operatePage = i
         else if (role === 2) curatePage = i
-        else relayView.show(i === 3 ? "oracle" : i === 2 ? "stakes" : i === 1 ? "disputes" : "headers")
+        else if (!pages[i].reason) relayView.show(["stakes", "headers", "disputes", "oracle"][i])
     }
 
     function openSettings() {
@@ -104,7 +111,8 @@ Rectangle {
     // Open a screen by name: "markets", "market/<id>", "deposits",
     // "deposit/<id>", "redeem", "tokens", "operate" (or "operate/activities", "operate/parameters",
     // "operate/balances", "operate/open" for Open a vault), "curate",
-    // "curate/operators", "curate/parameters", "curate/balances", "relay" (or "headers"), "disputes" (or
+    // "curate/operators", "curate/parameters", "curate/balances", "relay" (its default page: Stakes
+    // until the account is staked, else Headers), "headers", "disputes" (or
     // "disputes/<claim>", that claim first), "stakes", "oracle",
     // "settings". For the harness, and for links between screens.
     function show(screen) {
@@ -119,7 +127,7 @@ Rectangle {
             useView.show(parts[0], parts.length > 1 ? Number(parts[1]) : -1)
         } else if (["relay", "headers", "disputes", "stakes", "oracle"].indexOf(parts[0]) >= 0) {
             role = 3
-            relayView.show(["disputes", "stakes", "oracle"].indexOf(parts[0]) >= 0 ? parts[0] : "headers", parts.length > 1 ? parts[1] : "")
+            relayView.show(parts[0], parts.length > 1 ? parts[1] : "")
         } else {
             role = ["use", "operate", "curate", "relay"].indexOf(parts[0])
             // "curate/operators": the role's page by name.

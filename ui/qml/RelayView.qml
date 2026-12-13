@@ -3,12 +3,14 @@ import QtQuick.Layouts
 
 // Relay: the attestation program monero_attestation_module feeds and reads,
 // Monero's chain as LEZ knows it. Its pages, chosen in the sidebar as Use's
-// are: Headers (Monero's tip beside the attested one, the last heights side
-// by side, the attestation itself), Disputes (the claims a watcher finds
-// false, a Challenge for each, and the disputes this account is party to),
-// Stakes (the relayer's stake and a challenger's bonds, and whether the
-// account is ready to push or to challenge) and Oracle (a testnet price feed; its own page, OraclePage.qml, for the app it
-// is to become).
+// are, in the order a relayer needs them: Stakes (the relayer's stake and a
+// challenger's bonds, and whether the account is ready to push or to
+// challenge), Headers (Monero's tip beside the attested one, the last heights
+// side by side, pushing headers, the attestation itself), Disputes (the
+// headers a watcher finds forged, a Challenge for each, and the disputes this
+// account is party to) and Oracle (a testnet price feed; its own page,
+// OraclePage.qml, for the app it is to become). The view opens on Stakes while
+// the account is not staked, on Headers otherwise, until a page is chosen.
 Item {
     id: view
 
@@ -16,28 +18,38 @@ Item {
     signal settingsRequested()
     signal deployRequested()
 
-    // 0 Headers, 1 Disputes, 2 Stakes, 3 Oracle.
-    property int section: 0
-    // A claim (hex) Disputes shows first, from a row of the Headers table.
+    // 0 Stakes, 1 Headers, 2 Disputes, 3 Oracle.
+    property int section: 1
+    // Whether a page was chosen (show), after which the default no longer moves it.
+    property bool chosen: false
+    // A header's hash (hex) Disputes shows first, from a row of the Headers table.
     property string focusClaim: ""
+    // The default page: Stakes while this account cannot push for want of a stake.
+    readonly property bool needsStake: client.fraudParams !== null && client.pushReady.action === "stakes"
+    onNeedsStakeChanged: if (!chosen) section = needsStake ? 0 : 1
+    Component.onCompleted: if (!chosen && needsStake) section = 0
 
     // For tests: the Challenge confirmation, a popup outside the item tree.
     readonly property alias challengeDialog: disputes.challengeDialog
     readonly property alias oracleDialog: oracle.postDialog
     readonly property alias stakesPage: stakes
 
-    // A page by name: "headers", "stakes", "oracle", or "disputes" with a claim to show first.
+    // A page by name: "stakes", "headers", "oracle", or "disputes" with a header to show first;
+    // "relay" is the role's own page, its default.
     function show(screen, claim) {
-        if (screen === "oracle") {
+        chosen = screen !== "relay"
+        if (screen === "relay") {
+            section = needsStake ? 0 : 1
+        } else if (screen === "oracle") {
             section = 3
         } else if (screen === "stakes") {
-            section = 2
+            section = 0
         } else if (screen === "disputes") {
             focusClaim = claim || ""
-            section = 1
+            section = 2
             if (focusClaim !== "") disputes.reveal(focusClaim)
         } else {
-            section = 0
+            section = 1
         }
     }
 
@@ -45,6 +57,12 @@ Item {
         anchors.fill: parent
         currentIndex: view.section
 
+        StakesPage {
+            id: stakes
+            client: view.client
+            onSettingsRequested: view.settingsRequested()
+            onDeployRequested: view.deployRequested()
+        }
         HeadersPage {
             client: view.client
             onSettingsRequested: view.settingsRequested()
@@ -59,12 +77,6 @@ Item {
             onSettingsRequested: view.settingsRequested()
             onDeployRequested: view.deployRequested()
             onStakesRequested: view.show("stakes")
-        }
-        StakesPage {
-            id: stakes
-            client: view.client
-            onSettingsRequested: view.settingsRequested()
-            onDeployRequested: view.deployRequested()
         }
         OraclePage {
             id: oracle

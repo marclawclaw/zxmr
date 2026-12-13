@@ -12,10 +12,10 @@ import "Stakes.js" as S
 // configured account (monero_attestation_module's). "Push missing headers"
 // pushes up to a height, then stops (`push_headers`); "Automatically push
 // headers" is the module's own loop (`autoRelay`). Under FraudProof the
-// account needs a stake first: claims are optimistic, and the stake answers
-// for them. Staking is managed on Stakes (Stakes.qml's page); until the
-// account is ready the controls here are greyed out, with why and a link
-// there.
+// account needs a stake first: a header pushed is optimistic, and the stake
+// answers for it. Staking is managed on Stakes (Stakes.qml's page); until the
+// account is ready the controls here are greyed out, with the one reason
+// written above them and a link there.
 Card {
     id: card
 
@@ -37,24 +37,26 @@ Card {
     objectName: "pushCard"
     visible: head !== null
     title: qsTr("Pushing headers")
-    subtitle: fraud ? qsTr("Your node claims Monero's headers on LEZ as your account. Each claim is final once its challenge window passes; your stake answers for it until then.")
-                    : qsTr("Your node submits Monero's headers to the attestation as your account.")
+    subtitle: fraud ? qsTr("Your node puts Monero's headers on LEZ as your account; your stake stands behind each one until it is final.")
+                    : qsTr("Your node puts Monero's headers on LEZ as your account.")
 
     // Why pushing by hand is not offered now, or "".
-    readonly property string blocked: client.autoRelay ? qsTr("Automatic pushing is on: your node pushes the headers itself.")
+    readonly property string blocked: client.pushing ? qsTr("Pushing…")
+        : client.autoRelay ? qsTr("Automatic pushing is on: your node pushes the headers itself.")
         : !ready.ok ? ready.text
         : moneroHeight < 0 ? qsTr("Monero's tip is not read yet.")
+        : missing === 0 ? qsTr("The attested tip is level with Monero: there is nothing to push.")
         : ""
     // Why automatic pushing cannot be turned on now, or "": turning it off is always possible.
     readonly property string autoBlocked: client.autoRelay || ready.ok ? "" : ready.text
     // What the greyed controls point at: Stakes, or Settings for a missing account.
-    readonly property string pointer: (blocked !== "" && !client.autoRelay && ready.action) || (autoBlocked !== "" && ready.action) || ""
+    readonly property string pointer: (blocked !== "" && !client.autoRelay && !client.pushing && !ready.ok && ready.action) || ""
 
     function push() {
         card.error = ""
         card.done = ""
         const to = parseInt(heightField.text.replace(/,/g, ""), 10)
-        if (!(to > card.attested)) { card.error = qsTr("Give a height above the attested tip (%1).").arg(Z.group(String(card.attested))); return }
+        if (!(to > card.attested)) { card.error = qsTr("Give a height above the attested tip (%1).").arg(Z.count(card.attested)); return }
         pushTo(to)
     }
 
@@ -62,9 +64,9 @@ Card {
         client.pushHeaders(to, function (err, r) {
             if (err) { card.error = Z.busyText(err); return }
             const n = r ? Z.num(r.to) - Z.num(r.from) : 0
-            card.done = n === 0 ? qsTr("Nothing to push up to %1.").arg(Z.group(String(to)))
-                      : card.fraud ? qsTr("Claimed %1 headers, %2 to %3: final once their window passes.").arg(n).arg(Z.group(String(r.from))).arg(Z.group(String(Z.num(r.to) - 1)))
-                      : qsTr("Submitted %1 headers, %2 to %3.").arg(n).arg(Z.group(String(r.from))).arg(Z.group(String(Z.num(r.to) - 1)))
+            card.done = n === 0 ? qsTr("Nothing to push up to %1.").arg(Z.count(to))
+                      : card.fraud ? qsTr("Pushed %1 headers, %2 to %3: each is final once its challenge window passes.").arg(n).arg(Z.count(r.from)).arg(Z.count(Z.num(r.to) - 1))
+                      : qsTr("Submitted %1 headers, %2 to %3.").arg(n).arg(Z.count(r.from)).arg(Z.count(Z.num(r.to) - 1))
         })
     }
 
@@ -79,17 +81,13 @@ Card {
     }
 
     // Who signs: the account the module holds the key of, a hot wallet.
-    RowLayout {
+    LogosText {
+        objectName: "hotText"
         Layout.fillWidth: true
-        spacing: Theme.spacing.small
-        LogosText {
-            objectName: "hotText"
-            Layout.fillWidth: true
-            text: card.fraud ? qsTr("This is a hot wallet: account %1 signs on its own in your node. Its stake is at risk if a header it claims is proven false, or if it stops defending a challenged claim in time.").arg(Z.short(card.account))
-                             : qsTr("This is a hot wallet: account %1 signs on its own in your node, and pays each header's fee.").arg(Z.short(card.account))
-            wrapMode: Text.Wrap
-            color: Theme.palette.textSecondary
-        }
+        text: card.fraud ? qsTr("This is a hot wallet: account %1 signs on its own in your node. Its stake is at risk if a header it pushed is proven forged, or if it stops defending a challenged header in time.").arg(Z.short(card.account))
+                         : qsTr("This is a hot wallet: account %1 signs on its own in your node, and pays each header's fee.").arg(Z.short(card.account))
+        wrapMode: Text.Wrap
+        color: Theme.palette.textSecondary
     }
 
     Field {
@@ -97,9 +95,9 @@ Card {
         visible: card.fraud !== null
         label: qsTr("Stake")
         value: !card.standing ? qsTr("not read")
-             : !card.standing.staked ? qsTr("not staked: %1 to stake before the first claim").arg(S.lgo(card.fraud ? card.fraud.stake : 0))
-             : qsTr("%1, %2; %3 claims pending, %4 final")
-                   .arg(S.lgo(card.standing.amount)).arg(card.standing.status)
+             : !card.standing.staked ? qsTr("not staked: stake %1 before the first header").arg(S.lgo(card.fraud ? card.fraud.stake : 0))
+             : qsTr("%1 %2; %3 headers waiting out their challenge window, %4 final")
+                   .arg(S.lgo(card.standing.amount)).arg(S.statusText(card.standing.status))
                    .arg(Z.num(card.standing.pending)).arg(Z.num(card.standing.finalized))
         valueColor: card.standing && card.standing.status === "slashed" ? Theme.palette.error : Theme.palette.text
     }
@@ -108,7 +106,7 @@ Card {
         label: qsTr("Behind Monero")
         value: card.moneroHeight < 0 ? qsTr("not read")
              : card.missing === 0 ? qsTr("nothing: the attested tip is Monero's")
-             : qsTr("%1 blocks (attested %2, Monero %3)").arg(card.missing).arg(Z.group(String(card.attested))).arg(Z.group(String(card.moneroHeight)))
+             : qsTr("%1 blocks (attested %2, Monero %3)").arg(Z.count(card.missing)).arg(Z.count(card.attested)).arg(Z.count(card.moneroHeight))
     }
 
     RowLayout {
@@ -119,6 +117,7 @@ Card {
             id: heightField
             objectName: "pushHeightField"
             Layout.preferredWidth: 160
+            Layout.maximumWidth: 200
             enabled: card.blocked === "" && !card.client.pushing
             validator: RegularExpressionValidator { regularExpression: /^[0-9,]*$/ }
             // Monero's latest height until edited.
@@ -126,37 +125,19 @@ Card {
             Connections { target: heightField.textInput; function onTextEdited() { heightField.edited = true } }
             Binding on text { when: !heightField.edited && card.moneroHeight >= 0; value: Z.count(card.moneroHeight) }
         }
-        LogosButton {
-            objectName: "pushButton"
-            enabled: card.blocked === "" && !card.client.pushing
-            text: card.client.pushing ? qsTr("Pushing…") : qsTr("Push missing headers")
-            onClicked: card.push()
-        }
         Item { Layout.fillWidth: true }
     }
-    // Why the controls above are greyed out, and where to go about it.
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: Theme.spacing.small
-        visible: card.blocked !== "" || card.autoBlocked !== ""
-        LogosText {
-            objectName: "pushBlocked"
-            Layout.fillWidth: true
-            text: card.blocked !== "" ? card.blocked : card.autoBlocked
-            color: Theme.palette.textTertiary
-            wrapMode: Text.Wrap
-        }
-        LogosLink {
-            objectName: "goToStakesLink"
-            visible: card.pointer === "stakes"
-            text: qsTr("Go to Stakes ›")
-            onActivated: card.stakesRequested()
-        }
-        LogosLink {
-            objectName: "pushSettingsLink"
-            visible: card.pointer === "settings"
-            text: qsTr("Open Settings ›")
-            onActivated: card.settingsRequested()
+    // The button, and under the reason it is greyed out, with where to go about it.
+    ActionRow {
+        objectName: "pushRow"
+        reason: card.blocked
+        linkText: card.pointer === "stakes" ? qsTr("Go to Stakes ›") : card.pointer === "settings" ? qsTr("Open Settings ›") : ""
+        onLinked: card.pointer === "stakes" ? card.stakesRequested() : card.settingsRequested()
+        ActionButton {
+            objectName: "pushButton"
+            primary: true
+            text: card.client.pushing ? qsTr("Pushing…") : qsTr("Push missing headers")
+            onClicked: card.push()
         }
     }
 
@@ -165,6 +146,7 @@ Card {
         spacing: Theme.spacing.medium
         LogosSwitch {
             objectName: "autoRelaySwitch"
+            Layout.alignment: Qt.AlignTop
             checked: card.client.autoRelay
             enabled: card.account !== "" && card.autoBlocked === ""
             onToggled: { const on = checked; checked = Qt.binding(() => card.client.autoRelay); card.setAutoRelay(on) }
@@ -172,14 +154,20 @@ Card {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
-            LogosText { text: qsTr("Automatically push headers"); font.weight: Theme.typography.weightBold }
+            LogosText { text: qsTr("Automatically push headers"); font.weight: Theme.typography.weightBold; Layout.fillWidth: true; wrapMode: Text.Wrap }
             LogosText {
                 Layout.fillWidth: true
-                text: card.fraud ? qsTr("Your node claims each new Monero block, finalizes its claims once their windows pass, and defends them if challenged. Keep it running while it relays.")
-                                 : qsTr("Your node submits each new Monero block.")
+                text: card.fraud ? qsTr("Your node pushes each new Monero block, finalizes each header once its window has passed, and defends it if challenged. Keep it running while it relays.")
+                                 : qsTr("Your node pushes each new Monero block.")
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
+            }
+            // Only when it differs from the reason written above the button.
+            Reason {
+                objectName: "autoBlocked"
+                Layout.fillWidth: true
+                text: card.autoBlocked !== card.blocked ? card.autoBlocked : ""
             }
         }
     }
