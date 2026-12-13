@@ -142,6 +142,15 @@ function instructionJson(ix, raw) {
     return s
 }
 
+// `v` (JSON values) as JSON text with every object's keys in order and no
+// spaces: what two askings of the same thing share, whatever order they built
+// it in. The fixture's answers are found by it.
+function canonicalJson(v) {
+    if (v === null || typeof v !== "object") return JSON.stringify(v === undefined ? null : v)
+    if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]"
+    return "{" + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ":" + canonicalJson(v[k]) }).join(",") + "}"
+}
+
 // ── Bytes, hex, accounts ────────────────────────────────────────────────
 
 function hex(v) {

@@ -35,6 +35,7 @@ use zxmr_core::{monero::Hash, DepositTerms, Instruction};
 use zxmr_program_types::tokens::TokenPrograms;
 
 use crate::{
+    curate,
     deploy::{self, Program},
     verify::{self, MarketCheck, ProgramCheck},
     view,
@@ -244,6 +245,36 @@ pub trait ZxmrModule: Send + 'static {
     /// Create market `market`'s zXMR token, before the market is opened.
     /// Returns `{ market, definition, holding, tokenProgram }`.
     fn create_token(&mut self, market: u64) -> String;
+
+    /// The curator's logic (`curate/`), which the view only shows: the labels,
+    /// help and kinds of a market's parameters (`params`: `[{ group, items:
+    /// [{ key, label, kind, unit?, suffix, help, default }] }]`), the
+    /// wizard's constants (`wizardSteps`, `networks`, `wizardRatios`) and
+    /// `maxCollaterals`. The same for every call.
+    fn curate_meta(&mut self) -> String;
+    /// One market's derived state for the curator's pages, from the records
+    /// last read (`records`): parameter texts, pending changes in words,
+    /// health, operators, applicants, each active vault's next duty and which
+    /// duties are open, activity, fees earned. `env_json` is `{ now, names,
+    /// meta, oracle }` (the program's clock in ms, account names, tokens'
+    /// symbols and decimals by id, `oracle_status`'s answer). Shapes:
+    /// `curate/view.rs`.
+    fn curate_view(&mut self, market: u64, env_json: String) -> String;
+    /// A curator's instruction built from `args_json`, or why not:
+    /// `{ instruction (exactly what `submit` takes), pretty, mode (now |
+    /// timelock), title, summary, effect, caveats, createToken? }` or `{
+    /// error, field? }`. `action`: `param` `{key,text}`, `approve`
+    /// `{operator,cap}`, `cap` `{operator,cap}`, `remove` `{operator}`,
+    /// `add_stake` `{amount}`, `unstake` `{amount}`, `retire` `{index}`,
+    /// `list` `{token,feed,secure,liquidation}`, `feed` `{index,feed}`,
+    /// `cancel` `{id}`, `execute` `{id}`, `flag` `{vault}`, `liquidate`
+    /// `{vault}`, `liquidate_exited` `{vault}`. Amounts are text as typed. Built
+    /// from the records last read; nothing is sent.
+    fn curate_plan(&mut self, action: String, market: u64, args_json: String, env_json: String) -> String;
+    /// The Open a market wizard's rules on a draft: each step's problems, what
+    /// the draft comes to in words and, when asked and the draft is complete,
+    /// the OpenMarket plan. Request and answer: `curate/wizard.rs`.
+    fn curate_wizard(&mut self, request_json: String, env_json: String) -> String;
 
     fn on_context_ready(&mut self, _ctx: &RustModuleContext) {}
 }
@@ -612,6 +643,10 @@ struct ZxmrModuleImpl {
     /// The oracle's worker runs.
     worker: bool,
     deploys: Arc<Mutex<DeployState>>,
+    /// The records `records` read last, as [`curate`] reads them: the
+    /// curator's calls work on what the view shows. Dropped when something is
+    /// sent; read again when a call finds none.
+    curate_records: Arc<Mutex<Option<Arc<curate::model::Records>>>>,
 }
 
 fn now_ms() -> u64 {
@@ -799,12 +834,34 @@ impl ZxmrModuleImpl {
         build: impl FnOnce(&Zxmr<ChainClient, WalletClient, LezClient>) -> Result<Instruction>,
     ) -> String {
         let z = self.zxmr(opt(wallet_password).map(str::to_owned));
-        reply(build(&z).and_then(|ix| z.submit(&ix)))
+        let sent = reply(build(&z).and_then(|ix| z.submit(&ix)));
+        self.forget_records();
+        sent
     }
 
     /// `value` as the module writes records ([`view`]).
     fn json<T: serde::Serialize + ?Sized>(&self, value: &T) -> Result<Value> {
         view::to_json(value, self.config.address_network().ok())
+    }
+
+    /// The records the curator's calls work on: those `records` last read, or
+    /// read now.
+    fn curate_records(&self) -> Result<Arc<curate::model::Records>> {
+        let mut slot = self.curate_records.lock().map_err(|_| "records: busy".to_owned())?;
+        if let Some(r) = slot.as_ref() {
+            return Ok(Arc::clone(r));
+        }
+        let read = curate::model::Records::from_json(&self.json(&self.zxmr(None).records()?)?)?;
+        let read = Arc::new(read);
+        *slot = Some(Arc::clone(&read));
+        Ok(read)
+    }
+
+    /// What was sent changes the records: the next curator's call reads them.
+    fn forget_records(&self) {
+        if let Ok(mut slot) = self.curate_records.lock() {
+            *slot = None;
+        }
     }
 
     fn view_reply<T: serde::Serialize>(&self, r: Result<T>) -> String {
@@ -1185,7 +1242,16 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn records(&mut self) -> String {
-        self.view_reply(self.zxmr(None).records())
+        let run = || {
+            let json = self.json(&self.zxmr(None).records()?)?;
+            // What the view shows is what the curator's calls work on.
+            if let (Ok(records), Ok(mut slot)) = (curate::model::Records::from_json(&json), self.curate_records.lock())
+            {
+                *slot = Some(Arc::new(records));
+            }
+            Ok(json)
+        };
+        reply_value(run())
     }
 
     fn token(&mut self, market: u64, holder: String) -> String {
@@ -1276,6 +1342,41 @@ impl ZxmrModule for ZxmrModuleImpl {
             self.zxmr(None).feed_check(&feed, &crate::oracle::parse_asset(&token)?)
         };
         self.view_reply(run())
+    }
+
+    fn curate_meta(&mut self) -> String {
+        ok(curate::meta())
+    }
+
+    fn curate_view(&mut self, market: u64, env_json: String) -> String {
+        let run = || curate::view(&self.curate_records()?, market, &curate::model::Env::from_json(&env_json)?);
+        reply_value(run())
+    }
+
+    fn curate_plan(&mut self, action: String, market: u64, args_json: String, env_json: String) -> String {
+        let run = || {
+            let args: Value = if args_json.trim().is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_str(&args_json).map_err(|e| format!("args: {e}"))?
+            };
+            Ok(curate::plan(
+                &self.curate_records()?,
+                &action,
+                market,
+                &args,
+                &curate::model::Env::from_json(&env_json)?,
+            ))
+        };
+        reply_value(run())
+    }
+
+    fn curate_wizard(&mut self, request_json: String, env_json: String) -> String {
+        let run = || {
+            let request: Value = serde_json::from_str(&request_json).map_err(|e| format!("request: {e}"))?;
+            curate::wizard(&request, &curate::model::Env::from_json(&env_json)?)
+        };
+        reply_value(run())
     }
 }
 

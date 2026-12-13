@@ -23,7 +23,7 @@ struct Method {
     QList<Arg> args;
 };
 
-// The allow-list, in the order the view uses it. The testnet price feeds' calls (oracle_*, feed_*, token_info) come
+// The allow-list, in the order the view uses it. The curator's logic (curate_*, reads that build and check, send nothing) and the testnet price feeds' calls (oracle_*, feed_*, token_info) come
 // last, as a group of their own (relay_logic.cpp, oracleCalls; the Deploy page's, deployCalls): its feed, token and price arguments are checked
 // too: a feed is 64 hex digits, a token is `native` or 64 hex digits, a price a decimal number more than zero.
 const QList<Method> &allowed();

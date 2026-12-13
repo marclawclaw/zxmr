@@ -125,6 +125,22 @@ QList<Method> oracleCalls()
     };
 }
 
+// The curator's logic (zxmr_module's curate/): what the Curate pages and the Open a market wizard show,
+// computed by the module from the records it last read: parameters' labels, a market's pending changes,
+// health and duties, each instruction a curator may send (built, never sent: `submit` sends) and the
+// wizard's rules. Reads only. The last argument of each is the view's context (`{ now, names, meta,
+// oracle }`), the others what was typed; each is checked here to be a JSON object.
+QList<Method> curateCalls()
+{
+    using A = Arg;
+    return {
+        {kZxmr, QStringLiteral("curate_meta"), {}},
+        {kZxmr, QStringLiteral("curate_view"), {A::Count, A::Text}},
+        {kZxmr, QStringLiteral("curate_plan"), {A::Text, A::Count, A::Text, A::Text}},
+        {kZxmr, QStringLiteral("curate_wizard"), {A::Text, A::Text}},
+    };
+}
+
 // A feed (an account) is 64 hexadecimal digits.
 bool isAccount(const QString &s)
 {
@@ -173,6 +189,7 @@ const QList<Method> &allowed()
     static const QList<Method> list = [] {
         QList<Method> l = core();
         l += oracleCalls();
+        l += curateCalls();
         l += deployCalls();
         return l;
     }();
@@ -252,6 +269,37 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
             if (method == QStringLiteral("feed_check")) {
                 if (!isAccount(call.args[0].toString())) return QStringLiteral("the feed is an account of 64 hexadecimal digits");
                 if (!isToken(call.args[1].toString())) return QStringLiteral("the token is \"native\" or a token definition of 64 hexadecimal digits");
+            }
+            return QString();
+        }();
+        if (!bad.isEmpty()) {
+            call.error = QStringLiteral("%1: %2").arg(name, bad);
+            call.args.clear();
+            return call;
+        }
+    }
+    if (module == kZxmr && method.startsWith(QStringLiteral("curate_"))) {
+        // What the module builds an instruction from is a JSON object (or nothing, for the context), and
+        // a plan is of an action it knows.
+        static const QStringList actions{QStringLiteral("param"), QStringLiteral("approve"), QStringLiteral("cap"),
+                                         QStringLiteral("remove"), QStringLiteral("add_stake"), QStringLiteral("unstake"),
+                                         QStringLiteral("retire"), QStringLiteral("list"), QStringLiteral("feed"),
+                                         QStringLiteral("cancel"), QStringLiteral("execute"), QStringLiteral("flag"),
+                                         QStringLiteral("liquidate"), QStringLiteral("liquidate_exited")};
+        auto isObject = [](const QString &text, bool emptyOk) {
+            if (text.trimmed().isEmpty()) return emptyOk;
+            return QJsonDocument::fromJson(text.toUtf8()).isObject();
+        };
+        const QString bad = [&]() -> QString {
+            if (method == QStringLiteral("curate_plan")) {
+                if (!actions.contains(call.args[0].toString())) return QStringLiteral("%1 is not an action").arg(call.args[0].toString());
+                if (!isObject(call.args[2].toString(), true)) return QStringLiteral("the arguments are not a JSON object");
+                if (!isObject(call.args[3].toString(), true)) return QStringLiteral("the context is not a JSON object");
+            } else if (method == QStringLiteral("curate_view")) {
+                if (!isObject(call.args[1].toString(), true)) return QStringLiteral("the context is not a JSON object");
+            } else if (method == QStringLiteral("curate_wizard")) {
+                if (!isObject(call.args[0].toString(), false)) return QStringLiteral("the request is not a JSON object");
+                if (!isObject(call.args[1].toString(), true)) return QStringLiteral("the context is not a JSON object");
             }
             return QString();
         }();

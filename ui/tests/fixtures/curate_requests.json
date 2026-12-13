@@ -1,0 +1,6 @@
+{
+  "_comment": "What the view's fixture asks of the curator's calls (curate_view, curate_plan, curate_wizard): each entry is the call's arguments but its context, as Z.canonicalJson reads them. curate_calls.json holds the module's answers to them; a question a test asks that is not here is printed as `curate fixture miss: <call> <key>`: add the key's array here, then run `UPDATE_CURATE_FIXTURE=1 cargo test --no-default-features --test curate_fixture` in module/rust-lib.",
+  "curate_view": [[1], [5], [6], [8]],
+  "curate_plan": [],
+  "curate_wizard": []
+}

@@ -179,6 +179,45 @@ private slots:
         QCOMPARE(n, 7);
     }
 
+    // The curator's logic: reads that build and check what a curator may send, and send nothing.
+    void the_curators_logic_is_allowed() {
+        const Call meta = read(kZxmr, QStringLiteral("curate_meta"), QStringLiteral("[]"));
+        QVERIFY2(meta.error.isEmpty(), qPrintable(meta.error));
+        const Call view = read(kZxmr, QStringLiteral("curate_view"), QStringLiteral("[1, \"{\\\"now\\\":5}\"]"));
+        QVERIFY2(view.error.isEmpty(), qPrintable(view.error));
+        QCOMPARE(view.args.at(0).typeId(), QMetaType::ULongLong);
+        QVERIFY(read(kZxmr, QStringLiteral("curate_view"), QStringLiteral("[1, \"\"]")).error.isEmpty());
+        const Call plan = read(kZxmr, QStringLiteral("curate_plan"),
+                               QStringLiteral("[\"param\", 1, \"{\\\"key\\\":\\\"curator_fee_bps\\\",\\\"text\\\":\\\"0.2\\\"}\", \"{}\"]"));
+        QVERIFY2(plan.error.isEmpty(), qPrintable(plan.error));
+        QCOMPARE(plan.args.size(), 4);
+        QCOMPARE(plan.args.at(0).toString(), QStringLiteral("param"));
+        const Call wizard = read(kZxmr, QStringLiteral("curate_wizard"), QStringLiteral("[\"{\\\"draft\\\":{}}\", \"{}\"]"));
+        QVERIFY2(wizard.error.isEmpty(), qPrintable(wizard.error));
+        // Every curate call is the module's, and none of them sends.
+        int n = 0;
+        for (const Method &m : allowed())
+            if (m.method.startsWith(QStringLiteral("curate_"))) {
+                QCOMPARE(m.module, kZxmr);
+                ++n;
+            }
+        QCOMPARE(n, 4);
+    }
+
+    // A plan is of an action the module knows; its arguments and context are JSON objects.
+    void the_curators_arguments_are_checked() {
+        QVERIFY(!read(kZxmr, QStringLiteral("curate_plan"), QStringLiteral("[\"submit\", 1, \"{}\", \"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("curate_plan"), QStringLiteral("[\"param\", 1, \"[1]\", \"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("curate_plan"), QStringLiteral("[\"param\", 1, \"{}\", \"nope\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("curate_plan"), QStringLiteral("[\"param\", \"x\", \"{}\", \"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("curate_plan"), QStringLiteral("[\"param\", 1, \"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("curate_view"), QStringLiteral("[1, \"[]\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("curate_wizard"), QStringLiteral("[\"\", \"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("curate_wizard"), QStringLiteral("[\"{}\", \"1\"]")).error.isEmpty());
+        // Not the attestation module's.
+        QVERIFY(!read(kAtt, QStringLiteral("curate_meta"), QStringLiteral("[]")).error.isEmpty());
+    }
+
     // A price is digits, more than zero, as many as a u128 has; a post needs one. A feed is an
     // account (64 hex digits), a token is `native` or one.
     void the_oracles_arguments_are_checked() {

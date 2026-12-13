@@ -1,0 +1,102 @@
+//! The answers of `ui/tests/fixtures/curate_calls.json`: what the view's
+//! fixture (tests and screenshots, in place of zxmr_module) says to the
+//! curator's calls, made by this crate's own code from the fixture's records
+//! (`demo.json`). The questions are `curate_requests.json`; each is the
+//! call's arguments but its context, as the view asks them (`Z.canonicalJson`
+//! of them is the key). A view test that asks something not listed gets an
+//! error and a `curate fixture miss:` line naming the question to add.
+//!
+//! `cargo test --no-default-features --test curate_fixture` checks the
+//! answers are current; `UPDATE_CURATE_FIXTURE=1` writes them.
+
+use std::path::PathBuf;
+
+use serde_json::{json, Map, Value};
+use zxmr_module::curate::{
+    self,
+    model::{Env, Records},
+};
+
+fn ui_fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ui/tests/fixtures")
+}
+
+fn read(name: &str) -> Value {
+    let path = ui_fixtures().join(name);
+    serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// JSON with every object's keys sorted and no spaces (`Z.canonicalJson`).
+fn canonical(v: &Value) -> String {
+    match v {
+        Value::Array(a) => format!("[{}]", a.iter().map(canonical).collect::<Vec<_>>().join(",")),
+        Value::Object(m) => {
+            let mut keys: Vec<&String> = m.keys().collect();
+            keys.sort();
+            format!(
+                "{{{}}}",
+                keys.iter()
+                    .map(|k| format!("{}:{}", Value::String((*k).clone()), canonical(&m[*k])))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        }
+        other => other.to_string(),
+    }
+}
+
+fn answers() -> Value {
+    let demo = read("demo.json");
+    let records = Records::from_json(&demo["calls"]["records"]).expect("the fixture's records");
+    let env = Env::from_json(
+        &json!({ "now": demo["now"], "names": demo["extras"]["names"], "meta": demo["extras"]["tokens"],
+                 "oracle": demo["calls"]["oracle_status"] })
+        .to_string(),
+    )
+    .expect("the fixture's context");
+    let asked = read("curate_requests.json");
+    let questions = |method: &str| asked[method].as_array().cloned().unwrap_or_default();
+
+    let mut out = Map::new();
+    out.insert("curate_meta".into(), curate::meta());
+
+    let mut views = Map::new();
+    for q in questions("curate_view") {
+        let market = q[0].as_u64().expect("a market id");
+        let a = curate::view(&records, market, &env).unwrap_or_else(|e| json!({ "$error": e }));
+        views.insert(canonical(&q), a);
+    }
+    out.insert("curate_view".into(), views.into());
+
+    let mut plans = Map::new();
+    for q in questions("curate_plan") {
+        let (action, market) = (q[0].as_str().expect("an action"), q[1].as_u64().expect("a market id"));
+        plans.insert(canonical(&q), curate::plan(&records, action, market, &q[2], &env));
+    }
+    out.insert("curate_plan".into(), plans.into());
+
+    let mut wizards = Map::new();
+    for q in questions("curate_wizard") {
+        let a = curate::wizard(&q[0], &env).unwrap_or_else(|e| json!({ "$error": e }));
+        wizards.insert(canonical(&q), a);
+    }
+    out.insert("curate_wizard".into(), wizards.into());
+    Value::Object(out)
+}
+
+#[test]
+fn the_views_fixture_answers_are_the_modules() {
+    let path = ui_fixtures().join("curate_calls.json");
+    let now = serde_json::to_string_pretty(&answers()).expect("JSON") + "\n";
+    if std::env::var_os("UPDATE_CURATE_FIXTURE").is_some() {
+        std::fs::write(&path, now).expect("write the fixture");
+        return;
+    }
+    let had = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        had == now,
+        "{} is out of date: run `UPDATE_CURATE_FIXTURE=1 cargo test --no-default-features --test curate_fixture` and commit it",
+        path.display()
+    );
+}
