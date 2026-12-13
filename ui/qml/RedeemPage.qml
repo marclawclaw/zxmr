@@ -234,9 +234,9 @@ Page {
                             }
                         }
                         Tone {
-                            text: red.st === "Paid" ? qsTr("Paid") : red.st === "Defaulted" ? qsTr("Paid from collateral")
-                                : red.overdue ? qsTr("Overdue") : qsTr("Waiting")
-                            tone: red.st === "Paid" || red.st === "Defaulted" ? "ok" : red.overdue ? "bad" : "wait"
+                            visible: red.overdue && red.st !== "Paid" && red.st !== "Defaulted"
+                            text: qsTr("Overdue")
+                            tone: "bad"
                         }
                     }
                     LogosButton {

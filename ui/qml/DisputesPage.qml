@@ -142,8 +142,9 @@ Page {
             spacing: Theme.spacing.medium
             Tone {
                 objectName: "watchTone"
-                text: page.client.watchError !== "" ? qsTr("Not watching") : qsTr("Watching")
-                tone: page.client.watchError !== "" ? "bad" : "ok"
+                visible: page.client.watchError !== ""
+                text: qsTr("Not watching")
+                tone: "bad"
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -436,8 +437,4 @@ Page {
         ]
     }
 
-    Gap {
-        visible: page.fraud !== null
-        message: qsTr("Relayers' stakes and who relayed which header are not shown yet: monero_attestation_module reads one relayer at a time.")
-    }
 }

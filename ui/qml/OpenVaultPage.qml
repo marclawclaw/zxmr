@@ -394,10 +394,6 @@ Page {
                     value: page.message !== "" ? page.message : page.messageError !== "" ? qsTr("not read: %1").arg(page.messageError) : qsTr("reading…")
                     valueColor: page.messageError !== "" ? Theme.palette.error : Theme.palette.text
                 }
-                Gap {
-                    objectName: "signingGap"
-                    message: qsTr("The Monero wallet app has no intent that signs a message yet, so you cannot sign it there yourself. zxmr_module signs it through the grant above; a wallet that is not granted cannot open a vault from here.")
-                }
             }
 
             Card {
@@ -423,24 +419,10 @@ Page {
                     spacing: Theme.spacing.small
                     Repeater {
                         model: page.flow ? page.stepRows : []
-                        delegate: RowLayout {
+                        delegate: StepRow {
                             required property var modelData
-                            Layout.fillWidth: true
-                            spacing: Theme.spacing.small
-                            Tone {
-                                Layout.alignment: Qt.AlignTop
-                                text: modelData.state === "done" ? qsTr("Done") : modelData.state === "wait" ? qsTr("You")
-                                    : modelData.state === "now" ? qsTr("Now") : modelData.state === "failed" ? qsTr("Stopped") : qsTr("Next")
-                                tone: modelData.state === "done" ? "ok" : modelData.state === "wait" ? "wait"
-                                    : modelData.state === "failed" ? "bad" : "info"
-                            }
-                            LogosText {
-                                Layout.fillWidth: true
-                                text: page.stepText(modelData.step, modelData.state)
-                                color: modelData.state === "todo" ? Theme.palette.textSecondary : Theme.palette.text
-                                font.pixelSize: Theme.typography.secondaryText
-                                wrapMode: Text.Wrap
-                            }
+                            stepState: modelData.state
+                            text: page.stepText(modelData.step, modelData.state)
                         }
                     }
                 }

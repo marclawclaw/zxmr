@@ -53,7 +53,7 @@ Card {
     function push() {
         card.error = ""
         card.done = ""
-        const to = parseInt(heightField.text, 10)
+        const to = parseInt(heightField.text.replace(/,/g, ""), 10)
         if (!(to > card.attested)) { card.error = qsTr("Give a height above the attested tip (%1).").arg(Z.group(String(card.attested))); return }
         pushTo(to)
     }
@@ -82,12 +82,11 @@ Card {
     RowLayout {
         Layout.fillWidth: true
         spacing: Theme.spacing.small
-        Tone { objectName: "hotTone"; text: qsTr("Hot wallet"); tone: "wait" }
         LogosText {
             objectName: "hotText"
             Layout.fillWidth: true
-            text: card.fraud ? qsTr("Account %1 signs on its own in your node. Its stake is at risk if a header it claims is proven false, or if it stops defending a challenged claim in time.").arg(Z.short(card.account))
-                             : qsTr("Account %1 signs on its own in your node, and pays each header's fee.").arg(Z.short(card.account))
+            text: card.fraud ? qsTr("This is a hot wallet: account %1 signs on its own in your node. Its stake is at risk if a header it claims is proven false, or if it stops defending a challenged claim in time.").arg(Z.short(card.account))
+                             : qsTr("This is a hot wallet: account %1 signs on its own in your node, and pays each header's fee.").arg(Z.short(card.account))
             wrapMode: Text.Wrap
             color: Theme.palette.textSecondary
         }
@@ -121,11 +120,11 @@ Card {
             objectName: "pushHeightField"
             Layout.preferredWidth: 160
             enabled: card.blocked === "" && !card.client.pushing
-            validator: IntValidator { bottom: 0 }
+            validator: RegularExpressionValidator { regularExpression: /^[0-9,]*$/ }
             // Monero's latest height until edited.
             property bool edited: false
             Connections { target: heightField.textInput; function onTextEdited() { heightField.edited = true } }
-            Binding on text { when: !heightField.edited && card.moneroHeight >= 0; value: String(card.moneroHeight) }
+            Binding on text { when: !heightField.edited && card.moneroHeight >= 0; value: Z.count(card.moneroHeight) }
         }
         LogosButton {
             objectName: "pushButton"

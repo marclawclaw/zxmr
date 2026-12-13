@@ -218,7 +218,6 @@ CuratePage {
 
         readonly property var src: page.market ? page.market.source : null
 
-        Field { label: qsTr("Monero network"); value: fixed.src ? fixed.src.network : "" }
         Field { label: qsTr("Attestation program"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.program) : "" }
         Field { label: qsTr("Attestation config hash"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.config) : "" }
         Field { label: qsTr("Attestation image id"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.image_id) : "" }

@@ -171,8 +171,4 @@ Page {
         wrapMode: Text.Wrap
     }
 
-    Gap {
-        visible: !page.client.extras.relaying && rows.count > 0
-        message: qsTr("Who relays Monero headers for each market, and how many, is not recorded on chain yet: the Relaying column stays empty.")
-    }
 }

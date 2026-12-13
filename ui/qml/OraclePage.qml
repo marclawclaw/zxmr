@@ -228,7 +228,7 @@ Page {
                     title: qsTr("Status"); role: "stateText"; minWidth: 200; preferredWidth: 220
                     cellDelegate: RowLayout {
                         spacing: Theme.spacing.small
-                        Tone { text: rowItem ? rowItem.stateText : ""; tone: rowItem ? rowItem.tone : "info" }
+                        Tone { visible: rowItem ? rowItem.tone !== "ok" : false; text: rowItem ? rowItem.stateText : ""; tone: rowItem ? rowItem.tone : "info" }
                         LogosText {
                             visible: rowItem ? rowItem.keeps : false
                             text: qsTr("kept fresh")
@@ -377,7 +377,7 @@ Page {
                             font.weight: Theme.typography.weightBold
                             wrapMode: Text.Wrap
                         }
-                        Tone { text: page.stateText(entry.modelData); tone: page.stateTone(entry.modelData) }
+                        Tone { visible: page.stateTone(entry.modelData) !== "ok"; text: page.stateText(entry.modelData); tone: page.stateTone(entry.modelData) }
                     }
 
                     LogosText {

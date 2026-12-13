@@ -42,8 +42,8 @@ Rectangle {
     // The role's pages: `title` in the sidebar, `short` where room is tight.
     readonly property var pages: {
         if (role === 0)
-            return [{ title: qsTr("Markets") }, { title: qsTr("zXMR Balances") },
-                    { title: qsTr("Mint") }, { title: qsTr("Burn & Redeem") }]
+            return [{ title: qsTr("Markets") }, { title: qsTr("zXMR Balances"), short: qsTr("Balances") },
+                    { title: qsTr("Mint") }, { title: qsTr("Burn & Redeem"), short: qsTr("Redeem") }]
         if (role === 1)
             return [{ title: qsTr("Dashboard") }, { title: qsTr("Activities") }, { title: qsTr("Parameters") }, { title: qsTr("Balances") }]
         if (role === 2)
@@ -158,7 +158,7 @@ Rectangle {
                 Layout.topMargin: Theme.spacing.large
                 visible: client.error !== ""
                 severity: LogosNotice.Error
-                title: qsTr("zxmr_module answered with an error")
+                title: qsTr("Something went wrong")
                 message: client.error
             }
 
