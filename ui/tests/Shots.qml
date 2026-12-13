@@ -129,6 +129,11 @@ Window {
         xhr.open("GET", Qt.resolvedUrl("file://" + fixturePath), false)
         xhr.send()
         fixture = JSON.parse(xhr.responseText)
+        // What the module answers to the curator's calls, made from these records.
+        const calls = new XMLHttpRequest()
+        calls.open("GET", Qt.resolvedUrl("file://" + fixturePath.replace(/[^/]*$/, "curate_calls.json")), false)
+        calls.send()
+        fixture.curateCalls = JSON.parse(calls.responseText)
     }
 
     // The fixture's attestation as a FraudProof one, with the claims the
