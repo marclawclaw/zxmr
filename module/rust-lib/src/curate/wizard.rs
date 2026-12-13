@@ -9,3 +9,10 @@ use super::model::Env;
 pub fn build(_request: &Value, _env: &Env) -> Result<Value, String> {
     todo!()
 }
+
+/// The wizard's constants, merged into `curate_meta`'s answer: `wizardSteps`,
+/// `networks`, `wizardRatios` (`{ secure, liq }`, the texts a collateral row
+/// starts with).
+pub fn meta() -> Value {
+    todo!()
+}

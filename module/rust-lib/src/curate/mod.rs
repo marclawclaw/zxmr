@@ -146,7 +146,11 @@ pub fn view(records: &Records, market: u64, env: &Env) -> Result<Value, String> 
 /// The answer of `curate_meta`: the parameters' labels and help, the wizard's
 /// steps and defaults. The same for every call.
 pub fn meta() -> Value {
-    params::meta()
+    let mut m = params::meta();
+    if let (Some(o), Value::Object(w)) = (m.as_object_mut(), wizard::meta()) {
+        o.extend(w);
+    }
+    m
 }
 
 /// The answer of `curate_wizard`: a draft's problems step by step, what it
