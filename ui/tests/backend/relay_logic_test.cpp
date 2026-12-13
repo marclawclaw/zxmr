@@ -134,6 +134,25 @@ private slots:
                      QStringLiteral("[\"regtest\", \"{\\\"url\\\":\\\"http://127.0.0.1:18081\\\"}\"]")).error.isEmpty());
     }
 
+    // Relay · Headers' logic: four pure calls, each given JSON of the shape it names.
+    void the_headers_logic_is_allowed() {
+        for (const char *name : {"headers_plan", "headers_rows", "headers_push_text"}) {
+            const Call ok = read(kZxmr, QString::fromLatin1(name), QStringLiteral("[\"{\\\"follow\\\":\\\"lez\\\"}\"]"));
+            QVERIFY2(ok.error.isEmpty(), qPrintable(ok.error));
+            QCOMPARE(ok.args.size(), 1);
+            QVERIFY(!read(kZxmr, QString::fromLatin1(name), QStringLiteral("[\"[1]\"]")).error.isEmpty());
+            QVERIFY(!read(kZxmr, QString::fromLatin1(name), QStringLiteral("[\"nope\"]")).error.isEmpty());
+            QVERIFY(!read(kZxmr, QString::fromLatin1(name), QStringLiteral("[]")).error.isEmpty());
+        }
+        const Call times = read(kZxmr, QStringLiteral("headers_times"), QStringLiteral("[1700000000000, \"[{\\\"at\\\":1,\\\"tense\\\":\\\"past\\\"}]\"]"));
+        QVERIFY2(times.error.isEmpty(), qPrintable(times.error));
+        QCOMPARE(times.args.size(), 2);
+        QVERIFY(!read(kZxmr, QStringLiteral("headers_times"), QStringLiteral("[1, \"{}\"]")).error.isEmpty());
+        // Not the attestation module's, and no others of the name.
+        QVERIFY(!read(kAtt, QStringLiteral("headers_plan"), QStringLiteral("[\"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("headers_send"), QStringLiteral("[\"{}\"]")).error.isEmpty());
+    }
+
     // The price feeds' group: their status, what a token or a feed is, creating a feed, posting a
     // price, keeping a feed fresh or not.
     void the_oracles_calls_are_allowed() {

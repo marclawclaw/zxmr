@@ -141,6 +141,20 @@ QList<Method> curateCalls()
     };
 }
 
+// Relay · Headers' logic (zxmr_module's headers.rs), pure: it reads and sends nothing. What the list of
+// heights reads next, a row for each height with what LEZ holds and the words for it, a time put in
+// words, and what a push says. Each takes JSON, which is checked here to be of the shape it names.
+QList<Method> headersCalls()
+{
+    using A = Arg;
+    return {
+        {kZxmr, QStringLiteral("headers_plan"), {A::Text}},
+        {kZxmr, QStringLiteral("headers_rows"), {A::Text}},
+        {kZxmr, QStringLiteral("headers_times"), {A::Count, A::Text}},
+        {kZxmr, QStringLiteral("headers_push_text"), {A::Text}},
+    };
+}
+
 // A feed (an account) is 64 hexadecimal digits.
 bool isAccount(const QString &s)
 {
@@ -190,6 +204,7 @@ const QList<Method> &allowed()
         QList<Method> l = core();
         l += oracleCalls();
         l += curateCalls();
+        l += headersCalls();
         l += deployCalls();
         return l;
     }();
@@ -305,6 +320,18 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
         }();
         if (!bad.isEmpty()) {
             call.error = QStringLiteral("%1: %2").arg(name, bad);
+            call.args.clear();
+            return call;
+        }
+    }
+    if (module == kZxmr && method.startsWith(QStringLiteral("headers_"))) {
+        // The logic's input is a JSON object (a list of times, for headers_times).
+        const QString &text = call.args.last().toString();
+        const QJsonDocument doc = QJsonDocument::fromJson(text.toUtf8());
+        const bool list = method == QStringLiteral("headers_times");
+        if (list ? !doc.isArray() : !doc.isObject()) {
+            call.error = QStringLiteral("%1: %2").arg(name, list ? QStringLiteral("the times are not a JSON list")
+                                                                  : QStringLiteral("the question is not a JSON object"));
             call.args.clear();
             return call;
         }

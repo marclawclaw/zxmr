@@ -134,6 +134,8 @@ Window {
         calls.open("GET", Qt.resolvedUrl("file://" + fixturePath.replace(/[^/]*$/, "curate_calls.json")), false)
         calls.send()
         fixture.curateCalls = JSON.parse(calls.responseText)
+        // Relay · Headers' answers, made by zxmr_module's own code (headers_calls.json, beside the fixture).
+        fixture.headersCalls = String(Qt.resolvedUrl("file://" + fixturePath.replace(/[^/]*$/, "headers_calls.json")))
     }
 
     // The fixture's attestation as a FraudProof one, with the claims the

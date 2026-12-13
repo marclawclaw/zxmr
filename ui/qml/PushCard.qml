@@ -30,6 +30,13 @@ Card {
     property string error: ""
     property string done: ""
     readonly property var ready: client.pushReady
+    // A push under way: how many headers, the newest one LEZ had when it began, and
+    // what zxmr_module's headers_push_text says of it.
+    property int pushCount: 0
+    property int pushBase: 0
+    readonly property int onLez: client.lezNewest !== null && client.lezNewest !== undefined ? Math.max(0, client.lezNewest - pushBase) : -1
+    property var pushText: null
+    onOnLezChanged: if (client.pushing) askText({ stage: "pushing", count: pushCount, onLez: onLez < 0 ? null : onLez })
     // The Stakes page, when staking is what is missing.
     signal stakesRequested()
     signal settingsRequested()
@@ -41,7 +48,7 @@ Card {
                     : qsTr("Your node puts Monero's headers on LEZ as your account.")
 
     // Why pushing by hand is not offered now, or "".
-    readonly property string blocked: client.pushing ? qsTr("Pushing…")
+    readonly property string blocked: client.pushing ? qsTr("Your node is pushing the headers: this is free again when it is done.")
         : client.autoRelay ? qsTr("Automatic pushing is on: your node pushes the headers itself.")
         : !ready.ok ? ready.text
         : moneroHeight < 0 ? qsTr("Monero's tip is not read yet.")
@@ -52,6 +59,14 @@ Card {
     // What the greyed controls point at: Stakes, or Settings for a missing account.
     readonly property string pointer: (blocked !== "" && !client.autoRelay && !client.pushing && !ready.ok && ready.action) || ""
 
+    function askText(env, then) {
+        client.call("headers_push_text", [JSON.stringify(env)], function (err, t) {
+            if (err) { if (then) then(null); return }
+            if (env.stage === "pushing") card.pushText = t
+            if (then) then(t)
+        })
+    }
+
     function push() {
         card.error = ""
         card.done = ""
@@ -61,12 +76,19 @@ Card {
     }
 
     function pushTo(to) {
+        const base = Math.max(card.attested, client.lezNewest !== null && client.lezNewest !== undefined ? client.lezNewest : 0)
+        card.pushBase = base
+        card.pushCount = Math.max(0, to - base)
+        card.pushText = null
+        // The person sees their headers arrive: the list follows LEZ, at its newest header.
+        client.headersFollow = "lez"
+        askText({ stage: "pushing", count: card.pushCount, onLez: 0 })
         client.pushHeaders(to, function (err, r) {
+            card.pushText = null
             if (err) { card.error = Z.busyText(err); return }
-            const n = r ? Z.num(r.to) - Z.num(r.from) : 0
-            card.done = n === 0 ? qsTr("Nothing to push up to %1.").arg(Z.count(to))
-                      : card.fraud ? qsTr("Pushed %1 headers, %2 to %3: each is final once its challenge window passes.").arg(n).arg(Z.count(r.from)).arg(Z.count(Z.num(r.to) - 1))
-                      : qsTr("Submitted %1 headers, %2 to %3.").arg(n).arg(Z.count(r.from)).arg(Z.count(Z.num(r.to) - 1))
+            askText({ stage: "done", from: r ? Z.num(r.from) : 0, to: r ? Z.num(r.to) : 0, fraud: card.fraud !== null,
+                      windowMs: card.fraud ? client.attestationMs(card.fraud.challenge_window) : 0 },
+                    function (t) { card.done = t ? t.line : "" })
         })
     }
 
@@ -100,6 +122,10 @@ Card {
                    .arg(S.lgo(card.standing.amount)).arg(S.statusText(card.standing.status))
                    .arg(Z.num(card.standing.pending)).arg(Z.num(card.standing.finalized))
         valueColor: card.standing && card.standing.status === "slashed" ? Theme.palette.error : Theme.palette.text
+    }
+    StakeExplainer {
+        visible: card.fraud !== null
+        wait: card.fraud ? Z.duration(card.client.attestationMs(card.fraud.withdraw_delay)) : ""
     }
     Field {
         objectName: "missingField"
@@ -136,9 +162,26 @@ Card {
         ActionButton {
             objectName: "pushButton"
             primary: true
-            text: card.client.pushing ? qsTr("Pushing…") : qsTr("Push missing headers")
+            text: card.client.pushing ? (card.pushText ? card.pushText.button : qsTr("Pushing…")) : qsTr("Push missing headers")
             onClicked: card.push()
         }
+    }
+
+    // While it pushes: what is on LEZ so far.
+    LogosText {
+        objectName: "pushProgress"
+        Layout.fillWidth: true
+        visible: card.client.pushing && card.pushText !== null
+        text: card.pushText ? card.pushText.line : ""
+        color: Theme.palette.textSecondary
+        wrapMode: Text.Wrap
+    }
+    // The headers arrive on LEZ while the push runs: the list under reads again.
+    Timer {
+        interval: 5000
+        repeat: true
+        running: card.client.pushing && card.client.headersWanted
+        onTriggered: card.client.readHeaders()
     }
 
     RowLayout {
