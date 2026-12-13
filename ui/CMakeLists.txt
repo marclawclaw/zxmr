@@ -26,6 +26,8 @@ logos_module(
         src/relay_logic.cpp
         src/vault_logic.h
         src/vault_logic.cpp
+        src/unlock_logic.h
+        src/unlock_logic.cpp
     INCLUDE_DIRS
         src
 )
