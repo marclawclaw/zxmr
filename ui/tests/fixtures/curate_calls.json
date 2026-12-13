@@ -1,0 +1,1459 @@
+{
+  "curate_meta": {
+    "maxCollaterals": 16,
+    "params": [
+      {
+        "group": "Fees and bonds",
+        "items": [
+          {
+            "key": "curator_fee_bps",
+            "label": "Curator fee",
+            "kind": "bps",
+            "suffix": "%",
+            "help": "What you earn on each deposit, as a share of its value. It comes out of the depositor's bond, beside the operator's fee, so it is at most the highest bond.",
+            "default": "0"
+          },
+          {
+            "key": "max_bond_bps",
+            "label": "Highest bond",
+            "kind": "bps",
+            "suffix": "%",
+            "help": "The most a depositor is asked to bond, as a share of the deposit's value: the operator's fee and the curator fee both come out of it, and the rest is returned.",
+            "default": "10"
+          },
+          {
+            "key": "handover_bond_bps",
+            "label": "Handover bond",
+            "kind": "bps",
+            "suffix": "%",
+            "help": "What an operator locks (a share of the collateral backing the amount) when it asks to hand its obligations to another vault. It compensates the new vault if the old one never pays, and is returned once it pays.",
+            "default": "1"
+          }
+        ]
+      },
+      {
+        "group": "First-loss stake",
+        "items": [
+          {
+            "key": "min_stake_bps",
+            "label": "Stake minimum",
+            "kind": "bps",
+            "suffix": "%",
+            "help": "How much first-loss stake the market needs per unit of zXMR in circulation, valued at the stake token's feed price. Below it the market takes no deposits.",
+            "default": "10"
+          }
+        ]
+      },
+      {
+        "group": "Penalties",
+        "items": [
+          {
+            "key": "penalty_bps",
+            "label": "Default penalty",
+            "kind": "bps",
+            "suffix": "%",
+            "help": "The premium over the XMR's value that a user is paid, in collateral, when an operator defaults on a redemption or is liquidated.",
+            "default": "10"
+          },
+          {
+            "key": "removal_penalty_bps",
+            "label": "Removal penalty",
+            "kind": "bps",
+            "suffix": "%",
+            "help": "Extra premium when a removed or leaving vault is liquidated at its deadline.",
+            "default": "5"
+          },
+          {
+            "key": "reporter_reward_bps",
+            "label": "Reporter reward",
+            "kind": "bps",
+            "suffix": "%",
+            "help": "The share of a slashed vault's collateral paid to whoever reported the spend. At most 100%.",
+            "default": "5"
+          }
+        ]
+      },
+      {
+        "group": "Periods",
+        "items": [
+          {
+            "key": "deposit_period",
+            "label": "Time to pay a deposit",
+            "kind": "time",
+            "suffix": "days",
+            "help": "Time a user has to pay a deposit.",
+            "default": "1",
+            "unit": "days"
+          },
+          {
+            "key": "payment_grace",
+            "label": "Payment grace",
+            "kind": "time",
+            "suffix": "hours",
+            "help": "Extra time after a payment deadline before anyone may cancel, so a late payment can gather its confirmations.",
+            "default": "6"
+          },
+          {
+            "key": "key_image_period",
+            "label": "Time to register a key image",
+            "kind": "time",
+            "suffix": "days",
+            "help": "Time an operator has to register a deposit's or handover's key image.",
+            "default": "1",
+            "unit": "days"
+          },
+          {
+            "key": "redemption_period",
+            "label": "Time to pay a redemption",
+            "kind": "time",
+            "suffix": "days",
+            "help": "Time an operator has to pay a redemption.",
+            "default": "1",
+            "unit": "days"
+          },
+          {
+            "key": "justification_period",
+            "label": "Time to justify a spend",
+            "kind": "time",
+            "suffix": "days",
+            "help": "Time an operator has to justify a reported spend.",
+            "default": "1",
+            "unit": "days"
+          },
+          {
+            "key": "handover_period",
+            "label": "Time to pay a handover",
+            "kind": "time",
+            "suffix": "days",
+            "help": "Time an old vault has to pay an accepted handover.",
+            "default": "1",
+            "unit": "days"
+          },
+          {
+            "key": "removal_notice",
+            "label": "Removal notice",
+            "kind": "time",
+            "suffix": "days",
+            "help": "Time an operator who leaves, or is removed, has to wind its vault down before anyone may liquidate it.",
+            "default": "4",
+            "unit": "days"
+          },
+          {
+            "key": "max_price_age",
+            "label": "Oldest price accepted",
+            "kind": "time",
+            "suffix": "hours",
+            "help": "How old a feed's price may be and still be used. Past it, deposits and liquidations wait for a new price.",
+            "default": "1"
+          },
+          {
+            "key": "max_chain_lag",
+            "label": "Monero lag allowed",
+            "kind": "time",
+            "suffix": "hours",
+            "help": "How far the attestation's tip may trail LEZ time before the chain counts as behind and deadlines wait.",
+            "default": "2"
+          },
+          {
+            "key": "liquidation_delay",
+            "label": "Liquidation delay",
+            "kind": "time",
+            "suffix": "hours",
+            "help": "Time between flagging an under-collateralised vault and liquidating it. Zero liquidates at once.",
+            "default": "1"
+          },
+          {
+            "key": "timelock",
+            "label": "Timelock",
+            "kind": "time",
+            "suffix": "days",
+            "help": "The delay before one of your changes takes effect, so holders and operators who disagree can leave first.",
+            "default": "3",
+            "unit": "days"
+          }
+        ]
+      },
+      {
+        "group": "Confirmations and sizes",
+        "items": [
+          {
+            "key": "min_confirmations",
+            "label": "Monero confirmations",
+            "kind": "count",
+            "suffix": "",
+            "help": "Confirmations a Monero transaction needs.",
+            "default": "30"
+          },
+          {
+            "key": "redemptions_per_period",
+            "label": "Redemptions per period",
+            "kind": "count",
+            "suffix": "",
+            "help": "How many redemptions a vault must pay per redemption period; more queue up.",
+            "default": "500"
+          },
+          {
+            "key": "max_spend_fee",
+            "label": "Highest Monero fee on a spend",
+            "kind": "xmr",
+            "suffix": "XMR",
+            "help": "The highest Monero fee a spend of reserve outputs may pay.",
+            "default": "0.01"
+          },
+          {
+            "key": "min_amount",
+            "label": "Smallest amount",
+            "kind": "xmr",
+            "suffix": "XMR",
+            "help": "The smallest deposit, redemption or handover.",
+            "default": "0.001"
+          }
+        ]
+      }
+    ],
+    "wizardSteps": [
+      "Collaterals",
+      "Rates and fees",
+      "Stake and cap"
+    ],
+    "networks": [
+      "Mainnet",
+      "Stagenet",
+      "Testnet"
+    ],
+    "wizardRatios": {
+      "secure": "150",
+      "liq": "120"
+    },
+    "wizardParams": {
+      "curator_fee_bps": "0",
+      "deposit_period": "1",
+      "handover_bond_bps": "1",
+      "handover_period": "1",
+      "justification_period": "1",
+      "key_image_period": "1",
+      "liquidation_delay": "1",
+      "max_bond_bps": "10",
+      "max_chain_lag": "2",
+      "max_price_age": "1",
+      "max_spend_fee": "0.01",
+      "min_amount": "0.001",
+      "min_confirmations": "30",
+      "min_stake_bps": "10",
+      "payment_grace": "6",
+      "penalty_bps": "10",
+      "redemption_period": "1",
+      "redemptions_per_period": "500",
+      "removal_notice": "4",
+      "removal_penalty_bps": "5",
+      "reporter_reward_bps": "5",
+      "timelock": "3"
+    }
+  },
+  "curate_view": {
+    "[1]": {
+      "market": 1,
+      "params": {
+        "curator_fee_bps": {
+          "text": "0.1%",
+          "input": "0.1",
+          "pending": ""
+        },
+        "max_bond_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "handover_bond_bps": {
+          "text": "1%",
+          "input": "1",
+          "pending": ""
+        },
+        "min_stake_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "penalty_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "removal_penalty_bps": {
+          "text": "5%",
+          "input": "5",
+          "pending": ""
+        },
+        "reporter_reward_bps": {
+          "text": "5%",
+          "input": "5",
+          "pending": ""
+        },
+        "deposit_period": {
+          "text": "30 h",
+          "input": "1.25",
+          "pending": ""
+        },
+        "payment_grace": {
+          "text": "6 h",
+          "input": "6",
+          "pending": ""
+        },
+        "key_image_period": {
+          "text": "12 h",
+          "input": "0.5",
+          "pending": ""
+        },
+        "redemption_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "justification_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "handover_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "removal_notice": {
+          "text": "4 days",
+          "input": "4",
+          "pending": ""
+        },
+        "max_price_age": {
+          "text": "1 h",
+          "input": "1",
+          "pending": ""
+        },
+        "max_chain_lag": {
+          "text": "2 h",
+          "input": "2",
+          "pending": ""
+        },
+        "liquidation_delay": {
+          "text": "1 h",
+          "input": "1",
+          "pending": ""
+        },
+        "timelock": {
+          "text": "3 days",
+          "input": "3",
+          "pending": ""
+        },
+        "min_confirmations": {
+          "text": "30",
+          "input": "30",
+          "pending": ""
+        },
+        "redemptions_per_period": {
+          "text": "500",
+          "input": "500",
+          "pending": ""
+        },
+        "max_spend_fee": {
+          "text": "0.01 XMR",
+          "input": "0.01",
+          "pending": ""
+        },
+        "min_amount": {
+          "text": "0.001 XMR",
+          "input": "0.001",
+          "pending": ""
+        }
+      },
+      "pending": [
+        {
+          "id": 24,
+          "kind": "SetFeed",
+          "state": "due",
+          "executableAt": 1797066000000,
+          "expiresAt": 1797325200000,
+          "line": "Point LGO (native) at the price feed 9e1a…5413",
+          "timing": "Due now: anyone may execute it until 2026-12-15 09:00 UTC.",
+          "executeReason": "",
+          "feedIndex": 1,
+          "feedText": "Pending: price feed 9e1a…5413, due now."
+        },
+        {
+          "id": 23,
+          "kind": "ApproveOperator",
+          "state": "waiting",
+          "executableAt": 1797242400000,
+          "expiresAt": 1797501600000,
+          "line": "Approve quarry-2 · 0ebf…badc with a cap of 200 XMR",
+          "timing": "Effective in 2 days (2026-12-14 10:00 UTC); expires 2026-12-17 10:00 UTC if nobody executes it.",
+          "executeReason": "Not due yet: it can be executed from in 2 days (2026-12-14 10:00 UTC).",
+          "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+          "rowText": "Pending: cap 200 XMR, effective in 2 days (2026-12-14 10:00 UTC)."
+        },
+        {
+          "id": 22,
+          "kind": "SetParams",
+          "state": "waiting",
+          "executableAt": 1797328800000,
+          "expiresAt": 1797588000000,
+          "line": "Market parameters: no value differs from today's",
+          "timing": "Effective in 3 days (2026-12-15 10:00 UTC); expires 2026-12-18 10:00 UTC if nobody executes it.",
+          "executeReason": "Not due yet: it can be executed from in 3 days (2026-12-15 10:00 UTC)."
+        },
+        {
+          "id": 25,
+          "kind": "Unstake",
+          "state": "waiting",
+          "executableAt": 1797328800000,
+          "expiresAt": 1797588000000,
+          "line": "Withdraw 5,000 USDL of the first-loss stake",
+          "timing": "Effective in 3 days (2026-12-15 10:00 UTC); expires 2026-12-18 10:00 UTC if nobody executes it.",
+          "executeReason": "Not due yet: it can be executed from in 3 days (2026-12-15 10:00 UTC)."
+        }
+      ],
+      "feedPending": {
+        "1": "Pending: price feed 9e1a…5413, due now."
+      },
+      "health": {
+        "stake": {
+          "have": "40000000000",
+          "needed": "19972268000",
+          "state": "ok",
+          "haveText": "40,000 USDL",
+          "neededText": "19,972 USDL"
+        },
+        "prices": [
+          {
+            "index": 0,
+            "state": "fresh",
+            "age": 120000
+          },
+          {
+            "index": 1,
+            "state": "fresh",
+            "age": 120000
+          }
+        ],
+        "vaults": {
+          "active": 4,
+          "winding": 1,
+          "liquidated": 0,
+          "other": 0,
+          "belowSecure": 1,
+          "belowLiquidation": 1,
+          "flagged": 0,
+          "due": 1
+        }
+      },
+      "operators": [
+        {
+          "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+          "approval": {
+            "cap": "160000000000000"
+          },
+          "vault": 11,
+          "winding": null,
+          "windingText": "",
+          "pending": ""
+        },
+        {
+          "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+          "approval": {
+            "cap": "400000000000000"
+          },
+          "vault": 9,
+          "winding": null,
+          "windingText": "",
+          "pending": ""
+        },
+        {
+          "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+          "approval": {
+            "cap": "300000000000000"
+          },
+          "vault": 12,
+          "winding": {
+            "kind": "Leaving",
+            "deadline": 1797847200000
+          },
+          "windingText": "Leaving, 9 days of notice left",
+          "pending": ""
+        },
+        {
+          "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+          "approval": {
+            "cap": "600000000000000"
+          },
+          "vault": 4,
+          "winding": null,
+          "windingText": "",
+          "pending": ""
+        },
+        {
+          "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+          "approval": {
+            "cap": "400000000000000"
+          },
+          "vault": 7,
+          "winding": null,
+          "windingText": "",
+          "pending": ""
+        }
+      ],
+      "applicants": [
+        {
+          "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+          "vaults": [
+            5
+          ]
+        },
+        {
+          "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
+          "vaults": [
+            5
+          ]
+        },
+        {
+          "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+          "vaults": [
+            6
+          ]
+        },
+        {
+          "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
+          "vaults": [
+            8
+          ]
+        }
+      ],
+      "vaults": {
+        "4": {
+          "next": {
+            "text": "Nothing due",
+            "tone": "ok",
+            "due": null
+          },
+          "actions": {
+            "flag": "Not under-collateralised: its ratio is 176%, above the liquidation ratio of 120%.",
+            "liquidate": "Not under-collateralised: its ratio is 176%, above the liquidation ratio of 120%.",
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+          },
+          "ratio": "176%",
+          "ratioTone": "",
+          "owed": "412200000000000",
+          "duties": "1 redemption pending"
+        },
+        "7": {
+          "next": {
+            "text": "Nothing due",
+            "tone": "ok",
+            "due": null
+          },
+          "actions": {
+            "flag": "Not under-collateralised: its ratio is 210%, above the liquidation ratio of 120%.",
+            "liquidate": "Not under-collateralised: its ratio is 210%, above the liquidation ratio of 120%.",
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+          },
+          "ratio": "210%",
+          "ratioTone": "",
+          "owed": "284000000000000",
+          "duties": "All on time"
+        },
+        "9": {
+          "next": {
+            "text": "Nothing due",
+            "tone": "ok",
+            "due": null
+          },
+          "actions": {
+            "flag": "Not under-collateralised: its ratio is 158%, above the liquidation ratio of 120%.",
+            "liquidate": "Not under-collateralised: its ratio is 158%, above the liquidation ratio of 120%.",
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+          },
+          "ratio": "158%",
+          "ratioTone": "",
+          "owed": "338400000000000",
+          "duties": "1 redemption pending"
+        },
+        "11": {
+          "next": {
+            "text": "Flag under-collateralised · due now",
+            "tone": "bad",
+            "due": 1797069600000
+          },
+          "actions": {
+            "flag": "",
+            "liquidate": "Not flagged yet: flag it first. Liquidation opens 1 h after the flag.",
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+          },
+          "ratio": "126%",
+          "ratioTone": "bad",
+          "owed": "128000000000000",
+          "duties": "All on time"
+        },
+        "12": {
+          "next": {
+            "text": "Liquidate at its exit deadline · due in 9 days",
+            "tone": "info",
+            "due": 1797847200000
+          },
+          "actions": {
+            "flag": "Not under-collateralised: its ratio is 148%, above the liquidation ratio of 120%.",
+            "liquidate": "Not under-collateralised: its ratio is 148%, above the liquidation ratio of 120%.",
+            "liquidateExited": "Its exit deadline has not passed: it opens in 9 days (2026-12-21 10:00 UTC)."
+          },
+          "ratio": "148%",
+          "ratioTone": "wait",
+          "owed": "41500000000000",
+          "duties": "Leaving, 9 days of notice left"
+        }
+      },
+      "activity": [
+        {
+          "id": 25,
+          "kind": "change",
+          "text": "Change proposed: Withdraw 5,000 USDL of the first-loss stake, effective 2026-12-15 10:00 UTC",
+          "tone": "wait"
+        },
+        {
+          "id": 24,
+          "kind": "change",
+          "text": "Change proposed: Point LGO (native) at the price feed 9e1a…5413, due now",
+          "tone": "wait"
+        },
+        {
+          "id": 23,
+          "kind": "change",
+          "text": "Change proposed: Approve quarry-2 · 0ebf…badc with a cap of 200 XMR, effective 2026-12-14 10:00 UTC",
+          "tone": "wait"
+        },
+        {
+          "id": 22,
+          "kind": "change",
+          "text": "Change proposed: Market parameters: no value differs from today's, effective 2026-12-15 10:00 UTC",
+          "tone": "wait"
+        },
+        {
+          "id": 21,
+          "kind": "redemption",
+          "text": "Redemption 21 of 3 XMR waiting to be paid, due 2026-12-13 16:00 UTC (fjord · 3454…598c · vault 9)",
+          "tone": "wait"
+        },
+        {
+          "id": 19,
+          "kind": "redemption",
+          "text": "Redemption 19 of 2 XMR waiting to be paid, due 2026-12-13 03:40 UTC (north-1 · 7651…72ba · vault 4)",
+          "tone": "wait"
+        },
+        {
+          "id": 18,
+          "kind": "deposit",
+          "text": "Deposit 18 of 1 XMR requested, waiting for the payment (north-1 · 7651…72ba · vault 4)",
+          "tone": ""
+        },
+        {
+          "id": 17,
+          "kind": "deposit",
+          "text": "Deposit 17 of 2.5 XMR requested, waiting for the payment (north-1 · 7651…72ba · vault 4)",
+          "tone": ""
+        },
+        {
+          "id": 16,
+          "kind": "redemption",
+          "text": "Redemption 16 of 0.8 XMR paid (basalt · 8369…30f3 · vault 7)",
+          "tone": ""
+        },
+        {
+          "id": 15,
+          "kind": "deposit",
+          "text": "Deposit 15: payment proven, waiting for the operator's key image (fjord · 3454…598c · vault 9)",
+          "tone": "wait"
+        },
+        {
+          "id": 14,
+          "kind": "deposit",
+          "text": "Deposit 14 minted 4.75 zXMR (basalt · 8369…30f3 · vault 7)",
+          "tone": ""
+        },
+        {
+          "id": 12,
+          "kind": "vault",
+          "text": "Vault 12 of mesa · 73e2…9720 opened",
+          "tone": ""
+        },
+        {
+          "id": 11,
+          "kind": "vault",
+          "text": "Vault 11 of cinder · 0bc2…230d opened",
+          "tone": ""
+        },
+        {
+          "id": 9,
+          "kind": "vault",
+          "text": "Vault 9 of fjord · 3454…598c opened",
+          "tone": ""
+        },
+        {
+          "id": 7,
+          "kind": "vault",
+          "text": "Vault 7 of basalt · 8369…30f3 opened",
+          "tone": ""
+        },
+        {
+          "id": 4,
+          "kind": "vault",
+          "text": "Vault 4 of north-1 · 7651…72ba opened",
+          "tone": ""
+        }
+      ],
+      "fees": [
+        {
+          "index": 0,
+          "amount": "780000",
+          "deposits": 1,
+          "text": "0.78 USDL"
+        }
+      ]
+    },
+    "[5]": {
+      "market": 5,
+      "params": {
+        "curator_fee_bps": {
+          "text": "0.1%",
+          "input": "0.1",
+          "pending": ""
+        },
+        "max_bond_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "handover_bond_bps": {
+          "text": "1%",
+          "input": "1",
+          "pending": ""
+        },
+        "min_stake_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "penalty_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "removal_penalty_bps": {
+          "text": "5%",
+          "input": "5",
+          "pending": ""
+        },
+        "reporter_reward_bps": {
+          "text": "5%",
+          "input": "5",
+          "pending": ""
+        },
+        "deposit_period": {
+          "text": "30 h",
+          "input": "1.25",
+          "pending": ""
+        },
+        "payment_grace": {
+          "text": "6 h",
+          "input": "6",
+          "pending": ""
+        },
+        "key_image_period": {
+          "text": "12 h",
+          "input": "0.5",
+          "pending": ""
+        },
+        "redemption_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "justification_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "handover_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "removal_notice": {
+          "text": "4 days",
+          "input": "4",
+          "pending": ""
+        },
+        "max_price_age": {
+          "text": "1 h",
+          "input": "1",
+          "pending": ""
+        },
+        "max_chain_lag": {
+          "text": "2 h",
+          "input": "2",
+          "pending": ""
+        },
+        "liquidation_delay": {
+          "text": "1 h",
+          "input": "1",
+          "pending": ""
+        },
+        "timelock": {
+          "text": "3 days",
+          "input": "3",
+          "pending": ""
+        },
+        "min_confirmations": {
+          "text": "30",
+          "input": "30",
+          "pending": ""
+        },
+        "redemptions_per_period": {
+          "text": "500",
+          "input": "500",
+          "pending": ""
+        },
+        "max_spend_fee": {
+          "text": "0.01 XMR",
+          "input": "0.01",
+          "pending": ""
+        },
+        "min_amount": {
+          "text": "0.001 XMR",
+          "input": "0.001",
+          "pending": ""
+        }
+      },
+      "pending": [],
+      "feedPending": {},
+      "health": {
+        "stake": {
+          "have": "22000000000",
+          "needed": "10644360000",
+          "state": "ok",
+          "haveText": "22,000 USDL",
+          "neededText": "10,644 USDL"
+        },
+        "prices": [
+          {
+            "index": 0,
+            "state": "fresh",
+            "age": 120000
+          }
+        ],
+        "vaults": {
+          "active": 2,
+          "winding": 0,
+          "liquidated": 0,
+          "other": 0,
+          "belowSecure": 0,
+          "belowLiquidation": 0,
+          "flagged": 0,
+          "due": 0
+        }
+      },
+      "operators": [
+        {
+          "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+          "approval": {
+            "cap": "500000000000000"
+          },
+          "vault": 2,
+          "winding": null,
+          "windingText": "",
+          "pending": ""
+        },
+        {
+          "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
+          "approval": {
+            "cap": "300000000000000"
+          },
+          "vault": 3,
+          "winding": null,
+          "windingText": "",
+          "pending": ""
+        }
+      ],
+      "applicants": [
+        {
+          "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+          "vaults": [
+            6
+          ]
+        },
+        {
+          "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
+          "vaults": [
+            8
+          ]
+        }
+      ],
+      "vaults": {
+        "2": {
+          "next": {
+            "text": "Nothing due",
+            "tone": "ok",
+            "due": null
+          },
+          "actions": {
+            "flag": "Not under-collateralised: its ratio is 165%, above the liquidation ratio of 120%.",
+            "liquidate": "Not under-collateralised: its ratio is 165%, above the liquidation ratio of 120%.",
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+          },
+          "ratio": "165%",
+          "ratioTone": "",
+          "owed": "401250000000000",
+          "duties": "1 redemption pending"
+        },
+        "3": {
+          "next": {
+            "text": "Nothing due",
+            "tone": "ok",
+            "due": null
+          },
+          "actions": {
+            "flag": "Not under-collateralised: its ratio is 164%, above the liquidation ratio of 120%.",
+            "liquidate": "Not under-collateralised: its ratio is 164%, above the liquidation ratio of 120%.",
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+          },
+          "ratio": "164%",
+          "ratioTone": "",
+          "owed": "242000000000000",
+          "duties": "All on time"
+        }
+      },
+      "activity": [
+        {
+          "id": 20,
+          "kind": "redemption",
+          "text": "Redemption 20 of 1.25 XMR waiting to be paid, due 2026-12-12 07:00 UTC (tide · 8a28…1577 · vault 2)",
+          "tone": "wait"
+        },
+        {
+          "id": 3,
+          "kind": "vault",
+          "text": "Vault 3 of keel · d6db…83ab opened",
+          "tone": ""
+        },
+        {
+          "id": 2,
+          "kind": "vault",
+          "text": "Vault 2 of tide · 8a28…1577 opened",
+          "tone": ""
+        }
+      ],
+      "fees": []
+    },
+    "[6]": {
+      "market": 6,
+      "params": {
+        "curator_fee_bps": {
+          "text": "0.2%",
+          "input": "0.2",
+          "pending": ""
+        },
+        "max_bond_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "handover_bond_bps": {
+          "text": "1%",
+          "input": "1",
+          "pending": ""
+        },
+        "min_stake_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "penalty_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "removal_penalty_bps": {
+          "text": "5%",
+          "input": "5",
+          "pending": ""
+        },
+        "reporter_reward_bps": {
+          "text": "5%",
+          "input": "5",
+          "pending": ""
+        },
+        "deposit_period": {
+          "text": "30 h",
+          "input": "1.25",
+          "pending": ""
+        },
+        "payment_grace": {
+          "text": "6 h",
+          "input": "6",
+          "pending": ""
+        },
+        "key_image_period": {
+          "text": "12 h",
+          "input": "0.5",
+          "pending": ""
+        },
+        "redemption_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "justification_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "handover_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "removal_notice": {
+          "text": "4 days",
+          "input": "4",
+          "pending": ""
+        },
+        "max_price_age": {
+          "text": "1 h",
+          "input": "1",
+          "pending": ""
+        },
+        "max_chain_lag": {
+          "text": "2 h",
+          "input": "2",
+          "pending": ""
+        },
+        "liquidation_delay": {
+          "text": "1 h",
+          "input": "1",
+          "pending": ""
+        },
+        "timelock": {
+          "text": "3 days",
+          "input": "3",
+          "pending": ""
+        },
+        "min_confirmations": {
+          "text": "30",
+          "input": "30",
+          "pending": ""
+        },
+        "redemptions_per_period": {
+          "text": "500",
+          "input": "500",
+          "pending": ""
+        },
+        "max_spend_fee": {
+          "text": "0.01 XMR",
+          "input": "0.01",
+          "pending": ""
+        },
+        "min_amount": {
+          "text": "0.001 XMR",
+          "input": "0.001",
+          "pending": ""
+        }
+      },
+      "pending": [],
+      "feedPending": {},
+      "health": {
+        "stake": {
+          "have": "5000000000000",
+          "needed": "3967560000000",
+          "state": "ok",
+          "haveText": "5,000 LGO",
+          "neededText": "3,968 LGO"
+        },
+        "prices": [
+          {
+            "index": 0,
+            "state": "fresh",
+            "age": 120000
+          }
+        ],
+        "vaults": {
+          "active": 1,
+          "winding": 0,
+          "liquidated": 0,
+          "other": 0,
+          "belowSecure": 0,
+          "belowLiquidation": 0,
+          "flagged": 0,
+          "due": 0
+        }
+      },
+      "operators": [
+        {
+          "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+          "approval": {
+            "cap": "150000000000000"
+          },
+          "vault": 10,
+          "winding": null,
+          "windingText": "",
+          "pending": ""
+        },
+        {
+          "operator": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+          "approval": {
+            "cap": "50000000000000"
+          },
+          "vault": null,
+          "winding": null,
+          "windingText": "",
+          "pending": ""
+        }
+      ],
+      "applicants": [
+        {
+          "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+          "vaults": [
+            5
+          ]
+        },
+        {
+          "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
+          "vaults": [
+            5
+          ]
+        },
+        {
+          "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
+          "vaults": [
+            8
+          ]
+        }
+      ],
+      "vaults": {
+        "10": {
+          "next": {
+            "text": "Nothing due",
+            "tone": "ok",
+            "due": null
+          },
+          "actions": {
+            "flag": "Not under-collateralised: its ratio is 181%, above the liquidation ratio of 130%.",
+            "liquidate": "Not under-collateralised: its ratio is 181%, above the liquidation ratio of 130%.",
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+          },
+          "ratio": "181%",
+          "ratioTone": "",
+          "owed": "96300000000000",
+          "duties": "All on time"
+        }
+      },
+      "activity": [
+        {
+          "id": 10,
+          "kind": "vault",
+          "text": "Vault 10 of lumen · 456f…8b50 opened",
+          "tone": ""
+        }
+      ],
+      "fees": []
+    },
+    "[8]": {
+      "market": 8,
+      "params": {
+        "curator_fee_bps": {
+          "text": "0.1%",
+          "input": "0.1",
+          "pending": ""
+        },
+        "max_bond_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "handover_bond_bps": {
+          "text": "1%",
+          "input": "1",
+          "pending": ""
+        },
+        "min_stake_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "penalty_bps": {
+          "text": "10%",
+          "input": "10",
+          "pending": ""
+        },
+        "removal_penalty_bps": {
+          "text": "5%",
+          "input": "5",
+          "pending": ""
+        },
+        "reporter_reward_bps": {
+          "text": "5%",
+          "input": "5",
+          "pending": ""
+        },
+        "deposit_period": {
+          "text": "30 h",
+          "input": "1.25",
+          "pending": ""
+        },
+        "payment_grace": {
+          "text": "6 h",
+          "input": "6",
+          "pending": ""
+        },
+        "key_image_period": {
+          "text": "12 h",
+          "input": "0.5",
+          "pending": ""
+        },
+        "redemption_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "justification_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "handover_period": {
+          "text": "24 h",
+          "input": "1",
+          "pending": ""
+        },
+        "removal_notice": {
+          "text": "4 days",
+          "input": "4",
+          "pending": ""
+        },
+        "max_price_age": {
+          "text": "1 h",
+          "input": "1",
+          "pending": ""
+        },
+        "max_chain_lag": {
+          "text": "2 h",
+          "input": "2",
+          "pending": ""
+        },
+        "liquidation_delay": {
+          "text": "1 h",
+          "input": "1",
+          "pending": ""
+        },
+        "timelock": {
+          "text": "3 days",
+          "input": "3",
+          "pending": ""
+        },
+        "min_confirmations": {
+          "text": "30",
+          "input": "30",
+          "pending": ""
+        },
+        "redemptions_per_period": {
+          "text": "500",
+          "input": "500",
+          "pending": ""
+        },
+        "max_spend_fee": {
+          "text": "0.01 XMR",
+          "input": "0.01",
+          "pending": ""
+        },
+        "min_amount": {
+          "text": "0.001 XMR",
+          "input": "0.001",
+          "pending": ""
+        }
+      },
+      "pending": [],
+      "feedPending": {},
+      "health": {
+        "stake": {
+          "have": "2000000000",
+          "needed": "0",
+          "state": "noprice",
+          "haveText": "2,000 USDL",
+          "neededText": "0.00 USDL"
+        },
+        "prices": [
+          {
+            "index": 0,
+            "state": "none",
+            "age": null
+          }
+        ],
+        "vaults": {
+          "active": 1,
+          "winding": 0,
+          "liquidated": 0,
+          "other": 0,
+          "belowSecure": 0,
+          "belowLiquidation": 0,
+          "flagged": 0,
+          "due": 0
+        }
+      },
+      "operators": [
+        {
+          "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
+          "approval": {
+            "cap": "50000000000000"
+          },
+          "vault": 13,
+          "winding": null,
+          "windingText": "",
+          "pending": ""
+        }
+      ],
+      "applicants": [
+        {
+          "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+          "vaults": [
+            5
+          ]
+        },
+        {
+          "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
+          "vaults": [
+            5
+          ]
+        },
+        {
+          "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+          "vaults": [
+            6
+          ]
+        },
+        {
+          "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+          "vaults": [
+            1
+          ]
+        },
+        {
+          "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+          "vaults": [
+            1
+          ]
+        }
+      ],
+      "vaults": {
+        "13": {
+          "next": {
+            "text": "Nothing until a price is set",
+            "tone": "wait",
+            "due": null
+          },
+          "actions": {
+            "flag": "The vault's collateral has no price yet: flagging needs a fresh one.",
+            "liquidate": "The vault's collateral has no price yet: liquidating needs a fresh one.",
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+          },
+          "ratio": "—",
+          "ratioTone": "",
+          "owed": "18000000000000",
+          "duties": "All on time"
+        }
+      },
+      "activity": [
+        {
+          "id": 13,
+          "kind": "vault",
+          "text": "Vault 13 of slate · b62f…28fc opened",
+          "tone": ""
+        }
+      ],
+      "fees": []
+    }
+  },
+  "curate_plan": {},
+  "curate_wizard": {}
+}

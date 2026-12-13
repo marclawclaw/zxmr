@@ -36,7 +36,10 @@ Item {
 
     // The demo fixture: each test gets its own copy, which it may change.
     function loadFixture() {
-        return JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/demo.json")))
+        const f = JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/demo.json")))
+        // What the module answers to the curator's calls, made from these records (fixtures/curate_calls.json).
+        f.curateCalls = JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/curate_calls.json")))
+        return f
     }
 
     TestCase {

@@ -5,9 +5,8 @@ import Logos.Theme
 import Logos.Controls
 
 import "Zxmr.js" as Z
-import "Curate.js" as C
 
-// What a plan of Curate.js will do, said before it is sent and after: its summary,
+// What a plan of zxmr_module's curate_plan will do, said before it is sent and after: its summary,
 // when it takes effect, the caveats, and the exact instruction `zxmr_module.submit`
 // is given. Shared by the curator's confirmation (CurateDialog) and the market wizard's
 // review; the dialog holds the buttons.
@@ -15,11 +14,10 @@ ColumnLayout {
     id: root
 
     required property ZxmrClient client
-    // The plan shown (`{ ix, raw, mode, title, summary, effect, caveats, createToken }`, or `{ error }`).
+    // The plan shown (`{ instruction, pretty, mode, title, summary, effect, caveats, createToken }`, or `{ error }`).
     property var plan: null
     // Before Send (caveats, the instruction's note) or after it.
     property bool confirming: true
-    property string instruction: ""
     property string sendError: ""
     property string sentNote: ""
 
@@ -101,7 +99,7 @@ ColumnLayout {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.margins: Theme.spacing.medium
-                text: root.planOk ? C.pretty(root.instruction) : ""
+                text: root.planOk ? root.plan.pretty : ""
                 font.family: Theme.typography.mono
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
