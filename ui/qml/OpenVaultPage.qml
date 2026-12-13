@@ -331,7 +331,7 @@ Page {
                 visible: page.wallet !== null
                 wrapMode: Text.Wrap
                 text: page.granted ? qsTr("Your node may sign for this wallet, so it is a hot wallet: keep in it only what the reserve needs (testnet only).")
-                    : page.grantedClosed ? qsTr("Your node has permission to sign for this wallet, but the wallet is closed: open it in the Monero wallet app.")
+                    : page.grantedClosed ? qsTr("Your node has permission to sign for this wallet, but the wallet is locked: unlock it in the Monero wallet app.")
                     : qsTr("Your node may not sign for this wallet yet. Granting it in the Monero wallet app makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
                 tone: page.granted ? "info" : "wait"
             }
@@ -361,7 +361,7 @@ Page {
                 objectName: "reserveFieldAddress"
                 visible: page.wallet !== null
                 label: qsTr("Reserve"); labelWidth: 100; mono: true; copyable: page.reserve !== ""
-                value: page.reserve !== "" ? Z.short(page.reserve, 8) : qsTr("known once the wallet is open")
+                value: page.reserve !== "" ? Z.short(page.reserve, 8) : qsTr("known once the wallet is unlocked")
                 copyValue: page.reserve
             }
 

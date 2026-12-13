@@ -753,7 +753,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         match code {
             NOT_DEPLOYED => format!("{prefix}{code}: no program is deployed at {id}"),
             NOT_INITIALIZED => format!("{prefix}{code}: {what} {id} is deployed but not initialized"),
-            _ => format!("{code}: LEZ gave no account at {id}: is the LEZ wallet open and synced?"),
+            _ => format!("{code}: LEZ gave no account at {id}: is the LEZ wallet unlocked and synced?"),
         }
     }
 

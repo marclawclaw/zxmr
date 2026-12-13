@@ -102,7 +102,7 @@ pub(crate) fn loader_state(lez: &impl Lez, program: &AccountId) -> Result<Vec<u8
     let a = lez.account(&hex::encode(program))?;
     if a.is_null() {
         return Err(format!(
-            "LEZ gave no account at {}: is the LEZ wallet open and synced? (checked again on the next call)",
+            "LEZ gave no account at {}: is the LEZ wallet unlocked and synced? (checked again on the next call)",
             hex::encode(program)
         ));
     }

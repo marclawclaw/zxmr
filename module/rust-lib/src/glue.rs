@@ -475,7 +475,7 @@ impl Lez for LezClient {
         let id = modules().lez_core.create_account_public().map_err(|e| format!("lez_core: {e}"))?;
         // Empty when the wallet could not make one: none is open.
         if id.is_empty() {
-            return Err("lez_core made no account: is the LEZ wallet open?".into());
+            return Err("lez_core made no account: is the LEZ wallet unlocked?".into());
         }
         Ok(id)
     }

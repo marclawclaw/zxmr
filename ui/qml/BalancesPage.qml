@@ -167,7 +167,7 @@ Page {
                 }
                 LogosText {
                     Layout.fillWidth: true
-                    text: qsTr("The wallet app reports only while the wallet is open there. The bridge counts only the outputs your node has registered with a key image.")
+                    text: qsTr("The wallet app reports only while the wallet is unlocked there. The bridge counts only the outputs your node has registered with a key image.")
                     color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText; wrapMode: Text.Wrap
                 }
             }

@@ -325,7 +325,6 @@ Page {
     Card {
         id: createCard
         objectName: "oracleCreateCard"
-        visible: !page.unread
         title: qsTr("Create a feed")
         subtitle: qsTr("A feed of XMR priced in a token, posted by this account (one per account and token). It holds no price until you post one.")
 
@@ -343,6 +342,8 @@ Page {
             return ""
         }
         readonly property string createReason: !page.client.configured ? qsTr("Set up the bridge first: Settings holds the account that signs.")
+            : page.client.setup === "wallet_closed" ? qsTr("Unlock your LEZ wallet in the LEZ Wallet app first: it signs the feed.")
+            : page.unread ? qsTr("Reading the feeds…")
             : page.noProgram ? qsTr("No price-feed program is deployed: deploy it on the Deploy page first.")
             : quote.problem !== "" ? quote.problem
             : !quote.loaded ? qsTr("Load the token's details first: the feed is made for a token that exists.")
@@ -541,8 +542,7 @@ Page {
         title: qsTr("Post this price?")
         message: page.postTarget === null ? "" : qsTr(
             "This sets the price of 1 XMR in %1 on the feed %2 to %3 %4, signed from your account %5, and costs a LEZ fee. "
-            + "Every market naming the feed (%6) uses it from then on, so a wrong price puts its vaults and holders at risk. "
-            + "This is a testnet's typed-in price, not a market's.")
+            + "Every market naming the feed (%6) uses it from then on.")
             .arg(page.quoteName(page.postTarget))
             .arg(page.feedName(page.postTarget))
             .arg(page.fromBase(page.postPrice, page.decimals(page.postTarget)))

@@ -30,7 +30,7 @@ Card {
     readonly property bool walletClosed: code === "wallet_closed"
     readonly property string what: attestation ? qsTr("attestation program") : qsTr("bridge program")
 
-    title: walletClosed ? qsTr("Open your LEZ wallet")
+    title: walletClosed ? qsTr("Unlock your LEZ wallet")
          : code === "not_initialized" ? qsTr("The %1 isn't started yet").arg(what)
          : qsTr("The %1 isn't deployed yet").arg(what)
 
@@ -40,7 +40,7 @@ Card {
         wrapMode: Text.Wrap
         color: Theme.palette.textSecondary
         text: card.walletClosed
-              ? qsTr("Open your LEZ wallet in the LEZ Wallet app: zXMR reads LEZ through it. Then check again.")
+              ? qsTr("Unlock your LEZ wallet in the LEZ Wallet app: zXMR reads LEZ through it. Then check again.")
               : card.code === "not_initialized"
               ? qsTr("The %1 chosen in Settings is deployed on this network, but not started. Start it from Settings, under Advanced, or choose one that is.").arg(card.what)
               : qsTr("The %1 chosen in Settings isn't deployed on this network (a fresh network, or a program of an older one). Deploy and start it from Settings, under Advanced, or choose the right one.").arg(card.what)

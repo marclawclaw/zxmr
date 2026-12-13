@@ -108,8 +108,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 visible: !picker.client.walletAccountsReading && picker.client.walletAccountsError === "" && picker.client.walletAccounts.length === 0
                 severity: LogosNotice.Info
-                title: qsTr("No LEZ wallet is open")
-                message: qsTr("Open the LEZ Wallet app, choose \"I already have a wallet\" (or create one) and open its config and storage files, make a public account if it has none, then check again.")
+                title: qsTr("Your LEZ wallet is locked")
+                message: qsTr("Open the LEZ Wallet app, choose \"I already have a wallet\" (or create one) and open its config and storage files, unlock it, make a public account if it has none, then check again.")
             }
             Repeater {
                 id: accounts

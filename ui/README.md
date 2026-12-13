@@ -352,7 +352,7 @@ A program that is not there yet is a state to set up, not an error. When
 attestation; the codes are zxmr_module's, `absent_code`), the app shows a
 neutral card (`SetupCard.qml`) in place of the red banner: the program Settings
 names (short), *Deploy and start* (primary) and *Open Settings*, or, with no LEZ wallet
-open, "Open your LEZ wallet in the LEZ Wallet app" and *Check again*. The
+open, "Unlock your LEZ wallet in the LEZ Wallet app" and *Check again*. The
 bridge's card is above every page, which show their empty states; the
 attestation's is on Relay · Headers and Disputes. Any other error is still the
 red banner.
@@ -510,7 +510,7 @@ With a LEZ sequencer, the bridge deployed and a regtest monerod (as
    sequencer), password empty; *Open Wallet*. Use a copy: the app saves to
    it. One wallet per `lez_core`: to switch, restart Basecamp. After a
    restart the app remembers the files and asks only *Unlock*; until then
-   zXMR shows a neutral card, "Open your LEZ wallet" (*Check again* reads once more).
+   zXMR shows a neutral card, "Unlock your LEZ wallet" (*Check again* reads once more).
 2. **zXMR** tab, **Settings**: network `regtest`, the bridge program id
    (`programs.zxmr`), the attestation program (`programs.attestation`) and each program's image id
    (`zxmrModuleConfig.expectedImageId`,
