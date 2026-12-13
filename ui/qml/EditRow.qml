@@ -106,6 +106,7 @@ GridLayout {
         visible: row.showEdit || row.showAlso || row.showThird
         ActionButton {
             id: editButton
+            showReason: false
             objectName: "rowEdit"
             visible: row.showEdit
             text: row.actionText
@@ -114,6 +115,7 @@ GridLayout {
         }
         ActionButton {
             id: alsoButton
+            showReason: false
             objectName: "rowAlso"
             visible: row.showAlso
             text: row.alsoText
@@ -122,6 +124,7 @@ GridLayout {
         }
         ActionButton {
             id: thirdButton
+            showReason: false
             objectName: "rowThird"
             visible: row.showThird
             text: row.thirdText

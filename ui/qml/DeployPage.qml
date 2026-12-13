@@ -7,9 +7,10 @@ import Logos.Layouts
 
 import "Zxmr.js" as Z
 
-// Deploy: put the five programs on the LEZ network the wallet is connected
-// to (a devnet's sequencer now, a testnet's later) and start the two that
-// have state. It is a page of its own, outside the four roles: it reads and
+// Deploy (Settings → Advanced): put the five programs on the LEZ network the
+// wallet is connected to (a devnet's sequencer now, a testnet's later) and
+// start the two that have state ("start" is the one word for what the
+// programs call initializing). It is a page of its own, outside the four roles: it reads and
 // calls nothing but zxmr_module (`deploy_status`, `deploy`, `initialize`) and
 // monero_attestation_module (`initialize`), through the client, and writes
 // the resulting ids to Settings with the client's `configure`.
@@ -45,8 +46,8 @@ Page {
     readonly property string folder: folderField.text.trim().replace(/\/+$/, "")
     readonly property string readyReason: status && status.ready && !status.ready.ok ? status.ready.reason : ""
 
-    title: qsTr("Deploy")
-    subtitle: qsTr("Put the zXMR programs on the LEZ network your wallet is connected to, then start them. Needs a LEZ account with funds to pay with (chosen in the sidebar), and the program binaries on this machine.")
+    title: qsTr("Deploy programs")
+    subtitle: qsTr("For a test network of your own: put the zXMR programs on the network your wallet is connected to, then start them. You need an account with funds to pay with (chosen in the sidebar) and the program files on this computer.")
 
     function byName(name) {
         return programs.find(p => p.name === name) || null
@@ -211,8 +212,8 @@ Page {
 
     Card {
         Layout.maximumWidth: 760
-        title: qsTr("Programs folder")
-        subtitle: qsTr("Where the program binaries are: zxmr.bin, attestation.bin, token.bin, ata.bin and feed.bin (the manual price-feed program, testnet only; tools/lez-build.sh builds it beside zxmr.bin). The reviewed bridge and attestation builds come from the repositories' reproducible Docker builds.")
+        title: qsTr("Program files")
+        subtitle: qsTr("The folder with the compiled zXMR programs.")
         LogosFormLayout {
             Layout.fillWidth: true
             LogosFormField {
@@ -222,6 +223,16 @@ Page {
             leftActions: [
                 LogosButton { text: qsTr("Back"); onClicked: page.done() }
             ]
+        }
+        Details {
+            objectName: "deployFiles"
+            LogosText {
+                Layout.fillWidth: true
+                text: qsTr("The folder holds zxmr.bin, attestation.bin, token.bin, ata.bin and feed.bin (the manual price feed, test networks only). The reviewed builds of the bridge and the attestation come from their repositories' reproducible builds.")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
         }
         LogosText {
             objectName: "deployReady"
@@ -249,26 +260,29 @@ Page {
             objectName: "deployRow_" + p.name
             Layout.maximumWidth: 760
             title: p.label
+            // The state in words; coloured only where it needs a look (failed, interrupted).
+            subtitle: p.state === "deployed" ? (p.initialized === true ? qsTr("Deployed and started.") : qsTr("Deployed."))
+                    : p.state === "deploying" ? qsTr("Uploading.")
+                    : p.state === "failed" || p.state === "interrupted" ? ""
+                    : qsTr("Not deployed.")
             trailing: [
                 Tone {
                     objectName: "deployState"
-                    text: p.state === "deployed" ? (p.initialized === true ? qsTr("Deployed, started") : qsTr("Deployed"))
-                        : p.state === "deploying" ? qsTr("Uploading")
-                        : p.state === "failed" ? qsTr("Failed")
-                        : p.state === "interrupted" ? qsTr("Interrupted")
-                        : qsTr("Not deployed")
-                    tone: p.state === "deployed" ? "ok" : p.state === "failed" || p.state === "interrupted" ? "bad"
-                        : p.state === "deploying" ? "wait" : "info"
+                    visible: p.state === "failed" || p.state === "interrupted"
+                    text: p.state === "failed" ? qsTr("Failed") : qsTr("Interrupted")
+                    tone: "bad"
                 }
             ]
 
-            Field {
+            Details {
                 visible: !!p.program
-                label: qsTr("Program id")
-                value: Z.hex(p.program || "")
-                copyValue: Z.hex(p.program || "")
-                copyable: true
-                mono: true
+                Field {
+                    label: qsTr("Program id")
+                    value: Z.hex(p.program || "")
+                    copyValue: Z.hex(p.program || "")
+                    copyable: true
+                    mono: true
+                }
             }
             RowLayout {
                 visible: p.state === "deploying"
@@ -276,7 +290,7 @@ Page {
                 LogosSpinner { implicitWidth: 20; implicitHeight: 20 }
                 LogosText {
                     objectName: "deployProgress"
-                    text: qsTr("Uploading %1 segments, %2 s so far. LEZ takes the upload in one call; the page follows it by the clock.")
+                    text: qsTr("Uploading, %2 s so far (%1 parts). This can take a few minutes.")
                         .arg(p.segments !== null && p.segments !== undefined ? p.segments : "?")
                         .arg(Math.round((p.elapsedMs || 0) / 1000))
                     color: Theme.palette.textSecondary
@@ -304,13 +318,11 @@ Page {
                 wrapMode: Text.Wrap
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.spacing.small
+            ActionRow {
                 ActionButton {
                     objectName: "deployButton"
                     text: p.state === "failed" || p.state === "interrupted" ? qsTr("Deploy again") : qsTr("Deploy")
-                    variant: LogosButton.Variant.Primary
+                    primary: p.state !== "deployed"
                     reason: page.deployReason(p)
                     onClicked: page.deploy(p)
                 }
@@ -324,25 +336,15 @@ Page {
                 ActionButton {
                     objectName: "initializeButton"
                     visible: row.hasState
-                    text: qsTr("Initialize")
-                    variant: LogosButton.Variant.Primary
+                    text: qsTr("Start")
+                    primary: p.state === "deployed" && p.initialized !== true
                     reason: page.initializeReason(p.name)
                     onClicked: page.initialize(p)
                 }
-                LogosSpinner {
-                    visible: page.running === "deploy:" + p.name || page.running === "initialize:" + p.name
-                    implicitWidth: 20
-                    implicitHeight: 20
-                }
             }
-            LogosText {
-                Layout.fillWidth: true
-                objectName: "deployReason"
-                visible: text !== ""
-                text: p.state === "deployed" ? (row.hasState ? page.initializeReason(p.name) : "") : page.deployReason(p)
-                color: Theme.palette.textTertiary
-                font.pixelSize: Theme.typography.secondaryText
-                wrapMode: Text.Wrap
+            RowLayout {
+                visible: page.running === "deploy:" + p.name || page.running === "initialize:" + p.name
+                LogosSpinner { implicitWidth: 20; implicitHeight: 20 }
             }
         }
     }
@@ -355,7 +357,7 @@ Page {
         visible: page.byName("attestation") !== null && page.byName("attestation").state === "deployed"
                  && page.byName("attestation").initialized !== true
         title: qsTr("Starting the attestation")
-        subtitle: qsTr("Initialize on the attestation above starts it from a checkpoint of Monero's chain.")
+        subtitle: qsTr("Start on the attestation above begins it at a checkpoint of Monero's chain.")
         LogosFormLayout {
             Layout.fillWidth: true
             LogosFormField {

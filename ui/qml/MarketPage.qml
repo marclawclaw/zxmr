@@ -37,7 +37,10 @@ Page {
     canGoBack: true
     backText: qsTr("Markets")
     title: market ? qsTr("Market %1 · %2").arg(market.id).arg(symbol) : qsTr("Market")
-    subtitle: market ? qsTr("Curated by %1 · Monero %2").arg(client.nameOf(market.curator)).arg(market.source.network) : ""
+    // The Monero network is the sidebar's to show; here only a market on another one is said.
+    subtitle: market ? qsTr("Curated by %1").arg(client.nameOf(market.curator))
+                       + (Z.networksDiffer(market.source.network, client.config.network)
+                          ? qsTr(" · reads Monero's %1, not the network this app is set to").arg(String(market.source.network).toLowerCase()) : "") : ""
 
     function priceLine(index) {
         const p = Z.priceOf(market, index)

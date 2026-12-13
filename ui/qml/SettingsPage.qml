@@ -7,12 +7,14 @@ import Logos.Layouts
 
 import "Zxmr.js" as Z
 
-// Settings: what every role shares: the bridge, the Monero network and the
-// attestation to watch. Stored by zxmr_module and monero_attestation_module
-// (configure), so every app that uses the modules shares them. The LEZ account
-// is not here: each role picks its own, in the sidebar (AccountPicker). Then the
-// Monero node of that network (monero_node_module, shared too), and where the
-// LEZ wallet that signs is opened.
+// Settings: what every role shares, in titled groups. Monero (the network,
+// as a list of choices, and the node that reads it), the Bridge (its program
+// and the attestation program Relay shows) and, folded under Advanced, what
+// only someone running a test network needs (the bridge's state account, a
+// devnet's own build ids, Deploy). Save is enabled when something changed (and
+// on first run, until the app is set up); first run is a short numbered
+// path. The account is not here: each role picks its own, in the sidebar
+// ("Your account"). Stored by the modules, so every app that uses them shares it.
 Page {
     id: page
     objectName: "settingsPage"
@@ -22,16 +24,19 @@ Page {
     signal deployRequested()
 
     readonly property var networks: ["regtest", "stagenet", "testnet", "mainnet"]
+    readonly property var networkNames: [qsTr("Regtest: a test network on this computer"), qsTr("Stagenet"),
+                                         qsTr("Testnet"), qsTr("Mainnet: real Monero")]
+    property int networkIndex: 0
     property string saveError: ""
     property bool saving: false
 
     title: qsTr("Settings")
-    subtitle: client.configured ? qsTr("The bridge this app talks to, through zxmr_module.")
-                                : qsTr("Tell zxmr_module which bridge to use, on which Monero network. Ask the bridge's deployer for its program ids. The LEZ account you act as is chosen in the sidebar.")
+    subtitle: client.configured ? qsTr("How this app reaches Monero and the zXMR bridge.")
+                                : qsTr("A few things to set before zXMR can work.")
 
     function load() {
         const c = client.config || {}
-        network.currentIndex = Math.max(0, networks.indexOf(c.network || "regtest"))
+        networkIndex = Math.max(0, networks.indexOf(c.network || "regtest"))
         programId.text = c.programId || ""
         stateAccount.text = c.stateAccount || ""
         attestation.text = client.attestationProgram
@@ -42,7 +47,7 @@ Page {
     onVisibleChanged: if (visible) { load(); readNode() }
 
     // The network chosen above: its node is the one shown and set below.
-    readonly property string chosenNetwork: networks[Math.max(0, network.currentIndex)]
+    readonly property string chosenNetwork: networks[Math.max(0, networkIndex)]
     property string nodeError: ""
     property bool nodeSaving: false
     // Later, not from inside the binding that changed the network.
@@ -50,6 +55,8 @@ Page {
     // The network whose node the field was filled with: what a person typed
     // stays until they pick another network.
     property string nodeFilledFor: ""
+    // The node address as it was read, to tell a change from none.
+    property string nodeShown: ""
     function readNode() {
         const network = chosenNetwork
         client.readNode(network, function () {
@@ -58,9 +65,10 @@ Page {
             if (nodeFilledFor !== network) {
                 nodeUrl.text = url
                 // A read that failed fills nothing: the next one does.
-                if (url) nodeFilledFor = network
+                if (url) { nodeFilledFor = network; nodeShown = url }
             } else if (nodeUrl.text === "") {
                 nodeUrl.text = url
+                nodeShown = url
             }
         })
     }
@@ -69,92 +77,86 @@ Page {
 
     function isHex32(s) { return /^(0x)?[0-9a-fA-F]{64}$/.test(s.trim()) }
 
+    // What the form holds against what is saved.
+    readonly property bool valid: (programId.text.trim() === "" || isHex32(programId.text))
+                                  && (attestation.text.trim() === "" || isHex32(attestation.text))
+                                  && (zxmrImage.text === "" || isHex32(zxmrImage.text))
+                                  && (attestationImage.text === "" || isHex32(attestationImage.text))
+    readonly property bool changed: {
+        const c = client.config || {}
+        return networks[networkIndex] !== (c.network || "regtest")
+            || Z.hex(programId.text.trim()) !== Z.hex(c.programId || "")
+            || Z.hex(stateAccount.text.trim()) !== Z.hex(c.stateAccount || "")
+            || Z.hex(attestation.text.trim()) !== Z.hex(client.attestationProgram || "")
+            || Z.hex(zxmrImage.text.trim()) !== Z.hex(c.expectedImageId || "")
+            || Z.hex(attestationImage.text.trim()) !== Z.hex(client.attestationConfig.expectedImageId || "")
+    }
+    // Why Save is greyed out: nothing to save, or something that cannot be saved.
+    readonly property string saveReason: saving ? qsTr("Saving…")
+        : !valid ? qsTr("An id is 64 hexadecimal digits: check the ones marked below.")
+        : !changed && client.configured ? qsTr("Nothing has changed.") : ""
+
+    function save() {
+        page.saving = true
+        page.saveError = ""
+        page.client.configure({
+            network: page.networks[page.networkIndex],
+            programId: Z.hex(programId.text.trim()),
+            stateAccount: Z.hex(stateAccount.text.trim()),
+            // The account the sidebar picked, kept; none yet is the all-zero account.
+            account: page.client.hasAccount ? page.client.account : page.client.noAccount,
+            expectedImageId: Z.hex(zxmrImage.text.trim())
+        }, Z.hex(attestation.text.trim()), function (err) {
+            page.saving = false
+            if (err) page.saveError = err
+            else page.done()
+        }, Z.hex(attestationImage.text.trim()))
+    }
+
+    // First run: what to do, in order.
     Card {
+        objectName: "firstRunCard"
         Layout.maximumWidth: 760
-        LogosFormLayout {
-            Layout.fillWidth: true
-            LogosFormField {
-                label: qsTr("Monero network")
-                LogosComboBox { id: network; model: page.networks }
-            }
-            LogosFormField {
-                label: qsTr("Bridge program id")
-                help: qsTr("The zXMR program's account on LEZ, hex. Empty until it is deployed (below).")
-                error: programId.text !== "" && !page.isHex32(programId.text) ? qsTr("32 bytes of hex") : ""
-                LogosTextField { id: programId; objectName: "programIdField"; placeholderText: "ab12…" }
-            }
-            LogosFormField {
-                label: qsTr("Bridge root account")
-                help: qsTr("Empty for the program's own PDA.")
-                LogosTextField { id: stateAccount }
-            }
-            LogosFormField {
-                label: qsTr("Attestation program")
-                help: qsTr("The Monero light client monero_attestation_module relays headers to and Relay shows. Optional; shared with other apps that read Monero through that module.")
-                LogosTextField { id: attestation }
-            }
-            LogosFormField {
-                label: qsTr("Bridge image id (devnet build)")
-                help: qsTr("Empty to require the reviewed build zxmr_module ships. A devnet that deploys its own build gives that build's image id; the program check then reports it as the devnet's own.")
-                error: zxmrImage.text !== "" && !page.isHex32(zxmrImage.text) ? qsTr("32 bytes of hex") : ""
-                LogosTextField { id: zxmrImage; objectName: "zxmrImageField" }
-            }
-            LogosFormField {
-                label: qsTr("Attestation image id (devnet build)")
-                help: qsTr("Likewise for the attestation program, checked by monero_attestation_module.")
-                error: attestationImage.text !== "" && !page.isHex32(attestationImage.text) ? qsTr("32 bytes of hex") : ""
-                LogosTextField { id: attestationImage; objectName: "attestationImageField" }
-            }
-            rightActions: [
-                LogosButton {
-                    objectName: "saveSettingsButton"
-                    text: page.saving ? qsTr("Saving…") : qsTr("Save")
-                    variant: LogosButton.Variant.Primary
-                    enabled: !page.saving && (programId.text.trim() === "" || page.isHex32(programId.text))
-                             && (zxmrImage.text === "" || page.isHex32(zxmrImage.text))
-                             && (attestationImage.text === "" || page.isHex32(attestationImage.text))
-                    onClicked: {
-                        page.saving = true
-                        page.saveError = ""
-                        page.client.configure({
-                            network: page.networks[network.currentIndex],
-                            programId: Z.hex(programId.text.trim()),
-                            stateAccount: Z.hex(stateAccount.text.trim()),
-                            // The account the sidebar picked, kept; none yet is the all-zero account.
-                            account: page.client.hasAccount ? page.client.account : page.client.noAccount,
-                            expectedImageId: Z.hex(zxmrImage.text.trim())
-                        }, Z.hex(attestation.text.trim()), function (err) {
-                            page.saving = false
-                            if (err) page.saveError = err
-                            else page.done()
-                        }, Z.hex(attestationImage.text.trim()))
-                    }
-                }
-            ]
-            leftActions: [
-                LogosButton { text: qsTr("Cancel"); visible: page.client.configured; onClicked: page.done() }
-            ]
-        }
+        visible: !page.client.configured
+        title: qsTr("Getting started")
         LogosText {
             Layout.fillWidth: true
-            visible: page.saveError !== ""
-            text: page.saveError
-            color: Theme.palette.error
             wrapMode: Text.Wrap
+            lineHeight: 1.2
+            text: qsTr("1. Open the LEZ Wallet app and open (or create) your wallet, with a public account.\n"
+                       + "2. Below, choose the Monero network and enter the bridge's program id: whoever runs the bridge gives it to you. Running your own test network? See Advanced.\n"
+                       + "3. Save, then choose your account in the sidebar.")
         }
     }
 
     Card {
-        objectName: "nodeCard"
+        objectName: "networkCard"
         Layout.maximumWidth: 760
-        title: qsTr("Monero node")
-        subtitle: qsTr("Where Monero is read on %1: headers to relay, payments to prove. monero_node_module keeps it for every app on this device.").arg(page.chosenNetwork)
+        title: qsTr("Monero")
+        subtitle: qsTr("The network zXMR reads and pays on. Everyone you trade with uses the same one.")
+        ColumnLayout {
+            objectName: "networkChoices"
+            Layout.fillWidth: true
+            spacing: 0
+            Repeater {
+                model: page.networkNames
+                delegate: LogosRadioButton {
+                    required property string modelData
+                    required property int index
+                    objectName: "network_" + page.networks[index]
+                    text: modelData
+                    checked: page.networkIndex === index
+                    onClicked: page.networkIndex = index
+                }
+            }
+        }
         LogosFormLayout {
+            objectName: "nodeCard"
             Layout.fillWidth: true
             LogosFormField {
-                label: qsTr("Node address")
-                help: qsTr("A monerod you run, or your devnet's: http://127.0.0.1:18081 for a local regtest.")
-                error: nodeUrl.text !== "" && !page.isNodeUrl(nodeUrl.text) ? qsTr("http://host:port") : ""
+                label: qsTr("Monero node")
+                help: qsTr("The address of a Monero node (monerod) you run, or your test network's: http://127.0.0.1:18081 for a local regtest. Kept for every app on this device.")
+                error: nodeUrl.text !== "" && !page.isNodeUrl(nodeUrl.text) ? qsTr("An address like http://host:port") : ""
                 LogosTextField { id: nodeUrl; objectName: "nodeUrlField"; placeholderText: "http://127.0.0.1:18081" }
             }
             rightActions: [
@@ -162,12 +164,14 @@ Page {
                     objectName: "saveNodeButton"
                     text: page.nodeSaving ? qsTr("Saving…") : qsTr("Use this node")
                     enabled: !page.nodeSaving && page.isNodeUrl(nodeUrl.text)
+                             && nodeUrl.text.trim() !== page.nodeShown
                     onClicked: {
                         page.nodeSaving = true
                         page.nodeError = ""
                         page.client.setNode(page.chosenNetwork, nodeUrl.text.trim(), function (err) {
                             page.nodeSaving = false
                             page.nodeError = err
+                            if (!err) page.nodeShown = nodeUrl.text.trim()
                         })
                     }
                 }
@@ -187,22 +191,101 @@ Page {
     }
 
     Card {
-        objectName: "deployCard"
+        objectName: "bridgeCard"
         Layout.maximumWidth: 760
-        title: qsTr("No bridge yet?")
-        subtitle: qsTr("Deploy the zXMR programs to the LEZ network your wallet is connected to, and start them. Their ids come back here.")
-        LogosButton {
-            objectName: "openDeployButton"
-            text: qsTr("Deploy programs…")
-            onClicked: page.deployRequested()
+        title: qsTr("Bridge")
+        subtitle: qsTr("Which zXMR bridge this app uses.")
+        LogosFormLayout {
+            Layout.fillWidth: true
+            LogosFormField {
+                label: qsTr("Bridge program")
+                help: qsTr("Its id on LEZ, 64 hexadecimal digits. Ask whoever runs the bridge; empty until one is deployed.")
+                error: programId.text !== "" && !page.isHex32(programId.text) ? qsTr("64 hexadecimal digits") : ""
+                LogosTextField { id: programId; objectName: "programIdField"; placeholderText: "ab12…" }
+            }
+            LogosFormField {
+                label: qsTr("Attestation program")
+                help: qsTr("The program that keeps Monero's chain on LEZ, which Relay shows. Optional; other apps that read Monero through it share it.")
+                error: attestation.text !== "" && !page.isHex32(attestation.text) ? qsTr("64 hexadecimal digits") : ""
+                LogosTextField { id: attestation; objectName: "attestationField" }
+            }
         }
+    }
+
+    Details {
+        id: advanced
+        objectName: "advanced"
+        Layout.maximumWidth: 760
+        title: qsTr("Advanced")
+        Card {
+            title: qsTr("For a test network of your own")
+            subtitle: qsTr("Most people never need these.")
+            LogosFormLayout {
+                Layout.fillWidth: true
+                LogosFormField {
+                    label: qsTr("Bridge state account")
+                    help: qsTr("Empty to use the bridge program's own.")
+                    LogosTextField { id: stateAccount }
+                }
+                LogosFormField {
+                    label: qsTr("Bridge build id")
+                    help: qsTr("Empty to require the reviewed build. A test network that deploys its own build gives that build's id here.")
+                    error: zxmrImage.text !== "" && !page.isHex32(zxmrImage.text) ? qsTr("64 hexadecimal digits") : ""
+                    LogosTextField { id: zxmrImage; objectName: "zxmrImageField" }
+                }
+                LogosFormField {
+                    label: qsTr("Attestation build id")
+                    help: qsTr("The same for the attestation program.")
+                    error: attestationImage.text !== "" && !page.isHex32(attestationImage.text) ? qsTr("64 hexadecimal digits") : ""
+                    LogosTextField { id: attestationImage; objectName: "attestationImageField" }
+                }
+            }
+            LogosText {
+                Layout.fillWidth: true
+                text: qsTr("No bridge yet? Put the zXMR programs on your own test network and start them. Their ids come back here.")
+                color: Theme.palette.textSecondary
+                wrapMode: Text.Wrap
+            }
+            LogosButton {
+                objectName: "openDeployButton"
+                compact: true
+                text: qsTr("Deploy programs…")
+                onClicked: page.deployRequested()
+            }
+        }
+    }
+
+    // Save: greyed out, with why, until there is something to save.
+    ActionRow {
+        Layout.maximumWidth: 760
+        ActionButton {
+            objectName: "saveSettingsButton"
+            text: page.saving ? qsTr("Saving…") : page.client.configured ? qsTr("Save") : qsTr("Save and continue")
+            primary: true
+            reason: page.saveReason
+            onClicked: page.save()
+        }
+        LogosButton {
+            visible: page.client.configured
+            compact: true
+            text: qsTr("Cancel")
+            onClicked: page.done()
+        }
+    }
+    LogosText {
+        Layout.fillWidth: true
+        Layout.maximumWidth: 760
+        visible: page.saveError !== ""
+        text: page.saveError
+        color: Theme.palette.error
+        wrapMode: Text.Wrap
     }
 
     Card {
         objectName: "lezWalletCard"
         Layout.maximumWidth: 760
-        title: qsTr("LEZ wallet")
-        subtitle: qsTr("zxmr_module signs your deposits and redemptions with the wallet open in lez_core, for the account chosen in the sidebar. Open it in the LEZ Wallet app: \"I already have a wallet\", then its config and storage files. Nothing here holds its keys.")
+        title: qsTr("Your LEZ wallet")
+        subtitle: qsTr("zXMR signs your deposits and redemptions with the wallet open in the LEZ Wallet app, for the account chosen in the sidebar. Open it there (\"I already have a wallet\", then its config and storage files). This app never holds its keys.")
     }
 
     LogosNotice {
@@ -211,6 +294,6 @@ Page {
         visible: page.client.fixtureMode
         severity: LogosNotice.Warning
         title: qsTr("Fixture mode")
-        message: qsTr("This view reads a fixture file in place of zxmr_module: for tests and screenshots only.")
+        message: qsTr("This view reads a fixture file in place of your node: for tests and screenshots only.")
     }
 }

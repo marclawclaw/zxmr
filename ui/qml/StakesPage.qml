@@ -132,11 +132,6 @@ Page {
         property string objectPrefix: ""
         Layout.fillWidth: true
         spacing: Theme.spacing.medium
-        Tone {
-            objectName: row.objectPrefix + "Tone"
-            text: row.readiness.ok ? qsTr("Ready") : qsTr("Not ready")
-            tone: row.readiness.ok ? "ok" : "wait"
-        }
         LogosText {
             objectName: row.objectPrefix + "Text"
             Layout.fillWidth: true
@@ -235,6 +230,7 @@ Page {
             spacing: Theme.spacing.medium
             ActionButton {
                 objectName: "stakeButton"
+                showReason: false
                 variant: LogosButton.Variant.Primary
                 text: page.fraud ? qsTr("Stake %1").arg(S.lgo(page.fraud.stake)) : qsTr("Stake")
                 reason: page.busy ? qsTr("Waiting for the last transaction.") : page.stakeBlocked
@@ -242,12 +238,14 @@ Page {
             }
             ActionButton {
                 objectName: "unstakeButton"
+                showReason: false
                 text: qsTr("Unstake")
                 reason: page.busy ? qsTr("Waiting for the last transaction.") : page.unstakeBlocked
                 onClicked: { page.error = ""; page.done = ""; confirmUnstake.open() }
             }
             ActionButton {
                 objectName: "withdrawButton"
+                showReason: false
                 text: page.stake && page.stake.free > 0 ? qsTr("Withdraw %1").arg(S.lgo(page.stake.free)) : qsTr("Withdraw")
                 reason: page.busy ? qsTr("Waiting for the last transaction.") : page.withdrawBlocked
                 onClicked: page.doWithdraw()

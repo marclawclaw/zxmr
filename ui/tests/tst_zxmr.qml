@@ -850,7 +850,7 @@ Item {
             const answers = []
             c.callModule("zxmr_module", "state", [], (e, r) => answers.push(e), 50)
             tryVerify(() => answers.length === 1, 2000)
-            compare(answers[0], "zxmr_module.state did not answer in time.")
+            compare(answers[0], "Your node did not answer in time. Check the result before trying again.")
             relay.answered(relay.sent[0].id, JSON.stringify({ ok: true, result: {} }))
             wait(50)
             compare(answers.length, 1)
@@ -880,7 +880,7 @@ Item {
             c.call("records", [], e => answers.push(e))
             c.backendReady = false
             c.call("state", [], e => answers.push(e))
-            compare(answers, ["zXMR's backend stopped before it answered."])
+            compare(answers, ["Your node stopped before it answered. Check the result before trying again."])
             c.backendReady = true
             compare(relay.sent.map(s => s.method), ["records", "state"])
         }
@@ -891,7 +891,7 @@ Item {
             let done = null
             c.call("state", [], e => done = e)
             tryVerify(() => done !== null, 1000)
-            verify(/^Not running in Basecamp/.test(done))
+            verify(/^This view is not running in Basecamp/.test(done))
         }
 
         // The fixture still answers in place of the modules: the backend is
@@ -956,8 +956,8 @@ Item {
         // buttons go to Settings and to Deploy.
         function test_a_program_not_set_up_shows_a_setup_card_not_an_error_data() {
             return [
-                { tag: "not deployed", text: "not_deployed: no program is deployed at ab", title: /isn't deployed yet/, body: /isn't deployed on this LEZ/ },
-                { tag: "not initialized", text: "not_initialized: the zXMR program ab is deployed but not initialized", title: /isn't initialized yet/, body: /deployed on this LEZ, but not initialized/ }
+                { tag: "not deployed", text: "not_deployed: no program is deployed at ab", title: /isn't deployed yet/, body: /isn't deployed on this network/ },
+                { tag: "not initialized", text: "not_initialized: the zXMR program ab is deployed but not initialized", title: /isn't started yet/, body: /deployed on this network, but not started/ }
             ]
         }
 
@@ -983,14 +983,15 @@ Item {
             verify(empty)
             tryVerify(() => empty.visible, 2000)
             compare(empty.title, "No markets yet")
-            // Open Settings.
+            // Open Settings (once the buttons are laid out side by side).
+            tryVerify(() => findChild(card, "setupSettings").mapToItem(card, 0, 0).x > findChild(card, "setupDeploy").mapToItem(card, 0, 0).x, 2000)
             mouseClick(findChild(card, "setupSettings"))
             verify(view.settingsShown)
             verify(!view.deployShown)
             tryVerify(() => !card.visible, 2000)
             view.settingsOpen = false
             tryVerify(() => card.visible, 2000)
-            // Deploy / initialize.
+            // Deploy and start.
             mouseClick(findChild(card, "setupDeploy"))
             verify(view.deployShown)
             tryVerify(() => !card.visible, 2000)
@@ -1045,7 +1046,7 @@ Item {
                 view.show(screen)
                 const card = cards[i]
                 tryVerify(() => card.visible, 2000)
-                verify(/attestation program isn't initialized yet/.test(card.title), card.title)
+                verify(/attestation program isn't started yet/.test(card.title), card.title)
                 verify(findChild(card, "setupSettings").visible)
                 verify(findChild(card, "setupDeploy").visible)
                 verify(!findChild(relay, screen === "headers" ? "relayState" : screen === "stakes" ? "stakesState" : "disputesState").visible, screen)
@@ -1163,7 +1164,7 @@ Item {
             const list = picker.dialog.list
             compare(list.count, 3)
             verify(list.itemAt(0).text.indexOf("in use") > 0)
-            verify(list.itemAt(1).text.indexOf("40,000 units") > 0)
+            verify(list.itemAt(1).text.indexOf("0.00004 LGO") > 0, list.itemAt(1).text)
             verify(!inOverlay("noWallet").visible)
             const before = JSON.parse(JSON.stringify(view.client.config))
             list.itemAt(1).clicked()
@@ -1202,9 +1203,14 @@ Item {
             const calls = []
             view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
             const save = findChild(page, "saveSettingsButton")
-            tryVerify(() => save.enabled, 2000)
+            // Nothing changed: Save says so and waits.
+            verify(!save.possible)
+            compare(save.reason, "Nothing has changed.")
+            findChild(page, "network_stagenet").clicked()
+            tryVerify(() => save.possible, 2000)
             save.clicked()
             tryVerify(() => calls.some(c => c.m === "configure"), 2000)
+            compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).network, "stagenet")
             compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).account, "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")
         }
 
@@ -1221,7 +1227,10 @@ Item {
             const calls = []
             view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
             const save = findChild(page, "saveSettingsButton")
-            tryVerify(() => save.enabled, 2000)
+            // First run: Save is there to be pressed, even before anything changed.
+            tryVerify(() => save.possible, 2000)
+            compare(save.text, "Save and continue")
+            verify(findChild(page, "firstRunCard").visible)
             save.clicked()
             tryVerify(() => calls.some(c => c.m === "configure"), 2000)
             compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).account, "0".repeat(64))
@@ -1877,8 +1886,8 @@ Item {
             const view = loaded(top.loadFixture())
             view.show("headers")
             const field = findChild(view, "pushHeightField")
-            tryVerify(() => field.text === "3412090", 2000)
-            compare(findChild(view, "hotTone").text, "Hot wallet")
+            tryVerify(() => field.text === "3,412,090", 2000)
+            verify(findChild(view, "hotText").text.indexOf("This is a hot wallet") === 0)
             verify(findChild(view, "hotText").text.indexOf("signs on its own") >= 0)
             compare(findChild(view, "missingField").value, "4 blocks (attested 3,412,086, Monero 3,412,090)")
             verify(!findChild(view, "stakeField").visible)
@@ -1901,7 +1910,7 @@ Item {
         function test_push_headers_needs_stake() {
             const view = loaded(fraudFixture())
             view.show("headers")
-            tryVerify(() => findChild(view, "pushHeightField").text === "3412090" && view.client.standing !== null, 2000)
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090" && view.client.standing !== null, 2000)
             compare(findChild(view, "stakeField").value, "not staked: 3.2 LGO to stake before the first claim")
             verify(findChild(view, "hotText").text.indexOf("stake is at risk") >= 0)
             verify(!findChild(view, "pushButton").enabled)
@@ -1936,7 +1945,7 @@ Item {
             f.modules.monero_attestation_module.relayer = { relayer: "27", staked: true, amount: "3200000000", status: "active", pending: 2, claimed: 5, finalized: 3, actsFor: null }
             const view = loaded(f)
             view.show("headers")
-            tryVerify(() => findChild(view, "pushHeightField").text === "3412090" && view.client.standing !== null, 2000)
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090" && view.client.standing !== null, 2000)
             verify(findChild(view, "pushButton").enabled)
             verify(findChild(view, "autoRelaySwitch").enabled)
             verify(!findChild(view, "pushBlocked").visible)
@@ -1966,7 +1975,7 @@ Item {
             f.modules.monero_attestation_module.push_headers = { error: "busy: the duties are running" }
             const view = loaded(f)
             view.show("headers")
-            tryVerify(() => findChild(view, "pushHeightField").text === "3412090", 2000)
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
             findChild(view, "pushButton").clicked()
             tryVerify(() => findChild(view, "pushError").visible, 2000)
             compare(findChild(view, "pushError").text, "Your node is busy with its duties right now; nothing was sent. Try again in a few seconds.")
@@ -2003,7 +2012,7 @@ Item {
             compare(sets().length, 1, "not asked again")
             view.show("disputes")
             verify(findChild(view, "watchCard").visible)
-            compare(findChild(view, "watchTone").text, "Watching")
+            verify(findChild(view, "watchTone").visible === false, "watching says nothing: only a failure is flagged")
             verify(findChild(view, "autoWatchSwitch") === null, "no toggle")
             verify(!findChild(view, "watchError").visible)
         }
@@ -2062,9 +2071,7 @@ Item {
         function test_stakes_not_staked() {
             const view = stakesView(fraudFixture())
             compare(findChild(view, "readyPushText").text, "Stake 3.2 LGO to push headers.")
-            compare(findChild(view, "readyPushTone").text, "Not ready")
             compare(findChild(view, "readyChallengeText").text, "Ready to challenge: your account holds 20 LGO, enough for a bond of 5.2 LGO each.")
-            compare(findChild(view, "readyChallengeTone").text, "Ready")
             compare(findChild(view, "requiredStakeField").value, "3.2 LGO")
             compare(findChild(view, "heldStakeField").value, "not staked")
             compare(findChild(view, "balanceField").value, "20 LGO")
@@ -2101,7 +2108,6 @@ Item {
             compare(findChild(view, "stakeButton").reason, "Your account holds 1 LGO, short of the 3.2 LGO stake: fund it first.")
             compare(findChild(view, "stakeBlocked").text, findChild(view, "stakeButton").reason)
             compare(findChild(view, "readyChallengeText").text, "Hold 5.2 LGO to challenge: it is the bond each challenge posts, and your account holds 1 LGO.")
-            compare(findChild(view, "readyChallengeTone").text, "Not ready")
             compare(findChild(view, "bondCoverField").value, "no challenge: the balance is below one bond")
         }
 
@@ -2505,7 +2511,7 @@ Item {
             view.client.backend.vaultJson = JSON.stringify(row.flow)
             const steps = findChild(view, "vaultSteps")
             tryVerify(() => steps.visible, 1000)
-            const rows = findAll(steps, i => i.tone !== undefined, []).map(t => ({ Done: "done", You: "wait", Now: "now", Stopped: "failed", Next: "todo" })[t.text])
+            const rows = findAll(steps, i => i.stepState !== undefined, []).map(t => t.stepState)
             compare(rows, row.rows)
             const notice = findChild(view, "vaultNotice")
             compare(notice.visible, row.notice !== "")
@@ -2592,13 +2598,13 @@ Item {
         function test_activities_history() {
             const view = loaded("minted", 1280, "operate/activities")
             const card = findChild(view, "historyCard")
-            const rows = findAll(card, i => i.text !== undefined && /^#\d+ · /.test(String(i.text)), []).map(t => t.text)
+            const rows = findAll(card, i => i.text !== undefined && /^(Deposit|Redemption|Handover|Liquidation) #\d+ · /.test(String(i.text)), []).map(t => t.text)
             compare(rows.length, 2)
-            verify(/^#14 · Minted/.test(rows[0]))
-            verify(/^#16 · Paid/.test(rows[1]))
+            verify(/^Deposit #14 · Minted/.test(rows[0]))
+            verify(/^Redemption #16 · Paid/.test(rows[1]))
             // Another vault's: nothing yet.
             const idle = loaded("operate", 1280, "operate/activities")
-            compare(findAll(findChild(idle, "historyCard"), i => i.text !== undefined && /^#\d+ · /.test(String(i.text)), []).length, 0)
+            compare(findAll(findChild(idle, "historyCard"), i => i.text !== undefined && /^(Deposit|Redemption|Handover|Liquidation) #\d+ · /.test(String(i.text)), []).length, 0)
         }
 
         // Parameters: what may change, each after a confirmation; the rest greyed out.
@@ -4147,6 +4153,11 @@ Item {
             verify(view.settingsShown)
             const save = findChild(view, "settingsPage")
             verify(save.visible)
+            // Deploy is under Advanced.
+            const adv = findChild(view, "advanced")
+            verify(!adv.expanded)
+            findChild(view, "advancedToggle").activate()
+            tryVerify(() => findChild(view, "openDeployButton").visible, 1000)
             mouseClick(findChild(view, "openDeployButton"))
             verify(view.deployShown)
             compare(findChild(view, "screens").currentIndex, 5)
@@ -4171,7 +4182,7 @@ Item {
             o.page.read()
             tryVerify(() => o.page.anyDeploying, 2000)
             compare(b("zxmr").reason, "A program is uploading: one at a time.")
-            compare(findChild(row(o, "ata"), "deployProgress").text.indexOf("Uploading 2 segments, 5 s so far") === 0, true)
+            compare(findChild(row(o, "ata"), "deployProgress").text.indexOf("Uploading, 5 s so far") === 0, true)
             // No funds, no wallet: the module's reason.
             const no = opened(fixtureWith({}, { ok: false, reason: "the account holds no LEZ to pay fees with" }))
             findChild(no.page, "deployFolderField").text = "/guests"
@@ -4234,7 +4245,7 @@ Item {
             // Started already.
             const r = opened(fixtureWith({ zxmr: Object.assign(deployed(cfg.programId), { initialized: true }), token: deployed("b1".repeat(32)), ata: deployed("b2".repeat(32)) }))
             compare(button(r, "zxmr", "initializeButton").reason, "Already started.")
-            compare(findChild(row(r, "zxmr"), "deployState").text, "Deployed, started")
+            compare(row(r, "zxmr").subtitle, "Deployed and started.")
         }
 
         function test_the_attestation_starts_from_a_checkpoint() {
@@ -4270,7 +4281,7 @@ Item {
             const own = { check: { ok: false, code: "wrong_image_id", imageId: "9f".repeat(32), immutable: true, expected: "ab".repeat(32) } }
             const o = opened(fixtureWith({ zxmr: deployed("c1".repeat(32), own), attestation: deployed("d1".repeat(32), own) }))
             const calls = record(o)
-            compare(findChild(row(o, "zxmr"), "deployState").text, "Deployed")
+            compare(row(o, "zxmr").subtitle, "Deployed.")
             verify(o.page.checkLine(o.page.byName("zxmr")).text.indexOf("Not the reviewed build: a devnet's own, image id 9f9f9f") === 0)
             button(o, "zxmr", "useButton").clicked()
             tryVerify(() => calls.some(c => c.m === "configure"), 2000)

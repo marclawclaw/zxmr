@@ -281,18 +281,62 @@ function tokenMeta(token, metas) {
     return metas ? metas[hex(token)] || null : null
 }
 
-// Collateral (raw units of `token`) for reading. `meta` is what the view
-// knows of the token, `{ symbol, decimals }` (tokenMeta), or nothing.
+// ── Reading amounts: the app's one formatter ────────────────────────────
+//
+// Every amount a person reads goes through one of these, so it always has
+// its symbol, its digits are the same everywhere, and groups of three are
+// cut by commas ("20,000", never "20000"):
+//   amount(v, meta)  a token's amount in raw units, as "5,000 USDL" (`meta`,
+//                    { symbol, decimals }, from tokenMeta / client.tokenOf);
+//   xmrAmount(p)     piconero as "1.25 XMR";
+//   count(n)         a plain whole number: heights, counts, "3,412,090".
+// `units`, `xmr` and `group` below are what they are built from.
+
+// A whole number with its groups of three: 3412090 → "3,412,090".
+function count(n) {
+    if (n === undefined || n === null || n === "") return ""
+    var s = typeof n === "string" ? n.trim().replace(/,/g, "") : String(Math.round(num(n)))
+    return /^-?[0-9]+$/.test(s) ? (s[0] === "-" ? "-" + group(s.slice(1)) : group(s)) : String(n)
+}
+
+// A decimal string with its trailing zeros cut, down to two decimals:
+// "0.500000" is "0.50", "0.000040" is "0.00004".
+function keepTwo(s) {
+    var m = /^(-?[0-9]+)\.([0-9]*?)0*$/.exec(s)
+    if (!m) return s
+    var frac = m[2]
+    while (frac.length < 2 && s.split(".")[1].length >= 2) frac += "0"
+    return frac === "" ? m[1] : m[1] + "." + frac
+}
+
+// Collateral (raw units of `token`) for reading, with its symbol. `meta` is
+// what the view knows of the token, `{ symbol, decimals }` (tokenMeta), or
+// nothing. Decimals as a person wants them: none from 1,000 up, two from 1
+// (2.50, 0.00), every digit up to six below 1 (0.00004); a token the view
+// knows no symbol for says "units".
 function units(v, meta) {
     var n = num(v)
-    if (meta && meta.decimals !== undefined) {
+    var sym = meta && meta.symbol ? " " + meta.symbol : ""
+    if (meta && meta.decimals !== undefined && meta.decimals > 0) {
         var x = n / Math.pow(10, meta.decimals)
-        var s = x.toFixed(x >= 1000 ? 0 : 2)
-        var parts = s.split(".")
-        return group(parts[0]) + (parts.length > 1 ? "." + parts[1] : "") + (meta.symbol ? " " + meta.symbol : "")
+        var ax = Math.abs(x)
+        var text = ax >= 1000 ? x.toFixed(0) : ax >= 1 || ax === 0 ? x.toFixed(Math.min(2, meta.decimals))
+                 : keepTwo(x.toFixed(Math.min(meta.decimals, 6)))
+        var parts = text.split(".")
+        return group(parts[0]) + (parts.length > 1 ? "." + parts[1] : "") + sym
     }
     var str = typeof v === "string" ? v : (n >= 1e21 ? n.toExponential(3) : Math.round(n).toString())
-    return (/^[0-9]+$/.test(str) ? group(str) : str) + " units"
+    return (/^[0-9]+$/.test(str) ? group(str) : str) + (sym || (meta && meta.decimals !== undefined ? "" : " units"))
+}
+
+// The one amount formatter: an amount of a token, as "5,000 USDL".
+function amount(v, meta) {
+    return units(v, meta)
+}
+
+// Piconero as "1.25 XMR": at most 4 decimals (xmr), the symbol always.
+function xmrAmount(p, digits) {
+    return xmr(p, digits) + " XMR"
 }
 
 // A collateral's name: the native token's symbol, marked native; a token's
@@ -883,6 +927,16 @@ var PREFIXES = {
 function networkKey(n) {
     var k = String(n || "").toLowerCase()
     return k === "regtest" ? "mainnet" : k
+}
+
+// Whether two Monero networks are not the same one. A market's attestation
+// names its network as Mainnet, Stagenet or Testnet: it has no regtest (a
+// regtest chain is read as Mainnet), so an app set to regtest and a market
+// that says Mainnet agree; showing the market's word beside the app's
+// "regtest" looked like a disagreement. The app shows its network once, in
+// the sidebar, and only says so where a market is really on another one.
+function networksDiffer(a, b) {
+    return networkKey(a) !== networkKey(b)
 }
 
 function encodeBlock(block) {

@@ -7,17 +7,17 @@ import Logos.Controls
 
 import "Zxmr.js" as Z
 
-// The LEZ account a role acts as: the one shown, and a list of the open LEZ
-// wallet's public accounts (lez_core, read only) to choose another from. A
-// choice calls zxmr_module.configure with the account changed and the rest of
-// the config kept. Every role app has its own picker (this component is
+// The account a role acts as ("Your account"): the one shown, and a list of
+// the open LEZ wallet's public accounts (read only), each with its name when
+// the app knows one and its balance in LGO, to choose another from. A choice
+// saves the configuration with the account changed and the rest kept. Every role app has its own picker (this component is
 // shared, each app's config is its own). With no wallet open it says so and
 // points to the LEZ Wallet app.
 ColumnLayout {
     id: picker
 
     required property ZxmrClient client
-    // Whether to show the Monero network under the account.
+    // Whether to show the Monero network under the account: the one place the app shows it.
     property bool showNetwork: true
     property string error: ""
     property bool saving: false
@@ -44,7 +44,7 @@ ColumnLayout {
     }
 
     LogosText {
-        text: qsTr("LEZ account")
+        text: qsTr("Your account")
         color: Theme.palette.textTertiary
         font.pixelSize: Theme.typography.secondaryText
     }
@@ -57,6 +57,7 @@ ColumnLayout {
         elide: Text.ElideRight
     }
     LogosText {
+        objectName: "accountNetwork"
         visible: picker.showNetwork && picker.client.configured
         text: qsTr("Monero %1").arg(picker.client.config.network || "")
         color: Theme.palette.textTertiary
@@ -74,7 +75,7 @@ ColumnLayout {
         id: dlg
         objectName: "accountDialog"
         parent: Overlay.overlay
-        title: qsTr("LEZ account")
+        title: qsTr("Your account")
         preferredWidth: 520
 
         readonly property alias list: accounts
@@ -84,7 +85,7 @@ ColumnLayout {
 
             LogosText {
                 Layout.fillWidth: true
-                text: qsTr("The account this app signs as: it pays for your deposits and redemptions, and is the curator or operator of what you open. These are the public accounts of the wallet open in the LEZ Wallet app.")
+                text: qsTr("The account this app acts as: it pays for your deposits and redemptions, and is the curator or operator of what you open. These are the accounts of the wallet open in the LEZ Wallet app.")
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }
@@ -119,10 +120,11 @@ ColumnLayout {
                     objectName: "account_" + modelData.id
                     Layout.fillWidth: true
                     readonly property bool current: modelData.id === picker.client.account
-                    variant: current ? LogosButton.Variant.Primary : LogosButton.Variant.Secondary
                     enabled: !picker.saving
-                    text: Z.short(modelData.id, 8) + (modelData.balance !== "" ? "  ·  " + Z.units(modelData.balance, picker.client.tokenMeta[picker.client.noAccount] || null) : "")
-                          + (current ? qsTr("  ·  in use") : "")
+                    // Name or short id, what it holds, and whether it is the one in use: words.
+                    text: picker.client.nameOf(modelData.id)
+                          + (modelData.balance !== "" ? "  ·  " + Z.amount(modelData.balance, Z.tokenMeta(Z.NATIVE_TOKEN, null)) : "")
+                          + (current ? "  ·  " + qsTr("in use") : "")
                     onClicked: picker.choose(modelData.id)
                 }
             }

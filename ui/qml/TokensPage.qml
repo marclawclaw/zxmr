@@ -108,8 +108,4 @@ Page {
         }
     }
 
-    Gap {
-        visible: page.markets.length > 0 && !page.client.extras.symbols
-        message: qsTr("LEZ keeps no symbol for a token: the view calls each market's zXMR zXMR-N, after its market.")
-    }
 }

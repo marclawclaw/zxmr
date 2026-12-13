@@ -116,7 +116,7 @@ Rectangle {
                         text: modelData
                         centered: true
                         enabled: bar.app.navEnabled
-                        current: bar.app.navEnabled && bar.app.role === index
+                        current: bar.app.navEnabled && !bar.app.settingsShown && bar.app.role === index
                         onClicked: bar.app.openRole(index)
                     }
                 }
@@ -137,6 +137,7 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     text: modelData.short || modelData.title
+                    font.pixelSize: Theme.typography.secondaryText
                     centered: true
                     current: !bar.app.settingsShown && bar.app.page === index
                     onClicked: bar.app.openPage(index)

@@ -8,7 +8,9 @@ import Logos.Icons
 import "Zxmr.js" as Z
 
 // The app's sidebar: the four roles as a 2×2 grid, the role's pages under it,
-// then whose account it acts as, on which network, and Settings. Before setup
+// then "Your account" (with the Monero network: the one place it is shown) and
+// Settings. Settings, and Deploy under it, are the current place while open:
+// no role or page stays lit. Before setup
 // the roles and pages are disabled, with a line saying why.
 Rectangle {
     id: bar
@@ -85,7 +87,7 @@ Rectangle {
                         text: modelData
                         centered: true
                         enabled: bar.app.navEnabled
-                        current: bar.app.navEnabled && bar.app.role === index
+                        current: bar.app.navEnabled && !bar.app.settingsShown && bar.app.role === index
                         onClicked: bar.app.openRole(index)
                     }
                 }

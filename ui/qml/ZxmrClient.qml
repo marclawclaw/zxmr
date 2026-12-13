@@ -216,9 +216,9 @@ QtObject {
         } else {
             const calls = held
             client.held = []
-            for (const c of calls) c.done(qsTr("zXMR's backend stopped before %1 went out.").arg(c.name), null)
+            for (const c of calls) c.done(qsTr("Your node stopped before this went out. Nothing was sent."), null)
             for (const id of Object.keys(relayed))
-                settle(id, qsTr("zXMR's backend stopped before it answered."), null)
+                settle(id, qsTr("Your node stopped before it answered. Check the result before trying again."), null)
         }
     }
     readonly property Component relayTimer: Component {
@@ -226,7 +226,7 @@ QtObject {
             property string callId
             property string name
             repeat: false
-            onTriggered: client.settle(callId, qsTr("%1 did not answer in time.").arg(name), null)
+            onTriggered: client.settle(callId, qsTr("Your node did not answer in time. Check the result before trying again."), null)
         }
     }
 
@@ -352,8 +352,8 @@ QtObject {
         }
         Qt.callLater(function () {
             if (life.alive)
-                done(bridged ? qsTr("zXMR's backend (zxmr_ui) is not loaded: %1 cannot go out.").arg(c.name)
-                             : qsTr("Not running in Basecamp: there is no backend to call %1 with.").arg(module), null)
+                done(bridged ? qsTr("The app is not connected to your node, so this cannot go out.")
+                             : qsTr("This view is not running in Basecamp: there is no node to ask."), null)
         })
     }
 
@@ -787,11 +787,11 @@ QtObject {
         client.headersReading = true
         const network = headersNetwork
         callModule(nodeModule, "get_info", [network], function (err, info) {
-            if (err) { client.moneroHeaders = []; done(qsTr("monero_node_module: %1").arg(err)); return }
+            if (err) { client.moneroHeaders = []; done(qsTr("The Monero node: %1").arg(err)); return }
             const range = Z.headerRange(info ? info.height : 0, headerCount)
             if (!range) { client.moneroHeaders = []; done(""); return }
             callModule(nodeModule, "raw_json_rpc", [network, "get_block_headers_range", JSON.stringify(range)], function (err2, r) {
-                if (err2) { client.moneroHeaders = []; done(qsTr("monero_node_module: %1").arg(err2)); return }
+                if (err2) { client.moneroHeaders = []; done(qsTr("The Monero node: %1").arg(err2)); return }
                 const headers = (r && r.headers) || []
                 client.moneroHeaders = headers
                 callModule(attestationModule, "headers", ["", range.start_height, range.end_height], function (err3, hs) {
@@ -998,7 +998,7 @@ QtObject {
             if (attestationImageId !== undefined) att.expectedImageId = attestationImageId
             callModule(attestationModule, "configure", [JSON.stringify(att)], function (err2) {
                 refresh()
-                done(err2 ? qsTr("monero_attestation_module: %1").arg(err2) : "")
+                done(err2 ? qsTr("Your node: %1").arg(err2) : "")
             })
         })
     }
@@ -1035,7 +1035,7 @@ QtObject {
                 // The market took another id than the token was made for
                 // (someone opened one in between): the token is not its.
                 if (tokenFor !== null && result && result.id !== undefined && Z.num(result.id) !== tokenFor)
-                    note = qsTr("The market took id %1, but its token was made for market %2: make market %1's token with create_token before it mints.").arg(result.id).arg(tokenFor)
+                    note = qsTr("The market took id %1, but its token was made for market %2: create market %1's token before anyone mints.").arg(result.id).arg(tokenFor)
                 done("", note)
             })
         }

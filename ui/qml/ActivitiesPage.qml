@@ -108,7 +108,7 @@ Page {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacing.medium
-                    Tone { Layout.alignment: Qt.AlignTop; text: modelData.tag; tone: modelData.tone }
+                    Tone { Layout.alignment: Qt.AlignTop; visible: modelData.tone === "bad"; text: modelData.tag; tone: modelData.tone }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
@@ -152,9 +152,6 @@ Page {
             color: Theme.palette.error
             wrapMode: Text.Wrap
         }
-        Gap {
-            message: qsTr("Your node's own log (what it sent, its fees, when it was last seen) needs the operator node, which does not exist yet; Basecamp cannot reach a server's Logos core either.")
-        }
     }
 
     readonly property var history: vault ? Z.vaultHistory(vault, client.deposits, client.redemptions, client.handovers) : []
@@ -175,8 +172,12 @@ Page {
                 required property var modelData
                 Layout.fillWidth: true
                 spacing: Theme.spacing.medium
-                Tone { Layout.alignment: Qt.AlignTop; text: modelData.kind; tone: modelData.tone }
-                LogosText { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("#%1 · %2").arg(modelData.id).arg(modelData.text) }
+                LogosText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("%1 #%2 · %3").arg(modelData.kind).arg(modelData.id).arg(modelData.text)
+                    color: modelData.tone === "bad" ? Theme.palette.error : Theme.palette.text
+                }
             }
         }
     }

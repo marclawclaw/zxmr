@@ -168,7 +168,7 @@ Page {
                 : qsTr("Monero chain tip: reading…")
             when: page.moneroTop ? Z.relative(Z.num(page.moneroTop.timestamp) * 1000, page.client.now) : ""
             at: page.moneroTop ? Z.num(page.moneroTop.timestamp) * 1000 : 0
-            caption: page.moneroTop ? qsTr("From your Monero node (monero_node_module, %1)").arg(page.client.headersNetwork)
+            caption: page.moneroTop ? qsTr("From your Monero node")
                 : page.client.headersError
             color: page.moneroTop || page.client.headersError === "" ? Theme.palette.text : Theme.palette.error
         }
@@ -441,9 +441,4 @@ Page {
         }
     }
 
-    Gap {
-        objectName: "headersGap"
-        visible: page.head !== null && page.client.attestedHeights === null && page.client.moneroHeaders.length > 0
-        message: qsTr("This monero_attestation_module has no headers call (v0.3.4 adds it): each block is placed through its miner transaction instead, so claims in their challenge window and their relayers are not shown.")
-    }
 }

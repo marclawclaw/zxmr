@@ -39,13 +39,13 @@ a sidebar (`qml/Sidebar.qml`), in a `LogosSidebarLayout`, with
 1. the app's name and ⟳ (refresh);
 2. the four roles as a 2×2 grid: Use, Operate, Curate, Relay;
 3. the role's pages, as above;
-4. the LEZ account and network the app acts as (the account is chosen here, from the open LEZ wallet's public accounts: *Change*), and **Settings**.
+4. **Your account** and the Monero network (the one place the app shows the network; the account is chosen here, from the open LEZ wallet's accounts, listed by name and balance in LGO: *Change*), and **Settings**. Settings is the current place while it (or Deploy, under its Advanced) is open: no role or page stays lit.
 
 Where the content would get narrower than the layout's minimum (560) beside
 it, that is under 792 wide (a phone, a tablet, a narrow pane), the same
 choices are a switcher over the content (`qml/Switcher.qml`): name, account,
 ⟳ and Settings; the roles in a row; the role's pages in a row when it has more
-than one (short labels: Deposits, Headers). There is no ☰ drawer: the design
+than one (short labels where a name is long: Balances, Redeem). There is no ☰ drawer: the design
 system keeps navigation out of drawers on a phone (its `mobile-ready-ui`
 skill also asks hosted apps not to draw a sidebar; the design chose one, so
 it is the layout component's, and goes at narrow widths). Each page's own
@@ -199,6 +199,81 @@ amounts as decimal strings; a redemption's address goes back as the string
 typed (checked here first). Writes wait for their block, then the view reads
 again.
 
+## Words
+
+What the screens call things, so every role says the same. Module names,
+program ids' formats, code names and file paths stay out of what a person
+reads (they go under *Technical details*, below, or into the README).
+
+| Say | Not | Meaning |
+|---|---|---|
+| **your node** | `zxmr_module`, `monero_attestation_module`, "the backend" | the Logos node on this device that does the app's work |
+| **the Monero node** | `monero_node_module`, `monerod` | the node that reads Monero (Settings → Monero) |
+| **the bridge** | "the zXMR program", `zxmr` | zXMR's programs on LEZ: markets, vaults, deposits |
+| **the attestation** | "light client", `monero_attestation_module` | LEZ's record of Monero's chain, which every market names as its source |
+| **your account** | "LEZ account", "root account", PDA | the account this app acts as, chosen in the sidebar |
+| **header pushed** (a relayer *pushes* headers) | "claim" for a header | a relayer's statement that a Monero header is right, put on LEZ |
+| **forged** (a header that is wrong) | "false claim", "suspicious" | what a **challenge** disputes; the **dispute** is what follows |
+| **take the collateral** | "claim default", "claim" | when an operator does not pay in time, the holder takes collateral instead |
+| **start** | initialize, "initialized", STARTED | what a deployed program needs before use; one word everywhere (Deploy page, setup card) |
+| **collateral**, **stake**, **bond** | | an operator's vault holds collateral; a curator and a relayer lock a stake; a challenge posts a bond |
+| **build id** | image id | which compiled program (Settings → Advanced) |
+| **amounts with their symbol** | "units", "base units", raw integers | `Z.amount`: "5,000 USDL", "20 LGO", "1.25 XMR" |
+| **Monero** + the network | repeated per page | the network is shown once, in the sidebar; only a market on another network says so |
+
+A fraud-proof attestation is optimistic by design: a header stands unless a
+person challenges it in the window, and nobody should be told it is a limit
+("not verified"): say how it is checked ("Checked by fraud proofs"). A person
+starts each challenge; the app only detects.
+
+## Shared patterns
+
+Use these; do not make another.
+
+**Greyed, with the reason, never hidden.** An action that cannot be done now
+is listed, greyed out, and its reason is written under it. `ActionButton`
+(`text`, `reason`, `primary`, `linkText`, `linked()`) does it: `reason: ""`
+is an ordinary button; `reason: "Stake first."` greys it and writes the
+sentence under it (`showReason: false` only where the reason is written
+beside already, as EditRow's is). `linkText` adds the link that fixes it
+("Go to Stakes ›", signal `linked`). The reason itself is `Reason` (a
+sentence and an optional link), usable on its own.
+
+**One reason for a group.** When several buttons wait for the same thing,
+say it once, above them: `ActionRow { reason: ...; linkText: ...; onLinked: ... }`
+greys out every `ActionButton` and `ConfirmButton` in it
+(`sharedReason`) and writes the sentence once, with its link; a button's own
+`reason` still shows under it. Pass `reason: ""` and it is an ordinary row.
+
+**One button pattern.** A card's buttons are compact, left-aligned, side by
+side and wrapping: an `ActionRow` holding them, **one** `primary` (the
+card's main action, first) and the rest secondary. No full-width bars, no
+two primaries, no primary per table row. `ConfirmButton` (an action with a
+second click) follows it: compact Ask, then Confirm (primary) and Cancel.
+
+**Ids go under *Technical details*.** `Details { Field { … } }` is a closed
+line "Technical details ⌄" that opens to its content (`title` can say
+something else, `expanded` opens it). Hashes, account and program ids, image
+ids, raw JSON: inside one of these, short in the text (`Z.short`), full in
+the Field's copy button.
+
+**Steps in order.** `StepRow { stepState: "done" | "now" | "todo" | "wait" | "failed"; text }`:
+a tick for done, bold for now, muted for todo, and words only where the
+person must act ("Your turn") or it stopped ("Stopped").
+
+**No badges.** A word is coloured only where it needs a look (overdue,
+forged, no price, failed): `Tone` is that word, not a pill. Never for a
+normal state ("Ready", "Active", "Paid") the text beside already says. A hot
+wallet is a plain sentence ("This is a hot wallet: …"), not a tag. No "Not
+available yet" boxes: say nothing, or one plain line.
+
+**Numbers and ids** (`Zxmr.js`). `Z.amount(raw, meta)` an amount of a token
+with its symbol (`client.tokenOf(token)` / `Z.tokenMeta(token, metas)` give
+`meta`; LGO is native); `Z.xmrAmount(piconero)` "1.25 XMR"; `Z.count(n)` a
+plain whole number with groups of three (heights, counts); `Z.short(id, n)`
+the one id shortener (`abcd…wxyz`). Inputs that show a number group it too,
+and read it back without the commas.
+
 ## Each role's files
 
 The LEZ account is each role's own choice, not a shared setting: `AccountPicker`
@@ -213,13 +288,12 @@ code stays its own: a role's views import no other role's. Curate's are
 `CurateOperatorsPage`, `CurateParametersPage`, `CurateBalancesPage`,
 `CurateDialog`, `MarketWizard` (Open a market), `PlanSummary` (what a plan will do, shared by the dialog and the wizard), `CuratePendingCard`, `CurateMarketPicker` and `Curate.js` (the curator's
 instructions, plans and health); a test checks they name no other role's view.
-What several roles use is shared: `Card`, `Field`, `Page`, `Gap`, `Tone`,
-`EditRow`, `ActionButton` (an action that is always listed, greyed out with its
-reason while it cannot be done; with `showReason` the reason is written beside
-it), `ErrorFrame` (the red outline of a value that cannot be used), `TokenField`
-(below), `WizField`, `ZxmrClient` and `Zxmr.js`.
+What several roles use is shared: `Card`, `Field`, `Page`, `Tone`, `EditRow`,
+the button and reason components, `Details`, `StepRow`, `ErrorFrame` (the red
+outline of a value that cannot be used), `TokenField` (below), `WizField`,
+`ZxmrClient` and `Zxmr.js`. The next two sections say how to use them.
 
-`DeployPage` is a page of its own, under Settings (a button there opens it):
+`DeployPage` is a page of its own, under Settings → Advanced ("Deploy programs…" opens it):
 outside the four roles, it names none of their views and calls only
 `zxmr_module` and `monero_attestation_module` through the client. Deploying
 needs a LEZ account with funds and the program binaries in one folder
@@ -262,15 +336,15 @@ instruction it names.
 | Relay · Stakes | Ready to push headers / Ready to challenge, or what is missing ("Stake 3.2 LGO to push headers"); the account and its free balance; the relayer stake: required, held, locked (while claims are in their window, or leaving waits) and free to withdraw, claims, the unstaking wait left, Stake, Unstake, Withdraw (greyed out with why); challenger bonds: the bond per challenge (posted with each challenge from the free balance, never deposited beforehand), what the balance covers, what open disputes hold; an empty state on an `Unchecked` attestation | `relayer("", "")`, `stake()`, `unstake()`, `withdraw()`, `disputes()`; `lez_core.get_balance` | |
 | Relay · Oracle (**testnet only**) | a "Testnet only" banner (the prices are typed in by the feed's operator; a mainnet market needs a real oracle); **every feed** of the price-feed program: pair (XMR / quote token, compared by the token's account, never its symbol), price per XMR, age, status (fresh, stale, no price), who posts it and the markets that use it; **Create a feed** (base XMR fixed, the quote chosen with a TokenField); per feed an editable price with **Post price** behind a confirmation and a **Keep fresh automatically** switch, offered for a feed this account posts and greyed out, with the reason, for another's; with no feed program deployed, a card that says so and opens Settings · Deploy | `zxmr_module`: `oracle_status()`, `token_info(token)`, `feed_create(quote)`, `feed_post(feed, price)`, `oracle_keep_fresh(feed, price)`, `oracle_stop_keeping(feed)` (its own group on the allow-list, and `OraclePage.qml`, so it can become an app of its own) | any price that is not typed in |
 | Sidebar · LEZ account | the open LEZ wallet's public accounts with their balances; choosing one acts as it. With no wallet open: an empty state pointing to the LEZ Wallet app | `lez_core`: `list_accounts`, `get_balance` (public accounts; reads only, through the backend's allow-list); `configure` (the config with the account changed, the rest kept) | — |
-| Settings | what every role shares: network, bridge program and root account, the attestation program, a devnet's own builds (each module's `expectedImageId`), the Monero node. Not the account | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
-| Settings · Deploy | the five programs (zxmr, attestation, token, ata, feed) on the LEZ network the wallet is connected to: state, id, whether it is the reviewed build, Deploy, Use in Settings, Initialize (the bridge, the attestation from a checkpoint with a proof-of-work mode); each button greyed out with its reason | `deploy_status` (read every 2.5 s while an upload runs), `deploy(program, folder/<program>.bin)`, `initialize("", "")`, `configure` (the ids of what was deployed, and a devnet's own image id); `monero_attestation_module.initialize(checkpoint, pow)` | per-segment progress (`lez_core` uploads in one call: the segments and the elapsed time are shown) |
+| Settings | what every role shares, in titled groups: **Monero** (the network as a list of choices, the Monero node), **Bridge** (its program, the attestation program), **Advanced** (folded: the bridge's state account, a devnet's own build ids, Deploy). Save is greyed out, with "Nothing has changed.", until something changes (first run: a short numbered path and "Save and continue"). Not the account | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
+| Settings · Deploy | the five programs (zxmr, attestation, token, ata, feed) on the LEZ network the wallet is connected to: state in words (a coloured word only when it failed), the id under Technical details, whether it is the reviewed build, Deploy, Use in Settings, Start (the bridge, the attestation from a checkpoint with a proof-of-work mode; `initialize` in the module); one primary per row (the next step), each button greyed out with its reason | `deploy_status` (read every 2.5 s while an upload runs), `deploy(program, folder/<program>.bin)`, `initialize("", "")`, `configure` (the ids of what was deployed, and a devnet's own image id); `monero_attestation_module.initialize(checkpoint, pow)` | per-segment progress (`lez_core` uploads in one call: the segments and the elapsed time are shown) |
 
 A program that is not there yet is a state to set up, not an error. When
 `state` answers `not_deployed: …`, `not_initialized: …` or `wallet_closed: …`
 (`attestation_not_deployed` and `attestation_not_initialized` for the
 attestation; the codes are zxmr_module's, `absent_code`), the app shows a
 neutral card (`SetupCard.qml`) in place of the red banner: the program Settings
-names (short), *Open Settings* and *Deploy / initialize*, or, with no LEZ wallet
+names (short), *Deploy and start* (primary) and *Open Settings*, or, with no LEZ wallet
 open, "Open your LEZ wallet in the LEZ Wallet app" and *Check again*. The
 bridge's card is above every page, which show their empty states; the
 attestation's is on Relay · Headers and Disputes. Any other error is still the
@@ -315,8 +389,9 @@ token" and Oracle's "Create a feed" use it.
 
 ## Gaps
 
-What a screen needs that `zxmr_module` (or the chain) does not give yet. The
-real build says "not available yet" where these would go; the fixture
+What a screen needs that `zxmr_module` (or the chain) does not give yet. A
+screen does not announce them (no "not available yet" boxes): it leaves the
+column or the line out, or says one plain line; the fixture
 (`tests/fixtures/demo.json`, `extras`) fills them in for screenshots only.
 
 1. **Symbols and decimals.** `CollateralSpec` names a collateral token by id
