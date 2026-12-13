@@ -130,25 +130,14 @@ Page {
             spacing: Theme.spacing.large
 
             Card {
-                objectName: "feesCard"
+                objectName: "vaultFeesCard"
                 title: qsTr("Fees")
                 Field { objectName: "feesEarned"; label: qsTr("Earned so far"); labelWidth: 160
                         value: page.vault ? page.units(String(Z.feesEarned(page.vault, page.client.deposits))) : "" }
                 LogosText {
-                    Layout.fillWidth: true
-                    text: qsTr("The sum of the fees of the deposits this vault minted.")
-                    color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText; wrapMode: Text.Wrap
-                }
-                LogosButton {
-                    objectName: "withdrawFees"
-                    Layout.fillWidth: true
-                    text: qsTr("Withdraw fees")
-                    enabled: false
-                }
-                LogosText {
                     objectName: "withdrawFeesReason"
                     Layout.fillWidth: true
-                    text: qsTr("There is nothing to withdraw: the program pays each deposit's fee to your LEZ account when its zXMR is minted.")
+                    text: qsTr("Each deposit's fee is paid to your account when its zXMR is minted, so there is nothing to withdraw.")
                     color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText; wrapMode: Text.Wrap
                 }
             }
@@ -156,9 +145,9 @@ Page {
             Card {
                 objectName: "reserveBalanceCard"
                 title: qsTr("Reserve")
-                Field { label: qsTr("Address"); labelWidth: 160; mono: true; copyable: true; value: page.reserveAddress }
-                Field { objectName: "reserveRegistered"; label: qsTr("Registered in zXMR"); labelWidth: 160
-                        value: page.vault ? qsTr("%1 XMR in %2 outputs").arg(Z.xmr(page.vault.held, 4)).arg(page.vault.live_outputs.length) : "" }
+                Field { label: qsTr("Address"); labelWidth: 160; mono: true; copyable: true; value: Z.short(page.reserveAddress, 8); copyValue: page.reserveAddress }
+                Field { objectName: "reserveRegistered"; label: qsTr("Counted by the bridge"); labelWidth: 160
+                        value: page.vault ? qsTr("%1 in %2 outputs").arg(Z.xmrAmount(page.vault.held, 4)).arg(page.vault.live_outputs.length) : "" }
                 Field {
                     objectName: "reserveReported"
                     label: qsTr("Reported by the wallet"); labelWidth: 160
@@ -168,24 +157,17 @@ Page {
                            : page.balance && page.balance.wallet === page.reserveWallet && page.balance.error ? qsTr("not read: %1").arg(page.balance.error)
                            : qsTr("not read yet")
                 }
-                LogosButton {
+                ActionButton {
                     objectName: "readReserveBalance"
-                    Layout.fillWidth: true
                     text: qsTr("Read it from the Monero wallet")
-                    enabled: page.client.backendReady && page.reserveWallet !== ""
+                    reasonWidth: 480
+                    reason: !page.client.backendReady ? qsTr("The app cannot reach the Monero wallet app right now.")
+                          : page.reserveWallet === "" ? qsTr("None of the Monero wallet app's wallets has this reserve as its primary address.") : ""
                     onClicked: page.client.readReserveBalance(page.reserveWallet)
                 }
                 LogosText {
-                    objectName: "readBalanceReason"
                     Layout.fillWidth: true
-                    visible: !page.client.backendReady || page.reserveWallet === ""
-                    text: !page.client.backendReady ? qsTr("zXMR's backend module is not running.")
-                          : qsTr("None of the Monero wallet app's wallets has this reserve as its primary address.")
-                    color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText; wrapMode: Text.Wrap
-                }
-                LogosText {
-                    Layout.fillWidth: true
-                    text: qsTr("The wallet reports only while it is open in the Monero wallet app; the program counts only outputs registered with a key image.")
+                    text: qsTr("The wallet app reports only while the wallet is open there. The bridge counts only the outputs your node has registered with a key image.")
                     color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText; wrapMode: Text.Wrap
                 }
             }

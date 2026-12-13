@@ -20,7 +20,7 @@ Page {
     signal vaultPicked(int id)
 
     title: vault ? qsTr("Parameters · vault %1").arg(vault.id) : qsTr("Parameters")
-    subtitle: qsTr("The vault's settings as the program holds them. Changes are signed on this device, never on the node.")
+    subtitle: qsTr("The vault's settings as the bridge holds them. Changes are signed here, on this device, not by your node.")
 
     readonly property bool active: vault !== null && Z.tag(vault.status) === "Active"
     readonly property bool exiting: vault !== null && vault.exit !== null && vault.exit !== undefined
@@ -63,143 +63,159 @@ Page {
         columnSpacing: Theme.spacing.large
         rowSpacing: Theme.spacing.large
 
-        Card {
-            objectName: "termsCard"
+        ColumnLayout {
             Layout.alignment: Qt.AlignTop
-            title: qsTr("Deposit terms")
-            subtitle: qsTr("What new deposits pay. Deposits already requested keep the terms they were requested under.")
-            LogosText { text: qsTr("Fee on each deposit (%)"); color: Theme.palette.textSecondary }
-            LogosTextField { id: feeField; objectName: "paramFeeField"; Layout.fillWidth: true }
-            LogosText { text: qsTr("Bond on each deposit (%)"); color: Theme.palette.textSecondary }
-            LogosTextField { id: bondField; objectName: "paramBondField"; Layout.fillWidth: true }
-            LogosText {
-                Layout.fillWidth: true
-                text: page.termsProblem !== "" ? page.termsProblem
-                      : page.market ? qsTr("The bond covers your fee and the curator's %1, and is at most %2.").arg(Z.bps(page.market.params.curator_fee_bps)).arg(Z.bps(page.market.params.max_bond_bps)) : ""
-                color: page.termsProblem !== "" ? Theme.palette.error : Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
-                wrapMode: Text.Wrap
-            }
-            ConfirmButton {
-                objectName: "saveTerms"
-                text: qsTr("Save the terms")
-                confirmText: qsTr("Save")
-                primary: true
-                busy: page.busy
-                detail: qsTr("Sets new deposits' fee to %1 and bond to %2.").arg(Z.bps(page.feeBps)).arg(Z.bps(page.bondBps))
-                reason: page.inactive !== "" ? page.inactive : page.termsProblem !== "" ? page.termsProblem
-                      : page.vault && page.feeBps === Z.num(page.vault.terms.operator_fee_bps) && page.bondBps === Z.num(page.vault.terms.bond_bps) ? qsTr("These are the terms already.") : ""
-                onConfirmed: page.send("set_deposit_terms", { op: "set_deposit_terms", vault: Z.num(page.vault.id),
-                                                               terms: { bond_bps: page.bondBps, operator_fee_bps: page.feeBps } })
-            }
-        }
+            Layout.fillWidth: true
+            Layout.preferredWidth: 100
+            spacing: Theme.spacing.large
 
-        Card {
-            objectName: "acceptingCard"
-            Layout.alignment: Qt.AlignTop
-            title: qsTr("Deposits")
-            Field { label: qsTr("Taking deposits"); labelWidth: 150
-                    value: page.vault ? (page.vault.accepting_deposits ? qsTr("Yes") : qsTr("No")) : "" }
-            ConfirmButton {
-                objectName: "toggleAccepting"
-                text: page.vault && page.vault.accepting_deposits ? qsTr("Close to deposits") : qsTr("Open to deposits")
-                confirmText: qsTr("Confirm")
-                busy: page.busy
-                detail: page.vault && page.vault.accepting_deposits ? qsTr("New deposits are refused until you open it again. What is in progress continues.")
-                                                                      : qsTr("New deposits are taken at your terms, up to the cap.")
-                reason: page.inactive !== "" ? page.inactive
-                      : page.exiting && !page.vault.accepting_deposits ? qsTr("A vault that is winding down cannot reopen.") : ""
-                onConfirmed: page.send("set_accepting_deposits", { op: "set_accepting_deposits", vault: Z.num(page.vault.id), accepting: !page.vault.accepting_deposits })
-            }
-        }
-
-        Card {
-            objectName: "fixedCard"
-            Layout.alignment: Qt.AlignTop
-            title: qsTr("Fixed")
-            subtitle: qsTr("What the program does not let the operator change.")
-            Field { label: qsTr("Market"); labelWidth: 150; value: page.vault ? qsTr("%1 · curated by %2").arg(page.vault.market).arg(page.market ? page.client.nameOf(page.market.curator) : "") : "" }
-            Field { label: qsTr("Collateral"); labelWidth: 150
-                    value: page.vault && page.market ? Z.tokenLabel(page.market.collaterals[page.vault.collateral_index].spec.token, page.client.tokenMeta) : "" }
-            Field {
-                objectName: "reserveField"
-                label: qsTr("Reserve"); labelWidth: 150; mono: true; copyable: true
-                value: page.vault && page.market ? Z.addressString(page.vault.reserve_address, page.market.source.network) : ""
-            }
-            LogosText {
-                Layout.fillWidth: true
-                text: qsTr("A reserve's spend key belongs to one vault for good. To use another reserve, close this vault and open a new one in a market where you are approved.")
-                color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText; wrapMode: Text.Wrap
-            }
-            Field {
-                objectName: "capField2"
-                label: qsTr("Cap"); labelWidth: 150
-                value: {
-                    const a = page.market && page.vault ? page.market.approvals[Z.hex(page.vault.operator)] : null
-                    return a ? qsTr("%1 XMR, set by the curator").arg(Z.xmr(a.cap, 2)) : qsTr("Not approved")
+            Card {
+                objectName: "termsCard"
+                Layout.alignment: Qt.AlignTop
+                title: qsTr("Deposit terms")
+                subtitle: qsTr("What new deposits pay. Deposits already requested keep the terms they were requested under.")
+                LogosText { text: qsTr("Fee on each deposit (%)"); color: Theme.palette.textSecondary }
+                LogosTextField { id: feeField; objectName: "paramFeeField"; Layout.fillWidth: true }
+                LogosText { text: qsTr("Bond on each deposit (%)"); color: Theme.palette.textSecondary }
+                LogosTextField { id: bondField; objectName: "paramBondField"; Layout.fillWidth: true }
+                LogosText {
+                    Layout.fillWidth: true
+                    text: page.termsProblem !== "" ? page.termsProblem
+                          : page.market ? qsTr("The bond covers your fee and the curator's %1, and is at most %2.").arg(Z.bps(page.market.params.curator_fee_bps)).arg(Z.bps(page.market.params.max_bond_bps)) : ""
+                    color: page.termsProblem !== "" ? Theme.palette.error : Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
+                ConfirmButton {
+                    objectName: "saveTerms"
+                    text: qsTr("Save the terms")
+                    confirmText: qsTr("Save")
+                    primary: true
+                    busy: page.busy
+                    detail: qsTr("Sets new deposits' fee to %1 and bond to %2.").arg(Z.bps(page.feeBps)).arg(Z.bps(page.bondBps))
+                    reason: page.inactive !== "" ? page.inactive : page.termsProblem !== "" ? page.termsProblem
+                          : page.vault && page.feeBps === Z.num(page.vault.terms.operator_fee_bps) && page.bondBps === Z.num(page.vault.terms.bond_bps) ? qsTr("These are the terms already.") : ""
+                    onConfirmed: page.send("set_deposit_terms", { op: "set_deposit_terms", vault: Z.num(page.vault.id),
+                                                                   terms: { bond_bps: page.bondBps, operator_fee_bps: page.feeBps } })
                 }
             }
-            LogosText {
-                objectName: "capReason"
-                Layout.fillWidth: true
-                text: qsTr("Only the curator changes a cap: lowering it takes effect at once, raising it waits on the timelock. Ask them; the program keeps no request.")
-                color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText; wrapMode: Text.Wrap
+
+            Card {
+                objectName: "acceptingCard"
+                Layout.alignment: Qt.AlignTop
+                title: qsTr("Deposits")
+                Field { label: qsTr("Taking deposits"); labelWidth: 150
+                        value: page.vault ? (page.vault.accepting_deposits ? qsTr("Yes") : qsTr("No")) : "" }
+                ConfirmButton {
+                    objectName: "toggleAccepting"
+                    text: page.vault && page.vault.accepting_deposits ? qsTr("Close to deposits") : qsTr("Open to deposits")
+                    confirmText: qsTr("Confirm")
+                    busy: page.busy
+                    detail: page.vault && page.vault.accepting_deposits ? qsTr("New deposits are refused until you open it again. What is in progress continues.")
+                                                                          : qsTr("New deposits are taken at your terms, up to the cap.")
+                    reason: page.inactive !== "" ? page.inactive
+                          : page.exiting && !page.vault.accepting_deposits ? qsTr("A vault that is winding down cannot reopen.") : ""
+                    onConfirmed: page.send("set_accepting_deposits", { op: "set_accepting_deposits", vault: Z.num(page.vault.id), accepting: !page.vault.accepting_deposits })
+                }
+            }
+
+            Card {
+                objectName: "exitCard"
+                Layout.alignment: Qt.AlignTop
+                title: qsTr("Leave or close")
+                subtitle: page.exiting ? qsTr("Winding down: it must owe nothing by %1, or anyone may liquidate it.").arg(Qt.formatDateTime(new Date(Z.num(page.vault.exit.deadline)), "ddd d MMM hh:mm"))
+                                       : qsTr("Leaving stops deposits and handovers, and gives holders %1 to redeem; then you close the vault and take the collateral back.").arg(page.market ? Z.duration(page.market.params.removal_notice) : "")
+                ConfirmButton {
+                    objectName: "leaveVault"
+                    text: qsTr("Leave the market")
+                    busy: page.busy
+                    detail: qsTr("The vault takes no more deposits and stays frozen on today's rules. It must owe nothing within %1 or it can be liquidated.").arg(page.market ? Z.duration(page.market.params.removal_notice) : "")
+                    reason: page.inactive !== "" ? page.inactive : page.exiting ? qsTr("The vault is already winding down.") : ""
+                    onConfirmed: page.send("leave", { op: "leave", vault: Z.num(page.vault.id) })
+                }
+                ConfirmButton {
+                    objectName: "closeVault"
+                    text: qsTr("Close the vault")
+                    busy: page.busy
+                    detail: qsTr("All its collateral comes back to your account, its outputs are released and the reserve's key is freed. This cannot be undone.")
+                    reason: page.inactive !== "" ? page.inactive
+                          : page.vault && Z.vaultCommitted(page.vault) + Z.num(page.vault.handing_over) > 0 ? qsTr("It still owes %1 XMR (issued, in progress or handed over): holders redeem, or hand it over, first.").arg(Z.xmr(Z.vaultCommitted(page.vault) + Z.num(page.vault.handing_over), 4))
+                          : page.vault && Z.num(page.vault.open_challenges) > 0 ? qsTr("%1 reported spends are still to justify.").arg(page.vault.open_challenges) : ""
+                    onConfirmed: page.send("close_vault", { op: "close_vault", vault: Z.num(page.vault.id) })
+                }
             }
         }
 
-        Card {
-            id: pendingCard
-            objectName: "pendingCard"
+        ColumnLayout {
             Layout.alignment: Qt.AlignTop
-            title: qsTr("Pending changes")
-            subtitle: page.exiting ? qsTr("The vault is winding down: the market's rules are frozen for it, so none of these reach it.")
-                                   : qsTr("The curator's changes waiting on the timelock. You can leave before they apply.")
-            readonly property var rows: page.market ? Object.keys(page.market.pending || {}).map(k => ({ id: k, p: page.market.pending[k] })) : []
-            LogosText {
-                objectName: "noPending"
-                visible: pendingCard.rows.length === 0
-                text: qsTr("None proposed.")
-                color: Theme.palette.textTertiary
-            }
-            Repeater {
-                model: pendingCard.rows
-                delegate: RowLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    LogosText { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Z.changeText(modelData.p.change, page.client.names) }
-                    LogosText {
-                        Layout.alignment: Qt.AlignTop
-                        text: page.client.now >= Z.num(modelData.p.executable_at) ? qsTr("due now") : qsTr("takes effect %1").arg(Z.relative(modelData.p.executable_at, page.client.now))
-                        color: Theme.palette.textTertiary
-                        font.pixelSize: Theme.typography.secondaryText
+            Layout.fillWidth: true
+            Layout.preferredWidth: 100
+            spacing: Theme.spacing.large
+
+            Card {
+                id: pendingCard
+                objectName: "pendingCard"
+                Layout.alignment: Qt.AlignTop
+                title: qsTr("Pending changes")
+                subtitle: page.exiting ? qsTr("The vault is winding down: the market's rules are frozen for it, so none of these reach it.")
+                                       : qsTr("The curator's changes waiting on the timelock. You can leave before they apply.")
+                readonly property var rows: page.market ? Object.keys(page.market.pending || {}).map(k => ({ id: k, p: page.market.pending[k] })) : []
+                LogosText {
+                    objectName: "noPending"
+                    visible: pendingCard.rows.length === 0
+                    text: qsTr("None proposed.")
+                    color: Theme.palette.textTertiary
+                }
+                Repeater {
+                    model: pendingCard.rows
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        LogosText { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Z.changeText(modelData.p.change, page.client.names, page.market, page.client.tokenMeta) }
+                        LogosText {
+                            Layout.alignment: Qt.AlignTop
+                            text: page.client.now >= Z.num(modelData.p.executable_at) ? qsTr("due now") : qsTr("takes effect %1").arg(Z.relative(modelData.p.executable_at, page.client.now))
+                            color: Theme.palette.textTertiary
+                            font.pixelSize: Theme.typography.secondaryText
+                        }
                     }
                 }
             }
-        }
 
-        Card {
-            objectName: "exitCard"
-            Layout.alignment: Qt.AlignTop
-            title: qsTr("Leave or close")
-            subtitle: page.exiting ? qsTr("Winding down: it must owe nothing by %1, or anyone may liquidate it.").arg(Qt.formatDateTime(new Date(Z.num(page.vault.exit.deadline)), "ddd d MMM hh:mm"))
-                                   : qsTr("Leaving stops deposits and handovers, and gives holders %1 to redeem; then you close the vault and take the collateral back.").arg(page.market ? Z.duration(page.market.params.removal_notice) : "")
-            ConfirmButton {
-                objectName: "leaveVault"
-                text: qsTr("Leave the market")
-                busy: page.busy
-                detail: qsTr("The vault takes no more deposits and stays frozen on today's rules. It must owe nothing within %1 or it can be liquidated.").arg(page.market ? Z.duration(page.market.params.removal_notice) : "")
-                reason: page.inactive !== "" ? page.inactive : page.exiting ? qsTr("The vault is already winding down.") : ""
-                onConfirmed: page.send("leave", { op: "leave", vault: Z.num(page.vault.id) })
-            }
-            ConfirmButton {
-                objectName: "closeVault"
-                text: qsTr("Close the vault")
-                busy: page.busy
-                detail: qsTr("All its collateral comes back to your account, its outputs are released and the reserve's key is freed. This cannot be undone.")
-                reason: page.inactive !== "" ? page.inactive
-                      : page.vault && Z.vaultCommitted(page.vault) + Z.num(page.vault.handing_over) > 0 ? qsTr("It still owes %1 XMR (issued, in progress or handed over): holders redeem, or hand it over, first.").arg(Z.xmr(Z.vaultCommitted(page.vault) + Z.num(page.vault.handing_over), 4))
-                      : page.vault && Z.num(page.vault.open_challenges) > 0 ? qsTr("%1 reported spends are still to justify.").arg(page.vault.open_challenges) : ""
-                onConfirmed: page.send("close_vault", { op: "close_vault", vault: Z.num(page.vault.id) })
+            Card {
+                objectName: "fixedCard"
+                Layout.alignment: Qt.AlignTop
+                title: qsTr("Fixed")
+                subtitle: qsTr("What the bridge does not let the operator change.")
+                Field { label: qsTr("Market"); labelWidth: 150; value: page.vault ? qsTr("%1 · curated by %2").arg(page.vault.market).arg(page.market ? page.client.nameOf(page.market.curator) : "") : "" }
+                Field { label: qsTr("Collateral"); labelWidth: 150
+                        value: page.vault && page.market ? Z.tokenLabel(page.market.collaterals[page.vault.collateral_index].spec.token, page.client.tokenMeta) : "" }
+                Field {
+                    objectName: "reserveField"
+                    label: qsTr("Reserve"); labelWidth: 150; mono: true; copyable: true
+                    readonly property string full: page.vault && page.market ? Z.addressString(page.vault.reserve_address, page.market.source.network) : ""
+                    value: Z.short(full, 8)
+                    copyValue: full
+                }
+                LogosText {
+                    Layout.fillWidth: true
+                    text: qsTr("A reserve's spend key belongs to one vault for good. To use another reserve, close this vault and open a new one in a market where you are approved.")
+                    color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText; wrapMode: Text.Wrap
+                }
+                Field {
+                    objectName: "capField2"
+                    label: qsTr("Cap"); labelWidth: 150
+                    value: {
+                        const a = page.market && page.vault ? page.market.approvals[Z.hex(page.vault.operator)] : null
+                        return a ? qsTr("%1 XMR, set by the curator").arg(Z.xmr(a.cap, 2)) : qsTr("Not approved")
+                    }
+                }
+                LogosText {
+                    objectName: "capReason"
+                    Layout.fillWidth: true
+                    text: qsTr("Only the curator changes a cap: lowering it takes effect at once, raising it waits on the timelock. Ask them: there is no request to send from the app.")
+                    color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText; wrapMode: Text.Wrap
+                }
             }
         }
     }

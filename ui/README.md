@@ -178,11 +178,18 @@ the wallet's own sheet, and `register_vault` taking that signature (or `submit`
 with the `RegisterVault` instruction's `ownership`). `register_vault` is not
 in the relay's allow-list: only the backend's `openVault` makes it.
 
-**Operate's reserve wallet** shows `zxmr_module.wallet_automation()`: **Hot ·
-automated by zxmr_module**, with its scope and whether the wallet is open
-(it acts only then), or **Not automated: duties need you**, with what that
-means for the key image and redemption deadlines. Grant or Revoke raises
-`monero.accounts.manage`: zXMR never grants automation itself.
+**Operate's reserve wallet** shows `zxmr_module.wallet_automation()` in words,
+with no badge: "Your node does the reserve's duties on <wallet>, without your
+password", then a two-sentence hot-wallet note (it can sign with the wallet's
+keys, so its funds are at risk: keep only what the reserve needs), with the
+grant's scope and whether the wallet is open (it acts only then); or "Not
+automated: duties need you", with what that means for the key image and
+redemption deadlines. Grant or Revoke raises `monero.accounts.manage`: zXMR
+never grants automation itself. Open a vault is one column in the order it is
+done (market, collateral and terms, reserve wallet, confirm); a market that has
+not approved the account is greyed (select it to ask its curator), and the
+text the reserve wallet signs is folded away
+under a `Details` line.
 
 Until the backend module is ready, the buttons that need it are disabled and
 the deposit says to pay from any wallet.

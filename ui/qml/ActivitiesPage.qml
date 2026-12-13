@@ -8,8 +8,8 @@ import "Zxmr.js" as Z
 
 // Operate · Activities: what the program waits for from the vault, each with
 // its deadline and what can be done about it from here; then what happened to
-// it. The operator's node does each duty on its server; where it does not
-// exist yet the action is greyed out and says why.
+// it. Your node does each duty; an action this app does not make itself is
+// greyed out and says who does it.
 Page {
     id: page
 
@@ -22,7 +22,7 @@ Page {
     title: vault ? qsTr("Activities · vault %1").arg(vault.id) : qsTr("Activities")
     subtitle: qsTr("What the vault owes the program, by when, and what it has done.")
 
-    // The grant that lets zxmr_module sign for the reserve, in force.
+    // The permission that lets your node sign for the reserve, in force.
     readonly property var automation: client.automation
     readonly property bool signs: automation !== null && automation.grants !== undefined && automation.grants.some(g => g.open)
     property string actionError: ""
@@ -74,18 +74,24 @@ Page {
         return out
     }
 
+    readonly property string firstAction: {
+        for (const it of items) if (it.act !== "none" && reasonFor(it) === "") return it.act + "_" + it.id
+        for (const it of items) if (it.act !== "none") return it.act + "_" + it.id
+        return ""
+    }
+
     // Why an action cannot be taken from here; "" when it can.
     function reasonFor(it) {
         if (it.act === "none") return qsTr("Nothing to do yet: it waits on someone else.")
         if (it.act === "keyimage") {
-            if (!client.backendReady) return qsTr("zXMR's backend module is not running.")
+            if (!client.backendReady) return qsTr("The app cannot reach the Monero wallet app right now.")
             if (busyDeposit !== "") return qsTr("A key image is being registered.")
-            if (client.automation === null) return qsTr("Reading zxmr_module's automation grant…")
-            if (!signs) return qsTr("The reserve wallet signs it: grant zxmr_module on it in the Monero wallet app and open the wallet (Dashboard). zXMR never asks for the password.")
+            if (client.automation === null) return qsTr("Checking whether your node may sign for the reserve wallet…")
+            if (!signs) return qsTr("Your node signs it with the reserve wallet: allow that in the Monero wallet app and open the wallet (see the Dashboard). The app never asks for the password.")
             return ""
         }
-        if (it.act === "pay") return qsTr("The operator node builds, sends and justifies the payment (prepare_payout, justify_spend); that node does not exist yet, and this view has no call for it.")
-        return qsTr("Justifying a spend needs the spend's transaction and its proofs, built by the operator node, which does not exist yet.")
+        if (it.act === "pay") return qsTr("Your node pays this from the reserve wallet and justifies the spend; this page shows when it is due.")
+        return qsTr("Your node builds the proofs for a reported spend and justifies it; this page shows when one is due.")
     }
 
     Card {
@@ -128,10 +134,11 @@ Page {
                     visible: modelData.act !== "none"
                     text: modelData.act === "keyimage" ? qsTr("Register the key image") : modelData.act === "pay" ? qsTr("Pay it") : qsTr("Justify the spends")
                     confirmText: qsTr("Sign and register")
-                    detail: qsTr("The reserve wallet signs the key image of deposit #%1 with its spend key, through zxmr_module's grant, and it is sent to LEZ.").arg(modelData.id)
+                    detail: qsTr("Your node signs the key image of deposit #%1 with the reserve wallet's spend key and sends it to LEZ.").arg(modelData.id)
                     reason: page.reasonFor(modelData)
                     busy: page.busyDeposit !== ""
-                    primary: true
+                    // One primary: the first thing that can be done.
+                    primary: page.firstAction === modelData.act + "_" + modelData.id
                     onConfirmed: {
                         page.actionError = ""
                         page.busyDeposit = String(modelData.id)
@@ -160,7 +167,7 @@ Page {
         objectName: "historyCard"
         visible: page.vault !== null
         title: qsTr("History")
-        subtitle: qsTr("Deposits minted, redemptions paid, handovers and liquidations, newest first within each kind. The program keeps no time for them.")
+        subtitle: qsTr("Deposits minted, redemptions paid, handovers and liquidations.")
         LogosText {
             visible: page.history.length === 0
             text: qsTr("Nothing has happened yet.")
