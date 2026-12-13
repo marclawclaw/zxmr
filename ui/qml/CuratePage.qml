@@ -24,14 +24,23 @@ Page {
     readonly property var vaults: market ? client.marketVaults(market.id) : []
     readonly property var env: ({ now: client.now, names: client.names, meta: client.tokenMeta, oracle: client.oracle })
     readonly property alias dialog: dlg
-    // Why the account cannot act here, or "": every action is listed and a
-    // greyed-out one says why.
+    // Why the account cannot act here, or "": every action is listed, greyed out
+    // for it, and the page says why once (the notice at its top, not under each button).
     readonly property string curatorReason: market === null || canAct ? ""
         : !client.configured ? qsTr("Set up the bridge first: Settings holds the account that signs.")
-        : qsTr("This app offers it to the market's curator, %1; this account is %2.").arg(Z.short(market.curator)).arg(Z.short(client.account))
+        : qsTr("Only the market's curator, %1, can do this. This account is %2.").arg(client.nameOf(market.curator)).arg(client.nameOf(client.account))
+    // Why a market cannot be opened now, or "".
+    readonly property string openReason: !client.configured ? qsTr("Set up the bridge first: Settings holds the account that signs.")
+        : client.attestationProgram === "" ? qsTr("Set the attestation program in Settings first: a market trusts one.") : ""
+    // The market as a page names it: "zXMR-EMB (market 1)".
+    readonly property string marketName: market ? qsTr("%1 (market %2)").arg(client.symbolOf(market.id)).arg(market.id) : ""
+    // This account curates no market and has not asked to look at another's (CurateView).
+    property bool curatesNone: false
     // What the page says with no market.
-    property string emptyMessage: qsTr("A curator opens a market with OpenMarket, staking first-loss collateral, and approves its operators.")
+    property string emptyMessage: qsTr("A curator opens a market, locks a first-loss stake and approves its operators.")
 
+    signal browseRequested()
+    signal openMarketRequested()
     signal marketChosen(int index)
 
     headerTrailing: CurateMarketPicker { client: page.client; markets: page.markets; picked: page.picked; onChoose: i => page.marketChosen(i) }
@@ -59,23 +68,46 @@ Page {
         return qsTr("%1 per XMR, %2 old").arg(client.collateral(market, index, p.collateral_per_xmr)).arg(Z.duration(client.now - Z.num(p.updated_at)))
     }
 
+    // The one place the page says why its actions are greyed out.
     LogosNotice {
         objectName: "notCuratorNotice"
         Layout.fillWidth: true
         visible: page.market !== null && !page.canAct
         severity: LogosNotice.Info
-        title: qsTr("This account does not curate market %1").arg(page.market ? page.market.id : "")
-        message: page.market ? qsTr("It is curated by %1. Its rules, operators and health are shown as the program holds them; every action is listed, greyed out, and hovering one says why.")
+        title: qsTr("You don't curate %1").arg(page.marketName)
+        message: page.market ? qsTr("%1 does. Everything here is shown as the market holds it; the actions are greyed out because only its curator may do them.")
                                    .arg(page.client.nameOf(page.market.curator)) : ""
+    }
+
+    // An account that curates nothing starts here, not in another curator's market.
+    Card {
+        objectName: "curatesNoneCard"
+        visible: page.curatesNone && !page.client.loading
+        title: qsTr("You don't curate a market yet")
+        subtitle: qsTr("Open one and you become its curator: you choose what it takes as collateral and the price feeds that value it, lock a first-loss stake, and approve its operators.")
+        ActionRow {
+            ActionButton {
+                objectName: "openFirstMarket"
+                text: qsTr("Open a market")
+                primary: true
+                reason: page.openReason
+                onClicked: page.openMarketRequested()
+            }
+            ActionButton {
+                objectName: "browseMarkets"
+                text: qsTr("Look at a market someone else curates")
+                visible: page.client.markets.length > 0
+                onClicked: page.browseRequested()
+            }
+        }
     }
 
     LogosStateView {
         objectName: "noMarket"
         Layout.fillWidth: true
         Layout.preferredHeight: 260
-        visible: page.market === null
-        kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-        title: page.client.loading ? qsTr("Reading the bridge") : qsTr("No market on this bridge yet")
-        message: page.client.loading ? "" : page.emptyMessage
+        visible: page.market === null && page.client.loading
+        kind: LogosStateView.Loading
+        title: qsTr("Reading the bridge")
     }
 }

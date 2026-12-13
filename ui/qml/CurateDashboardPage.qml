@@ -21,8 +21,11 @@ CuratePage {
     property bool allActivity: false
     readonly property alias openButton: openButton
 
-    title: market ? qsTr("Dashboard · market %1 · %2").arg(market.id).arg(client.symbolOf(market.id)) : qsTr("Dashboard")
-    subtitle: market ? qsTr("The market as the program holds it: what is issued and backing it, your stake, the fees it has paid you, and what happened lately.")
+    // Only a tone that needs a look is coloured: a healthy row is plain text.
+    function attention(tone) { return tone === "bad" || tone === "wait" ? tone : "" }
+
+    title: qsTr("Dashboard")
+    subtitle: market ? qsTr("%1: what is issued and backing it, the first-loss stake, the fees it has paid, and what happened lately.").arg(marketName)
                      : qsTr("Markets this account curates.")
 
     function feesText() {
@@ -31,24 +34,27 @@ CuratePage {
     }
 
     // The wizard keeps its draft in the client: opening it again continues where it was left.
-    MarketWizard { id: wizard; parent: page; client: page.client }
+    MarketWizard { id: wizard; parent: page; client: page.client; onOracleRequested: page.oracleRequested() }
     readonly property alias wizard: wizard
+    // A price feed is made on Relay → Oracle: the view takes the person there.
+    signal oracleRequested()
 
     function openMarket() { wizard.begin() }
 
     RowLayout {
         Layout.fillWidth: true
+        visible: page.market !== null
+        spacing: Theme.spacing.medium
         ActionButton {
             id: openButton
             objectName: "openMarket"
-            text: page.client.marketDraft ? qsTr("Continue opening a market") : qsTr("Open a market")
-            showReason: true
-            reason: !page.client.configured ? qsTr("Set up the bridge first: Settings holds the account that signs.")
-                  : page.client.attestationProgram === "" ? qsTr("Set the attestation program in Settings first: a market trusts one.") : ""
+            text: page.client.marketDraft ? qsTr("Continue opening a market") : qsTr("Open another market")
+            reason: page.openReason
             onClicked: page.openMarket()
         }
         LogosText {
             Layout.fillWidth: true
+            Layout.alignment: Qt.AlignTop
             text: qsTr("Anyone may open a market; whoever does curates it.")
             color: Theme.palette.textTertiary
             font.pixelSize: Theme.typography.secondaryText
@@ -86,7 +92,7 @@ CuratePage {
         objectName: "activityCard"
         visible: page.market !== null
         title: qsTr("Activity")
-        subtitle: qsTr("What the records hold for this market, newest first: vaults, deposits, redemptions and your changes still on the timelock. An executed or cancelled change is no longer in them.")
+        subtitle: qsTr("Newest first: vaults, deposits, redemptions and your changes still on the timelock.")
 
         LogosText {
             visible: page.feed.length === 0
@@ -101,13 +107,6 @@ CuratePage {
                 objectName: "activity_" + modelData.id
                 Layout.fillWidth: true
                 spacing: Theme.spacing.medium
-                LogosText {
-                    Layout.preferredWidth: 56
-                    Layout.alignment: Qt.AlignTop
-                    text: "#" + arow.modelData.id
-                    color: Theme.palette.textTertiary
-                    font.family: Theme.typography.mono
-                }
                 LogosText {
                     Layout.fillWidth: true
                     text: arow.modelData.text
@@ -131,7 +130,7 @@ CuratePage {
         objectName: "healthCard"
         visible: page.market !== null
         title: qsTr("Health")
-        subtitle: qsTr("Read from the records on LEZ: what would stop deposits, delay a liquidation or make a deadline wait.")
+        subtitle: qsTr("What would stop deposits, delay a liquidation or make a deadline wait.")
 
         readonly property var stake: page.hl ? page.hl.stake : null
         readonly property var counts: page.hl ? page.hl.vaults : null
@@ -143,9 +142,10 @@ CuratePage {
 
         EditRow {
             objectName: "healthBacking"
+            visible: page.backing === null || page.backing < 1
             label: qsTr("Backing")
             value: page.backing === null ? qsTr("No price: it cannot be computed") : Z.ratioText(page.backing)
-            tone: page.backing === null ? "wait" : page.backing < 1 ? "bad" : "ok"
+            tone: page.backing === null ? "wait" : "bad"
             help: qsTr("Active vaults' collateral plus your stake, over the supply, at the feeds' prices.")
         }
         EditRow {
@@ -156,7 +156,7 @@ CuratePage {
                  : s.state === "noprice" ? qsTr("No price for the stake's token: the minimum cannot be checked")
                  : s.state === "ok" ? qsTr("Covers the minimum: %1 of %2").arg(page.client.collateral(page.market, page.market.stake_index, s.have)).arg(page.client.collateral(page.market, page.market.stake_index, s.needed))
                  : qsTr("Below the minimum: %1 of %2. The market takes no deposits until it is added to.").arg(page.client.collateral(page.market, page.market.stake_index, s.have)).arg(page.client.collateral(page.market, page.market.stake_index, s.needed))
-            tone: !s ? "" : s.state === "ok" ? "ok" : s.state === "short" ? "bad" : s.state === "noprice" ? "wait" : ""
+            tone: !s ? "" : page.attention(s.state === "short" ? "bad" : s.state === "noprice" ? "wait" : "")
         }
         Repeater {
             model: page.market ? page.hl.prices.filter(p => page.market.collaterals[p.index] && !page.market.collaterals[p.index].retired) : []
@@ -166,7 +166,7 @@ CuratePage {
                 label: qsTr("Price of %1").arg(page.client.collateralName(page.market, modelData.index))
                 value: modelData.state === "none" ? qsTr("No price yet: its vaults cannot take deposits")
                      : page.priceText(modelData.index) + (modelData.state === "stale" ? qsTr(" · older than the %1 the market accepts: deposits and liquidations wait for a new price").arg(Z.duration(page.market.params.max_price_age)) : "")
-                tone: modelData.state === "fresh" ? "ok" : "wait"
+                tone: modelData.state === "fresh" ? "" : "wait"
             }
         }
         EditRow {
@@ -181,30 +181,29 @@ CuratePage {
             readonly property var c: health.counts
             value: !c ? "" : c.belowLiquidation > 0 ? qsTr("%1 below the liquidation ratio, %2 below the secure ratio").arg(c.belowLiquidation).arg(c.belowSecure)
                  : c.belowSecure > 0 ? qsTr("%1 below the secure ratio (no deposits, none to liquidate)").arg(c.belowSecure) : qsTr("All at or above the secure ratio")
-            tone: !c ? "" : c.belowLiquidation > 0 ? "bad" : c.belowSecure > 0 ? "wait" : "ok"
+            tone: !c ? "" : c.belowLiquidation > 0 ? "bad" : c.belowSecure > 0 ? "wait" : ""
         }
         EditRow {
             objectName: "healthDue"
             label: qsTr("Duties due")
             readonly property var c: health.counts
-            value: !c ? "" : c.due === 0 ? qsTr("None: every vault's next action is still ahead") : qsTr("%1 due now: see the next actions on the Operators page").arg(c.due)
-            tone: !c ? "" : c.due > 0 ? "bad" : "ok"
+            value: !c ? "" : c.due === 0 ? qsTr("None: every vault's next action is still ahead") : qsTr("%1 due now: see the Operators page").arg(c.due)
+            tone: !c ? "" : c.due > 0 ? "bad" : ""
         }
         EditRow {
             objectName: "healthChain"
             visible: health.attested !== null
-            label: qsTr("Attestation chain")
+            label: qsTr("Monero chain")
             value: health.attested === null ? "" : health.behind
                    ? qsTr("Behind: the tip was mined %1 ago, more than the %2 the market allows. Deadlines that wait for Monero evidence are paused until it catches up.").arg(Z.duration(health.lag)).arg(Z.duration(page.market.params.max_chain_lag))
                    : qsTr("Caught up: the tip was mined %1 ago (it counts as behind after %2).").arg(Z.duration(health.lag)).arg(Z.duration(page.market.params.max_chain_lag))
-            tone: health.behind ? "wait" : "ok"
+            tone: health.behind ? "wait" : ""
         }
         EditRow {
             objectName: "healthCheck"
             label: qsTr("Verification")
             value: health.check ? health.check.text : ""
-            tone: health.check ? health.check.tone : ""
-            help: qsTr("Whether the market reads the attestation the app verified: the reviewed build, immutable.")
+            tone: health.check ? page.attention(health.check.tone) : ""
         }
     }
 
@@ -214,24 +213,32 @@ CuratePage {
         objectName: "fixedCard"
         visible: page.market !== null
         title: qsTr("Fixed for the market's life")
-        subtitle: qsTr("The Monero chain state the market trusts and its exposure cap are its trust model: holders and operators rely on them, so no instruction changes them. A market moves to another attestation by being replaced with a new one.")
+        subtitle: qsTr("Which record of Monero's chain the market trusts, and its exposure cap: holders and operators rely on them, so nothing changes them. A market moves to another attestation by being replaced with a new one.")
 
         readonly property var src: page.market ? page.market.source : null
 
-        Field { label: qsTr("Attestation program"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.program) : "" }
-        Field { label: qsTr("Attestation config hash"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.config) : "" }
-        Field { label: qsTr("Attestation image id"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.image_id) : "" }
-        Field { label: qsTr("Proof of work"); value: fixed.src ? Z.tag(fixed.src.pow) : "" }
+        Field {
+            objectName: "powField"
+            label: qsTr("How Monero's blocks are checked")
+            value: !fixed.src ? "" : Z.tag(fixed.src.pow) === "FraudProof" ? qsTr("Checked by fraud proofs")
+                 : Z.tag(fixed.src.pow) === "Unchecked" ? qsTr("Not checked (test attestation)") : Z.tag(fixed.src.pow)
+        }
         Field {
             objectName: "exposureCap"
             label: qsTr("Attestation exposure cap")
             value: !fixed.src ? "" : fixed.src.exposure_cap === null || fixed.src.exposure_cap === undefined ? qsTr("None: the attestation backs as much zXMR as its markets issue")
                  : qsTr("%1 XMR of zXMR on this attestation, over all its markets").arg(Z.xmr(fixed.src.exposure_cap, 2))
         }
-        Field { label: qsTr("Fork bound"); value: fixed.src ? qsTr("%1 blocks").arg(fixed.src.max_fork_depth) : "" }
+        Field { label: qsTr("Deepest reorganisation accepted"); value: fixed.src ? qsTr("%1 blocks").arg(Z.count(fixed.src.max_fork_depth)) : "" }
         Field {
             label: qsTr("Evidence kept")
-            value: fixed.src ? qsTr("%1 blocks (%2)").arg(fixed.src.retention).arg(Z.duration(Z.num(fixed.src.retention) * Z.num(fixed.src.block_time))) : ""
+            value: fixed.src ? qsTr("%1 blocks (%2)").arg(Z.count(fixed.src.retention)).arg(Z.duration(Z.num(fixed.src.retention) * Z.num(fixed.src.block_time))) : ""
+        }
+        Details {
+            objectName: "fixedDetails"
+            Field { label: qsTr("Attestation program"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.program) : "" }
+            Field { label: qsTr("Attestation config hash"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.config) : "" }
+            Field { label: qsTr("Attestation build id"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.image_id) : "" }
         }
     }
 

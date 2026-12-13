@@ -74,7 +74,11 @@ Window {
         { name: "curate-parameters", screen: "curate/parameters", persona: "curate", height: 3600 },
         { name: "curate-balances", screen: "curate/balances", persona: "curate", height: 1500 },
         { name: "curate-operators", screen: "curate/operators", persona: "curate", height: 2200 },
-        { name: "curate-not-curator", screen: "curate/operators", height: 2200 },
+        { name: "curate-none", screen: "curate", height: 900 },
+        { name: "curate-not-curator", screen: "curate/operators", browse: true, height: 2200 },
+        { name: "curate-wizard-1", screen: "curate", persona: "curate", wizard: 0, height: 1300 },
+        { name: "curate-wizard-2", screen: "curate", persona: "curate", wizard: 1, height: 1300 },
+        { name: "curate-wizard-3", screen: "curate", persona: "curate", wizard: 2, height: 1300 },
         { name: "relay", screen: "headers", height: 2100 },
         { name: "relay-unset", screen: "headers", noAttestation: true, height: 700 },
         { name: "relay-headers-fraud", screen: "headers", fraud: true, height: 2100 },
@@ -168,6 +172,28 @@ Window {
 
     Component { id: mainComponent; Main {} }
 
+    function child(item, name) {
+        if (item.objectName === name) return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = child(item.children[i], name)
+            if (r) return r
+        }
+        return null
+    }
+
+    // Curate's Open a market wizard at step `step`: the native token with its feed picked.
+    function openWizard(step) {
+        const page = child(view, "curateDashboardPage")
+        page.openButton.clicked()
+        const w = page.wizard
+        const box = child(w.body, "wizFeed0")
+        const feed = view.client.feeds[1].account
+        const at = box.options.findIndex(o => o.value === feed)
+        box.currentIndex = at
+        box.activated(at)
+        for (let i = 0; i < step; ++i) w.go(i + 1)
+    }
+
     function next() {
         if (view) { view.destroy(); view = null }
         index++
@@ -194,6 +220,8 @@ Window {
             const s = win.screens[win.index]
             if (win.view.client.loading) { restart(); return }
             win.view.show(s.screen)
+            if (s.browse) win.child(win.view, "curateView").browse = true
+            if (s.wizard !== undefined) win.openWizard(s.wizard)
             grab.restart()
         }
     }
@@ -204,7 +232,9 @@ Window {
         onTriggered: {
             const s = win.screens[win.index]
             const path = win.outDir + (win.gaps ? "/gaps/" : "/") + s.name + ".png"
-            win.view.grabToImage(function (result) {
+            // (an open dialog lives in the window's overlay, outside the view)
+            const from = s.wizard !== undefined ? win.contentItem : win.view
+            from.grabToImage(function (result) {
                 if (!result.saveToFile(path)) { console.error("shots: could not write " + path); win.failures++ }
                 else console.log("shots: " + path)
                 win.next()

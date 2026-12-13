@@ -334,10 +334,10 @@ instruction it names.
 | Operate · Activities | what is due and its deadline; what happened | `records` (deposits, redemptions, handovers); `register_deposit_key_image(deposit, "")` (greyed out without an open grant; paying a redemption and justifying a spend need the operator node) | the node's log |
 | Operate · Parameters | the vault's settings and exits | `records`; `submit` `set_deposit_terms`, `set_accepting_deposits`, `leave`, `close_vault` | requested cap (the program keeps none) |
 | Operate · Balances | collateral, fees, the reserve | `records`, `collateral`; `submit` `add_collateral`, `withdraw_collateral`; the backend's `readReserveBalance` (`balances(0)` of the open wallet) | fees withdrawable (none: the program pays them at the mint), node log, gas, duty key |
-| Curate · Dashboard | the market at a glance; **Open a market**, a wizard (below) | `records` (markets, vaults, deposits, redemptions, pending changes), `verification`; `attestation_choice(program, image_id, exposure_cap)` (the config hash for the OpenMarket); `submit` `open_market` | node status, relaying |
-| Curate · Operators | the vaults with their next action, approved operators, approvals on the timelock | `records` (vaults, redemptions); `submit` of each curator instruction and vault duty | node status |
-| Curate · Parameters | the rules, collateral, changes on the timelock | `records`; `submit` `propose` (`SetParams`, `ListCollateral` and `SetFeed`, each naming `feed` and `feed_program`), `cancel_change`, `execute`, `raise_min_stake`, `retire_collateral`; "List a token" picks its token with a TokenField and a feed of that token | — |
-| Curate · Balances | the first-loss stake, the fees earned | `records`; `collateral`; `submit` `add_stake`, `propose` (`Unstake`) | — |
+| Curate · Dashboard | the market at a glance (health in plain rows, only a row that needs a look is coloured; how Monero's blocks are checked in words, the ids under Technical details); **Open another market**, a wizard (below). An account that curates nothing sees "You don't curate a market yet" on every page, with **Open a market** as the main action and a link to look at another's market | `records` (markets, vaults, deposits, redemptions, pending changes), `verification`; `attestation_choice(program, image_id, exposure_cap)` (the config hash for the OpenMarket); `submit` `open_market` | node status, relaying |
+| Curate · Operators | what is waiting first (**Approve an operator**, picking from the operators that run a vault elsewhere on the bridge, or pasting an account; approvals on the timelock), then one list of the operators with their vaults: cap, what it owes, ratio, what is due; Flag, Liquidate and Liquidate at exit appear in a row only when the rules allow them; Change cap, Remove | `records` (vaults, redemptions); `submit` of each curator instruction and vault duty | node status |
+| Curate · Parameters | what waits on the timelock first (only when something does), the rules folded by group (each group's values in a line, periods in days where they read better), collateral | `records`; `submit` `propose` (`SetParams`, `ListCollateral` and `SetFeed`, each naming `feed` and `feed_program`), `cancel_change`, `execute`, `raise_min_stake`, `retire_collateral`; "List a token" picks its token with a TokenField and a feed of that token | — |
+| Curate · Balances | withdrawals waiting first, the first-loss stake, the fees earned (one sentence: they are paid at each mint, so there is nothing to withdraw) | `records`; `collateral`; `submit` `add_stake`, `propose` (`Unstake`) | — |
 | Relay · Headers | Monero's tip ("mined X ago") and the attested tip ("moved X ago": the attestation's clock, `stalls.advanced_at`, when the tip last moved on LEZ), how far behind; the challenge window, said once (or, on a test attestation that doesn't check proof of work, a line saying so); Pushing headers: the signing account in a plain "hot wallet" sentence, its stake (FraudProof), how far behind Monero the attested tip is, Push missing headers up to a height (Monero's tip until edited; greyed out with the one reason and a Go to Stakes link above it until the account is staked, and while level with Monero), Automatically push headers (`autoRelay`; by hand only while it is off); the last ten heights as a table (Height, Monero hash, Mined, LEZ hash, On LEZ with who pushed it where known, Status) or, on a phone, a card each: green hash when they match, amber in the challenge window, red with a link to Disputes when they differ or a forged header sits there; **The attestation**: the program check (a tick or the reason it fails) and three folded Technical details (program account and build id, limits and settings, relay gaps when any); with none configured, an empty state and Open Settings | `monero_node_module`: `get_info`, `raw_json_rpc("get_block_headers_range")`; `monero_attestation_module`: `get_config`, `attestation("")` (the tip, `programCheck`), `headers("", from, to)` (before v0.3.4, `place("", miner tx)` for each lower height), `suspicious_headers("")`, `relayer("", "")`, `stake()`, `push_headers(height)`, `configure` | who pushed a final block (its record goes when it is finalized) |
 | Relay · Disputes | A line saying the node always checks every pending header (the module's `autoWatch`, which the view switches on whenever an attestation is configured: checking costs nothing, only a challenge posts a bond, and a person starts each one); the headers the module finds forged, each with who pushed it, its window, hashes under Technical details, and Challenge (greyed out with why and a Go to Stakes link when the account's balance is short of the bond); ongoing disputes (Your move / Their move with a deadline, a captioned bar, rounds and the last move under Technical details); past outcomes in words; "Nothing to dispute" on a test attestation | `suspicious_headers("")`, `disputes()`, `challenge("", claim)` (v0.3.0), `configure` (autoWatch) | relayers |
 | Relay · Stakes | What this account can do ("Ready to push headers" / "Ready to challenge", or what is missing: "Stake 3.2 LGO to push headers"), its account under Technical details; the relayer stake: held (staked, leaving, lost), free to withdraw, headers pushed, the wait before withdrawing, Stake, Unstake, Withdraw (greyed out, each with its reason, or one reason above them when all three wait for the same); challenging: the bond per challenge (posted with each challenge from the balance, never deposited beforehand), the balance, what it covers, what open disputes hold; an empty state on a test attestation | `relayer("", "")`, `stake()`, `unstake()`, `withdraw()`, `disputes()`; `lez_core.get_balance` | |
@@ -387,12 +387,23 @@ short message once it is left or the person pressed the greyed button. Every
 action elsewhere (ActionButton, EditRow, ConfirmButton, the curator's dialog)
 is the same: listed, greyed out, with its reason.
 
-`TokenField.qml` chooses a token: "LGO (native)" or "A token program token"
-(its definition account). **Load details** (automatic once the address is 64
-digits) calls `token_info` and shows the name, the decimals (or "None in the
-definition: amounts are in base units"), the total supply and the authority; an
-account that holds no token definition says so. The wizard, Curate's "List a
-token" and Oracle's "Create a feed" use it.
+`TokenField.qml` chooses a token from a list: "LGO (native)", then every token a
+market lists or the view has a symbol for, by symbol (two tokens with one symbol
+carry their short id), and last **Another token (paste its account)**, which asks
+for the definition account. A known token's details are loaded as it is chosen; a
+pasted account's are loaded by **Load details** (automatic once the address is 64
+digits): `token_info` shows the name, the decimals (or "None in the definition:
+amounts are in base units"), the total supply and the authority; an account that
+holds no token definition says so. The wizard, Curate's "List a token" and
+Oracle's "Create a feed" use it.
+
+When no feed prices a collateral's token, the wizard says so and links to
+Relay → Oracle (`oracleRequested`; the draft is kept, and the Dashboard offers to
+continue it). Step 2 is a summary of the ratios and parameters, with **Change**;
+step 3 shows what the account holds of the stake token (LGO from the wallet, a
+listed token from the collateral read) and, with a cap and a price, a suggested
+stake. **More** holds *Reset this step to defaults* and *Discard the draft*;
+the last step's primary button is **Open a market**.
 
 ## Gaps
 

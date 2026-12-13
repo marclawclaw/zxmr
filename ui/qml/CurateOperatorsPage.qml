@@ -8,29 +8,48 @@ import Logos.Layouts
 import "Zxmr.js" as Z
 import "Curate.js" as C
 
-// Curate · Operators: the market's vaults and what the rules give the curator
-// to do for each, then its approved operators: approve one, change a cap,
-// start a removal. Approving and raising a cap wait out the timelock; lowering
-// a cap and removing apply at once, and each says so before it is sent.
+// Curate · Operators: what is waiting for the curator first (approving an operator,
+// approvals on the timelock), then one list of the operators with their vaults: what
+// each owes against its cap, its ratio and what is due, with Flag or Liquidate in a
+// row only when the rules allow it, and Change cap and Remove. Approving and raising
+// a cap wait out the timelock; lowering a cap and removing apply at once, and each
+// says so before it is sent.
 CuratePage {
     id: page
 
     readonly property var operators: market ? C.operators(market, vaults) : []
+    // One entry per active vault of each operator (the first carries the operator's
+    // own actions), or one for an operator with none.
+    readonly property var entries: {
+        const out = []
+        for (const op of operators) {
+            const mine = vaults.filter(v => Z.hex(v.operator) === op.operator && Z.tag(v.status) === "Active")
+            if (mine.length === 0) out.push({ op: op, vault: op.vault, first: true })
+            else mine.forEach((v, i) => out.push({ op: op, vault: v, first: i === 0 }))
+        }
+        return out
+    }
 
-    title: market ? qsTr("Operators · market %1").arg(market.id) : qsTr("Operators")
-    subtitle: market ? (canAct ? qsTr("Your node watches every vault, executes due changes and liquidates when a ratio breaks. Approvals and caps are yours: raising risk waits out the %1 timelock.")
-                                   .arg(Z.duration(market.params.timelock))
-                             : qsTr("The market's vaults, approved operators and what is due, as the program holds them."))
+    title: qsTr("Operators")
+    subtitle: market ? (canAct ? qsTr("%1: your node watches every vault, executes due changes and liquidates when a ratio breaks. Approvals and caps are yours: raising risk waits out the %2 timelock.")
+                                   .arg(marketName).arg(Z.duration(market.params.timelock))
+                             : qsTr("%1: its operators, their vaults and what is due, as the market holds them.").arg(marketName))
                      : qsTr("The operators of the markets on this bridge.")
 
     function nameLine(op) { return client.nameOf(op) }
 
     function approve() {
+        const people = C.applicants(market, client.vaults, client.now)
+        const options = [{ value: "", label: people.length > 0 ? qsTr("Choose an operator") : qsTr("No operator has opened a vault yet") }]
+            .concat(people.map(a => ({ value: a.operator,
+                label: client.nameOf(a.operator) + " · " + (a.vaults.length === 1 ? qsTr("runs a vault in market %1").arg(a.vaults[0])
+                                                                                    : qsTr("runs vaults in markets %1").arg(a.vaults.join(", "))) })))
         ask({
             title: qsTr("Approve an operator"),
             intro: qsTr("The operator may then register a vault in the market, up to the cap, with its own reserve and collateral. Approval waits out the timelock (%1).").arg(Z.duration(market.params.timelock)),
             fields: [
-                { key: "operator", label: qsTr("Operator's LEZ account (64 hex digits)") },
+                { key: "operator", label: qsTr("Operator"), options: options, other: qsTr("Another operator (paste its account)"),
+                  hint: qsTr("Operators that run a vault elsewhere on this bridge are listed. For one that is not, paste its account.") },
                 { key: "cap", label: qsTr("Cap"), suffix: "XMR", hint: qsTr("The most its vault may owe, deposits in progress and handovers accepted included.") }
             ],
             plan: (v, env) => C.planApprove(page.market, v.operator, v.cap, env)
@@ -66,194 +85,186 @@ CuratePage {
         })
     }
 
-    // The vaults, with what is due.
-    ListModel { id: rows }
-    function rebuild() {
-        rows.clear()
-        if (!market) return
-        for (const v of client.marketVaults(market.id)) {
-            const spec = market.collaterals[v.collateral_index].spec
-            const ratio = Z.vaultRatio(v, market)
-            const approval = market.approvals[Z.hex(v.operator)]
-            const pend = client.redemptions.filter(r => Z.num(r.vault) === Z.num(v.id) && Z.tag(r.status) === "Pending").length
-            const st = Z.tag(v.status)
-            const below = ratio !== null && ratio * 10000 < Z.num(spec.liquidation_ratio_bps)
-            const next = C.nextAction(v, market, client.now)
-            rows.append({
-                name: client.nameOf(v.operator) + qsTr(" · vault %1").arg(v.id),
-                owes: Z.xmr(Z.vaultOwed(v), 1) + " / " + (approval ? Z.xmr(approval.cap, 0) : "—"),
-                ratio: Z.ratioText(ratio),
-                ratioTone: ratio === null ? "info" : below ? "bad" : ratio * 10000 < Z.num(spec.secure_ratio_bps) ? "wait" : "ok",
-                duties: st !== "Active" ? st
-                      : v.exit ? qsTr("Leaving, %1 of notice left").arg(Z.duration(Z.num(v.exit.deadline) - client.now))
-                      : pend > 0 ? (pend === 1 ? qsTr("1 redemption pending") : qsTr("%1 redemptions pending").arg(pend))
-                      : Z.num(v.open_challenges) > 0 ? qsTr("%1 spends challenged").arg(v.open_challenges) : qsTr("All on time"),
-                plan: next.text,
-                planTone: next.tone
-            })
-        }
-    }
-    onMarketChanged: rebuild()
-    Connections {
-        target: page.client
-        function onVaultsChanged() { page.rebuild() }
-        function onRedemptionsChanged() { page.rebuild() }
-        function onNowChanged() { page.rebuild() }
-    }
-
+    // ── What the curator may do first ───────────────────────────────────
     Card {
-        objectName: "vaultsCard"
+        objectName: "approveCard"
         visible: page.market !== null
-        title: qsTr("Vaults")
-        LogosTable {
-            objectName: "vaultsTable"
-            Layout.fillWidth: true
-            Layout.preferredHeight: headerHeight + Math.max(1, rows.count) * rowHeight + 2
-            model: rows
-            emptyText: qsTr("No vault yet")
-            columns: [
-                LogosTableColumn { title: qsTr("Operator"); role: "name"; minWidth: 160; preferredWidth: 220; fillWidth: true },
-                LogosTableColumn { title: qsTr("Owes / cap (XMR)"); role: "owes"; minWidth: 130 },
-                LogosTableColumn {
-                    title: qsTr("Ratio"); role: "ratio"; minWidth: 70
-                    cellDelegate: LogosText {
-                        text: rowItem ? rowItem.ratio : ""
-                        verticalAlignment: Text.AlignVCenter
-                        color: !rowItem ? Theme.palette.text : rowItem.ratioTone === "bad" ? Theme.palette.error
-                             : rowItem.ratioTone === "wait" ? Theme.palette.warning : Theme.palette.success
-                    }
-                },
-                LogosTableColumn { title: qsTr("Duties"); role: "duties"; minWidth: 150; preferredWidth: 220; priority: 1 },
-                LogosTableColumn {
-                    title: qsTr("Next action"); role: "plan"; minWidth: 200; preferredWidth: 300; priority: 2
-                    cellDelegate: LogosText {
-                        text: rowItem ? rowItem.plan : ""
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
-                        color: !rowItem ? Theme.palette.text : rowItem.planTone === "bad" ? Theme.palette.error
-                             : rowItem.planTone === "wait" ? Theme.palette.warning : Theme.palette.text
-                    }
-                }
-            ]
-        }
-        LogosText {
-            Layout.fillWidth: true
-            text: qsTr("Next action is the next duty the rules give the curator for that vault, and when it is due: flag a vault under its liquidation ratio, liquidate it once its flag has aged the liquidation delay, liquidate a leaving vault that still owes at its deadline. Anyone may do each; your node does when it is due.")
-            color: Theme.palette.textTertiary
-            font.pixelSize: Theme.typography.secondaryText
-            wrapMode: Text.Wrap
-        }
-        LogosText {
-            Layout.fillWidth: true
-            text: qsTr("Whether each operator's node is online is not known to the program: it needs the node daemons.")
-            color: Theme.palette.textTertiary
-            font.pixelSize: Theme.typography.secondaryText
-            wrapMode: Text.Wrap
-        }
-    }
-
-    Card {
-        objectName: "dutiesCard"
-        visible: page.market !== null
-        title: qsTr("Vault duties")
-        subtitle: qsTr("Each duty the rules give the curator, for each vault. One that cannot be done yet is greyed out; hover it for why and when it opens.")
-
-        Repeater {
-            model: page.market ? page.vaults.filter(v => Z.tag(v.status) === "Active" && Z.num(v.market) === Z.num(page.market.id)) : []
-            delegate: EditRow {
-                id: drow
-                required property var modelData
-                readonly property var acts: C.vaultActions(modelData, page.market, page.client.now)
-                readonly property var next: C.nextAction(modelData, page.market, page.client.now)
-                objectName: "duty" + modelData.id
-                label: page.client.nameOf(modelData.operator) + qsTr(" · vault %1").arg(modelData.id)
-                value: next.text
-                tone: next.tone === "bad" ? "bad" : next.tone === "wait" ? "wait" : ""
-                showEdit: true
-                actionText: qsTr("Flag")
-                editReason: page.curatorReason !== "" ? page.curatorReason : acts.flag
-                showAlso: true
-                alsoText: qsTr("Liquidate")
-                alsoReason: page.curatorReason !== "" ? page.curatorReason : acts.liquidate
-                showThird: true
-                thirdText: qsTr("Liquidate at exit")
-                thirdReason: page.curatorReason !== "" ? page.curatorReason : acts.liquidateExited
-                onEdit: page.duty(modelData, "flag")
-                onAlso: page.duty(modelData, "liquidate")
-                onThird: page.duty(modelData, "liquidateExited")
-            }
-        }
-    }
-
-    Card {
-        objectName: "operatorsCard"
-        visible: page.market !== null
-        title: qsTr("Approved operators")
-        subtitle: qsTr("A cap is the most an operator's vault may owe. Raising a cap or approving an operator waits out the timelock; lowering a cap and removing an operator apply at once.")
-        trailing: ActionButton {
-            objectName: "approveOperator"
-            text: qsTr("Approve an operator")
+        title: qsTr("Approve an operator")
+        subtitle: page.market ? qsTr("You propose an approval and a cap; it waits out the timelock (%1); then anyone, or your node, executes it. Only then may the operator register its vault, up to the cap: one that opens a vault before it is approved is refused.").arg(Z.duration(page.market.params.timelock)) : ""
+        ActionRow {
             reason: page.curatorReason
-            onClicked: page.approve()
-        }
-
-        LogosText {
-            objectName: "joinFlow"
-            Layout.fillWidth: true
-            text: qsTr("How an operator joins: you propose its approval and a cap; it waits out the timelock (%1); then anyone, or your node, executes it; only then may the operator register its vault, up to the cap. An operator that applies by opening a vault before it is approved is refused, so approve first.").arg(page.market ? Z.duration(page.market.params.timelock) : "")
-            color: Theme.palette.textTertiary
-            font.pixelSize: Theme.typography.secondaryText
-            wrapMode: Text.Wrap
-        }
-        LogosText {
-            visible: page.operators.length === 0
-            text: qsTr("No operator is approved yet.")
-            color: Theme.palette.textTertiary
-        }
-        Repeater {
-            model: page.operators
-            delegate: EditRow {
-                id: orow
-                required property var modelData
-                readonly property var v: modelData.vault
-                readonly property var change: {
-                    const found = C.pending(page.market, page.client.now).filter(p => p.kind === "ApproveOperator" && Z.hex(Z.body(p.change).operator) === orow.modelData.operator && p.state !== "expired")
-                    return found.length > 0 ? found[found.length - 1] : null
-                }
-                objectName: "operator_" + modelData.operator
-                label: page.client.nameOf(modelData.operator)
-                value: modelData.approval ? qsTr("Cap %1 XMR").arg(Z.xmr(modelData.approval.cap, 4))
-                       : qsTr("No longer approved: it winds down and takes no deposits")
-                tone: modelData.approval ? "" : "wait"
-                help: !v ? qsTr("No vault yet: it registers one itself.")
-                      : qsTr("Vault %1 · owes %2 XMR%3").arg(v.id).arg(Z.xmr(Z.vaultOwed(v), 2))
-                            .arg(modelData.winding ? (Z.tag(modelData.winding.kind) === "Removed" ? qsTr(" · removed, %1 of notice left") : qsTr(" · leaving, %1 of notice left"))
-                                                       .arg(Z.duration(Z.num(modelData.winding.deadline) - page.client.now)) : "")
-                pendingText: change === null ? "" : qsTr("Pending: cap %1 XMR (change #%2), %3.").arg(Z.xmr(Z.body(change.change).cap, 4)).arg(change.id)
-                                 .arg(change.state === "due" ? qsTr("due now") : qsTr("effective %1").arg(C.whenWithin(change.executableAt, page.client.now)))
-                showEdit: true
-                actionText: qsTr("Change cap")
-                editReason: page.curatorReason !== "" ? page.curatorReason
-                          : modelData.approval === null ? qsTr("It is no longer approved, so it has no cap to change. Approving it again waits out the timelock.") : ""
-                showAlso: true
-                alsoText: qsTr("Remove")
-                alsoReason: page.curatorReason !== "" ? page.curatorReason
-                          : modelData.approval === null && modelData.winding && Z.tag(modelData.winding.kind) === "Removed" ? qsTr("Already removed: its vault is winding down.") : ""
-                onEdit: page.changeCap(modelData)
-                onAlso: page.remove(modelData)
+            showReason: false
+            ActionButton {
+                objectName: "approveOperator"
+                text: qsTr("Approve an operator")
+                primary: true
+                onClicked: page.approve()
             }
         }
     }
 
     CuratePendingCard {
         objectName: "approvalChanges"
-        visible: page.market !== null
+        hideWhenEmpty: true
         client: page.client
         market: page.market
         curatorReason: page.curatorReason
         kinds: ["ApproveOperator"]
-        title: qsTr("Approvals on the timelock")
+        title: qsTr("Approvals waiting on the timelock")
         subtitle: qsTr("Proposed, not applied. Once an approval is executed the operator may register its vault, up to the cap.")
         onAct: spec => page.ask(spec)
+    }
+
+    // ── The operators and their vaults ──────────────────────────────────
+    Card {
+        objectName: "operatorsCard"
+        visible: page.market !== null
+        title: qsTr("Operators and their vaults")
+        subtitle: qsTr("A cap is the most an operator's vault may owe. Flag and Liquidate appear when the rules allow them: anyone may do each, and your node does when it is due. Raising a cap waits out the timelock; lowering one, and removing an operator, apply at once.")
+
+        LogosText {
+            visible: page.entries.length === 0
+            text: qsTr("No operator is approved yet.")
+            color: Theme.palette.textTertiary
+        }
+        Repeater {
+            model: page.entries
+            delegate: ColumnLayout {
+                id: orow
+                required property var modelData
+                readonly property var op: modelData.op
+                readonly property var v: modelData.vault
+                // (a vault of the market shown: while the market changes, the list is the last one's for a moment)
+                readonly property bool active: v !== null && v !== undefined && page.market !== null && Z.num(v.market) === Z.num(page.market.id) && Z.tag(v.status) === "Active"
+                readonly property var acts: active ? C.vaultActions(v, page.market, page.client.now) : null
+                readonly property var next: active ? C.nextAction(v, page.market, page.client.now) : null
+                readonly property var ratio: active ? Z.vaultRatio(v, page.market) : null
+                readonly property var spec: active ? page.market.collaterals[v.collateral_index].spec : null
+                readonly property bool below: ratio !== null && spec !== null && ratio * 10000 < Z.num(spec.liquidation_ratio_bps)
+                readonly property bool lowSecure: ratio !== null && spec !== null && ratio * 10000 < Z.num(spec.secure_ratio_bps)
+                readonly property int pend: active ? page.client.redemptions.filter(r => Z.num(r.vault) === Z.num(v.id) && Z.tag(r.status) === "Pending").length : 0
+                readonly property var change: {
+                    const found = C.pending(page.market, page.client.now).filter(p => p.kind === "ApproveOperator" && Z.hex(Z.body(p.change).operator) === orow.op.operator && p.state !== "expired")
+                    return found.length > 0 ? found[found.length - 1] : null
+                }
+                // What is going on with the vault, in a line.
+                readonly property string duties: !active ? ""
+                    : v.exit ? qsTr("Leaving, %1 of notice left").arg(Z.duration(Z.num(v.exit.deadline) - page.client.now))
+                    : pend > 0 ? (pend === 1 ? qsTr("1 redemption pending") : qsTr("%1 redemptions pending").arg(pend))
+                    : Z.num(v.open_challenges) > 0 ? qsTr("%1 spends challenged").arg(v.open_challenges) : qsTr("All on time")
+                readonly property alias flagButton: flagBtn
+                readonly property alias liquidateButton: liqBtn
+                readonly property alias exitButton: exitBtn
+                readonly property alias editButton: capBtn
+                readonly property alias alsoButton: removeBtn
+                objectName: modelData.first ? "operator_" + op.operator : "operator_" + op.operator + "_vault" + (v ? v.id : "")
+                Layout.fillWidth: true
+                spacing: Theme.spacing.tiny
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.medium
+                    LogosText {
+                        Layout.fillWidth: true
+                        text: page.client.nameOf(orow.op.operator) + (orow.v ? qsTr(" · vault %1").arg(orow.v.id) : "")
+                        font.weight: Theme.typography.weightBold
+                        wrapMode: Text.Wrap
+                    }
+                }
+                LogosText {
+                    objectName: "operatorLine"
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: {
+                        const cap = orow.op.approval ? qsTr("Cap %1 XMR").arg(Z.xmr(orow.op.approval.cap, 4)) : qsTr("No longer approved: it winds down and takes no deposits")
+                        if (!orow.v) return cap + " · " + qsTr("no vault yet: it registers one itself")
+                        return cap + " · " + qsTr("owes %1 XMR").arg(Z.xmr(Z.vaultOwed(orow.v), 2))
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: orow.active
+                    spacing: Theme.spacing.small
+                    LogosText {
+                        objectName: "operatorRatio"
+                        text: qsTr("Ratio %1").arg(Z.ratioText(orow.ratio))
+                        color: orow.below ? Theme.palette.error : orow.lowSecure ? Theme.palette.warning : Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
+                    }
+                    LogosText {
+                        objectName: "operatorDuties"
+                        Layout.fillWidth: true
+                        text: "· " + orow.duties + (orow.next && orow.next.due !== null ? " · " + orow.next.text : "")
+                        color: orow.next && orow.next.tone === "bad" ? Theme.palette.error : orow.next && orow.next.tone === "wait" ? Theme.palette.warning : Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
+                }
+                LogosText {
+                    objectName: "operatorWinding"
+                    Layout.fillWidth: true
+                    visible: !orow.active && orow.op.winding !== null
+                    text: orow.op.winding ? (Z.tag(orow.op.winding.kind) === "Removed" ? qsTr("Removed, %1 of notice left") : qsTr("Leaving, %1 of notice left")).arg(Z.duration(Z.num(orow.op.winding.deadline) - page.client.now)) : ""
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                }
+                LogosText {
+                    objectName: "rowPending"
+                    Layout.fillWidth: true
+                    visible: orow.change !== null
+                    text: orow.change === null ? "" : qsTr("Pending: cap %1 XMR, %2.").arg(Z.xmr(Z.body(orow.change.change).cap, 4))
+                              .arg(orow.change.state === "due" ? qsTr("due now") : qsTr("effective %1").arg(C.whenWithin(orow.change.executableAt, page.client.now)))
+                    color: Theme.palette.warning
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
+                ActionRow {
+                    // Said once, at the top of the page.
+                    reason: page.curatorReason
+                    showReason: false
+                    ActionButton {
+                        id: flagBtn
+                        objectName: "dutyFlag"
+                        text: qsTr("Flag")
+                        primary: visible
+                        visible: orow.acts !== null && orow.acts.flag === ""
+                        onClicked: page.duty(orow.v, "flag")
+                    }
+                    ActionButton {
+                        id: liqBtn
+                        objectName: "dutyLiquidate"
+                        text: qsTr("Liquidate")
+                        primary: visible && !flagBtn.visible
+                        visible: orow.acts !== null && orow.acts.liquidate === ""
+                        onClicked: page.duty(orow.v, "liquidate")
+                    }
+                    ActionButton {
+                        id: exitBtn
+                        objectName: "dutyExit"
+                        text: qsTr("Liquidate at exit")
+                        primary: visible && !flagBtn.visible && !liqBtn.visible
+                        visible: orow.acts !== null && orow.acts.liquidateExited === ""
+                        onClicked: page.duty(orow.v, "liquidateExited")
+                    }
+                    ActionButton {
+                        id: capBtn
+                        objectName: "changeCap"
+                        text: qsTr("Change cap")
+                        visible: modelData.first
+                        reason: orow.op.approval === null ? qsTr("It is no longer approved, so it has no cap to change. Approving it again waits out the timelock.") : ""
+                        onClicked: page.changeCap(orow.op)
+                    }
+                    ActionButton {
+                        id: removeBtn
+                        objectName: "removeOperator"
+                        text: qsTr("Remove")
+                        visible: modelData.first
+                        reason: orow.op.approval === null && orow.op.winding && Z.tag(orow.op.winding.kind) === "Removed" ? qsTr("Already removed: its vault is winding down.") : ""
+                        onClicked: page.remove(orow.op)
+                    }
+                }
+                Rectangle { Layout.fillWidth: true; Layout.topMargin: Theme.spacing.small; height: 1; color: Theme.palette.borderHairline }
+            }
+        }
     }
 }

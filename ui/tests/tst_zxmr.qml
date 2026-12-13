@@ -256,8 +256,8 @@ Item {
             verify(p.effect.indexOf("timelock of 3 days") >= 0)
             verify(p.effect.indexOf("2026-12-15 10:00 UTC") >= 0)
             verify(p.effect.indexOf("2026-12-18 10:00 UTC") >= 0)
-            // Change 22 is a pending SetParams: said, since the last to execute sets all.
-            verify(p.caveats.some(c => c.indexOf("#22") >= 0))
+            // Another SetParams is pending: said, since the last to execute sets all.
+            verify(p.caveats.some(c => c.indexOf("Another change of the parameters is waiting") === 0))
         }
 
         function test_param_amounts_keep_every_digit() {
@@ -292,7 +292,7 @@ Item {
             verify(C.planParam(m, "min_confirmations", "60", env(f)).error.indexOf("fork bound") >= 0)
             verify(C.planParam(m, "removal_notice", "100000", env(f)).error.indexOf("outlasts") >= 0)
             verify(C.planParam(m, "redemptions_per_period", "0", env(f)).error.indexOf("at least one") >= 0)
-            compare(C.planParam(m, "timelock", "2.5.1", env(f)).error, "Not a number of hours.")
+            compare(C.planParam(m, "timelock", "2.5.1", env(f)).error, "Not a number of days.")
         }
 
         function test_pending_changes_and_their_timing() {
@@ -3415,6 +3415,18 @@ Item {
             tryVerify(() => !d.visible, 2000)
         }
 
+        // Parameters keeps each group of rules closed: open the one holding `key`.
+        function expand(page, key) {
+            const g = findChild(page, "group_" + C.PARAMS.find(g => g.items.some(f => f.key === key)).items[0].key)
+            g.expanded = true
+            return g
+        }
+
+        // An account that curates nothing is offered Open a market; this is its look at another's.
+        function browsing(view) {
+            findChild(view, "curateView").browse = true
+        }
+
         function submits(view) {
             const sent = []
             view.client.calling.connect((m, a) => { if (m === "submit") sent.push(a[0]) })
@@ -3447,18 +3459,29 @@ Item {
             compare(stack.section, 0)
         }
 
-        // The vaults table has the column renamed for what it holds.
-        function test_next_action_column() {
-            const view = loaded(fixtureFor("curate"))
+        // One list of the operators with their vaults: what is due is said, and a duty's button is
+        // there only when the rules allow it.
+        function test_operators_and_their_vaults() {
+            const f = fixtureFor("curate")
+            const view = loaded(f)
             view.show("curate/operators")
-            const table = findChild(view, "vaultsTable")
-            verify(table)
-            compare(table.columns.map(c => c.title), ["Operator", "Owes / cap (XMR)", "Ratio", "Duties", "Next action"])
-            const plans = []
-            for (let i = 0; i < table.model.count; ++i) plans.push(table.model.get(i).plan)
-            verify(plans.indexOf("Flag under-collateralised · due now") >= 0)
-            verify(plans.indexOf("Liquidate at its exit deadline · due in 9 days") >= 0)
-            verify(plans.indexOf("Nothing due") >= 0)
+            const page = findChild(view, "curateOperatorsPage")
+            verify(!findChild(page, "vaultsTable"))
+            const flagged = findChild(page, "operator_" + view.client.vault(11).operator)
+            verify(flagged)
+            verify(flagged.flagButton.visible)
+            compare(flagged.flagButton.possible, true)
+            verify(!flagged.liquidateButton.visible)
+            verify(findChild(flagged, "operatorDuties").text.indexOf("Flag under-collateralised · due now") > 0)
+            const leaving = findChild(page, "operator_" + view.client.vault(12).operator)
+            verify(findChild(leaving, "operatorDuties").text.indexOf("Liquidate at its exit deadline · due in 9 days") > 0)
+            verify(!leaving.exitButton.visible)
+            const calm = findChild(page, "operator_" + view.client.vault(7).operator)
+            verify(!calm.flagButton.visible && !calm.liquidateButton.visible && !calm.exitButton.visible)
+            verify(findChild(calm, "operatorLine").text.indexOf("owes 284 XMR") > 0)
+            // The approval on the timelock and Approve come before the operators.
+            verify(findChild(page, "approveCard").y < findChild(page, "operatorsCard").y)
+            verify(findChild(page, "approvalChanges").y < findChild(page, "operatorsCard").y)
         }
 
         // Edit, a small form, the confirmation with what is sent, then submit.
@@ -3470,6 +3493,12 @@ Item {
             const row = findChild(page, "param_curator_fee_bps")
             verify(row)
             compare(row.editButton.possible, true)
+            // The rules are folded by group, with what each holds in a line.
+            const group = findChild(page, "group_curator_fee_bps")
+            verify(!row.visible)
+            verify(findChild(group.parent, "groupSummary").text.indexOf("Curator fee 0.1%") === 0)
+            expand(page, "curator_fee_bps")
+            verify(row.visible)
             reveal(page, row)
             mouseClick(row.editButton.button)
             const dlg = page.dialog
@@ -3554,7 +3583,9 @@ Item {
             compare(findChild(findChild(view, "curateBalancesPage"), "cancelChange25").possible, true)
             // The pending parameter change shows on its row, with when it takes effect.
             const timing = findChild(findChild(page, "pending22"), "pendingTiming").text
-            verify(timing.indexOf("Effective in 3 days (2026-12-15 10:00 UTC); expires 2026-12-18 10:00 UTC") > 0)
+            compare(timing.indexOf("Effective in 3 days (2026-12-15 10:00 UTC); expires 2026-12-18 10:00 UTC"), 0)
+            // What is waiting comes before the rules.
+            verify(findChild(page, "marketChanges").y < findChild(page, "rulesCard").y)
             due.clicked()
             tryVerify(() => page.dialog.opened, 2000)
             compare(page.dialog.step, "confirm")
@@ -3573,7 +3604,7 @@ Item {
             const page = findChild(view, "curateParametersPage")
             const row = findChild(page, "param_penalty_bps")
             compare(findChild(row, "rowValue").text, "10%")
-            compare(findChild(row, "rowPending").text, "Pending: 15% (change #22), effective in 3 days (2026-12-15 10:00 UTC).")
+            compare(findChild(row, "rowPending").text, "Pending: 15%, effective in 3 days (2026-12-15 10:00 UTC).")
             verify(!findChild(findChild(page, "param_curator_fee_bps"), "rowPending").visible)
         }
 
@@ -3582,27 +3613,34 @@ Item {
         function test_not_the_curator_sees_every_action_greyed_out() {
             const view = loaded(fixtureFor(null))
             view.show("curate/parameters")
+            browsing(view)
             const page = findChild(view, "curateParametersPage")
             verify(!page.canAct)
-            const reason = "This app offers it to the market's curator, 97df…a77f; this account is 2744…b2e0."
-            compare(page.curatorReason, reason)
+            const reason = page.curatorReason
+            verify(reason.indexOf("Only the market's curator, ") === 0)
+            // Said once, by the notice at the top; the buttons are greyed out for it, none repeats it.
+            verify(findChild(page, "notCuratorNotice").visible)
             const buttons = ["param_curator_fee_bps", "param_timelock", "collateral0", "collateral1"]
             for (const name of buttons) {
                 const row = findChild(page, name)
                 verify(row, name)
                 compare(row.editButton.possible, false)
-                compare(row.editButton.reason, reason)
+                compare(row.editButton.why, reason)
+                compare(row.editButton.reason, "")
             }
+            for (const row of ["param_curator_fee_bps", "collateral0"]) compare(findChild(findChild(page, row), "rowReasons").text.indexOf(reason), -1)
             compare(findChild(page, "listToken").possible, false)
+            compare(findChild(page, "listToken").why, reason)
             const bal = findChild(view, "curateBalancesPage")
-            for (const name of ["stakeRow", "withdrawFees"]) compare(findChild(bal, name).editButton.possible, false)
-            compare(findChild(bal, "stakeRow").editButton.reason, reason)
-            compare(findChild(bal, "stakeRow").alsoButton.reason, reason)
-            compare(findChild(page, "executeChange24").reason, reason)
-            compare(findChild(page, "cancelChange22").reason, reason)
+            compare(findChild(bal, "stakeRow").editButton.possible, false)
+            compare(findChild(bal, "stakeRow").editButton.why, reason)
+            compare(findChild(bal, "stakeRow").alsoButton.why, reason)
+            compare(findChild(page, "executeChange24").why, reason)
+            compare(findChild(page, "cancelChange22").why, reason)
             // No price is set here any more: a price is its feed's (Relay · Oracle).
             verify(findChild(page, "collateral0").showThird === false)
             // Hovering a greyed-out button shows why.
+            expand(page, "curator_fee_bps")
             const b = findChild(page, "param_curator_fee_bps").editButton
             reveal(page, b)
             verify(!b.tip.visible)
@@ -3616,18 +3654,32 @@ Item {
             compare(page.dialog.opened, false)
         }
 
-        // An account that curates no market sees one as it is, every action greyed
-        // out, with a notice saying whose it is.
+        // An account that curates nothing is offered to open a market, not another curator's;
+        // it looks at one when it asks to, and every action is greyed out, with a notice saying whose it is.
         function test_a_market_that_is_not_yours() {
             const view = loaded(fixtureFor(null))
             view.show("curate/parameters")
             const stack = findChild(view, "curateView")
             compare(stack.mine.length, 0)
-            compare(stack.market.id, 1)
+            compare(stack.market, null)
             const page = findChild(view, "curateParametersPage")
+            verify(findChild(page, "curatesNoneCard").visible)
+            compare(findChild(page, "openFirstMarket").possible, true)
+            verify(!findChild(page, "notCuratorNotice").visible)
+            verify(!findChild(page, "rulesCard").visible)
+            // Open a market takes the person to the wizard on the Dashboard.
+            findChild(page, "openFirstMarket").clicked()
+            const dash = findChild(view, "curateDashboardPage")
+            tryVerify(() => dash.wizard.opened, 2000)
+            compare(stack.section, 0)
+            closeDialog(dash.wizard)
+            view.show("curate/parameters")
+            findChild(page, "browseMarkets").clicked()
+            compare(stack.market.id, 1)
+            verify(!findChild(page, "curatesNoneCard").visible)
             verify(findChild(page, "notCuratorNotice").visible)
             compare(findChild(page, "marketPicker").visible, true)
-            compare(page.curatorReason.indexOf("This app offers it to the market's curator"), 0)
+            compare(page.curatorReason.indexOf("Only the market's curator"), 0)
             compare(findChild(page, "param_timelock").editButton.possible, false)
             compare(findChild(page, "listToken").possible, false)
             // The picker moves to another market.
@@ -3669,7 +3721,7 @@ Item {
             closeDialog(page.dialog)
         }
 
-        // The Operators page: vault duties, with the reason and the time when one is not open yet.
+        // The Operators page: a duty's button is there when the rules allow it, and says what it does.
         function test_vault_duties() {
             const f = fixtureFor("curate")
             // Vault 4 is under its liquidation ratio and was flagged 20 minutes ago.
@@ -3680,27 +3732,29 @@ Item {
             view.show("curate/operators")
             const page = findChild(view, "curateOperatorsPage")
             const sent = submits(view)
-            // A healthy vault: all three are greyed out, each with its reason.
-            const healthy = findChild(page, "duty7")
-            verify(healthy.editButton.reason.indexOf("Not under-collateralised: its ratio is 210%") === 0)
-            verify(healthy.alsoButton.reason.indexOf("Not under-collateralised") === 0)
-            verify(healthy.thirdButton.reason.indexOf("not leaving or removed") > 0)
-            // A vault flagged but within the delay: flagging is done, liquidating opens later.
-            const waiting = findChild(page, "duty4")
-            verify(waiting.editButton.reason.indexOf("Already flagged 20 min ago: liquidation opens in 40 min (2026-12-12 10:40 UTC)") === 0)
-            verify(waiting.alsoButton.reason.indexOf("The liquidation delay is still running: it opens in 40 min") === 0)
+            const row = id => findChild(page, "operator_" + view.client.vault(id).operator)
+            // A healthy vault: no duty is offered.
+            const healthy = row(7)
+            verify(!healthy.flagButton.visible && !healthy.liquidateButton.visible && !healthy.exitButton.visible)
+            // A vault flagged but within the delay: flagging is done, liquidating opens later; neither is offered.
+            const waiting = row(4)
+            verify(!waiting.flagButton.visible && !waiting.liquidateButton.visible)
+            verify(findChild(waiting, "operatorDuties").text.indexOf("Liquidate under-collateralised · due in 40 min") > 0)
             // One under the ratio with no flag: flag it.
-            const flag = findChild(page, "duty11")
-            compare(flag.editButton.possible, true)
-            compare(findChild(flag, "rowValue").text, "Flag under-collateralised · due now")
-            flag.editButton.clicked()
+            const flag = row(11)
+            compare(flag.flagButton.possible, true)
+            compare(flag.flagButton.primary, true)
+            flag.flagButton.clicked()
             tryVerify(() => page.dialog.opened, 2000)
             compare(page.dialog.step, "confirm")
             compare(page.dialog.title, "Flag cinder · 0bc2…230d, vault 11")
             closeDialog(page.dialog)
-            // A leaving vault: liquidating at its deadline opens in 9 days.
-            const leaving = findChild(page, "duty12")
-            verify(leaving.thirdButton.reason.indexOf("Its exit deadline has not passed: it opens in 9 days (2026-12-21 10:00 UTC)") === 0)
+            // A leaving vault: liquidating at its deadline is not offered before it.
+            const leaving = row(12)
+            verify(!leaving.exitButton.visible)
+            // The reasons are the rules' (Curate.js), asked of the same function.
+            const acts = C.vaultActions(view.client.vault(12), page.market, view.client.now)
+            verify(acts.liquidateExited.indexOf("Its exit deadline has not passed: it opens in 9 days (2026-12-21 10:00 UTC)") === 0)
         }
 
         function test_operator_actions() {
@@ -3711,6 +3765,7 @@ Item {
             const sent = submits(view)
             const north = findChild(page, "operator_" + f.personas.operate)
             verify(north)
+            compare(north.editButton.text, "Change cap")
             compare(north.editButton.possible, true)
             compare(north.alsoButton.possible, true)
             // Lowering the cap applies at once.
@@ -3734,6 +3789,17 @@ Item {
             // Approving a new operator waits out the timelock.
             findChild(page, "approveOperator").clicked()
             tryVerify(() => dlg.opened, 2000)
+            // The operators that run a vault elsewhere on the bridge are listed; any other is pasted.
+            const choice = findChild(dlg.contentItem, "choice_operator")
+            verify(choice.visible)
+            compare(choice.model[choice.model.length - 1].label, "Another operator (paste its account)")
+            verify(choice.model.length >= 3)
+            verify(!dlg.field("operator").visible)
+            choice.activated(1)
+            compare(dlg.field("operator").text, choice.model[1].value)
+            choice.activated(choice.model.length - 1)
+            verify(dlg.field("operator").visible)
+            compare(dlg.field("operator").text, "")
             dlg.field("operator").text = "ab".repeat(32)
             dlg.field("cap").text = "250"
             dlg.review()
@@ -3749,6 +3815,7 @@ Item {
             const view = loaded(fixtureFor(null))
             const m = view.client.market(1)
             view.show("curate/operators")
+            browsing(view)
             const page = findChild(view, "curateOperatorsPage")
             verify(page)
             verify(!page.canAct)
@@ -3756,8 +3823,10 @@ Item {
             const north = findChild(page, "operator_" + Object.keys(m.approvals)[0])
             compare(north.editButton.possible, false)
             compare(north.alsoButton.possible, false)
-            compare(findChild(page, "duty11").editButton.possible, false)
-            compare(findChild(page, "duty11").editButton.reason, page.curatorReason)
+            const cinder = findChild(page, "operator_" + view.client.vault(11).operator)
+            verify(cinder.flagButton.visible)
+            compare(cinder.flagButton.possible, false)
+            compare(cinder.flagButton.why, page.curatorReason)
         }
 
         // Each role's code stays its own: Curate's files name no other role's view.
@@ -3772,7 +3841,7 @@ Item {
             verify(ids.length > 5)
             for (let i = 1; i < ids.length; ++i) verify(ids[i - 1] > ids[i], "newest first")
             compare(ids[0], 25)
-            verify(page.feed[0].text.indexOf("Change 25 proposed: Withdraw") === 0)
+            verify(page.feed[0].text.indexOf("Change proposed: Withdraw") === 0)
             // Ten at first, all on request.
             verify(findChild(page, "activity_" + ids[0]))
             compare(C.activity(page.market, page.vaults, view.client.deposits, view.client.redemptions, view.client.now, page.env).length, ids.length)
@@ -3800,10 +3869,13 @@ Item {
             tryVerify(() => sent.length === 1, 2000)
             verify(sent[0].indexOf('"op":"add_stake","market":1,"amount":"') > 0 || sent[0].indexOf('"op":"add_stake","market":1,"amount":') > 0)
             closeDialog(page.dialog)
-            const fees = findChild(page, "withdrawFees")
-            compare(fees.editButton.possible, false)
-            verify(fees.editButton.reason.indexOf("pays each fee to your account when its deposit is minted") > 0)
+            // Fees are paid at each mint: one sentence says so, there is no button that can never work.
+            verify(!findChild(page, "withdrawFees"))
+            verify(findChild(page, "feesCard").subtitle.indexOf("paid straight to your account when the deposit is minted") > 0)
             verify(findChild(page, "fees_0") || findChild(page, "fees_1"))
+            // A withdrawal on the timelock is listed once, in its card first.
+            verify(!findChild(findChild(page, "stakeRow"), "rowPending").visible)
+            verify(findChild(page, "stakeChanges").y < findChild(page, "stakeCard").y)
             // The stake withdrawal is on the timelock, and listed here.
             verify(findChild(page, "executeChange25"))
         }
@@ -3914,7 +3986,7 @@ Item {
             tryVerify(() => w.step === 4, 2000)
             compare(view.client.marketDraft, null)
             closeDialog(w)
-            compare(page.openButton.text, "Open a market")
+            compare(page.openButton.text, "Open another market")
         }
 
         // The fixture's feed of XMR in LGO that this account posts.
@@ -4189,7 +4261,7 @@ Item {
             w.discard()
             tryVerify(() => !w.visible, 2000)
             compare(view.client.marketDraft, null)
-            compare(page.openButton.text, "Open a market")
+            compare(page.openButton.text, "Open another market")
             page.openButton.clicked()
             tryVerify(() => w.opened, 2000)
             compare(w.step, 0)
@@ -4214,7 +4286,7 @@ Item {
             wz(view, "wizStake").field.text = "7"
             wz(view, "wizCap").field.text = "9"
             // Step 3's reset: the stake and the cap only.
-            w.resetButton.clicked()
+            w.resetButton.triggered()
             compare(wz(view, "wizStake").field.text, "")
             compare(wz(view, "wizCap").field.text, "")
             compare(w.draft.params.timelock, "4")
@@ -4223,14 +4295,14 @@ Item {
             // Step 2's reset: the ratios and parameters, not the feed or the stake.
             wz(view, "wizStake").field
             w.draft.stake = "7"
-            w.resetButton.clicked()
+            w.resetButton.triggered()
             compare(wz(view, "wizSecure0").field.text, "150")
             compare(wz(view, "wiz_p_timelock").field.text, C.paramInput(C.PARAMS[0].items.find(f => f.key === "timelock") || C.PARAMS.map(g => g.items.find(f => f.key === "timelock")).find(f => f), C.DEFAULT_PARAMS.timelock))
             compare(w.draft.stake, "7")
             verify(w.draft.rows[0].feed !== "")
             w.backButton.clicked()
             // Step 1's reset: collaterals and the attestation.
-            w.resetButton.clicked()
+            w.resetButton.triggered()
             compare(wz(view, "wizFeed0").currentIndex, 0)
             compare(w.draft.stake, "7")
             closeDialog(w)
@@ -4319,8 +4391,9 @@ Item {
             compare(tf.display, "LGO (native)")
             compare(tf.problem, "")
             compare(findChild(tf, "tfDecimals").text, "9")
-            // A token of the token program, with no address yet.
+            // A token of the token program, with no address yet; its account is pasted here.
             tf.kind = 1
+            tf.other = true
             verify(!tf.loaded)
             compare(tf.problem, "Enter the token's definition account.")
             tf.setAddress("zz")
@@ -4349,6 +4422,97 @@ Item {
             tf.kind = 0
             verify(tf.loaded)
             compare(tf.tokenId, "0".repeat(64))
+        }
+
+        // TokenField lists the tokens the app knows by symbol, and pasting an account is the last choice.
+        function test_token_field_lists_known_tokens() {
+            const view = loaded(fixtureFor("curate"))
+            const tf = createTemporaryObject(tokenFieldComponent, view, { client: view.client, objectName: "tf" })
+            verify(tf)
+            const labels = tf.known.map(t => t.label)
+            compare(labels[0], "LGO (native)")
+            // Two tokens share the symbol USDL: told apart by their short id.
+            const usdl = labels.filter(l => l.indexOf("USDL") === 0)
+            compare(usdl.length, 2)
+            verify(usdl.every(l => l.indexOf(" · ") > 0))
+            const box = findChild(tf, "tfKind")
+            compare(box.model[box.model.length - 1], "Another token (paste its account)")
+            verify(!tf.addressField.visible)
+            const id = "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+            box.activated(tf.known.findIndex(t => t.id === id))
+            compare(tf.kind, 1)
+            compare(tf.address, id)
+            verify(!tf.typing)
+            verify(!tf.addressField.visible)
+            tryVerify(() => tf.loaded, 2000)
+            compare(tf.symbol, "USDL")
+            // Another token: its account is pasted.
+            box.activated(box.model.length - 1)
+            verify(tf.typing)
+            verify(tf.addressField.visible)
+            compare(tf.address, "")
+            // Back to the native token.
+            box.activated(0)
+            compare(tf.kind, 0)
+            compare(tf.tokenId, "0".repeat(64))
+            verify(!tf.addressField.visible)
+        }
+
+        // A token no feed prices: the wizard says so and links to Relay → Oracle, the draft kept.
+        function test_wizard_links_to_the_oracle_when_no_feed_matches() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            verify(!wz(view, "wizNoFeed0").visible)
+            w.addRow()
+            tryVerify(() => wz(view, "wizToken1"), 1000)
+            const tf = wz(view, "wizToken1")
+            tf.kind = 1
+            tf.setAddress("ab".repeat(32))
+            tryVerify(() => wz(view, "wizNoFeed1").visible, 1000)
+            verify(wz(view, "wizNoFeed1").text.indexOf("No price feed values XMR in this token yet") === 0)
+            let asked = 0
+            w.oracleRequested.connect(() => asked++)
+            wz(view, "wizNoFeed1").linked()
+            compare(asked, 1)
+            tryVerify(() => !w.opened, 2000)
+            verify(view.client.marketDraft !== null)
+            compare(view.role, 3)
+            compare(findChild(page, "openMarket").text, "Continue opening a market")
+        }
+
+        // The stepper counts the three steps; the review is the end of the third.
+        function test_wizard_stepper_and_summary_of_the_rules() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened, 2000)
+            verify(wz(view, "wizSteps").visible)
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.canGoOn, 2000)
+            w.nextButton.clicked()
+            // Step 2 starts as a summary of the defaults, with Change.
+            verify(wz(view, "wizRulesSummary").visible)
+            verify(!wz(view, "wizRulesFields").visible)
+            verify(allText(wz(view, "wizRulesSummary")).indexOf("Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%") >= 0)
+            wz(view, "wizChange").clicked()
+            verify(wz(view, "wizRulesFields").visible)
+            verify(!wz(view, "wizRulesSummary").visible)
+            w.nextButton.clicked()
+            // Step 3 shows the balance of the stake token, and the primary action opens the market.
+            tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("Your balance: 0.00004 LGO.") === 0, 3000)
+            wz(view, "wizStake").field.text = "50"
+            tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("That is more than you hold.") > 0, 1000)
+            tryVerify(() => w.canGoOn, 1000)
+            w.nextButton.clicked()
+            tryVerify(() => w.step === 3, 2000)
+            compare(w.sendButton.text, "Open a market")
+            closeDialog(w)
         }
 
         function test_curate_names_no_other_role() {

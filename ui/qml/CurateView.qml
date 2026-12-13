@@ -17,16 +17,25 @@ Item {
 
     required property ZxmrClient client
 
+    // Making a price feed is on Relay → Oracle: the app takes the person there.
+    signal oracleRequested()
+    // Opening a market is on the Dashboard: the app shows it (`section` is the app's to set).
+    signal dashboardRequested()
+
     // 0 Dashboard, 1 Operators, 2 Parameters, 3 Balances.
     property int section: 0
     // Which of the account's markets, when there are several.
     property int picked: 0
 
+    // An account that curates nothing is offered to open a market; it looks at
+    // another's only when it asks to (`browse`).
+    property bool browse: false
     readonly property var mine: client.mine(client.markets, "curator")
+    readonly property bool curatesNone: mine.length === 0 && !browse
     // The markets this account curates first, then the others: a market it
     // does not curate shows as the program holds it, with every action greyed
     // out and why.
-    readonly property var choices: mine.concat(client.markets.filter(m => !Z.sameAccount(m.curator, client.account)))
+    readonly property var choices: curatesNone ? [] : mine.concat(client.markets.filter(m => !Z.sameAccount(m.curator, client.account)))
     readonly property var market: choices.length > 0 ? choices[Math.min(picked, choices.length - 1)] : null
     readonly property alias dashboardPage: dashboardPage
     readonly property alias operatorsPage: operatorsPage
@@ -44,7 +53,11 @@ Item {
             markets: view.choices
             market: view.market
             picked: view.picked
+            curatesNone: view.curatesNone
             onMarketChosen: i => view.picked = i
+            onBrowseRequested: view.browse = true
+            onOpenMarketRequested: { view.dashboardRequested(); dashboardPage.openMarket() }
+            onOracleRequested: view.oracleRequested()
         }
         CurateOperatorsPage {
             id: operatorsPage
@@ -53,7 +66,10 @@ Item {
             markets: view.choices
             market: view.market
             picked: view.picked
+            curatesNone: view.curatesNone
             onMarketChosen: i => view.picked = i
+            onBrowseRequested: view.browse = true
+            onOpenMarketRequested: { view.dashboardRequested(); dashboardPage.openMarket() }
         }
         CurateParametersPage {
             id: parametersPage
@@ -62,7 +78,10 @@ Item {
             markets: view.choices
             market: view.market
             picked: view.picked
+            curatesNone: view.curatesNone
             onMarketChosen: i => view.picked = i
+            onBrowseRequested: view.browse = true
+            onOpenMarketRequested: { view.dashboardRequested(); dashboardPage.openMarket() }
         }
         CurateBalancesPage {
             id: balancesPage
@@ -71,7 +90,10 @@ Item {
             markets: view.choices
             market: view.market
             picked: view.picked
+            curatesNone: view.curatesNone
             onMarketChosen: i => view.picked = i
+            onBrowseRequested: view.browse = true
+            onOpenMarketRequested: { view.dashboardRequested(); dashboardPage.openMarket() }
         }
     }
 }

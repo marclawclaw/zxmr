@@ -14,6 +14,8 @@ import "Curate.js" as C
 Card {
     id: card
 
+    visible: market !== null && (!hideWhenEmpty || items.length > 0)
+
     required property ZxmrClient client
     property var market: null
     // Why the account may not act here ("" if it may): the buttons are
@@ -22,6 +24,8 @@ Card {
     // The kinds of Change listed here.
     property var kinds: []
     property string emptyText: qsTr("None proposed.")
+    // A card with nothing in it takes no room (a page lists what waits first).
+    property bool hideWhenEmpty: false
 
     signal act(var spec)
 
@@ -59,31 +63,33 @@ Card {
                     color: item.modelData.state === "due" ? Theme.palette.warning : Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     text: item.modelData.state === "waiting"
-                          ? qsTr("Change #%1. Effective %2; expires %3 if nobody executes it.")
-                                .arg(item.modelData.id).arg(C.whenWithin(item.modelData.executableAt, card.client.now)).arg(C.whenText(item.modelData.expiresAt))
+                          ? qsTr("Effective %1; expires %2 if nobody executes it.")
+                                .arg(C.whenWithin(item.modelData.executableAt, card.client.now)).arg(C.whenText(item.modelData.expiresAt))
                         : item.modelData.state === "due"
-                          ? qsTr("Change #%1. Due now: anyone may execute it until %2.").arg(item.modelData.id).arg(C.whenText(item.modelData.expiresAt))
-                          : qsTr("Change #%1. Expired %2: it can no longer be executed; cancelling clears it.")
-                                .arg(item.modelData.id).arg(Z.relative(item.modelData.expiresAt, card.client.now))
+                          ? qsTr("Due now: anyone may execute it until %1.").arg(C.whenText(item.modelData.expiresAt))
+                          : qsTr("Expired %1: it can no longer be executed; cancelling clears it.")
+                                .arg(Z.relative(item.modelData.expiresAt, card.client.now))
                 }
             }
-            Flow {
+            ActionRow {
                 Layout.alignment: Qt.AlignTop
-                spacing: Theme.spacing.small
+                Layout.fillWidth: card.width < 560
+                // Said once, by the page: the buttons are greyed out for it.
+                reason: card.curatorReason
+                showReason: false
                 ActionButton {
                     objectName: "executeChange" + item.modelData.id
                     text: qsTr("Execute")
-                    reason: card.curatorReason !== "" ? card.curatorReason
-                          : item.modelData.state === "waiting" ? qsTr("Not due yet: it can be executed from %1.").arg(C.whenWithin(item.modelData.executableAt, card.client.now))
+                    primary: item.modelData.state === "due"
+                    reason: item.modelData.state === "waiting" ? qsTr("Not due yet: it can be executed from %1.").arg(C.whenWithin(item.modelData.executableAt, card.client.now))
                           : item.modelData.state === "expired" ? qsTr("It expired %1: it can no longer be executed.").arg(Z.relative(item.modelData.expiresAt, card.client.now)) : ""
-                    onClicked: card.act({ title: qsTr("Execute change #%1").arg(item.modelData.id), fields: [],
+                    onClicked: card.act({ title: qsTr("Execute this change"), fields: [],
                                           plan: (v, env) => C.planExecute(card.market, item.modelData.id, env) })
                 }
                 ActionButton {
                     objectName: "cancelChange" + item.modelData.id
                     text: qsTr("Cancel")
-                    reason: card.curatorReason
-                    onClicked: card.act({ title: qsTr("Cancel change #%1").arg(item.modelData.id), fields: [],
+                    onClicked: card.act({ title: qsTr("Cancel this change"), fields: [],
                                           plan: (v, env) => C.planCancel(card.market, item.modelData.id, env) })
                 }
             }

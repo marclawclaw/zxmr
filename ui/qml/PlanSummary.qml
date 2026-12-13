@@ -70,7 +70,7 @@ ColumnLayout {
         objectName: "tokenFirst"
         Layout.fillWidth: true
         visible: root.confirming && root.planOk && !!root.plan.createToken
-        text: qsTr("First, zxmr_module.create_token makes the zXMR token of the market that opens next.")
+        text: qsTr("First your node makes the zXMR token of the market that opens next.")
         color: Theme.palette.textSecondary
         font.pixelSize: Theme.typography.secondaryText
         wrapMode: Text.Wrap
@@ -78,30 +78,34 @@ ColumnLayout {
     LogosText {
         Layout.fillWidth: true
         visible: root.confirming && root.planOk
-        text: qsTr("Sent to zxmr_module.submit, signed by %1:").arg(Z.short(root.client.account, 6))
+        text: qsTr("Your node sends it, signed by your account (%1).").arg(Z.short(root.client.account, 6))
         color: Theme.palette.textSecondary
         font.pixelSize: Theme.typography.secondaryText
         wrapMode: Text.Wrap
     }
-    Rectangle {
-        Layout.fillWidth: true
+    Details {
+        objectName: "instructionDetails"
         visible: root.planOk
-        implicitHeight: jsonText.implicitHeight + 2 * Theme.spacing.medium
-        radius: Theme.spacing.radiusMedium
-        color: Theme.palette.surfaceRaised
-        border.width: Theme.size.borderWidth
-        border.color: Theme.palette.borderHairline
-        LogosText {
-            id: jsonText
-            objectName: "instruction"
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: Theme.spacing.medium
-            text: root.planOk ? C.pretty(root.instruction) : ""
-            font.family: Theme.typography.mono
-            font.pixelSize: Theme.typography.secondaryText
-            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        title: qsTr("Technical details: the exact instruction")
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: jsonText.implicitHeight + 2 * Theme.spacing.medium
+            radius: Theme.spacing.radiusMedium
+            color: Theme.palette.surfaceRaised
+            border.width: Theme.size.borderWidth
+            border.color: Theme.palette.borderHairline
+            LogosText {
+                id: jsonText
+                objectName: "instruction"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: Theme.spacing.medium
+                text: root.planOk ? C.pretty(root.instruction) : ""
+                font.family: Theme.typography.mono
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            }
         }
     }
 

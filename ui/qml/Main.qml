@@ -196,7 +196,7 @@ Rectangle {
 
                 UseView { id: useView; client: client }
                 OperateView { id: operateView; client: client; picked: root.operatePage }
-                CurateView { objectName: "curateView"; client: client; section: root.curatePage }
+                CurateView { objectName: "curateView"; client: client; section: root.curatePage; onOracleRequested: root.show("oracle"); onDashboardRequested: root.show("curate/dashboard") }
                 RelayView { id: relayView; objectName: "relayView"; client: client; onSettingsRequested: root.openSettings(); onDeployRequested: root.openDeploy() }
                 SettingsPage {
                     client: client
