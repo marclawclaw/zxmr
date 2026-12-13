@@ -167,9 +167,11 @@ Page {
         objectName: "relayerCard"
         visible: page.fraud !== null
         title: qsTr("Relayer stake")
-        subtitle: page.fraud ? qsTr("Staking %1 lets this account push headers. If a header it pushed is proven forged, the stake is lost; headers that stand free it again. Unstaking stops new headers, and the stake can be withdrawn after waiting %2, once none of its headers is still in its challenge window.")
-                                   .arg(S.lgo(page.fraud.stake)).arg(Z.duration(page.client.attestationMs(page.fraud.withdraw_delay))) : ""
+        subtitle: page.fraud ? qsTr("Staking %1 lets this account push headers. Unstaking stops new headers.").arg(S.lgo(page.fraud.stake)) : ""
 
+        StakeExplainer {
+            wait: page.fraud ? Z.duration(page.client.attestationMs(page.fraud.withdraw_delay)) : ""
+        }
         Field {
             objectName: "heldStakeField"
             label: qsTr("Your stake")

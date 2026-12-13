@@ -9,14 +9,17 @@ import "Zxmr.js" as Z
 import "Stakes.js" as S
 
 // Relay · Headers: Monero's chain tip beside the one attested on LEZ, the
-// last heights as a double list (Monero's block, and what LEZ holds there
-// and who relayed it; cards on a phone), and the attestation itself under
-// folded Technical details. Monero's side is monero_node_module's
-// (`get_info`, and `get_block_headers_range` through its `raw_json_rpc`);
-// LEZ's is monero_attestation_module's (`attestation("")`; `headers`, v0.3.4:
-// each height's final block and pending headers pushed; `suspicious_headers`:
-// the headers it finds forged; from an older module, `place` of each block's
-// miner transaction instead).
+// heights as a double list that scrolls (Monero's block, and what LEZ holds
+// there and who relayed it; cards on a phone), anchored at Monero's tip or at
+// the newest header LEZ has (Follow), and the attestation itself under folded
+// Technical details. Monero's side is monero_node_module's (`get_info`, and
+// `get_block_headers_range` through its `raw_json_rpc`); LEZ's is
+// monero_attestation_module's (`attestation("")`; `headers`, v0.3.4: each
+// height's final block and pending headers pushed; `suspicious_headers`: the
+// headers it finds forged; from an older module, `place` of each block's miner
+// transaction instead). What to read, each row's state and every time in words
+// are zxmr_module's (`headers_plan`, `headers_rows`, `headers_times`;
+// headers.rs): this page draws what they answer.
 Page {
     id: page
 
@@ -36,46 +39,18 @@ Page {
     readonly property var config: head ? head.config : null
     readonly property var fraud: client.fraudParams
     readonly property var moneroTop: client.moneroTop
-    readonly property var rows: Z.headerRows(client.moneroHeaders, chain ? chain.tip : null,
-                                             head ? client.attestationMs(head.stalls.advanced_at) : 0,
-                                             client.placed, client.suspicious, fraud !== null, client.attestedHeights)
+    // What the module is asked for each row: Monero's blocks and what LEZ holds at the window's heights.
+    readonly property var rowsEnv: ({
+        now: client.now, headers: client.moneroHeaders, window: client.headersWindow,
+        tip: chain ? chain.tip : null, advancedAt: head ? client.attestationMs(head.stalls.advanced_at) : 0,
+        attested: client.attestedHeights, placed: client.placed, suspicious: client.suspicious,
+        lez: client.lez, lezError: client.lezError, fraud: fraud !== null })
 
-    // Read the node's last blocks while this page shows.
+    // Read the node's blocks while this page shows.
     Binding { target: page.client; property: "headersWanted"; value: page.visible && page.head !== null }
 
     title: qsTr("Headers")
     subtitle: qsTr("Monero's chain, and the same chain as LEZ attests it. Every market names an attestation as its source of Monero's chain, and relayers' nodes push its headers.")
-
-    function stateText(r) {
-        return r.state === "match" ? qsTr("Match")
-             : r.state === "differs" ? qsTr("Differs")
-             : r.state === "flagged" ? (r.reason === "not_on_main_chain" ? qsTr("Header off Monero's chain") : qsTr("Forged header"))
-             : r.state === "unread" ? qsTr("Not read")
-             : r.state === "window" ? qsTr("In challenge window")
-             : !page.fraud ? qsTr("Not pushed to LEZ yet")
-             : page.client.attestedHeights !== null ? qsTr("Not pushed to LEZ yet") : qsTr("Not final yet")
-    }
-    function stateTone(r) {
-        return r.state === "match" ? "info" : r.state === "differs" || r.state === "flagged" ? "bad"
-             : r.state === "window" || r.state === "pending" ? "wait" : "info"
-    }
-    // LEZ's time for the row: when the tip moved (the attestation's clock),
-    // when a header was pushed and when its window ends, or just final.
-    function attestedText(r) {
-        if (r.state === "flagged" || r.state === "window")
-            return r.windowEndsAt ? qsTr("final %1").arg(Z.relative(r.windowEndsAt, page.client.now)) : qsTr("in dispute")
-        if (r.attestedAt) return qsTr("included %1").arg(Z.relative(r.attestedAt, page.client.now))
-        if (r.state === "match" || r.state === "differs") return qsTr("final")
-        return ""
-    }
-    function attestedHint(r) {
-        if (r.state === "flagged" || r.state === "window")
-            return (r.claimedAt ? qsTr("Pushed %1 (%2)").arg(Z.relative(r.claimedAt, page.client.now)).arg(Z.absolute(r.claimedAt)) : qsTr("Pushed"))
-                 + (r.windowEndsAt ? qsTr("; final at %1 unless challenged").arg(Z.absolute(r.windowEndsAt)) : qsTr("; its window paused by a dispute"))
-        if (r.attestedAt) return qsTr("Included %1 (LEZ's time)").arg(Z.absolute(r.attestedAt))
-        if (r.state === "match" || r.state === "differs") return qsTr("Final on LEZ; when it was finalized is not recorded")
-        return ""
-    }
 
     // The attestation program is not deployed or initialized: a state to
     // set up, not an error. (No LEZ wallet open is the app-wide card's.)
@@ -168,7 +143,7 @@ Page {
             text: page.moneroTop ? qsTr("Monero chain tip: %1, mined ").arg(Z.count(page.moneroTop.height))
                 : page.client.headersError !== "" ? qsTr("Monero chain tip: not read")
                 : qsTr("Monero chain tip: reading…")
-            when: page.moneroTop ? Z.relative(Z.num(page.moneroTop.timestamp) * 1000, page.client.now) : ""
+            when: page.moneroTop ? page.whenText(0) : ""
             at: page.moneroTop ? Z.num(page.moneroTop.timestamp) * 1000 : 0
             caption: page.moneroTop ? qsTr("From your Monero node")
                 : page.client.headersError
@@ -178,7 +153,7 @@ Page {
             objectName: "attestedTipLine"
             readonly property int behind: page.moneroTop && page.chain ? Z.num(page.moneroTop.height) - Z.num(page.chain.tip.height) : 0
             text: page.chain ? qsTr("Attested tip: %1, moved ").arg(Z.count(page.chain.tip.height)) : ""
-            when: page.head ? Z.relative(page.client.attestationMs(page.head.stalls.advanced_at), page.client.now) : ""
+            when: page.head ? page.whenText(1) : ""
             at: page.head ? page.client.attestationMs(page.head.stalls.advanced_at) : 0
             caption: {
                 if (!page.moneroTop) return qsTr("When the tip last moved on LEZ, by LEZ's own clock.")
@@ -198,44 +173,98 @@ Page {
         }
     }
 
-    // ── The last heights, side by side ───────────────────────────────────
+    // ── The times in words ───────────────────────────────────────────────
+
+    // The tips' times and the relay gaps', as zxmr_module's headers_times puts them: what
+    // has happened is never "in".
+    property var whenTexts: []
+    readonly property var gapList: head ? head.stalls.stalls.slice().reverse().slice(0, 8) : []
+    readonly property var whenItems: {
+        const items = [{ at: moneroTop ? Z.num(moneroTop.timestamp) * 1000 : 0, tense: "past" },
+                       { at: head ? client.attestationMs(head.stalls.advanced_at) : 0, tense: "past" }]
+        for (const g of gapList) items.push({ at: client.attestationMs(g[0]), tense: "past" })
+        return items
+    }
+    function whenText(i) { return i < whenTexts.length ? whenTexts[i] : "" }
+    property int whenAsked: 0
+    // A fixture's reads answer in an order that is its own, so a fixture's rows and times are asked
+    // for once its reads are in; a node's come as each read does (a row says "Checking…" until then).
+    readonly property bool settled: !(page.client.fixtureMode && page.client.headersReading)
+    onSettledChanged: { Qt.callLater(askRows); Qt.callLater(askTimes) }
+    function askTimes() {
+        if (!page.visible || page.head === null || !page.settled) return
+        const mine = ++whenAsked
+        client.call("headers_times", [client.now, JSON.stringify(whenItems)], function (err, texts) {
+            if (mine === page.whenAsked && !err) page.whenTexts = texts
+        })
+    }
+    onWhenItemsChanged: Qt.callLater(askTimes)
+
+    // ── The heights, side by side ────────────────────────────────────────
 
     ListModel { id: heightRows }
-    // Only while the page shows: a hidden table's cells are not made.
-    function rebuild() {
-        if (!page.visible) return
-        heightRows.clear()
-        for (const r of rows) {
-            const shown = r.attestedHash !== "" || r.state === "differs"
-            heightRows.append({
-                height: Z.count(r.height),
-                moneroHash: Z.short(r.moneroHash, 4),
+    property int rowsAsked: 0
+    // The rows are zxmr_module's (headers_rows): this puts them in the list in place, so a
+    // list scrolled down stays where it is when a read brings new answers.
+    function syncRows(list) {
+        const n = heightRows.count
+        for (let i = 0; i < list.length; ++i) {
+            const r = list[i]
+            const row = {
+                height: r.heightText,
+                heightNum: r.height,
+                moneroHash: r.moneroShort,
                 moneroFull: r.moneroHash,
-                lezHeight: shown ? Z.count(r.height) : "—",
-                attestedHash: r.attestedHash ? Z.short(r.attestedHash, 4)
-                            : r.state === "differs" ? qsTr("another block") : "—",
+                attestedHash: r.attestedShort,
                 attestedFull: r.attestedHash,
-                mined: Z.relative(r.mined, page.client.now),
+                mined: r.minedText,
                 minedAt: Z.absolute(r.mined),
-                attested: page.attestedText(r),
-                attestedAt: page.attestedHint(r),
-                relayer: r.relayer ? (r.ours ? qsTr("us · %1").arg(Z.short(r.relayer)) : Z.short(r.relayer)) : "—",
+                attested: r.extra,
+                attestedAt: r.hint,
+                relayer: r.relayerText,
                 relayerFull: r.relayer,
                 ours: r.ours,
-                stateText: page.stateText(r),
-                tone: page.stateTone(r),
+                stateText: r.stateText,
+                tone: r.tone,
                 state: r.state,
                 claim: r.claim,
+                reasonText: r.reasonText,
+                retry: r.retry,
                 note: r.note
-            })
+            }
+            if (i < n) heightRows.set(i, row)
+            else heightRows.append(row)
         }
+        if (n > list.length) heightRows.remove(list.length, n - list.length)
     }
-    onRowsChanged: rebuild()
-    onVisibleChanged: rebuild()
-    Component.onCompleted: rebuild()
+    function askRows() {
+        // Rows made stay while the page is hidden (a list emptied while its rows are made warns).
+        if (!page.settled || !page.visible || page.head === null) return
+        if (!page.rowsEnv.window) { if (heightRows.count > 0) syncRows([]); return }
+        const mine = ++rowsAsked
+        client.call("headers_rows", [JSON.stringify(page.rowsEnv)], function (err, list) {
+            if (mine !== page.rowsAsked) return
+            if (!err) syncRows(list)
+        })
+    }
+    onRowsEnvChanged: Qt.callLater(askRows)
+    onVisibleChanged: { Qt.callLater(askRows); Qt.callLater(askTimes) }
+    Component.onCompleted: { Qt.callLater(askRows); Qt.callLater(askTimes) }
+
+    // The list scrolled to its end asks for the page of older heights.
+    readonly property int listRows: 8
+    function nearEnd(view) {
+        if (view.contentHeight > view.height && view.contentY + view.height >= view.contentHeight - view.height / 2)
+            page.client.moreHeaders()
+    }
+    // The newest height, at the top: a changed anchor starts the list there.
+    function toNewest() {
+        table.view.positionViewAtBeginning()
+        cardList.positionViewAtBeginning()
+    }
     Connections {
         target: page.client
-        function onNowChanged() { page.rebuild() }
+        function onHeadersFollowChanged() { page.toNewest() }
     }
 
     component HoverText: LogosText {
@@ -263,14 +292,44 @@ Page {
         objectName: "headersCard"
         visible: page.head !== null
         title: qsTr("Recent heights")
-        subtitle: qsTr("Monero's last %1 blocks, each beside what LEZ holds at that height. Green: the same block. Amber: pushed and in its challenge window, or not pushed yet. Red: another block, which is what challenges are for; open it in Disputes.").arg(page.client.headerCount)
+        subtitle: qsTr("Monero's blocks, newest first; scroll down for older ones. Hash on Monero is the block your Monero node has at that height; Hash on LEZ is the block hash the attestation program holds for that height on LEZ, which is what was pushed. Green: final, and the same block. Amber: pushed, waiting out its challenge window. Red: a different block on LEZ, or a header found false, which is what challenges are for; open it in Disputes.")
+
+        RowLayout {
+            objectName: "followRow"
+            Layout.fillWidth: true
+            spacing: Theme.spacing.medium
+            LogosText { text: qsTr("Follow"); font.weight: Theme.typography.weightBold }
+            LogosRadioButton {
+                objectName: "followMonero"
+                text: qsTr("Monero")
+                checked: page.client.headersFollow === "monero"
+                onClicked: page.client.headersFollow = "monero"
+            }
+            LogosRadioButton {
+                objectName: "followLez"
+                text: qsTr("LEZ")
+                checked: page.client.headersFollow === "lez"
+                onClicked: page.client.headersFollow = "lez"
+            }
+            Item { Layout.fillWidth: true }
+        }
+        LogosText {
+            objectName: "followHelp"
+            Layout.fillWidth: true
+            text: page.client.headersFollow === "lez"
+                ? qsTr("The list starts at the newest header LEZ has, including headers still in their challenge window.")
+                : qsTr("The list starts at Monero's newest block.")
+            color: Theme.palette.textTertiary
+            font.pixelSize: Theme.typography.secondaryText
+            wrapMode: Text.Wrap
+        }
 
         LogosText {
             objectName: "headersNote"
             Layout.fillWidth: true
             visible: heightRows.count === 0
             text: page.client.headersError !== "" ? qsTr("Monero's blocks could not be read: %1").arg(page.client.headersError)
-                : page.client.headersReading ? qsTr("Reading Monero's last blocks…") : qsTr("Not read yet: refresh to read them.")
+                : page.client.headersReading ? qsTr("Reading Monero's blocks…") : qsTr("Not read yet: refresh to read them.")
             color: page.client.headersError !== "" ? Theme.palette.error : Theme.palette.textTertiary
             wrapMode: Text.Wrap
         }
@@ -279,33 +338,37 @@ Page {
             id: table
             objectName: "headersTable"
             Layout.fillWidth: true
-            Layout.preferredHeight: headerHeight + heightRows.count * rowHeight + 2
+            // Its own scroll area: a page of rows high, then the list scrolls.
+            Layout.preferredHeight: headerHeight + Math.min(heightRows.count, page.listRows) * rowHeight + 2
             visible: heightRows.count > 0 && !page.phone
             model: heightRows
             rowHeight: 48
             rowsOpen: true
             onRowClicked: (index, row) => { if (row.claim) page.disputeRequested(row.claim) }
+            Connections {
+                target: table.view
+                function onContentYChanged() { page.nearEnd(table.view) }
+            }
             function hashTint(row) {
-                return !row ? Theme.palette.text : row.state === "match" ? Theme.palette.success
-                     : row.state === "differs" || row.state === "flagged" ? Theme.palette.error
+                return !row ? Theme.palette.text : row.state === "final" ? Theme.palette.success
+                     : row.state === "different" || row.state === "false" ? Theme.palette.error
                      : row.state === "window" ? Theme.palette.warning : Theme.palette.textTertiary
             }
-            // One height column (LEZ holds the same height), and the relayer under
-            // the time on LEZ, where it is known (a final block's is not kept).
+            // The relayer under the time on LEZ, where it is known (a final block's is not kept).
             columns: [
                 LogosTableColumn { title: qsTr("Height"); role: "height"; minWidth: 100 },
                 LogosTableColumn {
-                    title: qsTr("Monero hash"); role: "moneroHash"; minWidth: 100
+                    title: qsTr("Hash on Monero"); role: "moneroHash"; minWidth: 110
                     cellDelegate: HoverText { text: rowItem ? rowItem.moneroHash : ""; font.family: Theme.typography.mono
                                               hint: rowItem ? rowItem.moneroFull : ""
-                                              tint: rowItem && rowItem.state === "match" ? Theme.palette.success : Theme.palette.text }
+                                              tint: rowItem && rowItem.state === "final" ? Theme.palette.success : Theme.palette.text }
                 },
                 LogosTableColumn {
                     title: qsTr("Mined"); role: "mined"; minWidth: 95; priority: 2
                     cellDelegate: HoverText { text: rowItem ? rowItem.mined : ""; hint: rowItem ? rowItem.minedAt : "" }
                 },
                 LogosTableColumn {
-                    title: qsTr("LEZ hash"); role: "attestedHash"; minWidth: 100
+                    title: qsTr("Hash on LEZ"); role: "attestedHash"; minWidth: 110
                     cellDelegate: HoverText {
                         text: rowItem ? rowItem.attestedHash : ""
                         font.family: Theme.typography.mono
@@ -323,7 +386,7 @@ Page {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             visible: rowItem ? rowItem.relayerFull !== "" : false
-                            text: rowItem ? qsTr("pushed by %1").arg(rowItem.relayer) : ""
+                            text: rowItem ? rowItem.relayer : ""
                             hint: rowItem ? rowItem.relayerFull : ""
                             font.pixelSize: Theme.typography.secondaryText
                             tint: rowItem && rowItem.ours ? Theme.palette.primary : Theme.palette.textTertiary
@@ -333,77 +396,114 @@ Page {
                     }
                 },
                 LogosTableColumn {
-                    title: qsTr("Status"); role: "stateText"; minWidth: 150; fillWidth: true
-                    cellDelegate: RowLayout {
-                        spacing: Theme.spacing.small
-                        Tone { text: rowItem ? rowItem.stateText : ""; tone: rowItem ? rowItem.tone : "info" }
-                        LogosLink {
-                            visible: rowItem ? rowItem.state === "flagged" && rowItem.claim !== "" : false
-                            text: qsTr("Disputes ›")
-                            onActivated: page.disputeRequested(rowItem.claim)
+                    title: qsTr("Status"); role: "stateText"; minWidth: 190; fillWidth: true
+                    cellDelegate: ColumnLayout {
+                        spacing: 0
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: Theme.spacing.small
+                            Tone { text: rowItem ? rowItem.stateText : ""; tone: rowItem ? rowItem.tone : "info"
+                                   HoverHandler { id: stateHover }
+                                   HoverTip { hovered: stateHover.hovered && rowItem && rowItem.reasonText !== ""; text: rowItem ? rowItem.reasonText : "" } }
+                            LogosLink {
+                                visible: rowItem ? rowItem.state === "false" && rowItem.claim !== "" : false
+                                text: qsTr("Disputes ›")
+                                onActivated: page.disputeRequested(rowItem.claim)
+                            }
+                            LogosLink {
+                                objectName: "retryLink"
+                                visible: rowItem ? rowItem.retry : false
+                                text: qsTr("Try again ›")
+                                onActivated: page.client.readHeaders()
+                            }
                         }
                     }
                 }
             ]
         }
 
-        // On a phone: one card for each height, in the table's order.
-        ColumnLayout {
-            objectName: "headersCards"
+        // On a phone: one card for each height, in the table's order, in a list of its own.
+        ListView {
+            id: cardList
+            objectName: "headersCardList"
             Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, 440)
             visible: heightRows.count > 0 && page.phone
+            clip: true
             spacing: Theme.spacing.small
-            Repeater {
-                objectName: "headersCardList"
-                model: heightRows
-                delegate: Rectangle {
-                    id: heightCard
-                    // The row's roles (height and state are Item's own names).
-                    required property var model
-                    Layout.fillWidth: true
-                    implicitHeight: cardColumn.implicitHeight + 2 * Theme.spacing.medium
-                    color: "transparent"
-                    radius: Theme.spacing.radiusSmall
-                    border.width: Theme.size.borderWidth
-                    border.color: model.state === "flagged" || model.state === "differs" ? Theme.palette.error : Theme.palette.borderHairline
-                    ColumnLayout {
-                        id: cardColumn
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: Theme.spacing.medium
-                        spacing: Theme.spacing.tiny
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Theme.spacing.small
-                            LogosText { text: heightCard.model.height; font.weight: Theme.typography.weightBold }
-                            Tone { Layout.fillWidth: true; text: heightCard.model.stateText; tone: heightCard.model.tone; wrapMode: Text.Wrap }
-                        }
-                        LogosText {
-                            Layout.fillWidth: true
-                            text: qsTr("Monero %1 · LEZ %2").arg(heightCard.model.moneroHash).arg(heightCard.model.attestedHash)
-                            font.family: Theme.typography.mono
-                            font.pixelSize: Theme.typography.secondaryText
-                            color: Theme.palette.textSecondary
-                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                        }
-                        LogosText {
-                            Layout.fillWidth: true
-                            text: heightCard.model.relayerFull !== "" ? qsTr("Mined %1 · %2 · pushed by %3").arg(heightCard.model.mined).arg(heightCard.model.attested).arg(heightCard.model.relayer)
-                                : heightCard.model.attested !== "" ? qsTr("Mined %1 · %2").arg(heightCard.model.mined).arg(heightCard.model.attested)
-                                : qsTr("Mined %1").arg(heightCard.model.mined)
-                            font.pixelSize: Theme.typography.secondaryText
-                            color: Theme.palette.textTertiary
-                            wrapMode: Text.Wrap
-                        }
-                        LogosLink {
-                            visible: heightCard.model.state === "flagged" && heightCard.model.claim !== ""
-                            text: qsTr("Disputes ›")
-                            onActivated: page.disputeRequested(heightCard.model.claim)
-                        }
+            boundsBehavior: Flickable.StopAtBounds
+            model: heightRows
+            onContentYChanged: page.nearEnd(cardList)
+            delegate: Rectangle {
+                id: heightCard
+                // The row's roles (height and state are Item's own names).
+                required property var model
+                width: ListView.view.width
+                height: cardColumn.implicitHeight + 2 * Theme.spacing.medium
+                color: "transparent"
+                radius: Theme.spacing.radiusSmall
+                border.width: Theme.size.borderWidth
+                border.color: model.state === "false" || model.state === "different" ? Theme.palette.error : Theme.palette.borderHairline
+                ColumnLayout {
+                    id: cardColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Theme.spacing.medium
+                    spacing: Theme.spacing.tiny
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosText { text: heightCard.model.height; font.weight: Theme.typography.weightBold }
+                        Tone { Layout.fillWidth: true; text: heightCard.model.stateText; tone: heightCard.model.tone; wrapMode: Text.Wrap }
+                    }
+                    LogosText {
+                        Layout.fillWidth: true
+                        text: qsTr("On Monero %1 · on LEZ %2").arg(heightCard.model.moneroHash).arg(heightCard.model.attestedHash)
+                        font.family: Theme.typography.mono
+                        font.pixelSize: Theme.typography.secondaryText
+                        color: Theme.palette.textSecondary
+                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    }
+                    LogosText {
+                        Layout.fillWidth: true
+                        text: [qsTr("Mined %1").arg(heightCard.model.mined), heightCard.model.attested, heightCard.model.relayer]
+                              .filter(t => t !== "").join(" · ")
+                        font.pixelSize: Theme.typography.secondaryText
+                        color: Theme.palette.textTertiary
+                        wrapMode: Text.Wrap
+                    }
+                    LogosText {
+                        Layout.fillWidth: true
+                        visible: heightCard.model.reasonText !== ""
+                        text: heightCard.model.reasonText
+                        font.pixelSize: Theme.typography.secondaryText
+                        color: Theme.palette.textTertiary
+                        wrapMode: Text.Wrap
+                    }
+                    LogosLink {
+                        visible: heightCard.model.state === "false" && heightCard.model.claim !== ""
+                        text: qsTr("Disputes ›")
+                        onActivated: page.disputeRequested(heightCard.model.claim)
+                    }
+                    LogosLink {
+                        objectName: "retryLinkCard"
+                        visible: heightCard.model.retry
+                        text: qsTr("Try again ›")
+                        onActivated: page.client.readHeaders()
                     }
                 }
             }
+        }
+
+        LogosText {
+            objectName: "olderNote"
+            Layout.fillWidth: true
+            visible: heightRows.count > 0 && page.client.headersMore
+            text: page.client.headersReading ? qsTr("Reading older heights…") : qsTr("Scroll down for older heights.")
+            color: Theme.palette.textTertiary
+            font.pixelSize: Theme.typography.secondaryText
         }
     }
 
@@ -501,8 +601,9 @@ Page {
                 model: gaps.items.slice(0, 8)
                 delegate: Field {
                     required property var modelData
+                    required property int index
                     labelWidth: 160
-                    label: Z.relative(page.client.attestationMs(modelData[0]), page.client.now)
+                    label: page.whenText(2 + index)
                     value: qsTr("caught up after %1 behind").arg(Z.duration(page.client.attestationMs(modelData[1])))
                 }
             }
