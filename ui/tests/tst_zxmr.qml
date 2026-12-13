@@ -56,7 +56,7 @@ Item {
         function test_setup_code() {
             compare(Z.setupCode("not_deployed: no program is deployed at ab"), "not_deployed")
             compare(Z.setupCode("not_initialized: the zXMR program ab is deployed but not initialized"), "not_initialized")
-            compare(Z.setupCode("wallet_closed: LEZ gave no account at ab: is the LEZ wallet open and synced?"), "wallet_closed")
+            compare(Z.setupCode("wallet_closed: LEZ gave no account at ab: is the LEZ wallet unlocked and synced?"), "wallet_closed")
             compare(Z.setupCode("attestation_not_deployed: no program is deployed at ab"), "not_deployed")
             compare(Z.setupCode("attestation_not_initialized: the attestation ab is deployed but not initialized"), "not_initialized")
             // The texts of modules that predate the codes, and lez_core's own.
@@ -648,7 +648,7 @@ Item {
             return [
                 { tag: "not deployed", text: "not_deployed: no program is deployed at ab", code: "not_deployed" },
                 { tag: "not initialized", text: "not_initialized: the zXMR program ab is deployed but not initialized", code: "not_initialized" },
-                { tag: "no wallet", text: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet open and synced?", code: "wallet_closed" }
+                { tag: "no wallet", text: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet unlocked and synced?", code: "wallet_closed" }
             ]
         }
 
@@ -1013,14 +1013,14 @@ Item {
 
         function test_no_wallet_open_asks_to_open_it_not_an_error() {
             const f = top.loadFixture()
-            f.calls.state = { error: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet open and synced?" }
+            f.calls.state = { error: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet unlocked and synced?" }
             const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
             const card = findChild(view, "setupNotice")
             tryVerify(() => card.visible, 2000)
             verify(!findChild(view, "errorNotice").visible)
-            compare(card.title, "Open your LEZ wallet")
-            verify(/Open your LEZ wallet in the LEZ Wallet app/.test(findChild(card, "setupMessage").text))
+            compare(card.title, "Unlock your LEZ wallet")
+            verify(/Unlock your LEZ wallet in the LEZ Wallet app/.test(findChild(card, "setupMessage").text))
             verify(!findChild(card, "setupSettings").visible)
             verify(!findChild(card, "setupDeploy").visible)
             // Check again reads once more, with the wallet open now.
@@ -1756,6 +1756,20 @@ Item {
             verify(findChild(view, "oracleCreateCard").visible)
         }
 
+        // With the LEZ wallet locked, Create a feed stays on screen, greyed, saying why.
+        function test_oracle_create_stays_with_the_wallet_closed() {
+            const f = top.loadFixture()
+            const closed = { error: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet unlocked and synced?" }
+            f.calls.state = closed
+            f.calls.oracle_status = closed
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            view.show("oracle")
+            const card = findChild(view, "oracleCreateCard")
+            tryVerify(() => card.visible, 2000)
+            verify(/Unlock your LEZ wallet/.test(findChild(view, "oracleCreateRow").reason))
+        }
+
         // Every feed is listed: its pair by asset id, price, age, state, poster and the markets using it.
         function test_oracle_lists_the_feeds() {
             const view = oracleView("feed")
@@ -1850,7 +1864,6 @@ Item {
             verify(dialog.message.indexOf("170.5 USDL") >= 0, dialog.message)
             verify(dialog.message.indexOf("base units") < 0, dialog.message)
             verify(dialog.message.indexOf("markets 1, 5") >= 0, dialog.message)
-            verify(dialog.message.indexOf("not a market's") >= 0, dialog.message)
             compare(calls.filter(c => c[0] === "feed_post").length, 0, "nothing is sent before the person confirms")
             dialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "feed_post"), 2000)

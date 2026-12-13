@@ -225,7 +225,7 @@ pub fn readiness(config: &Config, lez: &impl Lez) -> Readiness {
     match lez.native_balance(&config.account) {
         Ok(0) => no("the account holds no LEZ to pay fees with"),
         Ok(_) => Readiness { ok: true, reason: String::new() },
-        Err(e) => no(&format!("LEZ does not answer: {e}; is the LEZ wallet open and its sequencer running?")),
+        Err(e) => no(&format!("LEZ does not answer: {e}; is the LEZ wallet unlocked and its sequencer running?")),
     }
 }
 
