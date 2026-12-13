@@ -36,11 +36,22 @@ Page {
 
     canGoBack: true
     backText: qsTr("Markets")
-    title: market ? qsTr("Market %1 · %2").arg(market.id).arg(symbol) : qsTr("Market")
+    // A market is its zXMR's name everywhere (Markets, Balances, Burn & Redeem); its number is the small print.
+    title: market ? symbol : qsTr("Market")
     // The Monero network is the sidebar's to show; here only a market on another one is said.
-    subtitle: market ? qsTr("Curated by %1").arg(client.nameOf(market.curator))
+    subtitle: market ? qsTr("Market %1 · curated by %2").arg(market.id).arg(client.nameOf(market.curator))
                        + (Z.networksDiffer(market.source.network, client.config.network)
                           ? qsTr(" · reads Monero's %1, not the network this app is set to").arg(String(market.source.network).toLowerCase()) : "") : ""
+
+    // Why Reserve is greyed out; "" when it can be pressed.
+    readonly property string reserveReason: {
+        if (sending) return qsTr("Reserving your capacity on LEZ…")
+        if (vault === null) return qsTr("Choose an operator first.")
+        if (amountPico === "" || amountPico === "0") return qsTr("Enter an amount of XMR to mint.")
+        if (market && Z.num(amountPico) < Z.num(market.params.min_amount)) return qsTr("The smallest deposit is %1.").arg(Z.xmrAmount(market.params.min_amount))
+        if (quote === null) return qsTr("This collateral has no price yet, so no deposit can be quoted or taken.")
+        return ""
+    }
 
     function priceLine(index) {
         const p = Z.priceOf(market, index)
@@ -60,7 +71,6 @@ Page {
         Repeater {
             model: page.market ? [
                 [qsTr("Curator fee"), Z.bps(page.market.params.curator_fee_bps)],
-                [qsTr("Secure ratio"), page.market.collaterals.map(c => Z.bps(c.spec.secure_ratio_bps) + " " + Z.tokenLabel(c.spec.token, page.client.tokenMeta)).join(" · ")],
                 [qsTr("First-loss stake"), page.client.collateral(page.market, page.market.stake_index, page.market.stake)],
                 [qsTr("Price"), page.priceLine(page.vault ? page.vault.collateral_index : 0)],
                 [qsTr("Minimum"), Z.xmr(page.market.params.min_amount) + " XMR"],
@@ -213,26 +223,18 @@ Page {
             }
             LogosText {
                 Layout.fillWidth: true
-                visible: page.vault !== null && page.amountPico !== "" && page.quote === null
-                text: qsTr("This collateral has no price yet, so no deposit can be quoted or taken.")
-                color: Theme.palette.warning
-                wrapMode: Text.Wrap
-            }
-
-            LogosText {
-                Layout.fillWidth: true
                 visible: page.sendError !== ""
                 text: page.sendError
                 color: Theme.palette.error
                 wrapMode: Text.Wrap
             }
 
-            LogosButton {
+            ActionButton {
                 objectName: "reserveButton"
-                Layout.fillWidth: true
-                variant: LogosButton.Variant.Primary
-                text: page.sending ? qsTr("Reserving…") : qsTr("Reserve capacity and get address")
-                enabled: !page.sending && page.vault !== null && page.amountPico !== "" && page.amountPico !== "0"
+                primary: true
+                reasonWidth: 340
+                text: qsTr("Reserve capacity and get address")
+                reason: page.reserveReason
                 onClicked: {
                     page.sending = true
                     page.sendError = ""

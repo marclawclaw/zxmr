@@ -91,9 +91,9 @@ Page {
     canGoBack: deposit !== null
     backText: qsTr("Mint")
     onBackRequested: depositOpened(-1)
-    title: deposit ? qsTr("Deposit #%1 · %2 XMR into market %3").arg(deposit.id).arg(Z.xmr(deposit.requested, 12)).arg(vault ? vault.market : "?")
+    title: deposit ? qsTr("Deposit #%1 · %2 XMR into %3").arg(deposit.id).arg(Z.xmr(deposit.requested, 12)).arg(vault ? symbol : "?")
                    : qsTr("Mint")
-    subtitle: !deposit ? qsTr("Deposits this account requested. Each holds an operator's capacity while you pay.")
+    subtitle: !deposit ? qsTr("Mint zXMR in a market, then follow each deposit here, from reserving an operator's capacity to your zXMR arriving.")
             : vault ? qsTr("Vault %1, operated by %2.%3").arg(vault.id).arg(client.nameOf(vault.operator))
                       .arg(state === "AwaitingPayment" ? qsTr(" Capacity is held for you until %1.").arg(when(info.deadline)) : "")
             : ""
@@ -104,13 +104,21 @@ Page {
 
     // ── The list ────────────────────────────────────────────────────────
 
+    // Minting starts from a market and an operator; this is the way in.
+    headerTrailing: ActionButton {
+        objectName: "mintButton"
+        visible: !page.deposit
+        primary: true
+        text: qsTr("Mint zXMR")
+        onClicked: page.marketsRequested()
+    }
+
     LogosStateView {
         Layout.fillWidth: true
         Layout.preferredHeight: 240
         visible: !page.deposit && page.mine.length === 0
         title: qsTr("No deposits yet")
-        message: qsTr("Pick a market and an operator to mint zXMR.")
-        rightActions: [ LogosButton { text: qsTr("Markets"); onClicked: page.marketsRequested() } ]
+        message: qsTr("Mint zXMR: pick a market, then an operator to deposit through.")
     }
 
     Card {
@@ -161,10 +169,10 @@ Page {
                                             : s === "Cancelled" ? qsTr("Cancelled before a payment was proven.") : qsTr("Paid.") },
             { state: proven ? "done" : s === "Cancelled" ? "todo" : "todo", title: qsTr("Prove the payment on LEZ"),
               body: proven ? qsTr("Proven: %1 XMR credited.").arg(Z.xmr(info.credit, 12))
-                           : qsTr("Once the payment is %1 blocks deep and the attestation has its headers: from your Monero wallet, with the key it shares; from another wallet, with the transaction id and key.").arg(confirmations) },
+                           : qsTr("Once your payment is %1 blocks deep and the attestation has those blocks. Your Monero wallet shares the key for you; from another wallet, give the transaction id and key.").arg(confirmations) },
             { state: s === "Defaulted" ? "failed" : page.overdue ? "failed" : mark(3, nowIdx), title: qsTr("Operator registers the output"),
-              body: s === "AwaitingKeyImage" ? (page.overdue ? qsTr("%1 missed its deadline (%2). You can claim its collateral instead.").arg(operator).arg(when(info.deadline))
-                                                             : qsTr("%1 has until %2. If it misses the deadline, you can claim its collateral instead.").arg(operator).arg(when(info.deadline)))
+              body: s === "AwaitingKeyImage" ? (page.overdue ? qsTr("%1 missed its deadline (%2). You can take its collateral instead.").arg(operator).arg(when(info.deadline))
+                                                             : qsTr("%1 has until %2. If it misses the deadline, you can take its collateral instead.").arg(operator).arg(when(info.deadline)))
                   : s === "Defaulted" ? qsTr("%1 missed the deadline: you were paid %2 of its collateral.").arg(operator).arg(market && vault ? client.collateral(market, vault.collateral_index, info.paid) : "")
                   : s === "Minted" ? qsTr("Registered.") : qsTr("%1 registers its key image within %2 of the proof.").arg(operator).arg(market ? Z.duration(market.params.key_image_period) : "") },
             { state: s === "Minted" ? "done" : "todo", title: qsTr("%1 %2 minted").arg(Z.xmr(s === "Minted" ? info.credit : deposit.requested, 12)).arg(symbol),
@@ -239,27 +247,20 @@ Page {
                 visible: page.state === "AwaitingPayment"
                 title: qsTr("Pay the reserve")
                 subtitle: qsTr("Exactly this amount, in one transaction, the fee on top.")
-                Field { label: qsTr("Amount"); value: page.deposit ? Z.xmrExact(page.deposit.requested) + " XMR" : ""; labelWidth: 120; copyable: true
+                Field { label: qsTr("Amount"); value: page.deposit ? Z.xmr(page.deposit.requested, 12) + " XMR" : ""; labelWidth: 120; copyable: true
                         copyValue: page.deposit ? Z.xmrExact(page.deposit.requested).replace(/,/g, "") : "" }
                 Field { objectName: "reserveAddress"; label: qsTr("Reserve address"); value: page.reserve; mono: true; copyable: true; labelWidth: 120 }
 
-                LogosButton {
+                ActionButton {
                     objectName: "payWalletButton"
-                    Layout.fillWidth: true
                     visible: page.payNext === "pay" || page.payNext === "manage"
-                    variant: LogosButton.Variant.Primary
+                    primary: true
                     text: page.flow ? qsTr("Pay again from my Monero wallet") : qsTr("Pay from my Monero wallet")
-                    enabled: page.reserve !== "" && page.client.backendReady && !page.otherFlowBusy
+                    reason: page.otherFlowBusy ? qsTr("Deposit #%1 is being paid from your wallet: one payment at a time.").arg(page.client.pay.deposit)
+                          : !page.client.backendReady ? qsTr("The Monero wallet app can't be reached from here. Pay from any wallet, then prove it below.")
+                          : page.reserve === "" ? qsTr("The reserve address could not be read yet.") : ""
+                    reasonWidth: 400
                     onClicked: page.client.payDeposit(page.deposit.id, page.reserve, page.deposit.requested)
-                }
-                LogosText {
-                    Layout.fillWidth: true
-                    visible: !page.client.backendReady || page.otherFlowBusy
-                    text: page.otherFlowBusy ? qsTr("Paying deposit #%1 from your wallet: one payment at a time.").arg(page.client.pay.deposit)
-                                             : qsTr("zXMR's backend module is not running, so it cannot ask the Monero wallet app. Pay from any wallet, then prove it below.")
-                    color: Theme.palette.textTertiary
-                    font.pixelSize: Theme.typography.secondaryText
-                    wrapMode: Text.Wrap
                 }
 
                 // The flow, a row per step, once it started for this deposit.
@@ -293,7 +294,7 @@ Page {
                     spacing: Theme.spacing.small
                     LogosButton {
                         objectName: "payNextButton"
-                        Layout.fillWidth: true
+                        compact: true
                         variant: LogosButton.Variant.Primary
                         text: page.payNext === "check" ? qsTr("Check the payment again")
                             : page.payNext === "key" ? qsTr("Ask my wallet for the key again") : qsTr("Prove again")
@@ -315,48 +316,58 @@ Page {
                 objectName: "proveCard"
                 visible: page.state === "AwaitingPayment"
                 title: qsTr("Paid from another wallet?")
-                subtitle: qsTr("Give the transaction id and its transaction key (get_tx_key in monero-wallet-cli, or the wallet's \"transaction key\"). zxmr_module builds the proof and sends it to LEZ. Paid from your Monero wallet app, but the key was not shared? Ask it for the key instead.")
+                subtitle: qsTr("Give the transaction id and its transaction key (a wallet shows it as the transaction key, or proof). Your node builds the proof and sends it to LEZ. Paid from your Monero wallet app, but the key was not shared? Ask it for the key instead.")
                 LogosTextField { id: txid; objectName: "txidField"; Layout.fillWidth: true; placeholderText: qsTr("Transaction id (hex)") }
                 LogosTextField { id: txKey; objectName: "txKeyField"; Layout.fillWidth: true; placeholderText: qsTr("Transaction key (hex)") }
-                LogosButton {
-                    objectName: "proveButton"
-                    Layout.fillWidth: true
-                    variant: LogosButton.Variant.Primary
-                    text: page.busy ? qsTr("Proving…") : qsTr("Prove payment")
-                    enabled: !page.busy && page.txidValid && /^([0-9a-fA-F]{64})+$/.test(txKey.text.trim()) && page.reserve !== ""
-                    onClicked: {
-                        page.busy = true
-                        page.actionError = ""
-                        page.client.proveDeposit(Z.num(page.deposit.id), txid.text.trim(), page.reserve, txKey.text.trim(),
-                                                 function (err) {
-                            page.busy = false
-                            if (err) page.actionError = err
-                            else txKey.text = ""
-                        })
+                ActionRow {
+                    ActionButton {
+                        objectName: "proveButton"
+                        primary: true
+                        reasonWidth: 200
+                        text: qsTr("Prove payment")
+                        reason: page.busy ? qsTr("Proving the payment on LEZ…")
+                              : !page.txidValid ? qsTr("Enter the transaction id: 64 hexadecimal digits.")
+                              : !/^([0-9a-fA-F]{64})+$/.test(txKey.text.trim()) ? qsTr("Enter the transaction key: hexadecimal digits.")
+                              : page.reserve === "" ? qsTr("The reserve address could not be read yet.") : ""
+                        onClicked: {
+                            page.busy = true
+                            page.actionError = ""
+                            page.client.proveDeposit(Z.num(page.deposit.id), txid.text.trim(), page.reserve, txKey.text.trim(),
+                                                     function (err) {
+                                page.busy = false
+                                if (err) page.actionError = err
+                                else txKey.text = ""
+                            })
+                        }
                     }
-                }
-                LogosButton {
-                    objectName: "askKeyButton"
-                    Layout.fillWidth: true
-                    text: qsTr("Ask my Monero wallet for its key")
-                    enabled: page.txidValid && page.reserve !== "" && page.client.backendReady && !page.flowBusy
-                    onClicked: page.client.proveTxid(page.deposit.id, page.reserve, page.deposit.requested, txid.text.trim())
+                    ActionButton {
+                        objectName: "askKeyButton"
+                        reasonWidth: 200
+                        text: qsTr("Ask my Monero wallet for its key")
+                        reason: !page.txidValid ? qsTr("Enter the transaction id first.")
+                              : !page.client.backendReady ? qsTr("The Monero wallet app can't be reached from here.")
+                              : page.flowBusy ? qsTr("A payment from your wallet is in progress.")
+                              : page.reserve === "" ? qsTr("The reserve address could not be read yet.") : ""
+                        onClicked: page.client.proveTxid(page.deposit.id, page.reserve, page.deposit.requested, txid.text.trim())
+                    }
                 }
             }
 
             Card {
                 visible: page.overdue
-                title: qsTr("Claim the operator's collateral")
-                subtitle: qsTr("The operator missed its deadline to register your output. Claiming pays your bond back and your credit from its collateral, with the market's penalty.")
-                LogosButton {
-                    Layout.fillWidth: true
-                    variant: LogosButton.Variant.Primary
-                    text: qsTr("Claim default")
-                    enabled: !page.busy
-                    onClicked: {
-                        page.busy = true
-                        page.client.submit("claim_deposit_default", { op: "claim_deposit_default", deposit: Z.num(page.deposit.id) }, [],
-                                           function (err) { page.busy = false; if (err) page.actionError = err })
+                title: qsTr("Take the operator's collateral instead")
+                subtitle: qsTr("The operator missed its deadline to register your output. Taking its collateral pays your bond back and your credit from it, with the market's penalty.")
+                ActionRow {
+                    ActionButton {
+                        objectName: "takeCollateralButton"
+                        primary: true
+                        text: qsTr("Take the collateral")
+                        reason: page.busy ? qsTr("Waiting for LEZ…") : ""
+                        onClicked: {
+                            page.busy = true
+                            page.client.submit("claim_deposit_default", { op: "claim_deposit_default", deposit: Z.num(page.deposit.id) }, [],
+                                               function (err) { page.busy = false; if (err) page.actionError = err })
+                        }
                     }
                 }
             }

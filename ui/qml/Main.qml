@@ -37,13 +37,13 @@ Rectangle {
     property int curatePage: 0
 
     readonly property var roles: [qsTr("Use"), qsTr("Operate"), qsTr("Curate"), qsTr("Relay")]
-    readonly property var useKeys: ["markets", "tokens", "deposits", "redeem"]
+    readonly property var useKeys: ["markets", "deposits", "tokens", "redeem"]
     readonly property var myMarkets: client.mine(client.markets, "curator")
     // The role's pages: `title` in the sidebar, `short` where room is tight.
     readonly property var pages: {
         if (role === 0)
-            return [{ title: qsTr("Markets") }, { title: qsTr("zXMR Balances"), short: qsTr("Balances") },
-                    { title: qsTr("Mint") }, { title: qsTr("Burn & Redeem"), short: qsTr("Redeem") }]
+            return [{ title: qsTr("Markets") }, { title: qsTr("Mint") },
+                    { title: qsTr("zXMR Balances"), short: qsTr("Balances") }, { title: qsTr("Burn & Redeem"), short: qsTr("Redeem") }]
         if (role === 1)
             return [{ title: qsTr("Dashboard") }, { title: qsTr("Activities") }, { title: qsTr("Parameters") }, { title: qsTr("Balances") }]
         if (role === 2)
