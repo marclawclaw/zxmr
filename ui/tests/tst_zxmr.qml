@@ -18,11 +18,25 @@ Item {
         return Z.withFeedPrices(f.calls.records.market, f.calls.oracle_status)
     }
 
+    // A file's text, read once: every read is an XMLHttpRequest and a string of
+    // the file's size, and a test run makes hundreds of them. They are what
+    // QML's garbage collector sweeps in the crashes of Qt 6.9.2's incremental
+    // collector (see flake.nix, QV4_GC_TIMELIMIT), so there are as few as the
+    // tests allow.
+    property var texts: ({})
+    function readFile(url) {
+        if (top.texts[url] === undefined) {
+            const xhr = new XMLHttpRequest()
+            xhr.open("GET", url, false)
+            xhr.send()
+            top.texts[url] = xhr.responseText
+        }
+        return top.texts[url]
+    }
+
+    // The demo fixture: each test gets its own copy, which it may change.
     function loadFixture() {
-        const xhr = new XMLHttpRequest()
-        xhr.open("GET", Qt.resolvedUrl("fixtures/demo.json"), false)
-        xhr.send()
-        return JSON.parse(xhr.responseText)
+        return JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/demo.json")))
     }
 
     TestCase {
@@ -4518,16 +4532,11 @@ Item {
         function test_curate_names_no_other_role() {
             const others = /\b(UseView|OperateView|RelayView|MarketsPage|MarketPage|DepositPage|RedeemPage|TokensPage|SettingsPage)\b/
             for (const file of ["CurateView", "CurateDashboardPage", "CurateParametersPage", "CurateBalancesPage", "CuratePage", "CurateOperatorsPage", "CurateDialog", "MarketWizard", "PlanSummary", "WizField", "TokenField", "CuratePendingCard", "CurateMarketPicker"]) {
-                const xhr = new XMLHttpRequest()
-                xhr.open("GET", Qt.resolvedUrl("../qml/" + file + ".qml"), false)
-                xhr.send()
-                verify(xhr.responseText.length > 100, file)
-                verify(!others.test(xhr.responseText.replace(/^\s*\/\/.*$/gm, "")), file + " names another role's view")
+                const text = top.readFile(Qt.resolvedUrl("../qml/" + file + ".qml"))
+                verify(text.length > 100, file)
+                verify(!others.test(text.replace(/^\s*\/\/.*$/gm, "")), file + " names another role's view")
             }
-            const xhr = new XMLHttpRequest()
-            xhr.open("GET", Qt.resolvedUrl("../qml/Curate.js"), false)
-            xhr.send()
-            compare(xhr.responseText.match(/^\.import .*$/gm), [".import \"Zxmr.js\" as Z"])
+            compare(top.readFile(Qt.resolvedUrl("../qml/Curate.js")).match(/^\.import .*$/gm), [".import \"Zxmr.js\" as Z"])
         }
 
         function init() {
@@ -4773,10 +4782,7 @@ Item {
 
         // The page is its own component: no other view, no role's page.
         function test_deploy_names_no_role() {
-            const xhr = new XMLHttpRequest()
-            xhr.open("GET", Qt.resolvedUrl("../qml/DeployPage.qml"), false)
-            xhr.send()
-            const code = xhr.responseText.replace(/^\s*\/\/.*$/gm, "")
+            const code = top.readFile(Qt.resolvedUrl("../qml/DeployPage.qml")).replace(/^\s*\/\/.*$/gm, "")
             verify(code.length > 1000)
             verify(!/\b(UseView|OperateView|CurateView|RelayView|MarketsPage|MarketPage|DepositPage|RedeemPage|TokensPage|SettingsPage)\b/.test(code))
         }
