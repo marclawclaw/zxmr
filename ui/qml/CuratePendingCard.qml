@@ -4,8 +4,6 @@ import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
 
-import "Zxmr.js" as Z
-import "Curate.js" as C
 
 // The market's changes on the timelock of some kinds: what each does, when it
 // is due and when it expires. The curator's account may cancel one, and
@@ -18,6 +16,8 @@ Card {
 
     required property ZxmrClient client
     property var market: null
+    // The page's curate_view of the market: where its pending changes are.
+    property var view: null
     // Why the account may not act here ("" if it may): the buttons are
     // greyed out with it.
     property string curatorReason: ""
@@ -29,8 +29,10 @@ Card {
 
     signal act(var spec)
 
-    readonly property var env: ({ now: client.now, names: client.names, meta: client.tokenMeta })
-    readonly property var items: market ? C.pending(market, client.now).filter(c => kinds.indexOf(c.kind) >= 0) : []
+    function planRequest(action, id) { return { method: "curate_plan", args: [action, market.id, { id: id }] } }
+
+    // (each carries the page's reason: a delegate that is being replaced does not look it up)
+    readonly property var items: view ? view.pending.filter(c => kinds.indexOf(c.kind) >= 0).map(c => Object.assign({ curatorReason: curatorReason }, c)) : []
 
     LogosText {
         visible: card.items.length === 0
@@ -54,7 +56,7 @@ Card {
                 LogosText {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: C.changeLine(card.market, item.modelData, card.env)
+                    text: item.modelData.line
                 }
                 LogosText {
                     objectName: "pendingTiming"
@@ -62,35 +64,26 @@ Card {
                     wrapMode: Text.Wrap
                     color: item.modelData.state === "due" ? Theme.palette.warning : Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
-                    text: item.modelData.state === "waiting"
-                          ? qsTr("Effective %1; expires %2 if nobody executes it.")
-                                .arg(C.whenWithin(item.modelData.executableAt, card.client.now)).arg(C.whenText(item.modelData.expiresAt))
-                        : item.modelData.state === "due"
-                          ? qsTr("Due now: anyone may execute it until %1.").arg(C.whenText(item.modelData.expiresAt))
-                          : qsTr("Expired %1: it can no longer be executed; cancelling clears it.")
-                                .arg(Z.relative(item.modelData.expiresAt, card.client.now))
+                    text: item.modelData.timing
                 }
             }
             ActionRow {
                 Layout.alignment: Qt.AlignTop
                 Layout.fillWidth: card.width < 560
                 // Said once, by the page: the buttons are greyed out for it.
-                reason: card.curatorReason
+                reason: item.modelData.curatorReason
                 showReason: false
                 ActionButton {
                     objectName: "executeChange" + item.modelData.id
                     text: qsTr("Execute")
                     primary: item.modelData.state === "due"
-                    reason: item.modelData.state === "waiting" ? qsTr("Not due yet: it can be executed from %1.").arg(C.whenWithin(item.modelData.executableAt, card.client.now))
-                          : item.modelData.state === "expired" ? qsTr("It expired %1: it can no longer be executed.").arg(Z.relative(item.modelData.expiresAt, card.client.now)) : ""
-                    onClicked: card.act({ title: qsTr("Execute this change"), fields: [],
-                                          plan: (v, env) => C.planExecute(card.market, item.modelData.id, env) })
+                    reason: item.modelData.executeReason
+                    onClicked: card.act({ title: qsTr("Execute this change"), fields: [], request: v => card.planRequest("execute", item.modelData.id) })
                 }
                 ActionButton {
                     objectName: "cancelChange" + item.modelData.id
                     text: qsTr("Cancel")
-                    onClicked: card.act({ title: qsTr("Cancel this change"), fields: [],
-                                          plan: (v, env) => C.planCancel(card.market, item.modelData.id, env) })
+                    onClicked: card.act({ title: qsTr("Cancel this change"), fields: [], request: v => card.planRequest("cancel", item.modelData.id) })
                 }
             }
         }

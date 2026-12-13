@@ -1,6 +1,23 @@
 {
   "_comment": "What the view's fixture asks of the curator's calls (curate_view, curate_plan, curate_wizard): each entry is the call's arguments but its context, as Z.canonicalJson reads them. curate_calls.json holds the module's answers to them; a question a test asks that is not here is printed as `curate fixture miss: <call> <key>`: add the key's array here, then run `UPDATE_CURATE_FIXTURE=1 cargo test --no-default-features --test curate_fixture` in module/rust-lib.",
-  "curate_view": [[1], [5], [6], [8]],
-  "curate_plan": [],
+  "curate_view": [
+    [1],
+    [5],
+    [6],
+    [8]
+  ],
+  "curate_plan": [
+    ["add_stake",1,{"amount":"1"}],
+    ["param",1,{"key":"curator_fee_bps","text":"0.1"}],
+    ["retire",1,{"index":1}],
+    ["cap",1,{"cap":"500","operator":"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba"}],
+    ["param",1,{"key":"min_stake_bps","text":"12"}],
+    ["param",1,{"key":"penalty_bps","text":"12"}],
+    ["flag",1,{"vault":11}],
+    ["param",1,{"key":"curator_fee_bps","text":"0.25"}],
+    ["execute",1,{"id":24}],
+    ["remove",1,{"operator":"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba"}],
+    ["approve",1,{"cap":"250","operator":"abababababababababababababababababababababababababababababababab"}]
+  ],
   "curate_wizard": []
 }

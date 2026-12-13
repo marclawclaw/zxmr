@@ -6,7 +6,6 @@ import Logos.Theme
 import Logos.Controls
 
 import "Zxmr.js" as Z
-import "Curate.js" as C
 
 // What each Curate page shares: the market it shows, whether the configured
 // account may act on it (and, if not, the reason every action carries), the
@@ -22,7 +21,11 @@ Page {
     // The configured account is the market's curator: only then actions are offered.
     readonly property bool canAct: market !== null && client.configured && Z.sameAccount(market.curator, client.account)
     readonly property var vaults: market ? client.marketVaults(market.id) : []
-    readonly property var env: ({ now: client.now, names: client.names, meta: client.tokenMeta, oracle: client.oracle })
+    // What the module derives of the market (curate_view): pending changes, parameters as
+    // texts, health, operators, duties, activity, fees. null until its answer is in, and
+    // while it is another market's: a page shows nothing rather than another's. CurateView
+    // asks it once for its pages.
+    property var view: null
     readonly property alias dialog: dlg
     // Why the account cannot act here, or "": every action is listed, greyed out
     // for it, and the page says why once (the notice at its top, not under each button).
@@ -48,6 +51,9 @@ Page {
     CurateDialog { id: dlg; parent: QQC.Overlay.overlay; client: page.client }
 
     function ask(spec) { dlg.begin(spec) }
+
+    // The question of an instruction (curate_plan) for `action` on this market, with its arguments.
+    function planRequest(action, args) { return { method: "curate_plan", args: [action, market.id, args] } }
 
     // The feeds a form offers for a collateral's price: those of `token` (an id), or every
     // feed without one. The first entry is no choice, so none is taken unasked.

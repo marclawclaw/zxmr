@@ -6,15 +6,14 @@ import Logos.Controls
 import Logos.Layouts
 
 import "Zxmr.js" as Z
-import "Curate.js" as C
 
 // Curate · Balances: the first-loss stake (add to it at once, take it out on
 // the timelock) and the fees the market has paid the curator.
 CuratePage {
     id: page
 
-    readonly property var fees: market ? C.feesEarned(market, vaults, client.deposits) : []
-    readonly property var stakeHealth: market ? C.health(market, vaults, client.now).stake : null
+    readonly property var fees: view ? view.fees : []
+    readonly property var stakeHealth: view ? view.health.stake : null
 
     title: qsTr("Balances")
     subtitle: market ? qsTr("%1: what you have locked in the market, and what it has paid you.").arg(marketName) : qsTr("Markets this account curates.")
@@ -24,7 +23,7 @@ CuratePage {
             title: qsTr("Add to the first-loss stake"),
             intro: qsTr("Locks the amount from your account in the market's escrow, at once. It counts towards the stake minimum straight away."),
             fields: [{ key: "amount", label: qsTr("Amount"), hint: unitsHint(market.stake_index), suffix: client.collateralName(market, market.stake_index) }],
-            plan: (v, env) => C.planAddStake(page.market, v.amount, env)
+            request: v => page.planRequest("add_stake", { amount: v.amount })
         })
     }
 
@@ -33,7 +32,7 @@ CuratePage {
             title: qsTr("Withdraw first-loss stake"),
             intro: qsTr("Stake leaves only through the timelock (%1), and never below the minimum while the market has supply.").arg(Z.duration(market.params.timelock)),
             fields: [{ key: "amount", label: qsTr("Amount"), hint: unitsHint(market.stake_index), suffix: client.collateralName(market, market.stake_index) }],
-            plan: (v, env) => C.planUnstake(page.market, v.amount, env)
+            request: v => page.planRequest("unstake", { amount: v.amount })
         })
     }
 
@@ -43,6 +42,7 @@ CuratePage {
         hideWhenEmpty: true
         client: page.client
         market: page.market
+        view: page.view
         curatorReason: page.curatorReason
         kinds: ["Unstake"]
         title: qsTr("Withdrawals waiting on the timelock")
@@ -78,8 +78,8 @@ CuratePage {
             readonly property var s: page.stakeHealth
             value: !s ? "" : s.state === "none" ? qsTr("Nothing to cover yet: no supply, so all of it may be withdrawn once the timelock has passed")
                  : s.state === "noprice" ? qsTr("No price for the stake's token: the minimum cannot be checked, so a withdrawal waits for one")
-                 : s.state === "ok" ? qsTr("Yes: %1 of the %2 needed for the supply. Only what is above that may be withdrawn.").arg(page.client.collateral(page.market, page.market.stake_index, s.have)).arg(page.client.collateral(page.market, page.market.stake_index, s.needed))
-                 : qsTr("No: %1 of %2. The market takes no deposits until it is added to, and none may be withdrawn.").arg(page.client.collateral(page.market, page.market.stake_index, s.have)).arg(page.client.collateral(page.market, page.market.stake_index, s.needed))
+                 : s.state === "ok" ? qsTr("Yes: %1 of the %2 needed for the supply. Only what is above that may be withdrawn.").arg(s.haveText).arg(s.neededText)
+                 : qsTr("No: %1 of %2. The market takes no deposits until it is added to, and none may be withdrawn.").arg(s.haveText).arg(s.neededText)
             tone: !s ? "" : s.state === "short" ? "bad" : s.state === "noprice" ? "wait" : ""
         }
     }
@@ -92,7 +92,7 @@ CuratePage {
         subtitle: page.market ? qsTr("The curator fee is %1 of each deposit's value. It is paid straight to your account when the deposit is minted, so no balance builds up in the market to withdraw.").arg(Z.bps(page.market.params.curator_fee_bps)) : ""
 
         LogosText {
-            visible: page.fees.length === 0
+            visible: page.view !== null && page.fees.length === 0
             text: qsTr("No deposit has been minted yet, so no fee has been paid.")
             color: Theme.palette.textTertiary
         }
@@ -102,7 +102,7 @@ CuratePage {
                 required property var modelData
                 objectName: "fees_" + modelData.index
                 label: page.client.collateralName(page.market, modelData.index)
-                value: page.client.collateral(page.market, modelData.index, modelData.amount)
+                value: modelData.text
                 help: Z.num(modelData.deposits) === 1 ? qsTr("From 1 minted deposit.") : qsTr("From %1 minted deposits.").arg(modelData.deposits)
             }
         }
