@@ -186,19 +186,6 @@ Window {
         return null
     }
 
-    // Curate's Open a market wizard at step `step`: the native token with its feed picked.
-    function openWizard(step) {
-        const page = child(view, "curateDashboardPage")
-        page.openButton.clicked()
-        const w = page.wizard
-        const box = child(w.body, "wizFeed0")
-        const feed = view.client.feeds[1].account
-        const at = box.options.findIndex(o => o.value === feed)
-        box.currentIndex = at
-        box.activated(at)
-        for (let i = 0; i < step; ++i) w.go(i + 1)
-    }
-
     function next() {
         if (view) { view.destroy(); view = null }
         index++
@@ -226,8 +213,45 @@ Window {
             if (win.view.client.loading) { restart(); return }
             win.view.show(s.screen)
             if (s.browse) win.child(win.view, "curateView").browse = true
-            if (s.wizard !== undefined) win.openWizard(s.wizard)
-            grab.restart()
+            if (s.wizard !== undefined) wizardPoll.begin()
+            else grab.restart()
+        }
+    }
+
+    // Curate's Open a market wizard at step `s.wizard`, the native token with its feed picked: it
+    // opens when the module's constants are read, its feed list when the module has answered the
+    // draft, and the next screen waits for each, so this polls.
+    Timer {
+        id: wizardPoll
+        interval: 100
+        repeat: true
+        property int stage: 0
+        property int ticks: 0
+        function begin() { stage = 0; ticks = 0; start() }
+        onTriggered: {
+            const s = win.screens[win.index]
+            const page = win.child(win.view, "curateDashboardPage"), w = page.wizard
+            if (++ticks > 100) { console.error("shots: the wizard did not get there: " + s.name); win.failures++; stop(); grab.restart(); return }
+            if (stage === 0) {
+                if (!w.visible) { page.openButton.clicked(); return }
+                const box = w.draft !== null ? win.child(w.body, "wizFeed0") : null
+                if (box === null || box.options.length < 2) return
+                const at = box.options.findIndex(o => o.value === win.view.client.feeds[1].account)
+                box.currentIndex = at
+                box.activated(at)
+                stage = 1
+            } else if (stage === 1) {
+                // The feed is checked and the answer is in.
+                if (!w.canGoOn) return
+                for (let i = 0; i < s.wizard; ++i) w.go(i + 1)
+                stage = 2
+            } else if (stage === 2) {
+                // One more tick, for the answer to the step shown.
+                stage = 3
+            } else {
+                stop()
+                grab.restart()
+            }
         }
     }
 

@@ -493,11 +493,34 @@ fn feed_line(env: &Env, account: &str) -> String {
         ),
     };
     format!(
-        "XMR / {} · {} · {price}{}",
-        env.token_label(&f.quote),
-        fmt::short(&f.account, 4),
+        "{} · {price}{}",
+        feed_label(env, f),
         if f.state == "stale" { " (stale: deposits wait for a new price)" } else { "" }
     )
+}
+
+/// A feed's pair and short address: "XMR / USDL · c8bc…5413".
+fn feed_label(env: &Env, f: &super::model::Feed) -> String {
+    format!("XMR / {} · {}", env.token_label(&f.quote), fmt::short(&f.account, 4))
+}
+
+/// What the feed box of a row lists, `{ none, options: [{ account, label }] }`:
+/// the feeds that price XMR in its token, then the feed chosen if it is none
+/// of them (another token's, or no feed of the program); `none` is true when
+/// the token is chosen and no feed prices XMR in it.
+fn feed_options(r: &Row, t: &TokenState, env: &Env) -> Value {
+    let mut options: Vec<Value> = if t.id.is_empty() {
+        vec![]
+    } else {
+        env.feeds_for(&t.id).iter().map(|f| json!({ "account": f.account, "label": feed_label(env, f) })).collect()
+    };
+    let none = !t.id.is_empty() && options.is_empty();
+    let chosen = fmt::hex(&r.feed);
+    if !chosen.is_empty() && !options.iter().any(|o| o["account"] == chosen.as_str()) {
+        let label = env.feed_at(&chosen, None).map_or_else(|| fmt::short(&chosen, 6), |f| feed_label(env, f));
+        options.push(json!({ "account": chosen, "label": label }));
+    }
+    json!({ "none": none, "options": options })
 }
 
 /// The price of 1 XMR in the feed's quote token's base units, or none with no
@@ -683,6 +706,10 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///   "tokens": { "<row id>": { id, fresh, loaded, problem, meta: { symbol, decimals } | null,
 ///                             symbol, display } },     // Z.tokenState of each row
 ///   "feedLines": { "<row id>": "XMR / LGO (native) · c8bc…5413 · 412,000,000,000 base units per XMR, 2 min old" | "" },
+///   "feedOptions": { "<row id>": { "none": false, "options": [ { "account", "label": "XMR / USDL · c8bc…5413" } ] } },
+///                    // what the row's feed box lists: the feeds of XMR in its token, and the feed chosen if it
+///                    // is none of them; `none`: the token is chosen and no feed prices XMR in it
+///   "capPiconero": "" | "200000000000",   // the exposure cap, as attestation_choice takes it
 ///   "checkWanted": { "<row id>": { "key", "feed", "token" } },  // rows whose feed must be
 ///                    // checked now (feed_check(feed, token) -> the row's `check` with this key)
 ///   "stakeSymbol": "LGO" | "the stake token",
@@ -799,10 +826,12 @@ pub fn build(request: &Value, env: &Env) -> Result<Value, String> {
 
     let mut tokens = Map::new();
     let mut feed_lines = Map::new();
+    let mut feed_opts = Map::new();
     let mut wanted = Map::new();
     for (r, t) in d.rows.iter().zip(&ts) {
         tokens.insert(r.id.to_string(), t.to_json());
         feed_lines.insert(r.id.to_string(), json!(feed_line(&env, &r.feed)));
+        feed_opts.insert(r.id.to_string(), feed_options(r, t, &env));
         if let Some(w) = check_wanted(r, t, &env) {
             wanted.insert(r.id.to_string(), w);
         }
@@ -826,6 +855,8 @@ pub fn build(request: &Value, env: &Env) -> Result<Value, String> {
         })).collect::<Vec<_>>(),
         "tokens": tokens,
         "feedLines": feed_lines,
+        "feedOptions": feed_opts,
+        "capPiconero": cap_pico.map(|c| c.to_string()).unwrap_or_default(),
         "checkWanted": wanted,
         "stakeSymbol": stake_symbol,
         "stakeAsXmr": stake_as_xmr,
@@ -1044,6 +1075,46 @@ mod tests {
             feed_line(&e, NATIVE_FEED),
             "XMR / LGO (native) · 462d…d572 · no price yet (stale: deposits wait for a new price)"
         );
+    }
+
+    #[test]
+    fn a_feed_box_lists_the_feeds_of_the_token() {
+        let e = env();
+        let d = draft_of(vec![row(1, "")]);
+        let (r, t) = (&d.rows[0], &d.tokens()[0]);
+        let fo = feed_options(r, t, &e);
+        assert_eq!(fo["none"], false);
+        let opts = fo["options"].as_array().unwrap().clone();
+        assert!(!opts.is_empty());
+        assert!(opts.iter().all(|o| o["label"].as_str().unwrap().starts_with("XMR / LGO (native) · ")));
+        assert!(opts.iter().any(|o| o["account"] == NATIVE_FEED));
+        // A feed of another token that is chosen is listed too, labelled as it is.
+        let d = draft_of(vec![row(1, USDL_FEED)]);
+        let opts = feed_options(&d.rows[0], &d.tokens()[0], &e)["options"].as_array().unwrap().clone();
+        assert_eq!(opts.last().unwrap()["account"], USDL_FEED);
+        assert!(opts.last().unwrap()["label"].as_str().unwrap().starts_with("XMR / "), "{opts:?}");
+        // An account that is no feed: its short id.
+        let d = draft_of(vec![row(1, &"ab".repeat(32))]);
+        let opts = feed_options(&d.rows[0], &d.tokens()[0], &e)["options"].as_array().unwrap().clone();
+        assert_eq!(opts.last().unwrap()["label"], "ababab…ababab");
+        // A token no feed prices (and none chosen): `none`.
+        let mut other = row(1, "");
+        other["kind"] = 1.into();
+        other["address"] = "ab".repeat(32).into();
+        let d = draft_of(vec![other]);
+        let fo = feed_options(&d.rows[0], &d.tokens()[0], &e);
+        assert_eq!((fo["none"].clone(), fo["options"].clone()), (true.into(), json!([])));
+        // No token yet: not `none`.
+        let mut blank = row(1, "");
+        blank["kind"] = 1.into();
+        let d = draft_of(vec![blank]);
+        assert_eq!(feed_options(&d.rows[0], &d.tokens()[0], &e)["none"], false);
+        // Through the answer, by row id.
+        let a = build(&request(vec![row(1, NATIVE_FEED)], "1", ""), &e).unwrap();
+        assert!(a["feedOptions"]["1"]["options"].as_array().unwrap().iter().any(|o| o["account"] == NATIVE_FEED));
+        assert_eq!(a["capPiconero"], "");
+        let a = build(&request(vec![row(1, NATIVE_FEED)], "1", "2"), &e).unwrap();
+        assert_eq!(a["capPiconero"], "2000000000000");
     }
 
     #[test]

@@ -5,7 +5,6 @@ import Logos.Theme
 import Logos.Controls
 
 import "Zxmr.js" as Z
-import "Curate.js" as C
 
 // Open a market, in three steps and a review:
 //   1 Collaterals: each a token (TokenField) and the price feed that prices XMR in it,
@@ -43,7 +42,13 @@ LogosDialog {
     property var rowIds: []
     // Step 2 shows its fields (Change), not only the summary.
     property bool editRules: false
+    // Opened before the module's constants were read: the draft starts when they are.
+    property bool starting: false
+    // The feed checks asked and not yet answered.
+    property var checking: ({})
 
+    // The module's constants (curate_meta): steps, defaults, the parameters' fields.
+    readonly property var meta: client.curateMeta || ({})
     readonly property var attestation: client.attestation
     readonly property var attCheck: client.attestationCheck
     // The attestation of Settings, as the form would take it.
@@ -51,21 +56,13 @@ LogosDialog {
         program: client.attestationProgram,
         image: attCheck && attCheck.imageId ? attCheck.imageId : "",
         network: attestation && attestation.chain ? attestation.chain.network : "" })
-    readonly property var env: {
-        rev
-        const d = draft
-        const source = d && Z.hex(effectiveAtt().program) === client.attestationProgram ? C.sourceOf(client.attestation) : null
-        return { now: client.now, names: client.names, meta: d ? C.wizardMeta(d, client.tokenMeta) : client.tokenMeta,
-                 oracle: client.oracle, source: source }
-    }
-    readonly property var problems: {
-        rev
-        if (!draft) return []
-        return step === 0 ? C.wizardStep1(effective(), env) : step === 1 ? C.wizardStep2(draft, env) : step === 2 ? C.wizardStep3(draft, env) : []
-    }
-    readonly property string reason: C.wizardReason(problems)
-    readonly property bool canGoOn: draft !== null && problems.length === 0 && !resolving
-    readonly property string stepName: step < 3 ? C.WIZARD_STEPS[step] : qsTr("Review")
+    // What the module answers to the draft (curate_wizard): the last answer stays while the next is asked.
+    readonly property var answer: ask.result
+    readonly property var stepAnswer: answer && step < 3 ? answer.steps[step] : null
+    readonly property var problems: stepAnswer ? stepAnswer.problems : []
+    readonly property string reason: stepAnswer ? stepAnswer.reason : ""
+    readonly property bool canGoOn: draft !== null && stepAnswer !== null && problems.length === 0 && !ask.pending && !resolving
+    readonly property string stepName: step < 3 ? (meta.wizardSteps || [])[step] || "" : qsTr("Review")
     // For tests.
     readonly property alias nextButton: next
     readonly property alias backButton: back
@@ -76,15 +73,32 @@ LogosDialog {
     readonly property alias reasonItem: reasonText
     readonly property alias summaryItem: summaryView
 
-    // The draft, with the attestation as chosen.
-    function effectiveAtt() {
-        const a = draft.att
-        return a.custom ? a : settingsAtt
+    // The draft's attestation: the one typed, or Settings'.
+    function effectiveAtt() { return draft.att.custom ? draft.att : settingsAtt }
+    // What the module is asked about the draft (curate_wizard's request): what the attestation lets the
+    // parameters be, what the account holds of the stake token, and for the plan the attestation's choice.
+    function question(choice, plan) {
+        const a = attestation, att = effectiveAtt()
+        return { method: "curate_wizard", args: [{
+            draft: { rows: draft.rows, stakeId: draft.stakeId, att: att, params: draft.params, stake: draft.stake, cap: draft.cap },
+            source: Z.hex(att.program) === client.attestationProgram && a && a.chain && a.config
+                ? { max_fork_depth: a.chain.max_fork_depth, retention: a.config.retention, block_time: 120 * Z.num(a.config.second) } : null,
+            balance: stakeBalance(), choice: choice, plan: plan }] }
     }
-    function effective() {
-        const d = Object.assign({}, draft)
-        d.att = effectiveAtt()
-        return d
+
+    CurateQuery {
+        id: ask
+        client: wiz.client
+        request: { wiz.rev; return wiz.draft !== null && wiz.visible && wiz.step < 4 ? wiz.question(null, false) : null }
+    }
+    // Feeds the module wants checked, once each.
+    Connections {
+        target: ask
+        function onResultChanged() { wiz.checkFeeds() }
+    }
+    Connections {
+        target: wiz.client
+        function onCurateMetaChanged() { if (wiz.starting) wiz.start() }
     }
 
     // The person asked for a price feed to be made: the draft stays where it is.
@@ -95,10 +109,26 @@ LogosDialog {
         oracleRequested()
     }
 
+    // What a new collateral, and a new draft, start as.
+    function newRow(id) {
+        const q = meta.wizardRatios || {}
+        return { id: id, kind: 0, address: "", info: null, infoError: "", feed: "", check: null, secure: q.secure, liq: q.liq }
+    }
+    function newAtt() { return { custom: false, program: "", image: "", network: "" } }
+
     function begin() {
+        client.readCurateMeta()
+        starting = true
+        if (client.marketDraft || client.curateMeta) start()
+        open()
+    }
+    function start() {
+        starting = false
         editRules = false
         if (!client.walletAccountsRead) client.readWalletAccounts()
-        if (!client.marketDraft) client.marketDraft = C.wizardDraft()
+        if (!client.marketDraft)
+            client.marketDraft = { rows: [newRow(1)], nextId: 2, stakeId: 1, att: newAtt(), params: Object.assign({}, meta.wizardParams),
+                                   stake: "", cap: "", step: 0 }
         draft = client.marketDraft
         step = Math.min(draft.step || 0, 2)
         tried = false
@@ -108,9 +138,8 @@ LogosDialog {
         frozen = null
         sending = false
         resolving = false
+        checking = ({})
         syncRows()
-        draft.rows.forEach(r => checkFeed(r))
-        open()
     }
 
     function changed() { rev++ }
@@ -130,7 +159,6 @@ LogosDialog {
     }
     // The message of a field of the step shown, once it was left or the step tried.
     function message(field) {
-        rev
         if (!draft || !(tried || touched[field])) return ""
         for (const p of problems) if (p.field === field) return p.message
         return ""
@@ -143,8 +171,7 @@ LogosDialog {
         changed()
     }
     function addRow() {
-        const r = C.wizardRow(draft.nextId++)
-        draft.rows.push(r)
+        draft.rows.push(newRow(draft.nextId++))
         syncRows()
         changed()
     }
@@ -155,8 +182,19 @@ LogosDialog {
         syncRows()
         changed()
     }
+    // What each step's "Reset to defaults" puts back: its own fields only.
     function resetStep() {
-        C.wizardReset(draft, step)
+        if (step === 0) {
+            draft.rows = [newRow(draft.nextId++)]
+            draft.stakeId = draft.rows[0].id
+            draft.att = newAtt()
+        } else if (step === 1) {
+            draft.rows.forEach(r => { r.secure = meta.wizardRatios.secure; r.liq = meta.wizardRatios.liq })
+            draft.params = Object.assign({}, meta.wizardParams)
+        } else if (step === 2) {
+            draft.stake = ""
+            draft.cap = ""
+        }
         editRules = false
         touched = ({})
         tried = false
@@ -170,51 +208,37 @@ LogosDialog {
         close()
     }
 
-    // Whether the feed of a row prices XMR in its token: the program says so too.
-    function checkFeed(r) {
-        const ts = Z.tokenState(r.kind, r.address, r.info, r.infoError)
-        const feed = Z.hex(r.feed)
-        if (feed === "" || ts.id === "") return
-        const f = Z.feedAt(client.oracle, feed)
-        if (!f || Z.feedQuote(f) !== ts.id) return
-        const key = C.wizardCheckKey(r)
-        if (r.check && r.check.key === key) return
-        client.feedCheck(feed, ts.id, function (err, res) {
-            if (C.wizardCheckKey(r) !== key) return
-            r.check = err ? { key: key, ok: false, code: "error", reason: err } : { key: key, ok: !!res.ok, code: res.code || "", reason: res.reason || "" }
-            wiz.changed()
-        })
-    }
-    function feedOptions(r) {
-        const ts = Z.tokenState(r.kind, r.address, r.info, r.infoError)
-        const feeds = ts.id === "" ? [] : Z.feedsFor(client.oracle, ts.id)
-        const opts = [{ value: "", label: ts.id === "" ? qsTr("Choose the token first")
-                         : feeds.length === 0 ? qsTr("No feed prices XMR in this token yet") : qsTr("Choose a price feed") }]
-        let has = Z.hex(r.feed) === ""
-        for (const f of feeds) {
-            opts.push({ value: f.account, label: Z.feedLabel(f, env.meta) })
-            if (Z.hex(f.account) === Z.hex(r.feed)) has = true
+    // The feeds the module wants checked (that each prices XMR in its row's token), asked once;
+    // the answer is kept on the row, and the module asks again about the draft.
+    function checkFeeds() {
+        const wanted = answer ? answer.checkWanted : {}
+        for (const id in wanted) {
+            const w = wanted[id], r = draft ? draft.rows.find(x => String(x.id) === id) : undefined, tag = id + "|" + w.key
+            if (r === undefined || checking[tag]) continue
+            checking[tag] = true
+            client.feedCheck(w.feed, w.token, function (err, res) {
+                delete checking[tag]
+                r.check = err ? { key: w.key, ok: false, code: "error", reason: err } : { key: w.key, ok: !!res.ok, code: res.code || "", reason: res.reason || "" }
+                wiz.changed()
+            })
         }
-        if (!has) {
-            const f = Z.feedAt(client.oracle, r.feed)
-            opts.push({ value: Z.hex(r.feed), label: f ? Z.feedLabel(f, env.meta) : Z.short(r.feed, 6) })
-        }
-        return opts
     }
 
-    // Review: the attestation's config hash is read first, then the plan is frozen.
+    // Review: the attestation's config hash is read first, then the module builds the plan, which is frozen.
     function review() {
-        if (!canGoOn || resolving) return
-        const d = effective()
-        const cap = String(d.cap || "").trim()
+        if (!canGoOn) return
+        const att = effectiveAtt()
         resolving = true
         sendError = ""
-        client.attestationChoice(Z.hex(d.att.program), Z.hex(d.att.image), cap === "" ? "" : Z.parseXmr(cap), function (err, choice) {
-            resolving = false
-            if (err) { sendError = err; return }
-            const e = Object.assign({}, env)
-            frozen = C.planOpenMarket(C.wizardValues(d), e, choice)
-            go(3)
+        client.attestationChoice(Z.hex(att.program), Z.hex(att.image), answer.capPiconero, function (err, choice) {
+            if (err) { resolving = false; sendError = err; return }
+            const q = question(choice, true)
+            client.call(q.method, [JSON.stringify(q.args[0]), JSON.stringify(client.curateEnv)], function (err2, r) {
+                resolving = false
+                if (err2) { sendError = err2; return }
+                frozen = r.plan
+                go(3)
+            })
         })
     }
     function advance() {
@@ -235,91 +259,22 @@ LogosDialog {
         })
     }
 
-    // What the stake and the cap come to, at the stake token's feed price.
-    function stakeRow() { return C.wizardStakeRow(draft) }
-    function stakePrice() { return C.feedPrice(env, stakeRow().feed) }
-    function stakeMeta() { return C.wizardStakeMeta(draft) }
-    function stakeSymbol() { const m = stakeMeta(); return m && m.symbol ? m.symbol : qsTr("the stake token") }
-    function stakeAsXmr() {
-        rev
-        const base = C.parseUnits(draft.stake, stakeMeta())
-        if (base === null || base === "0") return ""
-        const p = stakePrice()
-        if (p === null) return qsTr("No price yet on the stake token's feed: it cannot be shown in XMR.")
-        return qsTr("About %1 at the feed's price.").arg(C.approxXmr(C.quoteToXmr(base, p)))
-    }
-    function capAsStake() {
-        rev
-        const cap = String(draft.cap || "").trim()
-        if (cap === "" || Z.parseXmr(cap) === null) return ""
-        const p = stakePrice()
-        if (p === null) return qsTr("No price yet on the stake token's feed: it cannot be shown in %1.").arg(stakeSymbol())
-        return qsTr("About %1 at the feed's price.").arg(C.approxUnits(C.xmrToQuote(cap, p), stakeMeta()))
-    }
-    // What the stake covers: the market's minimum stake is a share of the supply.
-    function stakeCovers() {
-        rev
-        const base = C.parseUnits(draft.stake, stakeMeta())
-        const p = stakePrice()
-        let bps = null
-        for (const g of C.PARAMS) for (const f of g.items) if (f.key === "min_stake_bps") { const r = C.parseParam(f, draft.params[f.key]); if (r.error === undefined) bps = Number(r.value) }
-        if (base === null || base === "0" || p === null || !bps) return ""
-        return qsTr("At the minimum stake of %1 of the supply, it covers up to %2 of zXMR.").arg(Z.bps(bps)).arg(C.approxXmr(C.quoteToXmr(base, p) * 10000 / bps))
-    }
-
-    // What this account holds of the stake token, `{ raw, text }`, when the app can read it:
+    // What this account holds of the stake token, in raw units, when the app can read it:
     // LGO from the wallet, a token a market lists from that market's collateral read.
     function stakeBalance() {
-        rev
-        const ts = Z.tokenState(stakeRow().kind, stakeRow().address, stakeRow().info, stakeRow().infoError)
-        if (ts.id === "") return null
-        const meta = ts.meta || client.tokenOf(ts.id)
-        if (ts.id === Z.NATIVE_TOKEN) {
+        const r = row(draft.stakeId)
+        const id = Number(r.kind) === 0 ? Z.NATIVE_TOKEN : Z.hex(String(r.address).trim())
+        if (id === Z.NATIVE_TOKEN) {
             for (const a of client.walletAccounts)
-                if (a.id === Z.hex(client.account) && a.balance !== "") return { raw: a.balance, text: Z.amount(a.balance, meta) }
+                if (a.id === Z.hex(client.account) && a.balance !== "") return a.balance
             return null
         }
         for (const m of client.markets)
             for (let i = 0; i < m.collaterals.length; ++i) {
                 const c = client.collaterals[Z.num(m.id) + "/" + i]
-                if (c && !m.collaterals[i].retired && Z.hex(m.collaterals[i].spec.token) === ts.id) return { raw: String(c.balance), text: Z.amount(c.balance, meta) }
+                if (c && !m.collaterals[i].retired && Z.hex(m.collaterals[i].spec.token) === id) return String(c.balance)
             }
         return null
-    }
-    function stakeBalanceLine() {
-        const b = stakeBalance()
-        return b ? qsTr("Your balance: %1.").arg(b.text) : ""
-    }
-    function stakeOverBalance() {
-        const b = stakeBalance()
-        const base = C.parseUnits(draft.stake, stakeMeta())
-        return b !== null && base !== null && C.cmpDec(base, b.raw) > 0
-    }
-    // A stake that covers the whole exposure cap at the market's minimum stake, at the feed's price.
-    function suggestedStake() {
-        rev
-        const cap = String(draft.cap || "").trim()
-        const p = stakePrice()
-        let bps = null
-        for (const g of C.PARAMS) for (const f of g.items) if (f.key === "min_stake_bps") { const r = C.parseParam(f, draft.params[f.key]); if (r.error === undefined) bps = Number(r.value) }
-        if (cap === "" || Z.parseXmr(cap) === null || p === null || !bps) return ""
-        return qsTr("Suggested: about %1 covers the minimum stake of %2 for the whole exposure cap.")
-            .arg(C.approxUnits(C.xmrToQuote(cap, p) * bps / 10000, stakeMeta())).arg(Z.bps(bps))
-    }
-    // The rules of step 2 in words: each collateral's ratios, then each group of parameters.
-    function rulesSummary() {
-        rev
-        if (!draft) return []
-        const out = draft.rows.map((r, i) => qsTr("Collateral %1 (%2): secure at %3%, liquidated below %4%")
-            .arg(i + 1).arg(Z.tokenState(r.kind, r.address, r.info, r.infoError).display || qsTr("no token yet")).arg(r.secure).arg(r.liq))
-        for (const g of C.PARAMS) {
-            const parts = g.items.map(f => {
-                const parsed = C.parseParam(f, draft.params[f.key])
-                return f.label + " " + (parsed.error === undefined ? C.paramText(f, parsed.value) : draft.params[f.key])
-            })
-            out.push(g.group + ": " + parts.join(", "))
-        }
-        return out
     }
 
     title: qsTr("Open a market · %1").arg(stepName)
@@ -336,7 +291,7 @@ LogosDialog {
             visible: wiz.step < 4
             spacing: Theme.spacing.small
             Repeater {
-                model: C.WIZARD_STEPS
+                model: wiz.meta.wizardSteps || []
                 delegate: RowLayout {
                     id: stepItem
                     required property string modelData
@@ -368,7 +323,7 @@ LogosDialog {
                     }
                     Rectangle {
                         Layout.fillWidth: true
-                        visible: stepItem.index < C.WIZARD_STEPS.length - 1
+                        visible: stepItem.index < (wiz.meta.wizardSteps || []).length - 1
                         Layout.minimumWidth: 8
                         height: 1
                         color: stepItem.done ? Theme.palette.success : Theme.palette.borderHairline
@@ -401,6 +356,8 @@ LogosDialog {
                     required property int index
                     readonly property var r: wiz.draft ? wiz.row(modelData) : null
                     readonly property int n: index
+                    // What the module says of the token chosen.
+                    readonly property var ts: wiz.answer && wiz.answer.tokens[modelData] || null
                     Layout.fillWidth: true
                     spacing: Theme.spacing.small
 
@@ -440,7 +397,6 @@ LogosDialog {
                             r.address = address
                             r.info = info
                             r.infoError = infoError
-                            wiz.checkFeed(r)
                             wiz.changed()
                         }
                     }
@@ -450,19 +406,23 @@ LogosDialog {
                         id: feedBox
                         objectName: "wizFeed" + rowItem.n
                         Layout.fillWidth: true
-                        readonly property var options: { wiz.rev; return rowItem.r ? wiz.feedOptions(rowItem.r) : [] }
+                        readonly property var listed: wiz.answer && wiz.answer.feedOptions[rowItem.modelData] || { none: false, options: [] }
+                        readonly property string placeholder: rowItem.ts === null || rowItem.ts.id === "" ? qsTr("Choose the token first")
+                            : listed.none ? qsTr("No feed prices XMR in this token yet") : qsTr("Choose a price feed")
+                        readonly property var options: [{ value: "", label: placeholder }].concat(listed.options.map(o => ({ value: o.account, label: o.label })))
                         readonly property bool noFeeds: options.length <= 1
                         model: options
                         textRole: "label"
-                        currentIndex: {
+                        // The feed chosen, in the list. The box puts its own index back when the list changes, so it is set after.
+                        readonly property int chosen: {
                             for (let i = 0; i < options.length; ++i) if (Z.hex(options[i].value) === Z.hex(rowItem.r.feed)) return i
                             return 0
                         }
+                        Binding { target: feedBox; property: "currentIndex"; value: feedBox.chosen; delayed: true; restoreMode: Binding.RestoreNone }
                         onActivated: index => {
                             rowItem.r.feed = options[index].value
                             rowItem.r.check = null
                             wiz.touch("feed" + rowItem.modelData)
-                            wiz.checkFeed(rowItem.r)
                             wiz.changed()
                         }
                         ErrorFrame { active: wiz.message("feed" + rowItem.modelData) !== "" }
@@ -480,7 +440,7 @@ LogosDialog {
                         objectName: "wizFeedLine" + rowItem.n
                         Layout.fillWidth: true
                         visible: text !== ""
-                        text: { wiz.rev; return rowItem.r ? C.feedLine(wiz.env, rowItem.r.feed) : "" }
+                        text: wiz.answer && wiz.answer.feedLines[rowItem.modelData] || ""
                         color: Theme.palette.textTertiary
                         font.pixelSize: Theme.typography.secondaryText
                         wrapMode: Text.Wrap
@@ -488,8 +448,7 @@ LogosDialog {
                     Reason {
                         objectName: "wizNoFeed" + rowItem.n
                         Layout.fillWidth: true
-                        readonly property var ts: { wiz.rev; return rowItem.r ? Z.tokenState(rowItem.r.kind, rowItem.r.address, rowItem.r.info, rowItem.r.infoError) : null }
-                        readonly property bool none: ts !== null && ts.id !== "" && Z.feedsFor(wiz.client.oracle, ts.id).length === 0
+                        readonly property bool none: feedBox.listed.none
                         text: none ? qsTr("No price feed values XMR in this token yet. Your entries are kept while you make one.") : ""
                         linkText: none ? qsTr("Create a feed on Relay → Oracle ›") : ""
                         onLinked: wiz.createFeed()
@@ -517,7 +476,7 @@ LogosDialog {
                 objectName: "wizAddCollateral"
                 text: qsTr("+ Add a collateral")
                 showReason: true
-                reason: wiz.rowIds.length >= C.MAX_COLLATERALS ? qsTr("A market lists at most %1 collaterals.").arg(C.MAX_COLLATERALS) : ""
+                reason: wiz.rowIds.length >= wiz.meta.maxCollaterals ? qsTr("A market lists at most %1 collaterals.").arg(wiz.meta.maxCollaterals) : ""
                 onClicked: wiz.addRow()
             }
 
@@ -605,7 +564,7 @@ LogosDialog {
                 visible: !wiz.editRules && wiz.problems.length === 0
                 spacing: Theme.spacing.small
                 Repeater {
-                    model: wiz.step === 1 ? wiz.rulesSummary() : []
+                    model: wiz.answer && wiz.step === 1 ? wiz.answer.rulesSummary : []
                     delegate: LogosText {
                         required property string modelData
                         Layout.fillWidth: true
@@ -635,12 +594,13 @@ LogosDialog {
                         required property int modelData
                         required property int index
                         readonly property var r: wiz.draft ? wiz.row(modelData) : null
+                        readonly property var ts: wiz.answer && wiz.answer.tokens[modelData] || null
                         Layout.fillWidth: true
                         spacing: Theme.spacing.small
                         LogosText {
                             Layout.fillWidth: true
                             Layout.topMargin: Theme.spacing.small
-                            text: { wiz.rev; return qsTr("Collateral %1 · %2").arg(ratio.index + 1).arg(ratio.r ? Z.tokenState(ratio.r.kind, ratio.r.address, ratio.r.info, ratio.r.infoError).display : "") }
+                            text: qsTr("Collateral %1 · %2").arg(ratio.index + 1).arg(ratio.ts ? ratio.ts.display : "")
                             font.weight: Theme.typography.weightBold
                         }
                         WizField {
@@ -665,7 +625,7 @@ LogosDialog {
                 }
 
                 Repeater {
-                    model: C.PARAMS
+                    model: wiz.meta.params || []
                     delegate: ColumnLayout {
                         id: group
                         required property var modelData
@@ -678,7 +638,7 @@ LogosDialog {
                                 required property var modelData
                                 objectName: "wiz_p_" + modelData.key
                                 label: modelData.label
-                                suffix: C.paramSuffix(modelData)
+                                suffix: modelData.suffix
                                 help: modelData.help
                                 text: { wiz.rev; return wiz.draft ? wiz.draft.params[modelData.key] : "" }
                                 message: wiz.message("p_" + modelData.key)
@@ -709,7 +669,7 @@ LogosDialog {
             WizField {
                 objectName: "wizStake"
                 label: qsTr("First-loss stake")
-                suffix: { wiz.rev; return wiz.draft ? wiz.stakeSymbol() : "" }
+                suffix: wiz.answer ? wiz.answer.stakeSymbol : ""
                 help: qsTr("Locked from your account when the market opens, in the stake token chosen in step 1. It is the first to absorb a loss.")
                 text: { wiz.rev; return wiz.draft ? wiz.draft.stake : "" }
                 message: wiz.message("stake")
@@ -720,15 +680,15 @@ LogosDialog {
                 objectName: "wizStakeBalance"
                 Layout.fillWidth: true
                 visible: text !== ""
-                text: wiz.draft ? wiz.stakeBalanceLine() + (wiz.stakeOverBalance() ? " " + qsTr("That is more than you hold.") : "") : ""
-                color: wiz.draft && wiz.stakeOverBalance() ? Theme.palette.warning : Theme.palette.textSecondary
+                text: wiz.answer ? wiz.answer.stakeBalanceText : ""
+                color: wiz.answer && wiz.answer.stakeOverBalance ? Theme.palette.warning : Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }
             LogosText {
                 objectName: "wizStakeSuggested"
                 Layout.fillWidth: true
                 visible: text !== ""
-                text: wiz.draft ? wiz.suggestedStake() : ""
+                text: wiz.answer ? wiz.answer.suggestedStake : ""
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }
@@ -736,7 +696,7 @@ LogosDialog {
                 objectName: "wizStakeXmr"
                 Layout.fillWidth: true
                 visible: text !== ""
-                text: wiz.draft ? wiz.stakeAsXmr() : ""
+                text: wiz.answer ? wiz.answer.stakeAsXmr : ""
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }
@@ -744,7 +704,7 @@ LogosDialog {
                 objectName: "wizStakeCovers"
                 Layout.fillWidth: true
                 visible: text !== ""
-                text: wiz.draft ? wiz.stakeCovers() : ""
+                text: wiz.answer ? wiz.answer.stakeCovers : ""
                 color: Theme.palette.textTertiary
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
@@ -762,7 +722,7 @@ LogosDialog {
                 objectName: "wizCapStake"
                 Layout.fillWidth: true
                 visible: text !== ""
-                text: wiz.draft ? wiz.capAsStake() : ""
+                text: wiz.answer ? wiz.answer.capAsStake : ""
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }
@@ -777,15 +737,14 @@ LogosDialog {
             client: wiz.client
             plan: wiz.frozen
             confirming: wiz.step === 3
-            instruction: wiz.frozen && wiz.frozen.error === undefined ? C.json(wiz.frozen) : ""
             sendError: wiz.step >= 3 ? wiz.sendError : ""
             sentNote: wiz.step === 4 ? wiz.sentNote : ""
         }
         LogosText {
             objectName: "wizResolveError"
             Layout.fillWidth: true
-            visible: wiz.step < 3 && wiz.sendError !== ""
-            text: wiz.sendError
+            visible: wiz.step < 3 && text !== ""
+            text: wiz.sendError !== "" ? wiz.sendError : ask.error
             color: Theme.palette.error
             wrapMode: Text.Wrap
         }
