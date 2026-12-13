@@ -195,6 +195,13 @@ pub trait ZxmrModule: Send + 'static {
     fn headers_rows(&mut self, env_json: String) -> String;
     fn headers_times(&mut self, now: u64, items_json: String) -> String;
     fn headers_push_text(&mut self, env_json: String) -> String;
+    /// Answering disputes (`answers.rs`), pure like the rest of
+    /// `headers_*`: `headers_answers(env)` is what Relay says about who
+    /// answers the disputes of the account's headers and challenges
+    /// (`monero_attestation_module`'s `autoDefend`, `awaiting`): the Respond
+    /// buttons' words, the line that tells the person an answer is due, the
+    /// toggle's confirmation and every sentence that depends on it.
+    fn headers_answers(&mut self, env_json: String) -> String;
     /// **Testnet only.** Create the configured account's feed of XMR in
     /// `quote` (`native` for LEZ's native token, else a token definition,
     /// hex) on the price-feed program, with no price yet. Returns the feed,
@@ -1336,6 +1343,10 @@ impl ZxmrModule for ZxmrModuleImpl {
 
     fn headers_push_text(&mut self, env_json: String) -> String {
         reply_value(parse_json(&env_json).and_then(|e| crate::headers::push_text(&e)))
+    }
+
+    fn headers_answers(&mut self, env_json: String) -> String {
+        reply_value(parse_json(&env_json).and_then(|e| crate::answers::view(&e)))
     }
 
     fn feed_create(&mut self, quote: String) -> String {

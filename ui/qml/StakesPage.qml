@@ -30,6 +30,8 @@ Page {
     required property ZxmrClient client
     signal settingsRequested()
     signal deployRequested()
+    // The Disputes page, where a dispute that awaits your move is answered.
+    signal disputesRequested()
 
     readonly property bool unset: !client.attestationProgram && client.attestationError === ""
     readonly property var head: client.attestation
@@ -95,6 +97,14 @@ Page {
             if (err) { page.error = Z.busyText(err); return }
             page.done = qsTr("Withdrew %1 to your account.").arg(S.lgo(r && r.amount !== undefined ? r.amount : 0))
         })
+    }
+
+    // A dispute awaits your move and your node does not answer for you: said first, with the deadline.
+    AnswerAttention {
+        client: page.client
+        prefix: "stakes"
+        linkText: qsTr("Go to Disputes ›")
+        onLinked: page.disputesRequested()
     }
 
     // The attestation program is not deployed or initialized: a state to set up, not an error.
@@ -207,7 +217,8 @@ Page {
             objectName: "challengedField"
             visible: page.challenged > 0
             label: qsTr("In dispute")
-            value: qsTr("%1 of your headers are challenged: their windows are paused, and your node defends them").arg(page.challenged)
+            value: page.client.answers.texts.challengedNote || ""
+
             valueColor: Theme.palette.error
         }
         Field {
@@ -220,6 +231,10 @@ Page {
                  : page.stake && page.stake.state === "leaving" ? qsTr("over: it can be withdrawn once none of its headers is in its window")
                  : Z.duration(page.client.attestationMs(page.fraud.withdraw_delay))
         }
+
+        // Whether your node answers a challenge of your headers (and plays the disputes you start) on its own,
+        // or you respond yourself: the stake answers for it, so it is decided here, and mirrored on Headers and Disputes.
+        AnswerSwitch { client: page.client; prefix: "stakes" }
 
         // Each button's reason is written under it; when all three wait for the same, once above them.
         // One column on a phone, side by side beyond.
@@ -316,8 +331,7 @@ Page {
         }
         LogosText {
             Layout.fillWidth: true
-            text: page.fraud ? qsTr("Your node plays each move of a dispute you started within %1; a move it misses forfeits the bond, as does a header that turns out true.")
-                                   .arg(Z.duration(page.client.attestationMs(page.fraud.response_window))) : ""
+            text: page.fraud ? page.client.answers.texts.bondNote || "" : ""
             color: Theme.palette.textTertiary
             font.pixelSize: Theme.typography.secondaryText
             wrapMode: Text.Wrap
@@ -357,10 +371,11 @@ Page {
         title: qsTr("Unstake?")
         message: page.fraud === null || !page.stake ? "" : qsTr(
             "Your stake of %1 stops backing new headers: your node can no longer push headers as %2. "
-            + "Headers already pushed stay open and your node keeps defending them. "
+            + "%5 "
             + "You can withdraw after waiting %3, once none of them is in its challenge window (%4 now). To relay again you stake again.")
             .arg(S.lgo(page.stake.amount)).arg(Z.short(page.account))
             .arg(Z.duration(page.client.attestationMs(page.fraud.withdraw_delay))).arg(page.stake.pending)
+            .arg(page.client.answers.texts.unstake || "")
         leftActions: [
             LogosButton { text: qsTr("Cancel"); onClicked: confirmUnstake.close() }
         ]

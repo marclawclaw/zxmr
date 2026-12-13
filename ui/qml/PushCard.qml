@@ -106,7 +106,7 @@ Card {
     LogosText {
         objectName: "hotText"
         Layout.fillWidth: true
-        text: card.fraud ? qsTr("This is a hot wallet: account %1 signs on its own in your node. Its stake is at risk if a header it pushed is proven forged, or if it stops defending a challenged header in time.").arg(Z.short(card.account))
+        text: card.fraud ? qsTr("This is a hot wallet: account %1 signs on its own in your node. ").arg(Z.short(card.account)) + (card.client.answers.texts.hot || "")
                          : qsTr("This is a hot wallet: account %1 signs on its own in your node, and pays each header's fee.").arg(Z.short(card.account))
         wrapMode: Text.Wrap
         color: Theme.palette.textSecondary
@@ -200,8 +200,7 @@ Card {
             LogosText { text: qsTr("Automatically push headers"); font.weight: Theme.typography.weightBold; Layout.fillWidth: true; wrapMode: Text.Wrap }
             LogosText {
                 Layout.fillWidth: true
-                text: card.fraud ? qsTr("Your node pushes each new Monero block, finalizes each header once its window has passed, and defends it if challenged. Keep it running while it relays.")
-                                 : qsTr("Your node pushes each new Monero block.")
+                text: card.fraud ? (card.client.answers.texts.autoPush || "") : qsTr("Your node pushes each new Monero block.")
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
@@ -214,6 +213,9 @@ Card {
             }
         }
     }
+
+    // Who answers a challenge of the headers pushed: the same switch as on Stakes.
+    AnswerSwitch { visible: card.fraud !== null; client: card.client; prefix: "push" }
 
     LogosText {
         objectName: "pushError"

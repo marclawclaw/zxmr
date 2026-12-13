@@ -1,6 +1,6 @@
 //! The answers of `ui/tests/fixtures/headers_calls.json`: what the view's fixture
 //! (tests and screenshots, in place of zxmr_module) says to Relay · Headers' calls
-//! (`headers_plan`, `headers_rows`, `headers_times`, `headers_push_text`), made by this
+//! (`headers_plan`, `headers_rows`, `headers_times`, `headers_push_text`, `headers_answers`), made by this
 //! crate's own code. Each entry holds the call's `args` as the view asks them (the JSON
 //! texts parsed) and the `answer`; the view finds one by its arguments as canonical JSON.
 //! A question a view test asks that is not listed is printed by the view as
@@ -38,6 +38,7 @@ fn answer(method: &str, args: &[Value]) -> Value {
         "headers_rows" => headers::rows(&args[0]),
         "headers_times" => headers::times(args[0].as_u64().expect("now"), &args[1]),
         "headers_push_text" => headers::push_text(&args[0]),
+        "headers_answers" => zxmr_module::answers::view(&args[0]),
         other => panic!("{other} is not a headers call"),
     };
     made.unwrap_or_else(|e| json!({ "error": e }))
@@ -48,8 +49,9 @@ fn the_views_fixture_answers_are_the_modules() {
     let file = path();
     let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
     let mut doc: Map<String, Value> = serde_json::from_str(&text).expect("JSON");
-    for method in ["headers_plan", "headers_rows", "headers_times", "headers_push_text"] {
-        let entries = doc.get_mut(method).and_then(Value::as_array_mut).unwrap_or_else(|| panic!("{method}: a list"));
+    for method in ["headers_plan", "headers_rows", "headers_times", "headers_push_text", "headers_answers"] {
+        let entries =
+            doc.entry(method).or_insert_with(|| json!([])).as_array_mut().unwrap_or_else(|| panic!("{method}: a list"));
         for entry in entries.iter_mut() {
             let args = entry["args"].as_array().expect("args").clone();
             entry["answer"] = answer(method, &args);

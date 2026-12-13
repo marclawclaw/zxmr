@@ -696,6 +696,7 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
             return z.headers_timesAsyncResult(count(0), text(1), done, timeout);
         if (method == QStringLiteral("headers_push_text"))
             return z.headers_push_textAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("headers_answers")) return z.headers_answersAsyncResult(text(0), done, timeout);
         // The testnet price oracle (relay_logic.cpp, oracleCalls).
         if (method == QStringLiteral("oracle_status")) return z.oracle_statusAsyncResult(done, timeout);
         if (method == QStringLiteral("token_info")) return z.token_infoAsyncResult(text(0), done, timeout);
@@ -714,6 +715,9 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("disputes")) return m.disputesAsyncResult(done, timeout);
         if (method == QStringLiteral("configure")) return m.configureAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("challenge")) return m.challengeAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("awaiting")) return m.awaitingAsyncResult(done, timeout);
+        if (method == QStringLiteral("respond")) return m.respondAsyncResult(text(0), text(1), text(2), done, timeout);
+        if (method == QStringLiteral("set_auto_defend")) return m.set_auto_defendAsyncResult(a.at(0).toBool(), done, timeout);
         if (method == QStringLiteral("place")) return m.placeAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("initialize")) return m.initializeAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("headers"))

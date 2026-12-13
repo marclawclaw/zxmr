@@ -124,6 +124,29 @@ private slots:
         QVERIFY(read(kAtt, QStringLiteral("unstake"), QStringLiteral("[]")).error.isEmpty());
         QVERIFY(read(kAtt, QStringLiteral("withdraw"), QStringLiteral("[]")).error.isEmpty());
         QVERIFY(!read(kAtt, QStringLiteral("withdraw"), QStringLiteral("[\"x\"]")).error.isEmpty());
+        // No transaction for a dispute without the person's agreement: what awaits an answer (a read),
+        // one move (a claim, with its challenger when the claim has several) and the choice to answer
+        // on its own (a boolean).
+        QVERIFY(read(kAtt, QStringLiteral("awaiting"), QStringLiteral("[]")).error.isEmpty());
+        QVERIFY(!read(kAtt, QStringLiteral("awaiting"), QStringLiteral("[\"\"]")).error.isEmpty());
+        const Call respond = read(kAtt, QStringLiteral("respond"), QStringLiteral("[\"\", \"%1\", \"%1\"]").arg(kTx));
+        QVERIFY2(respond.error.isEmpty(), qPrintable(respond.error));
+        QCOMPARE(respond.args.size(), 3);
+        QCOMPARE(respond.args.at(1).toString(), kTx);
+        QVERIFY(read(kAtt, QStringLiteral("respond"), QStringLiteral("[\"%1\", \"%1\", \"\"]").arg(kTx)).error.isEmpty());
+        for (const QString &args : {QStringLiteral("[\"\", \"\", \"\"]"), QStringLiteral("[\"\", \"{}\", \"\"]"),
+                                    QStringLiteral("[\"nope\", \"%1\", \"\"]").arg(kTx), QStringLiteral("[\"\", \"%1\", \"nope\"]").arg(kTx),
+                                    QStringLiteral("[\"\", \"%1\"]").arg(kTx)})
+            QVERIFY2(!read(kAtt, QStringLiteral("respond"), args).error.isEmpty(), qPrintable(args));
+        const Call auto_ = read(kAtt, QStringLiteral("set_auto_defend"), QStringLiteral("[true]"));
+        QVERIFY2(auto_.error.isEmpty(), qPrintable(auto_.error));
+        QCOMPARE(auto_.args.at(0).typeId(), QMetaType::Bool);
+        QCOMPARE(auto_.args.at(0).toBool(), true);
+        QVERIFY(!read(kAtt, QStringLiteral("set_auto_defend"), QStringLiteral("[\"true\"]")).error.isEmpty());
+        QVERIFY(!read(kAtt, QStringLiteral("set_auto_defend"), QStringLiteral("[1]")).error.isEmpty());
+        QVERIFY(!read(kAtt, QStringLiteral("set_auto_defend"), QStringLiteral("[]")).error.isEmpty());
+        // Not the bridge module's.
+        QVERIFY(!read(kZxmr, QStringLiteral("respond"), QStringLiteral("[\"\", \"%1\", \"\"]").arg(kTx)).error.isEmpty());
         const Call range = read(kNode, QStringLiteral("raw_json_rpc"),
                                 QStringLiteral("[\"regtest\", \"get_block_headers_range\", "
                                                "\"{\\\"start_height\\\":3412081,\\\"end_height\\\":3412090}\"]"));
@@ -136,7 +159,7 @@ private slots:
 
     // Relay · Headers' logic: four pure calls, each given JSON of the shape it names.
     void the_headers_logic_is_allowed() {
-        for (const char *name : {"headers_plan", "headers_rows", "headers_push_text"}) {
+        for (const char *name : {"headers_plan", "headers_rows", "headers_push_text", "headers_answers"}) {
             const Call ok = read(kZxmr, QString::fromLatin1(name), QStringLiteral("[\"{\\\"follow\\\":\\\"lez\\\"}\"]"));
             QVERIFY2(ok.error.isEmpty(), qPrintable(ok.error));
             QCOMPARE(ok.args.size(), 1);

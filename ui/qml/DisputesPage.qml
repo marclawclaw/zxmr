@@ -14,8 +14,10 @@ import "Stakes.js" as S
 // attestation is configured: ZxmrClient.ensureWatching) checks every pending
 // header against RandomX and its node's chain and lists the forged ones
 // (`suspicious_headers("")`). Checking costs nothing; challenging posts a
-// bond, so it never challenges on its own: a person does, here, and from then
-// on the module plays every round (`disputes()`); a round missed loses the
+// bond, so it never challenges on its own: a person does, here. From then on
+// the module plays every round (`disputes()`) only if "Answer disputes
+// automatically" is on (autoDefend, off by default); otherwise each move
+// awaits a Respond button here (or on Headers), and a round missed loses the
 // bond. Without the balance for a bond the Challenge button is greyed out,
 // with why and a link to Stakes.
 Page {
@@ -82,8 +84,9 @@ Page {
         return page.client.disputes.some(d => Z.hex(d.claim) === Z.hex(claim) && d.role === "challenger")
     }
 
-    // For tests: the confirmation, a popup outside the item tree.
+    // For tests: the confirmations, popups outside the item tree.
     readonly property alias challengeDialog: confirmChallenge
+    readonly property alias respondDialog: respond
     property var challengeTarget: null
     property string challengeError: ""
     property bool challenging: false
@@ -131,6 +134,9 @@ Page {
         message: page.client.disputesError
     }
 
+    // A dispute awaits your move and your node does not answer for you: said first, with the deadline.
+    AnswerAttention { client: page.client; prefix: "disputes" }
+
     // ── Suspicious claims ────────────────────────────────────────────────
 
     // The module's own watcher: it is always on, not a choice. It checks
@@ -176,7 +182,7 @@ Page {
         objectName: "disputesCard"
         visible: page.fraud !== null
         title: qsTr("Suspicious headers")
-        subtitle: qsTr("Pending headers your node finds forged. Challenge one to post a bond; your node then plays every round of the dispute for you until it ends.")
+        subtitle: page.client.answers.texts.suspicious || ""
 
         LogosText {
             objectName: "noSuspicious"
@@ -319,6 +325,11 @@ Page {
         readonly property bool open: modelData.outcome === "open"
         readonly property int rounds: Z.num(modelData.rounds)
         readonly property int remaining: modelData.roundsLeft === null || modelData.roundsLeft === undefined ? 0 : Z.num(modelData.roundsLeft)
+        // What zxmr_module says of the move this dispute awaits, if it awaits one (headers_answers).
+        // zxmr_module's headers_answers, passed in: an inline component's own bindings do not see the page's id.
+        required property var answers
+        readonly property string blocked: answers.blocked || ""
+        readonly property var answer: open ? answers.byKey[String(modelData.claim) + ":" + String(modelData.challenger)] : undefined
         Layout.fillWidth: true
         implicitHeight: disputeColumn.implicitHeight + 2 * Theme.spacing.medium
         color: "transparent"
@@ -372,6 +383,36 @@ Page {
                 color: Theme.palette.textTertiary
                 font.pixelSize: Theme.typography.secondaryText
             }
+            // Awaiting your move, with your node not answering: when, what it costs, and the button.
+            ColumnLayout {
+                objectName: "respondBox"
+                Layout.fillWidth: true
+                visible: dispute.answer !== undefined
+                spacing: Theme.spacing.small
+                Tone {
+                    objectName: dispute.answer !== undefined ? "respondLine" : ""
+                    Layout.fillWidth: true
+                    text: dispute.answer ? dispute.answer.line : ""
+                    tone: dispute.answer ? dispute.answer.tone : "info"
+                    wrapMode: Text.Wrap
+                }
+                LogosText {
+                    Layout.fillWidth: true
+                    text: dispute.answer ? dispute.answer.moveText : ""
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
+                ActionRow {
+                    reason: dispute.blocked
+                    ActionButton {
+                        objectName: dispute.answer !== undefined ? "respondButton" : ""
+                        primary: true
+                        text: dispute.answer ? dispute.answer.buttonText : ""
+                        onClicked: respond.ask(dispute.answer.key)
+                    }
+                }
+            }
             Field { label: qsTr("Bond"); value: S.lgo(dispute.modelData.bond) }
             Field { visible: !!dispute.modelData.reason; label: qsTr("Why"); value: page.reasonText(dispute.modelData.reason) }
             Details {
@@ -385,20 +426,20 @@ Page {
         objectName: "ongoingCard"
         visible: page.fraud !== null
         title: qsTr("Ongoing disputes")
-        subtitle: page.fraud ? qsTr("Your node plays each move within the response window (%1). Keep it running until a dispute ends.")
-                                   .arg(Z.duration(page.client.attestationMs(page.fraud.response_window))) : ""
+        subtitle: page.fraud ? page.client.answers.texts.ongoing || "" : ""
+        AnswerSwitch { client: page.client; prefix: "disputes" }
         LogosText {
             objectName: "noDisputes"
             Layout.fillWidth: true
             visible: page.ongoing.length === 0
-            text: qsTr("None. A dispute starts when you challenge a header, or when someone challenges one your node pushed; your node then plays it.")
+            text: page.client.answers.texts.noDisputes || ""
             color: Theme.palette.textTertiary
             wrapMode: Text.Wrap
         }
         Repeater {
             objectName: "disputeList"
             model: page.ongoing
-            delegate: DisputeEntry {}
+            delegate: DisputeEntry { answers: page.client.answers }
         }
     }
 
@@ -416,9 +457,11 @@ Page {
         Repeater {
             objectName: "pastList"
             model: page.past
-            delegate: DisputeEntry {}
+            delegate: DisputeEntry { answers: page.client.answers }
         }
     }
+
+    RespondDialog { id: respond; objectName: "respondDialog"; client: page.client }
 
     LogosWarningDialog {
         id: confirmChallenge
@@ -426,13 +469,10 @@ Page {
         parent: QQC.Overlay.overlay
         accentColor: Theme.palette.error
         title: qsTr("Challenge this header?")
-        message: page.challengeTarget === null ? "" : qsTr(
-            "This posts a bond of %1 from your account %2. Your node then plays every round of the dispute for you, each within %3. "
-            + "Keep it running until the dispute ends: if a round's deadline passes while it is stopped or offline, you lose the bond. "
-            + "If the header turns out to be true, you lose the bond too. If it is forged, you get the bond back and part of the relayer's stake.")
+        // What follows the bond depends on who answers the disputes: zxmr_module's words.
+        message: page.challengeTarget === null ? "" : qsTr("This posts a bond of %1 from your account %2. ")
             .arg(S.lgo(page.challengeTarget.challengeBond))
-            .arg(Z.short(page.client.attestationConfig.account || ""))
-            .arg(page.fraud ? Z.duration(page.client.attestationMs(page.fraud.response_window)) : "")
+            .arg(Z.short(page.client.attestationConfig.account || "")) + (page.client.answers.texts.challengeAfter || "")
         body: LogosText {
             visible: page.challengeError !== ""
             text: page.challengeError

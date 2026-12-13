@@ -32,6 +32,8 @@ Item {
     // For tests: the Challenge confirmation, a popup outside the item tree.
     readonly property alias challengeDialog: disputes.challengeDialog
     readonly property alias oracleDialog: oracle.postDialog
+    readonly property alias respondDialog: disputes.respondDialog
+    readonly property alias headersPage: headers
     readonly property alias stakesPage: stakes
 
     // A page by name: "stakes", "headers", "oracle", or "disputes" with a header to show first;
@@ -62,8 +64,10 @@ Item {
             client: view.client
             onSettingsRequested: view.settingsRequested()
             onDeployRequested: view.deployRequested()
+            onDisputesRequested: view.show("disputes")
         }
         HeadersPage {
+            id: headers
             client: view.client
             onSettingsRequested: view.settingsRequested()
             onDeployRequested: view.deployRequested()

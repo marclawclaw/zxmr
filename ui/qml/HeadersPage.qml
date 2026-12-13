@@ -19,7 +19,9 @@ import "Stakes.js" as S
 // headers it finds forged; from an older module, `place` of each block's miner
 // transaction instead). What to read, each row's state and every time in words
 // are zxmr_module's (`headers_plan`, `headers_rows`, `headers_times`;
-// headers.rs): this page draws what they answer.
+// headers.rs): this page draws what they answer. A header under challenge,
+// while your node does not answer disputes for you, has a Respond button
+// (with its deadline) on its row: `headers_answers`, answers.rs.
 Page {
     id: page
 
@@ -44,13 +46,27 @@ Page {
         now: client.now, headers: client.moneroHeaders, window: client.headersWindow,
         tip: chain ? chain.tip : null, advancedAt: head ? client.attestationMs(head.stalls.advanced_at) : 0,
         attested: client.attestedHeights, placed: client.placed, suspicious: client.suspicious,
-        lez: client.lez, lezError: client.lezError, fraud: fraud !== null })
+        lez: client.lez, lezError: client.lezError, fraud: fraud !== null,
+        // The disputes that await your move, by height (left out when none: a row says nothing then).
+        answers: client.answers.items.length > 0 ? client.answers.items : undefined })
 
     // Read the node's blocks while this page shows.
     Binding { target: page.client; property: "headersWanted"; value: page.visible && page.head !== null }
 
     title: qsTr("Headers")
     subtitle: qsTr("Monero's chain, and the same chain as LEZ attests it. Every market names an attestation as its source of Monero's chain, and relayers' nodes push its headers.")
+
+    // For tests: the confirmation of a Respond, a popup outside the item tree.
+    readonly property alias respondDialog: respond
+    RespondDialog { id: respond; objectName: "respondDialog"; client: page.client }
+
+    // A dispute awaits your move and your node does not answer for you: said first, with the deadline.
+    AnswerAttention {
+        client: page.client
+        prefix: "headers"
+        linkText: qsTr("Go to Disputes ›")
+        onLinked: page.disputeRequested("")
+    }
 
     // The attestation program is not deployed or initialized: a state to
     // set up, not an error. (No LEZ wallet open is the app-wide card's.)
@@ -230,7 +246,11 @@ Page {
                 claim: r.claim,
                 reasonText: r.reasonText,
                 retry: r.retry,
-                note: r.note
+                note: r.note,
+                answerKey: r.answerKey,
+                answerLine: r.answerLine,
+                answerTone: r.answerTone,
+                answerButton: r.answerButton
             }
             if (i < n) heightRows.set(i, row)
             else heightRows.append(row)
@@ -342,7 +362,8 @@ Page {
             Layout.preferredHeight: headerHeight + Math.min(heightRows.count, page.listRows) * rowHeight + 2
             visible: heightRows.count > 0 && !page.phone
             model: heightRows
-            rowHeight: 48
+            // Two lines where a header awaits your answer: its deadline under its status.
+            rowHeight: 56
             rowsOpen: true
             onRowClicked: (index, row) => { if (row.claim) page.disputeRequested(row.claim) }
             Connections {
@@ -417,6 +438,28 @@ Page {
                                 text: qsTr("Try again ›")
                                 onActivated: page.client.readHeaders()
                             }
+                            ActionButton {
+                                // Named only on the row that awaits an answer: a table has a button for each row.
+                                objectName: rowItem && rowItem.answerKey !== "" ? "respondButton" : ""
+                                visible: rowItem ? rowItem.answerKey !== "" : false
+                                primary: true
+                                showReason: false
+                                reason: page.client.answers.blocked
+                                text: rowItem ? rowItem.answerButton : ""
+                                onClicked: respond.ask(rowItem.answerKey)
+                            }
+                        }
+                        // When to respond and what it costs, under the status.
+                        Tone {
+                            objectName: rowItem && rowItem.answerKey !== "" ? "respondLine" : ""
+                            Layout.fillWidth: true
+                            visible: rowItem ? rowItem.answerKey !== "" : false
+                            text: rowItem ? rowItem.answerLine : ""
+                            tone: rowItem ? rowItem.answerTone : "info"
+                            font.pixelSize: Theme.typography.secondaryText
+                            elide: Text.ElideRight
+                            HoverHandler { id: respondHover }
+                            HoverTip { hovered: respondHover.hovered && rowItem && rowItem.answerKey !== ""; text: rowItem ? rowItem.answerLine : "" }
                         }
                     }
                 }
@@ -492,6 +535,22 @@ Page {
                         visible: heightCard.model.retry
                         text: qsTr("Try again ›")
                         onActivated: page.client.readHeaders()
+                    }
+                    Tone {
+                        objectName: heightCard.model.answerKey !== "" ? "respondLineCard" : ""
+                        Layout.fillWidth: true
+                        visible: heightCard.model.answerKey !== ""
+                        text: heightCard.model.answerLine
+                        tone: heightCard.model.answerTone
+                        wrapMode: Text.Wrap
+                    }
+                    ActionButton {
+                        objectName: heightCard.model.answerKey !== "" ? "respondButtonCard" : ""
+                        visible: heightCard.model.answerKey !== ""
+                        primary: true
+                        reason: page.client.answers.blocked
+                        text: heightCard.model.answerButton
+                        onClicked: respond.ask(heightCard.model.answerKey)
                     }
                 }
             }

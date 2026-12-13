@@ -557,7 +557,7 @@ will not verify Monero headers.
 
 Where it stands: both halves are built. The on-chain half (claims,
 bisection disputes, the one-step check, slashing) has run on a sequencer.
-The off-chain half is logos-monero-attestation v0.3.6's module, which zXMR
+The off-chain half is logos-monero-attestation v0.3.7's module, which zXMR
 depends on: it relays on a stake, defends its claims, flags a forged
 header, and plays a dispute to the end once a person has started it from
 the app's Relay page; it is tested in process with the real program. No
@@ -1040,7 +1040,7 @@ logos-module-builder. It turns the wallet's keys and Monero's chain into the
 program's evidence (payment and key image proofs, spend justifications that
 prove change with the reserve's view key) and sends `Execute` messages
 through `lez_core`. Monero's chain comes from `monero_attestation_module`
-(logos-monero-attestation v0.3.6), which reads monerod through
+(logos-monero-attestation v0.3.7), which reads monerod through
 `monero_node_module`: for each proof, `zxmr_module` calls its
 `evidence(txid)` (the pruned transaction, its inclusion proof, height, block
 hash and confirmations, as borsh) through the SDK's inter-module calls. The
