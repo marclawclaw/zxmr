@@ -36,7 +36,8 @@ var HOUR = 3600000
 // ── The market's parameters ─────────────────────────────────────────────
 
 // Each parameter of MarketParams, in the order the page shows them. `kind`:
-// bps (typed as a percentage), time (typed in hours), count, xmr.
+// bps (typed as a percentage), time (typed in hours, or in days where `unit` says so:
+// the periods that are whole days by default), count, xmr.
 var PARAMS = [
     { group: "Fees and bonds", items: [
         { key: "curator_fee_bps", label: "Curator fee", kind: "bps",
@@ -59,31 +60,36 @@ var PARAMS = [
           help: "The share of a slashed vault's collateral paid to whoever reported the spend. At most 100%." }
     ] },
     { group: "Periods", items: [
-        { key: "deposit_period", label: "Deposit payment", kind: "time", help: "Time a user has to pay a deposit." },
+        { key: "deposit_period", unit: "days", label: "Time to pay a deposit", kind: "time", help: "Time a user has to pay a deposit." },
         { key: "payment_grace", label: "Payment grace", kind: "time",
           help: "Extra time after a payment deadline before anyone may cancel, so a late payment can gather its confirmations." },
-        { key: "key_image_period", label: "Key image", kind: "time", help: "Time an operator has to register a deposit's or handover's key image." },
-        { key: "redemption_period", label: "Redemption", kind: "time", help: "Time an operator has to pay a redemption." },
-        { key: "justification_period", label: "Spend justification", kind: "time", help: "Time an operator has to justify a reported spend." },
-        { key: "handover_period", label: "Handover", kind: "time", help: "Time an old vault has to pay an accepted handover." },
-        { key: "removal_notice", label: "Removal notice", kind: "time",
+        { key: "key_image_period", unit: "days", label: "Time to register a key image", kind: "time", help: "Time an operator has to register a deposit's or handover's key image." },
+        { key: "redemption_period", unit: "days", label: "Time to pay a redemption", kind: "time", help: "Time an operator has to pay a redemption." },
+        { key: "justification_period", unit: "days", label: "Time to justify a spend", kind: "time", help: "Time an operator has to justify a reported spend." },
+        { key: "handover_period", unit: "days", label: "Time to pay a handover", kind: "time", help: "Time an old vault has to pay an accepted handover." },
+        { key: "removal_notice", unit: "days", label: "Removal notice", kind: "time",
           help: "Time an operator who leaves, or is removed, has to wind its vault down before anyone may liquidate it." },
-        { key: "max_price_age", label: "Oldest price", kind: "time", help: "How old a feed's price may be and still be used. Past it, deposits and liquidations wait for a new price." },
-        { key: "max_chain_lag", label: "Chain lag", kind: "time",
+        { key: "max_price_age", label: "Oldest price accepted", kind: "time", help: "How old a feed's price may be and still be used. Past it, deposits and liquidations wait for a new price." },
+        { key: "max_chain_lag", label: "Monero lag allowed", kind: "time",
           help: "How far the attestation's tip may trail LEZ time before the chain counts as behind and deadlines wait." },
         { key: "liquidation_delay", label: "Liquidation delay", kind: "time",
           help: "Time between flagging an under-collateralised vault and liquidating it. Zero liquidates at once." },
-        { key: "timelock", label: "Timelock", kind: "time",
+        { key: "timelock", unit: "days", label: "Timelock", kind: "time",
           help: "The delay before one of your changes takes effect, so holders and operators who disagree can leave first." }
     ] },
     { group: "Confirmations and sizes", items: [
-        { key: "min_confirmations", label: "Confirmations", kind: "count", help: "Confirmations a Monero transaction needs." },
+        { key: "min_confirmations", label: "Monero confirmations", kind: "count", help: "Confirmations a Monero transaction needs." },
         { key: "redemptions_per_period", label: "Redemptions per period", kind: "count",
           help: "How many redemptions a vault must pay per redemption period; more queue up." },
-        { key: "max_spend_fee", label: "Highest spend fee", kind: "xmr", help: "The highest Monero fee a spend of reserve outputs may pay." },
+        { key: "max_spend_fee", label: "Highest Monero fee on a spend", kind: "xmr", help: "The highest Monero fee a spend of reserve outputs may pay." },
         { key: "min_amount", label: "Smallest amount", kind: "xmr", help: "The smallest deposit, redemption or handover." }
     ] }
 ]
+
+// The unit a time parameter is typed in, in milliseconds.
+function unitMs(f) {
+    return f.unit === "days" ? 24 * HOUR : HOUR
+}
 
 function paramField(key) {
     for (var g = 0; g < PARAMS.length; ++g)
@@ -106,14 +112,14 @@ function paramText(f, v) {
 function paramInput(f, v) {
     switch (f.kind) {
     case "bps": return String(Math.round(Z.num(v)) / 100)
-    case "time": return String(Math.round(Z.num(v) / HOUR * 1e6) / 1e6)
+    case "time": return String(Math.round(Z.num(v) / unitMs(f) * 1e6) / 1e6)
     case "xmr": return Z.xmr(v, 12)
     default: return String(Z.num(v))
     }
 }
 
 function paramSuffix(f) {
-    return f.kind === "bps" ? "%" : f.kind === "time" ? "hours" : f.kind === "xmr" ? "XMR" : ""
+    return f.kind === "bps" ? "%" : f.kind === "time" ? (f.unit === "days" ? "days" : "hours") : f.kind === "xmr" ? "XMR" : ""
 }
 
 // Text a person typed as the parameter's value: `{ value }` (a number, or for
@@ -129,8 +135,8 @@ function parseParam(f, text) {
         return b === null ? { error: "Not a percentage (up to 2 decimals, for example 0.25)." } : { value: b }
     }
     if (f.kind === "time") {
-        if (!/^[0-9]+(\.[0-9]+)?$/.test(t)) return { error: "Not a number of hours." }
-        var ms = Math.round(parseFloat(t) * HOUR)
+        if (!/^[0-9]+(\.[0-9]+)?$/.test(t)) return { error: "Not a number of " + paramSuffix(f) + "." }
+        var ms = Math.round(parseFloat(t) * unitMs(f))
         return ms > MAX_PERIOD ? { error: "Too long." } : { value: ms }
     }
     if (!/^[0-9]+$/.test(t)) return { error: "Not a whole number." }
@@ -296,6 +302,28 @@ function operators(market, vaults) {
         rows.push({ operator: o, approval: null, vault: vaults[j], winding: vaults[j].exit || null })
     }
     return rows
+}
+
+// The operators that could be approved in `market`: those that run a vault anywhere
+// on the bridge (`vaults`, every market's) and are not approved here, nor already
+// proposed for approval on the timelock. `{ operator (hex), vaults: [market ids] }`,
+// in the order their first vault was opened.
+function applicants(market, vaults, now) {
+    var approved = market && market.approvals ? market.approvals : {}
+    var proposed = {}
+    pending(market, now).forEach(function (c) {
+        if (c.kind === "ApproveOperator" && c.state !== "expired") proposed[Z.hex(Z.body(c.change).operator)] = true
+    })
+    var out = [], at = {}
+    vaults.forEach(function (v) {
+        if (Z.tag(v.status) !== "Active") return
+        var op = Z.hex(v.operator)
+        if (approved[op] || proposed[op]) return
+        if (at[op] === undefined) { at[op] = out.length; out.push({ operator: op, vaults: [] }) }
+        var list = out[at[op]].vaults
+        if (list.indexOf(Z.num(v.market)) < 0) list.push(Z.num(v.market))
+    })
+    return out
 }
 
 // ── The next duty of each vault ─────────────────────────────────────────
@@ -480,7 +508,7 @@ function activity(market, vaults, deposits, redemptions, now, env) {
     })
     pending(market, now).forEach(function (c) {
         out.push({ id: c.id, kind: "change", tone: c.state === "expired" ? "bad" : "wait",
-                   text: "Change " + c.id + " proposed: " + changeLine(market, c, env) + ", "
+                   text: "Change proposed: " + changeLine(market, c, env) + ", "
                          + (c.state === "waiting" ? "effective " + whenText(c.executableAt) : c.state === "due" ? "due now" : "expired") })
     })
     out.sort(function (a, b) { return b.id - a.id })
@@ -572,7 +600,7 @@ function planOpenMarket(v, env, choice) {
     var attestation = choice || { program: program, config: "(read from the attestation when you review)", image_id: image, exposure_cap: cap === "" ? null : Z.parseXmr(cap) }
     var caveats = [
         "The attestation and the exposure cap are fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
-        "The market's zXMR token is created first, in a transaction of its own (CreateToken, for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
+        "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
         "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (" + Z.duration(params.timelock) + ")."]
     if (!env.source) caveats.push("The attestation's fork bound and retention are not known here, so the parameters could not be checked against them: the program checks them.")
     return { ix: { op: "open_market", attestation: attestation, network: network, params: params, collaterals: specs, stake_index: stakeIn - 1, stake: stake },
@@ -864,8 +892,7 @@ function planParam(market, key, text, env) {
     var caveats = []
     var others = pending(market, env.now).filter(function (c) { return c.kind === "SetParams" && c.state !== "expired" })
     if (others.length > 0)
-        caveats.push("Another change of the parameters is waiting (#" + others.map(function (c) { return c.id }).join(", #")
-                     + "). Each carries the whole set, so whichever executes last sets them all. Cancel the other first if you want only this one.")
+        caveats.push("Another change of the parameters is waiting on the timelock. Each carries the whole set, so whichever executes last sets them all. Cancel the other first if you want only this one.")
     if (key === "timelock") caveats.push("This change itself waits out the timelock in force now, " + Z.duration(market.params.timelock) + ".")
     if (key === "min_stake_bps") caveats.push("Lowering the stake minimum goes through the timelock; only raising it applies at once.")
     return planTimelock(market, env, propose(market, { SetParams: next }), f.kind === "xmr" ? ["change.SetParams." + key] : [],
@@ -888,7 +915,7 @@ function planApprove(market, accountText, capText, env) {
     var caveats = ["Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral."]
     pending(market, env.now).forEach(function (c) {
         if (c.kind === "ApproveOperator" && Z.hex(Z.body(c.change).operator) === op && c.state !== "expired")
-            caveats.push("Change #" + c.id + " already proposes this operator.")
+            caveats.push("An approval of this operator is already waiting on the timelock.")
     })
     return planTimelock(market, env, propose(market, { ApproveOperator: { operator: op, cap: cap } }), ["change.ApproveOperator.cap"],
                         "Approve an operator", "Approve " + Z.nameOf(op, env.names) + " with a cap of " + Z.xmr(cap, 4) + " XMR", caveats)

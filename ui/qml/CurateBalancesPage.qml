@@ -16,8 +16,8 @@ CuratePage {
     readonly property var fees: market ? C.feesEarned(market, vaults, client.deposits) : []
     readonly property var stakeHealth: market ? C.health(market, vaults, client.now).stake : null
 
-    title: market ? qsTr("Balances · market %1").arg(market.id) : qsTr("Balances")
-    subtitle: market ? qsTr("What you have locked in the market, and what it has paid you.") : qsTr("Markets this account curates.")
+    title: qsTr("Balances")
+    subtitle: market ? qsTr("%1: what you have locked in the market, and what it has paid you.").arg(marketName) : qsTr("Markets this account curates.")
 
     function addStake() {
         ask({
@@ -37,6 +37,19 @@ CuratePage {
         })
     }
 
+    // ── What is waiting, first ──────────────────────────────────────────
+    CuratePendingCard {
+        objectName: "stakeChanges"
+        hideWhenEmpty: true
+        client: page.client
+        market: page.market
+        curatorReason: page.curatorReason
+        kinds: ["Unstake"]
+        title: qsTr("Withdrawals waiting on the timelock")
+        subtitle: qsTr("A withdrawal is proposed now and can be executed once its timelock has passed; the minimum is checked again then.")
+        onAct: spec => page.ask(spec)
+    }
+
     // ── Stake ───────────────────────────────────────────────────────────
     Card {
         objectName: "stakeCard"
@@ -49,19 +62,12 @@ CuratePage {
             label: qsTr("Stake")
             value: page.market ? page.client.collateral(page.market, page.market.stake_index, page.market.stake) : ""
             help: page.market ? qsTr("Minimum %1 of supply (set under Parameters).").arg(Z.bps(page.market.params.min_stake_bps)) : ""
-            pendingText: {
-                if (!page.market) return ""
-                const found = C.pending(page.market, page.client.now).filter(p => p.kind === "Unstake" && p.state !== "expired")
-                return found.map(p => qsTr("Pending: withdraw %1 (change #%2), %3.").arg(page.client.collateral(page.market, page.market.stake_index, Z.body(p.change).amount)).arg(p.id)
-                                      .arg(p.state === "due" ? qsTr("due now") : qsTr("effective %1").arg(C.whenWithin(p.executableAt, page.client.now)))).join(" ")
-            }
             showEdit: true
             actionText: qsTr("Add stake")
-            editReason: page.curatorReason
+            sharedReason: page.curatorReason
             showAlso: true
             alsoText: qsTr("Withdraw")
-            alsoReason: page.curatorReason !== "" ? page.curatorReason
-                      : page.market && Z.num(page.market.stake) === 0 ? qsTr("There is no stake to withdraw.") : ""
+            alsoReason: page.market && Z.num(page.market.stake) === 0 ? qsTr("There is no stake to withdraw.") : ""
             onEdit: page.addStake()
             onAlso: page.unstake()
         }
@@ -74,20 +80,8 @@ CuratePage {
                  : s.state === "noprice" ? qsTr("No price for the stake's token: the minimum cannot be checked, so a withdrawal waits for one")
                  : s.state === "ok" ? qsTr("Yes: %1 of the %2 needed for the supply. Only what is above that may be withdrawn.").arg(page.client.collateral(page.market, page.market.stake_index, s.have)).arg(page.client.collateral(page.market, page.market.stake_index, s.needed))
                  : qsTr("No: %1 of %2. The market takes no deposits until it is added to, and none may be withdrawn.").arg(page.client.collateral(page.market, page.market.stake_index, s.have)).arg(page.client.collateral(page.market, page.market.stake_index, s.needed))
-            tone: !s ? "" : s.state === "ok" || s.state === "none" ? "ok" : s.state === "short" ? "bad" : "wait"
+            tone: !s ? "" : s.state === "short" ? "bad" : s.state === "noprice" ? "wait" : ""
         }
-    }
-
-    CuratePendingCard {
-        objectName: "stakeChanges"
-        visible: page.market !== null
-        client: page.client
-        market: page.market
-        curatorReason: page.curatorReason
-        kinds: ["Unstake"]
-        title: qsTr("Withdrawals on the timelock")
-        subtitle: qsTr("A withdrawal is proposed now and executes from when its timelock has passed; the program checks the minimum again then.")
-        onAct: spec => page.ask(spec)
     }
 
     // ── Fees ────────────────────────────────────────────────────────────
@@ -95,7 +89,7 @@ CuratePage {
         objectName: "feesCard"
         visible: page.market !== null
         title: qsTr("Fees earned")
-        subtitle: qsTr("The curator fee, %1 of each deposit's value, comes out of the depositor's bond and is paid to your account when the deposit is minted.").arg(page.market ? Z.bps(page.market.params.curator_fee_bps) : "")
+        subtitle: page.market ? qsTr("The curator fee is %1 of each deposit's value. It is paid straight to your account when the deposit is minted, so no balance builds up in the market to withdraw.").arg(Z.bps(page.market.params.curator_fee_bps)) : ""
 
         LogosText {
             visible: page.fees.length === 0
@@ -109,17 +103,8 @@ CuratePage {
                 objectName: "fees_" + modelData.index
                 label: page.client.collateralName(page.market, modelData.index)
                 value: page.client.collateral(page.market, modelData.index, modelData.amount)
-                help: qsTr("From %1 minted deposits. Already in your account.").arg(modelData.deposits)
+                help: Z.num(modelData.deposits) === 1 ? qsTr("From 1 minted deposit.") : qsTr("From %1 minted deposits.").arg(modelData.deposits)
             }
-        }
-        EditRow {
-            objectName: "withdrawFees"
-            label: qsTr("Withdraw fees")
-            value: qsTr("Nothing to withdraw")
-            help: qsTr("Fees are paid straight to your account at each mint, so no balance builds up in the market.")
-            showEdit: true
-            actionText: qsTr("Withdraw fees")
-            editReason: qsTr("The program pays each fee to your account when its deposit is minted, so there is no earned balance left in the market to withdraw.")
         }
     }
 }

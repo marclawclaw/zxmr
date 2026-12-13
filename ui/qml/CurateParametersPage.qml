@@ -15,10 +15,10 @@ import "Curate.js" as C
 CuratePage {
     id: page
 
-    title: market ? qsTr("Parameters · market %1").arg(market.id) : qsTr("Parameters")
-    subtitle: market ? (canAct ? qsTr("The market's rules and collateral. What you change is signed by %1; changes that raise risk wait out the market's %2 timelock before they take effect.")
-                                     .arg(Z.short(client.account)).arg(Z.duration(market.params.timelock))
-                               : qsTr("The market's rules and collateral, as the program holds them."))
+    title: qsTr("Parameters")
+    subtitle: market ? (canAct ? qsTr("%1: its rules and collateral. Changes that raise risk wait out the market's %2 timelock before they take effect.")
+                                     .arg(marketName).arg(Z.duration(market.params.timelock))
+                               : qsTr("%1: its rules and collateral, as the market holds them.").arg(marketName))
                      : qsTr("Markets this account curates.")
 
     // The pending SetParams for a parameter, in words.
@@ -26,8 +26,8 @@ CuratePage {
         const p = C.pendingParam(market, f.key, client.now)
         if (!p) return ""
         return p.state === "due"
-            ? qsTr("Pending: %1 (change #%2), due now. Anyone may execute it until %3.").arg(C.paramText(f, p.value)).arg(p.id).arg(C.whenText(p.expiresAt))
-            : qsTr("Pending: %1 (change #%2), effective %3.").arg(C.paramText(f, p.value)).arg(p.id).arg(C.whenWithin(p.executableAt, client.now))
+            ? qsTr("Pending: %1, due now. Anyone may execute it until %2.").arg(C.paramText(f, p.value)).arg(C.whenText(p.expiresAt))
+            : qsTr("Pending: %1, effective %2.").arg(C.paramText(f, p.value)).arg(C.whenWithin(p.executableAt, client.now))
     }
 
     function editParam(f) {
@@ -76,39 +76,63 @@ CuratePage {
         })
     }
 
+    // ── What is waiting, first ──────────────────────────────────────────
+    CuratePendingCard {
+        objectName: "marketChanges"
+        hideWhenEmpty: true
+        client: page.client
+        market: page.market
+        curatorReason: page.curatorReason
+        kinds: ["SetParams", "ListCollateral", "SetFeed"]
+        title: qsTr("Waiting on the timelock")
+        subtitle: qsTr("Proposed, not applied. Your node executes each when it is due; it expires a timelock later if nobody does. Approvals of operators are on the Operators page, stake withdrawals on Balances.")
+        onAct: spec => page.ask(spec)
+    }
+
     // ── Rules ───────────────────────────────────────────────────────────
     Card {
         objectName: "rulesCard"
         visible: page.market !== null
         title: qsTr("Rules")
-        subtitle: page.market ? qsTr("Your changes to the rules wait out the market's timelock of %1, so holders and operators can leave first; raising the stake minimum applies at once. A change shows as pending until it executes.").arg(Z.duration(page.market.params.timelock)) : ""
+        subtitle: page.market ? qsTr("A change waits out the market's timelock of %1, so holders and operators can leave first; raising the stake minimum applies at once. Open a group to edit its rules.").arg(Z.duration(page.market.params.timelock)) : ""
 
         Repeater {
             model: page.market ? C.PARAMS : []
             delegate: ColumnLayout {
                 id: group
                 required property var modelData
+                readonly property alias details: gd
                 Layout.fillWidth: true
-                spacing: Theme.spacing.medium
-                LogosText {
-                    text: group.modelData.group
-                    font.weight: Theme.typography.weightBold
-                    color: Theme.palette.textSecondary
-                }
-                Repeater {
-                    model: group.modelData.items
-                    delegate: EditRow {
-                        id: prow
-                        required property var modelData
-                        objectName: "param_" + modelData.key
-                        label: modelData.label
-                        value: C.paramText(modelData, page.market.params[modelData.key])
-                        help: modelData.help
-                        pendingText: page.pendingLine(modelData)
-                        showEdit: true
-                        editReason: page.curatorReason
-                        onEdit: page.editParam(modelData)
+                spacing: Theme.spacing.small
+                Details {
+                    id: gd
+                    objectName: "group_" + group.modelData.items[0].key
+                    title: group.modelData.group + "  (" + group.modelData.items.length + ")"
+                    Repeater {
+                        model: group.modelData.items
+                        delegate: EditRow {
+                            id: prow
+                            required property var modelData
+                            objectName: "param_" + modelData.key
+                            label: modelData.label
+                            value: C.paramText(modelData, page.market.params[modelData.key])
+                            help: modelData.help
+                            pendingText: page.pendingLine(modelData)
+                            showEdit: true
+                            sharedReason: page.curatorReason
+                            onEdit: page.editParam(modelData)
+                        }
                     }
+                }
+                // What the group holds, while it is closed.
+                LogosText {
+                    objectName: "groupSummary"
+                    Layout.fillWidth: true
+                    visible: !gd.expanded
+                    text: group.modelData.items.map(f => f.label + " " + C.paramText(f, page.market.params[f.key])).join("  ·  ")
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
                 }
             }
         }
@@ -119,12 +143,12 @@ CuratePage {
         objectName: "collateralCard"
         visible: page.market !== null
         title: qsTr("Collateral")
-        subtitle: qsTr("The tokens vaults may post, each with its price feed and ratios. A listing's ratios are fixed once it is listed: to change them, retire the listing and list the token again with new ratios.")
+        subtitle: qsTr("The tokens vaults may post, each with its price feed and ratios. A listing's ratios are fixed: to change them, retire the listing and list the token again.")
         trailing: ActionButton {
             objectName: "listToken"
             text: qsTr("List a token")
-            reason: page.curatorReason !== "" ? page.curatorReason
-                  : page.market && page.market.collaterals.length >= C.MAX_COLLATERALS ? qsTr("The market lists %1 tokens, the most it may.").arg(C.MAX_COLLATERALS) : ""
+            sharedReason: page.curatorReason
+            reason: page.market && page.market.collaterals.length >= C.MAX_COLLATERALS ? qsTr("The market lists %1 tokens, the most it may.").arg(C.MAX_COLLATERALS) : ""
             onClicked: page.listToken()
         }
 
@@ -145,32 +169,18 @@ CuratePage {
                 help: qsTr("Price: %1 · feed %2 · %3 vaults").arg(page.priceText(modelData)).arg(Z.short(c.spec.feed))
                       .arg(page.vaults.filter(v => Z.num(v.collateral_index) === crow.modelData && Z.tag(v.status) === "Active").length)
                       + (c.retired ? qsTr(" · takes no new deposits or vaults") : "")
-                pendingText: feedChange === null ? "" : qsTr("Pending: price feed %1 (change #%2), %3.").arg(Z.short(Z.body(feedChange.change).feed)).arg(feedChange.id)
+                pendingText: feedChange === null ? "" : qsTr("Pending: price feed %1, %2.").arg(Z.short(Z.body(feedChange.change).feed))
                                  .arg(feedChange.state === "due" ? qsTr("due now") : qsTr("effective %1").arg(C.whenWithin(feedChange.executableAt, page.client.now)))
                 showEdit: true
                 actionText: qsTr("Change feed")
-                editReason: page.curatorReason
+                sharedReason: page.curatorReason
                 showAlso: true
                 alsoText: qsTr("Retire")
-                alsoReason: page.curatorReason !== "" ? page.curatorReason
-                          : c.retired ? qsTr("Already retired.")
+                alsoReason: c.retired ? qsTr("Already retired.")
                           : isStake ? qsTr("The stake's token cannot be retired: the stake is held in it.") : ""
                 onEdit: page.changeFeed(modelData)
                 onAlso: page.retire(modelData)
             }
         }
-    }
-
-    // ── Changes on the timelock ─────────────────────────────────────────
-    CuratePendingCard {
-        objectName: "marketChanges"
-        visible: page.market !== null
-        client: page.client
-        market: page.market
-        curatorReason: page.curatorReason
-        kinds: ["SetParams", "ListCollateral", "SetFeed"]
-        title: qsTr("Changes on the timelock")
-        subtitle: qsTr("Proposed, not applied. Your node executes each when it is due; it expires a timelock later if nobody does. Approvals are on the Operators page, stake withdrawals on Balances.")
-        onAct: spec => page.ask(spec)
     }
 }

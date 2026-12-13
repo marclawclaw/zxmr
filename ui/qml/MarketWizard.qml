@@ -10,7 +10,8 @@ import "Curate.js" as C
 // Open a market, in three steps and a review:
 //   1 Collaterals: each a token (TokenField) and the price feed that prices XMR in it,
 //     which collateral holds the first-loss stake, the attestation the market trusts;
-//   2 Rates and fees: each collateral's ratios and the market's parameters, prefilled;
+//   2 Rates and fees: a summary of each collateral's ratios and the market's parameters,
+//     prefilled, with "Change" to edit them;
 //   3 The first-loss stake and the attestation's exposure cap, with what they come to
 //     in XMR and in the collateral at the stake token's feed price;
 //   Review: what will be sent (zxmr_module.create_token, then open_market), and Send.
@@ -40,6 +41,8 @@ LogosDialog {
     property string sentNote: ""
     property var frozen: null
     property var rowIds: []
+    // Step 2 shows its fields (Change), not only the summary.
+    property bool editRules: false
 
     readonly property var attestation: client.attestation
     readonly property var attCheck: client.attestationCheck
@@ -68,6 +71,8 @@ LogosDialog {
     readonly property alias backButton: back
     readonly property alias sendButton: send
     readonly property alias resetButton: reset
+    readonly property alias discardButton: discard
+    readonly property alias moreButton: more
     readonly property alias reasonItem: reasonText
     readonly property alias summaryItem: summaryView
 
@@ -82,7 +87,17 @@ LogosDialog {
         return d
     }
 
+    // The person asked for a price feed to be made: the draft stays where it is.
+    signal oracleRequested()
+
+    function createFeed() {
+        close()
+        oracleRequested()
+    }
+
     function begin() {
+        editRules = false
+        if (!client.walletAccountsRead) client.readWalletAccounts()
         if (!client.marketDraft) client.marketDraft = C.wizardDraft()
         draft = client.marketDraft
         step = Math.min(draft.step || 0, 2)
@@ -142,6 +157,7 @@ LogosDialog {
     }
     function resetStep() {
         C.wizardReset(draft, step)
+        editRules = false
         touched = ({})
         tried = false
         syncRows()
@@ -251,6 +267,61 @@ LogosDialog {
         return qsTr("At the minimum stake of %1 of the supply, it covers up to %2 of zXMR.").arg(Z.bps(bps)).arg(C.approxXmr(C.quoteToXmr(base, p) * 10000 / bps))
     }
 
+    // What this account holds of the stake token, `{ raw, text }`, when the app can read it:
+    // LGO from the wallet, a token a market lists from that market's collateral read.
+    function stakeBalance() {
+        rev
+        const ts = Z.tokenState(stakeRow().kind, stakeRow().address, stakeRow().info, stakeRow().infoError)
+        if (ts.id === "") return null
+        const meta = ts.meta || client.tokenOf(ts.id)
+        if (ts.id === Z.NATIVE_TOKEN) {
+            for (const a of client.walletAccounts)
+                if (a.id === Z.hex(client.account) && a.balance !== "") return { raw: a.balance, text: Z.amount(a.balance, meta) }
+            return null
+        }
+        for (const m of client.markets)
+            for (let i = 0; i < m.collaterals.length; ++i) {
+                const c = client.collaterals[Z.num(m.id) + "/" + i]
+                if (c && !m.collaterals[i].retired && Z.hex(m.collaterals[i].spec.token) === ts.id) return { raw: String(c.balance), text: Z.amount(c.balance, meta) }
+            }
+        return null
+    }
+    function stakeBalanceLine() {
+        const b = stakeBalance()
+        return b ? qsTr("Your balance: %1.").arg(b.text) : ""
+    }
+    function stakeOverBalance() {
+        const b = stakeBalance()
+        const base = C.parseUnits(draft.stake, stakeMeta())
+        return b !== null && base !== null && C.cmpDec(base, b.raw) > 0
+    }
+    // A stake that covers the whole exposure cap at the market's minimum stake, at the feed's price.
+    function suggestedStake() {
+        rev
+        const cap = String(draft.cap || "").trim()
+        const p = stakePrice()
+        let bps = null
+        for (const g of C.PARAMS) for (const f of g.items) if (f.key === "min_stake_bps") { const r = C.parseParam(f, draft.params[f.key]); if (r.error === undefined) bps = Number(r.value) }
+        if (cap === "" || Z.parseXmr(cap) === null || p === null || !bps) return ""
+        return qsTr("Suggested: about %1 covers the minimum stake of %2 for the whole exposure cap.")
+            .arg(C.approxUnits(C.xmrToQuote(cap, p) * bps / 10000, stakeMeta())).arg(Z.bps(bps))
+    }
+    // The rules of step 2 in words: each collateral's ratios, then each group of parameters.
+    function rulesSummary() {
+        rev
+        if (!draft) return []
+        const out = draft.rows.map((r, i) => qsTr("Collateral %1 (%2): secure at %3%, liquidated below %4%")
+            .arg(i + 1).arg(Z.tokenState(r.kind, r.address, r.info, r.infoError).display || qsTr("no token yet")).arg(r.secure).arg(r.liq))
+        for (const g of C.PARAMS) {
+            const parts = g.items.map(f => {
+                const parsed = C.parseParam(f, draft.params[f.key])
+                return f.label + " " + (parsed.error === undefined ? C.paramText(f, parsed.value) : draft.params[f.key])
+            })
+            out.push(g.group + ": " + parts.join(", "))
+        }
+        return out
+    }
+
     title: qsTr("Open a market · %1").arg(stepName)
     preferredWidth: 640
     fullPage: true
@@ -258,17 +329,52 @@ LogosDialog {
     body: ColumnLayout {
         spacing: Theme.spacing.medium
 
-        // Where the person is.
-        LogosText {
+        // Where the person is: three steps, the review being the end of the third.
+        RowLayout {
             objectName: "wizSteps"
             Layout.fillWidth: true
             visible: wiz.step < 4
-            text: {
-                const names = C.WIZARD_STEPS.concat([qsTr("Review")])
-                return names.map((n, i) => (i === wiz.step ? "● " : i < wiz.step ? "✓ " : "○ ") + (i + 1) + " " + n).join("    ")
+            spacing: Theme.spacing.small
+            Repeater {
+                model: C.WIZARD_STEPS
+                delegate: RowLayout {
+                    id: stepItem
+                    required property string modelData
+                    required property int index
+                    readonly property bool done: index < wiz.step
+                    readonly property bool current: index === wiz.step
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.small
+                    Rectangle {
+                        Layout.preferredWidth: 24
+                        Layout.preferredHeight: 24
+                        radius: 12
+                        color: stepItem.current ? Theme.palette.primary : "transparent"
+                        border.width: stepItem.current ? 0 : Theme.size.borderWidth
+                        border.color: stepItem.done ? Theme.palette.success : Theme.palette.borderTertiary
+                        LogosText {
+                            anchors.centerIn: parent
+                            text: stepItem.done ? "✓" : String(stepItem.index + 1)
+                            color: stepItem.current ? Theme.palette.primaryForeground : stepItem.done ? Theme.palette.success : Theme.palette.textTertiary
+                            font.pixelSize: Theme.typography.secondaryText
+                        }
+                    }
+                    LogosText {
+                        text: stepItem.modelData
+                        color: stepItem.current ? Theme.palette.text : Theme.palette.textSecondary
+                        font.weight: stepItem.current ? Theme.typography.weightMedium : Theme.typography.weightRegular
+                        font.pixelSize: Theme.typography.secondaryText
+                        elide: Text.ElideRight
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        visible: stepItem.index < C.WIZARD_STEPS.length - 1
+                        Layout.minimumWidth: 8
+                        height: 1
+                        color: stepItem.done ? Theme.palette.success : Theme.palette.borderHairline
+                    }
+                }
             }
-            color: Theme.palette.textSecondary
-            wrapMode: Text.Wrap
         }
         LogosText {
             Layout.fillWidth: true
@@ -345,6 +451,7 @@ LogosDialog {
                         objectName: "wizFeed" + rowItem.n
                         Layout.fillWidth: true
                         readonly property var options: { wiz.rev; return rowItem.r ? wiz.feedOptions(rowItem.r) : [] }
+                        readonly property bool noFeeds: options.length <= 1
                         model: options
                         textRole: "label"
                         currentIndex: {
@@ -378,9 +485,19 @@ LogosDialog {
                         font.pixelSize: Theme.typography.secondaryText
                         wrapMode: Text.Wrap
                     }
+                    Reason {
+                        objectName: "wizNoFeed" + rowItem.n
+                        Layout.fillWidth: true
+                        readonly property var ts: { wiz.rev; return rowItem.r ? Z.tokenState(rowItem.r.kind, rowItem.r.address, rowItem.r.info, rowItem.r.infoError) : null }
+                        readonly property bool none: ts !== null && ts.id !== "" && Z.feedsFor(wiz.client.oracle, ts.id).length === 0
+                        text: none ? qsTr("No price feed values XMR in this token yet. Your entries are kept while you make one.") : ""
+                        linkText: none ? qsTr("Create a feed on Relay → Oracle ›") : ""
+                        onLinked: wiz.createFeed()
+                    }
                     LogosText {
                         Layout.fillWidth: true
-                        text: qsTr("Only feeds of XMR in this token are listed (compared by the token's account, not its name). The program checks the pick too.")
+                        visible: !feedBox.noFeeds
+                        text: qsTr("Only feeds of XMR in this token are listed.")
                         color: Theme.palette.textTertiary
                         font.pixelSize: Theme.typography.secondaryText
                         wrapMode: Text.Wrap
@@ -481,73 +598,104 @@ LogosDialog {
             visible: wiz.step === 1 && wiz.draft !== null
             spacing: Theme.spacing.small
 
-            Repeater {
-                model: wiz.rowIds
-                delegate: ColumnLayout {
-                    id: ratio
-                    required property int modelData
-                    required property int index
-                    readonly property var r: wiz.draft ? wiz.row(modelData) : null
-                    Layout.fillWidth: true
-                    spacing: Theme.spacing.small
-                    LogosText {
+            // What the market starts with: the usual defaults unless changed.
+            ColumnLayout {
+                objectName: "wizRulesSummary"
+                Layout.fillWidth: true
+                visible: !wiz.editRules && wiz.problems.length === 0
+                spacing: Theme.spacing.small
+                Repeater {
+                    model: wiz.step === 1 ? wiz.rulesSummary() : []
+                    delegate: LogosText {
+                        required property string modelData
                         Layout.fillWidth: true
-                        Layout.topMargin: Theme.spacing.small
-                        text: { wiz.rev; return qsTr("Collateral %1 · %2").arg(ratio.index + 1).arg(ratio.r ? Z.tokenState(ratio.r.kind, ratio.r.address, ratio.r.info, ratio.r.infoError).display : "") }
-                        font.weight: Theme.typography.weightBold
-                    }
-                    WizField {
-                        objectName: "wizSecure" + ratio.index
-                        label: qsTr("Secure ratio"); suffix: "%"
-                        help: qsTr("An operator must keep its collateral at this share of the value it may owe (at the feed's price) to take new deposits. At least the liquidation ratio.")
-                        text: { wiz.rev; return ratio.r ? ratio.r.secure : "" }
-                        message: wiz.message("secure" + ratio.modelData)
-                        onEdited: t => { ratio.r.secure = t; wiz.changed() }
-                        onBlurred: wiz.touch("secure" + ratio.modelData)
-                    }
-                    WizField {
-                        objectName: "wizLiq" + ratio.index
-                        label: qsTr("Liquidation ratio"); suffix: "%"
-                        help: qsTr("Below this share of the value it owes, a vault is flagged and, after the liquidation delay, liquidated.")
-                        text: { wiz.rev; return ratio.r ? ratio.r.liq : "" }
-                        message: wiz.message("liq" + ratio.modelData)
-                        onEdited: t => { ratio.r.liq = t; wiz.changed() }
-                        onBlurred: wiz.touch("liq" + ratio.modelData)
+                        text: modelData
+                        color: Theme.palette.textSecondary
+                        wrapMode: Text.Wrap
                     }
                 }
             }
-
-            Repeater {
-                model: C.PARAMS
-                delegate: ColumnLayout {
-                    id: group
-                    required property var modelData
-                    Layout.fillWidth: true
-                    spacing: Theme.spacing.small
-                    LogosText { Layout.topMargin: Theme.spacing.small; text: group.modelData.group; font.weight: Theme.typography.weightBold }
-                    Repeater {
-                        model: group.modelData.items
-                        delegate: WizField {
-                            required property var modelData
-                            objectName: "wiz_p_" + modelData.key
-                            label: modelData.label
-                            suffix: C.paramSuffix(modelData)
-                            help: modelData.help
-                            text: { wiz.rev; return wiz.draft ? wiz.draft.params[modelData.key] : "" }
-                            message: wiz.message("p_" + modelData.key)
-                            onEdited: t => { wiz.draft.params[modelData.key] = t; wiz.changed() }
-                            onBlurred: wiz.touch("p_" + modelData.key)
+            ActionRow {
+                visible: !wiz.editRules && wiz.problems.length === 0
+                ActionButton {
+                    objectName: "wizChange"
+                    text: qsTr("Change")
+                    onClicked: wiz.editRules = true
+                }
+            }
+            ColumnLayout {
+                objectName: "wizRulesFields"
+                Layout.fillWidth: true
+                spacing: Theme.spacing.small
+                visible: wiz.editRules || wiz.problems.length > 0
+                Repeater {
+                    model: wiz.rowIds
+                    delegate: ColumnLayout {
+                        id: ratio
+                        required property int modelData
+                        required property int index
+                        readonly property var r: wiz.draft ? wiz.row(modelData) : null
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosText {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Theme.spacing.small
+                            text: { wiz.rev; return qsTr("Collateral %1 · %2").arg(ratio.index + 1).arg(ratio.r ? Z.tokenState(ratio.r.kind, ratio.r.address, ratio.r.info, ratio.r.infoError).display : "") }
+                            font.weight: Theme.typography.weightBold
+                        }
+                        WizField {
+                            objectName: "wizSecure" + ratio.index
+                            label: qsTr("Secure ratio"); suffix: "%"
+                            help: qsTr("An operator must keep its collateral at this share of the value it may owe (at the feed's price) to take new deposits. At least the liquidation ratio.")
+                            text: { wiz.rev; return ratio.r ? ratio.r.secure : "" }
+                            message: wiz.message("secure" + ratio.modelData)
+                            onEdited: t => { ratio.r.secure = t; wiz.changed() }
+                            onBlurred: wiz.touch("secure" + ratio.modelData)
+                        }
+                        WizField {
+                            objectName: "wizLiq" + ratio.index
+                            label: qsTr("Liquidation ratio"); suffix: "%"
+                            help: qsTr("Below this share of the value it owes, a vault is flagged and, after the liquidation delay, liquidated.")
+                            text: { wiz.rev; return ratio.r ? ratio.r.liq : "" }
+                            message: wiz.message("liq" + ratio.modelData)
+                            onEdited: t => { ratio.r.liq = t; wiz.changed() }
+                            onBlurred: wiz.touch("liq" + ratio.modelData)
                         }
                     }
                 }
-            }
-            LogosText {
-                objectName: "wizParamsProblem"
-                Layout.fillWidth: true
-                visible: text !== ""
-                text: wiz.message("params")
-                color: Theme.palette.error
-                wrapMode: Text.Wrap
+
+                Repeater {
+                    model: C.PARAMS
+                    delegate: ColumnLayout {
+                        id: group
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosText { Layout.topMargin: Theme.spacing.small; text: group.modelData.group; font.weight: Theme.typography.weightBold }
+                        Repeater {
+                            model: group.modelData.items
+                            delegate: WizField {
+                                required property var modelData
+                                objectName: "wiz_p_" + modelData.key
+                                label: modelData.label
+                                suffix: C.paramSuffix(modelData)
+                                help: modelData.help
+                                text: { wiz.rev; return wiz.draft ? wiz.draft.params[modelData.key] : "" }
+                                message: wiz.message("p_" + modelData.key)
+                                onEdited: t => { wiz.draft.params[modelData.key] = t; wiz.changed() }
+                                onBlurred: wiz.touch("p_" + modelData.key)
+                            }
+                        }
+                    }
+                }
+                LogosText {
+                    objectName: "wizParamsProblem"
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    text: wiz.message("params")
+                    color: Theme.palette.error
+                    wrapMode: Text.Wrap
+                }
             }
         }
 
@@ -567,6 +715,22 @@ LogosDialog {
                 message: wiz.message("stake")
                 onEdited: t => { wiz.draft.stake = t; wiz.changed() }
                 onBlurred: wiz.touch("stake")
+            }
+            LogosText {
+                objectName: "wizStakeBalance"
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: wiz.draft ? wiz.stakeBalanceLine() + (wiz.stakeOverBalance() ? " " + qsTr("That is more than you hold.") : "") : ""
+                color: wiz.draft && wiz.stakeOverBalance() ? Theme.palette.warning : Theme.palette.textSecondary
+                wrapMode: Text.Wrap
+            }
+            LogosText {
+                objectName: "wizStakeSuggested"
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: wiz.draft ? wiz.suggestedStake() : ""
+                color: Theme.palette.textSecondary
+                wrapMode: Text.Wrap
             }
             LogosText {
                 objectName: "wizStakeXmr"
@@ -655,26 +819,35 @@ LogosDialog {
             onClicked: wiz.close()
         },
         LogosButton {
-            id: discard
-            objectName: "wizDiscard"
-            visible: wiz.step < 4
-            text: qsTr("Discard draft")
-            onClicked: wiz.discard()
-        },
-        LogosButton {
-            id: reset
-            objectName: "wizReset"
-            visible: wiz.step < 3
-            text: qsTr("Reset to defaults")
-            onClicked: wiz.resetStep()
-        },
-        LogosButton {
             id: back
             objectName: "wizBack"
             visible: wiz.step >= 1 && wiz.step <= 3
             enabled: !wiz.sending
             text: qsTr("Back")
             onClicked: wiz.go(wiz.step - 1)
+        },
+        LogosButton {
+            id: more
+            objectName: "wizMore"
+            visible: wiz.step < 4
+            text: qsTr("More ⌄")
+            onClicked: moreMenu.popupUnder(more)
+            LogosMenu {
+                id: moreMenu
+                LogosMenuItem {
+                    id: reset
+                    objectName: "wizReset"
+                    text: qsTr("Reset this step to defaults")
+                    enabled: wiz.step < 3
+                    onTriggered: wiz.resetStep()
+                }
+                LogosMenuItem {
+                    id: discard
+                    objectName: "wizDiscard"
+                    text: qsTr("Discard the draft")
+                    onTriggered: wiz.discard()
+                }
+            }
         }
     ]
     rightActions: [
@@ -706,7 +879,7 @@ LogosDialog {
             visible: wiz.step === 3
             variant: LogosButton.Variant.Primary
             enabled: wiz.frozen !== null && wiz.frozen.error === undefined && !wiz.sending
-            text: wiz.sending ? qsTr("Sending…") : qsTr("Send")
+            text: wiz.sending ? qsTr("Opening…") : qsTr("Open a market")
             onClicked: wiz.sendNow()
         },
         LogosButton {

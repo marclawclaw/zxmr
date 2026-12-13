@@ -14,7 +14,8 @@ import "Curate.js" as C
 //
 // `begin(spec)` opens it: `{ title, intro, fields: [{ key, label, value,
 // suffix, hint, options: [{ value, label }] } or { heading }], plan: (values, env, extra) => plan,
-// resolve: (values, done(err, extra)) }` (a field with `options` is chosen from them), the plan being one of Curate.js's
+// resolve: (values, done(err, extra)) }` (a field with `options` is chosen from them; with `other: "Another … (paste it)"` too,
+// the last choice, which opens the text field for a value that is not listed), the plan being one of Curate.js's
 // (or `{ error }` while the input is not an instruction). A spec with
 // `resolve` asks for something first when Review is pressed (the attestation's
 // config hash, say) and gives it to `plan` as `extra`.
@@ -144,19 +145,27 @@ LogosDialog {
                 LogosText { visible: f.modelData.heading === undefined; text: f.modelData.label === undefined ? "" : f.modelData.suffix ? f.modelData.label + " (" + f.modelData.suffix + ")" : f.modelData.label; color: Theme.palette.textSecondary }
                 // A field with options is chosen from them; the text field under it holds the value.
                 readonly property var options: f.modelData.optionsFor !== undefined ? f.modelData.optionsFor(dlg.values) : f.modelData.options !== undefined ? f.modelData.options : []
-                readonly property bool picks: options.length > 0
+                readonly property bool hasOther: f.modelData.other !== undefined
+                readonly property bool picks: options.length > 0 || hasOther
+                // The last choice, "Another …", was taken: the value is typed.
+                property bool pasting: false
+                readonly property var choices: hasOther ? options.concat([{ value: "", label: f.modelData.other, other: true }]) : options
                 LogosComboBox {
                     id: choice
                     objectName: "choice_" + f.key
                     visible: f.picks
                     Layout.fillWidth: true
-                    model: f.options
+                    model: f.choices
                     textRole: "label"
                     currentIndex: {
+                        if (f.pasting) return f.choices.length - 1
                         for (let i = 0; i < f.options.length; ++i) if (f.options[i].value === input.text) return i
                         return -1
                     }
-                    onActivated: index => input.text = f.options[index].value
+                    onActivated: index => {
+                        f.pasting = f.choices[index].other === true
+                        input.text = f.pasting ? "" : f.choices[index].value
+                    }
                     ErrorFrame { active: dlg.tried && dlg.plan !== null && dlg.plan.error !== undefined && dlg.plan.field === f.key }
                 }
                 // A token is chosen with its details loaded (TokenField): the field under
@@ -180,7 +189,7 @@ LogosDialog {
                 }
                 LogosTextField {
                     id: input
-                    visible: f.modelData.heading === undefined && !f.picks && !f.isToken
+                    visible: f.modelData.heading === undefined && (!f.picks || f.pasting) && !f.isToken
                     objectName: "field_" + f.key
                     Layout.fillWidth: true
                     placeholderText: f.modelData.placeholder || ""

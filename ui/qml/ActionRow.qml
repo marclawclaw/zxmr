@@ -27,6 +27,9 @@ ColumnLayout {
 
     property string reason: ""
     property string linkText: ""
+    // False where the page says the reason once itself: the buttons are still
+    // greyed out (and the tooltip says why), the sentence is not repeated here.
+    property bool showReason: true
     default property alias buttons: flow.data
     readonly property alias reasonLine: why
 
@@ -49,6 +52,7 @@ ColumnLayout {
         id: why
         objectName: root.objectName + "Reason"
         Layout.fillWidth: true
+        visible: root.showReason && root.reason !== ""
         text: root.reason
         linkText: root.linkText
         onLinked: root.linked()

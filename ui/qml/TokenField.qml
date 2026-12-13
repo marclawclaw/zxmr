@@ -6,11 +6,14 @@ import Logos.Controls
 
 import "Zxmr.js" as Z
 
-// Where a token is entered, anywhere in the app: a choice between LEZ's native
-// token ("LGO (native)": nobody types 64 zeros for it) and a token of the token
-// program, whose definition account is typed and whose details (`token_info`:
+// Where a token is entered, anywhere in the app: a list of the tokens the app
+// knows, by symbol (LEZ's native "LGO (native)" first, then every token a market
+// lists as collateral or the view has a symbol for; two tokens with one symbol
+// are told apart by their short id), and last "Another token (paste its
+// account)", whose definition account is typed and whose details (`token_info`:
 // name, decimals, total supply, authority) are loaded for a look before it is
-// relied on. An address that is not a token definition says so, clearly.
+// relied on. A known token's details are loaded as it is chosen. An address that
+// is not a token definition says so, clearly.
 //
 // Shared by every role: the market wizard, Curate's "list a token", the oracle's
 // "create a feed". It holds what was chosen in `kind`, `address` and `info`, so a
@@ -40,6 +43,41 @@ ColumnLayout {
     property string label: ""
     // The address field was left, or its text is not an account: show the message.
     property bool visited: false
+    // "Another token (paste its account)" was chosen.
+    property bool other: false
+
+    // The tokens the app knows, `[{ id, label }]`, the native one first.
+    readonly property var known: {
+        const metas = client.tokenMeta
+        const ids = [], seen = {}
+        const zx = {}
+        for (const m of client.markets) {
+            const t = client.tokenOfMarket(m.id)
+            if (t && t.definition) zx[Z.hex(t.definition)] = true
+        }
+        const add = token => {
+            const id = Z.hex(token)
+            if (!Z.isAccountId(id) || seen[id] || zx[id]) return
+            seen[id] = true
+            ids.push(id)
+        }
+        for (const m of client.markets) for (const c of m.collaterals) add(c.spec.token)
+        for (const k in metas) add(k)
+        const label = id => Z.tokenLabel(id, metas)
+        const names = {}
+        for (const id of ids) { const l = label(id); names[l] = (names[l] || 0) + 1 }
+        const rest = ids.filter(id => !Z.isNative(id)).map(id => ({ id: id, label: names[label(id)] > 1 ? label(id) + " · " + Z.short(id) : label(id) }))
+        rest.sort((a, b) => a.label < b.label ? -1 : a.label > b.label ? 1 : 0)
+        const lgo = { id: Z.NATIVE_TOKEN, label: Z.tokenLabel(Z.NATIVE_TOKEN, {}) }
+        return nativeAllowed ? [lgo].concat(rest) : rest
+    }
+    function knownAt(id) {
+        const a = Z.hex(id)
+        for (let i = 0; i < known.length; ++i) if (known[i].id === a) return i
+        return -1
+    }
+    // The address is typed, not chosen from the list.
+    readonly property bool typing: !native_ && (other || knownAt(address) < 0)
 
     readonly property bool native_: kind === 0
     readonly property var choice: Z.tokenState(kind, address, info, infoError)
@@ -86,6 +124,7 @@ ColumnLayout {
 
     function reset() {
         kind = 0
+        other = false
         addressField.text = ""
         info = null
         infoError = ""
@@ -112,17 +151,26 @@ ColumnLayout {
         id: kindBox
         objectName: root.objectName + "Kind"
         Layout.fillWidth: true
-        model: root.nativeAllowed ? [qsTr("LGO (native)"), qsTr("A token program token")] : [qsTr("A token program token")]
-        currentIndex: root.nativeAllowed ? root.kind : 0
+        model: root.known.map(t => t.label).concat([qsTr("Another token (paste its account)")])
+        currentIndex: root.typing ? root.known.length : root.native_ ? 0 : root.knownAt(root.address)
         onActivated: index => {
-            root.kind = root.nativeAllowed ? index : 1
+            if (index >= root.known.length) {
+                root.other = true
+                root.kind = 1
+                if (root.knownAt(root.address) >= 0) root.setAddress("")
+            } else {
+                root.other = false
+                const t = root.known[index]
+                if (t.id === Z.NATIVE_TOKEN) { root.kind = 0; root.setAddress("") }
+                else { root.kind = 1; root.setAddress(t.id) }
+            }
             root.edited()
         }
     }
 
     RowLayout {
         Layout.fillWidth: true
-        visible: !root.native_
+        visible: root.typing
         spacing: Theme.spacing.small
         LogosTextField {
             id: addressField
@@ -161,7 +209,7 @@ ColumnLayout {
     GridLayout {
         objectName: root.objectName + "Details"
         Layout.fillWidth: true
-        visible: root.native_ || root.loaded
+        visible: root.typing && root.loaded
         columns: 2
         columnSpacing: Theme.spacing.medium
         rowSpacing: 2
