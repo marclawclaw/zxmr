@@ -7,6 +7,7 @@
 #include <QString>
 
 #include "rep_zxmr_ui_source.h"
+#include "unlock_logic.h"
 #include "vault_logic.h"
 #include "logos_module_context.h"
 
@@ -34,6 +35,8 @@ public:
     void openVault(QString orderJson) override;
     void dismissVault() override;
     void readReserveBalance(QString wallet) override;
+    void checkLezWallet() override;
+    void unlockLezWallet(QString password) override;
     void callModule(QString callId, QString module, QString method, QString argsJson, int timeoutMs) override;
 
 protected:
@@ -71,6 +74,13 @@ private:
     zxmrvault::Order m_vault;
     QString m_vaultState;
     quint64 m_vaultFlow = 0;
+
+    // Unlocking the LEZ wallet (unlock_logic.h): the state, what failed, and the attempt's number.
+    void publishUnlock(const QString &state, const QString &error = QString());
+    void openLezWallet(quint64 flow, const zxmrunlock::Paths &paths, const QString &password, int attempt);
+    QString m_unlockState = QStringLiteral("idle");
+    QString m_unlockError;
+    quint64 m_unlockFlow = 0;
 
     Order m_order;
     QString m_step, m_state, m_requestId, m_txid, m_txKey;

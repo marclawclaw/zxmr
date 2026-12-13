@@ -3,11 +3,13 @@
 #include "logos_sdk.h"
 #include "pay_logic.h"
 #include "relay_logic.h"
+#include "unlock_logic.h"
 #include "vault_logic.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSettings>
 #include <QTimer>
 
 namespace {
@@ -26,6 +28,12 @@ constexpr int kProveMs = 600000;
 // A relayed call the view gives no deadline (0): a submission waits for its block, a proof for
 // the wallet and the node, a challenge for its bond.
 constexpr int kRelayUnboundedMs = 600000;
+// lez_core's first answer can be rejected while it learns this module's token: version() is asked
+// every 50 ms, up to 100 times (about 5 s), before open() is trusted. open() decrypts the storage
+// and connects to the sequencer.
+constexpr int kLezWarmupMs = 50;
+constexpr int kLezWarmupTries = 100;
+constexpr int kLezOpenMs = 120000;
 
 QJsonObject parse(const QString &v) { return QJsonDocument::fromJson(v.toUtf8()).object(); }
 
@@ -538,6 +546,83 @@ void ZxmrUiBackend::dismissVault()
 }
 
 // ── The view's calls to the core modules ─────────────────────────────────
+
+// ── Unlocking the LEZ wallet ─────────────────────────────────────────────
+
+namespace {
+
+zxmrunlock::Paths lezWalletPaths()
+{
+    QSettings settings(QString::fromLatin1(zxmrunlock::kOrganization), QString::fromLatin1(zxmrunlock::kApplication));
+    return zxmrunlock::savedPaths(settings);
+}
+
+}  // namespace
+
+void ZxmrUiBackend::publishUnlock(const QString &state, const QString &error)
+{
+    m_unlockState = state;
+    m_unlockError = error;
+    setUnlockJson(compact(zxmrunlock::status(state, error, lezWalletPaths())));
+}
+
+void ZxmrUiBackend::checkLezWallet()
+{
+    publishUnlock(m_unlockState, m_unlockError);
+}
+
+void ZxmrUiBackend::unlockLezWallet(QString password)
+{
+    if (m_unlockState == QStringLiteral("working")) return;
+    const zxmrunlock::Paths paths = lezWalletPaths();
+    const QString problem = zxmrunlock::problem(paths);
+    if (!problem.isEmpty()) {
+        publishUnlock(QStringLiteral("failed"), problem);
+        return;
+    }
+    if (!isContextReady()) {
+        publishUnlock(QStringLiteral("failed"), QStringLiteral("zXMR's backend is not connected yet: try again"));
+        return;
+    }
+    publishUnlock(QStringLiteral("working"));
+    openLezWallet(++m_unlockFlow, paths, password, 0);
+}
+
+// version() first: while lez_core has not settled its handshake with this module, a call is
+// rejected and answers a default, which for open() is 0, success. version() answers "" then, which
+// a real answer never is. force_rpc: the wallet reaches LEZ through its sequencer's RPC, as the LEZ
+// Wallet app opens it (lez_core without a sequencer of its own refuses otherwise). The password is
+// in this call only. Success is confirmed by the view's next read of LEZ.
+void ZxmrUiBackend::openLezWallet(quint64 flow, const zxmrunlock::Paths &paths, const QString &password, int attempt)
+{
+    modules().lez_core.versionAsyncResult(
+        [this, flow, paths, password, attempt](logos::AsyncResult<QString> version) {
+            if (flow != m_unlockFlow) return;
+            if (!version.ok() || version.value.trimmed().isEmpty()) {
+                if (attempt + 1 < kLezWarmupTries) {
+                    QTimer::singleShot(kLezWarmupMs, this, [this, flow, paths, password, attempt] {
+                        openLezWallet(flow, paths, password, attempt + 1);
+                    });
+                    return;
+                }
+                publishUnlock(QStringLiteral("failed"), QStringLiteral("LEZ isn't answering yet: try again in a moment"));
+                return;
+            }
+            modules().lez_core.openAsyncResult(
+                paths.config, paths.storage, password, true,
+                [this, flow](logos::AsyncResult<qint64> reply) {
+                    if (flow != m_unlockFlow) return;
+                    if (!reply.ok()) {
+                        publishUnlock(QStringLiteral("failed"), QStringLiteral("LEZ didn't answer: try again"));
+                        return;
+                    }
+                    const QString why = zxmrunlock::failure(reply.value);
+                    publishUnlock(why.isEmpty() ? QStringLiteral("ok") : QStringLiteral("failed"), why);
+                },
+                Timeout(kLezOpenMs));
+        },
+        Timeout(kRelayUnboundedMs));
+}
 
 void ZxmrUiBackend::answerLater(const QString &callId, const QString &payload)
 {
