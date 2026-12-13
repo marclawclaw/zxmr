@@ -13,7 +13,7 @@ import "Zxmr.js" as Z
 // removal) is offered here, for that account only, with a confirmation that
 // shows what is sent.
 Item {
-    id: view
+    id: root
 
     required property ZxmrClient client
 
@@ -37,6 +37,9 @@ Item {
     // out and why.
     readonly property var choices: curatesNone ? [] : mine.concat(client.markets.filter(m => !Z.sameAccount(m.curator, client.account)))
     readonly property var market: choices.length > 0 ? choices[Math.min(picked, choices.length - 1)] : null
+    // What the module says of the market (curate_view), for every page: null until its answer
+    // is in, and while it is another market's. Declared after the pages, so it goes last.
+    readonly property var marketView: market && viewQuery.result && Z.num(viewQuery.result.market) === Z.num(market.id) ? viewQuery.result : null
     readonly property alias dashboardPage: dashboardPage
     readonly property alias operatorsPage: operatorsPage
     readonly property alias parametersPage: parametersPage
@@ -44,56 +47,66 @@ Item {
 
     StackLayout {
         anchors.fill: parent
-        currentIndex: view.section
+        currentIndex: root.section
 
         CurateDashboardPage {
             id: dashboardPage
             objectName: "curateDashboardPage"
-            client: view.client
-            markets: view.choices
-            market: view.market
-            picked: view.picked
-            curatesNone: view.curatesNone
-            onMarketChosen: i => view.picked = i
-            onBrowseRequested: view.browse = true
-            onOpenMarketRequested: { view.dashboardRequested(); dashboardPage.openMarket() }
-            onOracleRequested: view.oracleRequested()
+            client: root.client
+            markets: root.choices
+            market: root.market
+            view: root.marketView
+            picked: root.picked
+            curatesNone: root.curatesNone
+            onMarketChosen: i => root.picked = i
+            onBrowseRequested: root.browse = true
+            onOpenMarketRequested: { root.dashboardRequested(); dashboardPage.openMarket() }
+            onOracleRequested: root.oracleRequested()
         }
         CurateOperatorsPage {
             id: operatorsPage
             objectName: "curateOperatorsPage"
-            client: view.client
-            markets: view.choices
-            market: view.market
-            picked: view.picked
-            curatesNone: view.curatesNone
-            onMarketChosen: i => view.picked = i
-            onBrowseRequested: view.browse = true
-            onOpenMarketRequested: { view.dashboardRequested(); dashboardPage.openMarket() }
+            client: root.client
+            markets: root.choices
+            market: root.market
+            view: root.marketView
+            picked: root.picked
+            curatesNone: root.curatesNone
+            onMarketChosen: i => root.picked = i
+            onBrowseRequested: root.browse = true
+            onOpenMarketRequested: { root.dashboardRequested(); dashboardPage.openMarket() }
         }
         CurateParametersPage {
             id: parametersPage
             objectName: "curateParametersPage"
-            client: view.client
-            markets: view.choices
-            market: view.market
-            picked: view.picked
-            curatesNone: view.curatesNone
-            onMarketChosen: i => view.picked = i
-            onBrowseRequested: view.browse = true
-            onOpenMarketRequested: { view.dashboardRequested(); dashboardPage.openMarket() }
+            client: root.client
+            markets: root.choices
+            market: root.market
+            view: root.marketView
+            picked: root.picked
+            curatesNone: root.curatesNone
+            onMarketChosen: i => root.picked = i
+            onBrowseRequested: root.browse = true
+            onOpenMarketRequested: { root.dashboardRequested(); dashboardPage.openMarket() }
         }
         CurateBalancesPage {
             id: balancesPage
             objectName: "curateBalancesPage"
-            client: view.client
-            markets: view.choices
-            market: view.market
-            picked: view.picked
-            curatesNone: view.curatesNone
-            onMarketChosen: i => view.picked = i
-            onBrowseRequested: view.browse = true
-            onOpenMarketRequested: { view.dashboardRequested(); dashboardPage.openMarket() }
+            client: root.client
+            markets: root.choices
+            market: root.market
+            view: root.marketView
+            picked: root.picked
+            curatesNone: root.curatesNone
+            onMarketChosen: i => root.picked = i
+            onBrowseRequested: root.browse = true
+            onOpenMarketRequested: { root.dashboardRequested(); dashboardPage.openMarket() }
         }
+    }
+
+    CurateQuery {
+        id: viewQuery
+        client: root.client
+        request: root.market ? { method: "curate_view", args: [root.market.id] } : null
     }
 }

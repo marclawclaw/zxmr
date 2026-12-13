@@ -5,7 +5,6 @@ import Logos.Theme
 import Logos.Controls
 
 import "Zxmr.js" as Z
-import "Curate.js" as C
 
 // A curator's action in two steps: a small form for the value (none for an
 // action with nothing to fill in), then a confirmation that says what the
@@ -13,12 +12,13 @@ import "Curate.js" as C
 // given. Nothing is sent before Send; the account that signs is the app's.
 //
 // `begin(spec)` opens it: `{ title, intro, fields: [{ key, label, value,
-// suffix, hint, options: [{ value, label }] } or { heading }], plan: (values, env, extra) => plan,
-// resolve: (values, done(err, extra)) }` (a field with `options` is chosen from them; with `other: "Another … (paste it)"` too,
-// the last choice, which opens the text field for a value that is not listed), the plan being one of Curate.js's
-// (or `{ error }` while the input is not an instruction). A spec with
-// `resolve` asks for something first when Review is pressed (the attestation's
-// config hash, say) and gives it to `plan` as `extra`.
+// suffix, hint, options: [{ value, label }] } or { heading }], request: (values) => ({ method, args }) }`
+// (a field with `options` is chosen from them; with `other: "Another … (paste it)"` too,
+// the last choice, which opens the text field for a value that is not listed). The
+// request is zxmr_module's `curate_plan` for the values (CurateQuery asks it again as
+// they change); its answer is the plan, or `{ error, field? }` while the input is not
+// an instruction. Review waits for the answer to the values as they stand. A spec
+// with no fields asks at `begin`, and its confirmation waits for the answer.
 LogosDialog {
     id: dlg
     objectName: "curatorDialog"
@@ -32,14 +32,22 @@ LogosDialog {
     property var frozen: null
     property string sendError: ""
     property bool sending: false
-    property bool resolving: false
     property string sentNote: ""
 
-    readonly property var env: ({ now: client.now, names: client.names, meta: client.tokenMeta, oracle: client.oracle })
-    readonly property var plan: spec && step === "form" ? spec.plan(values, env) : null
+    // The question of the values as they stand: nothing once sent (the plan shown is frozen).
+    readonly property CurateQuery planQuery: CurateQuery {
+        client: dlg.client
+        request: dlg.spec !== null && dlg.step !== "sent" ? dlg.spec.request(dlg.values) : null
+    }
+    // The answer so far: the plan, or `{ error }` (also of a call that failed); the last one
+    // while the next is asked.
+    readonly property var plan: spec && step === "form" ? answer : null
+    readonly property var answer: planQuery.result !== null ? planQuery.result : planQuery.error !== "" ? { error: planQuery.error } : null
     readonly property var shown: step === "form" ? plan : frozen
-    readonly property bool planOk: shown !== null && shown !== undefined && shown.error === undefined
-    readonly property string instruction: planOk ? C.json(shown) : ""
+    readonly property bool shownOk: shown !== null && shown !== undefined && shown.error === undefined
+    // Review and Send act on an answer to what the form holds now.
+    readonly property bool planOk: shownOk && !(step === "form" && planQuery.pending)
+    readonly property string instruction: shownOk ? shown.instruction : ""
     // The form's fields hold something, so an error is worth showing.
     readonly property bool touched: Object.keys(values).some(k => String(values[k]) !== "")
 
@@ -63,8 +71,17 @@ LogosDialog {
         return null
     }
 
+    // A spec with no fields has its plan frozen as soon as it is answered.
+    readonly property Connections settle: Connections {
+        target: dlg.planQuery
+        function onPendingChanged() {
+            if (dlg.step === "confirm" && dlg.frozen === null && !dlg.planQuery.pending && dlg.answer !== null) dlg.frozen = dlg.answer
+        }
+    }
+
     function begin(s) {
-        spec = s
+        // The last spec's answer goes with it.
+        spec = null
         const v = {}
         for (const f of s.fields || []) if (f.key !== undefined) v[f.key] = f.value === undefined ? "" : String(f.value)
         values = v
@@ -73,36 +90,25 @@ LogosDialog {
         sendError = ""
         sentNote = ""
         sending = false
-        resolving = false
         step = (s.fields || []).length > 0 ? "form" : "confirm"
-        if (step === "confirm") frozen = s.plan(v, env)
+        spec = s
         open()
     }
 
     function review() {
-        if (!plan || plan.error !== undefined || resolving) return
-        if (!spec.resolve) {
-            frozen = plan
-            step = "confirm"
-            return
-        }
-        resolving = true
-        sendError = ""
-        const asked = spec
-        spec.resolve(values, function (err, extra) {
-            if (spec !== asked) return
-            resolving = false
-            if (err) { sendError = err; return }
-            frozen = asked.plan(values, env, extra)
-            step = "confirm"
-        })
+        if (!planOk || step !== "form") return
+        frozen = plan
+        step = "confirm"
     }
 
     function sendNow() {
         if (sending || !planOk) return
         sending = true
         sendError = ""
+        const asked = spec
         client.sendPlan(frozen, function (err, note) {
+            // (another action may have been begun since)
+            if (spec !== asked) return
             sending = false
             if (err) { sendError = err; return }
             sentNote = note
@@ -226,15 +232,6 @@ LogosDialog {
             wrapMode: Text.Wrap
         }
 
-        LogosText {
-            objectName: "resolveError"
-            Layout.fillWidth: true
-            visible: dlg.step === "form" && dlg.sendError !== ""
-            text: dlg.sendError
-            color: Theme.palette.error
-            wrapMode: Text.Wrap
-        }
-
         // The confirmation.
         PlanSummary {
             id: summaryView
@@ -243,7 +240,6 @@ LogosDialog {
             client: dlg.client
             plan: dlg.shown
             confirming: dlg.step === "confirm"
-            instruction: dlg.instruction
             sendError: dlg.sendError
             sentNote: dlg.step === "sent" ? dlg.sentNote : ""
         }
@@ -276,8 +272,8 @@ LogosDialog {
                 objectName: "dialogNext"
                 anchors.fill: parent
                 variant: LogosButton.Variant.Primary
-                enabled: dlg.planOk && !dlg.resolving
-                text: dlg.resolving ? qsTr("Reading…") : qsTr("Review")
+                enabled: dlg.planOk
+                text: qsTr("Review")
                 onClicked: dlg.review()
             }
             MouseArea { anchors.fill: parent; enabled: !next.enabled; onClicked: dlg.tried = true }
@@ -288,7 +284,7 @@ LogosDialog {
             visible: dlg.step === "confirm"
             variant: LogosButton.Variant.Primary
             enabled: dlg.planOk && !dlg.sending
-            text: dlg.sending ? qsTr("Sending…") : qsTr("Send")
+            text: dlg.sending ? qsTr("Sending…") : dlg.frozen === null ? qsTr("Reading…") : qsTr("Send")
             onClicked: dlg.sendNow()
         },
         LogosButton {

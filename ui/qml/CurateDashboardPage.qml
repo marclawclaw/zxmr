@@ -6,7 +6,6 @@ import Logos.Controls
 import Logos.Layouts
 
 import "Zxmr.js" as Z
-import "Curate.js" as C
 
 // Curate · Dashboard: the market at a glance: supply, backing, the curator's
 // stake and what the fee has paid, the market's activity (newest first), its
@@ -15,9 +14,9 @@ CuratePage {
     id: page
 
     readonly property var backing: market ? Z.marketBacking(market, vaults) : null
-    readonly property var hl: market ? C.health(market, vaults, client.now) : null
-    readonly property var fees: market ? C.feesEarned(market, vaults, client.deposits) : []
-    readonly property var feed: market ? C.activity(market, vaults, client.deposits, client.redemptions, client.now, env) : []
+    readonly property var hl: view ? view.health : null
+    readonly property var fees: view ? view.fees : []
+    readonly property var feed: view ? view.activity : []
     property bool allActivity: false
     readonly property alias openButton: openButton
 
@@ -30,7 +29,7 @@ CuratePage {
 
     function feesText() {
         if (!market || fees.length === 0) return qsTr("Nothing yet")
-        return fees.map(f => client.collateral(market, f.index, f.amount)).join(" + ")
+        return fees.map(f => f.text).join(" + ")
     }
 
     // The wizard keeps its draft in the client: opening it again continues where it was left.
@@ -95,7 +94,7 @@ CuratePage {
         subtitle: qsTr("Newest first: vaults, deposits, redemptions and your changes still on the timelock.")
 
         LogosText {
-            visible: page.feed.length === 0
+            visible: page.view !== null && page.feed.length === 0
             text: qsTr("Nothing yet.")
             color: Theme.palette.textTertiary
         }
@@ -154,12 +153,12 @@ CuratePage {
             readonly property var s: health.stake
             value: !s ? "" : s.state === "none" ? qsTr("Nothing to cover yet: no supply")
                  : s.state === "noprice" ? qsTr("No price for the stake's token: the minimum cannot be checked")
-                 : s.state === "ok" ? qsTr("Covers the minimum: %1 of %2").arg(page.client.collateral(page.market, page.market.stake_index, s.have)).arg(page.client.collateral(page.market, page.market.stake_index, s.needed))
-                 : qsTr("Below the minimum: %1 of %2. The market takes no deposits until it is added to.").arg(page.client.collateral(page.market, page.market.stake_index, s.have)).arg(page.client.collateral(page.market, page.market.stake_index, s.needed))
+                 : s.state === "ok" ? qsTr("Covers the minimum: %1 of %2").arg(s.haveText).arg(s.neededText)
+                 : qsTr("Below the minimum: %1 of %2. The market takes no deposits until it is added to.").arg(s.haveText).arg(s.neededText)
             tone: !s ? "" : page.attention(s.state === "short" ? "bad" : s.state === "noprice" ? "wait" : "")
         }
         Repeater {
-            model: page.market ? page.hl.prices.filter(p => page.market.collaterals[p.index] && !page.market.collaterals[p.index].retired) : []
+            model: page.hl ? page.hl.prices.filter(p => page.market.collaterals[p.index] && !page.market.collaterals[p.index].retired) : []
             delegate: EditRow {
                 required property var modelData
                 objectName: "healthPrice" + modelData.index

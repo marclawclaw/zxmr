@@ -1454,6 +1454,123 @@
       "fees": []
     }
   },
-  "curate_plan": {},
+  "curate_plan": {
+    "[\"add_stake\",1,{\"amount\":\"1\"}]": {
+      "instruction": "{\"op\":\"add_stake\",\"market\":1,\"amount\":\"1000000\"}",
+      "pretty": "{\n  \"op\": \"add_stake\",\n  \"market\": 1,\n  \"amount\": \"1000000\"\n}",
+      "mode": "now",
+      "title": "Add to the first-loss stake",
+      "summary": "Lock 1.00 USDL from your account into the market's stake",
+      "effect": "Takes effect at once, when the transaction is on LEZ.",
+      "caveats": [
+        "Only you can take stake out again, and only on the timelock, never below the minimum while the market has supply."
+      ]
+    },
+    "[\"param\",1,{\"key\":\"curator_fee_bps\",\"text\":\"0.1\"}]": {
+      "error": "That is the value now."
+    },
+    "[\"retire\",1,{\"index\":1}]": {
+      "instruction": "{\"op\":\"retire_collateral\",\"market\":1,\"index\":1}",
+      "pretty": "{\n  \"op\": \"retire_collateral\",\n  \"market\": 1,\n  \"index\": 1\n}",
+      "mode": "now",
+      "title": "Retire a collateral token",
+      "summary": "Retire LGO (native)",
+      "effect": "Takes effect at once, when the transaction is on LEZ.",
+      "caveats": [
+        "Its vaults take no more deposits, and no new vault may post it. Nothing sets a deadline for the vaults already on it: to wind them down, remove their operators.",
+        "Retiring is also the first step of changing a listing's ratios: list the token again with the new ratios (on the timelock), before which the listing it replaces must be retired."
+      ]
+    },
+    "[\"cap\",1,{\"cap\":\"500\",\"operator\":\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\"}]": {
+      "instruction": "{\"op\":\"lower_cap\",\"market\":1,\"operator\":\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\",\"cap\":500000000000000}",
+      "pretty": "{\n  \"op\": \"lower_cap\",\n  \"market\": 1,\n  \"operator\": \"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\",\n  \"cap\": 500000000000000\n}",
+      "mode": "now",
+      "title": "Lower a cap",
+      "summary": "Cap of north-1 · 7651…72ba from 600 XMR to 500 XMR",
+      "effect": "Takes effect at once, when the transaction is on LEZ.",
+      "caveats": [
+        "Its vault keeps what it owes but takes no deposits beyond the new cap. A cap of 0 stops its deposits."
+      ]
+    },
+    "[\"param\",1,{\"key\":\"min_stake_bps\",\"text\":\"12\"}]": {
+      "instruction": "{\"op\":\"raise_min_stake\",\"market\":1,\"min_stake_bps\":1200}",
+      "pretty": "{\n  \"op\": \"raise_min_stake\",\n  \"market\": 1,\n  \"min_stake_bps\": 1200\n}",
+      "mode": "now",
+      "title": "Raise the stake minimum",
+      "summary": "Stake minimum from 10% to 12%",
+      "effect": "Takes effect at once, when the transaction is on LEZ.",
+      "caveats": [
+        "Raising the minimum is a rise in your own commitment, so it needs no timelock. A market whose stake is below the new minimum takes no deposits until the stake is added to.",
+        "A pending change of the parameters has its stake minimum raised to match, so it cannot undo this."
+      ]
+    },
+    "[\"param\",1,{\"key\":\"penalty_bps\",\"text\":\"12\"}]": {
+      "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"SetParams\":{\"min_confirmations\":30,\"penalty_bps\":1200,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":10,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":108000000,\"payment_grace\":21600000,\"key_image_period\":43200000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000}}}",
+      "pretty": "{\n  \"op\": \"propose\",\n  \"market\": 1,\n  \"change\": {\n    \"SetParams\": {\n      \"min_confirmations\": 30,\n      \"penalty_bps\": 1200,\n      \"removal_penalty_bps\": 500,\n      \"reporter_reward_bps\": 500,\n      \"curator_fee_bps\": 10,\n      \"min_stake_bps\": 1000,\n      \"max_bond_bps\": 1000,\n      \"handover_bond_bps\": 100,\n      \"deposit_period\": 108000000,\n      \"payment_grace\": 21600000,\n      \"key_image_period\": 43200000,\n      \"redemption_period\": 86400000,\n      \"justification_period\": 86400000,\n      \"handover_period\": 86400000,\n      \"removal_notice\": 345600000,\n      \"max_price_age\": 3600000,\n      \"max_chain_lag\": 7200000,\n      \"liquidation_delay\": 3600000,\n      \"redemptions_per_period\": 500,\n      \"timelock\": 259200000,\n      \"max_spend_fee\": 10000000000,\n      \"min_amount\": 1000000000\n    }\n  }\n}",
+      "mode": "timelock",
+      "title": "Change default penalty",
+      "summary": "Default penalty from 10% to 12%",
+      "effect": "Proposed now, not applied yet. It waits out the market's timelock of 3 days: anyone may execute it from about 2026-12-15 10:00 UTC, and it expires, unexecuted, after about 2026-12-18 10:00 UTC. Until then holders and operators can still leave under today's rules.",
+      "caveats": [
+        "Another change of the parameters is waiting on the timelock. Each carries the whole set, so whichever executes last sets them all. Cancel the other first if you want only this one."
+      ]
+    },
+    "[\"flag\",1,{\"vault\":11}]": {
+      "instruction": "{\"op\":\"flag_undercollateralized\",\"vault\":11}",
+      "pretty": "{\n  \"op\": \"flag_undercollateralized\",\n  \"vault\": 11\n}",
+      "mode": "now",
+      "title": "Flag an under-collateralised vault",
+      "summary": "Flag cinder · 0bc2…230d, vault 11",
+      "effect": "Takes effect at once, when the transaction is on LEZ.",
+      "caveats": [
+        "A flag lets anyone liquidate the vault from 1 h after it until twice that, if a price set since still shows the breach.",
+        "Meanwhile the operator may add collateral; once the vault is healthy again the flag clears. A lapsed flag is set again."
+      ]
+    },
+    "[\"param\",1,{\"key\":\"curator_fee_bps\",\"text\":\"0.25\"}]": {
+      "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"SetParams\":{\"min_confirmations\":30,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":25,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":108000000,\"payment_grace\":21600000,\"key_image_period\":43200000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000}}}",
+      "pretty": "{\n  \"op\": \"propose\",\n  \"market\": 1,\n  \"change\": {\n    \"SetParams\": {\n      \"min_confirmations\": 30,\n      \"penalty_bps\": 1000,\n      \"removal_penalty_bps\": 500,\n      \"reporter_reward_bps\": 500,\n      \"curator_fee_bps\": 25,\n      \"min_stake_bps\": 1000,\n      \"max_bond_bps\": 1000,\n      \"handover_bond_bps\": 100,\n      \"deposit_period\": 108000000,\n      \"payment_grace\": 21600000,\n      \"key_image_period\": 43200000,\n      \"redemption_period\": 86400000,\n      \"justification_period\": 86400000,\n      \"handover_period\": 86400000,\n      \"removal_notice\": 345600000,\n      \"max_price_age\": 3600000,\n      \"max_chain_lag\": 7200000,\n      \"liquidation_delay\": 3600000,\n      \"redemptions_per_period\": 500,\n      \"timelock\": 259200000,\n      \"max_spend_fee\": 10000000000,\n      \"min_amount\": 1000000000\n    }\n  }\n}",
+      "mode": "timelock",
+      "title": "Change curator fee",
+      "summary": "Curator fee from 0.1% to 0.25%",
+      "effect": "Proposed now, not applied yet. It waits out the market's timelock of 3 days: anyone may execute it from about 2026-12-15 10:00 UTC, and it expires, unexecuted, after about 2026-12-18 10:00 UTC. Until then holders and operators can still leave under today's rules.",
+      "caveats": [
+        "Another change of the parameters is waiting on the timelock. Each carries the whole set, so whichever executes last sets them all. Cancel the other first if you want only this one."
+      ]
+    },
+    "[\"execute\",1,{\"id\":24}]": {
+      "instruction": "{\"op\":\"execute\",\"market\":1,\"change\":24}",
+      "pretty": "{\n  \"op\": \"execute\",\n  \"market\": 1,\n  \"change\": 24\n}",
+      "mode": "now",
+      "title": "Execute a change",
+      "summary": "Execute change #24: Point LGO (native) at the price feed 9e1a…5413",
+      "effect": "Takes effect at once, when the transaction is on LEZ.",
+      "caveats": []
+    },
+    "[\"remove\",1,{\"operator\":\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\"}]": {
+      "instruction": "{\"op\":\"remove_operator\",\"market\":1,\"operator\":\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\"}",
+      "pretty": "{\n  \"op\": \"remove_operator\",\n  \"market\": 1,\n  \"operator\": \"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\"\n}",
+      "mode": "now",
+      "title": "Remove an operator",
+      "summary": "Remove north-1 · 7651…72ba from the market",
+      "effect": "Takes effect at once, when the transaction is on LEZ.",
+      "caveats": [
+        "Its approval is deleted. Approving it again waits out the timelock.",
+        "Its vault stops taking deposits at once and must owe nothing by about 2026-12-16 10:00 UTC (the removal notice of 4 days). If it still owes zXMR then, anyone may liquidate it, and holders are paid the removal penalty of 5% on top of the default penalty.",
+        "Removal never takes XMR from the operator's reserve: it only winds the vault down."
+      ]
+    },
+    "[\"approve\",1,{\"cap\":\"250\",\"operator\":\"abababababababababababababababababababababababababababababababab\"}]": {
+      "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"abababababababababababababababababababababababababababababababab\",\"cap\":250000000000000}}}",
+      "pretty": "{\n  \"op\": \"propose\",\n  \"market\": 1,\n  \"change\": {\n    \"ApproveOperator\": {\n      \"operator\": \"abababababababababababababababababababababababababababababababab\",\n      \"cap\": 250000000000000\n    }\n  }\n}",
+      "mode": "timelock",
+      "title": "Approve an operator",
+      "summary": "Approve abab…abab with a cap of 250 XMR",
+      "effect": "Proposed now, not applied yet. It waits out the market's timelock of 3 days: anyone may execute it from about 2026-12-15 10:00 UTC, and it expires, unexecuted, after about 2026-12-18 10:00 UTC. Until then holders and operators can still leave under today's rules.",
+      "caveats": [
+        "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral."
+      ]
+    }
+  },
   "curate_wizard": {}
 }

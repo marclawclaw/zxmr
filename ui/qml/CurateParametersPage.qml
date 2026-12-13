@@ -6,7 +6,6 @@ import Logos.Controls
 import Logos.Layouts
 
 import "Zxmr.js" as Z
-import "Curate.js" as C
 
 // Curate · Parameters: the market's rules and collateral, each with an Edit
 // action: a small form, then a confirmation that shows the instruction sent.
@@ -21,24 +20,18 @@ CuratePage {
                                : qsTr("%1: its rules and collateral, as the market holds them.").arg(marketName))
                      : qsTr("Markets this account curates.")
 
-    // The pending SetParams for a parameter, in words.
-    function pendingLine(f) {
-        const p = C.pendingParam(market, f.key, client.now)
-        if (!p) return ""
-        return p.state === "due"
-            ? qsTr("Pending: %1, due now. Anyone may execute it until %2.").arg(C.paramText(f, p.value)).arg(C.whenText(p.expiresAt))
-            : qsTr("Pending: %1, effective %2.").arg(C.paramText(f, p.value)).arg(C.whenWithin(p.executableAt, client.now))
-    }
+    // The parameters' labels and help (curate_meta), read once.
+    Component.onCompleted: client.readCurateMeta()
 
     function editParam(f) {
         const raising = f.key === "min_stake_bps"
         ask({
             title: qsTr("Change %1").arg(f.label.toLowerCase()),
-            intro: f.help + " " + qsTr("Now: %1.").arg(C.paramText(f, market.params[f.key])) + " "
+            intro: f.help + " " + qsTr("Now: %1.").arg(view.params[f.key].text) + " "
                    + (raising ? qsTr("Raising it applies at once; lowering it waits out the timelock (%1).").arg(Z.duration(market.params.timelock))
                               : qsTr("The change waits out the timelock (%1) before it takes effect.").arg(Z.duration(market.params.timelock))),
-            fields: [{ key: "value", label: f.label, suffix: C.paramSuffix(f), value: C.paramInput(f, market.params[f.key]) }],
-            plan: (v, env) => C.planParam(page.market, f.key, v.value, env)
+            fields: [{ key: "value", label: f.label, suffix: f.suffix, value: view.params[f.key].input }],
+            request: v => page.planRequest("param", { key: f.key, text: v.value })
         })
     }
 
@@ -54,7 +47,7 @@ CuratePage {
                 { key: "secure", label: qsTr("Secure ratio"), suffix: "%", value: "150", hint: qsTr("Collateral value over obligations a vault needs to take deposits or withdraw.") },
                 { key: "liquidation", label: qsTr("Liquidation ratio"), suffix: "%", value: "120", hint: qsTr("Below this anyone may liquidate the vault.") }
             ],
-            plan: (v, env) => C.planList(page.market, v.token, v.feed, v.secure, v.liquidation, env)
+            request: v => page.planRequest("list", { token: v.token, feed: v.feed, secure: v.secure, liquidation: v.liquidation })
         })
     }
 
@@ -64,7 +57,7 @@ CuratePage {
             intro: qsTr("Points the token at another feed, for instance when its feed has stopped. It waits out the timelock (%1).").arg(Z.duration(market.params.timelock)),
             fields: [{ key: "feed", label: qsTr("New price feed"), value: Z.hex(market.collaterals[index].spec.feed),
                        options: feedOptions(market.collaterals[index].spec.token, market.collaterals[index].spec.feed) }],
-            plan: (v, env) => C.planFeed(page.market, index, v.feed, env)
+            request: v => page.planRequest("feed", { index: index, feed: v.feed })
         })
     }
 
@@ -72,7 +65,7 @@ CuratePage {
         ask({
             title: qsTr("Retire %1").arg(client.collateralName(market, index)),
             fields: [],
-            plan: (v, env) => C.planRetire(page.market, index, env)
+            request: v => page.planRequest("retire", { index: index })
         })
     }
 
@@ -82,6 +75,7 @@ CuratePage {
         hideWhenEmpty: true
         client: page.client
         market: page.market
+        view: page.view
         curatorReason: page.curatorReason
         kinds: ["SetParams", "ListCollateral", "SetFeed"]
         title: qsTr("Waiting on the timelock")
@@ -97,7 +91,7 @@ CuratePage {
         subtitle: page.market ? qsTr("A change waits out the market's timelock of %1, so holders and operators can leave first; raising the stake minimum applies at once. Open a group to edit its rules.").arg(Z.duration(page.market.params.timelock)) : ""
 
         Repeater {
-            model: page.market ? C.PARAMS : []
+            model: page.view && page.client.curateMeta ? page.client.curateMeta.params : []
             delegate: ColumnLayout {
                 id: group
                 required property var modelData
@@ -115,9 +109,9 @@ CuratePage {
                             required property var modelData
                             objectName: "param_" + modelData.key
                             label: modelData.label
-                            value: C.paramText(modelData, page.market.params[modelData.key])
+                            value: page.view ? page.view.params[modelData.key].text : ""
                             help: modelData.help
-                            pendingText: page.pendingLine(modelData)
+                            pendingText: page.view ? page.view.params[modelData.key].pending : ""
                             showEdit: true
                             sharedReason: page.curatorReason
                             onEdit: page.editParam(modelData)
@@ -129,7 +123,7 @@ CuratePage {
                     objectName: "groupSummary"
                     Layout.fillWidth: true
                     visible: !gd.expanded
-                    text: group.modelData.items.map(f => f.label + " " + C.paramText(f, page.market.params[f.key])).join("  ·  ")
+                    text: group.modelData.items.map(f => f.label + " " + (page.view ? page.view.params[f.key].text : "")).join("  ·  ")
                     color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
@@ -148,7 +142,7 @@ CuratePage {
             objectName: "listToken"
             text: qsTr("List a token")
             sharedReason: page.curatorReason
-            reason: page.market && page.market.collaterals.length >= C.MAX_COLLATERALS ? qsTr("The market lists %1 tokens, the most it may.").arg(C.MAX_COLLATERALS) : ""
+            reason: page.market && page.client.curateMeta && page.market.collaterals.length >= page.client.curateMeta.maxCollaterals ? qsTr("The market lists %1 tokens, the most it may.").arg(page.client.curateMeta.maxCollaterals) : ""
             onClicked: page.listToken()
         }
 
@@ -159,18 +153,13 @@ CuratePage {
                 required property int modelData
                 readonly property var c: page.market.collaterals[modelData]
                 readonly property bool isStake: modelData === Z.num(page.market.stake_index)
-                readonly property var feedChange: {
-                    const found = C.pending(page.market, page.client.now).filter(p => p.kind === "SetFeed" && Z.num(Z.body(p.change).index) === crow.modelData && p.state !== "expired")
-                    return found.length > 0 ? found[found.length - 1] : null
-                }
                 objectName: "collateral" + modelData
                 label: page.client.collateralName(page.market, modelData) + (isStake ? qsTr(" · the stake's token") : "") + (c.retired ? qsTr(" · retired") : "")
                 value: qsTr("Secure at %1, liquidated below %2").arg(Z.bps(c.spec.secure_ratio_bps)).arg(Z.bps(c.spec.liquidation_ratio_bps))
                 help: qsTr("Price: %1 · feed %2 · %3 vaults").arg(page.priceText(modelData)).arg(Z.short(c.spec.feed))
                       .arg(page.vaults.filter(v => Z.num(v.collateral_index) === crow.modelData && Z.tag(v.status) === "Active").length)
                       + (c.retired ? qsTr(" · takes no new deposits or vaults") : "")
-                pendingText: feedChange === null ? "" : qsTr("Pending: price feed %1, %2.").arg(Z.short(Z.body(feedChange.change).feed))
-                                 .arg(feedChange.state === "due" ? qsTr("due now") : qsTr("effective %1").arg(C.whenWithin(feedChange.executableAt, page.client.now)))
+                pendingText: page.view && page.view.feedPending[crow.modelData] ? page.view.feedPending[crow.modelData] : ""
                 showEdit: true
                 actionText: qsTr("Change feed")
                 sharedReason: page.curatorReason

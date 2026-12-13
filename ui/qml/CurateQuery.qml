@@ -6,7 +6,8 @@ import QtQuick
 // what it was, so a page does not blink and a button that acts on it greys.
 // A question is asked again when the records are read again or the context
 // (the clock, names, tokens, the price feeds) changes. Several changes in one
-// turn make one call, and only the last question's answer is kept.
+// turn make one call, and only the last question's answer is kept. An answer
+// equal to the last one leaves `result` as it was.
 //
 // `request` is `{ method, args, env? }`: `args` are the call's arguments but
 // its last (an object is sent as JSON text), `env` what is added to the
@@ -35,9 +36,9 @@ QtObject {
     function again() {
         if (request === null || request === undefined) {
             asked++
-            pending = false
             error = ""
             result = null
+            pending = false
             return
         }
         pending = true
@@ -51,9 +52,12 @@ QtObject {
         args.push(JSON.stringify(Object.assign({}, client.curateEnv, request.env || {})))
         client.call(request.method, args, function (err, r) {
             if (mine !== query.asked) return
-            query.pending = false
+            // `pending` last: whoever sees it false sees the answer.
             query.error = err || ""
-            query.result = err ? null : r
+            // The same answer again changes nothing: what shows it is not made anew.
+            const next = err ? null : r
+            if (JSON.stringify(next) !== JSON.stringify(query.result)) query.result = next
+            query.pending = false
         })
     }
 }
