@@ -120,6 +120,20 @@ their strings on the configured network. `u64`s stay numbers.
   change, proven with the reserve's view key; sent as `OpenJustification`, one
   `ClaimSpendOutput` per output, one `RegisterChangeKeyImage` per change
   output and `SettleJustification`, each under LEZ's cycle cap), `report_spend`.
+* The curator's logic (`src/curate/`), which the Curate pages only show: `curate_meta()`
+  (the parameters' labels, help and kinds and the wizard's constants),
+  `curate_view(market, env)` (a market's parameters, pending changes, health,
+  operators, duties, activity and fees, with their sentences),
+  `curate_plan(action, market, args, env)` (a curator's instruction from the
+  text typed, with its title, summary, effect and caveats, or why not and which
+  field) and `curate_wizard(request, env)` (the Open a market wizard's checks,
+  conversions and plan). They read the records the module last read (kept until a
+  `submit`), compute with exact integers (`u64`/`u128`, the program's own
+  collateral rule) and send nothing; `env` is what only the client knows
+  (`now`, names, token metadata, the feeds). `ui/README.md` has the shapes;
+  `tests/curate_fixture.rs` writes the UI fixture's answers
+  (`ui/tests/fixtures/curate_calls.json`) from the demo records
+  (`UPDATE_CURATE_FIXTURE=1`).
 * Anything else: `submit(instruction)` with a `zxmr_core::Instruction` as JSON
   (`{ "op": "request_redemption", "vault": 1, … }`), and `encode` for its bytes.
   Each returns what the program returned (`{ "id": 3 }`, say). Instructions
