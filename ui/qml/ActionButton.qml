@@ -32,6 +32,8 @@ ColumnLayout {
     property bool showReason: true
     // The widest the written reason gets before it wraps.
     property real reasonWidth: 360
+    // Set by an ActionRow: the width of the row, which the reason never exceeds (a phone's card).
+    property real holdWidth: Infinity
     readonly property string why: reason !== "" ? reason : sharedReason
     readonly property bool possible: why === ""
     readonly property alias reasonText: reasonLine
@@ -57,7 +59,7 @@ ColumnLayout {
         id: reasonLine
         objectName: root.objectName + "Reason"
         Layout.fillWidth: true
-        Layout.maximumWidth: root.reasonWidth
+        Layout.maximumWidth: Math.min(root.reasonWidth, root.holdWidth)
         visible: root.showReason && root.reason !== ""
         text: root.reason
         linkText: root.linkText

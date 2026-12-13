@@ -39,6 +39,7 @@ ColumnLayout {
         for (let i = 0; i < flow.children.length; ++i) {
             const c = flow.children[i]
             if (c.sharedReason !== undefined) c.sharedReason = root.reason
+            if (c.holdWidth !== undefined && flow.width > 0) c.holdWidth = flow.width
         }
     }
     onReasonChanged: apply()
@@ -57,5 +58,6 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: Theme.spacing.small
         onChildrenChanged: root.apply()
+        onWidthChanged: root.apply()
     }
 }
