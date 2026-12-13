@@ -604,6 +604,13 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("curate_plan"))
             return z.curate_planAsyncResult(text(0), count(1), text(2), text(3), done, timeout);
         if (method == QStringLiteral("curate_wizard")) return z.curate_wizardAsyncResult(text(0), text(1), done, timeout);
+        // Relay · Headers' logic (relay_logic.cpp, headersCalls).
+        if (method == QStringLiteral("headers_plan")) return z.headers_planAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("headers_rows")) return z.headers_rowsAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("headers_times"))
+            return z.headers_timesAsyncResult(count(0), text(1), done, timeout);
+        if (method == QStringLiteral("headers_push_text"))
+            return z.headers_push_textAsyncResult(text(0), done, timeout);
         // The testnet price oracle (relay_logic.cpp, oracleCalls).
         if (method == QStringLiteral("oracle_status")) return z.oracle_statusAsyncResult(done, timeout);
         if (method == QStringLiteral("token_info")) return z.token_infoAsyncResult(text(0), done, timeout);
@@ -629,6 +636,8 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("push_headers")) return m.push_headersAsyncResult(count(0), done, timeout);
         if (method == QStringLiteral("relayer")) return m.relayerAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("stake")) return m.stakeAsyncResult(done, timeout);
+        if (method == QStringLiteral("unstake")) return m.unstakeAsyncResult(done, timeout);
+        if (method == QStringLiteral("withdraw")) return m.withdrawAsyncResult(done, timeout);
     } else if (module == QStringLiteral("monero_node_module")) {
         auto &n = modules().monero_node_module;
         if (method == QStringLiteral("get_node_config")) return n.get_node_configAsyncResult(text(0), done, timeout);
