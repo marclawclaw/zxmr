@@ -106,6 +106,17 @@
           export QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 FONTCONFIG_FILE=${fonts}
           export QML_IMPORT_PATH=${qt.qtdeclarative}/lib/qt-6/qml
           export QT_PLUGIN_PATH=${qt.qtbase}/lib/qt-6/plugins:${qt.qtsvg}/lib/qt-6/plugins:${qt.qtdeclarative}/lib/qt-6/plugins
+          # A stop-the-world garbage collector. Qt 6.9.2's incremental one (the
+          # default, in slices of a few ms between event-loop turns) corrupts
+          # the JS heap under this suite's load: in about one run in six,
+          # QV4::Chunk::sweep crashes (SIGSEGV at 0x21, or free(): invalid size)
+          # destroying a dead ErrorObject or XMLHttpRequest wrapper whose
+          # malloc'd member was already freed, in a different test each time.
+          # The suite keeps the unmanaged heap above the collector's limit
+          # (a 75 KB fixture parsed per test), which forces a running
+          # collection to complete from inside an allocation. 0 turns the
+          # slicing off. A test needs no frame budget.
+          export QV4_GC_TIMELIMIT=0
           cp -r ${./.} src
           chmod -R u+w src
           cd src

@@ -592,6 +592,7 @@ system checked out:
 ```sh
 cmake -S ui/tests/backend -B build && cmake --build build && build/pay_logic_test && build/relay_logic_test
 export QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1
+export QV4_GC_TIMELIMIT=0   # Qt 6.9.2's incremental GC crashes this suite (flake.nix)
 qmltestrunner -import $DESIGN_SYSTEM/src/qml -input ui/tests/tst_zxmr.qml
 qml -I $DESIGN_SYSTEM/src/qml ui/tests/Shots.qml -- $PWD/ui/tests/fixtures/demo.json shots/ [pattern]
 ```
