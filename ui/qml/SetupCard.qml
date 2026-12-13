@@ -11,6 +11,8 @@ import "Zxmr.js" as Z
 // to do about it. `code` is the module's (`not_deployed`, `not_initialized`,
 // `wallet_closed`; ZxmrClient `setup` and `attestationNeeds`). No LEZ wallet
 // open is its own state: nothing on LEZ can be read until the person opens it.
+// With no LEZ wallet unlocked, the card unlocks it here (the password, Unlock): the LEZ Wallet app's
+// wallet, opened by the backend. Greyed with its reason when that app has no wallet saved.
 // "Initialized" is said "started" here and on the Deploy page.
 Card {
     id: card
@@ -30,7 +32,19 @@ Card {
     readonly property bool walletClosed: code === "wallet_closed"
     readonly property string what: attestation ? qsTr("attestation program") : qsTr("bridge program")
 
-    title: walletClosed ? qsTr("Unlock your LEZ wallet")
+    // zxmr_ui's unlockJson (ZxmrClient lezUnlock): { state, error, saved, reason }; null until read.
+    readonly property var unlock: client ? client.lezUnlock : null
+    readonly property bool unlocking: unlock !== null && unlock.state === "working"
+    readonly property bool walletSaved: unlock !== null && unlock.saved === true
+    readonly property string unlockBlocked: unlock === null ? qsTr("Checking for your LEZ wallet…")
+                                          : walletSaved ? "" : unlock.reason
+
+    // The wallet opened: the password is not kept.
+    onUnlockChanged: if (unlock && unlock.state === "ok") passwordField.text = ""
+    onVisibleChanged: if (visible && walletClosed && client) client.checkLezWallet()
+    Component.onCompleted: if (visible && walletClosed && client) client.checkLezWallet()
+
+    title: walletClosed ? qsTr("Your LEZ wallet is locked")
          : code === "not_initialized" ? qsTr("The %1 isn't started yet").arg(what)
          : qsTr("The %1 isn't deployed yet").arg(what)
 
@@ -40,7 +54,9 @@ Card {
         wrapMode: Text.Wrap
         color: Theme.palette.textSecondary
         text: card.walletClosed
-              ? qsTr("Unlock your LEZ wallet in the LEZ Wallet app: zXMR reads LEZ through it. Then check again.")
+              ? (card.walletSaved || card.unlock === null
+                 ? qsTr("Unlock your LEZ wallet: zXMR reads LEZ through it.")
+                 : qsTr("Unlock your LEZ wallet: zXMR reads LEZ through it. There is none yet: create one in the LEZ Wallet app."))
               : card.code === "not_initialized"
               ? qsTr("The %1 chosen in Settings is deployed on this network, but not started. Start it from Settings, under Advanced, or choose one that is.").arg(card.what)
               : qsTr("The %1 chosen in Settings isn't deployed on this network (a fresh network, or a program of an older one). Deploy and start it from Settings, under Advanced, or choose the right one.").arg(card.what)
@@ -56,7 +72,38 @@ Card {
         mono: true
     }
 
+    LogosTextField {
+        id: passwordField
+        objectName: "setupPassword"
+        visible: card.walletClosed
+        Layout.fillWidth: true
+        Layout.maximumWidth: 360
+        placeholderText: qsTr("Wallet password (empty if it has none)")
+        echoMode: TextInput.Password
+        enabled: card.walletSaved && !card.unlocking
+        onAccepted: if (card.unlockBlocked === "" && !card.unlocking) unlockButton.clicked()
+    }
+
+    LogosText {
+        objectName: "setupUnlockError"
+        visible: card.walletClosed && card.walletSaved && card.unlock.state === "failed" && card.unlock.error !== ""
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        color: Theme.palette.error
+        text: card.unlock ? card.unlock.error : ""
+    }
+
     ActionRow {
+        ActionButton {
+            id: unlockButton
+            objectName: "setupUnlock"
+            visible: card.walletClosed
+            primary: true
+            text: card.unlocking ? qsTr("Unlocking…") : qsTr("Unlock")
+            reason: card.unlocking ? qsTr("Waiting for the wallet to unlock.") : card.unlockBlocked
+            showReason: !card.unlocking
+            onClicked: card.client.unlockLezWallet(passwordField.text)
+        }
         LogosButton {
             objectName: "setupDeploy"
             visible: !card.walletClosed
@@ -78,7 +125,7 @@ Card {
             compact: true
             text: card.client && card.client.loading ? qsTr("Reading…") : qsTr("Check again")
             enabled: !(card.client && card.client.loading)
-            onClicked: card.retryRequested()
+            onClicked: { card.client.checkLezWallet(); card.retryRequested() }
         }
     }
 }
