@@ -1170,6 +1170,14 @@ mod tests {
         assert!(e.contains(&hex::encode(program)), "{e}");
         assert_eq!(code_att(&m).as_deref(), Some("attestation_not_initialized"));
 
+        // The same programs with the wallet locked: their headers read, the
+        // wallet's own account does not. They are not "not initialized": the
+        // wallet has to be unlocked to tell.
+        let locked = json!({ "nonce": "0", "actor_states": [{ "program": loader, "data": hex::encode(&header) }] });
+        let m = module(&[(hex::encode(program), locked.clone()), (hex::encode(attestation), locked)]);
+        assert_eq!(code(m.root()).as_deref(), Some("wallet_closed"));
+        assert_eq!(code_att(&m).as_deref(), Some("wallet_closed"));
+
         // LEZ answers nothing for anything: no wallet is open.
         let m = module(&[]);
         assert_eq!(code(m.root()).as_deref(), Some("wallet_closed"));

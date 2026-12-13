@@ -133,23 +133,35 @@ pub(crate) fn header_on_chain(
     Ok(program_header(&data))
 }
 
+/// Does LEZ answer nothing for the wallet's own `account`? lez_core answers
+/// nothing while no wallet is open, and for an account it does not hold alike:
+/// the wallet's own account tells them apart. With no account configured to
+/// ask about, there is nothing to say the wallet is closed.
+fn wallet_is_closed(lez: &impl Lez, account: &str) -> bool {
+    match hash(account) {
+        Ok(a) => lez.account(&hex::encode(a)).map_or(true, |v| v.is_null()),
+        Err(_) => false,
+    }
+}
+
 /// Why `program`'s root account holds no state: [`crate::NOT_INITIALIZED`]
 /// when its header is on LEZ (it is deployed), [`crate::NOT_DEPLOYED`] when
 /// LEZ has an account there that is no program, or nothing there while it
-/// does answer for `account`, and [`crate::WALLET_CLOSED`] when it answers
-/// for neither (lez_core answers nothing while no wallet is open, and for an
-/// account it does not hold alike: the wallet's own account tells them
-/// apart).
+/// does answer for `account`, and [`crate::WALLET_CLOSED`] when LEZ answers
+/// nothing for `account` (lez_core answers nothing while no wallet is open,
+/// and for an account it does not hold alike: the wallet's own account tells
+/// them apart). A closed wallet is told before "not initialized": the header
+/// may read while the wallet is locked, and a program that is started would
+/// be reported as not.
 pub fn absent(lez: &impl Lez, program: &AccountId, account: &str) -> &'static str {
     match header_on_chain(lez, &hex::encode(program)) {
+        Ok(Some(_)) if wallet_is_closed(lez, account) => crate::WALLET_CLOSED,
         Ok(Some(_)) => crate::NOT_INITIALIZED,
         Ok(None) => crate::NOT_DEPLOYED,
-        Err(_) => match hash(account) {
-            Ok(a) if lez.account(&hex::encode(a)).map_or(true, |v| v.is_null()) => crate::WALLET_CLOSED,
-            // LEZ answers for the account (the wallet is open), or there is
-            // no account configured to ask about: nothing at the program.
-            _ => crate::NOT_DEPLOYED,
-        },
+        // LEZ answers for the account (the wallet is open), or there is no
+        // account configured to ask about: nothing at the program.
+        Err(_) if wallet_is_closed(lez, account) => crate::WALLET_CLOSED,
+        Err(_) => crate::NOT_DEPLOYED,
     }
 }
 
