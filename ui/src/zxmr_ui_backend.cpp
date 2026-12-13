@@ -598,6 +598,12 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("create_token")) return z.create_tokenAsyncResult(count(0), done, timeout);
         if (method == QStringLiteral("prove_deposit"))
             return z.prove_depositAsyncResult(count(0), text(1), text(2), text(3), text(4), done, timeout);
+        // The curator's logic (relay_logic.cpp, curateCalls).
+        if (method == QStringLiteral("curate_meta")) return z.curate_metaAsyncResult(done, timeout);
+        if (method == QStringLiteral("curate_view")) return z.curate_viewAsyncResult(count(0), text(1), done, timeout);
+        if (method == QStringLiteral("curate_plan"))
+            return z.curate_planAsyncResult(text(0), count(1), text(2), text(3), done, timeout);
+        if (method == QStringLiteral("curate_wizard")) return z.curate_wizardAsyncResult(text(0), text(1), done, timeout);
         // The testnet price oracle (relay_logic.cpp, oracleCalls).
         if (method == QStringLiteral("oracle_status")) return z.oracle_statusAsyncResult(done, timeout);
         if (method == QStringLiteral("token_info")) return z.token_infoAsyncResult(text(0), done, timeout);

@@ -366,6 +366,7 @@ QtObject {
             if (v === undefined) return [qsTr("Fixture mode: %1.%2 is not called.").arg(module).arg(method), null]
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
+        if (method.indexOf("curate_") === 0) return curateFixtureReply(method, args)
         const calls = fixture.calls || {}
         if (method === "get") {
             const found = ((calls.records || {})[args[0]] || []).filter(r => Z.num(r.id) === Z.num(args[1]))
@@ -400,6 +401,42 @@ QtObject {
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
         return [qsTr("Fixture mode: zxmr_module.%1 is not called.").arg(method), null]
+    }
+
+    // ── The curator's logic (zxmr_module's curate_*) ─────────────────────
+
+    // What the Curate pages and the Open a market wizard show that is not in a
+    // record, and each instruction a curator may send, are zxmr_module's: it
+    // answers from the records it last read (`records`), so the view asks and
+    // shows (CurateQuery). `curate_meta` is read once, when a page needs it.
+    property var curateMeta: null
+    property bool curateMetaAsked: false
+    function readCurateMeta() {
+        if (curateMeta !== null || curateMetaAsked) return
+        curateMetaAsked = true
+        call("curate_meta", [], function (err, m) {
+            if (err) { client.curateMetaAsked = false; return }
+            client.curateMeta = m
+        })
+    }
+    // The context every one of those calls takes with its question.
+    readonly property var curateEnv: ({ now: now, names: names, meta: tokenMeta, oracle: oracle })
+
+    // A fixture's answers to curate_*: `fixture.curateCalls` holds them, made by
+    // the module's own code from the fixture's records (module/rust-lib's
+    // `curate_fixture` test), by what was asked: the call's arguments but its
+    // context, as canonical JSON (Z.canonicalJson).
+    function curateFixtureReply(method, args) {
+        const answers = (fixture.curateCalls || {})[method]
+        if (answers === undefined) return [qsTr("Fixture mode: zxmr_module.%1 is not called.").arg(method), null]
+        if (method === "curate_meta") return [null, answers]
+        const key = Z.canonicalJson(args.slice(0, args.length - 1).map(a => typeof a === "string" && /^[{\[]/.test(a) ? JSON.parse(a) : a))
+        const r = answers[key]
+        if (r === undefined) {
+            console.warn("curate fixture miss: " + method + " " + key)
+            return [qsTr("Fixture mode: zxmr_module.%1 is not called with that.").arg(method), null]
+        }
+        return [null, r]
     }
 
     // ── Reads ───────────────────────────────────────────────────────────
@@ -1019,12 +1056,13 @@ QtObject {
         })
     }
 
-    // Send a plan of Curate.js (what the person confirmed): the market's token first
-    // when it names one (an OpenMarket), then the instruction. `done(err, note)`: the
-    // reason it did not go through, in words, or "" and what to tell the person.
+    // Send a plan of zxmr_module's `curate_plan` (what the person confirmed): the
+    // market's token first when it names one (an OpenMarket), then the instruction.
+    // `done(err, note)`: the reason it did not go through, in words, or "" and what
+    // to tell the person.
     function sendPlan(p, done) {
         const submitIt = function (tokenFor) {
-            submit(p.title, p.ix, p.raw, function (err, result) {
+            submitJson(p.title, p.instruction, function (err, result) {
                 if (err) {
                     done(tokenFor !== null ? qsTr("The token of market %1 is made, but the market is not opened: %2").arg(tokenFor).arg(err) : err, "")
                     return
@@ -1106,6 +1144,12 @@ QtObject {
     function submit(what, ix, raw, done) {
         let json
         try { json = Z.instructionJson(ix, raw) } catch (e) { done(String(e.message || e), null); return }
+        submitJson(what, json, done)
+    }
+
+    // The same for the exact text `submit` takes (a plan's `instruction`, which
+    // zxmr_module's `curate_plan` built from the program's own types).
+    function submitJson(what, json, done) {
         call("submit", [json], function (err, result) {
             if (!err) {
                 submitted(what, result)
