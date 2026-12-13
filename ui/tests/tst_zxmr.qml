@@ -2334,6 +2334,11 @@ Item {
             return r.visible ? r.text : ""
         }
 
+        // Why Open a vault cannot go on: the reason under Review, or under Open the vault once reviewing.
+        function blocker(view) {
+            return findChild(view, "reviewButton").visible ? reason(view, "reviewButton") : reason(view, "sendButton")
+        }
+
         function widths_data() {
             return [{ tag: "desktop", width: 1280 }, { tag: "phone", width: 390 }]
         }
@@ -2378,10 +2383,12 @@ Item {
             const view = loaded("applicant")
             const card = findChild(view, "waitingCard")
             tryVerify(() => card.visible, 1000)
-            const tones = findAll(card, i => i.tone !== undefined && /Pending approval|Approved/.test(String(i.text)), [])
-            compare(tones.length, 1)
-            compare(tones[0].text, "Pending approval")
-            verify(findChild(view, "openVaultButton").visible)
+            // Said in words, with no badge, and one Open a vault button (the empty state's).
+            const lines = findAll(card, i => /^Market 1 · Waiting for the curator's approval/.test(String(i.text)), [])
+            compare(lines.length, 1)
+            compare(findAll(card, i => i.tone !== undefined, []).length, 0)
+            verify(!findChild(view, "openVaultButton").visible)
+            verify(findChild(view, "openVaultLink").visible)
         }
 
         // Open a vault, with a market that approved the account: everything the form asks, then the order.
@@ -2390,25 +2397,28 @@ Item {
             const { view, calls } = loadedRecording("approved", row.width, "operate/open")
             const send = findChild(view, "sendButton"), review = findChild(view, "reviewButton")
             tryVerify(() => findChild(view, "marketRow6").selected, 2000)
+            // One column, in the order it is done.
+            const y = n => findChild(view, n).mapToItem(view, 0, 0).y
+            verify(y("marketCard") < y("openTermsCard") && y("openTermsCard") < y("reserveCard"))
             // The wallets and the grant are read when the page shows.
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.listReserveWallets"), 1000)
             compare(calls.find(c => c.m === "zxmr_ui.listReserveWallets").a, ["regtest"])
             verify(calls.some(c => c.m === "wallet_automation"))
             // Nothing to lock yet.
-            verify(!review.enabled)
-            compare(findChild(view, "blockerText").text, "Give the collateral to lock, in LGO.")
+            verify(!review.possible)
+            compare(blocker(view), "Give the collateral to lock, in LGO.")
             findChild(view, "vaultAmountField").text = "100"
-            tryVerify(() => review.enabled, 1000)
-            verify(!findChild(view, "blockerText").visible)
+            tryVerify(() => review.possible, 1000)
+            compare(blocker(view), "")
             verify(/secures up to/.test(findChild(view, "securedText").text))
             verify(findChild(view, "reserveMessage") !== null)
             tryVerify(() => /zXMR reserve of operator/.test(findChild(findChild(view, "reserveMessage"), "fieldValue").text), 2000)
             verify(!findChild(view, "confirmCard").visible)
-            press(review)
+            press(review.button)
             tryVerify(() => findChild(view, "confirmCard").visible, 1000)
             verify(send.visible)
             compare(calls.filter(c => c.m === "zxmr_ui.openVault").length, 0)
-            press(send)
+            press(send.button)
             const sent = calls.filter(c => c.m === "zxmr_ui.openVault")
             compare(sent.length, 1)
             compare(JSON.parse(sent[0].a[0]), { market: 6, index: 0, collateral: "100000000000", bondBps: 500, feeBps: 30,
@@ -2425,9 +2435,9 @@ Item {
                 { tag: "no vault in the way, approval pending", persona: "applicant", market: 1, text: /waits on the timelock: it executes in 2 days/, request: false },
                 { tag: "not approved", persona: "applicant", market: 8, text: /The curator of market 8 has not approved this account/, request: true },
                 { tag: "has a vault already", persona: "operate", market: 1, text: /operates vault 4 in market 1/, request: false },
-                { tag: "no grant", persona: "approved", market: 6, amount: "100", text: /no automation grant on reserve-north/,
+                { tag: "no grant", persona: "approved", market: 6, amount: "100", text: /may not sign for reserve-north yet/,
                   tweak: fx => { fx.calls.wallet_automation.grants = [] } },
-                { tag: "grant, wallet closed", persona: "approved", market: 6, amount: "100", text: /grant on reserve-north is not in force/,
+                { tag: "grant, wallet closed", persona: "approved", market: 6, amount: "100", text: /permission to sign for reserve-north is not in force/,
                   tweak: fx => { fx.calls.wallet_automation.grants[0].open = false } },
                 { tag: "more than held", persona: "approved", market: 6, amount: "5000", text: /You hold 2,400 LGO; that is more/ },
                 { tag: "bond too small", persona: "approved", market: 6, amount: "100", fee: "9", text: /The bond must cover your fee/ },
@@ -2449,9 +2459,8 @@ Item {
             if (row.amount) findChild(view, "vaultAmountField").text = row.amount
             if (row.fee) findChild(view, "feeField").text = row.fee
             if (row.bond) findChild(view, "bondField").text = row.bond
-            const blocker = findChild(view, "blockerText")
-            tryVerify(() => blocker.visible && row.text.test(blocker.text), 2000)
-            verify(!findChild(view, "reviewButton").enabled)
+            tryVerify(() => row.text.test(blocker(view)), 2000)
+            verify(!findChild(view, "reviewButton").possible)
             if (row.request !== undefined) compare(findChild(view, "requestText").visible, row.request)
             verify(!calls.some(c => c.m === "zxmr_ui.openVault"))
         }
@@ -2480,11 +2489,11 @@ Item {
             })
             tryVerify(() => findChild(view, "marketRow6").selected, 1000)
             verify(findChild(view, "collateralOption0"))
-            verify(/LGO \(native\) · LEZ's native token/.test(findChild(view, "collateralOption0").text))
-            verify(/you hold 2,400 LGO/.test(findChild(view, "collateralOption0").text))
+            verify(/^LGO \(native\) · secure 175%, liquidation 130%$/.test(findChild(view, "collateralOption0").text))
+            compare(findChild(view, "heldText").text, "You hold 2,400 LGO")
             mouseClick(findChild(view, "marketRow1"))
             tryVerify(() => findChild(view, "collateralOption1") !== null, 1000)
-            verify(/USDL · token/.test(findChild(view, "collateralOption0").text))
+            verify(/^USDL · secure /.test(findChild(view, "collateralOption0").text))
             verify(/LGO \(native\)/.test(findChild(view, "collateralOption1").text))
             mouseClick(findChild(view, "collateralOption1"))
             findChild(view, "vaultAmountField").text = "1"
@@ -2532,12 +2541,13 @@ Item {
             const { view, calls } = loadedRecording("approved", 1280, "operate/open")
             tryVerify(() => findChild(view, "walletOption_cold") !== null, 1000)
             // The open wallet is chosen; its grant is in force.
-            tryVerify(() => findChild(view, "grantBadge").text === "Hot · zxmr_module may sign", 1000)
+            tryVerify(() => /^Your node may sign for this wallet, so it is a hot wallet/.test(findChild(view, "grantNote").text), 1000)
+            verify(findChild(view, "grantBadge") === null)
             verify(!findChild(view, "unlockWalletButton").visible)
             mouseClick(findChild(view, "walletOption_cold"))
             tryVerify(() => findChild(view, "unlockWalletButton").visible, 1000)
             compare(findChild(view, "unlockWalletButton").text, "Open cold in the Monero wallet app")
-            compare(findChild(view, "grantBadge").text, "Not granted")
+            verify(/^Your node may not sign for this wallet yet/.test(findChild(view, "grantNote").text))
             press(findChild(view, "unlockWalletButton"))
             compare(calls.filter(c => c.m === "zxmr_ui.unlockReserve").map(c => c.a), [["cold", "regtest"]])
             press(findChild(view, "walletAppButton"))
@@ -2546,19 +2556,19 @@ Item {
             verify(calls.filter(c => c.m === "zxmr_ui.listReserveWallets").length >= 2)
             // cold is not granted: the form says so.
             findChild(view, "vaultAmountField").text = "100"
-            tryVerify(() => /no automation grant on cold/.test(findChild(view, "blockerText").text), 1000)
+            tryVerify(() => /may not sign for cold yet/.test(blocker(view)), 1000)
             // Without the backend nothing goes to the wallet app.
         }
 
         function test_no_backend_blocks_the_opening() {
             const view = loaded("approved", 1280, "operate/open")
             findChild(view, "vaultAmountField").text = "100"
-            tryVerify(() => findChild(view, "reviewButton").enabled, 1000)
+            tryVerify(() => findChild(view, "reviewButton").possible, 1000)
             view.client.backendReady = false
-            tryVerify(() => /backend module is not running/.test(findChild(view, "blockerText").text), 1000)
-            verify(!findChild(view, "reviewButton").enabled)
-            verify(!findChild(view, "walletAppButton").enabled)
-            verify(!findChild(view, "refreshWalletsButton").enabled)
+            tryVerify(() => /cannot reach the Monero wallet app/.test(blocker(view)), 1000)
+            verify(!findChild(view, "reviewButton").possible)
+            verify(!findChild(view, "walletAppButton").possible)
+            verify(!findChild(view, "refreshWalletsButton").possible)
         }
 
         // Activities: what is due, with what can be done from here, then the history.
@@ -2575,11 +2585,11 @@ Item {
 
         function test_activities_greyed_out_data() {
             return [
-                { tag: "not granted", persona: "keyimage", name: "act_keyimage_15", text: /grant zxmr_module on it in the Monero wallet app/,
+                { tag: "not granted", persona: "keyimage", name: "act_keyimage_15", text: /allow that in the Monero wallet app/,
                   tweak: fx => { fx.calls.wallet_automation.grants = [] } },
-                { tag: "granted, closed", persona: "keyimage", name: "act_keyimage_15", text: /grant zxmr_module on it/,
+                { tag: "granted, closed", persona: "keyimage", name: "act_keyimage_15", text: /allow that in the Monero wallet app/,
                   tweak: fx => { fx.calls.wallet_automation.grants[0].open = false } },
-                { tag: "paying", persona: "operate", name: "act_pay_19", text: /operator node builds, sends and justifies the payment/ },
+                { tag: "paying", persona: "operate", name: "act_pay_19", text: /Your node pays this from the reserve wallet/ },
                 { tag: "waiting on the depositor", persona: "operate", name: "act_none_17", text: null }
             ]
         }
@@ -2642,6 +2652,8 @@ Item {
             compare(JSON.parse(calls.pop().a[0]), { op: "leave", vault: 4 })
         }
 
+        function pending0(view) { return findChild(view, "pendingCard") }
+
         function test_parameters_greyed_out() {
             const view = loaded("operate", 1280, "operate/parameters")
             const calls = record(view)
@@ -2652,7 +2664,10 @@ Item {
             verify(!findChild(view, "closeVaultConfirm").visible)
             // Fixed at opening, or the curator's.
             verify(/Only the curator changes a cap/.test(findChild(view, "capReason").text))
-            compare(findChild(findChild(view, "reserveField"), "fieldValue").text, view.client.vault(4).reserve_address)
+            compare(findChild(view, "reserveField").copyValue, view.client.vault(4).reserve_address)
+            compare(findChild(findChild(view, "reserveField"), "fieldValue").text, Z.short(view.client.vault(4).reserve_address, 8))
+            // The curator's unstake names its amount with the symbol.
+            verify(findAll(pending0(view), i => /^Withdraw [0-9,]+ USDL of the curator's stake$/.test(String(i.text || "")), []).length >= 1)
             // The curator's changes waiting on the timelock, with when each takes effect.
             const pending = findChild(view, "pendingCard")
             verify(!findChild(view, "noPending").visible)
@@ -2728,26 +2743,27 @@ Item {
             const calls = record(view)
             const earned = findChild(findChild(view, "feesEarned"), "fieldValue").text
             verify(earned !== "" && earned.indexOf("0.00") < 0 || earned !== "")
-            verify(!findChild(view, "withdrawFees").enabled)
-            verify(/nothing to withdraw/.test(findChild(view, "withdrawFeesReason").text))
+            // One sentence for the fees, and no button that can never be pressed.
+            verify(findChild(findChild(view, "vaultFeesCard"), "withdrawFees") === null)
+            verify(/nothing to withdraw/.test(findChild(findChild(view, "vaultFeesCard"), "withdrawFeesReason").text))
             const rec = loadedRecording("operate", 1280, "operate/balances")
             const op = rec.view
             const opCalls = rec.calls
             compare(findChild(findChild(op, "feesEarned"), "fieldValue").text, "0.00 USDL")
             // The reserve as the wallet reports it, beside what the program registered.
             tryVerify(() => findChild(findChild(op, "reserveReported"), "fieldValue").text === "4102.5 XMR (4100 spendable) in reserve-north", 1000)
-            verify(/410,?200 XMR|in 3 outputs/.test(findChild(findChild(op, "reserveRegistered"), "fieldValue").text))
+            compare(findChild(findChild(op, "reserveRegistered"), "fieldValue").text, "410.2 XMR in 3 outputs")
             tryVerify(() => opCalls.some(c => c.m === "zxmr_ui.readReserveBalance"), 1000)
             compare(opCalls.find(c => c.m === "zxmr_ui.readReserveBalance").a, ["reserve-north"])
-            press(findChild(op, "readReserveBalance"))
+            press(findChild(op, "readReserveBalance").button)
             compare(opCalls.filter(c => c.m === "zxmr_ui.readReserveBalance").length >= 2, true)
         }
 
         function test_balances_reserve_not_found() {
             const view = loaded("operate", 1280, "operate/balances", fx => { fx.walletApp.reserve.wallets[0].address = "" })
             tryVerify(() => /not known/.test(findChild(findChild(view, "reserveReported"), "fieldValue").text), 1000)
-            verify(!findChild(view, "readReserveBalance").enabled)
-            verify(/None of the Monero wallet app's wallets/.test(findChild(view, "readBalanceReason").text))
+            verify(!findChild(view, "readReserveBalance").possible)
+            verify(/None of the Monero wallet app's wallets/.test(reason(view, "readReserveBalance")))
         }
 
         // A second vault: one page shows one, the picker moves between them.
@@ -2990,15 +3006,15 @@ Item {
         // it, and the wallet app to grant or revoke there.
         function test_automation_data() {
             const rows = [
-                { tag: "hot", a: null, badge: "Hot · automated by zxmr_module", lead: "Your node does the reserve's duties on reserve-north, without your password.",
+                { tag: "hot", a: null, hot: true, lead: "Your node does the reserve's duties on reserve-north, without your password.",
                   unavailable: false, button: "Revoke in the Monero wallet app" },
                 { tag: "not granted", a: { available: true, module: "zxmr_module", grants: [], wallet: null, error: "no grant" },
-                  badge: "Not automated", lead: "Not automated: duties need you.", unavailable: false, button: "Grant in the Monero wallet app" },
+                  hot: false, lead: "Not automated: duties need you.", unavailable: false, button: "Grant in the Monero wallet app" },
                 { tag: "no automation", a: { available: false, module: "zxmr_module", grants: [], wallet: null, error: "monero_wallet_backend: not loaded" },
-                  badge: "Not automated", lead: "Not automated: duties need you.", unavailable: true, button: "Grant in the Monero wallet app" },
+                  hot: false, lead: "Not automated: duties need you.", unavailable: true, button: "Grant in the Monero wallet app" },
                 { tag: "granted, closed", a: { available: true, module: "zxmr_module", wallet: null, error: "not open",
                                                grants: [{ wallet: "reserve-north", module: "zxmr_module", scope: "duties+payouts", grantedAt: 1, expiresAt: null, hot: true, open: false }] },
-                  badge: "Hot · automated by zxmr_module", lead: "Your node does the reserve's duties on reserve-north, without your password.",
+                  hot: true, lead: "Your node does the reserve's duties on reserve-north, without your password.",
                   unavailable: false, button: "Revoke in the Monero wallet app" }
             ]
             const out = []
@@ -3013,10 +3029,12 @@ Item {
             if (row.a) f.calls.wallet_automation = row.a
             const view = loaded(f, row.width, "operate")
             const calls = record(view)
-            const badge = findChild(view, "automationBadge")
-            tryVerify(() => badge.visible, 1000)
-            compare(badge.text, row.badge)
+            tryVerify(() => findChild(view, "automationLead").visible, 1000)
+            verify(findChild(view, "automationBadge") === null)
             compare(findChild(view, "automationLead").text, row.lead)
+            // A hot wallet is a plain sentence, with no module name.
+            if (row.hot) verify(/^This is a hot wallet: your node can sign with its keys/.test(findChild(view, "automationText").text))
+            verify(!/zxmr_module|monero_wallet_backend/.test(findChild(view, "automationText").text + findChild(view, "automationLead").text))
             compare(findChild(view, "automationUnavailable").visible, row.unavailable)
             if (row.tag.startsWith("not granted"))
                 verify(/key image is due 12 h after a deposit is proven, each redemption 24 h/.test(findChild(view, "automationText").text))

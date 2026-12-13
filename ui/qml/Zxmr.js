@@ -171,9 +171,10 @@ function bytesOfText(s) {
     return out
 }
 
-// `abcd…wxyz`, as the mocks write accounts.
+// `abcd…wxyz`, as the mocks write accounts. Hex ids are lower-cased; any
+// other text (a Monero address) keeps its case.
 function short(v, n) {
-    var h = hex(v)
+    var h = typeof v === "string" && !/^(0x)?[0-9a-fA-F]*$/.test(v) ? v : hex(v)
     var k = n || 4
     return h.length <= 2 * k + 1 ? h : h.slice(0, k) + "…" + h.slice(-k)
 }
@@ -1039,15 +1040,22 @@ function operatorFees(vs) {
     return { text: lo === hi ? bps(lo) : bps(lo).replace("%", "") + "–" + bps(hi), count: open.length }
 }
 
-// A change on the timelock, in words.
-function changeText(change, names) {
+// A change on the timelock, in words. `market` and `metas` (the view's token
+// metadata) are optional: with them a token is named and an amount has its
+// symbol.
+function changeText(change, names, market, metas) {
     var t = tag(change), b = body(change)
+    var stake = market && market.collaterals ? market.collaterals[market.stake_index] : null
+    var stakeMeta = stake ? tokenMeta(stake.spec.token, metas) : null
     switch (t) {
     case "ApproveOperator": return "Approve operator " + nameOf(b.operator, names) + " with a " + xmr(b.cap, 2) + " XMR cap"
     case "SetParams": return "New market parameters: curator fee " + bps(b.curator_fee_bps) + ", bond at most " + bps(b.max_bond_bps)
-    case "ListCollateral": return "List collateral token " + short(b.token) + ", secure ratio " + bps(b.secure_ratio_bps)
-    case "SetFeed": return "New price feed " + short(b.feed) + " for collateral " + b.index
-    case "Unstake": return "Unstake " + units(b.amount) + " of the first-loss stake"
+    case "ListCollateral": return "List " + (metas ? tokenLabel(b.token, metas) : "collateral token " + short(b.token)) + " as collateral, secure ratio " + bps(b.secure_ratio_bps)
+    case "SetFeed": {
+        var col = market && market.collaterals ? market.collaterals[b.index] : null
+        return "New price feed " + short(b.feed) + " for " + (col && metas ? tokenLabel(col.spec.token, metas) : "collateral " + b.index)
+    }
+    case "Unstake": return "Withdraw " + amount(b.amount, stakeMeta) + " of the curator's stake"
     default: return t
     }
 }
