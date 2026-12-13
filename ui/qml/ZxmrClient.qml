@@ -141,6 +141,12 @@ QtObject {
     readonly property var reserveBalance: Z.parseOr(backend && backendReady ? backend.reserveBalanceJson : "", null)
     readonly property var vaultFlow: Z.parseOr(backend && backendReady ? backend.vaultJson : "", null)
 
+    // Unlocking the LEZ wallet from the setup card (zxmr_ui.rep: unlockJson):
+    // { state: "idle" | "working" | "ok" | "failed", error, saved, reason }.
+    readonly property var lezUnlock: Z.parseOr(backend && backendReady ? backend.unlockJson : "", null)
+    // The wallet opened: read LEZ again (what "Check again" does), which also confirms it.
+    onLezUnlockChanged: if (lezUnlock && lezUnlock.state === "ok") refresh()
+
     // zxmr_module's wallet_automation(): the reserve wallet's grant in
     // monero_wallet_backend, read for operators only. null until read.
     property var automation: null
@@ -158,6 +164,13 @@ QtObject {
                                             ? JSON.stringify(client.fixture.walletApp.balance) : ""
         property string vaultJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.vault
                                    ? JSON.stringify(client.fixture.walletApp.vault) : ""
+        property string unlockJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.unlock
+                                    ? JSON.stringify(client.fixture.walletApp.unlock) : ""
+        function checkLezWallet() { client.calling("zxmr_ui.checkLezWallet", []) }
+        function unlockLezWallet(password) {
+            client.calling("zxmr_ui.unlockLezWallet", [password])
+            unlockJson = JSON.stringify(Object.assign({}, Z.parseOr(unlockJson, { saved: true, reason: "" }), { state: "working", error: "" }))
+        }
         function payDeposit(order) { client.calling("zxmr_ui.payDeposit", [order]) }
         function proveTxid(order, txid) { client.calling("zxmr_ui.proveTxid", [order, txid]) }
         function askTxKey() { client.calling("zxmr_ui.askTxKey", []) }
@@ -305,6 +318,15 @@ QtObject {
         return true
     }
     function dismissVault() { if (backend && backendReady) backend.dismissVault() }
+
+    // Unlocking the LEZ wallet (zxmr_ui's backend; src/unlock_logic.h). The password goes to the
+    // backend, which hands it to lez_core: it is not kept here.
+    function checkLezWallet() { if (backend && backendReady) backend.checkLezWallet() }
+    function unlockLezWallet(password) {
+        if (!backend || !backendReady) return false
+        backend.unlockLezWallet(password)
+        return true
+    }
     function readReserveBalance(wallet) { if (backend && backendReady) backend.readReserveBalance(wallet) }
     // The text the reserve wallet signs to open a vault in `marketId`:
     // `done(error, text)`.
