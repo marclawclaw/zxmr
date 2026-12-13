@@ -433,7 +433,9 @@ QtObject {
         const key = Z.canonicalJson(args.slice(0, args.length - 1).map(a => typeof a === "string" && /^[{\[]/.test(a) ? JSON.parse(a) : a))
         const r = answers[key]
         if (r === undefined) {
-            console.warn("curate fixture miss: " + method + " " + key)
+            // A long question (a wizard's draft) is printed in pieces: the log cuts a line at about a thousand characters.
+            for (let at = 0; at === 0 || at < key.length; at += 600)
+                console.warn("curate fixture miss" + (at === 0 ? ": " : "+: ") + method + " " + key.slice(at, at + 600))
             return [qsTr("Fixture mode: zxmr_module.%1 is not called with that.").arg(method), null]
         }
         return [null, r]

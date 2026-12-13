@@ -3695,19 +3695,25 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            w.nextButton.clicked()
+            goNext(w)
             compare(w.step, 1)
-            w.nextButton.clicked()
+            goNext(w)
             compare(w.step, 2)
             wz(view, "wizStake").field.text = "50"
             if (cap !== undefined) wz(view, "wizCap").field.text = cap
             tryVerify(() => w.canGoOn, 1000)
-            w.nextButton.clicked()
+            goNext(w)
             tryVerify(() => w.step === 3, 2000)
             return w
+        }
+
+        // Next, once the module has answered the draft as it stands: it does not go on before.
+        function goNext(w) {
+            tryVerify(() => w.canGoOn, 2000)
+            w.nextButton.clicked()
         }
 
         // The feed picker of collateral `i`: the option whose account is `account`.
@@ -3731,7 +3737,7 @@ Item {
             compare(page.openButton.possible, true)
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             compare(w.step, 0)
             // The attestation of Settings is the default.
             compare(wz(view, "wizAttKind").currentIndex, 0)
@@ -3741,24 +3747,26 @@ Item {
             // Step 2 holds every parameter, prefilled.
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            w.nextButton.clicked()
-            for (const g of C.PARAMS) for (const f of g.items) {
+            goNext(w)
+            const meta = view.client.curateMeta
+            verify(meta.params.length > 0)
+            for (const g of meta.params) for (const f of g.items) {
                 verify(wz(view, "wiz_p_" + f.key), f.key)
-                compare(wz(view, "wiz_p_" + f.key).field.text, C.paramInput(f, C.DEFAULT_PARAMS[f.key]))
+                compare(wz(view, "wiz_p_" + f.key).field.text, meta.wizardParams[f.key])
             }
-            w.nextButton.clicked()
+            goNext(w)
             wz(view, "wizStake").field.text = "50"
             wz(view, "wizCap").field.text = "100"
             tryVerify(() => w.canGoOn, 1000)
-            w.nextButton.clicked()
+            goNext(w)
             tryVerify(() => w.step === 3, 2000)
             compare(asked.length, 1)
             compare(asked[0], ["813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72", "100000000000000"])
-            const ix = JSON.parse(w.summaryItem.instruction)
+            const ix = JSON.parse(w.frozen.instruction)
             compare(ix.op, "open_market")
             compare(ix.network, "Mainnet")
             compare(ix.stake_index, 0)
-            compare(ix.stake, 50000000000)
+            compare(String(ix.stake), "50000000000")
             compare(ix.collaterals.length, 1)
             compare(ix.collaterals[0].secure_ratio_bps, 15000)
             // The listing names its feed and the program that owns it.
@@ -3830,37 +3838,6 @@ Item {
             closeDialog(d)
         }
 
-        function test_open_a_market_refusals() {
-            const f = fixtureFor("curate")
-            const view = loaded(f)
-            const feeds = view.client.feeds
-            const env = { now: view.client.now, names: {}, meta: view.client.tokenMeta, source: null, oracle: view.client.oracle }
-            const nat = feeds[1].account, usdl = feeds[0].account, fakeFeed = feeds[4]
-            const base = { program: "ab".repeat(32), image: "cd".repeat(32), cap: "", network: "Mainnet", stake_in: "1", stake: "5",
-                           c1_token: "native", c1_feed: nat, c1_secure: "150", c1_liq: "120", c2_token: "" }
-            for (const g of C.PARAMS) for (const p of g.items) base["p_" + p.key] = C.paramInput(p, C.DEFAULT_PARAMS[p.key])
-            verify(C.planOpenMarket(base, env, null).error === undefined)
-            const bad = (change) => C.planOpenMarket(Object.assign({}, base, change), env, null).error
-            verify(bad({ program: "zz" }).indexOf("64 hexadecimal") > 0)
-            verify(bad({ network: "Fakenet" }).indexOf("Mainnet") >= 0)
-            verify(bad({ c1_secure: "100", c1_liq: "120" }).indexOf("secure ratio is at least") > 0)
-            verify(bad({ stake_in: "2" }).indexOf("collateral 1") > 0)
-            verify(bad({ stake: "0" }).length > 0)
-            verify(bad({ p_curator_fee_bps: "50" }).indexOf("curator fee is at most") >= 0)
-            // The feed: an account of the program, pricing XMR in that token, compared by id.
-            verify(bad({ c1_feed: "" }).indexOf("price feed is an account") > 0)
-            verify(bad({ c1_feed: "ef".repeat(32) }).indexOf("not a feed of the price-feed program") > 0)
-            verify(bad({ c1_feed: usdl }).indexOf("prices XMR in") > 0, "a USDL feed for the native token")
-            verify(bad({ c1_token: Z.feedQuote(fakeFeed), c1_feed: usdl }).indexOf("prices XMR in") > 0, "same symbol, another token")
-            compare(C.planOpenMarket(Object.assign({}, base, { c1_token: Z.feedQuote(fakeFeed), c1_feed: fakeFeed.account }), env, null).error, undefined)
-            verify(bad({ c2_token: "native", c2_feed: nat, c2_secure: "150", c2_liq: "120" }).indexOf("listed once") > 0)
-            const two = C.planOpenMarket(Object.assign({}, base, { c2_token: Z.feedQuote(feeds[0]), c2_feed: usdl, c2_secure: "150", c2_liq: "120", stake_in: "2" }), env, null)
-            compare(two.error, undefined)
-            compare(two.ix.collaterals.length, 2)
-            compare(two.ix.stake_index, 1)
-            compare(two.ix.collaterals[1].feed_program, feeds[0].program)
-        }
-
         // The wizard's first step: a greyed Next says what is missing, the field is marked
         // once the person pressed it, and a feed of that token lets it go on.
         function test_wizard_reasons_and_marks() {
@@ -3869,9 +3846,9 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             verify(!w.nextButton.enabled)
-            compare(w.reasonItem.text, "Needed before going on: price feed for collateral 1.")
+            tryCompare(w.reasonItem, "text", "Needed before going on: price feed for collateral 1.")
             verify(w.reasonItem.visible)
             // Nothing is marked before the person tried or left the field.
             verify(!wz(view, "wizFeedProblem0").visible)
@@ -3890,8 +3867,8 @@ Item {
             wz(view, "wizAddCollateral").clicked()
             tryVerify(() => wz(view, "wizToken1"), 1000)
             verify(!w.nextButton.enabled)
-            verify(/token for collateral 2/.test(w.reasonItem.text), w.reasonItem.text)
-            verify(/price feed for collateral 2/.test(w.reasonItem.text), w.reasonItem.text)
+            tryVerify(() => /token for collateral 2/.test(w.reasonItem.text), 1000)
+            tryVerify(() => /price feed for collateral 2/.test(w.reasonItem.text), 1000)
             closeDialog(w)
         }
 
@@ -3903,7 +3880,7 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             const feeds = view.client.feeds
             const realUsdl = Z.feedQuote(feeds[0]), lookalike = Z.feedQuote(feeds[4])
             verify(realUsdl !== lookalike)
@@ -3938,7 +3915,7 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             const rm = wz(view, "wizRemove0")
             verify(!rm.possible)
             compare(rm.reason, "A market lists at least one collateral.")
@@ -3963,7 +3940,7 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             const feeds = view.client.feeds
             pickFeed(view, 0, nativeFeed(view))
             wz(view, "wizAddCollateral").clicked()
@@ -3976,10 +3953,10 @@ Item {
             tryVerify(() => w.canGoOn, 2000)
             wz(view, "wizStakeIn1").clicked()
             compare(w.draft.stakeId, w.draft.rows[1].id)
-            w.nextButton.clicked()
+            goNext(w)
             compare(w.step, 1)
             compare(wz(view, "wizSecure1").field.text, "150")
-            w.nextButton.clicked()
+            goNext(w)
             compare(w.step, 2)
             // The stake token (USDL, no decimals) is in base units: 165.8 USDL's worth is 1 XMR.
             wz(view, "wizStake").field.text = "165800000"
@@ -3987,12 +3964,12 @@ Item {
             verify(/covers up to/.test(wz(view, "wizStakeCovers").text))
             wz(view, "wizCap").field.text = "2"
             tryVerify(() => /About 331,600,000 base units/.test(wz(view, "wizCapStake").text), 1000)
-            w.nextButton.clicked()
+            goNext(w)
             tryVerify(() => w.step === 3, 2000)
-            const ix = JSON.parse(w.summaryItem.instruction)
+            const ix = JSON.parse(w.frozen.instruction)
             compare(ix.collaterals.length, 2)
             compare(ix.stake_index, 1)
-            compare(ix.stake, 165800000)
+            compare(String(ix.stake), "165800000")
             compare(ix.collaterals[1].token, Z.feedQuote(feeds[0]))
             compare(ix.collaterals[1].feed, feeds[0].account)
             compare(ix.collaterals[1].feed_program, view.client.oracle.program)
@@ -4006,14 +3983,14 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            w.nextButton.clicked()
-            w.nextButton.clicked()
+            goNext(w)
+            goNext(w)
             compare(w.step, 2)
             verify(!w.nextButton.enabled)
-            compare(w.reasonItem.text, "Needed before going on: stake.")
+            tryCompare(w.reasonItem, "text", "Needed before going on: stake.")
             wz(view, "wizStake").field.text = "412"
             tryVerify(() => /About 1 XMR at the feed's price/.test(wz(view, "wizStakeXmr").text), 1000)
             wz(view, "wizCap").field.text = "2"
@@ -4031,37 +4008,37 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             let w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            w.nextButton.clicked()
+            goNext(w)
             wz(view, "wizSecure0").field.text = "170"
             wz(view, "wiz_p_timelock").field.text = "4"
             w.backButton.clicked()
             compare(w.step, 0)
             compare(wz(view, "wizFeed0").currentIndex > 0, true)
-            w.nextButton.clicked()
+            goNext(w)
             compare(wz(view, "wizSecure0").field.text, "170")
             compare(wz(view, "wiz_p_timelock").field.text, "4")
-            w.nextButton.clicked()
+            goNext(w)
             wz(view, "wizStake").field.text = "7"
             closeDialog(w)
             compare(page.openButton.text, "Continue opening a market")
             page.openButton.clicked()
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             compare(w.step, 2)
             compare(wz(view, "wizStake").field.text, "7")
             w.backButton.clicked()
             compare(wz(view, "wizSecure0").field.text, "170")
             w.backButton.clicked()
-            verify(wz(view, "wizFeed0").currentIndex > 0)
+            tryVerify(() => wz(view, "wizFeed0").currentIndex > 0, 1000)
             // Discarded: a fresh one.
             w.discard()
             tryVerify(() => !w.visible, 2000)
             compare(view.client.marketDraft, null)
             compare(page.openButton.text, "Open another market")
             page.openButton.clicked()
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             compare(w.step, 0)
             compare(wz(view, "wizFeed0").currentIndex, 0)
             closeDialog(w)
@@ -4074,13 +4051,13 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            w.nextButton.clicked()
+            goNext(w)
             wz(view, "wizSecure0").field.text = "170"
             wz(view, "wiz_p_timelock").field.text = "4"
-            w.nextButton.clicked()
+            goNext(w)
             wz(view, "wizStake").field.text = "7"
             wz(view, "wizCap").field.text = "9"
             // Step 3's reset: the stake and the cap only.
@@ -4095,7 +4072,7 @@ Item {
             w.draft.stake = "7"
             w.resetButton.triggered()
             compare(wz(view, "wizSecure0").field.text, "150")
-            compare(wz(view, "wiz_p_timelock").field.text, C.paramInput(C.PARAMS[0].items.find(f => f.key === "timelock") || C.PARAMS.map(g => g.items.find(f => f.key === "timelock")).find(f => f), C.DEFAULT_PARAMS.timelock))
+            compare(wz(view, "wiz_p_timelock").field.text, view.client.curateMeta.wizardParams.timelock)
             compare(w.draft.stake, "7")
             verify(w.draft.rows[0].feed !== "")
             w.backButton.clicked()
@@ -4113,14 +4090,14 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            w.nextButton.clicked()
+            goNext(w)
             // Secure below the liquidation ratio.
             wz(view, "wizSecure0").field.text = "100"
             verify(!w.nextButton.enabled)
-            verify(/secure ratio of collateral 1 at least its liquidation ratio/.test(w.reasonItem.text), w.reasonItem.text)
+            tryVerify(() => /secure ratio of collateral 1 at least its liquidation ratio/.test(w.reasonItem.text), 1000)
             compare(wz(view, "wizSecure0").message, "")
             mouseClick(w.nextButton)
             tryVerify(() => wz(view, "wizSecure0").message === "The secure ratio is at least the liquidation ratio.", 1000)
@@ -4132,16 +4109,16 @@ Item {
             // A parameter that does not read.
             wz(view, "wiz_p_timelock").field.text = "soon"
             tryVerify(() => wz(view, "wiz_p_timelock").message !== "", 1000)
-            verify(/timelock/i.test(w.reasonItem.text))
+            tryVerify(() => /timelock/i.test(w.reasonItem.text), 1000)
             wz(view, "wiz_p_timelock").field.text = "3"
             tryVerify(() => w.canGoOn, 1000)
-            w.nextButton.clicked()
+            goNext(w)
             // A stake that is nothing, a cap that is not an amount.
             wz(view, "wizStake").field.text = "0"
             wz(view, "wizCap").field.text = "lots"
             w.tried = true
             tryVerify(() => wz(view, "wizStake").message !== "" && wz(view, "wizCap").message !== "", 1000)
-            compare(w.reasonItem.text, "Needed before going on: stake; attestation exposure cap.")
+            tryCompare(w.reasonItem, "text", "Needed before going on: stake; attestation exposure cap.")
             closeDialog(w)
         }
 
@@ -4152,7 +4129,7 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
             const kind = wz(view, "wizAttKind")
@@ -4164,7 +4141,7 @@ Item {
             compare(wz(view, "wizAttProgram").field.text, w.settingsAtt.program)
             wz(view, "wizAttProgram").field.text = "zz"
             verify(!w.nextButton.enabled)
-            verify(/attestation program/.test(w.reasonItem.text))
+            tryVerify(() => /attestation program/.test(w.reasonItem.text), 1000)
             w.tried = true
             tryVerify(() => /64 hexadecimal digits/.test(wz(view, "wizAttProgram").message), 1000)
             wz(view, "wizAttProgram").field.text = "ab".repeat(32)
@@ -4263,7 +4240,7 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             verify(!wz(view, "wizNoFeed0").visible)
             w.addRow()
             tryVerify(() => wz(view, "wizToken1"), 1000)
@@ -4289,11 +4266,11 @@ Item {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
-            tryVerify(() => w.opened, 2000)
+            tryVerify(() => w.opened && w.draft !== null, 2000)
             verify(wz(view, "wizSteps").visible)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            w.nextButton.clicked()
+            goNext(w)
             // Step 2 starts as a summary of the defaults, with Change.
             verify(wz(view, "wizRulesSummary").visible)
             verify(!wz(view, "wizRulesFields").visible)
@@ -4301,13 +4278,13 @@ Item {
             wz(view, "wizChange").clicked()
             verify(wz(view, "wizRulesFields").visible)
             verify(!wz(view, "wizRulesSummary").visible)
-            w.nextButton.clicked()
+            goNext(w)
             // Step 3 shows the balance of the stake token, and the primary action opens the market.
             tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("Your balance: 0.00004 LGO.") === 0, 3000)
             wz(view, "wizStake").field.text = "50"
             tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("That is more than you hold.") > 0, 1000)
             tryVerify(() => w.canGoOn, 1000)
-            w.nextButton.clicked()
+            goNext(w)
             tryVerify(() => w.step === 3, 2000)
             compare(w.sendButton.text, "Open a market")
             closeDialog(w)

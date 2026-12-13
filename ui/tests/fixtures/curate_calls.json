@@ -1572,5 +1572,2937 @@
       ]
     }
   },
-  "curate_wizard": {}
+  "curate_wizard": {
+    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "price feed for collateral 1",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: price feed for collateral 1."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "price feed for collateral 1",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: price feed for collateral 1."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":null,\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "the check of the price feed for collateral 1",
+              "message": "Checking that feed…"
+            }
+          ],
+          "reason": "Needed before going on: the check of the price feed for collateral 1."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {
+        "1": {
+          "key": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native",
+          "feed": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+          "token": "native"
+        }
+      },
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"100\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"50\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "100000000000000",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "About 0.12135922 XMR at the feed's price.",
+      "capAsStake": "About 41,200 LGO at the feed's price.",
+      "stakeCovers": "At the minimum stake of 10% of the supply, it covers up to 1.2136 XMR of zXMR.",
+      "suggestedStake": "Suggested: about 4,120 LGO covers the minimum stake of 10% for the whole exposure cap.",
+      "stakeBalanceText": "Your balance: 0.00004 LGO. That is more than you hold.",
+      "stakeOverBalance": true,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":{\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"exposure_cap\":null,\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"100\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"50\",\"stakeId\":1},\"plan\":true,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "100000000000000",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "About 0.12135922 XMR at the feed's price.",
+      "capAsStake": "About 41,200 LGO at the feed's price.",
+      "stakeCovers": "At the minimum stake of 10% of the supply, it covers up to 1.2136 XMR of zXMR.",
+      "suggestedStake": "Suggested: about 4,120 LGO covers the minimum stake of 10% for the whole exposure cap.",
+      "stakeBalanceText": "Your balance: 0.00004 LGO. That is more than you hold.",
+      "stakeOverBalance": true,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": {
+        "instruction": "{\"op\":\"open_market\",\"attestation\":{\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"exposure_cap\":null},\"network\":\"Mainnet\",\"params\":{\"min_confirmations\":30,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":0,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":86400000,\"payment_grace\":21600000,\"key_image_period\":86400000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000},\"collaterals\":[{\"token\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"asset\":{\"kind\":\"native\"}}],\"stake_index\":0,\"stake\":\"50000000000\"}",
+        "pretty": "{\n  \"op\": \"open_market\",\n  \"attestation\": {\n    \"program\": \"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\n    \"config\": \"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\n    \"image_id\": \"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\n    \"exposure_cap\": null\n  },\n  \"network\": \"Mainnet\",\n  \"params\": {\n    \"min_confirmations\": 30,\n    \"penalty_bps\": 1000,\n    \"removal_penalty_bps\": 500,\n    \"reporter_reward_bps\": 500,\n    \"curator_fee_bps\": 0,\n    \"min_stake_bps\": 1000,\n    \"max_bond_bps\": 1000,\n    \"handover_bond_bps\": 100,\n    \"deposit_period\": 86400000,\n    \"payment_grace\": 21600000,\n    \"key_image_period\": 86400000,\n    \"redemption_period\": 86400000,\n    \"justification_period\": 86400000,\n    \"handover_period\": 86400000,\n    \"removal_notice\": 345600000,\n    \"max_price_age\": 3600000,\n    \"max_chain_lag\": 7200000,\n    \"liquidation_delay\": 3600000,\n    \"redemptions_per_period\": 500,\n    \"timelock\": 259200000,\n    \"max_spend_fee\": 10000000000,\n    \"min_amount\": 1000000000\n  },\n  \"collaterals\": [\n    {\n      \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n      \"feed\": \"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"asset\": {\n        \"kind\": \"native\"\n      }\n    }\n  ],\n  \"stake_index\": 0,\n  \"stake\": \"50000000000\"\n}",
+        "mode": "now",
+        "title": "Open a market",
+        "summary": "Open a market on Mainnet in LGO (native), staking 50.00 LGO, curated by you",
+        "effect": "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.",
+        "caveats": [
+          "The attestation and the exposure cap are fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
+          "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
+          "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (3 days)."
+        ],
+        "createToken": true
+      }
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"50\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "About 0.12135922 XMR at the feed's price.",
+      "capAsStake": "",
+      "stakeCovers": "At the minimum stake of 10% of the supply, it covers up to 1.2136 XMR of zXMR.",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO. That is more than you hold.",
+      "stakeOverBalance": true,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"custom\":true,\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"zz\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":null}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "attProgram",
+              "short": "attestation program",
+              "message": "The attestation program is an account of 64 hexadecimal digits."
+            }
+          ],
+          "reason": "Needed before going on: attestation program."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"412\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "About 1 XMR at the feed's price.",
+      "capAsStake": "",
+      "stakeCovers": "At the minimum stake of 10% of the supply, it covers up to 10 XMR of zXMR.",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO. That is more than you hold.",
+      "stakeOverBalance": true,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"4\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"170\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 170%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 4 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "price feed for collateral 1",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: price feed for collateral 1."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is a whole number of units above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 4611…c0ef"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 3b25…ef93"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 1,250,000,000 USDL.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"abababababababababababababababababababababababababababababababab\",\"check\":null,\"feed\":\"\",\"id\":2,\"info\":{\"authority\":null,\"decimals\":null,\"error\":\"that account holds no token definition\",\"exists\":false,\"id\":\"abababababababababababababababababababababababababababababababab\",\"name\":null,\"totalSupply\":null},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "price feed for collateral 1",
+              "message": "Choose the feed that prices XMR in this token."
+            },
+            {
+              "field": "token2",
+              "short": "a valid token for collateral 2",
+              "message": "that account holds no token definition"
+            },
+            {
+              "field": "feed2",
+              "short": "price feed for collateral 2",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: price feed for collateral 1; a valid token for collateral 2; price feed for collateral 2."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "abababababababababababababababababababababababababababababababab",
+          "fresh": true,
+          "loaded": false,
+          "problem": "that account holds no token definition",
+          "meta": null,
+          "symbol": "",
+          "display": "token abab…abab"
+        }
+      },
+      "feedLines": {
+        "1": "",
+        "2": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": true,
+          "options": []
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (token abab…abab): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"abababababababababababababababababababababababababababababababab\",\"check\":null,\"feed\":\"\",\"id\":2,\"info\":{\"authority\":null,\"decimals\":null,\"error\":\"that account holds no token definition\",\"exists\":false,\"id\":\"abababababababababababababababababababababababababababababababab\",\"name\":null,\"totalSupply\":null},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "price feed for collateral 1",
+              "message": "Choose the feed that prices XMR in this token."
+            },
+            {
+              "field": "token2",
+              "short": "a valid token for collateral 2",
+              "message": "that account holds no token definition"
+            },
+            {
+              "field": "feed2",
+              "short": "price feed for collateral 2",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: price feed for collateral 1; a valid token for collateral 2; price feed for collateral 2."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "abababababababababababababababababababababababababababababababab",
+          "fresh": true,
+          "loaded": false,
+          "problem": "that account holds no token definition",
+          "meta": null,
+          "symbol": "",
+          "display": "token abab…abab"
+        }
+      },
+      "feedLines": {
+        "1": "",
+        "2": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": true,
+          "options": []
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (token abab…abab): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":null,\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "the check of the price feed for collateral 1",
+              "message": "Checking that feed…"
+            },
+            {
+              "field": "feed2",
+              "short": "price feed for collateral 2",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: the check of the price feed for collateral 1; price feed for collateral 2."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "2": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 4611…c0ef"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 3b25…ef93"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {
+        "1": {
+          "key": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native",
+          "feed": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+          "token": "native"
+        }
+      },
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"100\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "secure1",
+              "short": "secure ratio of collateral 1 at least its liquidation ratio",
+              "message": "The secure ratio is at least the liquidation ratio."
+            }
+          ],
+          "reason": "Needed before going on: secure ratio of collateral 1 at least its liquidation ratio."
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 100%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":{\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"exposure_cap\":null,\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"50\",\"stakeId\":1},\"plan\":true,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "About 0.12135922 XMR at the feed's price.",
+      "capAsStake": "",
+      "stakeCovers": "At the minimum stake of 10% of the supply, it covers up to 1.2136 XMR of zXMR.",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO. That is more than you hold.",
+      "stakeOverBalance": true,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": {
+        "instruction": "{\"op\":\"open_market\",\"attestation\":{\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"exposure_cap\":null},\"network\":\"Mainnet\",\"params\":{\"min_confirmations\":30,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":0,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":86400000,\"payment_grace\":21600000,\"key_image_period\":86400000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000},\"collaterals\":[{\"token\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"asset\":{\"kind\":\"native\"}}],\"stake_index\":0,\"stake\":\"50000000000\"}",
+        "pretty": "{\n  \"op\": \"open_market\",\n  \"attestation\": {\n    \"program\": \"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\n    \"config\": \"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\n    \"image_id\": \"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\n    \"exposure_cap\": null\n  },\n  \"network\": \"Mainnet\",\n  \"params\": {\n    \"min_confirmations\": 30,\n    \"penalty_bps\": 1000,\n    \"removal_penalty_bps\": 500,\n    \"reporter_reward_bps\": 500,\n    \"curator_fee_bps\": 0,\n    \"min_stake_bps\": 1000,\n    \"max_bond_bps\": 1000,\n    \"handover_bond_bps\": 100,\n    \"deposit_period\": 86400000,\n    \"payment_grace\": 21600000,\n    \"key_image_period\": 86400000,\n    \"redemption_period\": 86400000,\n    \"justification_period\": 86400000,\n    \"handover_period\": 86400000,\n    \"removal_notice\": 345600000,\n    \"max_price_age\": 3600000,\n    \"max_chain_lag\": 7200000,\n    \"liquidation_delay\": 3600000,\n    \"redemptions_per_period\": 500,\n    \"timelock\": 259200000,\n    \"max_spend_fee\": 10000000000,\n    \"min_amount\": 1000000000\n  },\n  \"collaterals\": [\n    {\n      \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n      \"feed\": \"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"asset\": {\n        \"kind\": \"native\"\n      }\n    }\n  ],\n  \"stake_index\": 0,\n  \"stake\": \"50000000000\"\n}",
+        "mode": "now",
+        "title": "Open a market",
+        "summary": "Open a market on Mainnet in LGO (native), staking 50.00 LGO, curated by you",
+        "effect": "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.",
+        "caveats": [
+          "The attestation and the exposure cap are fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
+          "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
+          "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (3 days)."
+        ],
+        "createToken": true
+      }
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"custom\":true,\"image\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"network\":\"Fakenet\",\"program\":\"abababababababababababababababababababababababababababababababab\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":null}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "attNetwork",
+              "short": "Monero network",
+              "message": "The Monero network is Mainnet, Stagenet or Testnet."
+            }
+          ],
+          "reason": "Needed before going on: Monero network."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"2\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"412\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "2000000000000",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "About 1 XMR at the feed's price.",
+      "capAsStake": "About 824 LGO at the feed's price.",
+      "stakeCovers": "At the minimum stake of 10% of the supply, it covers up to 10 XMR of zXMR.",
+      "suggestedStake": "Suggested: about 82.4 LGO covers the minimum stake of 10% for the whole exposure cap.",
+      "stakeBalanceText": "Your balance: 0.00004 LGO. That is more than you hold.",
+      "stakeOverBalance": true,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"4\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"170\"}],\"stake\":\"7\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "About 0.01699029 XMR at the feed's price.",
+      "capAsStake": "",
+      "stakeCovers": "At the minimum stake of 10% of the supply, it covers up to 0.16990291 XMR of zXMR.",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO. That is more than you hold.",
+      "stakeOverBalance": true,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 170%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 4 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "price feed for collateral 1",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: price feed for collateral 1."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is a whole number of units above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
+              "label": "XMR / USDL · 458e…da4b"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed2",
+              "short": "price feed for collateral 2",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: price feed for collateral 2."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "2": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 4611…c0ef"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 3b25…ef93"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"custom\":true,\"image\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"network\":\"Stagenet\",\"program\":\"abababababababababababababababababababababababababababababababab\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":null}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":null,\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "the check of the price feed for collateral 1",
+              "message": "Checking that feed…"
+            }
+          ],
+          "reason": "Needed before going on: the check of the price feed for collateral 1."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is a whole number of units above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / USDL · 458e…da4b · 1,000,000 base units per XMR, 5 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
+              "label": "XMR / USDL · 458e…da4b"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {
+        "1": {
+          "key": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+          "feed": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
+          "token": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"
+        }
+      },
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed2",
+              "short": "the check of the price feed for collateral 2",
+              "message": "Checking that feed…"
+            }
+          ],
+          "reason": "Needed before going on: the check of the price feed for collateral 2."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 4611…c0ef"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 3b25…ef93"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {
+        "2": {
+          "key": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "feed": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+          "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+        }
+      },
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":{\"code\":\"ok\",\"key\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"ok\":true,\"reason\":\"\"},\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is a whole number of units above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / USDL · 458e…da4b · 1,000,000 base units per XMR, 5 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
+              "label": "XMR / USDL · 458e…da4b"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 4611…c0ef"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 3b25…ef93"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"ok\":true,\"reason\":\"\"},\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "a price feed in the token of collateral 1",
+              "message": "That feed prices XMR in USDL, not in USDL."
+            }
+          ],
+          "reason": "Needed before going on: a price feed in the token of collateral 1."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is a whole number of units above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / USDL · 458e…da4b · 1,000,000 base units per XMR, 5 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 4611…c0ef"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 3b25…ef93"
+            },
+            {
+              "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
+              "label": "XMR / USDL · 458e…da4b"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 1,250,000,000 USDL.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":2},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is a whole number of units above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 4611…c0ef"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 3b25…ef93"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 1,250,000,000 USDL.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"165800000\",\"stakeId\":2},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 4611…c0ef"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 3b25…ef93"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "About 1 XMR at the feed's price.",
+      "capAsStake": "",
+      "stakeCovers": "At the minimum stake of 10% of the supply, it covers up to 10 XMR of zXMR.",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 1,250,000,000 USDL.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"2\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"165800000\",\"stakeId\":2},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 4611…c0ef"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 3b25…ef93"
+            }
+          ]
+        }
+      },
+      "capPiconero": "2000000000000",
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "About 1 XMR at the feed's price.",
+      "capAsStake": "About 331,600,000 base units at the feed's price.",
+      "stakeCovers": "At the minimum stake of 10% of the supply, it covers up to 10 XMR of zXMR.",
+      "suggestedStake": "Suggested: about 33,160,000 base units covers the minimum stake of 10% for the whole exposure cap.",
+      "stakeBalanceText": "Your balance: 1,250,000,000 USDL.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"1250000000\",\"choice\":{\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"exposure_cap\":null,\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"2\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"165800000\",\"stakeId\":2},\"plan\":true,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 4611…c0ef"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 3b25…ef93"
+            }
+          ]
+        }
+      },
+      "capPiconero": "2000000000000",
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "About 1 XMR at the feed's price.",
+      "capAsStake": "About 331,600,000 base units at the feed's price.",
+      "stakeCovers": "At the minimum stake of 10% of the supply, it covers up to 10 XMR of zXMR.",
+      "suggestedStake": "Suggested: about 33,160,000 base units covers the minimum stake of 10% for the whole exposure cap.",
+      "stakeBalanceText": "Your balance: 1,250,000,000 USDL.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (USDL): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": {
+        "instruction": "{\"op\":\"open_market\",\"attestation\":{\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"exposure_cap\":null},\"network\":\"Mainnet\",\"params\":{\"min_confirmations\":30,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":0,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":86400000,\"payment_grace\":21600000,\"key_image_period\":86400000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000},\"collaterals\":[{\"token\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"asset\":{\"kind\":\"native\"}},{\"token\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"asset\":{\"kind\":\"token\",\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\"}}],\"stake_index\":1,\"stake\":\"165800000\"}",
+        "pretty": "{\n  \"op\": \"open_market\",\n  \"attestation\": {\n    \"program\": \"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\n    \"config\": \"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\n    \"image_id\": \"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\n    \"exposure_cap\": null\n  },\n  \"network\": \"Mainnet\",\n  \"params\": {\n    \"min_confirmations\": 30,\n    \"penalty_bps\": 1000,\n    \"removal_penalty_bps\": 500,\n    \"reporter_reward_bps\": 500,\n    \"curator_fee_bps\": 0,\n    \"min_stake_bps\": 1000,\n    \"max_bond_bps\": 1000,\n    \"handover_bond_bps\": 100,\n    \"deposit_period\": 86400000,\n    \"payment_grace\": 21600000,\n    \"key_image_period\": 86400000,\n    \"redemption_period\": 86400000,\n    \"justification_period\": 86400000,\n    \"handover_period\": 86400000,\n    \"removal_notice\": 345600000,\n    \"max_price_age\": 3600000,\n    \"max_chain_lag\": 7200000,\n    \"liquidation_delay\": 3600000,\n    \"redemptions_per_period\": 500,\n    \"timelock\": 259200000,\n    \"max_spend_fee\": 10000000000,\n    \"min_amount\": 1000000000\n  },\n  \"collaterals\": [\n    {\n      \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n      \"feed\": \"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"asset\": {\n        \"kind\": \"native\"\n      }\n    },\n    {\n      \"token\": \"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\n      \"feed\": \"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"asset\": {\n        \"kind\": \"token\",\n        \"definition\": \"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\"\n      }\n    }\n  ],\n  \"stake_index\": 1,\n  \"stake\": \"165800000\"\n}",
+        "mode": "now",
+        "title": "Open a market",
+        "summary": "Open a market on Mainnet in LGO (native) and USDL, staking 165,800,000 USDL, curated by you",
+        "effect": "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.",
+        "caveats": [
+          "The attestation and the exposure cap are fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
+          "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
+          "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (3 days)."
+        ],
+        "createToken": true
+      }
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"\",\"check\":null,\"feed\":\"\",\"id\":2,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "token2",
+              "short": "a different token for collateral 2",
+              "message": "A token is listed once: LGO (native) is collateral 1."
+            },
+            {
+              "field": "feed2",
+              "short": "price feed for collateral 2",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: a different token for collateral 2; price feed for collateral 2."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        },
+        "2": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "2": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        },
+        "2": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Collateral 2 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"abc\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "liq1",
+              "short": "liquidation ratio of collateral 1",
+              "message": "Not a percentage (for example 120)."
+            }
+          ],
+          "reason": "Needed before going on: liquidation ratio of collateral 1."
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below abc%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"soon\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "p_timelock",
+              "short": "timelock",
+              "message": "Not a number of days."
+            }
+          ],
+          "reason": "Needed before going on: timelock."
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock soon",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"lots\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"0\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
+      "steps": [
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is an amount of LGO above zero."
+            },
+            {
+              "field": "cap",
+              "short": "attestation exposure cap",
+              "message": "An amount of XMR (up to 12 decimals), or empty for none."
+            }
+          ],
+          "reason": "Needed before going on: stake; attestation exposure cap."
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "fresh": false,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "LGO",
+            "decimals": 9
+          },
+          "symbol": "LGO",
+          "display": "LGO (native)"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
+              "label": "XMR / LGO (native) · 462d…d572"
+            },
+            {
+              "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+              "label": "XMR / LGO (native) · 9e1a…5413"
+            }
+          ]
+        }
+      },
+      "capPiconero": "",
+      "checkWanted": {},
+      "stakeSymbol": "LGO",
+      "stakeAsXmr": "",
+      "capAsStake": "",
+      "stakeCovers": "",
+      "suggestedStake": "",
+      "stakeBalanceText": "Your balance: 0.00004 LGO.",
+      "stakeOverBalance": false,
+      "rulesSummary": [
+        "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
+        "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "plan": null
+    }
+  }
 }
