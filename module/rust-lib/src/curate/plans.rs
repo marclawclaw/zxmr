@@ -711,9 +711,22 @@ pub fn check(d: &OpenDraft, env: &Env) -> Result<Opening, Refusal> {
 /// a number).
 fn choice_of(choice: &Value) -> Result<AttestationChoice, Refusal> {
     let unread = || refuse("The attestation has not been read yet: its config is needed to open the market.");
+    // `attestation_choice` answers the ids as serde gives `[u8; 32]`: lists
+    // of 32 numbers. Hex text is taken too.
     let hash = |key: &str| -> Result<[u8; 32], Refusal> {
-        let text = choice.get(key).and_then(Value::as_str).ok_or_else(unread)?;
-        account(text).map_err(|_| refuse(format!("The attestation's {key} is 64 hexadecimal digits.")))
+        let bad = || refuse(format!("The attestation's {key} is 64 hexadecimal digits."));
+        match choice.get(key) {
+            Some(Value::String(text)) => account(text).map_err(|_| bad()),
+            Some(Value::Array(bytes)) => {
+                let bytes: Vec<u8> = bytes
+                    .iter()
+                    .map(|b| b.as_u64().and_then(|b| u8::try_from(b).ok()))
+                    .collect::<Option<_>>()
+                    .ok_or_else(bad)?;
+                bytes.try_into().map_err(|_| bad())
+            }
+            _ => Err(unread()),
+        }
     };
     if !choice.is_object() {
         return Err(unread());
@@ -1541,6 +1554,20 @@ mod tests {
                 "The attestation has not been read yet: its config is needed to open the market."
             );
         }
+        // As `attestation_choice` answers it: the ids as lists of numbers.
+        let real = serde_json::to_value(zxmr_core::AttestationChoice {
+            program: [0xab; 32],
+            config: [0xcd; 32],
+            image_id: [0xef; 32],
+            exposure_cap: Some(100_000_000_000_000),
+        })
+        .unwrap();
+        assert!(real["config"].is_array());
+        let a = choice_of(&real).unwrap();
+        assert_eq!(
+            (a.program, a.config, a.image_id, a.exposure_cap),
+            ([0xab; 32], [0xcd; 32], [0xef; 32], Some(100_000_000_000_000))
+        );
         // The draft's own problems come first, and `check` needs no attestation.
         assert!(check(&d, &env).is_ok());
         let mut bad = draft();
