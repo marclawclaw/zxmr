@@ -10,9 +10,9 @@
 //
 //  * A relayer stakes `params.stake` once (`stake`): the amount moves from
 //    the account's native balance into the attestation. It answers for every
-//    claim made until the claim's challenge window passes. It leaves with
-//    `unstake` (no new claims), then `withdraw` once `withdraw_delay` has run
-//    and no claim of the account is pending.
+//    header pushed until the header's challenge window passes. It leaves with
+//    `unstake` (no new headers), then `withdraw` once `withdraw_delay` has run
+//    and no header of the account is still in its window.
 //  * A challenger needs no stake. Its bond (`params.challenger_bond`) is
 //    posted with each challenge, from the account's native balance, and comes
 //    back (with a share of a lying relayer's stake) if the challenge wins.
@@ -41,7 +41,7 @@ function amount(v) {
 //
 //  state       none | active | leaving | slashed
 //  amount      what the attestation holds for the account (native units)
-//  pending     claims in their challenge window
+//  pending     headers in their challenge window
 //  withdrawAt  ms: when leaving may be withdrawn (the wait), or null
 //  waitLeft    ms of the wait left, 0 once it has run
 //  free        what withdraw would pay out now (native units), else 0
@@ -56,18 +56,23 @@ function stakeState(standing, params, now, toMs) {
     var s = { state: standing.status, amount: amt, pending: pending, withdrawAt: null, waitLeft: 0, free: 0, locked: amt, why: "" }
     if (standing.status === "active") {
         s.why = pending > 0
-            ? "It answers for " + pending + " claim" + (pending === 1 ? "" : "s") + " still in " + (pending === 1 ? "its" : "their") + " challenge window. Unstake to start leaving."
+            ? "It stands behind " + pending + " header" + (pending === 1 ? "" : "s") + " still in " + (pending === 1 ? "its" : "their") + " challenge window. Unstake to start leaving."
             : "Unstake to start leaving: it can be withdrawn once the wait has run."
     } else if (standing.status === "leaving") {
         s.withdrawAt = toMs(standing.since) + toMs(params.withdraw_delay)
         s.waitLeft = Math.max(0, s.withdrawAt - Z.num(now))
         if (s.waitLeft > 0) s.why = "Leaving: it can be withdrawn in " + Z.duration(s.waitLeft) + "."
-        else if (pending > 0) s.why = pending + " claim" + (pending === 1 ? " is" : "s are") + " still pending: withdraw once they are final."
+        else if (pending > 0) s.why = pending + " header" + (pending === 1 ? " is" : "s are") + " still in " + (pending === 1 ? "its" : "their") + " challenge window: withdraw once " + (pending === 1 ? "it is" : "they are") + " final."
         else { s.free = amt; s.locked = 0 }
     } else if (standing.status === "slashed") {
-        s.why = "Slashed: a header it claimed was proven false."
+        s.why = "Lost: a header it pushed was proven forged."
     }
     return s
+}
+
+// The stake's state in a word a person uses: "staked", "leaving", "lost".
+function statusText(status) {
+    return status === "active" ? "staked" : status === "leaving" ? "leaving" : status === "slashed" ? "lost" : String(status)
 }
 
 // Each fact the readiness texts are made of is a field of `ctx`:
@@ -81,9 +86,9 @@ function stakeState(standing, params, now, toMs) {
 
 function pushReadiness(ctx) {
     if (!ctx.account)
-        return { ok: false, action: "settings", text: "No LEZ account is configured for monero_attestation_module: set one in Settings." }
+        return { ok: false, action: "settings", text: qsNoAccount(ctx) }
     if (!ctx.fraud)
-        return { ok: true, action: "", text: "Ready to push headers: this attestation asks for no stake." }
+        return { ok: true, action: "", text: "Ready to push headers: this test attestation asks for no stake." }
     var st = ctx.standing
     if (!st) return { ok: false, action: "", text: "Your stake is not read yet." }
     var need = lgo(ctx.fraud.stake)
@@ -92,7 +97,7 @@ function pushReadiness(ctx) {
     if (st.state === "leaving")
         return { ok: false, action: "stakes", text: "Your stake is leaving: withdraw it, then stake " + need + " again to push headers." }
     if (st.state === "slashed")
-        return { ok: false, action: "stakes", text: "Your stake was slashed, so this account can no longer push headers." }
+        return { ok: false, action: "stakes", text: "Your stake was lost, so this account can no longer push headers." }
     var bal = amount(ctx.balance)
     if (bal !== null && bal < amount(ctx.fraud.stake))
         return { ok: false, action: "stakes", text: "Stake " + need + " to push headers; your account holds " + lgo(ctx.balance) + ", so fund it first." }
@@ -101,15 +106,15 @@ function pushReadiness(ctx) {
 
 function challengeReadiness(ctx) {
     if (!ctx.account)
-        return { ok: false, action: "settings", text: "No LEZ account is configured for monero_attestation_module: set one in Settings." }
+        return { ok: false, action: "settings", text: qsNoAccount(ctx) }
     if (!ctx.fraud)
-        return { ok: false, action: "", text: "This attestation does not verify proof of work, so there is nothing to challenge." }
+        return { ok: false, action: "", text: "This test attestation does not check proof of work, so there is nothing to challenge." }
     var bond = lgo(ctx.fraud.challenger_bond)
     var bal = amount(ctx.balance)
     if (bal === null)
         return { ok: false, action: "", text: "Your account's balance is not read yet." }
     if (bal < amount(ctx.fraud.challenger_bond))
-        return { ok: false, action: "stakes", text: "Hold " + bond + " to challenge: it is the bond each challenge posts, and your account holds " + lgo(ctx.balance) + "." }
+        return { ok: false, action: "stakes", text: "Hold " + bond + " to challenge: that is the bond each challenge posts, and your account holds " + lgo(ctx.balance) + "." }
     return { ok: true, action: "", text: "Ready to challenge: your account holds " + lgo(ctx.balance) + ", enough for a bond of " + bond + " each." }
 }
 
@@ -131,7 +136,7 @@ function lockedBonds(disputes) {
     return { amount: total, count: n }
 }
 
-// The open disputes on the account's own claims.
+// The open disputes on the headers the account pushed.
 function claimsChallenged(disputes) {
     var n = 0
     for (var i = 0; i < disputes.length; ++i)
@@ -146,7 +151,7 @@ function stakeReason(ctx, st) {
     var none = qsNoAccount(ctx)
     if (none) return { stake: none, unstake: none, withdraw: none }
     if (!ctx.fraud) {
-        var nothing = "This attestation asks for no stake."
+        var nothing = "This test attestation asks for no stake."
         return { stake: nothing, unstake: nothing, withdraw: nothing }
     }
     if (!st) {
@@ -163,12 +168,12 @@ function stakeReason(ctx, st) {
         r.unstake = "Already leaving: withdraw once the wait has run."
         r.withdraw = st.free > 0 ? "" : st.why
     } else if (st.state === "slashed") {
-        r.stake = "This account's stake was slashed: it cannot stake again."
-        r.unstake = "Slashed: nothing is left to unstake."
-        r.withdraw = "Slashed: nothing is left to withdraw."
+        r.stake = "This account's stake was lost: it cannot stake again."
+        r.unstake = "The stake was lost: nothing is left to unstake."
+        r.withdraw = "The stake was lost: nothing is left to withdraw."
     } else {
-        r.unstake = "Nothing is staked."
-        r.withdraw = "Nothing is staked."
+        r.unstake = "Nothing is staked to unstake or withdraw."
+        r.withdraw = r.unstake
         if (bal !== null && bal < amount(ctx.fraud.stake))
             r.stake = "Your account holds " + lgo(ctx.balance) + ", short of the " + lgo(ctx.fraud.stake) + " stake: fund it first."
     }
@@ -176,5 +181,5 @@ function stakeReason(ctx, st) {
 }
 
 function qsNoAccount(ctx) {
-    return ctx.account ? "" : "No LEZ account is configured for monero_attestation_module: set one in Settings."
+    return ctx.account ? "" : "Your node has no account to act as: set one in Settings."
 }

@@ -12,7 +12,7 @@ import "Stakes.js" as S
 // Relay · Disputes, a FraudProof attestation's: headers are verified
 // optimistically, and the module's watcher (autoWatch, always on while an
 // attestation is configured: ZxmrClient.ensureWatching) checks every pending
-// claim against RandomX and its node's chain and lists the false ones
+// header against RandomX and its node's chain and lists the forged ones
 // (`suspicious_headers("")`). Checking costs nothing; challenging posts a
 // bond, so it never challenges on its own: a person does, here, and from then
 // on the module plays every round (`disputes()`); a round missed loses the
@@ -22,7 +22,7 @@ Page {
     id: page
 
     required property ZxmrClient client
-    // A claim (hex) to show first: from a flagged row of the Headers table.
+    // A header's claim id (hex) to show first: from a flagged row of the Headers table.
     property string focusClaim: ""
     signal settingsRequested()
     signal deployRequested()
@@ -36,7 +36,7 @@ Page {
     readonly property var past: client.disputes.filter(d => d.outcome !== "open")
 
     title: qsTr("Disputes")
-    subtitle: qsTr("Headers are verified optimistically: a relayer stakes on each header it claims, and it becomes final once its challenge window passes unchallenged. Your node checks every pending claim against Monero's RandomX and its own chain; a false one shows here, for you to challenge with a fraud proof.")
+    subtitle: qsTr("A header stands unless someone challenges it before its challenge window ends. Your node checks every pending header against Monero's proof of work and its own chain; a forged one shows here, for you to challenge with a fraud proof.")
 
     // Scroll to the entry of `claim` once it is laid out.
     function reveal(claim) {
@@ -61,20 +61,22 @@ Page {
              : String(r)
     }
     function reasonDetail(r) {
-        return r === "invalid_pow" ? qsTr("Its RandomX hash is not the header's: the work was never done. A fraud proof shows it.")
-             : r === "invalid_cache" ? qsTr("The RandomX cache it claims for this seed is not the real one. A fraud proof shows it, and takes down every header that relies on it.")
-             : r === "forged_cache" ? qsTr("It names a forged cache claim. Challenge that claim: this header falls with it.")
-             : r === "not_on_main_chain" ? qsTr("Its proof of work is real, but your node has another block at this height: an orphan or a private fork. That is settled by the attestation's heaviest-chain rule rather than a fraud proof, so there is nothing to challenge; its reorg limit bounds how far back a fork can reach.")
+        return r === "invalid_pow" ? qsTr("Its proof of work does not match the header: the work was never done. A fraud proof shows it.")
+             : r === "invalid_cache" ? qsTr("The data its proof of work is checked against is not the real one. A fraud proof shows it, and takes down every header that relies on it.")
+             : r === "forged_cache" ? qsTr("It relies on forged data. Challenge that data: this header falls with it.")
+             : r === "not_on_main_chain" ? qsTr("Its proof of work is real, but your node has another block at this height: an orphan or a private fork. The attestation settles that by following the heaviest chain, not by a fraud proof, so there is nothing to challenge.")
              : ""
     }
     function outcomeText(d) {
-        return d.outcome === "won" ? qsTr("Won")
-             : d.outcome === "lost" ? qsTr("Lost")
-             : d.outcome === "closed" ? qsTr("Closed, bond returned")
-             : d.turn === "ours" ? qsTr("Our move") : qsTr("Their move")
+        const challenger = d.role === "challenger"
+        return d.outcome === "won" ? (challenger ? qsTr("You won: your bond is returned, with part of the relayer's stake.") : qsTr("You won: the challenger's bond is yours."))
+             : d.outcome === "lost" ? (challenger ? qsTr("You lost: the bond is gone.") : qsTr("You lost: the header was proven forged."))
+             : d.outcome === "closed" ? qsTr("Closed: the bond was returned.")
+             : d.turn === "ours" ? qsTr("Your move") : qsTr("Their move")
     }
+    // Only what needs a look is coloured: a move that is yours, a loss.
     function outcomeTone(d) {
-        return d.outcome === "won" ? "ok" : d.outcome === "lost" ? "bad" : d.outcome === "closed" ? "info" : "wait"
+        return d.outcome === "lost" ? "bad" : d.outcome === "open" && d.turn === "ours" ? "wait" : "info"
     }
     function mine(claim) {
         return page.client.disputes.some(d => Z.hex(d.claim) === Z.hex(claim) && d.role === "challenger")
@@ -108,10 +110,10 @@ Page {
         kind: page.head === null && !page.unset && page.client.attestationError !== "" ? LogosStateView.Error : LogosStateView.Empty
         title: page.unset ? qsTr("No attestation configured")
              : page.head === null ? (page.client.attestationError !== "" ? qsTr("Could not read the attestation") : qsTr("Not read yet"))
-             : qsTr("Devnet mode")
+             : qsTr("Nothing to dispute")
         message: page.unset ? qsTr("Set the attestation program in Settings to watch its headers.")
                : page.head === null ? page.client.attestationError
-               : qsTr("Proof of work isn't verified on this test attestation; production attestations verify it with fraud proofs. On one, the claims your node finds false, and your disputes, show here.")
+               : qsTr("This is a test attestation: it does not check proof of work, so no header is challenged. On a production attestation, the forged headers your node finds, and your disputes, show here.")
         rightActions: [
             LogosButton {
                 visible: page.unset
@@ -132,7 +134,7 @@ Page {
     // ── Suspicious claims ────────────────────────────────────────────────
 
     // The module's own watcher: it is always on, not a choice. It checks
-    // every pending claim and lists the false ones here; challenging stays a
+    // every pending header and lists the forged ones here; challenging stays a
     // person's decision.
     Card {
         objectName: "watchCard"
@@ -149,10 +151,10 @@ Page {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
-                LogosText { text: qsTr("Your node checks every header claim"); font.weight: Theme.typography.weightBold }
+                LogosText { text: qsTr("Your node checks every header pushed"); font.weight: Theme.typography.weightBold }
                 LogosText {
                     Layout.fillWidth: true
-                    text: qsTr("It compares each pending claim with your Monero node and checks its proof of work with RandomX, and lists the false ones below. Checking costs nothing; only a challenge posts a bond, and you start each challenge yourself.")
+                    text: qsTr("It compares each pending header with your Monero node and checks its proof of work, and lists the forged ones below. Checking costs nothing; only a challenge posts a bond, and you start each challenge yourself.")
                     color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
@@ -163,7 +165,7 @@ Page {
             objectName: "watchError"
             Layout.fillWidth: true
             visible: page.client.watchError !== ""
-            text: qsTr("Watching could not be switched on in monero_attestation_module: %1").arg(page.client.watchError)
+            text: qsTr("Your node could not start watching: %1").arg(page.client.watchError)
             color: Theme.palette.error
             wrapMode: Text.Wrap
         }
@@ -173,8 +175,8 @@ Page {
         id: disputes
         objectName: "disputesCard"
         visible: page.fraud !== null
-        title: qsTr("Suspicious claims")
-        subtitle: qsTr("Pending claims your node finds false. Challenge one to post a bond; your node then plays every round of the dispute for you until it ends.")
+        title: qsTr("Suspicious headers")
+        subtitle: qsTr("Pending headers your node finds forged. Challenge one to post a bond; your node then plays every round of the dispute for you until it ends.")
 
         LogosText {
             objectName: "noSuspicious"
@@ -219,7 +221,7 @@ Page {
                         spacing: Theme.spacing.small
                         LogosText {
                             Layout.fillWidth: true
-                            text: entry.modelData.kind === "cache" ? qsTr("RandomX cache claim")
+                            text: entry.modelData.kind === "cache" ? qsTr("Data its headers rely on")
                                 : qsTr("Block %1").arg(Z.group(String(entry.modelData.height)))
                             font.weight: Theme.typography.weightBold
                             wrapMode: Text.Wrap
@@ -236,8 +238,7 @@ Page {
                         font.pixelSize: Theme.typography.secondaryText
                         wrapMode: Text.Wrap
                     }
-                    Field { visible: !!entry.modelData.blockHash; label: qsTr("Claimed block hash"); mono: true; copyable: true; value: entry.modelData.blockHash ? Z.hex(entry.modelData.blockHash) : "" }
-                    Field { label: qsTr("Relayer"); mono: true; copyable: true; value: Z.hex(entry.modelData.relayer) }
+                    Field { label: qsTr("Pushed by"); value: page.client.nameOf(entry.modelData.relayer) }
                     Field {
                         label: qsTr("Challenge window")
                         value: entry.modelData.windowEndsAt ? qsTr("ends %1").arg(Z.relative(Z.num(entry.modelData.windowEndsAt), page.client.now))
@@ -249,6 +250,11 @@ Page {
                         readonly property int n: (entry.modelData.challengers || []).length
                         value: (entry.started ? (n === 1 ? qsTr("you") : qsTr("you and %1 more").arg(n - 1))
                                               : (n === 1 ? qsTr("1 account") : qsTr("%1 accounts").arg(n)))
+                    }
+                    Details {
+                        objectName: "suspiciousDetails" + entry.index
+                        Field { visible: !!entry.modelData.blockHash; label: qsTr("Header's block hash"); mono: true; copyable: true; value: entry.modelData.blockHash ? Z.hex(entry.modelData.blockHash) : "" }
+                        Field { label: qsTr("Relayer account"); mono: true; copyable: true; value: Z.hex(entry.modelData.relayer) }
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -268,7 +274,7 @@ Page {
                         LogosText {
                             Layout.fillWidth: true
                             visible: entry.modelData.reason === "forged_cache"
-                            text: qsTr("Challenges its cache claim")
+                            text: qsTr("Challenges the data it relies on")
                             color: Theme.palette.textTertiary
                             font.pixelSize: Theme.typography.secondaryText
                             wrapMode: Text.Wrap
@@ -326,36 +332,52 @@ Page {
             anchors.top: parent.top
             anchors.margins: Theme.spacing.medium
             spacing: Theme.spacing.small
+            LogosText {
+                Layout.fillWidth: true
+                text: (dispute.modelData.role === "challenger" ? qsTr("You challenged %1") : qsTr("Your header for %1 was challenged"))
+                      .arg(dispute.modelData.height !== null && dispute.modelData.height !== undefined
+                           ? qsTr("block %1").arg(Z.count(dispute.modelData.height)) : qsTr("the data its headers rely on"))
+                font.weight: Theme.typography.weightBold
+                wrapMode: Text.Wrap
+            }
+            // Whose move and by when, or how it ended: said in words.
             RowLayout {
                 Layout.fillWidth: true
-                LogosText {
-                    Layout.fillWidth: true
-                    text: (dispute.modelData.role === "challenger" ? qsTr("You challenged %1") : qsTr("Your claim on %1 was challenged"))
-                          .arg(dispute.modelData.height !== null && dispute.modelData.height !== undefined
-                               ? qsTr("block %1").arg(Z.group(String(dispute.modelData.height))) : qsTr("a RandomX cache"))
-                    font.weight: Theme.typography.weightBold
+                spacing: Theme.spacing.small
+                Tone {
+                    objectName: "disputeStatus"
+                    Layout.fillWidth: !dispute.open
+                    text: page.outcomeText(dispute.modelData)
+                    tone: page.outcomeTone(dispute.modelData)
                     wrapMode: Text.Wrap
                 }
-                Tone { text: page.outcomeText(dispute.modelData); tone: page.outcomeTone(dispute.modelData) }
+                LogosText {
+                    Layout.fillWidth: true
+                    visible: dispute.open && dispute.modelData.deadline !== null && dispute.modelData.deadline !== undefined
+                    text: dispute.modelData.deadline ? qsTr("due %1").arg(Z.relative(Z.num(dispute.modelData.deadline), page.client.now)) : ""
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                }
             }
             LogosProgressBar {
                 Layout.fillWidth: true
                 visible: dispute.open
                 value: dispute.rounds + dispute.remaining > 0 ? dispute.rounds / (dispute.rounds + dispute.remaining) : 0
             }
-            Field {
-                label: qsTr("Rounds")
-                value: dispute.open ? qsTr("%1 played, about %2 to go").arg(dispute.rounds).arg(dispute.remaining)
-                                    : qsTr("%1 played").arg(dispute.rounds)
-            }
-            Field {
-                visible: dispute.open && dispute.modelData.deadline !== null && dispute.modelData.deadline !== undefined
-                label: dispute.modelData.turn === "ours" ? qsTr("Our move, due") : qsTr("Their move, due")
-                value: dispute.modelData.deadline ? Z.relative(Z.num(dispute.modelData.deadline), page.client.now) : ""
+            LogosText {
+                objectName: "disputeProgress"
+                Layout.fillWidth: true
+                visible: dispute.open
+                text: qsTr("%1 of about %2 rounds played").arg(dispute.rounds).arg(dispute.rounds + dispute.remaining)
+                color: Theme.palette.textTertiary
+                font.pixelSize: Theme.typography.secondaryText
             }
             Field { label: qsTr("Bond"); value: S.lgo(dispute.modelData.bond) }
             Field { visible: !!dispute.modelData.reason; label: qsTr("Why"); value: page.reasonText(dispute.modelData.reason) }
-            Field { label: qsTr("Last"); value: String(dispute.modelData.note || "") }
+            Details {
+                Field { label: qsTr("Rounds played"); value: String(dispute.rounds) }
+                Field { visible: String(dispute.modelData.note || "") !== ""; label: qsTr("Last move"); value: String(dispute.modelData.note || "") }
+            }
         }
     }
 
@@ -369,7 +391,7 @@ Page {
             objectName: "noDisputes"
             Layout.fillWidth: true
             visible: page.ongoing.length === 0
-            text: qsTr("None. A dispute starts when you challenge a claim, or when someone challenges one your node relayed; your node then plays it.")
+            text: qsTr("None. A dispute starts when you challenge a header, or when someone challenges one your node pushed; your node then plays it.")
             color: Theme.palette.textTertiary
             wrapMode: Text.Wrap
         }

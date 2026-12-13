@@ -19,7 +19,8 @@ import "Zxmr.js" as Z
 //
 // **The manual feed is testnet only**: its price is typed in by one person, who
 // posts it, not a market's. A mainnet market needs a real oracle, and a market
-// moves to one with SetFeed (the feed there writes the same account).
+// moves to one with SetFeed (the feed there writes the same account). Only the
+// feeds this account posts offer Post a price; the others are listed above.
 //
 // The oracle is to become an app of its own: this page, its client calls
 // (ZxmrClient.qml, "The price feeds"), TokenField and zxmr_module's oracle.rs are
@@ -33,7 +34,10 @@ Page {
 
     readonly property var status: client.oracle
     readonly property var feeds: status && status.feeds ? status.feeds : []
+    readonly property var myFeeds: feeds.filter(f => f.mine === true)
     readonly property bool unread: status === null
+    // A phone shows the feeds as cards: a table's columns do not fit it.
+    readonly property bool phone: Theme.windowClass(page.width) === "phone"
     // The price-feed program is not deployed or configured: nothing to list or make.
     readonly property bool noProgram: status !== null && !status.program
 
@@ -64,7 +68,7 @@ Page {
     // What a price is typed in: the token's units, or its base units.
     function unitName(feed) {
         const m = meta(feed)
-        return m && m.symbol ? m.symbol : qsTr("base units")
+        return m && m.symbol ? m.symbol : Z.tokenLabel(tokenId(feed), page.client.tokenMeta)
     }
     function quoteName(feed) { return Z.tokenLabel(tokenId(feed), page.client.tokenMeta) }
     // "XMR / LGO (native)".
@@ -107,6 +111,16 @@ Page {
     function posterText(feed) {
         return feed.mine ? qsTr("You") : page.client.nameOf(feed.source)
     }
+    // Feeds of the same pair and the same poster look alike: the feed's short id then tells them apart.
+    function lookalike(feed) {
+        const pair = pairName(feed)
+        const maker = f => f.mine ? "mine" : Z.hex(f.source)
+        return page.feeds.filter(f => pairName(f) === pair && maker(f) === maker(feed)).length > 1
+    }
+    // "XMR / USDL", and its short id when another feed has the same name.
+    function feedName(feed) {
+        return lookalike(feed) ? qsTr("%1 · %2").arg(pairName(feed)).arg(Z.short(feed.account, 4)) : pairName(feed)
+    }
     // The markets naming it.
     function usedText(feed) {
         const uses = (feed.usedBy || [])
@@ -118,9 +132,7 @@ Page {
     }
     // Why this account cannot post to the feed, or "".
     function postReason(feed) {
-        if (!page.client.configured) return qsTr("Set up the bridge first: Settings holds the account that signs.")
-        return feed.mine ? "" : qsTr("Only the feed's poster, %1, posts to it. This account is %2.")
-                                    .arg(page.client.nameOf(feed.source)).arg(Z.short(page.client.account))
+        return page.client.configured ? "" : qsTr("Set up the bridge first: Settings holds the account that signs.")
     }
 
     ListModel { id: rows }
@@ -129,7 +141,8 @@ Page {
         for (const f of page.feeds) {
             rows.append({
                 pair: pairName(f),
-                address: Z.short(f.account, 6),
+                // The poster, and the feed's short id where another feed of theirs looks the same.
+                address: lookalike(f) ? qsTr("by %1 · feed %2").arg(posterText(f)).arg(Z.short(f.account, 4)) : qsTr("by %1").arg(posterText(f)),
                 price: priceText(f),
                 age: ageText(f),
                 stateText: stateText(f),
@@ -150,7 +163,7 @@ Page {
         Layout.fillWidth: true
         severity: LogosNotice.Warning
         title: qsTr("Testnet only")
-        message: qsTr("A manual feed is one person's typed-in price: not a market price, and nothing here reads one. A market that holds anything of value needs a real price oracle, and that is still an open question (docs/curated-markets.md, \"Price feeds\"). A market moves to another feed with SetFeed.")
+        message: qsTr("A manual feed is one person's typed-in price, not a market price. A market that holds anything of value needs a real price oracle, which is still to be decided; a market can be pointed at another feed later.")
     }
 
     LogosNotice {
@@ -176,7 +189,7 @@ Page {
         objectName: "oracleNoProgram"
         visible: page.noProgram
         title: qsTr("No price-feed program is deployed")
-        subtitle: qsTr("Feeds are accounts of a price-feed program, and this network has none that the app knows. Deploy the manual feed program (feed.bin) on the Deploy page, or set feedProgram in Settings.")
+        subtitle: qsTr("Feeds belong to a price-feed program, and this network has none that the app knows. Deploy it on the Deploy page, or give its account in Settings.")
         ActionButton {
             objectName: "oracleOpenDeploy"
             text: qsTr("Open Deploy")
@@ -198,27 +211,27 @@ Page {
         objectName: "oracleFeedsCard"
         visible: page.feeds.length > 0
         title: qsTr("Price feeds")
-        subtitle: qsTr("Every feed of the price-feed program. A market's collateral names one; a deposit is refused once its price is older than the market allows.")
+        subtitle: qsTr("Every price feed. A market's collateral names one; a deposit is refused once its price is older than the market allows.")
 
         LogosTable {
             objectName: "oracleTable"
             Layout.fillWidth: true
-            Layout.preferredHeight: showingCards ? implicitHeight : headerHeight + rows.count * rowHeight + 2
+            Layout.preferredHeight: headerHeight + rows.count * rowHeight + 2
+            visible: !page.phone
             model: rows
             rowHeight: 56
-            rowsOpen: true
-            phoneCards: true
             columns: [
                 LogosTableColumn {
-                    title: qsTr("Pair"); role: "pair"; minWidth: 150; preferredWidth: 190
+                    title: qsTr("Feed"); role: "pair"; minWidth: 170; preferredWidth: 220
                     cellDelegate: ColumnLayout {
                         spacing: 0
                         LogosText { text: rowItem ? rowItem.pair : ""; elide: Text.ElideRight; Layout.fillWidth: true }
                         LogosText {
                             text: rowItem ? rowItem.address : ""
                             color: Theme.palette.textTertiary
-                            font.family: Theme.typography.mono
                             font.pixelSize: Theme.typography.secondaryText
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
                         }
                     }
                 },
@@ -237,13 +250,70 @@ Page {
                         }
                     }
                 },
-                LogosTableColumn { title: qsTr("Posted by"); role: "poster"; minWidth: 110; preferredWidth: 150; priority: 2 },
                 LogosTableColumn { title: qsTr("Used by"); role: "used"; minWidth: 110; fillWidth: true; priority: 2 }
             ]
         }
+        // On a phone: one card for each feed.
+        ColumnLayout {
+            objectName: "oracleCards"
+            Layout.fillWidth: true
+            visible: page.phone && rows.count > 0
+            spacing: Theme.spacing.small
+            Repeater {
+                model: rows
+                delegate: Rectangle {
+                    id: feedCard
+                    required property var model
+                    Layout.fillWidth: true
+                    implicitHeight: feedColumn.implicitHeight + 2 * Theme.spacing.medium
+                    color: "transparent"
+                    radius: Theme.spacing.radiusSmall
+                    border.width: Theme.size.borderWidth
+                    border.color: Theme.palette.borderHairline
+                    ColumnLayout {
+                        id: feedColumn
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: Theme.spacing.medium
+                        spacing: Theme.spacing.tiny
+                        LogosText { Layout.fillWidth: true; text: feedCard.model.pair; font.weight: Theme.typography.weightBold; wrapMode: Text.Wrap }
+                        LogosText {
+                            Layout.fillWidth: true
+                            text: feedCard.model.address
+                            color: Theme.palette.textTertiary
+                            font.pixelSize: Theme.typography.secondaryText
+                            wrapMode: Text.Wrap
+                        }
+                        LogosText { Layout.fillWidth: true; text: qsTr("%1 per XMR · %2").arg(feedCard.model.price).arg(feedCard.model.age); wrapMode: Text.Wrap }
+                        Tone {
+                            Layout.fillWidth: true
+                            visible: feedCard.model.tone !== "ok"
+                            text: feedCard.model.stateText
+                            tone: feedCard.model.tone
+                            wrapMode: Text.Wrap
+                        }
+                        LogosText {
+                            Layout.fillWidth: true
+                            visible: feedCard.model.keeps
+                            text: qsTr("kept fresh")
+                            color: Theme.palette.textTertiary
+                            font.pixelSize: Theme.typography.secondaryText
+                        }
+                        LogosText {
+                            Layout.fillWidth: true
+                            text: qsTr("Used by: %1").arg(feedCard.model.used)
+                            color: Theme.palette.textSecondary
+                            font.pixelSize: Theme.typography.secondaryText
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+            }
+        }
         LogosText {
             Layout.fillWidth: true
-            text: qsTr("A price is the token's base units for 1 XMR; it goes stale after the age the markets naming the feed allow (the smallest of their max_price_age, an hour when none names it).")
+            text: qsTr("Prices are for 1 XMR. A price goes stale after the shortest age the markets naming the feed allow (an hour when none names it).")
             color: Theme.palette.textTertiary
             font.pixelSize: Theme.typography.secondaryText
             wrapMode: Text.Wrap
@@ -259,18 +329,17 @@ Page {
         title: qsTr("Create a feed")
         subtitle: qsTr("A feed of XMR priced in a token, posted by this account (one per account and token). It holds no price until you post one.")
 
-        Field { label: qsTr("Base"); value: qsTr("XMR (fixed)") }
         TokenField {
             id: quote
             objectName: "feedQuote"
             client: page.client
-            label: qsTr("Quote: the token the price is in")
+            label: qsTr("The token the price is in")
         }
 
         readonly property string mineAlready: {
             if (quote.tokenId === "") return ""
             for (const f of page.feeds)
-                if (f.mine && Z.feedQuote(f) === quote.tokenId) return qsTr("You already post a feed of XMR in %1 (%2): post to it below.").arg(quote.display).arg(Z.short(f.account))
+                if (f.mine && Z.feedQuote(f) === quote.tokenId) return qsTr("You already post a feed of XMR in %1: post its price below.").arg(quote.display)
             return ""
         }
         readonly property string createReason: !page.client.configured ? qsTr("Set up the bridge first: Settings holds the account that signs.")
@@ -280,15 +349,16 @@ Page {
             : mineAlready !== "" ? mineAlready
             : page.creating ? qsTr("Creating…") : ""
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Theme.spacing.medium
+        ActionRow {
+            objectName: "oracleCreateRow"
+            // The reason is written once, at the card's width; "Creating…" is the button's own word.
+            reason: page.creating ? "" : createCard.createReason
             ActionButton {
                 id: createButton
                 objectName: "oracleCreate"
+                primary: true
                 text: page.creating ? qsTr("Creating…") : qsTr("Create the feed")
-                variant: LogosButton.Variant.Primary
-                reason: createCard.createReason
+                enabled: !page.creating
                 onClicked: {
                     page.createError = ""
                     page.createNote = ""
@@ -296,18 +366,9 @@ Page {
                     page.client.feedCreate(Z.tokenArg(quote.tokenId), function (err, feed) {
                         page.creating = false
                         if (err) { page.createError = err; return }
-                        page.createNote = qsTr("Feed %1 made: XMR in %2. Post its price below.").arg(feed && feed.account ? Z.short(feed.account, 6) : "").arg(quote.display)
+                        page.createNote = qsTr("Feed made: XMR in %1. Post its price below.").arg(quote.display)
                     })
                 }
-            }
-            LogosText {
-                objectName: "oracleCreateReason"
-                Layout.fillWidth: true
-                visible: text !== "" && !page.creating
-                text: createCard.createReason
-                color: Theme.palette.textTertiary
-                font.pixelSize: Theme.typography.secondaryText
-                wrapMode: Text.Wrap
             }
         }
         LogosText {
@@ -332,13 +393,15 @@ Page {
 
     Card {
         objectName: "oraclePostCard"
-        visible: page.feeds.length > 0
+        visible: !page.unread && !page.noProgram && page.feeds.length > 0
         title: qsTr("Post a price")
-        subtitle: qsTr("Type the price of 1 XMR in the feed's token. It reaches every market naming the feed as soon as it is on LEZ, and the program trusts it as it does any feed. Only a feed's poster posts to it: the others are greyed out, with why.")
+        subtitle: page.myFeeds.length > 0
+            ? qsTr("Type the price of 1 XMR in the feed's token. Every market naming the feed uses it as soon as it is on LEZ. Only a feed's poster can post to it, so only your feeds are listed.")
+            : qsTr("You post no feed yet. Create one above, then post its price here: only a feed's poster can post to it.")
 
         Repeater {
             objectName: "oracleFeedList"
-            model: page.feeds
+            model: page.myFeeds
             delegate: Rectangle {
                 id: entry
                 required property var modelData
@@ -373,7 +436,7 @@ Page {
                         spacing: Theme.spacing.small
                         LogosText {
                             Layout.fillWidth: true
-                            text: qsTr("%1 · %2").arg(page.pairName(entry.modelData)).arg(Z.short(entry.modelData.account, 6))
+                            text: page.feedName(entry.modelData)
                             font.weight: Theme.typography.weightBold
                             wrapMode: Text.Wrap
                         }
@@ -403,8 +466,11 @@ Page {
                         }
                         ActionButton {
                             objectName: "oraclePost" + entry.index
+                            Layout.alignment: Qt.AlignTop
                             text: qsTr("Post price")
-                            variant: LogosButton.Variant.Primary
+                            primary: true
+                            // Written under the field, with the other things to fix.
+                            showReason: false
                             reason: entry.postReasonText
                             onClicked: {
                                 page.postTarget = entry.modelData
@@ -447,8 +513,7 @@ Page {
                     }
                     LogosText {
                         Layout.fillWidth: true
-                        text: entry.reason !== "" ? qsTr("Not available: %1").arg(entry.reason)
-                            : entry.modelData.keepFresh
+                        text: entry.modelData.keepFresh
                               ? qsTr("Your node posts %1 again, signing as this account, once the price is %2 old (half of what the markets allow), until you turn this off. Keep it running.")
                                     .arg(entry.modelData.configuredPrice ? page.fromBase(entry.modelData.configuredPrice, entry.places) + " " + page.unitName(entry.modelData) : "")
                                     .arg(Z.duration(entry.modelData.refreshAfterMs))
@@ -475,14 +540,13 @@ Page {
         parent: QQC.Overlay.overlay
         title: qsTr("Post this price?")
         message: page.postTarget === null ? "" : qsTr(
-            "This sets the price of 1 XMR in %1 on the feed %2 to %3 %4 (%5 base units), signed from your account %6, and costs a LEZ fee. "
-            + "Every market naming the feed (%7) uses it from then on, so a wrong price puts its vaults and holders at risk. "
+            "This sets the price of 1 XMR in %1 on the feed %2 to %3 %4, signed from your account %5, and costs a LEZ fee. "
+            + "Every market naming the feed (%6) uses it from then on, so a wrong price puts its vaults and holders at risk. "
             + "This is a testnet's typed-in price, not a market's.")
             .arg(page.quoteName(page.postTarget))
-            .arg(Z.short(page.postTarget.account, 6))
+            .arg(page.feedName(page.postTarget))
             .arg(page.fromBase(page.postPrice, page.decimals(page.postTarget)))
             .arg(page.unitName(page.postTarget))
-            .arg(Z.group(page.postPrice))
             .arg(Z.short(page.client.account))
             .arg(page.usedText(page.postTarget).toLowerCase())
         body: LogosText {

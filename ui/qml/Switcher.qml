@@ -139,10 +139,22 @@ Rectangle {
                     text: modelData.short || modelData.title
                     font.pixelSize: Theme.typography.secondaryText
                     centered: true
+                    enabled: !modelData.reason
                     current: !bar.app.settingsShown && bar.app.page === index
                     onClicked: bar.app.openPage(index)
                 }
             }
+        }
+
+        // Why a page above is greyed out, written out.
+        LogosText {
+            objectName: "topPagesNote"
+            Layout.fillWidth: true
+            visible: bar.app.navEnabled && bar.app.pagesNote !== ""
+            text: bar.app.pagesNote
+            color: Theme.palette.textTertiary
+            font.pixelSize: Theme.typography.secondaryText
+            wrapMode: Text.Wrap
         }
 
         LogosText {

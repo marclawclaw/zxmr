@@ -103,10 +103,23 @@ Rectangle {
                 objectName: "sidePage" + index
                 Layout.fillWidth: true
                 text: modelData.title
-                enabled: bar.app.navEnabled
+                // A page can be greyed out with a `reason` (Relay's, on a test attestation).
+                enabled: bar.app.navEnabled && !modelData.reason
                 current: bar.app.navEnabled && !bar.app.settingsShown && bar.app.page === index
                 onClicked: bar.app.openPage(index)
             }
+        }
+
+        // Why a page above is greyed out, written out.
+        LogosText {
+            objectName: "sidePagesNote"
+            Layout.fillWidth: true
+            Layout.margins: Theme.spacing.small
+            visible: bar.app.navEnabled && bar.app.pagesNote !== ""
+            text: bar.app.pagesNote
+            color: Theme.palette.textTertiary
+            font.pixelSize: Theme.typography.secondaryText
+            wrapMode: Text.Wrap
         }
 
         LogosText {

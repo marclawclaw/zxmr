@@ -1073,7 +1073,7 @@ function nameOf(account, names) {
 function programCheckLine(c) {
     if (!c) return { text: "Not checked yet", tone: "wait" }
     if (!c.ok) return { text: "Not verified: " + (c.reason || c.code), tone: c.code === "unreadable" ? "wait" : "bad" }
-    const build = c.expectedFrom === "override" ? "a devnet's own build (expectedImageId)" : "reviewed build"
+    const build = c.expectedFrom === "override" ? "this network's own build" : "reviewed build"
     const fixed = c.immutable ? "immutable" : "mutable, accepted for a devnet"
     return { text: "Verified: " + build + ", " + fixed, tone: c.immutable && c.expectedFrom !== "override" ? "ok" : "wait" }
 }

@@ -1042,7 +1042,7 @@ Item {
             const cards = findAll(relay, "attestationSetup")
             compare(cards.length, 3)
             compare(view.client.attestationSetup, "not_initialized")
-            ;["headers", "disputes", "stakes"].forEach(function (screen, i) {
+            ;["stakes", "headers", "disputes"].forEach(function (screen, i) {
                 view.show(screen)
                 const card = cards[i]
                 tryVerify(() => card.visible, 2000)
@@ -1248,17 +1248,29 @@ Item {
             mouseClick(findChild(view, "sideRole3"))
             compare(view.role, 3)
             compare(screens.currentIndex, 3)
-            compare(view.pages.map(p => p.title), ["Headers", "Disputes", "Stakes", "Oracle"])
+            compare(view.pages.map(p => p.title), ["Stakes", "Headers", "Disputes", "Oracle"])
             tryVerify(() => findChild(view, "sidePage4") === null, 1000)
+            // Without stakes to open on, Relay opens on Headers; a test attestation asks for no stake
+            // and has nothing to dispute: those two are greyed out, with the reason written.
+            compare(view.page, 1)
+            verify(!findChild(view, "sidePage0").enabled)
+            verify(!findChild(view, "sidePage2").enabled)
+            verify(findChild(view, "sidePage1").enabled && findChild(view, "sidePage3").enabled)
+            verify(findChild(view, "sidePagesNote").visible)
+            compare(findChild(view, "sidePagesNote").text, "Stakes and Disputes are for an attestation that checks headers with fraud proofs. This one is a test attestation.")
+            clickPage(view, "sidePage2")
+            compare(view.page, 1, "a greyed-out page does not open")
+            view.show("disputes")
+            compare(view.page, 2)
+            verify(findChild(view, "disputesState").visible)
+            clickPage(view, "sidePage3")
+            compare(view.page, 3)
             clickPage(view, "sidePage1")
             compare(view.page, 1)
-            verify(findChild(view, "disputesState").visible)
-            clickPage(view, "sidePage0")
-            compare(view.page, 0)
             mouseClick(findChild(view, "sideSettings"))
             compare(screens.currentIndex, 4)
-            verify(!findChild(view, "sidePage0").current)
-            clickPage(view, "sidePage0")
+            verify(!findChild(view, "sidePage1").current)
+            clickPage(view, "sidePage1")
             compare(screens.currentIndex, 3)
             // Markets from an open market goes back to the list.
             view.show("market/1")
@@ -1406,12 +1418,12 @@ Item {
             // Said as a test mode, neutrally, on both pages.
             tryVerify(() => findChild(view, "verificationText").visible, 1000)
             compare(findChild(view, "verificationText").text,
-                    "Proof of work isn't verified on this test attestation; production attestations verify it with fraud proofs.")
+                    "This is a test attestation: it takes the headers pushed to it without checking their proof of work. A production attestation checks them with fraud proofs.")
             view.show("disputes")
             const state = findChild(view, "disputesState")
             tryVerify(() => state.visible, 1000)
-            compare(state.title, "Devnet mode")
-            verify(state.message.indexOf("production attestations verify it with fraud proofs") >= 0, state.message)
+            compare(state.title, "Nothing to dispute")
+            verify(state.message.indexOf("On a production attestation") >= 0, state.message)
         }
 
         // Headers: Monero's tip from the node, the attested tip and when it
@@ -1433,7 +1445,7 @@ Item {
             const line = text => findChild(findChild(view, text), "lineText").text
             compare(line("moneroTipLine"), "Monero chain tip: 3,412,090, mined ")
             compare(findChild(view, "moneroTipLine").when, "33 s ago")
-            compare(line("attestedTipLine"), "Attested tip: 3,412,086, included ")
+            compare(line("attestedTipLine"), "Attested tip: 3,412,086, moved ")
             compare(findChild(view, "attestedTipLine").when, "4 min ago")
             verify(findChild(view, "attestedTipLine").caption.indexOf("4 blocks behind Monero.") === 0)
 
@@ -1477,20 +1489,20 @@ Item {
             compare(at(3412082).state, "differs")
             compare(at(3412082).attestedHash, "another block")
             compare(at(3412088).state, "flagged")
-            compare(at(3412088).stateText, "Forged claim")
+            compare(at(3412088).stateText, "Forged header")
             compare(at(3412088).claim, "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6")
-            compare(at(3412089).stateText, "Claim off Monero's chain")
+            compare(at(3412089).stateText, "Header off Monero's chain")
             compare(at(3412090).stateText, "Not final yet")
             verify(view.client.attestedHeights === null)
-            verify(findChild(view, "verificationText").text.indexOf("Challenge window 1 h") === 0)
+            verify(findChild(view, "verificationText").text.indexOf("A header is final once its challenge window (1 h) has passed") === 0)
             // No gaps recorded: the section is not shown.
             verify(!findChild(view, "relayGapsCard").visible)
-            compare(view.pages[1].title, "Disputes · 3")
+            compare(view.pages[2].title, "Disputes · 3")
 
-            // A flagged row opens its claim on Disputes.
+            // A flagged row opens its header on Disputes.
             findChild(view, "headersTable").rowClicked(0, at(3412088))
             compare(view.role, 3)
-            compare(view.page, 1)
+            compare(view.page, 2)
             const entry = findChild(view, "suspicious0")
             tryVerify(() => entry.visible && entry.focused, 1000)
             verify(!findChild(view, "suspicious1").focused)
@@ -1510,7 +1522,7 @@ Item {
             verify(at(3412090).ours)
             compare(at(3412090).relayer, "us · " + Z.short(us))
             compare(at(3412090).attested, "final in 59 min")
-            verify(at(3412090).attestedAt.indexOf("Claimed 20 s ago") === 0, at(3412090).attestedAt)
+            verify(at(3412090).attestedAt.indexOf("Pushed 20 s ago") === 0, at(3412090).attestedAt)
             compare(at(3412090).lezHeight, "3,412,090")
             // A forged claim beside ours: the forged one shows, and its relayer.
             compare(at(3412088).state, "flagged")
@@ -1531,6 +1543,79 @@ Item {
             tryVerify(() => findChild(view, "ongoingCard").visible, 1000)
             compare(findChild(view, "disputeList").count, ongoing)
             compare(findChild(view, "pastList").count, view.client.disputes.length - ongoing)
+        }
+
+        // Each dispute says whose move it is and by when, with a captioned bar; the
+        // rounds and the module's last note are under Technical details, not up front.
+        function test_disputes_say_whose_move() {
+            const view = loaded(fraudFixture())
+            view.show("disputes")
+            tryVerify(() => findChild(view, "ongoingCard").visible, 1000)
+            compare(findChild(view, "disputeStatus").text, "Their move")
+            compare(findChild(view, "disputeProgress").text, "3 of about 6 rounds played")
+            const past = findChild(view, "pastList")
+            verify(past.count === 1)
+            // The suspicious header names its relayer and keeps the hashes folded.
+            const details = findChild(view, "suspiciousDetails0")
+            verify(details)
+            verify(!details.expanded)
+        }
+
+        // Relay opens on Stakes while the account is not staked, on Headers once it is, and
+        // never moves a page that was chosen.
+        function test_relay_opens_on_stakes_until_staked() {
+            const view = loaded(fraudFixture())
+            const relay = findChild(view, "relayView")
+            tryVerify(() => view.client.standing !== null, 2000)
+            compare(relay.section, 0)
+            // A person's choice stays.
+            clickPage(view, "sideRole3")
+            clickPage(view, "sidePage1")
+            compare(relay.section, 1)
+            view.client.refresh()
+            tryVerify(() => !view.client.loading, 2000)
+            compare(relay.section, 1)
+            const f = fraudFixture()
+            f.modules.monero_attestation_module.relayer = { relayer: "27", staked: true, amount: "3200000000", status: "active", pending: 0, claimed: 5, finalized: 5, actsFor: null }
+            const staked = loaded(f)
+            tryVerify(() => staked.client.standing !== null, 2000)
+            compare(findChild(staked, "relayView").section, 1)
+            // A test attestation has no stake to ask for.
+            const test = loaded(top.loadFixture())
+            compare(findChild(test, "relayView").section, 1)
+        }
+
+        // With nothing behind Monero there is nothing to push: Push is greyed, and says why.
+        function test_push_is_greyed_when_level_with_monero() {
+            const f = top.loadFixture()
+            const att = f.modules.monero_attestation_module.attestation
+            att.chain.tip.height = f.modules.monero_node_module.raw_json_rpc.headers[9].height
+            const view = loaded(f)
+            view.show("headers")
+            tryVerify(() => view.client.moneroTop !== null, 2000)
+            tryVerify(() => findChild(view, "missingField").value.indexOf("nothing") === 0, 2000)
+            verify(!findChild(view, "pushButton").possible)
+            compare(findChild(view, "pushRowReason").text, "The attested tip is level with Monero: there is nothing to push.")
+        }
+
+        // On a phone the heights are cards, the push card stays inside the screen, and the
+        // folded details of the attestation are folded.
+        function test_headers_on_a_phone() {
+            const view = loaded(top.loadFixture(), 390)
+            view.show("headers")
+            tryVerify(() => view.client.moneroHeaders.length === 10, 2000)
+            tryVerify(() => findChild(view, "headersCards").visible, 2000)
+            verify(!findChild(view, "headersTable").visible)
+            compare(findChild(view, "headersCardList").count, 10)
+            const card = findChild(view, "pushCard")
+            verify(card.width <= view.width, card.width + " of " + view.width)
+            verify(findChild(view, "programDetails") !== null)
+            verify(!findChild(view, "programDetails").expanded)
+            // A desktop shows the table, not the cards.
+            const wide = loaded(top.loadFixture())
+            wide.show("headers")
+            tryVerify(() => findChild(wide, "headersTable").visible, 2000)
+            verify(!findChild(wide, "headersCards").visible)
         }
 
         // A FraudProof attestation: what the module finds false and the
@@ -1628,7 +1713,7 @@ Item {
             verify(!findChild(view, "oracleFeedsCard").visible)
             const create = findChild(view, "oracleCreate")
             verify(!create.possible)
-            verify(create.reason.indexOf("deploy it on the Deploy page") >= 0, create.reason)
+            verify(create.why.indexOf("deploy it on the Deploy page") >= 0, create.why)
             const asked = []
             findChild(view, "relayView").deployRequested.connect(() => asked.push(true))
             findChild(view, "oracleOpenDeploy").clicked()
@@ -1657,7 +1742,7 @@ Item {
             tryVerify(() => page.feeds.length === 5, 2000)
             verify(findChild(view, "oracleFeedsCard").visible)
             verify(!findChild(view, "oracleNoFeeds").visible)
-            compare(findChild(view, "oracleFeedList").count, 5)
+            compare(findChild(view, "oracleFeedList").count, 3, "only this account's own feeds offer a post")
             const f = page.feeds
             compare(page.priceText(f[0]), "165.8 USDL")
             compare(page.priceText(f[1]), "412 LGO")
@@ -1742,7 +1827,7 @@ Item {
             const dialog = findChild(view, "relayView").oracleDialog
             tryVerify(() => dialog.opened, 2000)
             verify(dialog.message.indexOf("170.5 USDL") >= 0, dialog.message)
-            verify(dialog.message.indexOf("170,500,000 base units") >= 0, dialog.message)
+            verify(dialog.message.indexOf("base units") < 0, dialog.message)
             verify(dialog.message.indexOf("markets 1, 5") >= 0, dialog.message)
             verify(dialog.message.indexOf("not a market's") >= 0, dialog.message)
             compare(calls.filter(c => c[0] === "feed_post").length, 0, "nothing is sent before the person confirms")
@@ -1755,25 +1840,58 @@ Item {
             compare(calls.filter(c => c[0] === "oracle_post").length, 0)
         }
 
-        // A feed this account does not post is listed, greyed out, with why: its price, post and keep-fresh are off.
-        function test_oracle_others_feeds_are_greyed_out() {
+        // On a phone the feeds are cards, not a table with columns that do not fit.
+        function test_oracle_on_a_phone() {
+            const f = top.loadFixture()
+            f.calls.get_config.account = f.personas.feed
+            const view = loaded(f, 390)
+            view.show("oracle")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            tryVerify(() => findChild(view, "oracleCards").visible, 2000)
+            verify(!findChild(view, "oracleTable").visible)
+        }
+
+        // On a phone the greyed-out Relay pages are greyed in the switcher too, with the same note.
+        function test_phone_switcher_greys_relay_pages() {
+            const view = loaded(top.loadFixture(), 390)
+            mouseClick(findChild(view, "topRole3"))
+            tryVerify(() => findChild(view, "topPage3") !== null, 2000)
+            verify(!findChild(view, "topPage0").enabled)
+            verify(findChild(view, "topPage1").enabled)
+            verify(!findChild(view, "topPage2").enabled)
+            verify(findChild(view, "topPagesNote").visible)
+            // A FraudProof attestation has both.
+            const fraud = loaded(fraudFixture(), 390)
+            mouseClick(findChild(fraud, "topRole3"))
+            tryVerify(() => findChild(fraud, "topPage3") !== null, 2000)
+            verify(findChild(fraud, "topPage0").enabled && findChild(fraud, "topPage2").enabled)
+            verify(!findChild(fraud, "topPagesNote").visible)
+        }
+
+        // A feed this account does not post is listed, with its poster, and offers no post: only the
+        // feeds it posts have a price field. Feeds that look alike say who made them.
+        function test_oracle_others_feeds_are_not_posted_to() {
             const view = oracleView("feed")
             const page = findChild(view, "oraclePage")
             tryVerify(() => page.feeds.length === 5, 2000)
             for (const i of [3, 4]) {
-                const post = findChild(view, "oraclePost" + i)
-                verify(!post.possible, "feed " + i)
-                verify(post.reason.indexOf("Only the feed's poster") === 0, post.reason)
-                compare(findChild(view, "oracleReason" + i).text, post.reason)
-                verify(!findChild(view, "oraclePrice" + i).enabled)
-                verify(!findChild(view, "oracleKeep" + i).enabled)
+                verify(findChild(view, "oraclePost" + i) === null, "feed " + i)
+                verify(findChild(view, "oraclePrice" + i) === null)
             }
-            verify(findChild(view, "oraclePost3").reason.indexOf("quarry.lez") > 0)
-            verify(findChild(view, "oraclePost0").possible)
-            // Without being a poster at all, no feed can be posted.
+            for (const i of [0, 1]) verify(findChild(view, "oraclePost" + i).possible, "feed " + i)
+            verify(findChild(view, "oraclePost2") !== null, "its own feed with no price yet is offered too")
+            const rows = findChild(view, "oracleTable").model
+            verify(rows.get(3).address.indexOf("quarry.lez") >= 0, rows.get(3).address)
+            // Two feeds both called XMR / USDL are told apart by their short ids.
+            verify(page.lookalike(page.feeds[0]))
+            verify(page.feedName(page.feeds[0]).indexOf("XMR / USDL · ") === 0, page.feedName(page.feeds[0]))
+            verify(!page.lookalike(page.feeds[4]), "another poster's feed is told apart by its poster")
+            // Without being a poster at all, no feed can be posted: said, with where to make one.
             const other = oracleView(null)
             tryVerify(() => findChild(other, "oraclePage").feeds.length === 5, 2000)
-            for (let i = 0; i < 5; ++i) verify(!findChild(other, "oraclePost" + i).possible)
+            compare(findChild(other, "oracleFeedList").count, 0)
+            verify(findChild(other, "oraclePostCard").subtitle.indexOf("You post no feed yet") === 0)
         }
 
         // A refused post stays in the dialog, with the module's reason.
@@ -1835,7 +1953,7 @@ Item {
             const create = findChild(view, "oracleCreate")
             const quote = findChild(view, "feedQuote")
             compare(quote.kind, 0)
-            verify(create.possible, create.reason)
+            verify(create.possible, create.why)
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
             create.clicked()
@@ -1845,10 +1963,10 @@ Item {
             // A token of the token program: its details first, then the feed.
             quote.kind = 1
             verify(!create.possible)
-            compare(create.reason, "Enter the token's definition account.")
+            compare(create.why, "Enter the token's definition account.")
             quote.setAddress("fc5d9b3a" + "b639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d")
             tryVerify(() => quote.loaded, 2000)
-            verify(create.possible, create.reason)
+            verify(create.possible, create.why)
             create.clicked()
             tryVerify(() => calls.filter(c => c[0] === "feed_create").length === 2, 2000)
             compare(calls.filter(c => c[0] === "feed_create")[1][1], ["fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"])
@@ -1861,8 +1979,8 @@ Item {
             tryVerify(() => page.feeds.length === 5, 2000)
             const create = findChild(view, "oracleCreate")
             verify(!create.possible)
-            verify(create.reason.indexOf("You already post a feed of XMR in LGO (native)") === 0, create.reason)
-            compare(findChild(view, "oracleCreateReason").text, create.reason)
+            verify(create.why.indexOf("You already post a feed of XMR in LGO (native)") === 0, create.why)
+            compare(findChild(view, "oracleCreateRowReason").text, create.why, "written once, above the button")
         }
 
         // A module without the oracle says so; the banner stays.
@@ -1911,19 +2029,21 @@ Item {
             const view = loaded(fraudFixture())
             view.show("headers")
             tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090" && view.client.standing !== null, 2000)
-            compare(findChild(view, "stakeField").value, "not staked: 3.2 LGO to stake before the first claim")
+            compare(findChild(view, "stakeField").value, "not staked: stake 3.2 LGO before the first header")
             verify(findChild(view, "hotText").text.indexOf("stake is at risk") >= 0)
-            verify(!findChild(view, "pushButton").enabled)
+            verify(!findChild(view, "pushButton").possible)
             verify(!findChild(view, "autoRelaySwitch").enabled)
-            compare(findChild(view, "pushBlocked").text, "Stake 3.2 LGO to push headers.")
-            verify(findChild(view, "pushBlocked").visible)
-            verify(findChild(view, "goToStakesLink").visible)
+            compare(findChild(view, "pushRowReason").text, "Stake 3.2 LGO to push headers.")
+            verify(findChild(view, "pushRowReason").visible)
+            verify(findChild(view, "pushRowReasonLink").visible)
+            compare(findChild(view, "pushRowReasonLink").text, "Go to Stakes ›")
+            verify(!findChild(view, "autoBlocked").visible, "the reason is written once")
             verify(findChild(view, "pushCard").stakeDialog === undefined, "no inline stake dialog")
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
-            findChild(view, "goToStakesLink").activated("")
-            compare(findChild(view, "relayView").section, 2)
-            verify(findChild(view, "sidePage2").current)
+            findChild(view, "pushRowReasonLink").activated("")
+            compare(findChild(view, "relayView").section, 0)
+            verify(findChild(view, "sidePage0").current)
             compare(calls.length > 0 ? calls.filter(c => c[0].indexOf("push_headers") >= 0).length : 0, 0)
         }
 
@@ -1934,8 +2054,8 @@ Item {
             const view = loaded(f)
             view.show("headers")
             tryVerify(() => view.client.standing !== null, 2000)
-            compare(findChild(view, "pushBlocked").text, "Stake 3.2 LGO to push headers; your account holds 1 LGO, so fund it first.")
-            verify(!findChild(view, "pushButton").enabled)
+            compare(findChild(view, "pushRowReason").text, "Stake 3.2 LGO to push headers; your account holds 1 LGO, so fund it first.")
+            verify(!findChild(view, "pushButton").possible)
         }
 
         // Once staked, pushing is offered and claims go out; the stake is not asked for again.
@@ -1946,16 +2066,16 @@ Item {
             const view = loaded(f)
             view.show("headers")
             tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090" && view.client.standing !== null, 2000)
-            verify(findChild(view, "pushButton").enabled)
+            verify(findChild(view, "pushButton").possible)
             verify(findChild(view, "autoRelaySwitch").enabled)
-            verify(!findChild(view, "pushBlocked").visible)
-            verify(!findChild(view, "goToStakesLink").visible)
-            compare(findChild(view, "stakeField").value, "3.2 LGO, active; 2 claims pending, 3 final")
+            verify(!findChild(view, "pushRowReason").visible)
+            verify(!findChild(view, "pushRowReasonLink").visible)
+            compare(findChild(view, "stakeField").value, "3.2 LGO staked; 2 headers waiting out their challenge window, 3 final")
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
             findChild(view, "pushButton").clicked()
             tryVerify(() => findChild(view, "pushDone").visible, 2000)
-            verify(findChild(view, "pushDone").text.indexOf("Claimed 5 headers") === 0)
+            verify(findChild(view, "pushDone").text.indexOf("Pushed 5 headers") === 0)
             compare(calls.filter(c => c[0] === "monero_attestation_module.stake").length, 0)
             // Automatic pushing: autoRelay on, the other settings kept.
             calls.length = 0
@@ -1979,7 +2099,7 @@ Item {
             findChild(view, "pushButton").clicked()
             tryVerify(() => findChild(view, "pushError").visible, 2000)
             compare(findChild(view, "pushError").text, "Your node is busy with its duties right now; nothing was sent. Try again in a few seconds.")
-            verify(findChild(view, "pushButton").enabled)
+            verify(findChild(view, "pushButton").possible)
         }
 
         // With autoRelay on, pushing by hand is not offered, and says why.
@@ -1988,9 +2108,9 @@ Item {
             f.modules.monero_attestation_module.get_config.autoRelay = true
             const view = loaded(f)
             view.show("headers")
-            tryVerify(() => findChild(view, "pushBlocked").visible, 2000)
-            compare(findChild(view, "pushBlocked").text, "Automatic pushing is on: your node pushes the headers itself.")
-            verify(!findChild(view, "pushButton").enabled)
+            tryVerify(() => findChild(view, "pushRowReason").visible, 2000)
+            compare(findChild(view, "pushRowReason").text, "Automatic pushing is on: your node pushes the headers itself.")
+            verify(!findChild(view, "pushButton").possible)
             verify(findChild(view, "autoRelaySwitch").checked)
         }
 
@@ -2061,9 +2181,13 @@ Item {
             const view = loaded(fraudFixture())
             mouseClick(findChild(view, "sideRole3"))
             tryVerify(() => findChild(view, "sidePage3") !== null, 2000)
-            compare(view.pages.map(p => p.title.split(" · ")[0]), ["Headers", "Disputes", "Stakes", "Oracle"])
-            clickPage(view, "sidePage2")
-            compare(view.page, 2)
+            compare(view.pages.map(p => p.title.split(" · ")[0]), ["Stakes", "Headers", "Disputes", "Oracle"])
+            // Not staked yet: Relay opens on Stakes.
+            compare(view.page, 0)
+            clickPage(view, "sidePage1")
+            compare(view.page, 1)
+            clickPage(view, "sidePage0")
+            compare(view.page, 0)
             verify(findChild(view, "relayerCard").visible)
         }
 
@@ -2072,13 +2196,14 @@ Item {
             const view = stakesView(fraudFixture())
             compare(findChild(view, "readyPushText").text, "Stake 3.2 LGO to push headers.")
             compare(findChild(view, "readyChallengeText").text, "Ready to challenge: your account holds 20 LGO, enough for a bond of 5.2 LGO each.")
-            compare(findChild(view, "requiredStakeField").value, "3.2 LGO")
             compare(findChild(view, "heldStakeField").value, "not staked")
-            compare(findChild(view, "balanceField").value, "20 LGO")
+            compare(findChild(view, "bondBalanceField").value, "20 LGO")
             verify(findChild(view, "stakeButton").possible)
             compare(findChild(view, "stakeButton").text, "Stake 3.2 LGO")
             verify(!findChild(view, "unstakeButton").possible)
-            compare(findChild(view, "unstakeButton").reason, "Nothing is staked.")
+            compare(findChild(view, "unstakeButton").reason, "Nothing is staked to unstake or withdraw.")
+            verify(findChild(view, "unstakeButtonReason").visible)
+            verify(!findChild(view, "withdrawButtonReason").visible, "the same reason is written once")
             verify(!findChild(view, "withdrawButton").possible)
         }
 
@@ -2095,7 +2220,7 @@ Item {
             dialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.stake"), 2000)
             tryVerify(() => findChild(view, "stakeDone").visible, 2000)
-            compare(findChild(view, "stakeDone").text, "Staked 3.2 LGO: your account can claim headers.")
+            compare(findChild(view, "stakeDone").text, "Staked 3.2 LGO: your account can push headers.")
             tryVerify(() => !dialog.visible, 2000)
         }
 
@@ -2106,8 +2231,9 @@ Item {
             const view = stakesView(f)
             verify(!findChild(view, "stakeButton").possible)
             compare(findChild(view, "stakeButton").reason, "Your account holds 1 LGO, short of the 3.2 LGO stake: fund it first.")
-            compare(findChild(view, "stakeBlocked").text, findChild(view, "stakeButton").reason)
-            compare(findChild(view, "readyChallengeText").text, "Hold 5.2 LGO to challenge: it is the bond each challenge posts, and your account holds 1 LGO.")
+            compare(findChild(view, "stakeButtonReason").text, findChild(view, "stakeButton").reason)
+            verify(findChild(view, "stakeButtonReason").visible)
+            compare(findChild(view, "readyChallengeText").text, "Hold 5.2 LGO to challenge: that is the bond each challenge posts, and your account holds 1 LGO.")
             compare(findChild(view, "bondCoverField").value, "no challenge: the balance is below one bond")
         }
 
@@ -2115,11 +2241,10 @@ Item {
         function test_stakes_active_locked() {
             const view = stakesView(stakedFixture("active", { pending: 2, claimed: 7, finalized: 3 }))
             compare(findChild(view, "readyPushText").text, "Ready to push headers: 3.2 LGO staked.")
-            compare(findChild(view, "heldStakeField").value, "3.2 LGO, active")
-            compare(findChild(view, "lockedStakeField").value, "3.2 LGO")
-            compare(findChild(view, "freeStakeField").value, "nothing")
-            verify(findChild(view, "stakeWhy").text.indexOf("answers for 2 claims still in their challenge window") >= 0)
-            compare(findChild(view, "claimsField").value, "2 in their challenge window, 7 made, 3 final")
+            compare(findChild(view, "heldStakeField").value, "3.2 LGO, staked")
+            compare(findChild(view, "freeStakeField").value, "nothing yet")
+            verify(findChild(view, "stakeWhy").text.indexOf("stands behind 2 headers still in their challenge window") >= 0)
+            compare(findChild(view, "claimsField").value, "2 in their challenge window, 7 pushed, 3 final")
             verify(!findChild(view, "stakeButton").possible)
             compare(findChild(view, "stakeButton").reason, "Already staked.")
             verify(findChild(view, "unstakeButton").possible)
@@ -2134,7 +2259,7 @@ Item {
             dialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.unstake"), 2000)
             tryVerify(() => findChild(view, "stakeDone").visible, 2000)
-            verify(findChild(view, "stakeDone").text.indexOf("Leaving: no new claims.") === 0)
+            verify(findChild(view, "stakeDone").text.indexOf("Leaving: no new headers.") === 0)
         }
 
         // Automatic pushing keeps claiming: Unstake waits until it is off.
@@ -2153,8 +2278,7 @@ Item {
             const view = stakesView(stakedFixture("leaving", { since: now - 23 * 3600 * 1000, pending: 0 }))
             compare(findChild(view, "readyPushText").text, "Your stake is leaving: withdraw it, then stake 3.2 LGO again to push headers.")
             compare(findChild(view, "waitField").value, "1 h left (of 24 h)")
-            compare(findChild(view, "lockedStakeField").value, "3.2 LGO")
-            compare(findChild(view, "freeStakeField").value, "nothing")
+            compare(findChild(view, "freeStakeField").value, "nothing yet")
             verify(!findChild(view, "withdrawButton").possible)
             compare(findChild(view, "withdrawButton").reason, "Leaving: it can be withdrawn in 1 h.")
             verify(!findChild(view, "unstakeButton").possible)
@@ -2164,8 +2288,8 @@ Item {
         function test_stakes_leaving_pending() {
             const now = 1797069600000
             const view = stakesView(stakedFixture("leaving", { since: now - 30 * 3600 * 1000, pending: 1 }))
-            compare(findChild(view, "waitField").value, "over: it can be withdrawn once no claim is pending")
-            compare(findChild(view, "withdrawButton").reason, "1 claim is still pending: withdraw once they are final.")
+            compare(findChild(view, "waitField").value, "over: it can be withdrawn once none of its headers is in its window")
+            compare(findChild(view, "withdrawButton").reason, "1 header is still in its challenge window: withdraw once it is final.")
             verify(!findChild(view, "withdrawButton").possible)
         }
 
@@ -2173,7 +2297,6 @@ Item {
             const now = 1797069600000
             const view = stakesView(stakedFixture("leaving", { since: now - 30 * 3600 * 1000, pending: 0 }))
             compare(findChild(view, "freeStakeField").value, "3.2 LGO")
-            compare(findChild(view, "lockedStakeField").value, "nothing")
             const w = findChild(view, "withdrawButton")
             verify(w.possible)
             compare(w.text, "Withdraw 3.2 LGO")
@@ -2187,7 +2310,7 @@ Item {
 
         function test_stakes_slashed() {
             const view = stakesView(stakedFixture("slashed"))
-            compare(findChild(view, "readyPushText").text, "Your stake was slashed, so this account can no longer push headers.")
+            compare(findChild(view, "readyPushText").text, "Your stake was lost, so this account can no longer push headers.")
             verify(!findChild(view, "stakeButton").possible)
             verify(!findChild(view, "unstakeButton").possible)
             verify(!findChild(view, "withdrawButton").possible)
@@ -2208,8 +2331,10 @@ Item {
             f.modules.monero_attestation_module.get_config.account = ""
             const view = loaded(f)
             view.show("stakes")
-            compare(findChild(view, "readyPushText").text, "No LEZ account is configured for monero_attestation_module: set one in Settings.")
+            compare(findChild(view, "readyPushText").text, "Your node has no account to act as: set one in Settings.")
             verify(!findChild(view, "stakeButton").possible)
+            // All three buttons wait for the same: said once, above them.
+            verify(findChild(view, "stakeButtonReason").visible === false)
         }
 
         // An Unchecked attestation has nothing to stake.
@@ -2228,10 +2353,10 @@ Item {
             view.show("disputes")
             tryVerify(() => findChild(view, "challengeButton0").visible, 2000)
             verify(!findChild(view, "challengeButton0").enabled)
-            compare(findChild(view, "challengeBlocked0").text, "Hold 5.2 LGO to challenge: it is the bond each challenge posts, and your account holds 1 LGO.")
+            compare(findChild(view, "challengeBlocked0").text, "Hold 5.2 LGO to challenge: that is the bond each challenge posts, and your account holds 1 LGO.")
             verify(findChild(view, "goToStakesLink0").visible)
             findChild(view, "goToStakesLink0").activated("")
-            compare(findChild(view, "relayView").section, 2)
+            compare(findChild(view, "relayView").section, 0)
         }
 
         function test_challenge_ready_hides_reason() {
