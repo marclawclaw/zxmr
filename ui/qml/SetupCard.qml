@@ -81,7 +81,11 @@ Card {
         placeholderText: qsTr("Wallet password (empty if it has none)")
         echoMode: TextInput.Password
         enabled: card.walletSaved && !card.unlocking
-        onAccepted: if (card.unlockBlocked === "" && !card.unlocking) unlockButton.clicked()
+        // Enter unlocks, as the button does.
+        Connections {
+            target: passwordField.textInput
+            function onAccepted() { if (card.unlockBlocked === "" && !card.unlocking) unlockButton.clicked() }
+        }
     }
 
     LogosText {
