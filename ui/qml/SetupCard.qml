@@ -40,7 +40,7 @@ Card {
                                           : walletSaved ? "" : unlock.reason
 
     // The wallet opened: the password is not kept.
-    onUnlockChanged: if (unlock && unlock.state === "ok") passwordField.text = ""
+    onUnlockChanged: if (unlock && unlock.state === "ok" && passwordLoader.item) passwordLoader.item.text = ""
     onVisibleChanged: if (visible && walletClosed && client) client.checkLezWallet()
     Component.onCompleted: if (visible && walletClosed && client) client.checkLezWallet()
 
@@ -72,19 +72,25 @@ Card {
         mono: true
     }
 
-    LogosTextField {
-        id: passwordField
-        objectName: "setupPassword"
-        visible: card.walletClosed
+    // Made only while the wallet is locked: no password field exists in the view otherwise (the
+    // Monero wallet's password is never asked here; this is the LEZ wallet's).
+    Loader {
+        id: passwordLoader
+        active: card.walletClosed
+        visible: active
         Layout.fillWidth: true
         Layout.maximumWidth: 360
-        placeholderText: qsTr("Wallet password (empty if it has none)")
-        echoMode: TextInput.Password
-        enabled: card.walletSaved && !card.unlocking
-        // Enter unlocks, as the button does.
-        Connections {
-            target: passwordField.textInput
-            function onAccepted() { if (card.unlockBlocked === "" && !card.unlocking) unlockButton.clicked() }
+        sourceComponent: LogosTextField {
+            id: passwordField
+            objectName: "setupPassword"
+            placeholderText: qsTr("Wallet password (empty if it has none)")
+            echoMode: TextInput.Password
+            enabled: card.walletSaved && !card.unlocking
+            // Enter unlocks, as the button does.
+            Connections {
+                target: passwordField.textInput
+                function onAccepted() { if (card.unlockBlocked === "" && !card.unlocking) unlockButton.clicked() }
+            }
         }
     }
 
@@ -106,7 +112,7 @@ Card {
             text: card.unlocking ? qsTr("Unlocking…") : qsTr("Unlock")
             reason: card.unlocking ? qsTr("Waiting for the wallet to unlock.") : card.unlockBlocked
             showReason: !card.unlocking
-            onClicked: card.client.unlockLezWallet(passwordField.text)
+            onClicked: card.client.unlockLezWallet(passwordLoader.item ? passwordLoader.item.text : "")
         }
         LogosButton {
             objectName: "setupDeploy"
