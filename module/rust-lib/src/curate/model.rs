@@ -1,0 +1,568 @@
+//! The records and the view's context, as Curate reads them.
+//!
+//! The records are [`crate::view`]'s JSON (what `records()` answers): amounts
+//! above 64 bits are decimal strings, accounts and hashes hex. They are read
+//! here into plain structs holding only what the curator's pages use, with
+//! real integers (`u64`, `u128`), so nothing passes through a double.
+//! [`Records::from_json`] is the one way in; a module keeps the last it read
+//! and [`super::plan`], [`super::view`] and [`super::wizard`] work on it.
+
+use std::collections::BTreeMap;
+
+use monero_lightclient::wide::mul_div;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
+use zxmr_core::MarketParams;
+
+use super::fmt;
+
+/// A whole number written as a JSON number or a decimal string.
+pub fn u128_any<'de, D: Deserializer<'de>>(d: D) -> Result<u128, D::Error> {
+    match Value::deserialize(d)? {
+        Value::Number(n) => n.as_u64().map(u128::from).ok_or_else(|| serde::de::Error::custom("not a whole number")),
+        Value::String(s) => s.trim().parse().map_err(|_| serde::de::Error::custom("not a whole number")),
+        Value::Null => Ok(0),
+        _ => Err(serde::de::Error::custom("not a whole number")),
+    }
+}
+
+/// [`u128_any`] for a `u64`.
+pub fn u64_any<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    u64::try_from(u128_any(d)?).map_err(|_| serde::de::Error::custom("above 64 bits"))
+}
+
+fn opt_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+    match Value::deserialize(d)? {
+        Value::Null => Ok(None),
+        Value::Number(n) => Ok(n.as_u64()),
+        Value::String(s) => Ok(s.trim().parse().ok()),
+        _ => Ok(None),
+    }
+}
+
+fn opt_u128<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u128>, D::Error> {
+    match Value::deserialize(d)? {
+        Value::Null => Ok(None),
+        Value::Number(n) => Ok(n.as_u64().map(u128::from)),
+        Value::String(s) => Ok(s.trim().parse().ok()),
+        _ => Ok(None),
+    }
+}
+
+fn hex_lower<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(fmt::hex(&String::deserialize(d)?))
+}
+
+/// What a market's attestation lets its parameters be checked against.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Source {
+    #[serde(default)]
+    pub network: String,
+    pub max_fork_depth: u64,
+    pub retention: u64,
+    pub block_time: u64,
+}
+
+/// A collateral's token, feed and ratios.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Spec {
+    #[serde(deserialize_with = "hex_lower")]
+    pub token: String,
+    #[serde(deserialize_with = "hex_lower")]
+    pub feed: String,
+    #[serde(deserialize_with = "hex_lower")]
+    pub feed_program: String,
+    pub secure_ratio_bps: u32,
+    pub liquidation_ratio_bps: u32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Collateral {
+    pub spec: Spec,
+    #[serde(default)]
+    pub retired: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Approval {
+    #[serde(deserialize_with = "u64_any")]
+    pub cap: u64,
+}
+
+/// A change on the timelock, as the program holds it.
+#[derive(Clone, Debug, Deserialize)]
+pub enum Change {
+    ApproveOperator {
+        #[serde(deserialize_with = "hex_lower")]
+        operator: String,
+        #[serde(deserialize_with = "u64_any")]
+        cap: u64,
+    },
+    SetParams(MarketParams),
+    ListCollateral(Spec),
+    SetFeed {
+        index: usize,
+        #[serde(deserialize_with = "hex_lower")]
+        feed: String,
+        #[serde(deserialize_with = "hex_lower")]
+        feed_program: String,
+    },
+    Unstake {
+        #[serde(deserialize_with = "u128_any")]
+        amount: u128,
+    },
+}
+
+impl Change {
+    /// The variant's name, as the records tag it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Change::ApproveOperator { .. } => "ApproveOperator",
+            Change::SetParams(_) => "SetParams",
+            Change::ListCollateral(_) => "ListCollateral",
+            Change::SetFeed { .. } => "SetFeed",
+            Change::Unstake { .. } => "Unstake",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Pending {
+    pub change: Change,
+    pub executable_at: u64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Market {
+    pub id: u64,
+    pub source: Source,
+    #[serde(deserialize_with = "hex_lower")]
+    pub curator: String,
+    pub params: MarketParams,
+    pub collaterals: Vec<Collateral>,
+    pub stake_index: usize,
+    #[serde(deserialize_with = "u128_any")]
+    pub stake: u128,
+    /// Approved operators by account (hex).
+    #[serde(default)]
+    pub approvals: BTreeMap<String, Approval>,
+    /// Changes waiting, by id.
+    #[serde(default)]
+    pub pending: BTreeMap<u64, Pending>,
+    #[serde(default, deserialize_with = "u128_any")]
+    pub supply: u128,
+}
+
+/// A vault's winding down.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Exit {
+    /// `Leaving` or `Removed`.
+    pub kind: String,
+    pub deadline: u64,
+    /// The market's rules frozen for it.
+    pub params: MarketParams,
+}
+
+/// A vault's state: `"Active"`, `"Closed"` or `{ "Liquidated": … }`.
+#[derive(Clone, Debug, Deserialize)]
+pub enum Status {
+    Active,
+    Closed,
+    Liquidated(Value),
+}
+
+impl Status {
+    /// The state's name, as the records tag it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Status::Active => "Active",
+            Status::Closed => "Closed",
+            Status::Liquidated(_) => "Liquidated",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Vault {
+    pub id: u64,
+    pub market: u64,
+    #[serde(deserialize_with = "hex_lower")]
+    pub operator: String,
+    pub collateral_index: usize,
+    #[serde(deserialize_with = "u128_any")]
+    pub collateral: u128,
+    #[serde(default, deserialize_with = "u64_any")]
+    pub issued: u64,
+    #[serde(default, deserialize_with = "u64_any")]
+    pub to_be_issued: u64,
+    #[serde(default, deserialize_with = "u64_any")]
+    pub unpaid: u64,
+    #[serde(default, deserialize_with = "u64_any")]
+    pub to_be_redeemed: u64,
+    #[serde(default, deserialize_with = "u64_any")]
+    pub to_be_received: u64,
+    #[serde(default)]
+    pub exit: Option<Exit>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    pub flagged_at: Option<u64>,
+    pub status: Status,
+    #[serde(default)]
+    pub open_challenges: u64,
+}
+
+impl Vault {
+    /// What it may come to owe: issued, requested and being redeemed.
+    pub fn obligations(&self) -> u128 {
+        u128::from(self.issued) + u128::from(self.to_be_issued) + u128::from(self.to_be_redeemed)
+    }
+
+    /// What it owes now: obligations less requests nobody paid.
+    pub fn owed(&self) -> u128 {
+        self.obligations() - u128::from(self.unpaid)
+    }
+
+    /// What a liquidation counts: what it owes plus handovers it accepted.
+    pub fn liable(&self) -> u128 {
+        self.owed() + u128::from(self.to_be_received)
+    }
+
+    pub fn is_active(&self) -> bool {
+        matches!(self.status, Status::Active)
+    }
+
+    /// The rules that apply to it: frozen ones while it winds down.
+    pub fn rules<'a>(&'a self, market: &'a Market) -> &'a MarketParams {
+        self.exit.as_ref().map_or(&market.params, |e| &e.params)
+    }
+}
+
+/// A deposit or redemption, with its status as the records write it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Request {
+    pub id: u64,
+    pub vault: u64,
+    #[serde(default, deserialize_with = "opt_u64")]
+    pub requested: Option<u64>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    pub amount: Option<u64>,
+    pub status: Value,
+}
+
+impl Request {
+    /// The status variant's name: `"Paid"` from `{ "Paid": … }` or `"Paid"`.
+    pub fn tag(&self) -> String {
+        tag(&self.status)
+    }
+
+    /// A field of the status variant's body.
+    pub fn body(&self) -> &Value {
+        body(&self.status)
+    }
+}
+
+/// The variant of an externally tagged enum.
+pub fn tag(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Object(m) => m.keys().next().cloned().unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+/// The body of an externally tagged enum's variant (`Null` for a unit one).
+pub fn body(v: &Value) -> &Value {
+    static NULL: Value = Value::Null;
+    match v {
+        Value::Object(m) => m.values().next().unwrap_or(&NULL),
+        _ => &NULL,
+    }
+}
+
+/// Every record the curator's pages read.
+#[derive(Clone, Debug, Default)]
+pub struct Records {
+    pub markets: Vec<Market>,
+    pub vaults: Vec<Vault>,
+    pub deposits: Vec<Request>,
+    pub redemptions: Vec<Request>,
+}
+
+impl Records {
+    /// From `records()`'s JSON: `{ market: […], vault: […], deposit: […],
+    /// redemption: […], … }`.
+    pub fn from_json(v: &Value) -> Result<Records, String> {
+        fn list<T: serde::de::DeserializeOwned>(v: &Value, key: &str) -> Result<Vec<T>, String> {
+            match v.get(key) {
+                None | Some(Value::Null) => Ok(vec![]),
+                Some(a) => serde_json::from_value(a.clone()).map_err(|e| format!("{key} records: {e}")),
+            }
+        }
+        Ok(Records {
+            markets: list(v, "market")?,
+            vaults: list(v, "vault")?,
+            deposits: list(v, "deposit")?,
+            redemptions: list(v, "redemption")?,
+        })
+    }
+
+    pub fn market(&self, id: u64) -> Option<&Market> {
+        self.markets.iter().find(|m| m.id == id)
+    }
+
+    pub fn vault(&self, id: u64) -> Option<&Vault> {
+        self.vaults.iter().find(|v| v.id == id)
+    }
+
+    /// The vaults of one market.
+    pub fn vaults_of(&self, market: u64) -> Vec<&Vault> {
+        self.vaults.iter().filter(|v| v.market == market).collect()
+    }
+}
+
+/// A vault's collateral ratio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ratio {
+    /// Its collateral has no price.
+    NoPrice,
+    /// It owes nothing.
+    Infinite,
+    /// Collateral value over what it is liable for, in whole percent.
+    Percent(u128),
+}
+
+impl Ratio {
+    /// "176%", or the dash.
+    pub fn text(self) -> String {
+        match self {
+            Ratio::Percent(p) => fmt::percent(Some(p)),
+            _ => fmt::percent(None),
+        }
+    }
+}
+
+/// Collateral needed to back `obligations` at `ratio_bps`, rounded up
+/// (the program's `required_collateral`).
+pub fn required_collateral(obligations: u128, ratio_bps: u32, price: u128) -> Option<u128> {
+    mul_div(obligations.checked_mul(u128::from(ratio_bps))?, price, fmt::PICONERO * 10_000, true)
+}
+
+impl Vault {
+    /// Whether it owes something and its collateral is below `ratio_bps` at
+    /// `price`: the program's test (liquidation.rs), on integers. False with
+    /// no price.
+    pub fn below(&self, ratio_bps: u32, price: Option<&Price>) -> bool {
+        match price {
+            Some(p) => {
+                self.liable() > 0
+                    && required_collateral(self.liable(), ratio_bps, p.collateral_per_xmr)
+                        .is_some_and(|need| self.collateral < need)
+            }
+            None => false,
+        }
+    }
+
+    /// Its collateral over what it is liable for, at the market's price.
+    pub fn ratio(&self, price: Option<&Price>) -> Ratio {
+        let Some(p) = price else { return Ratio::NoPrice };
+        let owed_value = self.liable().checked_mul(p.collateral_per_xmr);
+        match owed_value {
+            Some(0) => Ratio::Infinite,
+            Some(d) => {
+                // Whole percent, half up: floor((2x + 1) / 2) of x = collateral * 100 * 1e12 / d.
+                match mul_div(self.collateral, 200 * fmt::PICONERO, d, false) {
+                    Some(q) => Ratio::Percent(q.div_ceil(2)),
+                    None => Ratio::Percent(u128::MAX),
+                }
+            }
+            None => Ratio::NoPrice,
+        }
+    }
+}
+
+impl Records {
+    /// The vault a market's operator runs, for its row: the last active one,
+    /// else the first it has.
+    pub fn vault_of(&self, market: u64, operator: &str) -> Option<&Vault> {
+        let mut found = None;
+        for v in self.vaults.iter().filter(|v| v.market == market && v.operator == operator) {
+            if v.is_active() || found.is_none() {
+                found = Some(v);
+            }
+        }
+        found
+    }
+}
+
+/// What the view knows of a token: its symbol and decimals (no call names
+/// them for a token: `token_info`'s name and decimals, or the fixture's).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct TokenMeta {
+    #[serde(default)]
+    pub symbol: Option<String>,
+    #[serde(default)]
+    pub decimals: Option<u32>,
+}
+
+/// A price feed, as `oracle_status` lists it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Feed {
+    #[serde(deserialize_with = "hex_lower")]
+    pub account: String,
+    #[serde(default, deserialize_with = "hex_lower_opt")]
+    pub program: String,
+    /// The id of the token it prices XMR in.
+    #[serde(default, deserialize_with = "hex_lower_opt")]
+    pub quote: String,
+    #[serde(default)]
+    pub base_is_xmr: Option<bool>,
+    /// Collateral base units per XMR.
+    #[serde(default, deserialize_with = "opt_u128")]
+    pub price: Option<u128>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    pub timestamp: Option<u64>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    pub age_ms: Option<u64>,
+    #[serde(default)]
+    pub state: String,
+}
+
+fn hex_lower_opt<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.map(|s| fmt::hex(&s)).unwrap_or_default())
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Oracle {
+    #[serde(default)]
+    pub feeds: Vec<Feed>,
+}
+
+/// The attestation facts a new market's parameters are checked against.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct SourceHint {
+    pub max_fork_depth: u64,
+    pub retention: u64,
+    pub block_time: u64,
+}
+
+/// What the view adds to the records: the program's clock, names, tokens'
+/// symbols and decimals, the price feeds, and (for a market not opened yet)
+/// the attestation's facts.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Env {
+    /// The program's clock, milliseconds.
+    #[serde(default)]
+    pub now: u64,
+    /// Account names, by account (hex).
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
+    /// Token metadata, by token id (hex).
+    #[serde(default)]
+    pub meta: BTreeMap<String, TokenMeta>,
+    /// `oracle_status`'s answer.
+    #[serde(default)]
+    pub oracle: Option<Oracle>,
+    #[serde(default)]
+    pub source: Option<SourceHint>,
+}
+
+impl Env {
+    pub fn from_json(v: &str) -> Result<Env, String> {
+        if v.trim().is_empty() {
+            return Ok(Env::default());
+        }
+        let mut e: Env = serde_json::from_str(v).map_err(|e| format!("env: {e}"))?;
+        e.names = e.names.into_iter().map(|(k, v)| (fmt::hex(&k), v)).collect();
+        e.meta = e.meta.into_iter().map(|(k, v)| (fmt::hex(&k), v)).collect();
+        Ok(e)
+    }
+
+    pub fn feeds(&self) -> &[Feed] {
+        self.oracle.as_ref().map_or(&[], |o| &o.feeds)
+    }
+
+    /// The feed at `account` (and of `program`, when given), or none.
+    pub fn feed_at(&self, account: &str, program: Option<&str>) -> Option<&Feed> {
+        let a = fmt::hex(account);
+        self.feeds()
+            .iter()
+            .find(|f| f.account == a && program.is_none_or(|p| fmt::hex(p).is_empty() || f.program == fmt::hex(p)))
+    }
+
+    /// The feeds that price XMR in `token` (compared by id).
+    pub fn feeds_for(&self, token: &str) -> Vec<&Feed> {
+        let id = fmt::token_id(token);
+        self.feeds().iter().filter(|f| f.base_is_xmr != Some(false) && f.quote == id).collect()
+    }
+
+    /// A collateral's price, read from its feed: collateral units per XMR and
+    /// when it was set. `None` while the feed holds none or is not listed.
+    pub fn price_of(&self, market: &Market, index: usize) -> Option<Price> {
+        let spec = &market.collaterals.get(index)?.spec;
+        let f = self.feed_at(&spec.feed, Some(&spec.feed_program))?;
+        Some(Price { collateral_per_xmr: f.price?, updated_at: f.timestamp? })
+    }
+
+    pub fn token_meta(&self, token: &str) -> Option<TokenMeta> {
+        fmt::token_meta(token, &self.meta)
+    }
+
+    pub fn token_label(&self, token: &str) -> String {
+        fmt::token_label(token, &self.meta)
+    }
+
+    pub fn name_of(&self, account: &str) -> String {
+        fmt::name_of(account, &self.names)
+    }
+
+    /// The stake token's metadata in `market`.
+    pub fn stake_meta(&self, market: &Market) -> Option<TokenMeta> {
+        market.collaterals.get(market.stake_index).and_then(|c| self.token_meta(&c.spec.token))
+    }
+}
+
+/// A collateral's price at a moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Price {
+    /// Collateral base units per XMR.
+    pub collateral_per_xmr: u128,
+    pub updated_at: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn reads_records_with_big_amounts_exactly() {
+        let v = json!({
+            "market": [],
+            "vault": [{
+                "id": 7, "market": 1, "operator": "AB".repeat(32), "collateral_index": 0,
+                "collateral": "340282366920938463463374607431768211455", "issued": 18446744073709551615u64,
+                "to_be_issued": 0, "unpaid": 0, "to_be_redeemed": 0, "to_be_received": 0, "exit": null,
+                "flagged_at": null, "status": "Active"
+            }]
+        });
+        let r = Records::from_json(&v).unwrap();
+        assert_eq!(r.vaults[0].collateral, u128::MAX);
+        assert_eq!(r.vaults[0].issued, u64::MAX);
+        assert_eq!(r.vaults[0].operator, "ab".repeat(32));
+        assert_eq!(r.vaults[0].liable(), u128::from(u64::MAX));
+    }
+
+    #[test]
+    fn env_matches_feeds_by_account_and_program() {
+        let env = Env::from_json(
+            &json!({ "now": 5, "oracle": { "feeds": [{ "account": "AA".repeat(32), "program": "bb".repeat(32),
+                "quote": "cc".repeat(32), "baseIsXmr": true, "price": "165800000", "timestamp": 4 }] } })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(env.feed_at(&"aa".repeat(32), Some(&"bb".repeat(32))).is_some());
+        assert!(env.feed_at(&"aa".repeat(32), Some(&"dd".repeat(32))).is_none());
+        assert_eq!(env.feeds_for(&"cc".repeat(32)).len(), 1);
+    }
+}
