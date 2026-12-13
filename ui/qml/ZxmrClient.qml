@@ -62,6 +62,32 @@ QtObject {
     property var suspicious: []
     property var disputes: []
     property string disputesError: ""
+    // The disputes that await this account's move (`awaiting()`, attestation module v0.3.7), read
+    // when `disputes` is, and when (the device's clock). Empty from an older module.
+    property var awaiting: []
+    property real awaitingAt: 0
+    // What Relay says about who answers disputes: the Respond buttons' words, the line that says an
+    // answer is due, the toggle and every sentence that depends on it. zxmr_module's headers_answers
+    // (answers.rs) makes it from `answersEnv`; the pages draw it.
+    property var answers: ({ mode: "", items: [], byKey: ({}), attention: null, blocked: "", toggle: ({}), texts: ({}) })
+    property bool responding: false
+    readonly property var answersEnv: ({
+        autoDefend: attestationConfig.autoDefend === undefined ? null : attestationConfig.autoDefend,
+        awaiting: awaiting, readAt: awaitingAt, tzOffset: fixtureMode ? 0 : new Date().getTimezoneOffset(),
+        account: attestationConfig.account || "", walletClosed: setup === "wallet_closed",
+        programOk: attestationCheck ? attestationCheck.ok === true : null, busy: responding || pushing,
+        responseWindowMs: fraudParams ? attestationMs(fraudParams.response_window) : null,
+        challengedCount: S.claimsChallenged(disputes)
+    })
+    onAnswersEnvChanged: Qt.callLater(askAnswers)
+    property int answersAsked: 0
+    function askAnswers() {
+        if (!fraudProof) return
+        const mine = ++answersAsked
+        call("headers_answers", [JSON.stringify(answersEnv)], function (err, v) {
+            if (mine === client.answersAsked && !err) client.answers = v
+        })
+    }
     readonly property bool fraudProof: attestation !== null && attestation.config !== undefined
                                        && Z.tag(attestation.config.pow) === "FraudProof"
     // A FraudProof attestation's parameters, or null; its clock's units as
@@ -662,6 +688,7 @@ QtObject {
         if (!fraudProof) {
             client.suspicious = []
             client.disputes = []
+            client.awaiting = []
             client.disputesError = ""
             then()
             return
@@ -671,7 +698,12 @@ QtObject {
             callModule(attestationModule, "disputes", [], function (err2, ds) {
                 client.disputes = err2 ? [] : (ds || [])
                 client.disputesError = err || err2 || ""
-                then()
+                // What awaits an answer: a module before v0.3.7 has no such call, and answers disputes on its own.
+                callModule(attestationModule, "awaiting", [], function (err3, due) {
+                    client.awaiting = err3 ? [] : (due || [])
+                    client.awaitingAt = fixtureMode ? now : Date.now()
+                    then()
+                })
             })
         })
     }
@@ -1350,6 +1382,30 @@ QtObject {
             }
             done(err, status)
         }, 0)
+    }
+
+    // Make the next move of a dispute that awaits this account's answer: a person's decision (the page
+    // confirms the move first), one LEZ transaction from the attestation module's account. `item` is
+    // one of `answers.items`.
+    function respond(item, done) {
+        client.responding = true
+        callModule(attestationModule, "respond", [item.program || "", item.claim, item.challenger], function (err, r) {
+            client.responding = false
+            if (!err) {
+                submitted("respond", r)
+                refresh()
+            }
+            done(err, r)
+        }, 0)
+    }
+
+    // Whether the attestation module answers disputes on its own (`autoDefend`, off unless a person
+    // turns it on: the page confirms turning it on), keeping its other settings.
+    function setAutoDefend(on, done) {
+        callModule(attestationModule, "set_auto_defend", [on], function (err) {
+            if (!err) client.attestationConfig = Object.assign({}, attestationConfig, { autoDefend: on })
+            done(err)
+        })
     }
 
     // A payment from another wallet, proven with its transaction key. No

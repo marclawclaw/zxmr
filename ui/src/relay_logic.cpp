@@ -69,6 +69,13 @@ QList<Method> core()
         {kAttestation, QStringLiteral("disputes"), {}},
         {kAttestation, QStringLiteral("configure"), {A::Text}},
         {kAttestation, QStringLiteral("challenge"), {A::Text, A::Text}},
+        // v0.3.7: no transaction for a dispute without the person's agreement. `awaiting` lists the
+        // disputes that await the account's move; `respond(program, claim, challenger)` makes one
+        // (a person's call, after a confirmation; `program` and `challenger` may be empty);
+        // `set_auto_defend(enabled)` is the person's choice to let the node answer on its own.
+        {kAttestation, QStringLiteral("awaiting"), {}},
+        {kAttestation, QStringLiteral("respond"), {A::Text, A::Text, A::Text}},
+        {kAttestation, QStringLiteral("set_auto_defend"), {A::Flag}},
         // Where the attestation places a block's miner transaction: the Headers table.
         {kAttestation, QStringLiteral("place"), {A::Text, A::Text}},
         // v0.3.4: what the attestation holds at each height (at most 32).
@@ -152,6 +159,9 @@ QList<Method> headersCalls()
         {kZxmr, QStringLiteral("headers_rows"), {A::Text}},
         {kZxmr, QStringLiteral("headers_times"), {A::Count, A::Text}},
         {kZxmr, QStringLiteral("headers_push_text"), {A::Text}},
+        // Answering disputes (answers.rs): the Respond buttons' words, the attention line, the toggle's
+        // confirmation and the sentences that depend on who answers.
+        {kZxmr, QStringLiteral("headers_answers"), {A::Text}},
     };
 }
 
@@ -332,6 +342,23 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
         if (list ? !doc.isArray() : !doc.isObject()) {
             call.error = QStringLiteral("%1: %2").arg(name, list ? QStringLiteral("the times are not a JSON list")
                                                                   : QStringLiteral("the question is not a JSON object"));
+            call.args.clear();
+            return call;
+        }
+    }
+    if (module == kAttestation && method == QStringLiteral("respond")) {
+        // A dispute is named by its claim (64 hexadecimal digits) and, if the claim has several, its
+        // challenger (the same); the program is the configured one if empty.
+        const QString bad = [&]() -> QString {
+            if (!call.args[0].toString().isEmpty() && !isAccount(call.args[0].toString()))
+                return QStringLiteral("the program is 64 hexadecimal digits, or empty");
+            if (!isAccount(call.args[1].toString())) return QStringLiteral("the claim is 64 hexadecimal digits");
+            if (!call.args[2].toString().isEmpty() && !isAccount(call.args[2].toString()))
+                return QStringLiteral("the challenger is 64 hexadecimal digits, or empty");
+            return QString();
+        }();
+        if (!bad.isEmpty()) {
+            call.error = QStringLiteral("%1: %2").arg(name, bad);
             call.args.clear();
             return call;
         }

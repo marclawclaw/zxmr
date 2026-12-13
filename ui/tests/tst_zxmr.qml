@@ -1681,6 +1681,237 @@ Item {
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.disputes"), 2000)
         }
 
+        // ── Answering disputes: no transaction without the person's say ─────
+
+        // The attestation module v0.3.7's: `autoDefend` as set, and what awaits an answer. The challenged
+        // header of this account is at 3,412,087 (claim a1a1…), challenged by 6464…, whose move to answer is
+        // due in 14 minutes of the fixture's clock.
+        readonly property string answerAccount: "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0"
+        readonly property string answerProgram: "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2"
+        readonly property string answerClaim: "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        readonly property string answerChallenger: "6464646464646464646464646464646464646464646464646464646464646464"
+        function claimantDue(left) {
+            return { program: answerProgram, claim: answerClaim, challenger: answerChallenger, role: "claimant",
+                     outcome: "open", rounds: 0, roundsLeft: 6, height: 3412087, blockHash: "1ac2795d7fb21f7b11e02a43766a12a69a7669bfc220038092dfa4a0995c29ef",
+                     reason: null, lo: 0, hi: 4237358, turn: "ours", bond: "5200000000", note: "challenged", move: "bisect",
+                     deadline: 1797069600000 + left, now: 1797069600000, timeLeft: left, account: answerAccount }
+        }
+        function answerFixture(auto, due) {
+            const f = fraudFixture()
+            const att = f.modules.monero_attestation_module
+            att.get_config.autoDefend = auto
+            att.awaiting = due || []
+            att.relayer = { relayer: "27", staked: true, amount: "3200000000", status: "active", pending: 2, claimed: 5, finalized: 3, actsFor: null }
+            // Our header at 3,412,087 is under challenge: its dispute is one of ours to answer.
+            att.disputes = att.disputes.concat([Object.assign({}, claimantDue(840000), { move: null })])
+            return f
+        }
+        function clockOf(ms) { return new Date(ms).toISOString().substr(11, 5) }
+
+        // Off, a challenged header says when to respond, with a Respond button, and nothing is sent until the move is confirmed.
+        function test_answer_a_challenged_header_on_headers() {
+            const f = answerFixture(false, [claimantDue(840000)])
+            const view = loaded(f)
+            view.show("headers")
+            const until = clockOf(1797069600000 + 840000)
+            const relay = findChild(view, "relayView")
+            tryVerify(() => view.client.answers.items.length === 1, 2000)
+            const rows = findChild(view, "headersTable").model
+            tryVerify(() => rows.count === 10 && rows.get(3).answerKey !== "", 2000)
+            compare(rows.get(3).height, "3,412,087")
+            compare(rows.get(3).answerKey, answerClaim + ":" + answerChallenger)
+            compare(rows.get(3).answerLine, "Respond before " + until + ": it costs a LEZ transaction.")
+            compare(rows.get(3).answerButton, "Respond")
+            // The page says so first, with the deadline and what a missed one loses.
+            const attention = findChild(view, "headersAttentionText")
+            tryVerify(() => attention.visible, 2000)
+            verify(attention.text.indexOf("respond before " + until) >= 0, attention.text)
+            verify(attention.text.indexOf("Your node does not answer for you") >= 0, attention.text)
+            // Others rows say nothing.
+            compare(rows.get(0).answerKey, "")
+
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            const button = findChild(view, "respondButton")
+            tryVerify(() => !!button && button.visible && button.possible, 2000)
+            compare(button.text, "Respond")
+            verify(button.primary)
+            button.clicked()
+            const dialog = relay.headersPage.respondDialog
+            tryVerify(() => dialog.opened, 2000)
+            compare(dialog.title, "Respond to this dispute?")
+            verify(dialog.message.indexOf("Your header for block 3,412,087 was challenged") === 0, dialog.message)
+            verify(dialog.message.indexOf("one LEZ transaction from your account " + Z.short(answerAccount)) >= 0, dialog.message)
+            verify(dialog.message.indexOf("before " + until) >= 0 && dialog.message.indexOf("your stake is slashed") >= 0, dialog.message)
+            compare(calls.filter(c => c[0] === "monero_attestation_module.respond").length, 0, "nothing is sent before the person confirms")
+            dialog.rightActions[0].clicked()
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.respond"), 2000)
+            compare(calls.filter(c => c[0] === "monero_attestation_module.respond").length, 1)
+            compare(calls.find(c => c[0] === "monero_attestation_module.respond")[1], [answerProgram, answerClaim, answerChallenger])
+            tryVerify(() => !dialog.visible, 2000)
+            // The disputes are read again.
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.awaiting"), 2000)
+        }
+
+        // The same header on a phone: a card with its line and button.
+        function test_answer_on_a_phone() {
+            const view = loaded(answerFixture(false, [claimantDue(840000)]), 420)
+            view.show("headers")
+            tryVerify(() => view.client.answers.items.length === 1, 2000)
+            const list = findChild(view, "headersCardList")
+            tryVerify(() => list.visible && list.count === 10, 2000)
+            tryVerify(() => !!findChild(view, "respondButtonCard") && findChild(view, "respondButtonCard").visible, 2000)
+            verify(findChild(view, "respondLineCard").text.indexOf("Respond before ") === 0)
+        }
+
+        // Respond is greyed out, with why, never hidden.
+        function test_respond_is_greyed_with_a_reason() {
+            const f = answerFixture(false, [claimantDue(840000)])
+            f.modules.monero_attestation_module.attestation.programCheck.ok = false
+            f.modules.monero_attestation_module.attestation.programCheck.reason = "its build is not the reviewed one"
+            const view = loaded(f)
+            view.show("disputes")
+            tryVerify(() => view.client.answers.items.length === 1, 2000)
+            compare(view.client.answers.blocked, "The attestation program did not pass its check: your node sends nothing to it.")
+            const button = findChild(view, "respondButton")
+            tryVerify(() => !!button && button.visible, 2000)
+            verify(!button.possible)
+            compare(button.why, view.client.answers.blocked)
+            verify(findChild(view, "disputesAttentionBlocked").text.indexOf("Respond is greyed out: The attestation program did not pass") === 0)
+        }
+
+        // Disputes: both sides' moves that await an answer have a Respond with their own words.
+        function test_answer_on_disputes() {
+            const f = answerFixture(false, [claimantDue(840000)])
+            // The dispute we started awaits our choice too.
+            const mine = f.modules.monero_attestation_module.disputes[0]
+            mine.turn = "ours"
+            mine.move = "choose"
+            f.modules.monero_attestation_module.awaiting.push(Object.assign({}, mine, { deadline: 1797069600000 + 120000, now: 1797069600000, timeLeft: 120000, account: answerAccount }))
+            const view = loaded(f)
+            view.show("disputes")
+            tryVerify(() => view.client.answers.items.length === 2, 2000)
+            // The soonest deadline first; two minutes is urgent.
+            compare(view.client.answers.items.map(i => i.move), ["choose", "bisect"])
+            compare(view.client.answers.items[0].tone, "bad")
+            const attention = findChild(view, "disputesAttentionText")
+            tryVerify(() => attention.visible, 2000)
+            verify(attention.text.indexOf("2 disputes await your move: the first is due before " + clockOf(1797069600000 + 120000)) === 0, attention.text)
+            compare(attention.tone, "bad")
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            const button = findChild(view, "respondButton")
+            tryVerify(() => !!button && button.visible && button.possible, 2000)
+            button.clicked()
+            const dialog = findChild(view, "relayView").respondDialog
+            tryVerify(() => dialog.opened, 2000)
+            verify(dialog.message.indexOf("Your challenge of block 3,412,087") === 0, dialog.message)
+            verify(dialog.message.indexOf("you lose your bond") >= 0, dialog.message)
+            dialog.rightActions[0].clicked()
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.respond"), 2000)
+            compare(calls.find(c => c[0] === "monero_attestation_module.respond")[1][1], "9a3e5c7b1d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c")
+        }
+
+        // A move the other side missed has no deadline: nothing is lost by waiting, so only an info line.
+        function test_a_collect_has_no_deadline() {
+            const due = Object.assign(claimantDue(0), { move: "claim_bond", deadline: null, timeLeft: null })
+            const view = loaded(answerFixture(false, [due]))
+            view.show("disputes")
+            tryVerify(() => view.client.answers.items.length === 1, 2000)
+            compare(view.client.answers.items[0].line, "It costs a LEZ transaction; no deadline presses.")
+            const attention = findChild(view, "disputesAttentionText")
+            tryVerify(() => attention.visible, 2000)
+            compare(attention.tone, "info")
+            verify(attention.text.indexOf("Nothing is lost by waiting") > 0)
+        }
+
+        // On: no attention, no ask; the node answers.
+        function test_nothing_is_asked_while_the_node_answers() {
+            const view = loaded(answerFixture(true, []))
+            view.show("stakes")
+            tryVerify(() => view.client.answers.mode === "on", 2000)
+            verify(!findChild(view, "stakesAttentionCard").visible)
+            verify(findChild(view, "stakesAnswerSwitch").checked)
+            verify(findChild(view, "stakesAnswerLine").text.indexOf("On. Your account " + Z.short(answerAccount) + " signs each move") === 0)
+        }
+
+        // The switch: off by default, turning it on asks first, off needs no question.
+        function test_answer_automatically_switch() {
+            const view = loaded(answerFixture(false, []))
+            view.show("stakes")
+            tryVerify(() => view.client.answers.mode === "off", 2000)
+            const sw = findChild(view, "stakesAnswerSwitch")
+            verify(!sw.checked && sw.enabled)
+            verify(findChild(view, "stakesAnswerLine").text.indexOf("Off. Your node reads each dispute and sends nothing.") === 0)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            const dialog = findChild(view, "stakesAnswerAutomatically").dialog
+            sw.toggle()
+            sw.toggled()
+            tryVerify(() => dialog.opened, 2000)
+            verify(dialog.message.indexOf("hot wallet") >= 0, dialog.message)
+            verify(dialog.message.indexOf("with no question asked") >= 0, dialog.message)
+            verify(dialog.message.indexOf("from your account " + Z.short(answerAccount)) >= 0, dialog.message)
+            compare(calls.filter(c => c[0] === "monero_attestation_module.set_auto_defend").length, 0, "nothing changes before the person confirms")
+            dialog.rightActions[0].clicked()
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.set_auto_defend"), 2000)
+            compare(calls.find(c => c[0] === "monero_attestation_module.set_auto_defend")[1], [true])
+            tryVerify(() => view.client.attestationConfig.autoDefend === true, 2000)
+            tryVerify(() => view.client.answers.mode === "on", 2000)
+            tryVerify(() => !dialog.visible, 2000)
+            // The same switch on Headers and Disputes.
+            verify(findChild(view, "pushAnswerSwitch").checked)
+            verify(findChild(view, "disputesAnswerSwitch").checked)
+            // Off again: no question.
+            calls.length = 0
+            sw.toggle()
+            sw.toggled()
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.set_auto_defend"), 2000)
+            compare(calls.find(c => c[0] === "monero_attestation_module.set_auto_defend")[1], [false])
+            tryVerify(() => view.client.answers.mode === "off", 2000)
+            verify(!dialog.visible)
+            verify(!findChild(view, "pushAnswerSwitch").checked)
+        }
+
+        // An older module answers on its own and cannot be switched: said, greyed out, with why.
+        function test_an_older_module_cannot_be_switched() {
+            const view = loaded(fraudFixture())
+            view.show("stakes")
+            tryVerify(() => view.client.answers.mode === "always", 2000)
+            const sw = findChild(view, "stakesAnswerSwitch")
+            verify(sw.checked && !sw.enabled)
+            verify(findChild(view, "stakesAnswerWhy").text.indexOf("older than v0.3.7") >= 0)
+        }
+
+        // The texts that said the node defends say it only when it does.
+        function test_texts_follow_who_answers() {
+            for (const auto of [true, false]) {
+                const view = loaded(answerFixture(auto, []))
+                view.show("stakes")
+                tryVerify(() => view.client.answers.mode === (auto ? "on" : "off"), 2000)
+                const page = findChild(view, "relayView").stakesPage
+                page.unstakeDialog.open()
+                const dialog = page.unstakeDialog
+                tryVerify(() => dialog.opened, 2000)
+                compare(dialog.message.indexOf("keeps defending them") >= 0, auto, dialog.message)
+                verify(dialog.message.indexOf("respond yourself") >= 0 !== auto, dialog.message)
+                dialog.close()
+                compare(findChild(view, "challengedField").value.indexOf("your node defends them") >= 0, auto)
+                compare(findChild(view, "hotText").text.indexOf("stops defending a challenged header") >= 0, auto)
+                // The challenge dialog.
+                view.show("disputes")
+                const forged = findChild(view, "challengeButton0")
+                forged.clicked()
+                const challenge = findChild(view, "relayView").challengeDialog
+                tryVerify(() => challenge.opened, 2000)
+                compare(challenge.message.indexOf("plays every round of the dispute for you") >= 0, auto, challenge.message)
+                compare(challenge.message.indexOf("you respond to each round yourself") >= 0, !auto, challenge.message)
+                verify(challenge.message.indexOf("5.2 LGO") >= 0 && challenge.message.indexOf("each within 30 min") >= 0, challenge.message)
+                challenge.close()
+                compare(findChild(view, "ongoingCard").subtitle.indexOf("Your node plays each move") === 0, auto)
+            }
+        }
+
         // ── The price feeds (Relay · Oracle) ────────────────────────────
 
         // The fixture's feeds, in order: 0 XMR/USDL (this feed persona's, markets 1 and 5), 1 XMR/LGO

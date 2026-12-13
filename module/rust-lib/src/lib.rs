@@ -51,6 +51,7 @@ use zxmr_program_types::{
     Message, State,
 };
 
+pub mod answers;
 pub mod curate;
 pub mod deploy;
 pub mod headers;

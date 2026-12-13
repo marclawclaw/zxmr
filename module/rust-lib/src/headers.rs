@@ -276,6 +276,10 @@ pub fn retry_in(error: &str, tries: u64) -> Option<u64> {
 /// "ok" | "reading" | "failed" (the attestation's side: read, being read, or
 /// not readable), fraud (a FraudProof attestation) }`.
 ///
+/// `answers` (from `answers::view`, absent when none): the disputes that await the person's move; a
+/// row at the height of one carries `answerKey`, `answerLine`, `answerTone` and `answerButton` (empty
+/// otherwise), for the view's Respond button.
+///
 /// `state` is one of: `absent` (Not on LEZ), `window` (pushed, in its
 /// challenge window), `final` (past its window, Monero's block), `different`
 /// (LEZ holds another final block), `false` (a pushed header found false),
@@ -400,6 +404,11 @@ pub fn rows(env: &Value) -> Result<Value> {
         if state == "false" && reason.is_empty() && found.is_empty() {
             reason = String::new();
         }
+        // A dispute at this height that awaits the person's move: `answers.rs`'s item, the soonest first.
+        let answer = env["answers"]
+            .as_array()
+            .and_then(|a| a.iter().find(|i| i["height"].as_u64() == Some(height)))
+            .unwrap_or(&Value::Null);
 
         let (state_text, tone) = match state {
             "absent" => ("Not on LEZ".to_owned(), "info"),
@@ -458,6 +467,10 @@ pub fn rows(env: &Value) -> Result<Value> {
             "reasonText": if state == "false" { reason_text(&reason) } else { String::new() },
             "retry": state == "unreadable",
             "note": note, "fraud": fraud,
+            "answerKey": answer["key"].as_str().unwrap_or(""),
+            "answerLine": answer["line"].as_str().unwrap_or(""),
+            "answerTone": answer["tone"].as_str().unwrap_or(""),
+            "answerButton": answer["buttonText"].as_str().unwrap_or(""),
         }));
     }
     Ok(Value::Array(out))
@@ -819,6 +832,26 @@ mod tests {
         // The same blocks, a fork's: the attestation's main chain has another block there.
         env["placed"] = json!({ "7": { "error": "the attestation does not place it: UnknownBlock" } });
         assert_eq!(rows_of(&env)[5], "different");
+    }
+
+    #[test]
+    fn a_row_at_the_height_of_a_dispute_that_awaits_an_answer_carries_its_button() {
+        let mut env = row_env();
+        env["attested"] = json!({
+            "12": { "block": null, "claims": [{ "claim": "c12", "hash": "h12", "relayer": "27".repeat(32), "ours": true,
+                                                "claimedAt": 980_000, "windowEndsAt": null, "disputes": 1 }] },
+        });
+        let plain = rows(&env).unwrap();
+        assert_eq!(plain[0]["answerKey"], "");
+        assert_eq!(plain[0]["answerButton"], "");
+        env["answers"] = json!([{ "key": "c12:d1", "height": 12, "line": "Respond before 14:32: it costs a LEZ transaction.",
+                                  "tone": "wait", "buttonText": "Respond" }]);
+        let rs = rows(&env).unwrap();
+        assert_eq!(rs[0]["height"], 12);
+        assert_eq!(rs[0]["answerKey"], "c12:d1");
+        assert_eq!(rs[0]["answerLine"], "Respond before 14:32: it costs a LEZ transaction.");
+        assert_eq!(rs[0]["answerButton"], "Respond");
+        assert_eq!(rs[1]["answerKey"], "", "only the row at its height");
     }
 
     fn rows_of(env: &Value) -> Vec<String> {

@@ -1717,6 +1717,9 @@
    ] }
   },
   "monero_attestation_module": {
+   "awaiting": [],
+   "set_auto_defend": { "autoDefend": true },
+   "respond": { "move": "bisect", "dispute": {} },
    "initialize": {
     "height": 3412090,
     "hash": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"

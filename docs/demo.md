@@ -110,7 +110,10 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
      native escrow (`zxmr_module.collateral` reads the escrow's balance
      before and after, through `lez_core`).
    - a watcher: a second logosctl daemon (`run/watcher/`) signing as the
-     watcher's account, with `monero_attestation_module`'s `autoWatch` on;
+     watcher's account, with `monero_attestation_module`'s `autoWatch` on
+     (and `autoDefend`, v0.3.7: the demo's watcher plays its disputes on its
+     own; a module's default sends no dispute move without a person's
+     Respond);
      `tools/demo-forge.sh` makes a false claim, the watcher lists it in
      `suspicious_headers`, is told to challenge it and wins (below).
 5. `tools/demo-relay.sh` in the background, every `--interval` seconds (20):
@@ -143,8 +146,10 @@ every watcher lists the claim in `suspicious_headers` as `invalid_pow`,
 challengeable. Then, in Basecamp's Relay pages (Disputes), press
 Challenge on it within the challenge window (2 minutes from the claim;
 its `windowEndsAt`): the module posts the bond (1 LGO) from its account
-and plays the rounds. The forger never answers, so one response window
-(1 minute) later the challenger's module claims the win by `Timeout`:
+and plays the rounds (the demo's watcher has `autoDefend` on; without it,
+Respond on Headers or Disputes makes each move). The forger never answers,
+so one response window (1 minute) later the challenger's module claims the
+win by `Timeout`:
 the bond back, half the forger's stake, the other half burnt; the
 forger's stake is `slashed`. The module must stay running until then.
 
