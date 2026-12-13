@@ -53,6 +53,7 @@ use zxmr_program_types::{
 
 pub mod curate;
 pub mod deploy;
+pub mod headers;
 pub mod oracle;
 pub mod verify;
 pub mod view;

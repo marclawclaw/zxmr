@@ -183,6 +183,18 @@ pub trait ZxmrModule: Send + 'static {
     /// milliseconds. **The manual feed is testnet only**: its prices are
     /// typed in by its poster, not taken from a market.
     fn oracle_status(&mut self) -> String;
+    /// Relay · Headers' own logic (`headers.rs`), pure: it reads nothing and
+    /// sends nothing. `headers_plan(env)`: the next read the list of heights
+    /// needs (`{ top, lezTop, window, more, reset, read }`, or `{ retryIn }`
+    /// for a read that failed). `headers_rows(env)`: a row for each Monero
+    /// block of the window, with what LEZ holds there and the words for it.
+    /// `headers_times(now, items)`: `[{ at, tense: past | future }]` as
+    /// texts, a time that has happened never "in". `headers_push_text(env)`:
+    /// what the push button and the line under it say.
+    fn headers_plan(&mut self, env_json: String) -> String;
+    fn headers_rows(&mut self, env_json: String) -> String;
+    fn headers_times(&mut self, now: u64, items_json: String) -> String;
+    fn headers_push_text(&mut self, env_json: String) -> String;
     /// **Testnet only.** Create the configured account's feed of XMR in
     /// `quote` (`native` for LEZ's native token, else a token definition,
     /// hex) on the price-feed program, with no price yet. Returns the feed,
@@ -595,6 +607,10 @@ fn reply<T: serde::Serialize>(r: Result<T>) -> String {
         Ok(v) => ok(v),
         Err(e) => err(e),
     }
+}
+
+fn parse_json(s: &str) -> Result<Value> {
+    serde_json::from_str(s).map_err(|e| format!("not JSON: {e}"))
 }
 
 fn reply_value(r: Result<Value>) -> String {
@@ -1304,6 +1320,22 @@ impl ZxmrModule for ZxmrModuleImpl {
 
     fn oracle_status(&mut self) -> String {
         self.view_reply(self.zxmr(None).oracle_status())
+    }
+
+    fn headers_plan(&mut self, env_json: String) -> String {
+        reply_value(parse_json(&env_json).and_then(|e| crate::headers::plan(&e)))
+    }
+
+    fn headers_rows(&mut self, env_json: String) -> String {
+        reply_value(parse_json(&env_json).and_then(|e| crate::headers::rows(&e)))
+    }
+
+    fn headers_times(&mut self, now: u64, items_json: String) -> String {
+        reply_value(parse_json(&items_json).and_then(|i| crate::headers::times(now, &i)))
+    }
+
+    fn headers_push_text(&mut self, env_json: String) -> String {
+        reply_value(parse_json(&env_json).and_then(|e| crate::headers::push_text(&e)))
     }
 
     fn feed_create(&mut self, quote: String) -> String {
