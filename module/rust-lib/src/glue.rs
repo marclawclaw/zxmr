@@ -1242,7 +1242,7 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn records(&mut self) -> String {
-        let run = || {
+        let run = || -> Result<Value> {
             let json = self.json(&self.zxmr(None).records()?)?;
             // What the view shows is what the curator's calls work on.
             if let (Ok(records), Ok(mut slot)) = (curate::model::Records::from_json(&json), self.curate_records.lock())
@@ -1349,30 +1349,30 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn curate_view(&mut self, market: u64, env_json: String) -> String {
-        let run = || curate::view(&self.curate_records()?, market, &curate::model::Env::from_json(&env_json)?);
+        let run = || -> Result<Value> {
+            let env = curate::model::Env::from_json(&env_json)?;
+            let records = self.curate_records()?;
+            curate::view(&records, market, &env)
+        };
         reply_value(run())
     }
 
     fn curate_plan(&mut self, action: String, market: u64, args_json: String, env_json: String) -> String {
-        let run = || {
+        let run = || -> Result<Value> {
             let args: Value = if args_json.trim().is_empty() {
                 Value::Null
             } else {
                 serde_json::from_str(&args_json).map_err(|e| format!("args: {e}"))?
             };
-            Ok(curate::plan(
-                &self.curate_records()?,
-                &action,
-                market,
-                &args,
-                &curate::model::Env::from_json(&env_json)?,
-            ))
+            let env = curate::model::Env::from_json(&env_json)?;
+            let records = self.curate_records()?;
+            Ok(curate::plan(&records, &action, market, &args, &env))
         };
         reply_value(run())
     }
 
     fn curate_wizard(&mut self, request_json: String, env_json: String) -> String {
-        let run = || {
+        let run = || -> Result<Value> {
             let request: Value = serde_json::from_str(&request_json).map_err(|e| format!("request: {e}"))?;
             curate::wizard(&request, &curate::model::Env::from_json(&env_json)?)
         };
