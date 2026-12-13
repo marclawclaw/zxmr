@@ -3,7 +3,6 @@ import QtTest
 
 import "../qml"
 import "../qml/Zxmr.js" as Z
-import "../qml/Curate.js" as C
 import "../qml/Stakes.js" as S
 
 // The view against a fixture in place of zxmr_module, and the arithmetic and
@@ -4297,7 +4296,6 @@ Item {
                 verify(text.length > 100, file)
                 verify(!others.test(text.replace(/^\s*\/\/.*$/gm, "")), file + " names another role's view")
             }
-            compare(top.readFile(Qt.resolvedUrl("../qml/Curate.js")).match(/^\.import .*$/gm), [".import \"Zxmr.js\" as Z"])
         }
 
         function init() {

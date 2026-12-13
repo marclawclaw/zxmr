@@ -281,6 +281,53 @@ plain whole number with groups of three (heights, counts); `Z.short(id, n)`
 the one id shortener (`abcd…wxyz`). Inputs that show a number group it too,
 and read it back without the commas.
 
+## The curator's logic is in the module
+
+What the Curate pages decide is `zxmr_module`'s (`module/rust-lib/src/curate/`),
+not QML's: the curator's instructions (which of `Instruction` to build, with
+exact integers: a cap or a fee above 2^53 is not rounded), each parameter's
+text, input and validation, the timelock text, what is pending, health, the
+operators and duties, the activity and fees, and the wizard's rules and
+conversions. QML draws what comes back and keeps one-line handlers. Four calls
+(`curate_meta`, `curate_view`, `curate_plan`, `curate_wizard`, in the backend's
+allow-list like every call; each answers `{ ok, result | error }`):
+
+| Call | Arguments | Answer |
+|---|---|---|
+| `curate_meta()` | none | the constants: `params` (the parameter groups: key, label, help, kind, suffix), `maxCollaterals`, and the wizard's `wizardSteps`, `networks`, `wizardRatios`, `wizardParams` (default texts). Read once (`client.readCurateMeta()`), kept in `client.curateMeta` |
+| `curate_view(market, env)` | a market id | `params` (text, input, pending line, by key), `pending` (every change, with its line, timing and why it cannot be executed), `health`, `operators`, `applicants`, `vaults` (next duty and open actions of each), `activity`, `fees`, with every sentence the pages show. Shapes: the doc comment of `view::build` |
+| `curate_plan(action, market, args, env)` | `action` `param` `{key,text}`, `approve`/`cap` `{operator,cap}`, `remove`, `add_stake`/`unstake` `{amount}`, `retire`, `list`, `feed`, `cancel`/`execute` `{id}`, `flag`/`liquidate`/`liquidate_exited` `{vault}`; amounts are the text as typed | a plan `{ instruction (what `submit` takes), pretty, mode (now or timelock), title, summary, effect, caveats, createToken? }`, or `{ error, field? }` |
+| `curate_wizard(request, env)` | the draft's texts, the stake token's balance, the attestation's choice, `plan: true` at Review | each step's problems and reason, token states, feed lines and options, the stake and cap in each other's units, the rules summary, and (at Review) the plan |
+
+`env` is `{ now, names, meta, oracle }`, what the client knows and the module
+does not (the clock, local names, token metadata, the feeds): `client.curateEnv`.
+The module answers from the records it last read (the cache is dropped by
+`submit`), so no number goes through JavaScript: a refusal names its `field`.
+
+Calls are asynchronous, so the pages ask through `CurateQuery` (`request`:
+`{ method, args, env? }`; `result`, `pending`, `error`). It keeps the last
+`result` while a new answer is pending, so nothing flickers, and it asks again
+when the records or `env` change. The dialog and the wizard grey Review and
+Send while `pending` and never act on a stale answer. A page shows nothing of
+another market's `view`.
+
+Tests: the logic is Rust unit tests (`cargo test` in `module/rust-lib`: the
+parameters, plans, changes, duties, health, view, wizard, and the big
+numbers); the QML tests only check what is on screen. The fixture (tests,
+screenshots) answers the `curate_*` calls from `tests/fixtures/curate_calls.json`,
+made by the real Rust from `demo.json`: `tests/fixtures/curate_requests.json`
+lists what the screens ask, and
+`UPDATE_CURATE_FIXTURE=1 cargo test --no-default-features --test curate_fixture`
+(in `module/rust-lib`) rewrites the answers. Without the variable that test
+fails when the file is stale. A question the file lacks prints
+`curate fixture miss: <call> <key>`: add the key to `curate_requests.json`.
+
+What is still JavaScript, and why: `Zxmr.js`'s formatters and `Z.tokenState`,
+which every role and `TokenField` share (the module has its own copies for the
+curator, `curate/fmt.rs`); `Z.canonicalJson` (the fixture's keys); and the
+values a page derives on its own from client state (an account's balance of a
+token, a vault's name).
+
 ## Each role's files
 
 The LEZ account is each role's own choice, not a shared setting: `AccountPicker`
@@ -293,8 +340,8 @@ Use, Operate, Curate and Relay are meant to become four apps, so each role's
 code stays its own: a role's views import no other role's. Curate's are
 `CurateView`, `CuratePage` (what the four pages share), `CurateDashboardPage`,
 `CurateOperatorsPage`, `CurateParametersPage`, `CurateBalancesPage`,
-`CurateDialog`, `MarketWizard` (Open a market), `PlanSummary` (what a plan will do, shared by the dialog and the wizard), `CuratePendingCard`, `CurateMarketPicker` and `Curate.js` (the curator's
-instructions, plans and health); a test checks they name no other role's view.
+`CurateDialog`, `MarketWizard` (Open a market), `PlanSummary` (what a plan will do, shared by the dialog and the wizard), `CuratePendingCard`, `CurateMarketPicker` and `CurateQuery` (asks the module's
+`curate_*` calls, below); a test checks they name no other role's view.
 What several roles use is shared: `Card`, `Field`, `Page`, `Tone`, `EditRow`,
 the button and reason components, `Details`, `StepRow`, `ErrorFrame` (the red
 outline of a value that cannot be used), `TokenField` (below), `WizField`,

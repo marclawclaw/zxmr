@@ -71,7 +71,7 @@ QtObject {
         return Z.num(units) * 1000 / second
     }
     property var markets: []
-    // The "Open a market" wizard's draft (Curate.js wizardDraft): kept until the market
+    // The "Open a market" wizard's draft (MarketWizard's): kept until the market
     // is opened or the draft discarded.
     property var marketDraft: null
     property var vaults: []

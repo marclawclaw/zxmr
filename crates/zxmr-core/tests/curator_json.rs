@@ -1,5 +1,5 @@
 //! The JSON the app's Curate pages send to `zxmr_module.submit`
-//! (ui/qml/Curate.js) reads as the instruction it names. The module turns hex
+//! (`module/rust-lib/src/curate/plans.rs`) reads as the instruction it names. The module turns hex
 //! strings into byte arrays and decimal strings into numbers before serde
 //! (`instruction_from_json`); `unview` does the same here, so a renamed
 //! variant or field breaks this test instead of the curator's click.
