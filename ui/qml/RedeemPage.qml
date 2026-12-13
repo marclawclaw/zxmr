@@ -6,23 +6,37 @@ import Logos.Controls
 
 import "Zxmr.js" as Z
 
-// Use · Redeem: burn zXMR, and an operator pays the XMR.
+// Use · Burn & Redeem: burn zXMR, and an operator pays the XMR.
 Page {
     id: page
 
     required property ZxmrClient client
 
-    title: qsTr("Redeem")
+    title: qsTr("Burn & Redeem")
     subtitle: qsTr("Burn zXMR and an operator pays the XMR to your address. If it doesn't pay in time, you are paid from its collateral, plus a penalty.")
 
     readonly property var markets: client.markets.filter(m => Z.num(m.supply) > 0)
     readonly property var market: markets.length > 0 ? markets[Math.max(0, Math.min(tokenBox.currentIndex, markets.length - 1))] : null
     readonly property var vaults: market ? client.marketVaults(market.id).filter(v => Z.tag(v.status) === "Active" && Z.num(v.issued) - Z.num(v.handing_over) > 0) : []
     property int picked: -1
+    // The vault chosen for you: one that can pay the whole amount, then the
+    // shortest queue, then the best-backed collateral. Another is one click away.
+    readonly property var best: {
+        const amount = Z.num(amountPico)
+        const key = v => [Z.num(v.issued) - Z.num(v.handing_over) >= amount ? 0 : 1, pending(v),
+                          -(market ? (Z.vaultRatio(v, market) ?? -1) : -1), -Z.num(v.issued)]
+        const order = (a, b) => {
+            const x = key(a), y = key(b)
+            for (let i = 0; i < x.length; ++i) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1
+            return Z.num(a.id) - Z.num(b.id)
+        }
+        return vaults.length > 0 ? vaults.slice().sort(order)[0] : null
+    }
     readonly property var vault: {
         for (const v of vaults) if (Z.num(v.id) === picked) return v
-        return vaults.length > 0 ? vaults[0] : null
+        return best
     }
+    readonly property string symbol: market ? client.symbolOf(market.id) : "zXMR"
     readonly property string amountPico: Z.parseXmr(amountField.text) || ""
     readonly property var address: addressField.text.trim() === "" ? null : Z.parseAddress(addressField.text, market ? market.source.network : client.config.network)
     readonly property var balances: Object.keys(client.tokens).length > 0 ? client.tokens : null
@@ -49,6 +63,34 @@ Page {
         return t && t.balance !== undefined ? Z.xmr(t.balance, 6) : ""
     }
 
+    // What the person holds of this market's zXMR, in piconero; null if unread.
+    readonly property var held: {
+        const t = market && balances ? balances[String(market.id)] : null
+        return t && t.balance !== undefined ? Z.num(t.balance) : null
+    }
+
+    // Why Burn is greyed out; "" when it can be pressed.
+    readonly property string burnReason: {
+        if (busy) return qsTr("Waiting for LEZ…")
+        if (market === null) return qsTr("You hold no zXMR to burn yet.")
+        if (amountPico === "" || amountPico === "0") return qsTr("Enter an amount of %1 to burn.").arg(symbol)
+        if (held !== null && Z.num(amountPico) > held) return qsTr("You hold %1, less than that.").arg(Z.xmr(held, 6) + " " + symbol)
+        if (addressField.text.trim() === "") return qsTr("Enter the Monero address to be paid at.")
+        if (address === null || address.error !== undefined) return qsTr("That Monero address can't be used: see above.")
+        if (vault === null) return qsTr("No operator has zXMR to redeem here.")
+        return ""
+    }
+
+    // A Monero address keeps its case (Z.short lowercases ids).
+    function shortAddress(a) {
+        return a.length <= 20 ? a : a.slice(0, 8) + "…" + a.slice(-8)
+    }
+
+    function vaultLine(v) {
+        return qsTr("Vault %1 · %2 %3 issued · %4 waiting · pays within %5")
+            .arg(v.id).arg(Z.xmr(v.issued, 2)).arg(symbol).arg(pending(v)).arg(Z.duration(market.params.redemption_period))
+    }
+
     function pending(v) {
         return client.redemptions.filter(r => Z.num(r.vault) === Z.num(v.id) && Z.tag(r.status) === "Pending").length
     }
@@ -70,7 +112,7 @@ Page {
                 Layout.fillWidth: true
                 model: page.markets.map(m => {
                     const b = page.balanceOf(m)
-                    return qsTr("%1 · market %2").arg(page.client.symbolOf(m.id)).arg(m.id) + (b !== "" ? qsTr(" · balance %1").arg(b) : "")
+                    return page.client.symbolOf(m.id) + (b !== "" ? qsTr(" · you hold %1").arg(b) : "")
                 })
                 onCurrentIndexChanged: page.picked = -1
             }
@@ -106,15 +148,18 @@ Page {
                 color: Theme.palette.error
                 font.pixelSize: Theme.typography.secondaryText
             }
-            LogosButton {
-                objectName: "chooseAddressButton"
-                Layout.fillWidth: true
-                text: page.chosen && page.chosen.state === "asking" && page.askedWallet ? qsTr("Choose in the Monero wallet app…")
-                                                                                       : qsTr("Choose in my Monero wallet")
-                enabled: page.client.backendReady && !(page.askedWallet && page.chosen && page.chosen.state === "asking")
-                onClicked: {
-                    page.walletNote = ""
-                    page.askedWallet = page.client.chooseAddress("zXMR redemption")
+            ActionRow {
+                ActionButton {
+                    objectName: "chooseAddressButton"
+                    reasonWidth: 400
+                    text: page.chosen && page.chosen.state === "asking" && page.askedWallet ? qsTr("Choose in the Monero wallet app…")
+                                                                                           : qsTr("Choose in my Monero wallet")
+                    reason: !page.client.backendReady ? qsTr("The Monero wallet app can't be reached from here: paste an address instead.")
+                          : page.askedWallet && page.chosen && page.chosen.state === "asking" ? qsTr("Waiting for you in the Monero wallet app.") : ""
+                    onClicked: {
+                        page.walletNote = ""
+                        page.askedWallet = page.client.chooseAddress("zXMR redemption")
+                    }
                 }
             }
             LogosText {
@@ -130,20 +175,62 @@ Page {
             LogosText { text: qsTr("Redeem against"); color: Theme.palette.textSecondary }
             LogosText {
                 visible: page.vaults.length === 0
-                text: qsTr("No vault in this market has zXMR to redeem.")
+                text: qsTr("No operator in this market has zXMR to redeem.")
                 color: Theme.palette.textTertiary
             }
-            Repeater {
-                model: page.vaults
-                delegate: LogosRadioButton {
-                    required property var modelData
+            // The operator chosen for you, in a line; the others behind a click.
+            ColumnLayout {
+                objectName: "chosenVault"
+                Layout.fillWidth: true
+                visible: page.vault !== null
+                spacing: 2
+                LogosText {
                     Layout.fillWidth: true
-                    checked: page.vault !== null && Z.num(page.vault.id) === Z.num(modelData.id)
-                    onClicked: page.picked = Z.num(modelData.id)
-                    text: qsTr("Vault %1 · %2 — issued %3 · queue %4 · pays within %5")
-                          .arg(modelData.id).arg(page.client.nameOf(modelData.operator))
-                          .arg(Z.xmr(modelData.issued, 2)).arg(page.pending(modelData))
-                          .arg(Z.duration(page.market.params.redemption_period))
+                    text: page.vault ? page.client.nameOf(page.vault.operator) : ""
+                    font.weight: Theme.typography.weightMedium
+                    wrapMode: Text.Wrap
+                }
+                LogosText {
+                    Layout.fillWidth: true
+                    text: page.vault ? page.vaultLine(page.vault) : ""
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
+                LogosText {
+                    Layout.fillWidth: true
+                    visible: page.vaults.length > 1 && page.vault !== null && page.picked < 0
+                    text: qsTr("Chosen for you: it can pay the whole amount, with the shortest wait and the best-backed collateral.")
+                    color: Theme.palette.textTertiary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
+            }
+            Details {
+                objectName: "otherVaults"
+                visible: page.vaults.length > 1
+                title: qsTr("Choose another operator")
+                Repeater {
+                    model: page.vaults
+                    delegate: ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 0
+                        LogosRadioButton {
+                            Layout.fillWidth: true
+                            checked: page.vault !== null && Z.num(page.vault.id) === Z.num(modelData.id)
+                            onClicked: page.picked = Z.num(modelData.id)
+                            text: page.client.nameOf(modelData.operator)
+                        }
+                        LogosText {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 32
+                            text: page.vaultLine(modelData)
+                            color: Theme.palette.textTertiary
+                            font.pixelSize: Theme.typography.secondaryText
+                            wrapMode: Text.Wrap
+                        }
+                    }
                 }
             }
 
@@ -155,28 +242,31 @@ Page {
                 wrapMode: Text.Wrap
             }
 
-            LogosButton {
-                objectName: "burnButton"
-                Layout.fillWidth: true
-                variant: LogosButton.Variant.Primary
-                text: page.busy ? qsTr("Burning…")
-                      : qsTr("Burn %1 %2").arg(page.amountPico !== "" ? Z.xmr(page.amountPico, 12) : "").arg(page.market ? page.client.symbolOf(page.market.id) : "zXMR")
-                enabled: !page.busy && page.vault !== null && page.amountPico !== "" && page.amountPico !== "0"
-                         && page.address !== null && page.address.error === undefined
-                onClicked: {
-                    page.busy = true
-                    page.sendError = ""
-                    page.client.submit("request_redemption", {
-                        op: "request_redemption",
-                        vault: Z.num(page.vault.id),
-                        amount: page.amountPico,
-                        // zxmr_module takes the address as its string; checked above.
-                        address: addressField.text.trim()
-                    }, ["amount"], function (err) {
-                        page.busy = false
-                        if (err) page.sendError = err
-                        else amountField.text = ""
-                    })
+            ActionRow {
+                ConfirmButton {
+                    objectName: "burnButton"
+                    primary: true
+                    text: qsTr("Burn %1 %2").arg(page.amountPico !== "" ? Z.xmr(page.amountPico, 12) : "").arg(page.symbol)
+                    confirmText: qsTr("Burn and redeem")
+                    detail: page.vault ? qsTr("This burns %1 %2 for good. %3 is then asked to pay %1 XMR to %4 within %5; if it doesn't, you can take its collateral instead.")
+                                         .arg(Z.xmr(page.amountPico, 12)).arg(page.symbol).arg(page.client.nameOf(page.vault.operator))
+                                         .arg(shortAddress(addressField.text.trim())).arg(Z.duration(page.market.params.redemption_period)) : ""
+                    reason: page.burnReason
+                    onConfirmed: {
+                        page.busy = true
+                        page.sendError = ""
+                        page.client.submit("request_redemption", {
+                            op: "request_redemption",
+                            vault: Z.num(page.vault.id),
+                            amount: page.amountPico,
+                            // The address goes as the string typed; checked above.
+                            address: addressField.text.trim()
+                        }, ["amount"], function (err) {
+                            page.busy = false
+                            if (err) page.sendError = err
+                            else amountField.text = ""
+                        })
+                    }
                 }
             }
         }
@@ -239,11 +329,11 @@ Page {
                             tone: "bad"
                         }
                     }
-                    LogosButton {
+                    ActionButton {
+                        objectName: "takeCollateral" + red.modelData.id
                         visible: red.overdue
-                        Layout.fillWidth: true
-                        text: qsTr("Claim from the operator's collateral (with the %1 penalty)").arg(red.m ? Z.bps(red.m.params.penalty_bps) : "")
-                        enabled: !page.busy
+                        text: qsTr("Take the collateral instead (plus a %1 penalty)").arg(red.m ? Z.bps(red.m.params.penalty_bps) : "")
+                        reason: page.busy ? qsTr("Waiting for LEZ…") : ""
                         onClicked: {
                             page.busy = true
                             page.client.submit("claim_redemption_default", { op: "claim_redemption_default", redemption: Z.num(red.modelData.id) }, [],

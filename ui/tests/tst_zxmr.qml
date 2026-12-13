@@ -1064,7 +1064,7 @@ Item {
             view.show("market/1")
             const button = findChild(view, "reserveButton")
             verify(button)
-            tryVerify(() => button.visible && button.enabled, 2000)
+            tryVerify(() => button.visible && button.possible, 2000)
             mouseClick(button)
             tryVerify(() => sent.length === 1, 2000)
             compare(JSON.parse(sent[0].replace(/"amount":(\d+)/, '"amount":"$1"')),
@@ -1093,10 +1093,17 @@ Item {
             const sent = []
             view.client.calling.connect((m, a) => { if (m === "submit") sent.push(a[0]) })
             view.show("redeem")
-            const button = findChild(view, "burnButton")
-            verify(button)
-            tryVerify(() => button.visible && button.enabled, 2000)
-            mouseClick(button)
+            // Burning asks again first: nothing goes out until Confirm.
+            const ask = findChild(view, "burnButtonAsk")
+            verify(ask)
+            tryVerify(() => ask.visible && ask.enabled, 2000)
+            ask.clicked()
+            wait(50)
+            compare(sent.length, 0)
+            const confirm = findChild(view, "burnButtonConfirm")
+            tryVerify(() => confirm.visible, 1000)
+            verify(findChild(view, "burnButtonDetail").text.indexOf("burns 1.2 zXMR-EMB for good") >= 0, findChild(view, "burnButtonDetail").text)
+            confirm.clicked()
             tryVerify(() => sent.length === 1, 2000)
             const ix = JSON.parse(sent[0].replace(/"amount":(\d+)/, '"amount":"$1"'))
             compare(ix.op, "request_redemption")
@@ -2981,7 +2988,7 @@ Item {
             const view = loaded(top.loadFixture(), row.width, "deposit/17")
             const calls = record(view)
             const button = findChild(view, "payWalletButton")
-            tryVerify(() => button.visible && button.enabled, 2000)
+            tryVerify(() => button.visible && button.possible, 2000)
             compare(button.text, "Pay from my Monero wallet")
             verify(!findChild(view, "paySteps").visible)
             press(button)
@@ -3055,7 +3062,8 @@ Item {
             setPay(view, Object.assign(flow("review", "waiting"), { deposit: 18 }))
             const pay = findChild(view, "payWalletButton")
             tryVerify(() => pay.visible, 1000)
-            verify(!pay.enabled)
+            verify(!pay.possible)
+            compare(pay.reason, "Deposit #18 is being paid from your wallet: one payment at a time.")
             verify(!findChild(view, "paySteps").visible)
         }
 
@@ -3070,15 +3078,15 @@ Item {
             const prove = findChild(view, "proveButton"), ask = findChild(view, "askKeyButton")
             tryVerify(() => txid.visible, 1000)
             txid.text = paidTx
-            verify(!prove.enabled)
-            verify(ask.enabled)
+            verify(!prove.possible)
+            verify(ask.possible)
             press(ask)
             const asked = calls.filter(c => c.m === "zxmr_ui.proveTxid")
             compare(asked.length, 1)
             compare(JSON.parse(asked[0].a[0]).deposit, 17)
             compare(asked[0].a[1], paidTx)
             key.text = "ab".repeat(32)
-            tryVerify(() => prove.enabled, 1000)
+            tryVerify(() => prove.possible, 1000)
             press(prove)
             const proved = calls.filter(c => c.m === "prove_deposit")
             compare(proved.length, 1)
@@ -3109,22 +3117,163 @@ Item {
             const view = loaded(f, row.width, "redeem")
             const calls = record(view)
             const button = findChild(view, "chooseAddressButton")
-            tryVerify(() => button.visible && button.enabled, 1000)
+            tryVerify(() => button.visible && button.possible, 1000)
             press(button)
             const asked = calls.filter(c => c.m === "zxmr_ui.chooseAddress")
             compare(asked.length, 1)
             compare(asked[0].a, ["zXMR redemption"])
-            verify(!button.enabled)
+            verify(!button.possible)
             view.client.backend.addressJson = JSON.stringify(row.answer)
             const note = findChild(view, "walletAddressNote")
             tryVerify(() => note.visible, 1000)
             compare(note.text, row.note)
             compare(findChild(view, "addressField").text, row.filled ? regtestSub : "")
-            verify(button.enabled)
+            verify(button.possible)
             // Pasting stays possible, and an answer nobody asked for here is not used.
             findChild(view, "addressField").text = "pasted"
             view.client.backend.addressJson = JSON.stringify({ state: "ok", address: regtestSub, network: "regtest", wallet: "w" })
             compare(findChild(view, "addressField").text, "pasted")
+        }
+
+        // Use's pages are in the order of the flow, and each page's title is its tab's name.
+        function test_use_pages_match_their_tabs() {
+            const view = loaded(top.loadFixture(), 1280, "markets")
+            compare(view.pages.map(p => p.title), ["Markets", "Mint", "zXMR Balances", "Burn & Redeem"])
+            compare(view.pages.map(p => p.short || p.title), ["Markets", "Mint", "Balances", "Redeem"])
+            const screens = ["markets", "deposits", "tokens", "redeem"]
+            for (let i = 0; i < screens.length; ++i) {
+                view.show(screens[i])
+                compare(view.page, i)
+                const shown = findAll(view, it => it.visible && it.title !== undefined && it.canGoBack !== undefined && it.width > 0, [])
+                compare(shown.length, 1, screens[i])
+                compare(shown[0].title, view.pages[i].title)
+            }
+        }
+
+        // Minting starts from the Mint page's primary button, which goes to the markets.
+        function test_mint_page_has_a_mint_button() {
+            const view = loaded(top.loadFixture(), 1280, "deposits")
+            const button = findChild(view, "mintButton")
+            verify(button)
+            verify(button.visible && button.primary && button.possible)
+            compare(button.text, "Mint zXMR")
+            press(button)
+            compare(view.page, 0)
+        }
+
+        // A market with no operator open lists its Choose operator button, greyed, with why.
+        function test_closed_market_has_a_greyed_choose_operator() {
+            const view = loaded(top.loadFixture(), 1280, "markets")
+            const buttons = findAll(view, it => it.objectName === "chooseOperator", [])
+            compare(buttons.length, 4)
+            compare(buttons.filter(b => b.possible).length, 3)
+            const closed = buttons.filter(b => !b.possible)
+            compare(closed.length, 1)
+            compare(closed[0].text, "Choose operator")
+            compare(closed[0].reason, "No operator is taking deposits yet.")
+            verify(!closed[0].primary)
+            // Minters are not shown what only operators use.
+            verify(findAll(view, it => it.text === "Relaying", []).length === 0)
+        }
+
+        // A market is its zXMR's name, its number the small print.
+        function test_market_page_names_the_market_by_its_symbol() {
+            const view = loaded(top.loadFixture(), 1280, "market/1")
+            const titles = findAll(view, it => it.visible && it.title === "zXMR-EMB" && it.canGoBack !== undefined, [])
+            compare(titles.length, 1)
+            verify(titles[0].subtitle.indexOf("Market 1 · curated by") === 0, titles[0].subtitle)
+            verify(findAll(view, it => it.text === "Secure ratio", []).length === 0)
+            // Nothing to reserve with no amount: greyed, with why.
+            const reserve = findChild(view, "reserveButton")
+            view.client.fixture.extras.mintAmount = ""
+            const field = findChild(view, "amountField")
+            field.text = ""
+            verify(!reserve.possible)
+            compare(reserve.reason, "Enter an amount of XMR to mint.")
+            field.text = "0.0001"
+            compare(reserve.reason, "The smallest deposit is 0.001 XMR.")
+            field.text = "2.5"
+            verify(reserve.possible)
+        }
+
+        // Mint's steps and forms say what to do in plain words.
+        function test_deposit_page_in_plain_words() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            const words = findAll(view, it => it.visible && typeof it.text === "string" && it.text !== "", []).map(it => it.text).join("\n")
+            verify(!/get_tx_key|zxmr_module|monero-wallet-cli|backend module/.test(words), words)
+            verify(words.indexOf("2.5 XMR") >= 0)
+            verify(words.indexOf("2.500000000000") < 0)
+            // Without a transaction id, Prove and Ask say what is missing.
+            compare(findChild(view, "proveButton").reason, "Enter the transaction id: 64 hexadecimal digits.")
+            compare(findChild(view, "askKeyButton").reason, "Enter the transaction id first.")
+        }
+
+        // Past the operator's deadline, taking its collateral is said plainly.
+        function test_deposit_overdue_takes_the_collateral() {
+            const f = top.loadFixture()
+            const view = loaded(f, 1280, "deposit/15")
+            view.client.now = 5000000000000
+            const card = findAll(view, it => it.objectName === "takeCollateralButton", [])
+            compare(card.length, 1)
+            compare(card[0].text, "Take the collateral")
+            const words = findAll(view, it => it.visible && typeof it.text === "string", []).map(it => it.text).join("\n")
+            verify(!/[Cc]laim/.test(words), words)
+        }
+
+        // The tokens page keeps its ids under Technical details, and the JSON copy under More.
+        function test_balances_ids_and_json_are_folded() {
+            const view = loaded(top.loadFixture(), 1280, "tokens")
+            const ids = findChild(view, "tokenIds")
+            const more = findChild(view, "tokenMore")
+            verify(!ids.expanded && !more.expanded)
+            const copy = findChild(view, "copyJson")
+            verify(!copy.visible)
+            verify(!copy.primary)
+            ids.expanded = true
+            verify(findAll(view, it => it.visible && it.label === "Token id", []).length === 1)
+            more.expanded = true
+            verify(copy.visible)
+            compare(copy.text, "Copy details as JSON")
+        }
+
+        // Redeem: the best vault is chosen for you (it can pay, the shortest queue, the best-backed),
+        // the others are one click away, and Burn asks first.
+        function test_redeem_defaults_to_the_best_vault() {
+            const view = loaded(top.loadFixture(), 1280, "redeem")
+            const chosen = findChild(view, "chosenVault")
+            tryVerify(() => chosen.visible, 2000)
+            const texts = findAll(chosen, it => typeof it.text === "string", []).map(it => it.text).join("\n")
+            verify(texts.indexOf("basalt") >= 0, texts)
+            verify(texts.indexOf("Chosen for you") >= 0, texts)
+            const others = findChild(view, "otherVaults")
+            verify(others.visible && !others.expanded)
+            compare(others.title, "Choose another operator")
+            others.expanded = true
+            const radios = findAll(others, it => it.hasOwnProperty("checked") && typeof it.text === "string" && it.text !== "", [])
+            compare(radios.length, 5)
+            compare(radios.filter(r => r.checked).length, 1)
+        }
+
+        // Burn is greyed with its reason until it can be sent, and asks before it burns.
+        function test_burn_is_greyed_with_a_reason_and_confirms() {
+            const f = top.loadFixture()
+            delete f.extras.redeemAmount
+            const view = loaded(f, 1280, "redeem")
+            const burn = findChild(view, "burnButton")
+            compare(burn.reason, "Enter an amount of zXMR-EMB to burn.")
+            verify(!burn.possible)
+            // With an amount and an address it can be asked, still nothing sent until Confirm.
+            const calls = record(view)
+            findChild(view, "addressField").text = view.client.fixture.extras.redeemAddress
+            const amount = findAll(view, it => it.placeholderText === "1.2", [])[0]
+            amount.text = "1.2"
+            wait(100)
+            compare(burn.reason, "")
+            const ask = findChild(view, "burnButtonAsk")
+            ask.clicked()
+            wait(50)
+            verify(findChild(view, "burnButtonConfirm").visible)
+            compare(calls.filter(c => c.m === "submit").length, 0)
         }
 
         // Operate: the reserve wallet's grant, as wallet_automation reports

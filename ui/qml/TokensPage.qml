@@ -13,7 +13,7 @@ Page {
     required property ZxmrClient client
 
     title: qsTr("zXMR Balances")
-    subtitle: qsTr("Each market's zXMR is its own LEZ token. To see it in another wallet, add it by its token id: names can be copied, ids can't.")
+    subtitle: qsTr("Each market's zXMR is its own LEZ token. To see it in another wallet, add it by its token id, under Technical details: names can be copied, ids can't.")
 
     property int picked: 0
     readonly property var markets: client.markets
@@ -80,29 +80,40 @@ Page {
             subtitle: page.market ? qsTr("Minted by the zXMR bridge for market %1, curated by %2").arg(page.market.id).arg(page.client.nameOf(page.market.curator)) : ""
             note: page.market ? qsTr("Other markets can't use this id: a token called %1 with a different id is not this market's zXMR and cannot be redeemed here.").arg(page.client.symbolOf(page.market.id)) : ""
 
-            Field { label: qsTr("Token id"); mono: !!page.token; copyable: !!page.token
-                    value: page.token ? page.token.definition : page.unknown
-                    valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
-            Field { label: qsTr("Token program"); mono: !!page.token; copyable: !!page.token
-                    value: page.token ? page.token.tokenProgram : page.unknown
-                    valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
             Field { label: qsTr("Name on LEZ"); value: page.market ? "zXMR market " + page.market.id : "" }
             Field { label: qsTr("Symbol"); value: page.market ? page.client.symbolOf(page.market.id) : "" }
             Field { label: qsTr("Decimals"); value: qsTr("12, as XMR") }
-            Field { label: qsTr("Supply"); value: page.market ? Z.xmr(page.token && page.token.supply !== null && page.token.supply !== undefined ? page.token.supply : page.market.supply, 12) : "" }
-            Field { label: qsTr("Your holding account"); mono: !!(page.token && page.token.holding); copyable: !!(page.token && page.token.holding)
-                    value: page.token ? (page.token.holdingExists ? page.token.holding : qsTr("%1 (created on your first zXMR)").arg(page.token.holding)) : page.unknown
-                    valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
-            Field { label: qsTr("Bridge program"); mono: true; copyable: true; value: page.client.config.programId || "" }
+            Field { label: qsTr("Supply"); value: page.market ? Z.xmr(page.token && page.token.supply !== null && page.token.supply !== undefined ? page.token.supply : page.market.supply, 12) + " " + page.client.symbolOf(page.market.id) : "" }
 
+            // Ids, for whoever adds the token to another wallet or checks it.
+            Details {
+                objectName: "tokenIds"
+                Field { label: qsTr("Token id"); mono: !!page.token; copyable: !!page.token
+                        value: page.token ? Z.short(page.token.definition, 8) : page.unknown
+                        copyValue: page.token ? page.token.definition : ""
+                        valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
+                Field { label: qsTr("Token program"); mono: !!page.token; copyable: !!page.token
+                        value: page.token ? Z.short(page.token.tokenProgram, 8) : page.unknown
+                        copyValue: page.token ? page.token.tokenProgram : ""
+                        valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
+                Field { label: qsTr("Your holding account"); mono: !!(page.token && page.token.holding); copyable: !!(page.token && page.token.holding)
+                        value: page.token ? (page.token.holdingExists ? Z.short(page.token.holding, 8) : qsTr("%1 (created on your first zXMR)").arg(Z.short(page.token.holding, 8))) : page.unknown
+                        copyValue: page.token ? page.token.holding : ""
+                        valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
+                Field { label: qsTr("Bridge program"); mono: true; copyable: true; value: Z.short(page.client.config.programId || "", 8); copyValue: page.client.config.programId || "" }
+            }
+
+            // What another wallet needs, all at once: not the page's main action.
             LogosCopyButton { id: jsonCopy; visible: false; value: page.detailsJson }
-            RowLayout {
-                spacing: Theme.spacing.medium
-                LogosButton {
-                    objectName: "copyJson"
-                    text: jsonCopy.recentlyCopied ? qsTr("Copied") : qsTr("Copy all as JSON")
-                    variant: LogosButton.Variant.Primary
-                    onClicked: jsonCopy.copy()
+            Details {
+                objectName: "tokenMore"
+                title: qsTr("More")
+                ActionRow {
+                    ActionButton {
+                        objectName: "copyJson"
+                        text: jsonCopy.recentlyCopied ? qsTr("Copied") : qsTr("Copy details as JSON")
+                        onClicked: jsonCopy.copy()
+                    }
                 }
             }
         }

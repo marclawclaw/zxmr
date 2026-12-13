@@ -16,21 +16,10 @@ Page {
     title: qsTr("Markets")
     subtitle: qsTr("Each market mints its own zXMR, backed by its vaults' collateral and its curator's first-loss stake. Pick a market, then an operator.")
 
-    readonly property var head: client.attestation
-    readonly property string chainLine: {
-        if (!head || !head.chain) return client.attestationError !== "" && client.attestationNeeds === "" ? qsTr("Monero headers: %1").arg(client.attestationError) : ""
-        const pow = head.config ? head.config.pow : null
-        const fraud = Z.tag(pow) === "FraudProof" ? Z.body(pow) : null
-        const window = fraud ? qsTr("verified optimistically by fraud proofs, challenge window %1").arg(Z.duration(client.attestationMs(fraud.challenge_window)))
-                             : qsTr("devnet mode: proof of work isn't verified on this test attestation")
-        return qsTr("Monero headers to height %1, %2").arg(Z.group(String(head.chain.tip.height))).arg(window)
-    }
-
     ListModel { id: rows }
 
     function rebuild() {
         rows.clear()
-        const relaying = client.extras.relaying || {}
         for (const m of client.markets) {
             const vs = client.marketVaults(m.id)
             const fees = Z.operatorFees(vs)
@@ -38,23 +27,22 @@ Page {
             const secure = Math.min.apply(null, m.collaterals.map(c => Z.num(c.spec.secure_ratio_bps) / 10000))
             let capacity = 0
             for (const v of vs) if (Z.vaultOpen(v)) capacity += Z.vaultCapacity(v, m)
-            const r = relaying[String(m.id)]
             rows.append({
                 marketId: Z.num(m.id),
-                name: qsTr("Market %1").arg(m.id),
-                curator: qsTr("curated by %1").arg(client.nameOf(m.curator)),
+                // A market is its zXMR's name everywhere; its number is the small print.
+                name: client.symbolOf(m.id),
+                curator: qsTr("Market %1 · curated by %2").arg(m.id).arg(client.nameOf(m.curator)),
                 supply: Z.xmr(m.supply, 1),
-                symbol: client.symbolOf(m.id),
                 collateral: m.collaterals.filter(c => !c.retired).map(c => Z.tokenLabel(c.spec.token, client.tokenMeta)).join(", "),
                 backing: backing === null ? qsTr("No price") : Z.ratioText(backing),
                 backingTone: backing === null ? "bad" : backing < secure ? "bad" : backing < secure * 1.1 ? "wait" : "ok",
                 curatorFee: Z.bps(m.params.curator_fee_bps),
                 opFees: fees.text,
                 ops: fees.count === 1 ? qsTr("1 operator") : qsTr("%1 operators").arg(fees.count),
-                capacity: fees.count > 0 ? Z.xmr(capacity, 1) + " XMR" : qsTr("Closed"),
+                capacity: fees.count > 0 ? Z.xmrAmount(capacity, 1) : qsTr("Closed"),
                 open: fees.count > 0,
-                relay: r ? r.mode : "—",
-                relayStat: r ? r.stat : qsTr("not on chain yet")
+                // Why it cannot be minted in yet, said under its greyed button.
+                reason: fees.count > 0 ? "" : qsTr("No operator is taking deposits yet.")
             })
         }
     }
@@ -65,15 +53,6 @@ Page {
         function onVaultsChanged() { page.rebuild() }
     }
     Component.onCompleted: rebuild()
-
-    headerTrailing: LogosText {
-        Layout.maximumWidth: 360
-        visible: page.chainLine !== ""
-        text: page.chainLine
-        color: Theme.palette.textSecondary
-        font.pixelSize: Theme.typography.secondaryText
-        wrapMode: Text.Wrap
-    }
 
     component TwoLines: Item {
         property string first: ""
@@ -102,7 +81,7 @@ Page {
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
         title: page.client.loading ? qsTr("Reading the bridge")
                                    : qsTr("No markets yet")
-        message: page.client.loading ? "" : qsTr("A curator opens a market with OpenMarket; it appears here once it is on LEZ.")
+        message: page.client.loading ? "" : qsTr("A curator opens a market; it appears here once it is on LEZ.")
     }
 
     LogosTable {
@@ -112,19 +91,29 @@ Page {
         Layout.preferredHeight: headerHeight + rows.count * rowHeight + 2
         visible: rows.count > 0
         model: rows
-        rowHeight: 64
+        rowHeight: 76
         rowsOpen: true
         phoneCards: true
         onRowClicked: (index, row) => page.marketOpened(row.marketId)
+        // A phone shows a card a market: what it is, what it has, and, for one
+        // that cannot mint yet, why.
+        cardDelegate: LogosListRow {
+            objectName: "marketsCard"
+            title: rowItem ? rowItem.name : ""
+            subtitle: rowItem ? (rowItem.backingTone === "bad" && rowItem.backing === qsTr("No price") ? qsTr("%1 · no price yet").arg(rowItem.supply)
+                                                                                           : qsTr("%1 · backed %2").arg(rowItem.supply).arg(rowItem.backing)) : ""
+            caption: rowItem ? (rowItem.open ? qsTr("%1 · fees %2 · %3 free").arg(rowItem.ops).arg(rowItem.opFees).arg(rowItem.capacity)
+                                             : rowItem.reason) : ""
+            subtitleWraps: true
+            showChevron: true
+            onClicked: page.marketOpened(rowItem.marketId)
+        }
         columns: [
             LogosTableColumn {
                 title: qsTr("Market"); role: "name"; minWidth: 150; preferredWidth: 200
                 cellDelegate: TwoLines { first: rowItem ? rowItem.name : ""; second: rowItem ? rowItem.curator : "" }
             },
-            LogosTableColumn {
-                title: qsTr("Supply"); role: "supply"; minWidth: 100
-                cellDelegate: TwoLines { first: rowItem ? rowItem.supply : ""; second: rowItem ? rowItem.symbol : "" }
-            },
+            LogosTableColumn { title: qsTr("Supply"); role: "supply"; minWidth: 90 },
             LogosTableColumn { title: qsTr("Collateral"); role: "collateral"; minWidth: 110; priority: 3 },
             LogosTableColumn {
                 title: qsTr("Backing"); role: "backing"; minWidth: 80
@@ -135,27 +124,23 @@ Page {
                          : rowItem.backingTone === "wait" ? Theme.palette.warning : Theme.palette.success
                 }
             },
-            LogosTableColumn { title: qsTr("Curator fee"); role: "curatorFee"; minWidth: 90 },
+            LogosTableColumn { title: qsTr("Curator fee"); role: "curatorFee"; minWidth: 90; priority: 2 },
             LogosTableColumn {
                 title: qsTr("Operator fees"); role: "opFees"; minWidth: 110
                 cellDelegate: TwoLines { first: rowItem ? rowItem.opFees : ""; second: rowItem ? rowItem.ops : "" }
             },
             LogosTableColumn { title: qsTr("Free capacity"); role: "capacity"; minWidth: 100; priority: 1 },
             LogosTableColumn {
-                title: qsTr("Relaying"); role: "relay"; minWidth: 130; preferredWidth: 170; fillWidth: true; priority: 2
-                cellDelegate: TwoLines { first: rowItem ? rowItem.relay : ""; second: rowItem ? rowItem.relayStat : "" }
-            },
-            LogosTableColumn {
-                title: ""; role: "marketId"; minWidth: 150; card: "hidden"
+                title: ""; role: "marketId"; minWidth: 170; preferredWidth: 190; fillWidth: true; card: "hidden"
                 cellDelegate: Item {
-                    implicitWidth: pick.implicitWidth
-                    LogosButton {
-                        id: pick
+                    // Every market lists its button; one that cannot mint says why under it.
+                    ActionButton {
+                        objectName: "chooseOperator"
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: rowItem ? rowItem.open : false
+                        width: parent.width - Theme.spacing.small
+                        reasonWidth: width
                         text: qsTr("Choose operator")
-                        compact: true
-                        variant: LogosButton.Variant.Primary
+                        reason: rowItem ? rowItem.reason : ""
                         onClicked: page.marketOpened(rowItem.marketId)
                     }
                 }

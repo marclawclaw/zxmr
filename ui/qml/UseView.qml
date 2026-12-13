@@ -4,14 +4,15 @@ import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
 
-// Use: for anyone holding or minting zXMR. Its pages (Markets, zXMR Balances, My
-// deposits, Redeem) are chosen in the sidebar; `section` is the one shown.
+// Use: for anyone holding or minting zXMR. Its pages (Markets, Mint, zXMR
+// Balances, Burn & Redeem: the order of the flow) are chosen in the sidebar;
+// `section` is the one shown.
 Item {
     id: view
 
     required property ZxmrClient client
 
-    // 0 Markets, 1 zXMR Balances, 2 Mint, 3 Redeem.
+    // 0 Markets, 1 Mint, 2 zXMR Balances, 3 Burn & Redeem.
     property int section: 0
     property int openMarket: -1
     property int openDeposit: -1
@@ -22,9 +23,9 @@ Item {
             section = 0
             openMarket = screen === "market" ? id : -1
         } else if (screen === "tokens") {
-            section = 1
-        } else if (screen === "deposits" || screen === "deposit") {
             section = 2
+        } else if (screen === "deposits" || screen === "deposit") {
+            section = 1
             openDeposit = screen === "deposit" ? id : -1
         } else if (screen === "redeem") {
             section = 3
@@ -39,13 +40,13 @@ Item {
             client: view.client
             onMarketOpened: id => view.openMarket = id
         }
-        TokensPage { client: view.client }
         DepositPage {
             client: view.client
             depositId: view.openDeposit
             onDepositOpened: id => view.openDeposit = id
             onMarketsRequested: view.show("markets", -1)
         }
+        TokensPage { client: view.client }
         RedeemPage { client: view.client }
         MarketPage {
             client: view.client
