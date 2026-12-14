@@ -406,7 +406,7 @@ Page {
                 },
                 // Who pushed it: "you", or the other relayer's address, cut, with its copy button.
                 LogosTableColumn {
-                    title: qsTr("Relayer"); role: "relayerShort"; minWidth: 130; priority: 1
+                    title: qsTr("Relayer"); role: "relayerShort"; minWidth: 170; priority: 1
                     cellDelegate: RowLayout {
                         spacing: Theme.spacing.tiny
                         HoverText {
