@@ -113,7 +113,7 @@ app has a backend module, `zxmr_ui_backend` (`"backend": "module"`,
 `src/pay_logic.*`), that
 
 * asks `intents_module` (`request`, then `result` once `settled`) for the
-  five intents in `metadata.json`'s `uses`;
+  six intents in `metadata.json`'s `uses` (five of the Monero wallet's, and the shell's own, below);
 * calls `monero_wallet_backend` itself: `wallet_status`, `list_wallets`,
   `prepare_send`, `send_status`, `cancel_send`;
 * hands the transaction key `monero.wallet.tx_key` shares straight to
@@ -122,6 +122,23 @@ app has a backend module, `zxmr_ui_backend` (`"backend": "module"`,
 
 The view reads the backend's state as JSON PROPs (`payJson`, `addressJson`,
 `manageJson`) through `ZxmrClient` (`pay`, `chosenAddress`, `walletApp`).
+
+The sixth intent in `uses` is not the wallet's: `basecamp.apps.launch`, which the shell itself
+provides (no chooser, no consent: it is navigation), brings an app forward by its name. zXMR raises
+it for the LEZ Wallet app (`lez_wallet_ui`), where the person unlocks the
+LEZ wallet: see the setup card below. It exists in Basecamp since its `basecamp://` links
+(2fabc3c, September 2026); the Basecamp `nix run` builds (a1a7fca, December 2026) has it.
+
+**Saying what is read.** While `ZxmrClient.loading` (and any read of the LEZ, attestation or Monero
+node modules), the backend sees every call the view relays, and `readingJson` says what is going
+(`src/read_logic.*`; `ZxmrClient.reading`, `readingText`): "Reading the bridge program on LEZ…",
+"Reading markets (3 of 7)…" (reads of one kind are counted together), "Waiting for LEZ to answer
+(12 s)" once a read takes 8 s, "LEZ wallet syncing: block X of Y" while `lez_core`'s
+`get_last_synced_block` is behind its `get_current_block_height` (asked at most every 3 s while a
+read has taken 2 s), and after a failure what was not read and why ("LEZ did not answer: the bridge
+program on LEZ was not read (waited 60 s)", "Could not read your account: …"; a state to set up is
+not a failure). The words are C++'s; `ReadingLine.qml` is the one place that lays them out: a strip
+above every page (Main.qml), and under the setup card's buttons.
 
 | Intent | Raised from | Params | Its answer, used for |
 |---|---|---|---|
@@ -405,7 +422,7 @@ instruction it names.
 | Relay · Disputes | A line saying the node always checks every pending header (the module's `autoWatch`, which the view switches on whenever an attestation is configured: checking costs nothing, only a challenge posts a bond, and a person starts each one); the headers the module finds forged, each with who pushed it, its window, hashes under Technical details, and Challenge (greyed out with why and a Go to Stakes link when the account's balance is short of the bond); ongoing disputes (Your move / Their move with a deadline, a captioned bar, rounds and the last move under Technical details); past outcomes in words; Answer disputes automatically (mirrored from Stakes), and on a dispute that awaits your move, with the switch off, the deadline, what the move does and a primary **Respond** (confirmation, then one transaction); "Nothing to dispute" on a test attestation | `suspicious_headers("")`, `disputes()`, `awaiting()`, `respond("", claim, challenger)`, `set_auto_defend(enabled)`, `challenge("", claim)` (v0.3.0), `configure` (autoWatch); `zxmr_module`: `headers_answers` | relayers |
 | Relay · Stakes | What this account can do ("Ready to push headers" / "Ready to challenge", or what is missing: "Stake 3.2 LGO to push headers"), its account under Technical details; the relayer stake: held (staked, leaving, lost), free to withdraw, headers pushed, the wait before withdrawing, **Answer disputes automatically** (the switch's home: off by default, turning it on asks first), Stake, Unstake, Withdraw (greyed out, each with its reason, or one reason above them when all three wait for the same); an attention line on top while a dispute awaits your move and the switch is off; challenging: the bond per challenge (posted with each challenge from the balance, never deposited beforehand), the balance, what it covers, what open disputes hold; an empty state on a test attestation | `relayer("", "")`, `stake()`, `unstake()`, `withdraw()`, `disputes()`, `awaiting()`, `set_auto_defend(enabled)`; `lez_core.get_balance`; `zxmr_module`: `headers_answers` | |
 | Relay · Oracle (**testnet only**) | a plain "Testnet only" banner (a typed-in price is not a market price; a market that holds value needs a real oracle); **every feed** of the price-feed program: pair (XMR / quote token, compared by the token's account, never its symbol; the poster's short id told apart where two feeds look alike), price per XMR, age, status (stale or no price in colour; fresh in words), the markets that use it (cards on a phone); **Create a feed** (the quote chosen with a TokenField); an editable price with **Post price** behind a confirmation and a **Keep fresh automatically** switch, for each feed this account posts (another's has none); with no feed program deployed, a card that says so and opens Settings · Deploy | `zxmr_module`: `oracle_status()`, `token_info(token)`, `feed_create(quote)`, `feed_post(feed, price)`, `oracle_keep_fresh(feed, price)`, `oracle_stop_keeping(feed)` (its own group on the allow-list, and `OraclePage.qml`, so it can become an app of its own) | any price that is not typed in |
-| Sidebar · LEZ account | the open LEZ wallet's public accounts with their balances; choosing one acts as it. With the wallet locked: an empty state (the setup card above unlocks it) | `lez_core`: `list_accounts`, `get_balance` (public accounts; reads only, through the backend's allow-list); `configure` (the config with the account changed, the rest kept) | — |
+| Sidebar · LEZ account | the open LEZ wallet's public accounts with their balances; choosing one acts as it. With no wallet open: an empty state pointing to the LEZ Wallet app | `lez_core`: `list_accounts`, `get_balance` (public accounts; reads only, through the backend's allow-list); `configure` (the config with the account changed, the rest kept) | — |
 | Settings | what every role shares, in titled groups: **Monero** (the network as a list of choices, the Monero node), **Bridge** (its program, the attestation program), **Advanced** (folded: the bridge's state account, a devnet's own build ids, Deploy). Save is greyed out, with "Nothing has changed.", until something changes (first run: a short numbered path and "Save and continue"). Not the account | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
 | Settings · Deploy | the five programs (zxmr, attestation, token, ata, feed) on the LEZ network the wallet is connected to: state in words (a coloured word only when it failed), the id under Technical details, whether it is the reviewed build, Deploy, Use in Settings, Start (the bridge, the attestation from a checkpoint with a proof-of-work mode; `initialize` in the module); one primary per row (the next step), each button greyed out with its reason | `deploy_status` (read every 2.5 s while an upload runs), `deploy(program, folder/<program>.bin)`, `initialize("", "")`, `configure` (the ids of what was deployed, and a devnet's own image id); `monero_attestation_module.initialize(checkpoint, pow)` | per-segment progress (`lez_core` uploads in one call: the segments and the elapsed time are shown) |
 
@@ -415,18 +432,19 @@ A program that is not there yet is a state to set up, not an error. When
 attestation; the codes are zxmr_module's, `absent_code`), the app shows a
 neutral card (`SetupCard.qml`) in place of the red banner: the program Settings
 names (short), *Deploy and start* (primary) and *Open Settings*, or, with the LEZ wallet
-locked, "Unlock your LEZ wallet: zXMR reads LEZ through it.", a password field (empty is a
-password: a devnet wallet has none), *Unlock* (primary) and *Check again*. *Unlock* is the
-backend's (`unlockLezWallet`, `src/unlock_logic.*`; not on `callModule`'s allow-list, which
-never opens or signs): it reads where the LEZ Wallet app saved its wallet
-(`QSettings("Logos", "ExecutionZoneWalletUI")`, `configPath` and `storagePath`), asks
-`lez_core` to `open` it with the password (`force_rpc` true, as that app does) after
-`version()` has answered (the first call to a module can be rejected and answer a default 0, which
-reads as success), and publishes `unlockJson` (`state`, `error`, `saved`, `reason`). The
-password is handed to `lez_core` and kept nowhere. With no wallet saved, *Unlock* is greyed with
-"No LEZ wallet set up yet: create one in the LEZ Wallet app"; a wrong password is "Wrong password,
-or the wallet file is damaged", any other failure "Couldn't unlock (error N)". On success the
-client reads LEZ again, which is also what confirms it. The
+locked, "Your LEZ wallet is locked. Unlock it in the LEZ Wallet app: zXMR reads LEZ through it.",
+*Open LEZ Wallet* (primary) and *Check again*. **zXMR never opens the LEZ wallet and never asks for
+its password**: no code path of the app reaches `lez_core`'s `open` or `create_new` (not on
+`callModule`'s allow-list, and the backend makes no such call), so there is no password field.
+*Open LEZ Wallet* asks Basecamp to bring the app forward with the shell's `basecamp.apps.launch`
+intent (`{ "app": "lez_wallet_ui" }`; declared in `metadata.json`'s `uses`, raised by the backend
+like the Monero wallet's intents: `openLezWallet`, `src/open_logic.*`, answer in `openLezJson`).
+Basecamp answers `ok` whether or not the app exists (by design, so an app cannot probe what is
+installed), so a refusal (`not_declared`, `unavailable`, `timeout`) is the only failure the card
+can say: "…Open LEZ Wallet in the sidebar." While the card shows, the backend reads
+`lez_core.list_accounts` every 3 s (`watchLezWallet`, `lezWalletOpen`: an empty list is a locked
+wallet), and the client reads LEZ again by itself once the wallet is unlocked; *Check again* is the
+fallback. The
 bridge's card is above every page, which show their empty states; the
 attestation's is on Relay · Headers and Disputes. Any other error is still the
 red banner.
@@ -703,7 +721,7 @@ touch sizes follow the width class. Without nix, with Qt 6 and the design
 system checked out:
 
 ```sh
-cmake -S ui/tests/backend -B build && cmake --build build && build/pay_logic_test && build/relay_logic_test
+cmake -S ui/tests/backend -B build && cmake --build build && build/pay_logic_test && build/relay_logic_test && build/vault_logic_test && build/read_logic_test && build/open_logic_test && build/dispatch_test
 export QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1
 export QV4_GC_TIMELIMIT=0   # Qt 6.9.2's incremental GC crashes this suite (flake.nix)
 qmltestrunner -import $DESIGN_SYSTEM/src/qml -input ui/tests/tst_zxmr.qml

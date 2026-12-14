@@ -161,17 +161,26 @@ QtObject {
     // monero.accounts.manage's answer.
     readonly property var walletApp: Z.parseOr(backend && backendReady ? backend.manageJson : "", null)
 
+    // What is being read, said by the backend (read_logic.h; zxmr_ui.rep: readingJson):
+    // { state: "idle" | "reading" | "failed", text, done, total, waitedSec, syncing }. The words
+    // are its; the view shows `readingText`.
+    readonly property var reading: Z.parseOr(backend && backendReady ? backend.readingJson : "", null)
+    readonly property string readingText: reading && reading.text ? reading.text : ""
+    readonly property string readingState: reading && reading.state ? reading.state : "idle"
+
+    // The LEZ Wallet app, where the person unlocks the wallet (open_logic.h): the request's answer
+    // { state: "asking" | "ok" | "failed", error }, and whether the wallet is unlocked now, which
+    // the backend reads every few seconds while the setup card watches (watchLezWallet).
+    readonly property var openLez: Z.parseOr(backend && backendReady ? backend.openLezJson : "", null)
+    readonly property bool lezWalletOpen: backend && backendReady ? backend.lezWalletOpen === true : false
+    // The wallet was unlocked while the card said it is locked: read LEZ again.
+    onLezWalletOpenChanged: if (lezWalletOpen && setup === "wallet_closed") refresh()
+
     // The Monero wallets a vault's reserve may come from, and the flow that opens
     // a vault with one (zxmr_ui.rep: reserveJson, vaultJson).
     readonly property var reserves: Z.parseOr(backend && backendReady ? backend.reserveJson : "", null)
     readonly property var reserveBalance: Z.parseOr(backend && backendReady ? backend.reserveBalanceJson : "", null)
     readonly property var vaultFlow: Z.parseOr(backend && backendReady ? backend.vaultJson : "", null)
-
-    // Unlocking the LEZ wallet from the setup card (zxmr_ui.rep: unlockJson):
-    // { state: "idle" | "working" | "ok" | "failed", error, saved, reason }.
-    readonly property var lezUnlock: Z.parseOr(backend && backendReady ? backend.unlockJson : "", null)
-    // The wallet opened: read LEZ again (what "Check again" does), which also confirms it.
-    onLezUnlockChanged: if (lezUnlock && lezUnlock.state === "ok") refresh()
 
     // zxmr_module's wallet_automation(): the reserve wallet's grant in
     // monero_wallet_backend, read for operators only. null until read.
@@ -184,19 +193,17 @@ QtObject {
         property string addressJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.address
                                      ? JSON.stringify(client.fixture.walletApp.address) : ""
         property string manageJson: ""
+        property string readingJson: client.fixtureMode && client.fixture.reading ? JSON.stringify(client.fixture.reading) : ""
+        property string openLezJson: ""
+        property bool lezWalletOpen: client.fixtureMode && client.fixture.lezWalletOpen === true
+        function openLezWallet() { client.calling("zxmr_ui.openLezWallet", []); openLezJson = JSON.stringify({ state: "asking", error: "" }) }
+        function watchLezWallet(on) { client.calling("zxmr_ui.watchLezWallet", [on]) }
         property string reserveJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.reserve
                                      ? JSON.stringify(client.fixture.walletApp.reserve) : ""
         property string reserveBalanceJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.balance
                                             ? JSON.stringify(client.fixture.walletApp.balance) : ""
         property string vaultJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.vault
                                    ? JSON.stringify(client.fixture.walletApp.vault) : ""
-        property string unlockJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.unlock
-                                    ? JSON.stringify(client.fixture.walletApp.unlock) : ""
-        function checkLezWallet() { client.calling("zxmr_ui.checkLezWallet", []) }
-        function unlockLezWallet(password) {
-            client.calling("zxmr_ui.unlockLezWallet", [password])
-            unlockJson = JSON.stringify(Object.assign({}, Z.parseOr(unlockJson, { saved: true, reason: "" }), { state: "working", error: "" }))
-        }
         function payDeposit(order) { client.calling("zxmr_ui.payDeposit", [order]) }
         function proveTxid(order, txid) { client.calling("zxmr_ui.proveTxid", [order, txid]) }
         function askTxKey() { client.calling("zxmr_ui.askTxKey", []) }
@@ -345,14 +352,14 @@ QtObject {
     }
     function dismissVault() { if (backend && backendReady) backend.dismissVault() }
 
-    // Unlocking the LEZ wallet (zxmr_ui's backend; src/unlock_logic.h). The password goes to the
-    // backend, which hands it to lez_core: it is not kept here.
-    function checkLezWallet() { if (backend && backendReady) backend.checkLezWallet() }
-    function unlockLezWallet(password) {
+    // The LEZ wallet is unlocked in the LEZ Wallet app, never here: zXMR asks Basecamp to bring
+    // that app forward, and watches for the wallet to be unlocked.
+    function openLezWallet() {
         if (!backend || !backendReady) return false
-        backend.unlockLezWallet(password)
+        backend.openLezWallet()
         return true
     }
+    function watchLezWallet(on) { if (backend && backendReady) backend.watchLezWallet(on) }
     function readReserveBalance(wallet) { if (backend && backendReady) backend.readReserveBalance(wallet) }
     // The text the reserve wallet signs to open a vault in `marketId`:
     // `done(error, text)`.

@@ -158,6 +158,18 @@ Rectangle {
                 app: root
             }
 
+            // What is being read, on every page (the setup card says it itself under its buttons).
+            ReadingLine {
+                objectName: "readingLine"
+                client: client
+                suppressed: setupCard.visible
+                Layout.leftMargin: Theme.pageMargin(width)
+                Layout.rightMargin: Theme.pageMargin(width)
+                Layout.topMargin: Theme.spacing.medium
+                // The banner below says an error; this says a read that failed without one.
+                failures: client.error === ""
+            }
+
             LogosNotice {
                 objectName: "errorNotice"
                 Layout.fillWidth: true
@@ -174,6 +186,7 @@ Rectangle {
             // wallet is open: a state to set up (the pages show their empty
             // states), not an error. Settings and Deploy are where to fix it.
             SetupCard {
+                id: setupCard
                 objectName: "setupNotice"
                 Layout.fillWidth: true
                 Layout.leftMargin: Theme.pageMargin(width)

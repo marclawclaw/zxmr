@@ -42,7 +42,8 @@
     { "intent": "monero.accounts.manage" },
     { "intent": "monero.wallet.review_send" },
     { "intent": "monero.wallet.tx_key" },
-    { "intent": "monero.wallet.receive_address" }
+    { "intent": "monero.wallet.receive_address" },
+    { "intent": "basecamp.apps.launch" }
   ],
   "codegen": {
     "rep": "src/zxmr_ui.rep"

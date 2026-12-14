@@ -1,15 +1,14 @@
 #include "zxmr_ui_backend.h"
 
 #include "logos_sdk.h"
+#include "open_logic.h"
 #include "pay_logic.h"
 #include "relay_logic.h"
-#include "unlock_logic.h"
 #include "vault_logic.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSettings>
 #include <QTimer>
 
 namespace {
@@ -28,12 +27,11 @@ constexpr int kProveMs = 600000;
 // A relayed call the view gives no deadline (0): a submission waits for its block, a proof for
 // the wallet and the node, a challenge for its bond.
 constexpr int kRelayUnboundedMs = 600000;
-// lez_core's first answer can be rejected while it learns this module's token: version() is asked
-// every 50 ms, up to 100 times (about 5 s), before open() is trusted. open() decrypts the storage
-// and connects to the sequencer.
-constexpr int kLezWarmupMs = 50;
-constexpr int kLezWarmupTries = 100;
-constexpr int kLezOpenMs = 120000;
+// The reading line settles this long after the last read ends: a refresh asks one read after another.
+constexpr int kReadingSettleMs = 400;
+// lez_core's sync and accounts are quick reads; a busy wallet is not waited on for long.
+constexpr int kLezProbeMs = 3000;
+constexpr int kLezWatchMs = 3000;
 
 QJsonObject parse(const QString &v) { return QJsonDocument::fromJson(v.toUtf8()).object(); }
 
@@ -547,85 +545,10 @@ void ZxmrUiBackend::dismissVault()
 
 // ── The view's calls to the core modules ─────────────────────────────────
 
-// ── Unlocking the LEZ wallet ─────────────────────────────────────────────
-
-namespace {
-
-zxmrunlock::Paths lezWalletPaths()
-{
-    QSettings settings(QString::fromLatin1(zxmrunlock::kOrganization), QString::fromLatin1(zxmrunlock::kApplication));
-    return zxmrunlock::savedPaths(settings);
-}
-
-}  // namespace
-
-void ZxmrUiBackend::publishUnlock(const QString &state, const QString &error)
-{
-    m_unlockState = state;
-    m_unlockError = error;
-    setUnlockJson(compact(zxmrunlock::status(state, error, lezWalletPaths())));
-}
-
-void ZxmrUiBackend::checkLezWallet()
-{
-    publishUnlock(m_unlockState, m_unlockError);
-}
-
-void ZxmrUiBackend::unlockLezWallet(QString password)
-{
-    if (m_unlockState == QStringLiteral("working")) return;
-    const zxmrunlock::Paths paths = lezWalletPaths();
-    const QString problem = zxmrunlock::problem(paths);
-    if (!problem.isEmpty()) {
-        publishUnlock(QStringLiteral("failed"), problem);
-        return;
-    }
-    if (!isContextReady()) {
-        publishUnlock(QStringLiteral("failed"), QStringLiteral("zXMR's backend is not connected yet: try again"));
-        return;
-    }
-    publishUnlock(QStringLiteral("working"));
-    openLezWallet(++m_unlockFlow, paths, password, 0);
-}
-
-// version() first: while lez_core has not settled its handshake with this module, a call is
-// rejected and answers a default, which for open() is 0, success. version() answers "" then, which
-// a real answer never is. force_rpc: the wallet reaches LEZ through its sequencer's RPC, as the LEZ
-// Wallet app opens it (lez_core without a sequencer of its own refuses otherwise). The password is
-// in this call only. Success is confirmed by the view's next read of LEZ.
-void ZxmrUiBackend::openLezWallet(quint64 flow, const zxmrunlock::Paths &paths, const QString &password, int attempt)
-{
-    modules().lez_core.versionAsyncResult(
-        [this, flow, paths, password, attempt](logos::AsyncResult<QString> version) {
-            if (flow != m_unlockFlow) return;
-            if (!version.ok() || version.value.trimmed().isEmpty()) {
-                if (attempt + 1 < kLezWarmupTries) {
-                    QTimer::singleShot(kLezWarmupMs, this, [this, flow, paths, password, attempt] {
-                        openLezWallet(flow, paths, password, attempt + 1);
-                    });
-                    return;
-                }
-                publishUnlock(QStringLiteral("failed"), QStringLiteral("LEZ isn't answering yet: try again in a moment"));
-                return;
-            }
-            modules().lez_core.openAsyncResult(
-                paths.config, paths.storage, password, true,
-                [this, flow](logos::AsyncResult<qint64> reply) {
-                    if (flow != m_unlockFlow) return;
-                    if (!reply.ok()) {
-                        publishUnlock(QStringLiteral("failed"), QStringLiteral("LEZ didn't answer: try again"));
-                        return;
-                    }
-                    const QString why = zxmrunlock::failure(reply.value);
-                    publishUnlock(why.isEmpty() ? QStringLiteral("ok") : QStringLiteral("failed"), why);
-                },
-                Timeout(kLezOpenMs));
-        },
-        Timeout(kRelayUnboundedMs));
-}
-
 void ZxmrUiBackend::answerLater(const QString &callId, const QString &payload)
 {
+    m_reads.finish(callId, payload, now());
+    publishReading();
     QTimer::singleShot(0, this, [this, callId, payload] { emit answered(callId, payload); });
 }
 
@@ -655,6 +578,16 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         answerLater(callId, payload);
     };
     const Timeout timeout(timeoutMs > 0 ? timeoutMs : kRelayUnboundedMs);
+    m_reads.begin(callId, module, method, now());
+    publishReading();
+    if (m_reads.reading() && !(m_tick && m_tick->isActive())) {
+        if (!m_tick) {
+            m_tick = new QTimer(this);
+            m_tick->setInterval(1000);
+            connect(m_tick, &QTimer::timeout, this, [this] { tickReading(); });
+        }
+        m_tick->start();
+    }
     const QVariantList &a = call.args;
     auto text = [&a](int i) { return a.at(i).toString(); };
     auto count = [&a](int i) { return a.at(i).toULongLong(); };
@@ -745,7 +678,7 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
             return l.list_accountsAsyncResult(
                 [this, callId, name](logos::AsyncResult<QVariantList> reply) {
                     if (!reply.ok()) {
-                        answerLater(callId, zxmrrelay::refusal(QStringLiteral("%1 did not answer (%2)").arg(name, QString::fromStdString(reply.error.code))));
+                        answerLater(callId, zxmrrelay::refusal(zxmrread::noAnswer(name, QString::fromStdString(reply.error.code), QString())));
                         return;
                     }
                     answerLater(callId, QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("ok"), true},
@@ -772,4 +705,97 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
     }
     // On the allow-list but not dispatched above: a pair added to one and not the other.
     answerLater(callId, zxmrrelay::refusal(QStringLiteral("%1 is allowed but not relayed").arg(name)));
+}
+
+// ── What is being read ───────────────────────────────────────────────────
+
+qint64 ZxmrUiBackend::now()
+{
+    if (!m_clock.isValid()) m_clock.start();
+    return m_clock.elapsed();
+}
+
+// A line that goes idle for a moment between two reads of one refresh would flicker: it settles
+// kReadingSettleMs after the last read ends, and only then says idle or what failed.
+void ZxmrUiBackend::publishReading(bool settled)
+{
+    if (!m_reads.reading() && !settled) {
+        const quint64 seq = ++m_readingSeq;
+        QTimer::singleShot(kReadingSettleMs, this, [this, seq] {
+            if (seq == m_readingSeq && !m_reads.reading()) publishReading(true);
+        });
+        return;
+    }
+    ++m_readingSeq;
+    const QString json = compact(m_reads.status(now()));
+    if (json == m_reading) return;
+    m_reading = json;
+    setReadingJson(json);
+    if (!m_reads.reading() && m_tick) m_tick->stop();
+}
+
+void ZxmrUiBackend::tickReading()
+{
+    if (!m_reads.reading()) {
+        publishReading(true);
+        return;
+    }
+    if (m_reads.oldestMs(now()) >= zxmrread::kSyncAfterMs) askSync();
+    publishReading();
+}
+
+// A read that takes long may wait on the wallet catching up: ask lez_core where it is.
+void ZxmrUiBackend::askSync()
+{
+    // get_current_block_height asks the sequencer: not every second.
+    if (m_syncAsking || !isContextReady() || (m_syncAt > 0 && now() - m_syncAt < kLezWatchMs)) return;
+    m_syncAsking = true;
+    m_syncAt = now();
+    modules().lez_core.get_last_synced_blockAsyncResult(
+        [this](logos::AsyncResult<qint64> last) {
+            const qint64 synced = last.ok() ? last.value : 0;
+            modules().lez_core.get_current_block_heightAsyncResult(
+                [this, synced](logos::AsyncResult<qint64> current) {
+                    m_syncAsking = false;
+                    m_reads.setSync(synced, current.ok() ? current.value : 0);
+                    publishReading();
+                },
+                Timeout(kLezProbeMs));
+        },
+        Timeout(kLezProbeMs));
+}
+
+// ── The LEZ Wallet app ───────────────────────────────────────────────────
+
+void ZxmrUiBackend::openLezWallet()
+{
+    setOpenLezJson(compact(zxmropen::asking()));
+    ask(zxmropen::intent(), zxmropen::params(), [this](bool ok, const QJsonObject &, const QString &error) {
+        setOpenLezJson(compact(zxmropen::answered(ok, error)));
+    });
+}
+
+void ZxmrUiBackend::watchLezWallet(bool on)
+{
+    if (!on) {
+        if (m_watch) m_watch->stop();
+        return;
+    }
+    if (!m_watch) {
+        m_watch = new QTimer(this);
+        m_watch->setInterval(kLezWatchMs);
+        connect(m_watch, &QTimer::timeout, this, [this] { probeLezWallet(); });
+    }
+    m_watch->start();
+    probeLezWallet();
+}
+
+// list_accounts answers an empty list while the wallet is locked. The reply only reads: nothing
+// here opens the wallet or hands lez_core a password.
+void ZxmrUiBackend::probeLezWallet()
+{
+    if (!isContextReady()) return;
+    modules().lez_core.list_accountsAsyncResult(
+        [this](logos::AsyncResult<QVariantList> reply) { setLezWalletOpen(reply.ok() && zxmropen::walletOpen(reply.value)); },
+        Timeout(kLezProbeMs));
 }

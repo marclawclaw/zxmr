@@ -342,7 +342,7 @@ Page {
             return ""
         }
         readonly property string createReason: !page.client.configured ? qsTr("Set up the bridge first: Settings holds the account that signs.")
-            : page.client.setup === "wallet_closed" ? qsTr("Unlock your LEZ wallet first: it signs the feed.")
+            : page.client.setup === "wallet_closed" ? qsTr("Unlock your LEZ wallet in the LEZ Wallet app first: it signs the feed.")
             : page.unread ? qsTr("Reading the feeds…")
             : page.noProgram ? qsTr("No price-feed program is deployed: deploy it on the Deploy page first.")
             : quote.problem !== "" ? quote.problem
