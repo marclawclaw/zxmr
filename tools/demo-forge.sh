@@ -15,6 +15,10 @@
 # forger never answers, so the challenger wins by timeout one response
 # window later and takes its bond back with half the forger's stake.
 #
+# The app does the same from Relay · Headers, "Try the protocol" > "Push a
+# false header" (zxmr_module's `forge_header`, module/rust-lib/src/forge.rs),
+# which is refused, and not shown at all, on mainnet.
+#
 # module/e2e/logosctl.sh runs it with the environment instead of --dir: C,
 # LOGOSCTL_CONFIG_DIR, HOME (the relayer's daemon), SMOKE (zxmr_smoke),
 # LEE_WALLET_HOME_DIR (a wallet holding the payer), PAYER and ATTESTATION
@@ -28,7 +32,7 @@ dir=
 while [ $# -gt 0 ]; do
   case $1 in
     --dir) dir=$2; shift 2 ;;
-    -h | --help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
     *) die "unknown argument $1" ;;
   esac
 done

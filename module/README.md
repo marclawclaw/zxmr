@@ -9,9 +9,9 @@ through `monero_attestation_module`
 
 | Depends on | For |
 |---|---|
-| `monero_attestation_module` (logos-monero-attestation v0.3.7) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); it brings `monero_node_module` and `tor_module` |
+| `monero_attestation_module` (logos-monero-attestation v0.3.7) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); for `forge_header`, its `get_config`, `program_check`, `height` and `block(height)`; it brings `monero_node_module` and `tor_module` |
 | `monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
-| `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records |
+| `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records; `transfer_public` to pay `forge_header`'s throwaway account |
 | `monero_wallet_backend` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation), optional, called by name: not listed) | the same wallet calls without the password, on the reserve wallet its owner granted `zxmr_module` automation on (see Automation) |
 
 ## Contract
@@ -134,6 +134,44 @@ their strings on the configured network. `u64`s stay numbers.
   `tests/curate_fixture.rs` writes the UI fixture's answers
   (`ui/tests/fixtures/curate_calls.json`) from the demo records
   (`UPDATE_CURATE_FIXTURE=1`).
+* Trying the fraud-proof protocol on a devnet or testnet (`src/forge.rs`;
+  Relay · Headers' "Try the protocol"): `forge_status()` and `forge_header()`
+  take no arguments, as the configured account.
+  `forge_status()` is a read, `{ hidden, available, code, reason, action,
+  network, height, tip, funder, balance, stake, fees, cost,
+  challengeWindowMs, responseWindowMs, challengerBond, confirm: { title,
+  lines, button } }` (amounts decimal strings of the native token's base
+  units): whether a false header can be pushed now and, if not, `reason` in
+  words (`code`: `mainnet`, `no_attestation`, `no_account`,
+  `wallet_closed`, `attestation_not_deployed`, `attestation_not_initialized`,
+  `not_fraud_proof`, `attestation_unverified`, `no_block` (the node has no
+  block above the attestation's tip: "mine a block first" on regtest),
+  `too_poor`, …); `hidden` on mainnet, where the app shows nothing at all.
+  `forge_header()` does what `zxmr_smoke forge` (`tools/demo-forge.sh`) does,
+  through this module's own access: a **new account** of the LEZ wallet (the
+  forger, never the person's own relayer account: their stake is never at
+  risk), paid just its stake and fees (`FEES`, 2 LGO) by the configured
+  account with `lez_core`'s `transfer_public`, staked as a relayer on the
+  attestation `monero_attestation_module` is configured with, claiming a
+  true cache of the block's RandomX seed and then a **sibling of the node's
+  block at the attestation's tip plus one**: that block with its nonce
+  changed and a RandomX hash of zero, which meets the difficulty and is not
+  the block's hash. A watcher (`autoWatch`) lists it as `invalid_pow`, the
+  person challenges it from Disputes, and the forger never answers: the
+  challenger wins by timeout. It is **refused on mainnet** (this module's
+  network or the attestation module's) and on an attestation that is not
+  `FraudProof`, with the reason; it takes about a minute (a RandomX cache,
+  the transfer and three transactions, each waited for), and a second call
+  while one runs is refused. It reads `monero_attestation_module`'s
+  `get_config`, `program_check`, `height` and `block(height)`. Returns `{
+  forger, height, claim, cacheClaim, blockHash, realBlockHash, claimedAt,
+  windowEndsAt (the attestation's clock: open to challenges until then),
+  challengeWindowMs, responseWindowMs, funder, funded, stake, fees, text }`.
+  The funding and fees are the person's to lose: the app confirms them first.
+  If a step after the funding fails, the error names the throwaway account,
+  which keeps what it was paid. `tests/` of `forge.rs` run the whole flow
+  against an in-memory attestation program with real RandomX, and write
+  `ui/tests/fixtures/forge_calls.json` (`UPDATE_FORGE_FIXTURE=1`).
 * Anything else: `submit(instruction)` with a `zxmr_core::Instruction` as JSON
   (`{ "op": "request_redemption", "vault": 1, … }`), and `encode` for its bytes.
   Each returns what the program returned (`{ "id": 3 }`, say). Instructions

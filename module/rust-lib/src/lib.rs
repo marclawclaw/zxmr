@@ -54,6 +54,7 @@ use zxmr_program_types::{
 pub mod answers;
 pub mod curate;
 pub mod deploy;
+pub mod forge;
 pub mod headers;
 pub mod oracle;
 pub mod verify;
@@ -97,6 +98,21 @@ pub trait Chain {
     /// A confirmed transaction with its inclusion proof, as the module's
     /// `evidence(txid)` gives it from its node ([`Evidence::from_reply`]).
     fn evidence(&self, txid: &str) -> Result<Evidence>;
+    /// What `monero_attestation_module` is set to: its network, the
+    /// attestation it relays to and whether it will send to it
+    /// ([`forge`], the Relay page's false header). A chain client without
+    /// that module has none.
+    fn relay_setup(&self) -> Result<forge::RelaySetup> {
+        Err("this chain client has no attestation module".into())
+    }
+    /// The node's height: its number of blocks.
+    fn node_height(&self) -> Result<u64> {
+        Err("this chain client has no node".into())
+    }
+    /// The node's block at `height` on its main chain.
+    fn node_block(&self, _height: u64) -> Result<forge::NodeBlock> {
+        Err("this chain client has no node".into())
+    }
 }
 
 /// LEZ, through the `lez_core` module.
@@ -129,6 +145,11 @@ pub trait Lez {
     /// For the accounts of a program deploy and the first holding of a token.
     fn new_account(&self) -> Result<String> {
         Err("this LEZ client makes no accounts".into())
+    }
+    /// Move `amount` of the native token from the wallet's account `from` to
+    /// `to` (hex, `to` possibly new), returning once it is in a block.
+    fn transfer(&self, _from: &str, _to: &str, _amount: u128) -> Result<()> {
+        Err("this LEZ client makes no transfers".into())
     }
     /// Keep the LEZ wallet's keys (after [`Lez::new_account`]).
     fn persist(&self) -> Result<()> {
@@ -323,6 +344,19 @@ impl Kind {
             other => return Err(format!("unknown kind {other:?}")),
         })
     }
+}
+
+/// `program`'s state on `account` on LEZ, if it has any.
+pub(crate) fn actor_state_of(lez: &impl Lez, account: &AccountId, program: &AccountId) -> Result<Option<Vec<u8>>> {
+    let program = hex::encode(program);
+    let a = lez.account(&hex::encode(account))?;
+    let Some(states) = a["actor_states"].as_array() else { return Ok(None) };
+    let Some(state) = states.iter().find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&program)))
+    else {
+        return Ok(None);
+    };
+    let data = hex::decode(str_field(state, "data")?).map_err(|e| e.to_string())?;
+    Ok((!data.is_empty()).then_some(data))
 }
 
 /// The native balance in an account as [`Lez::account`] returns it: its
@@ -797,16 +831,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
 
     /// `program`'s state on `account`, if it has any.
     pub(crate) fn actor_state(&self, account: &AccountId, program: &AccountId) -> Result<Option<Vec<u8>>> {
-        let program = hex::encode(program);
-        let a = self.lez.account(&hex::encode(account))?;
-        let Some(states) = a["actor_states"].as_array() else { return Ok(None) };
-        let Some(state) =
-            states.iter().find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&program)))
-        else {
-            return Ok(None);
-        };
-        let data = hex::decode(str_field(state, "data")?).map_err(|e| e.to_string())?;
-        Ok((!data.is_empty()).then_some(data))
+        actor_state_of(&self.lez, account, program)
     }
 
     /// Run `f` on the program's state as it is on LEZ, reading the
