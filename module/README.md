@@ -262,13 +262,17 @@ maps the contract onto them):
   module's other calls. The timeouts of the calls that build a proof are
   longer: they are jobs.
 
-Where the rule stops: `lez_core` and the wallet modules serve one call at a
-time themselves, so a read that needs them waits behind the call they are
-serving (a transaction waiting for its block, a wallet sync); it waits on its
-own thread, and what does not need them (`get_config`, `job_status`, the
-`curate_*` and `headers_*` pure calls on the records last read,
-`wallet_support`, `encode`) answers at once. `rust-lib/src/service.rs`'s tests
-run the calls against a mock LEZ that stops answering, and fail if any call
+Where the rule stops, and why it is not worked around: `lez_core` is itself a
+`single` module (one call at a time), and its wallet mutex is held while a
+transaction is sent and waited for. So a read of LEZ made while a send is in
+flight waits for that one transaction (at most one: jobs send in turn, and
+this module's reads queue behind it, not behind the jobs waiting), and during a
+program upload it waits for the whole upload, which is why a read fails at once
+with `lez_busy` then. The wallet modules likewise serve one call at a time. A
+read that needs them waits on its own thread; what does not (`get_config`,
+`job_status`, the `curate_*` and `headers_*` calls on what the module already
+holds, `wallet_support`, `encode`) answers at once. `rust-lib/src/service.rs`'s
+tests run the calls against a mock LEZ that stops answering, and fail if any call
 waits for another or for a lock.
 
 ## The wallet module's calls
