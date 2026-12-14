@@ -476,6 +476,7 @@ Item {
                 "monero_attestation_module.suspicious_headers", "monero_attestation_module.disputes",
                 "monero_attestation_module.configure", "monero_attestation_module.challenge", "monero_attestation_module.place",
                 "monero_attestation_module.headers", "monero_attestation_module.push_headers",
+                "monero_attestation_module.push_status", "monero_attestation_module.push_cancel",
                 "monero_attestation_module.relayer", "monero_attestation_module.stake",
                 "monero_node_module.get_node_config", "monero_node_module.set_node_config", "monero_node_module.get_info",
                 "monero_node_module.raw_json_rpc",
@@ -1743,6 +1744,33 @@ Item {
             for (const s of Object.keys(seen))
                 verify(["Not on LEZ", "Final", "Checking…", "Couldn't read LEZ", "Different block on LEZ", "False header: challenge it"].indexOf(s) >= 0
                        || s.indexOf("Pushed, ") === 0, s)
+        }
+
+        // The push is the module's job (v0.3.8): the view reads its progress (`push_status`, every 2 s while
+        // it runs) and says how many header transactions are sent; Cancel stops it, and is greyed out when
+        // nothing runs.
+        function test_push_is_a_job_the_view_can_cancel() {
+            const view = loaded(top.loadFixture())
+            view.show("headers")
+            const card = findChild(view, "pushCard")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
+            const cancel = findChild(view, "pushCancelButton")
+            verify(!cancel.possible, "nothing runs: Cancel is greyed out")
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push(m))
+            view.client.pushing = true
+            view.client.pushStatus = { job: 3, state: "running", running: true, cancelling: false, total: 1836, sent: 312 }
+            tryVerify(() => findChild(view, "pushProgress").visible, 2000)
+            tryVerify(() => findChild(view, "pushProgress").text === "312 of 1,836 header transactions sent.", 2000)
+            compare(findChild(view, "pushButton").text, "Pushing 1,836 headers…")
+            verify(cancel.possible)
+            cancel.clicked()
+            tryVerify(() => calls.indexOf("monero_attestation_module.push_cancel") >= 0, 2000)
+            // Asked to stop: Cancel is greyed out again until it has.
+            view.client.pushStatus = { job: 3, state: "running", running: true, cancelling: true, total: 1836, sent: 312 }
+            tryVerify(() => !cancel.possible, 2000)
+            view.client.pushing = false
+            verify(!cancel.possible)
         }
 
         // Push says what it is doing, then what it did.

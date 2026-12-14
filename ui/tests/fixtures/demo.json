@@ -1794,7 +1794,9 @@
      { "height": 3412089, "block": null, "claims": [] },
      { "height": 3412090, "block": null, "claims": [] }
    ],
-   "push_headers": { "from": 3412087, "to": 3412092 },
+   "push_headers": { "job": 1, "total": 5, "status": { "job": 1, "state": "running", "running": true, "total": 5, "sent": 0 } },
+   "push_status": { "job": 1, "state": "done", "running": false, "cancelling": false, "total": 5, "sent": 5, "remaining": 0, "transactions": 5, "failed": 0, "lastError": null, "heightsDone": { "from": 3412087, "to": 3412092 } },
+   "push_cancel": { "cancelled": false },
    "place": { "byArg": 1, "answers": {
      "d3deb9e9e44470059730b245402718267a17998792f5e715a8385e558fdf5af7": { "blockHash": "327cecb75f5b864dc9dacd7f73b24861b14b3f8ea7d81a48c97d96bfee6cb2d6", "height": 3412081, "timestamp": 1797068700, "confirmations": 6 },
      "3d4a4435f18b3b4db82b20a6606f97e6d3274492ed0fad501489448bf0e5a71e": { "blockHash": "22b0cb1c8127b22b6524a698aad50cb9200de29f93c0dabb54e54616915f1d5f", "height": 3412082, "timestamp": 1797068830, "confirmations": 5 },
@@ -1807,7 +1809,9 @@
   "_comment": "The attestation as a FraudProof one (monero_attestation_module v0.3.0): its params, the claims the module finds false and this account's disputes. Shots and tests swap it in for the Unchecked attestation above.",
   "relayer": { "relayer": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "staked": false },
   "stake": { "amount": "3200000000" },
-  "push_headers": { "from": 3412087, "to": 3412092 },
+  "push_headers": { "job": 1, "total": 5, "status": { "job": 1, "state": "running", "running": true, "total": 5, "sent": 0 } },
+   "push_status": { "job": 1, "state": "done", "running": false, "cancelling": false, "total": 5, "sent": 5, "remaining": 0, "transactions": 5, "failed": 0, "lastError": null, "heightsDone": { "from": 3412087, "to": 3412092 } },
+   "push_cancel": { "cancelled": false },
   "headers": [
    { "height": 3412081, "block": { "hash": "327cecb75f5b864dc9dacd7f73b24861b14b3f8ea7d81a48c97d96bfee6cb2d6", "timestamp": 1797068700 }, "claims": [] },
    { "height": 3412082, "block": { "hash": "22b0cb1c8127b22b6524a698aad50cb9200de29f93c0dabb54e54616915f1d5f", "timestamp": 1797068830 }, "claims": [] },

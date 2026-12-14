@@ -82,6 +82,10 @@ QList<Method> core()
         {kAttestation, QStringLiteral("headers"), {A::Text, A::Count, A::Count}},
         // Relay · Headers: pushing headers by hand, and the stake it needs (Stakes manages it).
         {kAttestation, QStringLiteral("push_headers"), {A::Count}},
+        // v0.3.8: push_headers starts a job and answers at once; the view reads its progress every 2 s
+        // (`push_status`) and can stop it after the transaction in flight (`push_cancel`).
+        {kAttestation, QStringLiteral("push_status"), {}},
+        {kAttestation, QStringLiteral("push_cancel"), {}},
         {kAttestation, QStringLiteral("relayer"), {A::Text, A::Text}},
         {kAttestation, QStringLiteral("stake"), {}},
         // Relay · Stakes: start leaving (no new claims), then take the stake back once the wait has run.
