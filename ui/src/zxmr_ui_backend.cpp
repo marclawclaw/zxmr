@@ -697,6 +697,9 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("headers_push_text"))
             return z.headers_push_textAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("headers_answers")) return z.headers_answersAsyncResult(text(0), done, timeout);
+        // Relay · Headers' "Try the protocol" (relay_logic.cpp, forgeCalls).
+        if (method == QStringLiteral("forge_status")) return z.forge_statusAsyncResult(done, timeout);
+        if (method == QStringLiteral("forge_header")) return z.forge_headerAsyncResult(done, timeout);
         // The testnet price oracle (relay_logic.cpp, oracleCalls).
         if (method == QStringLiteral("oracle_status")) return z.oracle_statusAsyncResult(done, timeout);
         if (method == QStringLiteral("token_info")) return z.token_infoAsyncResult(text(0), done, timeout);

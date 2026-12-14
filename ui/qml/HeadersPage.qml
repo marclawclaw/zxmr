@@ -52,6 +52,11 @@ Page {
 
     // Read the node's blocks while this page shows.
     Binding { target: page.client; property: "headersWanted"; value: page.visible && page.head !== null }
+    // And whether a false header may be pushed (the card under the push card), unless this is mainnet.
+    Binding {
+        target: page.client; property: "forgeWanted"
+        value: page.visible && page.head !== null && page.client.headersNetwork.toLowerCase() !== "mainnet"
+    }
 
     title: qsTr("Headers")
     subtitle: qsTr("Monero's chain, and the same chain as LEZ attests it. Every market names an attestation as its source of Monero's chain, and relayers' nodes push its headers.")
@@ -307,6 +312,11 @@ Page {
     }
 
     PushCard { client: page.client; onStakesRequested: page.stakesRequested(); onSettingsRequested: page.settingsRequested() }
+    ForgeCard {
+        client: page.client
+        onSettingsRequested: page.settingsRequested()
+        onDisputesRequested: page.disputeRequested("")
+    }
 
     Card {
         objectName: "headersCard"

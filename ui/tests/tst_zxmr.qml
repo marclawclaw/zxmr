@@ -40,6 +40,8 @@ Item {
         // What the module answers to the curator's calls, made from these records (fixtures/curate_calls.json).
         f.curateCalls = JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/curate_calls.json")))
         f.headersCalls = String(Qt.resolvedUrl("fixtures/headers_calls.json"))
+        // What it answers to Relay · Headers' "Try the protocol" (fixtures/forge_calls.json, forge.rs's test).
+        f.forgeCalls = JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/forge_calls.json")))
         return f
     }
 
@@ -1618,6 +1620,126 @@ Item {
             findChild(staked, "pushButton").clicked()
             tryVerify(() => findChild(staked, "pushDone").visible, 2000)
             compare(findChild(staked, "pushDone").text, "Pushed 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
+        }
+
+        // Try the protocol: on mainnet nothing is shown, not even greyed (the one exception to "greyed,
+        // never hidden"), by the module's word and by the configured network's, which is not even asked.
+        function test_false_header_is_not_shown_on_mainnet() {
+            const f = fraudFixture()
+            f.forgeState = "mainnet"
+            const view = loaded(f)
+            view.show("headers")
+            tryVerify(() => view.client.forge !== null, 2000)
+            compare(view.client.forge.hidden, true)
+            verify(!findChild(view, "forgeCard").visible)
+            verify(!findChild(view, "forgeButtonAsk").visible)
+            // The network is mainnet whatever the module would say: it is not asked at all.
+            const g = fraudFixture()
+            g.modules.monero_attestation_module.get_config.network = "mainnet"
+            const calls = []
+            const mainnet = createTemporaryObject(mainComponent, top, { fixture: g, width: 1280, height: 1000 })
+            mainnet.client.calling.connect(m => calls.push(m))
+            tryVerify(() => mainnet.client.refreshedAt > 0 && !mainnet.client.loading, 5000)
+            mainnet.show("headers")
+            wait(200)
+            compare(mainnet.client.headersNetwork, "mainnet")
+            verify(!findChild(mainnet, "forgeCard").visible)
+            compare(calls.indexOf("forge_status"), -1)
+            // Elsewhere it is shown.
+            const regtest = loaded(fraudFixture())
+            regtest.show("headers")
+            tryVerify(() => findChild(regtest, "forgeCard").visible, 2000)
+            compare(findChild(regtest, "forgeCard").title, "Try the protocol")
+        }
+
+        // Greyed, with the module's reason under it, whatever keeps a false header from being pushed.
+        function test_false_header_is_greyed_with_its_reason() {
+            const forge = top.loadFixture().forgeCalls
+            const expect = {
+                unchecked: "fraud proofs", wallet_closed: "Unlock your LEZ wallet", no_block: "mine a block first",
+                too_poor: "costs 5.20 LGO", no_attestation: "No attestation is set"
+            }
+            for (const state of Object.keys(expect)) {
+                const f = fraudFixture()
+                f.forgeState = state
+                const view = loaded(f)
+                view.show("headers")
+                tryVerify(() => findChild(view, "forgeCard").visible, 2000)
+                const ask = findChild(view, "forgeButtonAsk")
+                verify(!ask.enabled, state)
+                compare(findChild(view, "forgeButtonReason").label.text, forge[state].reason, state)
+                verify(forge[state].reason.indexOf(expect[state]) >= 0, state + ": " + forge[state].reason)
+                // Greyed: the confirmation is not open.
+                verify(!findChild(view, "forgeButtonConfirm").visible, state)
+                // A missing attestation or account is set in Settings: a link there.
+                compare(findChild(view, "forgeButtonReasonLink").visible, state === "no_attestation", state)
+            }
+            // A node that is busy with the push cannot be asked again.
+            const ok = loaded(fraudFixture())
+            ok.show("headers")
+            tryVerify(() => findChild(ok, "forgeCard").visible, 2000)
+            verify(findChild(ok, "forgeButtonAsk").enabled)
+            verify(findChild(ok, "forgeButtonReason").text === "" || !findChild(ok, "forgeButtonReason").visible)
+            ok.client.forging = true
+            verify(!findChild(ok, "forgeButtonAsk").enabled)
+            verify(findChild(ok, "forgeProgress").visible)
+            ok.client.forging = false
+        }
+
+        // The confirmation says what is sent, from which account, what it costs and that it is not the
+        // person's own stake; nothing goes out before it is confirmed; then the result, with a link to Disputes.
+        function test_false_header_is_confirmed_then_pushed() {
+            const view = loaded(fraudFixture())
+            const calls = []
+            view.client.calling.connect(m => calls.push(m))
+            view.show("headers")
+            tryVerify(() => findChild(view, "forgeCard").visible, 2000)
+            verify(!findChild(view, "forgeResult").visible)
+            findChild(view, "forgeButtonAsk").clicked()
+            const detail = findChild(view, "forgeButtonDetail")
+            tryVerify(() => detail.visible, 1000)
+            for (const part of ["Push a false header?", "Monero block 3,412,087", "false on purpose",
+                                "not by your relayer account", "your own stake is never at risk",
+                                "Your account 2744…b2e0 pays the throwaway account 5.20 LGO",
+                                "stake of 3.20 LGO and 2.00 LGO for fees", "You do not get it back",
+                                "the challenger takes 50% of it"])
+                verify(detail.text.indexOf(part) >= 0, part + " in: " + detail.text)
+            compare(findChild(view, "forgeButtonConfirm").text, "Push the false header")
+            compare(calls.indexOf("forge_header"), -1)
+            // Cancel changes nothing.
+            findChild(view, "forgeButtonCancel").clicked()
+            verify(!detail.visible)
+            compare(calls.indexOf("forge_header"), -1)
+            findChild(view, "forgeButtonAsk").clicked()
+            findChild(view, "forgeButtonConfirm").clicked()
+            tryVerify(() => findChild(view, "forgeResult").visible, 2000)
+            compare(calls.filter(m => m === "forge_header").length, 1)
+            compare(findChild(view, "forgeDone").text,
+                    "Pushed a false header for height 3,412,087 from the throwaway account 9d9d…9d9d, paid 5.20 LGO from your account. "
+                    + "Your node's watcher flags it once it has checked it; then challenge it in Disputes within 1 h.")
+            compare(findChild(view, "forgeHeight").value, "3,412,087")
+            compare(findChild(view, "forgeForger").copyValue, "9d".repeat(32))
+            verify(findChild(view, "forgeForger").value.indexOf("9d9d9d9d") === 0)
+            verify(!view.client.forging)
+            // Disputes is one link away, where the watcher lists it once it has checked it.
+            compare(findChild(view, "relayView").section, 1)
+            findChild(view, "forgeDisputesLink").activated("")
+            compare(findChild(view, "relayView").section, 2)
+        }
+
+        // A push the module refuses or that fails says why, and shows no result.
+        function test_false_header_failure_is_said() {
+            const f = fraudFixture()
+            f.forgeError = "paying the throwaway account 9d9d…9d9d: lez_core: not sent: insufficient funds"
+            const view = loaded(f)
+            view.show("headers")
+            tryVerify(() => findChild(view, "forgeCard").visible, 2000)
+            findChild(view, "forgeButtonAsk").clicked()
+            findChild(view, "forgeButtonConfirm").clicked()
+            tryVerify(() => findChild(view, "forgeError").visible, 2000)
+            verify(findChild(view, "forgeError").text.indexOf("insufficient funds") >= 0)
+            verify(!findChild(view, "forgeResult").visible)
+            verify(!view.client.forging)
         }
 
         // The stake is explained where it is shown: one covers any number of headers, what loses it, when

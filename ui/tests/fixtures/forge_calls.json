@@ -1,0 +1,95 @@
+{
+  "mainnet": {
+    "action": "",
+    "available": false,
+    "code": "mainnet",
+    "hidden": true,
+    "network": "mainnet",
+    "reason": "A false header is never pushed on Monero's mainnet."
+  },
+  "no_attestation": {
+    "action": "settings",
+    "available": false,
+    "code": "no_attestation",
+    "hidden": false,
+    "network": "regtest",
+    "reason": "No attestation is set yet: set one in Settings first."
+  },
+  "no_block": {
+    "action": "",
+    "available": false,
+    "code": "no_block",
+    "hidden": false,
+    "network": "regtest",
+    "reason": "The Monero node has no block above the attestation's tip (3,412,086) yet: mine a block first."
+  },
+  "ready": {
+    "action": "",
+    "available": true,
+    "balance": "20000000000",
+    "challengeWindowMs": 3600000,
+    "challengerBond": "5200000000",
+    "code": "ok",
+    "confirm": {
+      "button": "Push the false header",
+      "lines": [
+        "Your node will push a header for Monero block 3,412,087 that is false on purpose: a copy of the real block with another nonce, claimed with a hash of zero. A watcher can flag it, and you can challenge it in Disputes.",
+        "It is pushed by a new throwaway relayer account, not by your relayer account: your own stake is never at risk.",
+        "Your account 2744…b2e0 pays the throwaway account 5.20 LGO: its stake of 3.20 LGO and 2.00 LGO for fees. You do not get it back. Nobody answers for the false header, so once it is challenged the stake is lost: the challenger takes 50% of it and the rest is burnt.",
+        "The claim stands open to challenges for 1 h, then it would be accepted as Monero's block 3,412,087."
+      ],
+      "title": "Push a false header?"
+    },
+    "cost": "5200000000",
+    "fees": "2000000000",
+    "funder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+    "height": 3412087,
+    "hidden": false,
+    "network": "regtest",
+    "reason": "",
+    "responseWindowMs": 1800000,
+    "stake": "3200000000",
+    "tip": 3412086
+  },
+  "result": {
+    "blockHash": "fafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafa",
+    "cacheClaim": "cacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacaca",
+    "challengeWindowMs": 3600000,
+    "claim": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+    "claimedAt": 1797069600000,
+    "fees": "2000000000",
+    "forger": "9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d",
+    "funded": "5200000000",
+    "funder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+    "height": 3412087,
+    "realBlockHash": "7777777777777777777777777777777777777777777777777777777777777777",
+    "responseWindowMs": 1800000,
+    "stake": "3200000000",
+    "text": "Pushed a false header for height 3,412,087 from the throwaway account 9d9d…9d9d, paid 5.20 LGO from your account. Your node's watcher flags it once it has checked it; then challenge it in Disputes within 1 h.",
+    "windowEndsAt": 1797073200000
+  },
+  "too_poor": {
+    "action": "",
+    "available": false,
+    "code": "too_poor",
+    "hidden": false,
+    "network": "regtest",
+    "reason": "A false header costs 5.20 LGO (the throwaway account's stake and fees) and your account holds 1.00 LGO."
+  },
+  "unchecked": {
+    "action": "",
+    "available": false,
+    "code": "not_fraud_proof",
+    "hidden": false,
+    "network": "regtest",
+    "reason": "This attestation does not check headers by fraud proofs, so a false header would never be challenged: there is nothing to play with."
+  },
+  "wallet_closed": {
+    "action": "",
+    "available": false,
+    "code": "wallet_closed",
+    "hidden": false,
+    "network": "regtest",
+    "reason": "Unlock your LEZ wallet first: your node signs with it."
+  }
+}
