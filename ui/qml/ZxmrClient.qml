@@ -17,6 +17,10 @@ import "Stakes.js" as S
 // answers in JSON, which comes back as it is (README, "How it calls
 // zxmr_module").
 //
+// The calls that send to LEZ or build a proof are background jobs in
+// zxmr_module (`callJob` below): the call answers at once with the job and
+// `job_status(job)` says how far it is, so nothing else waits behind it.
+//
 // The backend also does what QML cannot: the Monero wallet app's intents,
 // which only a module may raise, and the send they hand over, which the module
 // that raises review_send must have prepared itself. Its state comes back as
@@ -384,6 +388,115 @@ QtObject {
         callModule("zxmr_module", method, args, done, timeoutMs)
     }
 
+    // ── Jobs: the calls that send ───────────────────────────────────────
+
+    // zxmr_module runs its calls that send to LEZ or build a proof (submit,
+    // register_vault, prove_deposit, register_deposit_key_image,
+    // register_handover_key_image, justify_spend, report_spend, initialize,
+    // create_token, feed_create, feed_post, forge_header) as background jobs,
+    // one after the other, so a long one holds nothing else back. Each answers
+    // at once `{ ok: true, result: job }`, job being `{ job (a number), kind,
+    // label, state ("queued" | "running" | "done" | "failed"), text (a sentence
+    // for the person: "Sending request deposit to LEZ: waiting for its block
+    // (12 s)"), step, ahead, queuedAt, startedAt, finishedAt, elapsedMs,
+    // result, error }`. `job_status(job)` reads the same shape: once the state
+    // is "done", `result` is what the call used to return; once "failed",
+    // `error` is why. Arguments that do not parse still fail at once as
+    // `{ ok: false, error }`. A reply that is no job (an older module that
+    // blocked) is taken as the call's final answer.
+    //
+    // callJob(method, args, done, progress) makes such a call and follows its
+    // job: it asks job_status every `jobPollMs`, says the job's `text` to
+    // `progress(text)` (optional) and to `jobText`, and ends with
+    // `done(error, result)` exactly as `call` did when the call blocked:
+    // `error` null and the result, or the job's error. The polls are reads like
+    // any, so nothing else is held back meanwhile. A poll that gets no answer is
+    // asked again, up to `jobPollFailuresTolerated` in a row; one more and the
+    // job is given up on, in words that say it may have gone through. Nothing
+    // is called back once the view has closed.
+    property int jobPollMs: 1000
+    property int jobPollFailuresTolerated: 5
+    readonly property int jobStartTimeoutMs: 30000
+    readonly property int jobPollTimeoutMs: 20000
+
+    // The text of each job being followed, by the order they were started:
+    // `{ "<n>": text }`. Several can be live at once (the pages' calls and the
+    // oracle's); `jobText` is the newest one's, "" while none is.
+    property var jobTexts: ({})
+    property int jobSeq: 0
+    readonly property string jobText: {
+        let newest = 0, text = ""
+        for (const k of Object.keys(jobTexts))
+            if (Number(k) > newest && jobTexts[k] !== "") { newest = Number(k); text = jobTexts[k] }
+        return text
+    }
+    function setJobText(n, text) {
+        const t = Object.assign({}, jobTexts)
+        if (text === null) delete t[n]
+        else t[n] = text
+        client.jobTexts = t
+    }
+
+    readonly property Component jobTimer: Component {
+        Timer {
+            property var action
+            running: true
+            repeat: false
+            onTriggered: { const a = action; destroy(); a() }
+        }
+    }
+
+    function isJob(v) {
+        return v !== null && typeof v === "object" && typeof v.job === "number" && typeof v.state === "string"
+    }
+
+    function callJob(method, args, done, progress) {
+        const life = client.life
+        const n = ++jobSeq
+        let failedPolls = 0
+        const end = function (err, result) {
+            if (!life.alive) return
+            setJobText(n, null)
+            done(err, result)
+        }
+        const say = function (job) {
+            if (!life.alive) return
+            const text = job.text ? String(job.text) : ""
+            setJobText(n, text)
+            if (progress && text !== "") progress(text)
+        }
+        // A job read: over (done, failed) or to be asked again.
+        const settle = function (job) {
+            if (job.state === "done") end(null, job.result === undefined ? null : job.result)
+            else if (job.state === "failed") end(job.error ? String(job.error) : qsTr("It failed."), null)
+            else { say(job); poll(job.job) }
+        }
+        const poll = function (id) {
+            if (!life.alive) return
+            jobTimer.createObject(client, { interval: jobPollMs, action: function () {
+                if (!life.alive) return
+                call("job_status", [id], function (err, job) {
+                    if (!life.alive) return
+                    if (err || !isJob(job)) {
+                        if (++failedPolls > jobPollFailuresTolerated) {
+                            end(qsTr("Your node stopped answering while this ran. It may still have gone through: check its result before trying again.")
+                                + (err ? " (" + qsTr("last answer: %1").arg(err) + ")" : ""), null)
+                        } else {
+                            poll(id)
+                        }
+                        return
+                    }
+                    failedPolls = 0
+                    settle(job)
+                }, jobPollTimeoutMs)
+            } })
+        }
+        call(method, args, function (err, started) {
+            if (err || !isJob(started)) { end(err, started); return }
+            settle(started)
+        }, jobStartTimeoutMs)
+    }
+
     // A call to `module`, which answers as zxmr_module does (`{ ok, result |
     // error }`), through the backend.
     function callModule(module, method, args, done, timeoutMs) {
@@ -424,8 +537,11 @@ QtObject {
         }
         if (method.indexOf("curate_") === 0) return curateFixtureReply(method, args)
         if (method.indexOf("headers_") === 0) return headersFixtureReply(method, args)
-        if (method === "forge_status" || method === "forge_header") return forgeFixtureReply(method)
         const calls = fixture.calls || {}
+        // A job a fixture scripts (`calls.jobs[method]`, the replies job_status gives in turn).
+        if (method === "job_status") return fixtureJobStatus(args[0])
+        if ((calls.jobs || {})[method] !== undefined) return fixtureJobStart(method, calls.jobs[method])
+        if (method === "forge_status" || method === "forge_header") return forgeFixtureReply(method)
         if (method === "get") {
             const found = ((calls.records || {})[args[0]] || []).filter(r => Z.num(r.id) === Z.num(args[1]))
             return [null, found.length ? found[0] : null]
@@ -459,6 +575,26 @@ QtObject {
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
         return [qsTr("Fixture mode: zxmr_module.%1 is not called.").arg(method), null]
+    }
+
+    // A fixture's jobs. A call listed in `fixture.calls.jobs` (by method) answers with a job
+    // `{ job: n, state: "queued", text }` and `job_status` then gives the listed replies in turn,
+    // each poll the next and the last again from then on: a job `{ state, text, result | error }`
+    // (what the module gives under `result`), or `{ error }` alone for a poll that fails. A call
+    // that is not listed answers as it did when it blocked: the fixture's reply is the final one.
+    property var fixtureJobs: ({})
+    property int fixtureJobSeq: 0
+    function fixtureJobStart(method, script) {
+        const id = ++fixtureJobSeq
+        fixtureJobs[id] = { method: method, polls: script, next: 0 }
+        return [null, { job: id, kind: method, state: "queued", text: qsTr("Waiting to start") }]
+    }
+    function fixtureJobStatus(id) {
+        const j = fixtureJobs[id]
+        if (j === undefined) return [qsTr("no job %1: the fixture did not start it").arg(id), null]
+        const v = j.polls[Math.min(j.next++, j.polls.length - 1)]
+        if (v && v.error !== undefined && v.state === undefined) return [v.error, null]
+        return [null, Object.assign({ job: id, kind: j.method }, v)]
     }
 
     // ── The curator's logic (zxmr_module's curate_*) ─────────────────────
@@ -746,22 +882,26 @@ QtObject {
     // claim, funded, windowEndsAt, text, … }`): kept until the next push.
     property bool forging: false
     property var forged: null
+    // What forge_header's job says it is doing while it runs ("" otherwise).
+    property string forgeText: ""
 
     // Push a false header (a person's decision: the page confirms what it costs first). It makes a
     // throwaway relayer account, funds it from this account, stakes it and claims a false sibling
-    // of Monero's next block, which takes about a minute (`forge_header`).
+    // of Monero's next block, which takes about a minute (`forge_header`, a job).
     function pushFalseHeader(done) {
         client.forging = true
         client.forged = null
-        call("forge_header", [], function (err, r) {
+        client.forgeText = ""
+        callJob("forge_header", [], function (err, r) {
             client.forging = false
+            client.forgeText = ""
             if (!err) {
                 client.forged = r
                 submitted("forge_header", r)
                 refresh()
             }
             done(err, r)
-        }, 0)
+        }, function (text) { client.forgeText = text })
     }
 
     // Turn the module's own loops on or off, keeping its other settings:
@@ -1095,25 +1235,25 @@ QtObject {
     // The feed of XMR in `quote` ("native" or a token definition, hex) for this
     // account, with no price yet: `done(err, feed)`.
     function feedCreate(quote, done) {
-        call("feed_create", [quote], function (err, feed) {
+        callJob("feed_create", [quote], function (err, feed) {
             if (!err) {
                 submitted("feed_create", feed)
                 readOracle()
             }
             done(err, feed)
-        }, 0)
+        })
     }
 
     // Post `price` (the quote's base units per XMR, a decimal string) to `feed`
     // (hex), which this account posts.
     function feedPost(feed, price, done) {
-        call("feed_post", [Z.hex(feed), String(price)], function (err, r) {
+        callJob("feed_post", [Z.hex(feed), String(price)], function (err, r) {
             if (!err) {
                 submitted("feed_post", r)
                 refresh()
             }
             done(err, r)
-        }, 0)
+        })
     }
 
     // Keep a feed fresh by itself: the module posts `price` again before it
@@ -1250,10 +1390,10 @@ QtObject {
         call("state", [], function (err, st) {
             if (err) { done(err, null); return }
             const id = Z.num(st.bridge.next_id)
-            call("create_token", [id], function (err2) {
+            callJob("create_token", [id], function (err2) {
                 if (err2 && String(err2).indexOf("exists already") < 0) { done(err2, null); return }
                 done("", id)
-            }, 0)
+            })
         })
     }
 
@@ -1351,13 +1491,13 @@ QtObject {
     // The same for the exact text `submit` takes (a plan's `instruction`, which
     // zxmr_module's `curate_plan` built from the program's own types).
     function submitJson(what, json, done) {
-        call("submit", [json], function (err, result) {
+        callJob("submit", [json], function (err, result) {
             if (!err) {
                 submitted(what, result)
                 refresh()
             }
             done(err, result)
-        }, 0)
+        })
     }
 
     // Challenge a claim the module finds false, on the configured
@@ -1403,12 +1543,12 @@ QtObject {
     // A payment from another wallet, proven with its transaction key. No
     // wallet password crosses zXMR: the last argument stays empty.
     function proveDeposit(depositId, txid, reserve, txKey, done) {
-        call("prove_deposit", [depositId, txid, reserve, txKey, ""], function (err, result) {
+        callJob("prove_deposit", [depositId, txid, reserve, txKey, ""], function (err, result) {
             if (!err) {
                 submitted("prove_deposit", result)
                 refresh()
             }
             done(err, result)
-        }, 0)
+        })
     }
 }

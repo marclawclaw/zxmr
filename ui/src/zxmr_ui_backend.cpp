@@ -1,5 +1,6 @@
 #include "zxmr_ui_backend.h"
 
+#include "job_logic.h"
 #include "logos_sdk.h"
 #include "open_logic.h"
 #include "pay_logic.h"
@@ -22,8 +23,6 @@ const QString kReceive = QStringLiteral("monero.wallet.receive_address");
 
 // intents_module answers request/result at once; the person's answer comes with `settled`.
 constexpr int kIntentsCallMs = 10000;
-// zxmr_module's prove_deposit builds the evidence and waits for the transaction's block.
-constexpr int kProveMs = 600000;
 // A relayed call the view gives no deadline (0): a submission waits for its block, a proof for
 // the wallet and the node, a challenge for its bond.
 constexpr int kRelayUnboundedMs = 600000;
@@ -122,7 +121,7 @@ bool ZxmrUiBackend::busy() const
     return m_state == QStringLiteral("working") || m_state == QStringLiteral("waiting");
 }
 
-void ZxmrUiBackend::publish(const QString &step, const QString &state, const QString &error)
+void ZxmrUiBackend::publish(const QString &step, const QString &state, const QString &error, const QString &note)
 {
     m_step = step;
     m_state = state;
@@ -134,6 +133,7 @@ void ZxmrUiBackend::publish(const QString &step, const QString &state, const QSt
         {QStringLiteral("requestId"), m_requestId},
         {QStringLiteral("txid"), m_txid},
         {QStringLiteral("error"), error},
+        {QStringLiteral("note"), note},
         {QStringLiteral("keyHeld"), !m_txKey.isEmpty()},
     }));
 }
@@ -308,25 +308,24 @@ void ZxmrUiBackend::proveNow()
 {
     publish(QStringLiteral("prove"), QStringLiteral("working"));
     const quint64 flow = m_flow;
-    modules().zxmr_module.prove_depositAsyncResult(m_order.deposit, m_txid, m_order.reserve, m_txKey, QString(),
-        [this, flow](logos::AsyncResult<QString> reply) {
-            // zxmr_module answers { ok, result | error } as a JSON string, which may arrive
-            // encoded once more.
-            QJsonObject r = parse(reply.value);
-            if (r.isEmpty())
-                r = parse(QJsonDocument::fromJson("[" + reply.value.toUtf8() + "]").array().at(0).toString());
-            QTimer::singleShot(0, this, [this, flow, r, ok = reply.ok()] {
-                if (flow != m_flow) return;
-                if (!ok) {
-                    publish(QStringLiteral("prove"), QStringLiteral("failed"), QStringLiteral("zxmr_module did not answer"));
-                } else if (!r.value(QStringLiteral("ok")).toBool()) {
-                    publish(QStringLiteral("prove"), QStringLiteral("failed"), errorOf(r, QStringLiteral("not proven")));
-                } else {
-                    publish(QStringLiteral("done"), QStringLiteral("ok"));
-                }
-            });
+    // prove_deposit is a job: it builds the evidence and waits for the transaction's block in the
+    // background, and this follows it (followJob), saying in `note` what it is doing.
+    followJob(
+        [this, deposit = m_order.deposit, txid = m_txid, reserve = m_order.reserve, key = m_txKey](JobReply reply) {
+            modules().zxmr_module.prove_depositAsyncResult(deposit, txid, reserve, key, QString(),
+                [reply](logos::AsyncResult<QString> r) { reply(r.ok(), zxmrvault::decodeReply(r.value)); },
+                Timeout(zxmrjob::kStartMs));
         },
-        Timeout(kProveMs));
+        [this, flow] { return flow == m_flow; },
+        [this](const QString &note) { publish(QStringLiteral("prove"), QStringLiteral("working"), QString(), note); },
+        [this](bool answered, const QJsonObject &r) {
+            if (!answered)
+                publish(QStringLiteral("prove"), QStringLiteral("failed"), QStringLiteral("zxmr_module did not answer"));
+            else if (!r.value(QStringLiteral("ok")).toBool())
+                publish(QStringLiteral("prove"), QStringLiteral("failed"), errorOf(r, QStringLiteral("not proven")));
+            else
+                publish(QStringLiteral("done"), QStringLiteral("ok"));
+        });
 }
 
 void ZxmrUiBackend::dismissPay()
@@ -382,7 +381,7 @@ bool ZxmrUiBackend::vaultBusy() const
     return m_vaultState == QStringLiteral("working") || m_vaultState == QStringLiteral("waiting");
 }
 
-void ZxmrUiBackend::publishVault(const QString &step, const QString &state, const QString &error)
+void ZxmrUiBackend::publishVault(const QString &step, const QString &state, const QString &error, const QString &note)
 {
     m_vaultState = state;
     setVaultJson(compact(QJsonObject{
@@ -392,6 +391,7 @@ void ZxmrUiBackend::publishVault(const QString &step, const QString &state, cons
         {QStringLiteral("wallet"), m_vault.wallet},
         {QStringLiteral("reserve"), m_vault.reserve},
         {QStringLiteral("error"), error},
+        {QStringLiteral("note"), note},
     }));
 }
 
@@ -511,19 +511,65 @@ void ZxmrUiBackend::registerNow()
 {
     publishVault(QStringLiteral("send"), QStringLiteral("working"));
     const quint64 flow = m_vaultFlow;
-    // The wallet password stays empty: zxmr_module signs through the grant.
-    modules().zxmr_module.register_vaultAsyncResult(m_vault.market, m_vault.index, m_vault.reserve, m_vault.collateral,
-                                                    zxmrvault::termsJson(m_vault), QString(),
-        [this, flow](logos::AsyncResult<QString> reply) {
-            const QJsonObject r = zxmrvault::decodeReply(reply.value);
-            QTimer::singleShot(0, this, [this, flow, r, ok = reply.ok()] {
-                if (flow != m_vaultFlow) return;
-                const auto done = zxmrvault::afterRegister(ok, r);
-                if (done.ok) publishVault(QStringLiteral("done"), QStringLiteral("ok"));
-                else publishVault(QStringLiteral("send"), QStringLiteral("failed"), done.error);
-            });
+    // register_vault is a job, followed as prove_deposit is (proveNow).
+    followJob(
+        [this, v = m_vault](JobReply reply) {
+            // The wallet password stays empty: zxmr_module signs through the grant.
+            modules().zxmr_module.register_vaultAsyncResult(v.market, v.index, v.reserve, v.collateral,
+                                                            zxmrvault::termsJson(v), QString(),
+                [reply](logos::AsyncResult<QString> r) { reply(r.ok(), zxmrvault::decodeReply(r.value)); },
+                Timeout(zxmrjob::kStartMs));
         },
-        Timeout(kProveMs));
+        [this, flow] { return flow == m_vaultFlow; },
+        [this](const QString &note) { publishVault(QStringLiteral("send"), QStringLiteral("working"), QString(), note); },
+        [this](bool answered, const QJsonObject &r) {
+            const auto done = zxmrvault::afterRegister(answered, r);
+            if (done.ok) publishVault(QStringLiteral("done"), QStringLiteral("ok"));
+            else publishVault(QStringLiteral("send"), QStringLiteral("failed"), done.error);
+        });
+}
+
+// ── Following a background job ───────────────────────────────────────────
+
+void ZxmrUiBackend::followJob(const JobStart &start, const JobCurrent &current, const JobNote &note, const JobReply &done)
+{
+    // Deferred: a callback runs on the IPC read stack and must not call out synchronously.
+    start([this, current, note, done](bool answered, const QJsonObject &reply) {
+        QTimer::singleShot(0, this, [this, current, note, done, answered, reply] {
+            if (!current()) return;
+            const zxmrjob::Start s = zxmrjob::afterStart(answered, reply);
+            if (s.kind == zxmrjob::Start::Ended) {
+                done(s.answered, s.reply);
+                return;
+            }
+            note(s.text);
+            pollJob(s.job, 0, current, note, done);
+        });
+    });
+}
+
+void ZxmrUiBackend::pollJob(qulonglong job, int failedPolls, const JobCurrent &current, const JobNote &note,
+                            const JobReply &done)
+{
+    QTimer::singleShot(zxmrjob::kPollEveryMs, this, [this, job, failedPolls, current, note, done] {
+        if (!current()) return;
+        modules().zxmr_module.job_statusAsyncResult(job,
+            [this, job, failedPolls, current, note, done](logos::AsyncResult<QString> r) {
+                const bool answered = r.ok();
+                const QJsonObject reply = zxmrvault::decodeReply(r.value);
+                QTimer::singleShot(0, this, [this, job, failedPolls, current, note, done, answered, reply] {
+                    if (!current()) return;
+                    const zxmrjob::Poll p = zxmrjob::afterPoll(answered, reply, failedPolls);
+                    if (p.kind == zxmrjob::Poll::Continue) {
+                        if (!p.text.isEmpty()) note(p.text);
+                        pollJob(job, p.failedPolls, current, note, done);
+                    } else {
+                        done(true, p.reply);
+                    }
+                });
+            },
+            Timeout(zxmrjob::kPollTimeoutMs));
+    });
 }
 
 void ZxmrUiBackend::readReserveBalance(QString wallet)
@@ -605,6 +651,7 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("verification")) return z.verificationAsyncResult(done, timeout);
         if (method == QStringLiteral("configure")) return z.configureAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("submit")) return z.submitAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("job_status")) return z.job_statusAsyncResult(count(0), done, timeout);
         if (method == QStringLiteral("attestation_choice"))
             return z.attestation_choiceAsyncResult(text(0), text(1), text(2), done, timeout);
         if (method == QStringLiteral("reserve_message")) return z.reserve_messageAsyncResult(count(0), done, timeout);

@@ -63,7 +63,9 @@ Card {
         objectName: "forgeProgress"
         Layout.fillWidth: true
         visible: card.client.forging
-        text: qsTr("Your node is making the throwaway account, paying it, staking it and pushing the header: a few LEZ blocks, about a minute.")
+        // What the module's job says it is doing now; before it says, what the whole takes.
+        text: card.client.forgeText !== "" ? card.client.forgeText
+              : qsTr("Your node is making the throwaway account, paying it, staking it and pushing the header: a few LEZ blocks, about a minute.")
         color: Theme.palette.textSecondary
         wrapMode: Text.Wrap
     }

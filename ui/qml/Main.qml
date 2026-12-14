@@ -170,6 +170,16 @@ Rectangle {
                 failures: client.error === ""
             }
 
+            // What the module's background jobs (a send to LEZ, a proof) are doing, on every page.
+            JobLine {
+                objectName: "jobLine"
+                client: client
+                suppressed: client.forging
+                Layout.leftMargin: Theme.pageMargin(width)
+                Layout.rightMargin: Theme.pageMargin(width)
+                Layout.topMargin: Theme.spacing.medium
+            }
+
             LogosNotice {
                 objectName: "errorNotice"
                 Layout.fillWidth: true

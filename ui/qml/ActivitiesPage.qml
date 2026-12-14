@@ -142,11 +142,11 @@ Page {
                     onConfirmed: {
                         page.actionError = ""
                         page.busyDeposit = String(modelData.id)
-                        page.client.call("register_deposit_key_image", [Z.num(modelData.id), ""], function (err) {
+                        page.client.callJob("register_deposit_key_image", [Z.num(modelData.id), ""], function (err) {
                             page.busyDeposit = ""
                             if (err) page.actionError = err
                             else page.client.refresh()
-                        }, 0)
+                        })
                     }
                 }
             }

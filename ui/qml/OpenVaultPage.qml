@@ -452,6 +452,16 @@ Page {
                     }
                 }
             }
+            // What zxmr_module's background job says it is doing while the vault is signed and sent.
+            LogosText {
+                objectName: "vaultNote"
+                Layout.fillWidth: true
+                visible: page.flow !== null && page.flow.state === "working" && !!page.flow.note
+                text: page.flow && page.flow.note ? page.flow.note : ""
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
             LogosNotice {
                 objectName: "vaultNotice"
                 Layout.fillWidth: true
