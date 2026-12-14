@@ -165,6 +165,19 @@ QList<Method> headersCalls()
     };
 }
 
+// Relay · Headers' "Try the protocol" (zxmr_module's forge.rs): `forge_status()` is a read (whether a
+// false header may be pushed now, what it costs and what the confirmation says; `hidden` on mainnet,
+// where the view shows nothing); `forge_header()` pushes one, from a new throwaway relayer account
+// funded by this account, refused on mainnet and on an attestation that is not FraudProof. Neither
+// takes an argument: the module reads everything itself. A person's click, after a confirmation.
+QList<Method> forgeCalls()
+{
+    return {
+        {kZxmr, QStringLiteral("forge_status"), {}},
+        {kZxmr, QStringLiteral("forge_header"), {}},
+    };
+}
+
 // A feed (an account) is 64 hexadecimal digits.
 bool isAccount(const QString &s)
 {
@@ -215,6 +228,7 @@ const QList<Method> &allowed()
         l += oracleCalls();
         l += curateCalls();
         l += headersCalls();
+        l += forgeCalls();
         l += deployCalls();
         return l;
     }();

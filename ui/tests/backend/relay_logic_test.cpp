@@ -176,6 +176,19 @@ private slots:
         QVERIFY(!read(kZxmr, QStringLiteral("headers_send"), QStringLiteral("[\"{}\"]")).error.isEmpty());
     }
 
+    // Try the protocol: a read and one push, neither with an argument (the module reads what it needs).
+    void the_false_header_calls_take_nothing() {
+        for (const char *name : {"forge_status", "forge_header"}) {
+            const Call ok = read(kZxmr, QString::fromLatin1(name), QStringLiteral("[]"));
+            QVERIFY2(ok.error.isEmpty(), qPrintable(ok.error));
+            QCOMPARE(ok.args.size(), 0);
+            // No arguments to smuggle a network or an account through.
+            QVERIFY(!read(kZxmr, QString::fromLatin1(name), QStringLiteral("[\"regtest\"]")).error.isEmpty());
+            // Not the attestation module's.
+            QVERIFY(!read(kAtt, QString::fromLatin1(name), QStringLiteral("[]")).error.isEmpty());
+        }
+    }
+
     // The price feeds' group: their status, what a token or a feed is, creating a feed, posting a
     // price, keeping a feed fresh or not.
     void the_oracles_calls_are_allowed() {

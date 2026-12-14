@@ -417,6 +417,7 @@ QtObject {
         }
         if (method.indexOf("curate_") === 0) return curateFixtureReply(method, args)
         if (method.indexOf("headers_") === 0) return headersFixtureReply(method, args)
+        if (method === "forge_status" || method === "forge_header") return forgeFixtureReply(method)
         const calls = fixture.calls || {}
         if (method === "get") {
             const found = ((calls.records || {})[args[0]] || []).filter(r => Z.num(r.id) === Z.num(args[1]))
@@ -491,6 +492,19 @@ QtObject {
         return [null, r]
     }
 
+    // A fixture's answers to forge_status and forge_header: `fixture.forgeCalls` holds the module's
+    // own (forge.rs, written by its `the_views_fixture_answers_are_the_modules` test): a status for
+    // each state it draws and the result of a push. `fixture.forgeState` names the status given (else
+    // "ready" on a FraudProof attestation, "unchecked" on a test one); `fixture.forgeError` makes
+    // a push fail with that text.
+    function forgeFixtureReply(method) {
+        const f = fixture.forgeCalls
+        if (!f) return [qsTr("Fixture mode: zxmr_module.%1 is not called.").arg(method), null]
+        if (method === "forge_header") return fixture.forgeError ? [fixture.forgeError, null] : [null, f.result]
+        const st = f[fixture.forgeState || (fraudProof ? "ready" : "unchecked")]
+        return st === undefined ? [qsTr("Fixture mode: no such forge state."), null] : [null, st]
+    }
+
     // A fixture's answers to headers_*: `fixture.headersCalls` is the url of the file that holds
     // them, made by the module's own code (module/rust-lib's `headers_fixture` test) for each
     // question listed in it; HeadersFixture.js reads it once and finds an answer by the arguments as
@@ -548,6 +562,7 @@ QtObject {
                         readStanding(function () {
                             // The window is read on its own: the rows stand as their reads come in.
                             if (headersWanted) readHeaders()
+                            if (forgeWanted) readForge()
                             readVerification(then)
                         })
                     })
@@ -649,6 +664,44 @@ QtObject {
             client.pushing = false
             if (!err) {
                 submitted("push_headers", r)
+                refresh()
+            }
+            done(err, r)
+        }, 0)
+    }
+
+    // ── Try the protocol (Relay · Headers) ───────────────────────────────
+
+    // Whether a false header may be pushed now and what it costs, as zxmr_module's forge_status
+    // says it (forge.rs: `hidden` on mainnet, `available`, `reason`, `confirm`, the amounts): null
+    // until read, and from a module without the call. Read while the Headers page shows
+    // (`forgeWanted`) and with every refresh after that.
+    property var forge: null
+    property bool forgeWanted: false
+    onForgeWantedChanged: if (forgeWanted) readForge()
+    function readForge(then) {
+        call("forge_status", [], function (err, st) {
+            client.forge = err ? null : st
+            if (then) then()
+        })
+    }
+
+    // A false header is being pushed, and what the last one made (`forge_header`: `{ forger, height,
+    // claim, funded, windowEndsAt, text, … }`): kept until the next push.
+    property bool forging: false
+    property var forged: null
+
+    // Push a false header (a person's decision: the page confirms what it costs first). It makes a
+    // throwaway relayer account, funds it from this account, stakes it and claims a false sibling
+    // of Monero's next block, which takes about a minute (`forge_header`).
+    function pushFalseHeader(done) {
+        client.forging = true
+        client.forged = null
+        call("forge_header", [], function (err, r) {
+            client.forging = false
+            if (!err) {
+                client.forged = r
+                submitted("forge_header", r)
                 refresh()
             }
             done(err, r)

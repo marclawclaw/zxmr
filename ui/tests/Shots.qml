@@ -79,9 +79,9 @@ Window {
         { name: "curate-wizard-1", screen: "curate", persona: "curate", wizard: 0, height: 1300 },
         { name: "curate-wizard-2", screen: "curate", persona: "curate", wizard: 1, height: 1300 },
         { name: "curate-wizard-3", screen: "curate", persona: "curate", wizard: 2, height: 1300 },
-        { name: "relay", screen: "headers", height: 2100 },
+        { name: "relay", screen: "headers", height: 2400 },
         { name: "relay-unset", screen: "headers", noAttestation: true, height: 700 },
-        { name: "relay-headers-fraud", screen: "headers", fraud: true, height: 2100 },
+        { name: "relay-headers-fraud", screen: "headers", fraud: true, height: 2400 },
         { name: "relay-disputes", screen: "disputes", fraud: true, height: 2100 },
         { name: "relay-disputes-devnet", screen: "disputes", height: 700 },
         { name: "relay-stakes", screen: "stakes", fraud: true, height: 1500 },
@@ -110,8 +110,8 @@ Window {
         { name: "curate-parameters-phone", screen: "curate/parameters", persona: "curate", height: 6200, width: 390 },
         { name: "curate-balances-phone", screen: "curate/balances", persona: "curate", height: 2600, width: 390 },
         { name: "curate-operators-phone", screen: "curate/operators", persona: "curate", height: 4200, width: 390 },
-        { name: "relay-phone", screen: "headers", height: 3600, width: 390 },
-        { name: "relay-headers-fraud-phone", screen: "headers", fraud: true, height: 3600, width: 390 },
+        { name: "relay-phone", screen: "headers", height: 3900, width: 390 },
+        { name: "relay-headers-fraud-phone", screen: "headers", fraud: true, height: 3900, width: 390 },
         { name: "relay-disputes-phone", screen: "disputes", fraud: true, height: 3300, width: 390 },
         { name: "relay-stakes-phone", screen: "stakes", fraud: true, stake: "active", height: 3000, width: 390 },
         { name: "relay-oracle-phone", screen: "oracle", persona: "feed", height: 3200, width: 390 },
@@ -136,6 +136,11 @@ Window {
         fixture.curateCalls = JSON.parse(calls.responseText)
         // Relay · Headers' answers, made by zxmr_module's own code (headers_calls.json, beside the fixture).
         fixture.headersCalls = String(Qt.resolvedUrl("file://" + fixturePath.replace(/[^/]*$/, "headers_calls.json")))
+        // Relay · Headers' "Try the protocol": what zxmr_module's forge_status and forge_header say (forge_calls.json).
+        const forge = new XMLHttpRequest()
+        forge.open("GET", Qt.resolvedUrl("file://" + fixturePath.replace(/[^/]*$/, "forge_calls.json")), false)
+        forge.send()
+        fixture.forgeCalls = JSON.parse(forge.responseText)
     }
 
     // The fixture's attestation as a FraudProof one, with the claims the
