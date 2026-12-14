@@ -37,6 +37,7 @@ use zxmr_program_types::tokens::TokenPrograms;
 use crate::{
     curate,
     deploy::{self, Program},
+    forge::{NodeBlock, RelaySetup},
     verify::{self, MarketCheck, ProgramCheck},
     view,
     wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
@@ -202,6 +203,18 @@ pub trait ZxmrModule: Send + 'static {
     /// buttons' words, the line that tells the person an answer is due, the
     /// toggle's confirmation and every sentence that depends on it.
     fn headers_answers(&mut self, env_json: String) -> String;
+    /// Relay · Headers' "Push a false header" (`forge.rs`), for playing with
+    /// the fraud-proof protocol on a devnet or testnet. `forge_status()`: a
+    /// read, `{ hidden (mainnet: the page shows nothing), available, code,
+    /// reason, action, height, tip, funder, balance, stake, fees, cost,
+    /// challengeWindowMs, responseWindowMs, challengerBond, confirm: { title,
+    /// lines, button } }`. `forge_header()`: pushes the false header from a
+    /// new throwaway relayer account that the configured account funds (never
+    /// the person's own relayer account), refused on mainnet and on an
+    /// attestation that is not `FraudProof`; returns `{ forger, height,
+    /// claim, windowEndsAt, funded, text, … }`. Takes about a minute.
+    fn forge_status(&mut self) -> String;
+    fn forge_header(&mut self) -> String;
     /// **Testnet only.** Create the configured account's feed of XMR in
     /// `quote` (`native` for LEZ's native token, else a token definition,
     /// hex) on the price-feed program, with no price yet. Returns the feed,
@@ -315,6 +328,52 @@ impl Chain for ChainClient {
             .map_err(|e| format!("monero_attestation_module: {e}"))?;
         let reply = unwrap_ok(&r).map_err(|e| format!("monero_attestation_module: {e}"))?;
         Evidence::from_reply(&reply, txid)
+    }
+
+    fn relay_setup(&self) -> Result<RelaySetup> {
+        let r = modules()
+            .monero_attestation_module
+            .get_config_with_timeout(CHAIN_TIMEOUT)
+            .map_err(|e| format!("monero_attestation_module: {e}"))?;
+        let config = unwrap_ok(&r).map_err(|e| format!("monero_attestation_module: {e}"))?;
+        // Whether it will send to the attestation: its own program check. A
+        // module without the call, or none configured, says nothing against.
+        let check_failed = match attestation_check() {
+            Ok(c) if c["ok"].as_bool() == Some(false) => {
+                Some(c["reason"].as_str().unwrap_or("its program check failed").to_owned())
+            }
+            _ => None,
+        };
+        Ok(RelaySetup {
+            network: config["network"].as_str().unwrap_or("").to_owned(),
+            attestation: config["attestation"].as_str().unwrap_or("").to_owned(),
+            check_failed,
+        })
+    }
+
+    fn node_height(&self) -> Result<u64> {
+        let r = modules()
+            .monero_attestation_module
+            .height_with_timeout(CHAIN_TIMEOUT)
+            .map_err(|e| format!("monero_attestation_module: {e}"))?;
+        let height = unwrap_ok(&r).map_err(|e| format!("monero_attestation_module: {e}"))?;
+        height.as_u64().ok_or_else(|| format!("monero_attestation_module: height {height}"))
+    }
+
+    fn node_block(&self, height: u64) -> Result<NodeBlock> {
+        let r = modules()
+            .monero_attestation_module
+            .block_with_timeout(height, CHAIN_TIMEOUT)
+            .map_err(|e| format!("monero_attestation_module: {e}"))?;
+        let b = unwrap_ok(&r).map_err(|e| format!("monero_attestation_module: {e}"))?;
+        let text = |key: &str| b[key].as_str().ok_or_else(|| format!("monero_attestation_module: block without {key}"));
+        Ok(NodeBlock {
+            height,
+            hash: crate::hash(text("hash")?)?,
+            header: hex::decode(text("header")?).map_err(|e| format!("block header: {e}"))?,
+            tx_root: crate::hash(text("txRoot")?)?,
+            tx_count: b["txHashes"].as_array().map_or(0, |t| t.len() as u64),
+        })
     }
 }
 
@@ -488,9 +547,8 @@ impl Lez for LezClient {
         // wallet simulates the transaction first and refuses one that would
         // revert; it answers `{ success, tx_hash, error, … }` once the
         // sequencer took it.
-        let modules = modules();
-        let lez = &modules.lez_core;
-        let r = lez
+        let r = modules()
+            .lez_core
             .send_generic_public_transaction_with_timeout(
                 &accounts,
                 root,
@@ -503,22 +561,21 @@ impl Lez for LezClient {
                 LEZ_TIMEOUT,
             )
             .map_err(|e| format!("lez_core: {e}"))?;
-        let sent: Value = serde_json::from_str(&r).map_err(|e| format!("lez_core: bad reply {r:?}: {e}"))?;
-        let hash = match (sent["success"].as_bool(), sent["tx_hash"].as_str()) {
-            (Some(true), Some(hash)) if !hash.is_empty() => hash.to_owned(),
-            _ => return Err(format!("lez_core: not sent: {}", sent["error"].as_str().unwrap_or(&r))),
-        };
-        // Wait for its block: the next message's dry run must see what this
-        // one wrote, and its nonce.
-        if !lez.poll_transaction_status_with_timeout(&hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))? {
-            return Err(format!("lez_core: transaction {hash} not included"));
+        landed(&r)
+    }
+
+    fn transfer(&self, from: &str, to: &str, amount: u128) -> Result<()> {
+        if let Some(why) = &self.refuse {
+            return Err(format!("refused: {why}"));
         }
-        let tx = lez.get_transaction(&hash).map_err(|e| format!("lez_core: {e}"))?;
-        let tx: Value = serde_json::from_str(&tx).unwrap_or(Value::Null);
-        if tx["receipt"]["success"].as_bool() == Some(false) {
-            return Err(format!("lez_core: transaction {hash} reverted: {}", tx["receipt"]));
-        }
-        Ok(sent)
+        // The wallet's own native transfer: it knows `to` may be a new
+        // account of its own and attaches what admits it.
+        let r = modules()
+            .lez_core
+            .transfer_public_with_timeout(from, to, &hex::encode(amount.to_le_bytes()), "", false, LEZ_TIMEOUT)
+            .map_err(|e| format!("lez_core: {e}"))?;
+        landed(&r)?;
+        Ok(())
     }
 
     fn new_account(&self) -> Result<String> {
@@ -585,6 +642,28 @@ impl Lez for LezClient {
             b => b.parse().map_err(|e| format!("lez_core: balance {b:?}: {e}")),
         }
     }
+}
+
+/// What `lez_core` answers to a send (`{ success, tx_hash, error, … }`),
+/// once the transaction is in a block and did not revert.
+fn landed(r: &str) -> Result<Value> {
+    let lez = &modules().lez_core;
+    let sent: Value = serde_json::from_str(r).map_err(|e| format!("lez_core: bad reply {r:?}: {e}"))?;
+    let hash = match (sent["success"].as_bool(), sent["tx_hash"].as_str()) {
+        (Some(true), Some(hash)) if !hash.is_empty() => hash.to_owned(),
+        _ => return Err(format!("lez_core: not sent: {}", sent["error"].as_str().unwrap_or(r))),
+    };
+    // Wait for its block: the next message's dry run must see what this
+    // one wrote, and its nonce.
+    if !lez.poll_transaction_status_with_timeout(&hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))? {
+        return Err(format!("lez_core: transaction {hash} not included"));
+    }
+    let tx = lez.get_transaction(&hash).map_err(|e| format!("lez_core: {e}"))?;
+    let tx: Value = serde_json::from_str(&tx).unwrap_or(Value::Null);
+    if tx["receipt"]["success"].as_bool() == Some(false) {
+        return Err(format!("lez_core: transaction {hash} reverted: {}", tx["receipt"]));
+    }
+    Ok(sent)
 }
 
 /// A module's answer: `{ ok, result }` or `{ ok: false, error }` (the Rust
@@ -1347,6 +1426,14 @@ impl ZxmrModule for ZxmrModuleImpl {
 
     fn headers_answers(&mut self, env_json: String) -> String {
         reply_value(parse_json(&env_json).and_then(|e| crate::answers::view(&e)))
+    }
+
+    fn forge_status(&mut self) -> String {
+        ok(crate::forge::status(&ChainClient, &LezClient { refuse: None }, &self.config))
+    }
+
+    fn forge_header(&mut self) -> String {
+        reply_value(crate::forge::forge(&ChainClient, &LezClient { refuse: None }, &self.config))
     }
 
     fn feed_create(&mut self, quote: String) -> String {
