@@ -28,24 +28,24 @@
 //! (`verification`).
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use zxmr_core::{monero::Hash, DepositTerms, Instruction};
-use zxmr_program_types::tokens::TokenPrograms;
+use zxmr_core::monero::Hash;
 
 use crate::{
-    curate,
-    deploy::{self, Program},
     forge::{NodeBlock, RelaySetup},
     headers_store::{self, Source},
-    verify::{self, MarketCheck, ProgramCheck},
-    view,
+    service::{now_ms, ok, reply_value, Backends, Service},
     wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
-    Chain, Config, Evidence, Kind, Lez, Payment, ReceivedOutput, Result, Wallet, Zxmr,
+    Chain, Evidence, Lez, ReceivedOutput, Result, Wallet,
 };
 
-pub trait ZxmrModule: Send + 'static {
+/// The module runs its calls concurrently (`"concurrency": "multi"` in
+/// `metadata.json`): every method takes `&self` and the state is behind the
+/// service's short locks (`service.rs`). No call blocks another.
+pub trait ZxmrModule: Send + Sync + 'static {
     /// Store the module's config: `{ network, programId, stateAccount,
     /// account, expectedImageId, allowMutable }` (network
     /// `mainnet`|`stagenet`|`testnet`|`regtest`; the rest hex;
@@ -55,9 +55,9 @@ pub trait ZxmrModule: Send + 'static {
     /// `monero_attestation_module` has its own: its node's network, and the
     /// attestation it relays to. The result is the program check, as
     /// `verification().program` gives it.
-    fn configure(&mut self, config_json: String) -> String;
+    fn configure(&self, config_json: String) -> String;
     /// The stored config.
-    fn get_config(&mut self) -> String;
+    fn get_config(&self) -> String;
     /// What is verified: `{ program, attestation, markets }`. `program`: the
     /// zXMR program's check (`{ program, ok, code (ok|not_a_program|
     /// wrong_image_id|mutable|unreadable), reason, imageId, expected,
@@ -69,11 +69,11 @@ pub trait ZxmrModule: Send + 'static {
     /// reason, attestation, imageId }`: verified when it names the
     /// attestation that module verified, with its image id; flagged
     /// otherwise.
-    fn verification(&mut self) -> String;
+    fn verification(&self) -> String;
     /// Which wallet calls the wallet module offers (all, from marclawclaw's
     /// fork 0.0.1), and whether they can go through `monero_wallet_backend`'s
     /// automation.
-    fn wallet_support(&mut self) -> String;
+    fn wallet_support(&self) -> String;
     /// The reserve wallet's automation in `monero_wallet_backend`
     /// (marclawclaw's fork, branch `automation`; testnet only):
     /// `{ available, module, grants, wallet, error }`. `available`: the
@@ -83,23 +83,43 @@ pub trait ZxmrModule: Send + 'static {
     /// open), or null with `error` saying why. Without automation, the
     /// duties need the wallet password. Grants are made and revoked in the
     /// Monero wallet app, never here.
-    fn wallet_automation(&mut self) -> String;
+    fn wallet_automation(&self) -> String;
+
+    /// **Jobs.** A call that sends to LEZ or builds a proof takes long: it
+    /// waits for the wallet, the Monero node and LEZ's blocks. Those calls
+    /// (`submit`, `register_vault`, `prove_deposit`, `register_deposit_key_image`,
+    /// `register_handover_key_image`, `justify_spend`, `report_spend`,
+    /// `initialize`, `create_token`, `feed_create`, `feed_post`, `forge_header`)
+    /// answer at once with the job, `{ job (its number), kind, label, state
+    /// (queued|running|done|failed), text (a sentence for the person), step,
+    /// ahead (jobs before it), queuedAt, startedAt, finishedAt, elapsedMs,
+    /// result, error }`, after checking what can be checked without
+    /// asking anyone (arguments that do not parse fail at once, as an
+    /// `{ ok: false }` reply). `job_status(job)` reads it: while it runs,
+    /// `text` and `step` say what it waits for; once `state` is `done`,
+    /// `result` is what the call returned when it was a blocking one;
+    /// `failed` has the `error`. Jobs run one after the other, in the order
+    /// asked, because they sign as the same account. A job is kept until
+    /// 64 later ones have ended; one asked after the module restarted is
+    /// unknown. No other call waits for a job.
+    fn job_status(&self, job: u64) -> String;
 
     /// The text a reserve wallet signs (wallet RPC `sign`, spend key) to open
     /// a vault in `market` for the configured account.
-    fn reserve_message(&mut self, market: u64) -> String;
+    fn reserve_message(&self, market: u64) -> String;
     /// How `OpenMarket` names attestation program `program` (hex), as JSON
     /// for its `attestation` field: the program, the hash of its published
     /// config, `image_id` (hex, as its deployer published it: verify it) and
     /// an optional `exposure_cap` (decimal, or empty for none).
-    fn attestation_choice(&mut self, program: String, image_id: String, exposure_cap: String) -> String;
+    fn attestation_choice(&self, program: String, image_id: String, exposure_cap: String) -> String;
 
     /// Open a vault with reserve address `reserve`, one of the wallet
     /// module's addresses: it signs `reserve_message(market)` with that
     /// address's spend key, unlocked with `wallet_password`. `collateral` is
-    /// decimal; `terms_json` is `{ bond_bps, operator_fee_bps }`.
+    /// decimal; `terms_json` is `{ bond_bps, operator_fee_bps }`. A job; its
+    /// result is what `submit` returns.
     fn register_vault(
-        &mut self,
+        &self,
         market: u64,
         collateral_index: u64,
         reserve: String,
@@ -110,9 +130,10 @@ pub trait ZxmrModule: Send + 'static {
     /// Prove the payment of deposit `deposit` into `reserve`, with the paying
     /// wallet's transaction key: `tx_key` (hex, as `get_tx_key` prints it) for
     /// a payment from another wallet, or empty to ask the wallet module,
-    /// unlocked with `wallet_password`.
+    /// unlocked with `wallet_password`. A job; its result is what `submit`
+    /// returns.
     fn prove_deposit(
-        &mut self,
+        &self,
         deposit: u64,
         txid: String,
         reserve: String,
@@ -120,58 +141,61 @@ pub trait ZxmrModule: Send + 'static {
         wallet_password: String,
     ) -> String;
     /// Register the key image of a deposit's output, signed by the reserve
-    /// wallet (the wallet module, unlocked with `wallet_password`).
-    fn register_deposit_key_image(&mut self, deposit: u64, wallet_password: String) -> String;
+    /// wallet (the wallet module, unlocked with `wallet_password`). A job.
+    fn register_deposit_key_image(&self, deposit: u64, wallet_password: String) -> String;
     /// Register the key image of a handover's output, signed by the
     /// acceptor's reserve wallet (the wallet module, unlocked with `wallet_password`).
-    fn register_handover_key_image(&mut self, handover: u64, wallet_password: String) -> String;
+    /// A job.
+    fn register_handover_key_image(&self, handover: u64, wallet_password: String) -> String;
     /// Justify a spend of `vault`'s reserve. `payments_json` lists what it
     /// paid, `[{ "redemption": id } | { "handover": id }]`; every other output
     /// is change, proven with the reserve's view key and registered with its
     /// signed key image. The payments are proven with the transaction key,
     /// `tx_key` or, if empty, the wallet's. The wallet module, the reserve
-    /// wallet, is unlocked with `wallet_password`.
+    /// wallet, is unlocked with `wallet_password`. A job (one transaction
+    /// for each step; `stage` says which); its result is the list of what
+    /// each returned.
     fn justify_spend(
-        &mut self,
+        &self,
         vault: u64,
         txid: String,
         payments_json: String,
         tx_key: String,
         wallet_password: String,
     ) -> String;
-    /// Report a spend of `vault`'s registered outputs.
-    fn report_spend(&mut self, vault: u64, txid: String) -> String;
+    /// Report a spend of `vault`'s registered outputs. A job.
+    fn report_spend(&self, vault: u64, txid: String) -> String;
 
     /// Submit any instruction, as JSON (`{ "op": "request_deposit", … }`);
-    /// returns what the program returns. Bytes may be hex and a Monero
-    /// address its string, as records are written.
-    fn submit(&mut self, instruction_json: String) -> String;
+    /// the job's result is what the program returns. Bytes may be hex and a
+    /// Monero address its string, as records are written. A job.
+    fn submit(&self, instruction_json: String) -> String;
     /// An instruction's borsh encoding, as hex.
-    fn encode(&mut self, instruction_json: String) -> String;
+    fn encode(&self, instruction_json: String) -> String;
     /// The program's root, read from LEZ: the bridge's globals.
-    fn state(&mut self) -> String;
+    fn state(&self) -> String;
     /// One of the program's records, read from LEZ: `kind` is `market`,
     /// `vault`, `deposit`, `redemption` or `handover`; null if absent. A
     /// market's collateral specs carry `asset`: `{ "kind": "native" }` for
     /// LEZ's native token, `{ "kind": "token", "definition": … }` for a token.
-    fn get(&mut self, kind: String, id: u64) -> String;
+    fn get(&self, kind: String, id: u64) -> String;
     /// Every record of `kind` (as `get` names it), in id order: one LEZ read
     /// per id the bridge gave out.
-    fn list(&mut self, kind: String) -> String;
+    fn list(&self, kind: String) -> String;
     /// Every record of every kind: `{ market: […], vault: […], deposit: […],
     /// redemption: […], handover: […] }`, each in id order.
-    fn records(&mut self) -> String;
+    fn records(&self) -> String;
     /// Market `market`'s zXMR token: `{ market, name, definition (the token
     /// id), tokenProgram, ataProgram, supply, holder, holding, holdingExists,
     /// balance }`, for `holder` (hex) or, if empty, the configured account.
-    fn token(&mut self, market: u64, holder: String) -> String;
+    fn token(&self, market: u64, holder: String) -> String;
     /// Collateral `index` of market `market`: `{ market, index, asset
     /// ({ kind: "native" } or { kind: "token", definition }), holder,
     /// holding (a token's associated holding; null for the native token),
     /// balance, escrow (the market's), escrowBalance }`, for `holder` (hex)
     /// or, if empty, the configured account. The native token's balances
     /// are `lez_core`'s `get_balance`.
-    fn collateral(&mut self, market: u64, index: u64, holder: String) -> String;
+    fn collateral(&self, market: u64, index: u64, holder: String) -> String;
 
     /// The price feeds (`oracle.rs`): every feed of the price-feed program
     /// (`feedProgram`, else the one deployed here): `{ program, account, now,
@@ -184,7 +208,7 @@ pub trait ZxmrModule: Send + 'static {
     /// configuredPrice, keepFresh, refreshAfterMs }] }`, times in
     /// milliseconds. **The manual feed is testnet only**: its prices are
     /// typed in by its poster, not taken from a market.
-    fn oracle_status(&mut self) -> String;
+    fn oracle_status(&self) -> String;
     /// Relay · Headers (`headers_store.rs`, `headers.rs`). `headers_view(env)` asks for
     /// the list of heights and answers with the rows to draw: Monero's blocks beside what
     /// the attestation holds, every word of each row's state, from what this module has read
@@ -198,16 +222,16 @@ pub trait ZxmrModule: Send + 'static {
     /// `headers_times(now, items)`: `[{ at, tense: past | future }]` as
     /// texts, a time that has happened never "in". `headers_push_text(env)`:
     /// what the push button and the lines under it say.
-    fn headers_view(&mut self, env_json: String) -> String;
-    fn headers_times(&mut self, now: u64, items_json: String) -> String;
-    fn headers_push_text(&mut self, env_json: String) -> String;
+    fn headers_view(&self, env_json: String) -> String;
+    fn headers_times(&self, now: u64, items_json: String) -> String;
+    fn headers_push_text(&self, env_json: String) -> String;
     /// Answering disputes (`answers.rs`), pure like the rest of
     /// `headers_*`: `headers_answers(env)` is what Relay says about who
     /// answers the disputes of the account's headers and challenges
     /// (`monero_attestation_module`'s `autoDefend`, `awaiting`): the Respond
     /// buttons' words, the line that tells the person an answer is due, the
     /// toggle's confirmation and every sentence that depends on it.
-    fn headers_answers(&mut self, env_json: String) -> String;
+    fn headers_answers(&self, env_json: String) -> String;
     /// Relay · Headers' "Push a false header" (`forge.rs`), for playing with
     /// the fraud-proof protocol on a devnet or testnet. `forge_status()`: a
     /// read, `{ hidden (mainnet: the page shows nothing), available, code,
@@ -217,41 +241,42 @@ pub trait ZxmrModule: Send + 'static {
     /// new throwaway relayer account that the configured account funds (never
     /// the person's own relayer account), refused on mainnet and on an
     /// attestation that is not `FraudProof`; returns `{ forger, height,
-    /// claim, windowEndsAt, funded, text, … }`. Takes about a minute.
-    fn forge_status(&mut self) -> String;
-    fn forge_header(&mut self) -> String;
+    /// claim, windowEndsAt, funded, text, … }`. A job (it takes about a
+    /// minute); its result is that.
+    fn forge_status(&self) -> String;
+    fn forge_header(&self) -> String;
     /// **Testnet only.** Create the configured account's feed of XMR in
     /// `quote` (`native` for LEZ's native token, else a token definition,
-    /// hex) on the price-feed program, with no price yet. Returns the feed,
-    /// as `oracle_status` lists it.
-    fn feed_create(&mut self, quote: String) -> String;
+    /// hex) on the price-feed program, with no price yet. A job; its result is
+    /// the feed, as `oracle_status` lists it.
+    fn feed_create(&self, quote: String) -> String;
     /// **Testnet only.** Post `price` (a decimal string: base units of the
     /// feed's quote token per XMR) to the feed `feed` (hex), whose poster
-    /// must be the configured account. Returns `{ feed, price }`.
-    fn feed_post(&mut self, feed: String, price: String) -> String;
+    /// must be the configured account. A job; its result is `{ feed, price }`.
+    fn feed_post(&self, feed: String, price: String) -> String;
     /// **Testnet only.** Keep the feed `feed` fresh: the module posts `price`
     /// (a decimal string; empty for the one configured, else the one on LEZ)
     /// again before it goes stale, and saves it in the config's `oracle`.
     /// Turns `oracle.auto` on. Returns `oracle_status()`. The module signs by
     /// itself while it is on, as a hot account does.
-    fn oracle_keep_fresh(&mut self, feed: String, price: String) -> String;
+    fn oracle_keep_fresh(&self, feed: String, price: String) -> String;
     /// **Testnet only.** Stop keeping the feed `feed` fresh: forget its price
     /// in the config's `oracle`; the last one turns `oracle.auto` off.
     /// Returns `oracle_status()`.
-    fn oracle_stop_keeping(&mut self, feed: String) -> String;
+    fn oracle_stop_keeping(&self, feed: String) -> String;
     /// What the token `token` is (`native`, or a token definition, hex):
     /// `{ id, asset, exists, name, decimals (9 for the native token; null
     /// for a token, whose definition has none), totalSupply, authority, error
     /// }`. `exists` is false, with `error` saying why, when the account holds
     /// no token definition. Names are display only: tokens are told apart by
     /// id.
-    fn token_info(&mut self, token: String) -> String;
+    fn token_info(&self, token: String) -> String;
     /// Whether the feed `feed` (hex) can price the collateral `token`
     /// (`native` or a definition, hex) in a market: `{ ok, code (ok |
     /// no_feed_program | not_found | not_a_price_account | not_xmr |
     /// wrong_quote), reason, feed }`, compared by asset id. A missing or
     /// stale price is shown in `feed`, not refused.
-    fn feed_check(&mut self, feed: String, token: String) -> String;
+    fn feed_check(&self, feed: String, token: String) -> String;
     /// Which programs are deployed, and what starts them: `{ ready: { ok,
     /// reason }, account, programs: [{ name (zxmr | attestation | token |
     /// ata | feed), label, state (not_deployed | deploying | interrupted | failed |
@@ -263,7 +288,7 @@ pub trait ZxmrModule: Send + 'static {
     /// deployed (a header on the program's account) and whether it is the
     /// image id this module expects; deploys are this module's own record
     /// (`deploy.json`).
-    fn deploy_status(&mut self) -> String;
+    fn deploy_status(&self) -> String;
     /// Deploy `program` (`zxmr`, `attestation`, `token`, `ata` or `feed`) from the
     /// RISC Zero program binary at `path` (a file on this machine), immutable,
     /// paid by the configured account: the module makes the program's accounts
@@ -272,23 +297,24 @@ pub trait ZxmrModule: Send + 'static {
     /// `deploying`, then `deployed` with the program's id. Refused while
     /// another upload runs and for a program that is deployed. A deploy that
     /// stopped (`failed`, `interrupted`) is made again with new accounts.
-    /// Returns `{ program, header, segments }`.
-    fn deploy(&mut self, program: String, path: String) -> String;
+    /// Returns `{ program, header, segments }`: the accounts are made before it
+    /// answers (local to the wallet), the upload is the background's.
+    fn deploy(&self, program: String, path: String) -> String;
     /// Start the configured bridge, once: the configured account becomes its
     /// admin. `token` and `ata` (hex) name the token programs it calls; empty
     /// takes the ones this module deployed. Refused until the program passes
-    /// its check, as every send is.
-    fn initialize(&mut self, token: String, ata: String) -> String;
-    /// Create market `market`'s zXMR token, before the market is opened.
-    /// Returns `{ market, definition, holding, tokenProgram }`.
-    fn create_token(&mut self, market: u64) -> String;
+    /// its check, as every send is. A job; its result is null.
+    fn initialize(&self, token: String, ata: String) -> String;
+    /// Create market `market`'s zXMR token, before the market is opened. A
+    /// job; its result is `{ market, definition, holding, tokenProgram }`.
+    fn create_token(&self, market: u64) -> String;
 
     /// The curator's logic (`curate/`), which the view only shows: the labels,
     /// help and kinds of a market's parameters (`params`: `[{ group, items:
     /// [{ key, label, kind, unit?, suffix, help, default }] }]`), the
     /// wizard's constants (`wizardSteps`, `networks`, `wizardRatios`) and
     /// `maxCollaterals`. The same for every call.
-    fn curate_meta(&mut self) -> String;
+    fn curate_meta(&self) -> String;
     /// One market's derived state for the curator's pages, from the records
     /// last read (`records`): parameter texts, pending changes in words,
     /// health, operators, applicants, each active vault's next duty and which
@@ -296,7 +322,7 @@ pub trait ZxmrModule: Send + 'static {
     /// meta, oracle }` (the program's clock in ms, account names, tokens'
     /// symbols and decimals by id, `oracle_status`'s answer). Shapes:
     /// `curate/view.rs`.
-    fn curate_view(&mut self, market: u64, env_json: String) -> String;
+    fn curate_view(&self, market: u64, env_json: String) -> String;
     /// A curator's instruction built from `args_json`, or why not:
     /// `{ instruction (exactly what `submit` takes), pretty, mode (now |
     /// timelock), title, summary, effect, caveats, createToken? }` or `{
@@ -307,13 +333,13 @@ pub trait ZxmrModule: Send + 'static {
     /// `cancel` `{id}`, `execute` `{id}`, `flag` `{vault}`, `liquidate`
     /// `{vault}`, `liquidate_exited` `{vault}`. Amounts are text as typed. Built
     /// from the records last read; nothing is sent.
-    fn curate_plan(&mut self, action: String, market: u64, args_json: String, env_json: String) -> String;
+    fn curate_plan(&self, action: String, market: u64, args_json: String, env_json: String) -> String;
     /// The Open a market wizard's rules on a draft: each step's problems, what
     /// the draft comes to in words and, when asked and the draft is complete,
     /// the OpenMarket plan. Request and answer: `curate/wizard.rs`.
-    fn curate_wizard(&mut self, request_json: String, env_json: String) -> String;
+    fn curate_wizard(&self, request_json: String, env_json: String) -> String;
 
-    fn on_context_ready(&mut self, _ctx: &RustModuleContext) {}
+    fn on_context_ready(&self, _ctx: &RustModuleContext) {}
 }
 
 include!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/provider_gen.rs"));
@@ -530,11 +556,9 @@ const LEZ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 /// by one, each waited for.
 const UPLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
 
-/// `lez_core`. `refuse`: why nothing may be sent (the zXMR program failed
-/// its check), if so.
-struct LezClient {
-    refuse: Option<String>,
-}
+/// `lez_core`. Whether a send is allowed and whether LEZ may be read are the
+/// service's (`service::Guarded`).
+struct LezClient;
 
 impl Lez for LezClient {
     fn send(
@@ -545,9 +569,6 @@ impl Lez for LezClient {
         message: Vec<u8>,
         actor_programs: Vec<String>,
     ) -> Result<Value> {
-        if let Some(why) = &self.refuse {
-            return Err(format!("refused: {why}"));
-        }
         // The first funded signer pays, with the wallet's default fees. The
         // wallet simulates the transaction first and refuses one that would
         // revert; it answers `{ success, tx_hash, error, … }` once the
@@ -570,9 +591,6 @@ impl Lez for LezClient {
     }
 
     fn transfer(&self, from: &str, to: &str, amount: u128) -> Result<()> {
-        if let Some(why) = &self.refuse {
-            return Err(format!("refused: {why}"));
-        }
         // The wallet's own native transfer: it knows `to` may be a new
         // account of its own and attaches what admits it.
         let r = modules()
@@ -685,92 +703,17 @@ fn unwrap_ok(s: &str) -> Result<Value> {
     }
 }
 
-fn ok(result: Value) -> String {
-    json!({ "ok": true, "result": result }).to_string()
-}
-
-fn err(msg: impl std::fmt::Display) -> String {
-    json!({ "ok": false, "error": msg.to_string() }).to_string()
-}
-
-fn reply<T: serde::Serialize>(r: Result<T>) -> String {
-    match r.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())) {
-        Ok(v) => ok(v),
-        Err(e) => err(e),
-    }
-}
-
-fn parse_json(s: &str) -> Result<Value> {
-    serde_json::from_str(s).map_err(|e| format!("not JSON: {e}"))
-}
-
-fn reply_value(r: Result<Value>) -> String {
-    match r {
-        Ok(v) => ok(v),
-        Err(e) => err(e),
-    }
-}
-
-fn opt(s: &str) -> Option<&str> {
-    (!s.is_empty()).then_some(s)
-}
-
-/// The deploys: each program's accounts (`deploy.json`) and the upload that
-/// is running, if any.
-#[derive(Default)]
-struct DeployState {
-    records: deploy::Records,
-    running: Option<deploy::Program>,
-    path: Option<PathBuf>,
-    /// The last status read from LEZ: `lez_core` serves nothing else while
-    /// it uploads a program, so a status asked for then is this one, with
-    /// the upload marked.
-    last: Option<Value>,
-}
-
-impl DeployState {
-    fn save(&self) {
-        if let Some(path) = &self.path {
-            let json = serde_json::to_string_pretty(&self.records).expect("serializable");
-            if let Err(e) = std::fs::write(path, json) {
-                eprintln!("zxmr_module: cannot save {}: {e}", path.display());
-            }
-        }
-    }
-}
-
-#[derive(Default)]
-struct ZxmrModuleImpl {
-    config: Config,
-    path: Option<PathBuf>,
-    /// The zXMR program's check, for the config it was made under.
-    check: std::sync::Arc<std::sync::Mutex<Option<ProgramCheck>>>,
-    /// The config as the oracle's worker reads it.
-    shared: std::sync::Arc<std::sync::Mutex<Config>>,
-    /// The oracle's worker runs.
-    worker: bool,
-    deploys: Arc<Mutex<DeployState>>,
-    /// What Relay · Headers has read, and its worker runs.
-    headers: Arc<Mutex<headers_store::Store>>,
-    headers_worker: bool,
-    /// The records `records` read last, as [`curate`] reads them: the
-    /// curator's calls work on what the view shows. Dropped when something is
-    /// sent; read again when a call finds none.
-    curate_records: Arc<Mutex<Option<Arc<curate::model::Records>>>>,
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-}
+/// How long `monero_attestation_module` may take to answer a read of what it
+/// is set to and what it checked: a status asked for often must not wait for
+/// a module that is busy (the headers it relays, a push).
+const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// `monero_attestation_module`'s `method`, called by name (a module built
 /// before it has the call answers with an error).
 fn attestation_call(method: &str) -> Result<Value> {
     let v = logos_rust_sdk::LogosModuleSDK::new()
         .plugin("monero_attestation_module")
-        .call_json_with_timeout(method, &Value::Array(Vec::new()), CHAIN_TIMEOUT)
+        .call_json_with_timeout(method, &Value::Array(Vec::new()), PROBE_TIMEOUT)
         .map_err(|e| format!("monero_attestation_module: {e}"))?;
     match v {
         Value::String(s) => unwrap_ok(&s).map_err(|e| format!("monero_attestation_module: {e}")),
@@ -856,7 +799,7 @@ const HEADERS_IDLE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Relay · Headers' worker: reads what the store lacks, one read at a time, as long as the module
 /// runs (headers_store.rs says what and how often).
-fn spawn_headers(store: Arc<Mutex<headers_store::Store>>) {
+fn spawn_headers(store: Arc<std::sync::Mutex<headers_store::Store>>) {
     std::thread::spawn(move || {
         let source = HeadersSource::default();
         loop {
@@ -871,493 +814,92 @@ fn attestation_check() -> Result<Value> {
     attestation_call("program_check")
 }
 
-/// The zXMR program's check: the kept one in `slot` if it is for `config` and
-/// settled, else a new one. None without a program configured.
-fn ensure_check(config: &Config, slot: &std::sync::Mutex<Option<ProgramCheck>>) -> Option<ProgramCheck> {
-    if config.program_id.is_empty() {
-        return None;
+/// The calls' outside world, as the Logos modules.
+struct Real;
+
+impl Backends for Real {
+    type C = ChainClient;
+    type W = WalletClient;
+    type L = LezClient;
+
+    fn chain(&self) -> ChainClient {
+        ChainClient
     }
-    let mut slot = slot.lock().ok()?;
-    let program = crate::hash(&config.program_id).ok()?;
-    let c = match verify::kept_or_new(slot.as_ref(), &LezClient { refuse: None }, &program, config) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("zxmr_module: program check: {e}");
-            return None;
-        }
-    };
-    if slot.as_ref() != Some(&c) {
-        if !c.settled() {
-            eprintln!("zxmr_module: program not checked yet: {}", c.reason);
-        } else if c.ok {
-            eprintln!(
-                "zxmr_module: program {} verified: image id {} ({}), immutable {}{}",
-                c.program,
-                c.expected,
-                c.expected_from,
-                c.immutable.unwrap_or(false),
-                if c.allow_mutable { " (allowMutable: a devnet)" } else { "" }
-            );
-        } else {
-            eprintln!("zxmr_module: program refused: {}", c.reason);
-        }
+
+    fn wallet(&self, password: Option<String>) -> WalletClient {
+        WalletClient::new(password)
     }
-    *slot = Some(c.clone());
-    Some(c)
+
+    fn lez(&self) -> LezClient {
+        LezClient
+    }
+
+    fn attestation_call(&self, method: &str) -> Result<Value> {
+        attestation_call(method)
+    }
+
+    fn automation_grants(&self) -> Result<Vec<wallet::Grant>> {
+        automation_status()
+    }
 }
 
-/// The module's logic for `config`, which refuses every send until the zXMR
-/// program has passed its check (`check`).
-fn zxmr_for(
-    config: &Config,
-    check: &std::sync::Mutex<Option<ProgramCheck>>,
-    password: Option<String>,
-) -> Zxmr<ChainClient, WalletClient, LezClient> {
-    let refuse = match (config.program_id.is_empty(), ensure_check(config, check)) {
-        (true, _) => None,
-        (false, Some(c)) if c.ok => None,
-        (false, Some(c)) => Some(c.reason),
-        (false, None) => Some("the zXMR program is not checked yet".into()),
-    };
-    Zxmr { chain: ChainClient, wallet: WalletClient::new(password), lez: LezClient { refuse }, config: config.clone() }
+fn parse_json(s: &str) -> Result<Value> {
+    serde_json::from_str(s).map_err(|e| format!("not JSON: {e}"))
 }
 
-/// How often the oracle's worker looks at the feeds it keeps fresh. Prices
-/// are re-posted at half of `max_price_age` (an hour by default), so this is
-/// fine-grained enough.
-const ORACLE_TICK: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// The testnet oracle's worker: while `oracle.auto` is on, post the feeds
-/// that are due. It reads the config each tick, so a change in the app
-/// takes effect at once. It does nothing while the zXMR program is unchecked.
-fn spawn_oracle(
-    shared: std::sync::Arc<std::sync::Mutex<Config>>,
-    check: std::sync::Arc<std::sync::Mutex<Option<ProgramCheck>>>,
-) {
-    std::thread::spawn(move || {
-        // What the last tick said, so that a standing problem is said once.
-        let mut said = String::new();
-        loop {
-            std::thread::sleep(ORACLE_TICK);
-            let config = match shared.lock() {
-                Ok(c) => c.clone(),
-                Err(_) => return,
-            };
-            if !config.oracle.auto {
-                said.clear();
-                continue;
-            }
-            let line = match zxmr_for(&config, &check, None).oracle_refresh() {
-                Ok(posted) => {
-                    for p in &posted {
-                        match &p.error {
-                            None => eprintln!("zxmr_module: oracle posted {} to {}", p.price, hex::encode(p.feed)),
-                            Some(e) => eprintln!("zxmr_module: oracle: {}: {e}", hex::encode(p.feed)),
-                        }
-                    }
-                    posted.iter().filter_map(|p| p.error.clone()).collect::<Vec<_>>().join("; ")
-                }
-                Err(e) => {
-                    let line = format!("oracle: {e}");
-                    if line != said {
-                        eprintln!("zxmr_module: {line}");
-                    }
-                    line
-                }
-            };
-            said = line;
-        }
-    });
+/// The module: the service, and the contract mapped onto it.
+struct ZxmrModuleImpl {
+    svc: Service<Real>,
+    /// What Relay · Headers has read, and whether its worker runs.
+    headers: Arc<std::sync::Mutex<headers_store::Store>>,
+    headers_worker: AtomicBool,
 }
 
-impl ZxmrModuleImpl {
-    /// The zXMR program's check for the current config ([`ensure_check`]).
-    fn ensure_check(&self) -> Option<ProgramCheck> {
-        ensure_check(&self.config, &self.check)
-    }
-
-    /// The module's logic, on the config with the price-feed program filled
-    /// in from this module's deploy when the config names none.
-    fn zxmr(&self, password: Option<String>) -> Zxmr<ChainClient, WalletClient, LezClient> {
-        let mut z = zxmr_for(&self.config, &self.check, password);
-        if z.config.feed_program.is_empty() {
-            if let Some(a) = self.deploys.lock().ok().and_then(|d| deploy::account_of(&d.records, Program::Feed)) {
-                z.config.feed_program = hex::encode(a);
-            }
-        }
-        z
-    }
-
-    /// Keep a feed fresh (`keep`) or not, save the config (with the feed
-    /// program it used, for the worker), and answer with the oracle's status.
-    fn oracle_keep(&mut self, feed: &str, keep: bool, price: Option<u128>) -> Result<crate::oracle::OracleStatus> {
-        let feed = crate::hash(feed).map_err(|e| format!("feed: {e}"))?;
-        let z = self.zxmr(None);
-        let oracle = z.oracle_keep_fresh(&feed, keep, price)?;
-        self.keep_config(Config { oracle, feed_program: z.config.feed_program.clone(), ..self.config.clone() })?;
-        self.zxmr(None).oracle_status()
-    }
-
-    /// Keep the config: on disk, and for the oracle's worker.
-    fn keep_config(&mut self, config: Config) -> Result<()> {
-        if let Some(path) = &self.path {
-            std::fs::write(path, serde_json::to_string_pretty(&config).expect("serializable"))
-                .map_err(|e| format!("cannot save the config: {e}"))?;
-        }
-        if let Ok(mut shared) = self.shared.lock() {
-            *shared = config.clone();
-        }
-        self.config = config;
-        Ok(())
-    }
-
-    /// Each market against the attestation module's verified attestation.
-    fn market_checks(&self, verified: &Value) -> Result<Vec<MarketCheck>> {
-        let markets = self.zxmr(None).list_kind(Kind::Market)?.market;
-        Ok(markets
-            .iter()
-            .map(|m| verify::check_market(m.id, &m.source.program, &m.source.image_id, verified))
-            .collect())
-    }
-
-    /// Build an instruction and submit it.
-    fn send(&self, build: impl FnOnce(&Zxmr<ChainClient, WalletClient, LezClient>) -> Result<Instruction>) -> String {
-        self.send_with("", build)
-    }
-
-    /// [`Self::send`], with the wallet unlocked by `wallet_password` (if not empty).
-    fn send_with(
-        &self,
-        wallet_password: &str,
-        build: impl FnOnce(&Zxmr<ChainClient, WalletClient, LezClient>) -> Result<Instruction>,
-    ) -> String {
-        let z = self.zxmr(opt(wallet_password).map(str::to_owned));
-        let sent = reply(build(&z).and_then(|ix| z.submit(&ix)));
-        self.forget_records();
-        sent
-    }
-
-    /// `value` as the module writes records ([`view`]).
-    fn json<T: serde::Serialize + ?Sized>(&self, value: &T) -> Result<Value> {
-        view::to_json(value, self.config.address_network().ok())
-    }
-
-    /// The records the curator's calls work on: those `records` last read, or
-    /// read now.
-    fn curate_records(&self) -> Result<Arc<curate::model::Records>> {
-        let mut slot = self.curate_records.lock().map_err(|_| "records: busy".to_owned())?;
-        if let Some(r) = slot.as_ref() {
-            return Ok(Arc::clone(r));
-        }
-        let read = curate::model::Records::from_json(&self.json(&self.zxmr(None).records()?)?)?;
-        let read = Arc::new(read);
-        *slot = Some(Arc::clone(&read));
-        Ok(read)
-    }
-
-    /// What was sent changes the records: the next curator's call reads them.
-    fn forget_records(&self) {
-        if let Ok(mut slot) = self.curate_records.lock() {
-            *slot = None;
-        }
-    }
-
-    fn view_reply<T: serde::Serialize>(&self, r: Result<T>) -> String {
-        reply_value(r.and_then(|v| self.json(&v)))
-    }
-
-    fn get_record(&self, kind: &str, id: u64) -> Result<Value> {
-        let z = self.zxmr(None);
-        let records = match Kind::parse(kind)? {
-            Kind::Market => self.json(&z.list(&[id], |p, id| p.bridge.market(id).cloned())?)?,
-            Kind::Vault => self.json(&z.list(&[id], |p, id| p.bridge.vault(id).cloned())?)?,
-            Kind::Deposit => self.json(&z.list(&[id], |p, id| p.bridge.deposit(id).cloned())?)?,
-            Kind::Redemption => self.json(&z.list(&[id], |p, id| p.bridge.redemption(id).cloned())?)?,
-            Kind::Handover => self.json(&z.list(&[id], |p, id| p.bridge.handover(id).cloned())?)?,
-        };
-        Ok(records.get(0).cloned().unwrap_or(Value::Null))
-    }
-
-    /// The program the config names for `program`, and which image id it must
-    /// have.
-    fn known(
-        &self,
-        program: Program,
-        records: &deploy::Records,
-    ) -> Result<(Option<String>, Option<(String, &'static str)>)> {
-        Ok(match program {
-            Program::Zxmr => {
-                let (want, from) = verify::expected(&self.config)?;
-                (Some(self.config.program_id.clone()).filter(|p| !p.is_empty()), Some((hex::encode(want), from)))
-            }
-            Program::Attestation => {
-                let configured = attestation_call("get_config")
-                    .ok()
-                    .and_then(|c| c["attestation"].as_str().map(str::to_owned))
-                    .filter(|a| !a.is_empty());
-                // The module's check says which image id it expects, for the
-                // attestation it is pointed at.
-                let expected = attestation_check().ok().and_then(|c| {
-                    let same = c["program"]
-                        .as_str()
-                        .zip(configured.as_deref())
-                        .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
-                    let id = c["expected"].as_str()?;
-                    let from = if c["expectedFrom"] == "override" { "override" } else { "shipped" };
-                    same.then(|| (id.to_owned(), from))
-                });
-                let configured = configured.or_else(|| records.get("attestation").map(|r| r.header.clone()));
-                (configured, expected)
-            }
-            Program::Feed => {
-                let (want, from) = verify::feed_expected(&self.config)?;
-                let configured = Some(self.config.feed_program.clone())
-                    .filter(|p| !p.is_empty())
-                    .or_else(|| records.get("feed").map(|r| r.header.clone()));
-                (configured, Some((hex::encode(want), from)))
-            }
-            Program::Token | Program::Ata => {
-                // The bridge names its token programs once it is initialized.
-                let named = self
-                    .zxmr(None)
-                    .root()
-                    .ok()
-                    .map(|r| hex::encode(if program == Program::Token { r.tokens.token } else { r.tokens.ata }));
-                (named, None)
-            }
-        })
-    }
-
-    /// Whether `program`'s root account holds state, for the two programs
-    /// that have one.
-    fn is_initialized(&self, program: Program, account: Option<&str>) -> Option<bool> {
-        let id = crate::hash(account?).ok()?;
-        match program {
-            Program::Zxmr | Program::Attestation => {
-                let lez = LezClient { refuse: None };
-                let a = lez.account(&hex::encode(zxmr_program_types::state_account(&id))).ok()?;
-                let state = a["actor_states"]
-                    .as_array()?
-                    .iter()
-                    .find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&hex::encode(id))));
-                Some(state.is_some_and(|s| s["data"].as_str().is_some_and(|d| !d.is_empty())))
-            }
-            Program::Token | Program::Ata | Program::Feed => None,
-        }
-    }
-
-    fn deploy_status_json(&self) -> Result<Value> {
-        {
-            let d = self.deploys.lock().map_err(|e| e.to_string())?;
-            if let Some(busy) = d.running {
-                return Ok(deploy::while_uploading(d.last.as_ref(), busy, &d.records, now_ms()));
-            }
-        }
-        let status = self.read_deploy_status()?;
-        self.deploys.lock().map_err(|e| e.to_string())?.last = Some(status.clone());
-        Ok(status)
-    }
-
-    fn read_deploy_status(&self) -> Result<Value> {
-        let lez = LezClient { refuse: None };
-        let ready = deploy::readiness(&self.config, &lez);
-        let (records, running) = {
-            let d = self.deploys.lock().map_err(|e| e.to_string())?;
-            (d.records.clone(), d.running)
-        };
-        let now = now_ms();
-        let mut programs = Vec::new();
-        for program in Program::ALL {
-            let (configured, expected) = self.known(program, &records)?;
-            let record = records.get(program.name());
-            let known = deploy::Known {
-                program,
-                initialized: None,
-                configured,
-                expected,
-                allow_mutable: self.config.allow_mutable && program == Program::Zxmr,
-                running: running == Some(program),
-                record,
-            };
-            let mut s = deploy::status(&lez, &known, now);
-            let initialized = self.is_initialized(program, s["program"].as_str());
-            s["initialized"] = initialized.map_or(Value::Null, Value::Bool);
-            programs.push(s);
-        }
-        Ok(json!({ "ready": ready, "account": self.config.account, "programs": programs }))
-    }
-
-    /// Make a program's accounts and upload it in the background.
-    fn start_deploy(&self, program: &str, path: &str) -> Result<Value> {
-        let program = Program::parse(program)?;
-        let ready = deploy::readiness(&self.config, &LezClient { refuse: None });
-        if !ready.ok {
-            return Err(ready.reason);
-        }
-        let payer = self.config.account.clone();
-        let (record, binary) = {
-            let mut d = self.deploys.lock().map_err(|e| e.to_string())?;
-            if let Some(busy) = d.running {
-                return Err(format!("{} is being deployed: one at a time", busy.name()));
-            }
-            let (record, binary) = deploy::prepare(&LezClient { refuse: None }, program, path, &d.records, now_ms())?;
-            d.records.insert(program.name().to_owned(), record.clone());
-            d.running = Some(program);
-            d.save();
-            (record, binary)
-        };
-        let summary = json!({ "program": program.name(), "header": record.header, "segments": record.segments.len() });
-        let deploys = Arc::clone(&self.deploys);
-        std::thread::spawn(move || {
-            eprintln!(
-                "zxmr_module: deploying {} at {} in {} segments",
-                program.name(),
-                record.header,
-                record.segments.len()
-            );
-            let outcome = LezClient { refuse: None }.upload(&record.header, &record.segments, &binary, &payer);
-            match &outcome {
-                Ok(()) => eprintln!("zxmr_module: deployed {} at {}", program.name(), record.header),
-                Err(e) => eprintln!("zxmr_module: deploying {} failed: {e}", program.name()),
-            }
-            let finished = deploy::finished(record, outcome, now_ms());
-            if let Ok(mut d) = deploys.lock() {
-                d.records.insert(program.name().to_owned(), finished);
-                d.running = None;
-                d.save();
-            }
-        });
-        Ok(summary)
-    }
-
-    fn instruction(&self, json: &str) -> Result<Instruction> {
-        crate::instruction_from_json(json, self.config.address_network()?)
+impl Default for ZxmrModuleImpl {
+    fn default() -> Self {
+        ZxmrModuleImpl { svc: Service::new(Real), headers: Arc::default(), headers_worker: AtomicBool::new(false) }
     }
 }
 
 impl ZxmrModule for ZxmrModuleImpl {
-    fn on_context_ready(&mut self, ctx: &RustModuleContext) {
-        let path = PathBuf::from(&ctx.instance_persistence_path).join("zxmr.json");
-        if let Some(c) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()) {
-            self.config = c;
-        }
-        self.path = Some(path);
-        if let Ok(mut shared) = self.shared.lock() {
-            *shared = self.config.clone();
-        }
-        let deploys = PathBuf::from(&ctx.instance_persistence_path).join("deploy.json");
-        if let Ok(mut d) = self.deploys.lock() {
-            if let Some(r) = std::fs::read_to_string(&deploys).ok().and_then(|s| serde_json::from_str(&s).ok()) {
-                d.records = r;
-            }
-            d.path = Some(deploys);
-        }
-        // The program's check, once LEZ answers (again on each call until
-        // it does).
-        self.ensure_check();
-        // Testnet only: the oracle posts prices by itself while `oracle.auto` is on.
-        if self.config.oracle.auto {
-            eprintln!(
-                "zxmr_module: account {} posts prices by itself (oracle.auto): a hot account, for a testnet only",
-                self.config.account
-            );
-        }
-        if !self.worker {
-            self.worker = true;
-            spawn_oracle(std::sync::Arc::clone(&self.shared), std::sync::Arc::clone(&self.check));
-        }
+    fn on_context_ready(&self, ctx: &RustModuleContext) {
+        self.svc.start(PathBuf::from(&ctx.instance_persistence_path));
     }
 
-    fn configure(&mut self, config_json: String) -> String {
-        let mut config: Config = match serde_json::from_str(&config_json) {
-            Ok(c) => c,
-            Err(e) => return err(format!("bad config: {e}")),
-        };
-        if let Err(e) = config.address_network().and(config.account_id()).and(config.oracle.check()) {
-            return err(e);
-        }
-        // A config that does not mention the oracle leaves it as it is.
-        let names_oracle = serde_json::from_str::<Value>(&config_json).is_ok_and(|v| v.get("oracle").is_some());
-        if !names_oracle {
-            config.oracle = self.config.oracle.clone();
-        }
-        if let Err(e) = self.keep_config(config) {
-            return err(e);
-        }
-        reply(Ok(self.ensure_check()))
+    fn configure(&self, config_json: String) -> String {
+        self.svc.configure(config_json)
     }
 
-    fn get_config(&mut self) -> String {
-        reply(Ok(&self.config))
+    fn get_config(&self) -> String {
+        self.svc.get_config()
     }
 
-    fn verification(&mut self) -> String {
-        let run = || -> Result<Value> {
-            let program = self.ensure_check();
-            let (attestation, error) = match attestation_check() {
-                Ok(v) => (v, None),
-                Err(e) => (Value::Null, Some(e)),
-            };
-            let markets =
-                if self.config.program_id.is_empty() { Vec::new() } else { self.market_checks(&attestation)? };
-            let mut v = json!({ "program": program, "attestation": attestation, "markets": markets });
-            if let Some(e) = error {
-                v["attestationError"] = Value::String(e);
-            }
-            Ok(v)
-        };
-        reply_value(run())
+    fn verification(&self) -> String {
+        self.svc.verification()
     }
 
-    fn wallet_support(&mut self) -> String {
-        ok(json!({
-            "viewKey": true,
-            "txKey": true,
-            "receivedOutputs": true,
-            "signedKeyImages": true,
-            "signWithSpendKey": true,
-            // Without the password, through monero_wallet_backend's automation
-            // when it has it (wallet_automation).
-            "backendAutomation": true,
-        }))
+    fn wallet_support(&self) -> String {
+        self.svc.wallet_support()
     }
 
-    fn wallet_automation(&mut self) -> String {
-        let status = match automation_status() {
-            Ok(grants) => grants,
-            Err(e) => {
-                return ok(json!({
-                    "available": false, "module": THIS_MODULE, "grants": [], "wallet": null, "error": e,
-                }))
-            }
-        };
-        let mine: Vec<&wallet::Grant> = wallet::grants_for(&status, THIS_MODULE);
-        let (chosen, error) = match wallet::duty_wallet(&status, THIS_MODULE) {
-            Ok(w) => (Value::String(w), Value::Null),
-            Err(e) => (Value::Null, Value::String(e)),
-        };
-        ok(json!({ "available": true, "module": THIS_MODULE, "grants": mine, "wallet": chosen, "error": error }))
+    fn wallet_automation(&self) -> String {
+        self.svc.wallet_automation()
     }
 
-    fn reserve_message(&mut self, market: u64) -> String {
-        reply(self.zxmr(None).reserve_text(market))
+    fn job_status(&self, job: u64) -> String {
+        self.svc.job_status(job)
     }
 
-    fn attestation_choice(&mut self, program: String, image_id: String, exposure_cap: String) -> String {
-        let run = || {
-            let program = crate::hash(&program).map_err(|e| format!("program: {e}"))?;
-            let image_id = crate::hash(&image_id).map_err(|e| format!("image id: {e}"))?;
-            let cap = match opt(&exposure_cap) {
-                Some(c) => Some(c.parse::<u128>().map_err(|e| format!("exposure cap: {e}"))?),
-                None => None,
-            };
-            self.zxmr(None).attestation_choice(&program, image_id, cap)
-        };
-        reply(run())
+    fn reserve_message(&self, market: u64) -> String {
+        self.svc.reserve_message(market)
+    }
+
+    fn attestation_choice(&self, program: String, image_id: String, exposure_cap: String) -> String {
+        self.svc.attestation_choice(program, image_id, exposure_cap)
     }
 
     fn register_vault(
-        &mut self,
+        &self,
         market: u64,
         collateral_index: u64,
         reserve: String,
@@ -1365,246 +907,167 @@ impl ZxmrModule for ZxmrModuleImpl {
         terms_json: String,
         wallet_password: String,
     ) -> String {
-        self.send_with(&wallet_password, |z| {
-            let index = u16::try_from(collateral_index).map_err(|_| "collateral index out of range")?;
-            let collateral: u128 = collateral.parse().map_err(|e| format!("collateral: {e}"))?;
-            let terms: DepositTerms = serde_json::from_str(&terms_json).map_err(|e| format!("terms: {e}"))?;
-            z.register_vault(market, index, &reserve, collateral, terms)
-        })
+        self.svc.register_vault(market, collateral_index, reserve, collateral, terms_json, wallet_password)
     }
 
     fn prove_deposit(
-        &mut self,
+        &self,
         deposit: u64,
         txid: String,
         reserve: String,
         tx_key: String,
         wallet_password: String,
     ) -> String {
-        self.send_with(&wallet_password, |z| z.prove_deposit(deposit, &txid, &reserve, opt(&tx_key)))
+        self.svc.prove_deposit(deposit, txid, reserve, tx_key, wallet_password)
     }
 
-    fn register_deposit_key_image(&mut self, deposit: u64, wallet_password: String) -> String {
-        self.send_with(&wallet_password, |z| z.register_deposit_key_image(deposit))
+    fn register_deposit_key_image(&self, deposit: u64, wallet_password: String) -> String {
+        self.svc.register_deposit_key_image(deposit, wallet_password)
     }
 
-    fn register_handover_key_image(&mut self, handover: u64, wallet_password: String) -> String {
-        self.send_with(&wallet_password, |z| z.register_handover_key_image(handover))
+    fn register_handover_key_image(&self, handover: u64, wallet_password: String) -> String {
+        self.svc.register_handover_key_image(handover, wallet_password)
     }
 
     fn justify_spend(
-        &mut self,
+        &self,
         vault: u64,
         txid: String,
         payments_json: String,
         tx_key: String,
         wallet_password: String,
     ) -> String {
-        let z = self.zxmr(opt(&wallet_password).map(str::to_owned));
-        let run = || {
-            let payments: Vec<Payment> = serde_json::from_str(&payments_json).map_err(|e| format!("payments: {e}"))?;
-            z.submit_all(&z.justify_spend(vault, &txid, &payments, opt(&tx_key))?)
-        };
-        reply(run())
+        self.svc.justify_spend(vault, txid, payments_json, tx_key, wallet_password)
     }
 
-    fn report_spend(&mut self, vault: u64, txid: String) -> String {
-        self.send(|z| z.report_spend(vault, &txid))
+    fn report_spend(&self, vault: u64, txid: String) -> String {
+        self.svc.report_spend(vault, txid)
     }
 
-    fn submit(&mut self, instruction_json: String) -> String {
-        let ix = self.instruction(&instruction_json);
-        self.send(|_| ix)
+    fn submit(&self, instruction_json: String) -> String {
+        self.svc.submit(instruction_json)
     }
 
-    fn encode(&mut self, instruction_json: String) -> String {
-        let ix = self.instruction(&instruction_json);
-        reply(ix.and_then(|ix| borsh::to_vec(&ix).map(hex::encode).map_err(|e| e.to_string())))
+    fn encode(&self, instruction_json: String) -> String {
+        self.svc.encode(instruction_json)
     }
 
-    fn state(&mut self) -> String {
-        self.view_reply(self.zxmr(None).root().map(|r| r.head))
+    fn state(&self) -> String {
+        self.svc.state()
     }
 
-    fn get(&mut self, kind: String, id: u64) -> String {
-        reply_value(self.get_record(&kind, id))
+    fn get(&self, kind: String, id: u64) -> String {
+        self.svc.get(kind, id)
     }
 
-    fn list(&mut self, kind: String) -> String {
-        let run = || {
-            let kind = Kind::parse(&kind)?;
-            let all = self.json(&self.zxmr(None).list_kind(kind)?)?;
-            Ok(all[kind.name()].clone())
-        };
-        reply_value(run())
+    fn list(&self, kind: String) -> String {
+        self.svc.list(kind)
     }
 
-    fn records(&mut self) -> String {
+    fn records(&self) -> String {
+        self.svc.records()
+    }
+
+    fn token(&self, market: u64, holder: String) -> String {
+        self.svc.token(market, holder)
+    }
+
+    fn deploy_status(&self) -> String {
+        self.svc.deploy_status()
+    }
+
+    fn deploy(&self, program: String, path: String) -> String {
+        self.svc.deploy(program, path)
+    }
+
+    fn initialize(&self, token: String, ata: String) -> String {
+        self.svc.initialize(token, ata)
+    }
+
+    fn create_token(&self, market: u64) -> String {
+        self.svc.create_token(market)
+    }
+
+    fn collateral(&self, market: u64, index: u64, holder: String) -> String {
+        self.svc.collateral(market, index, holder)
+    }
+
+    fn oracle_status(&self) -> String {
+        self.svc.oracle_status()
+    }
+
+    fn headers_view(&self, env_json: String) -> String {
         let run = || -> Result<Value> {
-            let json = self.json(&self.zxmr(None).records()?)?;
-            // What the view shows is what the curator's calls work on.
-            if let (Ok(records), Ok(mut slot)) = (curate::model::Records::from_json(&json), self.curate_records.lock())
-            {
-                *slot = Some(Arc::new(records));
-            }
-            Ok(json)
-        };
-        reply_value(run())
-    }
-
-    fn token(&mut self, market: u64, holder: String) -> String {
-        let run = || {
-            let holder = opt(&holder).map(|h| crate::hash(h).map_err(|e| format!("holder: {e}"))).transpose()?;
-            self.zxmr(None).token(market, holder)
-        };
-        self.view_reply(run())
-    }
-
-    fn deploy_status(&mut self) -> String {
-        reply_value(self.deploy_status_json())
-    }
-
-    fn deploy(&mut self, program: String, path: String) -> String {
-        reply_value(self.start_deploy(&program, &path))
-    }
-
-    fn initialize(&mut self, token: String, ata: String) -> String {
-        let run = || {
-            let from = |given: &str, program: Program| -> Result<[u8; 32]> {
-                match opt(given) {
-                    Some(h) => crate::hash(h).map_err(|e| format!("{}: {e}", program.name())),
-                    None => self
-                        .deploys
-                        .lock()
-                        .map_err(|e| e.to_string())
-                        .map(|d| deploy::account_of(&d.records, program))?
-                        .ok_or_else(|| format!("no {} program is deployed here: give its id", program.name())),
-                }
-            };
-            let tokens = TokenPrograms { token: from(&token, Program::Token)?, ata: from(&ata, Program::Ata)? };
-            self.zxmr(None).initialize(tokens)
-        };
-        reply(run())
-    }
-
-    fn create_token(&mut self, market: u64) -> String {
-        reply_value(self.zxmr(None).create_token(market))
-    }
-
-    fn collateral(&mut self, market: u64, index: u64, holder: String) -> String {
-        let run = || {
-            let holder = opt(&holder).map(|h| crate::hash(h).map_err(|e| format!("holder: {e}"))).transpose()?;
-            let index = u16::try_from(index).map_err(|_| format!("no collateral {index}"))?;
-            self.zxmr(None).collateral(market, index, holder)
-        };
-        self.view_reply(run())
-    }
-
-    fn oracle_status(&mut self) -> String {
-        self.view_reply(self.zxmr(None).oracle_status())
-    }
-
-    fn headers_view(&mut self, env_json: String) -> String {
-        let mut run = || -> Result<Value> {
             let env = parse_json(&env_json)?;
-            if !self.headers_worker {
-                self.headers_worker = true;
+            if !self.headers_worker.swap(true, Ordering::SeqCst) {
                 spawn_headers(Arc::clone(&self.headers));
             }
+            // The store is locked to read what it holds, never while the worker reads.
             self.headers.lock().map_err(|e| e.to_string())?.view(&env, now_ms())
         };
         reply_value(run())
     }
 
-    fn headers_times(&mut self, now: u64, items_json: String) -> String {
+    fn headers_times(&self, now: u64, items_json: String) -> String {
         reply_value(parse_json(&items_json).and_then(|i| crate::headers::times(now, &i)))
     }
 
-    fn headers_push_text(&mut self, env_json: String) -> String {
+    fn headers_push_text(&self, env_json: String) -> String {
         reply_value(parse_json(&env_json).and_then(|e| crate::headers::push_text(&e)))
     }
 
-    fn headers_answers(&mut self, env_json: String) -> String {
+    fn headers_answers(&self, env_json: String) -> String {
         reply_value(parse_json(&env_json).and_then(|e| crate::answers::view(&e)))
     }
 
-    fn forge_status(&mut self) -> String {
-        ok(crate::forge::status(&ChainClient, &LezClient { refuse: None }, &self.config))
+    fn forge_status(&self) -> String {
+        self.svc.forge_status()
     }
 
-    fn forge_header(&mut self) -> String {
-        reply_value(crate::forge::forge(&ChainClient, &LezClient { refuse: None }, &self.config))
+    fn forge_header(&self) -> String {
+        self.svc.forge_header()
     }
 
-    fn feed_create(&mut self, quote: String) -> String {
-        let run = || self.zxmr(None).feed_create(crate::oracle::parse_asset(&quote)?);
-        self.view_reply(run())
+    fn feed_create(&self, quote: String) -> String {
+        self.svc.feed_create(quote)
     }
 
-    fn feed_post(&mut self, feed: String, price: String) -> String {
-        let run = || {
-            let feed = crate::hash(&feed).map_err(|e| format!("feed: {e}"))?;
-            let price: u128 = price.trim().parse().map_err(|e| format!("price: {e}"))?;
-            self.zxmr(None).feed_post(&feed, price)
-        };
-        self.view_reply(run())
+    fn feed_post(&self, feed: String, price: String) -> String {
+        self.svc.feed_post(feed, price)
     }
 
-    fn oracle_keep_fresh(&mut self, feed: String, price: String) -> String {
-        let price = opt(price.trim()).map(|p| p.parse::<u128>().map_err(|e| format!("price: {e}"))).transpose();
-        let r = price.and_then(|price| self.oracle_keep(&feed, true, price));
-        self.view_reply(r)
+    fn oracle_keep_fresh(&self, feed: String, price: String) -> String {
+        self.svc.oracle_keep_fresh(feed, price)
     }
 
-    fn oracle_stop_keeping(&mut self, feed: String) -> String {
-        let r = self.oracle_keep(&feed, false, None);
-        self.view_reply(r)
+    fn oracle_stop_keeping(&self, feed: String) -> String {
+        self.svc.oracle_stop_keeping(feed)
     }
 
-    fn token_info(&mut self, token: String) -> String {
-        let run = || self.zxmr(None).token_info(crate::oracle::parse_asset(&token)?);
-        self.view_reply(run())
+    fn token_info(&self, token: String) -> String {
+        self.svc.token_info(token)
     }
 
-    fn feed_check(&mut self, feed: String, token: String) -> String {
-        let run = || {
-            let feed = crate::hash(&feed).map_err(|e| format!("feed: {e}"))?;
-            self.zxmr(None).feed_check(&feed, &crate::oracle::parse_asset(&token)?)
-        };
-        self.view_reply(run())
+    fn feed_check(&self, feed: String, token: String) -> String {
+        self.svc.feed_check(feed, token)
     }
 
-    fn curate_meta(&mut self) -> String {
-        ok(curate::meta())
+    fn curate_meta(&self) -> String {
+        ok(crate::curate::meta())
     }
 
-    fn curate_view(&mut self, market: u64, env_json: String) -> String {
-        let run = || -> Result<Value> {
-            let env = curate::model::Env::from_json(&env_json)?;
-            let records = self.curate_records()?;
-            curate::view(&records, market, &env)
-        };
-        reply_value(run())
+    fn curate_view(&self, market: u64, env_json: String) -> String {
+        self.svc.curate_view(market, env_json)
     }
 
-    fn curate_plan(&mut self, action: String, market: u64, args_json: String, env_json: String) -> String {
-        let run = || -> Result<Value> {
-            let args: Value = if args_json.trim().is_empty() {
-                Value::Null
-            } else {
-                serde_json::from_str(&args_json).map_err(|e| format!("args: {e}"))?
-            };
-            let env = curate::model::Env::from_json(&env_json)?;
-            let records = self.curate_records()?;
-            Ok(curate::plan(&records, &action, market, &args, &env))
-        };
-        reply_value(run())
+    fn curate_plan(&self, action: String, market: u64, args_json: String, env_json: String) -> String {
+        self.svc.curate_plan(action, market, args_json, env_json)
     }
 
-    fn curate_wizard(&mut self, request_json: String, env_json: String) -> String {
+    fn curate_wizard(&self, request_json: String, env_json: String) -> String {
         let run = || -> Result<Value> {
             let request: Value = serde_json::from_str(&request_json).map_err(|e| format!("request: {e}"))?;
-            curate::wizard(&request, &curate::model::Env::from_json(&env_json)?)
+            crate::curate::wizard(&request, &crate::curate::model::Env::from_json(&env_json)?)
         };
         reply_value(run())
     }

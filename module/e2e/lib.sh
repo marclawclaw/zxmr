@@ -37,7 +37,32 @@ check() { # check <what> <json> <python condition on r>
 }
 
 # zxmr <method> [args...]: a zxmr_module result (`{ ok, result }` unwrapped).
-zxmr() { get "$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} call zxmr_module "$@")" 'r["result"]'; }
+# The calls that send are jobs (module/README.md, "Calls never block each
+# other"): they answer at once with the job, which is followed here with
+# job_status to its end, and the result is what the call returns.
+ZXMR_JOB_CALLS=" submit register_vault prove_deposit register_deposit_key_image register_handover_key_image justify_spend report_spend initialize create_token feed_create feed_post forge_header "
+zxmr() {
+  local started
+  started=$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} call zxmr_module "$@")
+  case "$ZXMR_JOB_CALLS" in
+    *" $1 "*) zxmr_job_result "$(get "$started" 'r["result"]["job"]')" ;;
+    *) get "$started" 'r["result"]' ;;
+  esac
+}
+
+# zxmr_job_result <job>: wait for the job to end; what it returned, or a failure with its error.
+zxmr_job_result() {
+  local s
+  for _ in $(seq "${JOB_WAIT:-1200}"); do
+    s=$(call zxmr_module job_status "$1")
+    case $(get "$s" 'r["result"]["state"]') in
+      done) get "$s" 'r["result"]["result"]'; return 0 ;;
+      failed) die "zxmr_module job $1 (${s:0:200}) failed: $(get "$s" 'r["result"]["error"]')" ;;
+    esac
+    sleep 1
+  done
+  die "zxmr_module job $1 did not end: $s"
+}
 
 # att <method> [args...]: a monero_attestation_module result, likewise.
 att() { get "$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} call monero_attestation_module "$@")" 'r["result"]'; }

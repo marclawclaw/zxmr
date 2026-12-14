@@ -114,12 +114,13 @@ their strings on the configured network. `u64`s stay numbers.
   txid)`, `relay(max_blocks)` and `submit_header(height)` are its calls. This
   module's own `evidence`, `checkpoint`, `relay` and `attestation` went with
   the move; it calls the other module's `evidence` for every proof it builds.
-* Operations that build evidence and submit: `register_vault`, `prove_deposit`,
+* Calls that send are **jobs** (below): `register_vault`, `prove_deposit`,
   `register_deposit_key_image`, `register_handover_key_image`, `justify_spend`
   (finds which output pays each listed redemption or handover; the rest must be
   change, proven with the reserve's view key; sent as `OpenJustification`, one
   `ClaimSpendOutput` per output, one `RegisterChangeKeyImage` per change
   output and `SettleJustification`, each under LEZ's cycle cap), `report_spend`.
+  They answer at once with the job; `job_status(job)` has what they return.
 * The curator's logic (`src/curate/`), which the Curate pages only show: `curate_meta()`
   (the parameters' labels, help and kinds and the wizard's constants),
   `curate_view(market, env)` (a market's parameters, pending changes, health,
@@ -158,11 +159,11 @@ their strings on the configured network. `u64`s stay numbers.
   changed and a RandomX hash of zero, which meets the difficulty and is not
   the block's hash. A watcher (`autoWatch`) lists it as `invalid_pow`, the
   person challenges it from Disputes, and the forger never answers: the
-  challenger wins by timeout. It is **refused on mainnet** (this module's
+  challenger wins by timeout. It is a job. It is **refused on mainnet** (this module's
   network or the attestation module's) and on an attestation that is not
   `FraudProof`, with the reason; it takes about a minute (a RandomX cache,
   the transfer and three transactions, each waited for), and a second call
-  while one runs is refused. It reads `monero_attestation_module`'s
+  while one is queued or runs is refused. It reads `monero_attestation_module`'s
   `get_config`, `program_check`, `height` and `block(height)`. Returns `{
   forger, height, claim, cacheClaim, blockHash, realBlockHash, claimedAt,
   windowEndsAt (the attestation's clock: open to challenges until then),
@@ -174,7 +175,7 @@ their strings on the configured network. `u64`s stay numbers.
   `ui/tests/fixtures/forge_calls.json` (`UPDATE_FORGE_FIXTURE=1`).
 * Anything else: `submit(instruction)` with a `zxmr_core::Instruction` as JSON
   (`{ "op": "request_redemption", "vault": 1, … }`), and `encode` for its bytes.
-  Each returns what the program returned (`{ "id": 3 }`, say). Instructions
+  The job's result is what the program returned (`{ "id": 3 }`, say). Instructions
   take what records give: bytes as hex or as arrays of numbers, an address as
   its string, any whole number as a decimal string (amounts above 2^53 should
   be).
@@ -207,6 +208,68 @@ their strings on the configured network. `u64`s stay numbers.
   read with `lez_core`'s `get_balance` (an account it cannot read falls back
   to its native token program state through `get_account_public`). The
   escrow is the market's (`program/README.md`, Tokens).
+
+## Calls never block each other
+
+**The rule: no call blocks another. What takes long runs as a job.** A caller
+that asks for a read gets its answer while a proof is being built, a
+transaction waits for its block, the oracle posts, a program uploads or
+another module is slow to answer.
+
+How the module keeps it (`rust-lib/src/service.rs`, `jobs.rs`; `glue.rs` only
+maps the contract onto them):
+
+* **Calls run concurrently.** `metadata.json` has `"concurrency": "multi"`
+  (and `max_workers`, 16): the host runs each call on a worker thread of a
+  pool instead of one after the other on the module's single event-loop
+  thread, which is how a module runs without it (every call waits for the one
+  before it, and `glue.rs`'s `&mut self` methods ran under one lock). Methods
+  take `&self` and the module is `Send + Sync`.
+* **Jobs.** A call that sends to LEZ, or builds a proof (the wallet, the
+  node, then the transaction and its block: seconds to minutes) is queued:
+  `submit`, `register_vault`, `prove_deposit`, `register_deposit_key_image`,
+  `register_handover_key_image`, `justify_spend`, `report_spend`, `initialize`,
+  `create_token`, `feed_create`, `feed_post` and `forge_header`. A call that
+  does not parse fails at once as before; otherwise it answers
+  `{ ok: true, result: <job> }` in milliseconds, and `job_status(job)` reads the job:
+  `{ job, kind, label, state (queued|running|done|failed), text, step, ahead,
+  queuedAt, startedAt, finishedAt, elapsedMs, result, error }`. `text` is the
+  sentence for the person ("Opening a vault: Asking the Monero wallet to
+  sign (4 s)", "Pushing a false header: Claiming the false header: Sending
+  the transaction to LEZ and waiting for its block (31 s)"); `result` is what
+  the call returned when it blocked; `error` is its error. One thread runs the
+  jobs in the order asked, the oracle's posts among them: they sign as one
+  LEZ account, whose nonce two concurrent sends would race. The last 64
+  finished jobs are kept; a job of before a restart is unknown, which
+  `job_status` says as an error. The wallet password a job was asked
+  with is held in memory until it ends, never in `job_status`.
+* **Locks guard state, never work.** `config`, the program's `check`, the
+  deploys' record and the curator's records are each locked to copy or store a
+  value, and released before LEZ, a module or the wallet is asked for
+  anything: the program's check reads its header with no lock held, a deploy
+  makes its accounts before it takes the lock to record them (it reserves the
+  upload first, so a second is refused meanwhile), a curator's read that began
+  before a send is not kept. No lock is held across a call to another module.
+* **The deploy upload** is a thread of its own (it can take minutes, and
+  `lez_core` serves nothing else while it runs). `deploy_status` answers from
+  the module's record meanwhile, and a read of LEZ fails at once with
+  `lez_busy: LEZ Core is uploading the <program> program ...` instead of
+  waiting for the end of the upload.
+* **Reads of other modules have a short patience** (15 s for what
+  `monero_attestation_module` is set to and checked: `verification`,
+  `deploy_status`, `forge_status`), so a busy attestation module (a long
+  `push_headers`) makes those reads fail, saying so, and never holds up the
+  module's other calls. The timeouts of the calls that build a proof are
+  longer: they are jobs.
+
+Where the rule stops: `lez_core` and the wallet modules serve one call at a
+time themselves, so a read that needs them waits behind the call they are
+serving (a transaction waiting for its block, a wallet sync); it waits on its
+own thread, and what does not need them (`get_config`, `job_status`, the
+`curate_*` and `headers_*` pure calls on the records last read,
+`wallet_support`, `encode`) answers at once. `rust-lib/src/service.rs`'s tests
+run the calls against a mock LEZ that stops answering, and fail if any call
+waits for another or for a lock.
 
 ## The wallet module's calls
 

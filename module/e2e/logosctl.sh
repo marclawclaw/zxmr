@@ -620,7 +620,12 @@ if [ "$LEZ" = 1 ]; then
   attested_to_node_tip
   placed=$(att place str: "$TXID")
   check "the attestation places the payment" "$placed" "r['height'] == $(get "$ev" 'r["height"]')"
-  check "deposit proven" "$(zxmr prove_deposit "$DEPOSIT" "$TXID" "$RESERVE" str: "$PW")" 'r is not None'
+  # A proof is a job: the call answers at once, and the module answers other calls while it runs.
+  started=$(call zxmr_module prove_deposit "$DEPOSIT" "$TXID" "$RESERVE" str: "$PW")
+  check "prove_deposit answers with a job" "$started" 'r["result"]["kind"] == "prove_deposit" and r["result"]["state"] in ("queued", "running", "done")'
+  check "a read answers while the proof runs" "$(zxmr get_config)" 'r["network"] == "regtest"'
+  check "job_status says what the job does" "$(call zxmr_module job_status "$(get "$started" 'r["result"]["job"]')")" 'r["result"]["text"] != ""'
+  check "deposit proven" "$(zxmr_job_result "$(get "$started" 'r["result"]["job"]')")" 'r is not None'
   PROVEN_AT=$(date +%s)
   check "the attestation places market 2's payment" "$(att place str: "$TXID2")" 'r["height"] > 0'
   before=$(get "$(zxmr collateral 2 0 str:)" 'r["escrowBalance"]')

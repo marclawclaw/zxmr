@@ -371,7 +371,10 @@ impl Drop for Running<'_> {
 /// attestation (a claim is open to challenges until `windowEndsAt`), what was
 /// paid into the account and a sentence for the page. Takes a minute: a
 /// RandomX cache, a funding transfer and three transactions, each waited for.
-pub fn forge(chain: &impl Chain, lez: &impl Lez, config: &Config) -> Result<Value> {
+///
+/// `step` is told the part it is at, in words (for the job that runs it).
+pub fn forge(chain: &impl Chain, lez: &impl Lez, config: &Config, step: &dyn Fn(&str)) -> Result<Value> {
+    step("Checking the attestation and Monero's block");
     let p = plan(chain, lez, config).map_err(|r| r.reason)?;
     let _running = Running::take(&RUNNING)?;
     let program = p.program;
@@ -394,6 +397,7 @@ pub fn forge(chain: &impl Chain, lez: &impl Lez, config: &Config) -> Result<Valu
 
     // The block's RandomX cache (seconds in a release build), before any
     // account is made or paid: a failure here costs nothing.
+    step("Computing the block's RandomX cache");
     let seed = seed(&p.seed_hash)?;
     let (true_r, steps) = true_hash(&seed, &forged.pow_blob);
     if true_r == [0; 32] {
@@ -402,6 +406,7 @@ pub fn forge(chain: &impl Chain, lez: &impl Lez, config: &Config) -> Result<Valu
 
     // The forger: a new account of the wallet, paid its stake and its fees,
     // then paying its own transactions. The wallet keeps its key.
+    step("Making the throwaway account and paying it");
     let forger_hex = lez.new_account()?;
     let forger = crate::hash(&forger_hex)?;
     lez.persist()?;
@@ -409,6 +414,7 @@ pub fn forge(chain: &impl Chain, lez: &impl Lez, config: &Config) -> Result<Valu
         .map_err(|e| format!("paying the throwaway account {}: {e}", short(&forger_hex)))?;
 
     let stage = |what: &str, e: String| format!("{what} (the throwaway account is {forger_hex}): {e}");
+    step("Staking the throwaway account");
     let now = lez.now_ms()?;
     let (out, claims) = dry(lez, &program, &p.head, |a| a.stake(&forger, now))?;
     out.map_err(|e| stage("the stake is refused", format!("{e:?}")))?;
@@ -416,6 +422,7 @@ pub fn forge(chain: &impl Chain, lez: &impl Lez, config: &Config) -> Result<Valu
         .map_err(|e| stage("staking failed", e))?;
 
     // Its cache claim of the seed: true (the dispute is over the hash part).
+    step("Claiming the block's RandomX cache");
     let work = CacheWork { key: seed.key, commit: seed.commit, steps: seed.steps };
     let now = lez.now_ms()?;
     let (out, claims) = dry(lez, &program, &p.head, |a| a.claim_cache(&forger, &work, &seed.programs, &RandomX, now))?;
@@ -424,6 +431,7 @@ pub fn forge(chain: &impl Chain, lez: &impl Lez, config: &Config) -> Result<Valu
     send(lez, &program, &forger, &m, false).map_err(|e| stage("the cache claim failed", e))?;
 
     // The false header claim: the true run's steps, a RandomX hash of zero.
+    step("Claiming the false header");
     let work = HeaderWork { r: [0; 32], steps, cache, parent: None };
     let now = lez.now_ms()?;
     let (out, claims) = dry(lez, &program, &p.head, |a| {
@@ -441,6 +449,7 @@ pub fn forge(chain: &impl Chain, lez: &impl Lez, config: &Config) -> Result<Valu
     };
     send(lez, &program, &forger, &m, false).map_err(|e| stage("the header claim failed", e))?;
 
+    step("Reading the claim back");
     let head = attestation_head(lez, &program, &config.account)?;
     let (height, _) = dry(lez, &program, &head, |a| a.fraud().pending_block(&forged.hash).map(|b| b.entry.height))?;
     let height = height.unwrap_or(p.block.height);
@@ -676,7 +685,7 @@ mod tests {
             assert_eq!(s["hidden"], true, "{mine}/{theirs}");
             assert_eq!(s["available"], false);
             assert_eq!(s["code"], "mainnet");
-            let e = forge(&world(theirs), &l, &config(mine)).unwrap_err();
+            let e = forge(&world(theirs), &l, &config(mine), &|_| {}).unwrap_err();
             assert!(e.contains("mainnet"), "{e}");
         }
         assert_eq!(*l.made.borrow(), 0, "no account was made");
@@ -691,7 +700,7 @@ mod tests {
         assert_eq!(s["available"], false);
         assert_eq!(s["code"], "not_fraud_proof");
         assert!(s["reason"].as_str().unwrap().contains("fraud proofs"));
-        let e = forge(&world("regtest"), &l, &config("regtest")).unwrap_err();
+        let e = forge(&world("regtest"), &l, &config("regtest"), &|_| {}).unwrap_err();
         assert!(e.contains("nothing to play with"), "{e}");
         assert_eq!(*l.made.borrow(), 0);
         assert!(l.sends.borrow().is_empty());
@@ -956,7 +965,7 @@ mod tests {
         assert_eq!(s["available"], true, "{s}");
         assert_eq!(s["height"], tip.height + 1);
 
-        let r = forge(&node, &sim, &config).unwrap();
+        let r = forge(&node, &sim, &config, &|_| {}).unwrap();
         let forger = crate::hash(r["forger"].as_str().unwrap()).unwrap();
         assert_ne!(forger, ME, "never the person's own account");
         assert_eq!(r["height"], tip.height + 1);

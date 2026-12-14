@@ -20,8 +20,8 @@
 //!   account's feed of XMR in a collateral token, and post to it;
 //! * [`OracleConfig`] (`oracle` in the module's config): with `auto` on, the
 //!   module posts a feed's configured price again before it goes stale
-//!   ([`Zxmr::oracle_refresh`], which the glue's worker calls every few
-//!   seconds); [`Zxmr::oracle_keep_fresh`] sets and clears one;
+//!   ([`Zxmr::oracle_refresh`], which the service's worker queues as a job
+//!   when a feed is due); [`Zxmr::oracle_keep_fresh`] sets and clears one;
 //! * [`Zxmr::token_info`] and [`Zxmr::feed_check`]: what a token is, and
 //!   whether a feed prices XMR in it, for the wizard's validation.
 //!
@@ -29,7 +29,6 @@
 //! token's), never by symbol: symbols are display only.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 use zxmr_core::{AccountId, CollateralAsset, CollateralIndex, Market, MarketId, MarketParams, NATIVE_TOKEN};
@@ -358,9 +357,6 @@ pub struct FeedCheck {
     pub feed: Option<Feed>,
 }
 
-/// One post at a time, whether it comes from a person or the worker.
-static SEND: Mutex<()> = Mutex::new(());
-
 /// The quote asset `s` names: `native` (or empty, or all zeros) for LEZ's
 /// native token, else a token definition as hex.
 pub fn parse_asset(s: &str) -> Result<AccountId> {
@@ -456,7 +452,6 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         }
         let root = state_account(&program);
         let create = FeedMessage::Create { creator: me, base: XMR_ASSET_ID, quote };
-        let _one = SEND.lock().unwrap_or_else(|e| e.into_inner());
         self.send(vec![(me, program, true), (root, program, false), (account, program, false)], &create)?;
         self.feed(&account)
     }
@@ -476,7 +471,6 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         let q = feed_types::price_of(price).ok_or("the price is too large")?;
         let now = self.lez.now_ms()?;
         let post = FeedMessage::Post { poster: me, now, price: q, confidence: 0 };
-        let _one = SEND.lock().unwrap_or_else(|e| e.into_inner());
         self.send(vec![(*feed, program, false), (me, program, true)], &post)?;
         Ok(Posted { feed: *feed, price, error: None })
     }
@@ -508,16 +502,21 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         Ok(config)
     }
 
-    /// Post again every feed that is due ([`Feed::due`]); what each post
-    /// came to. The glue's worker calls it every few seconds while `auto` is
-    /// on.
-    pub fn oracle_refresh(&self) -> Result<Vec<Posted>> {
+    /// The feeds that are due to be posted again ([`Feed::due`]) and the price
+    /// each is due at; none unless `auto` is on. Only reads.
+    pub fn oracle_due(&self) -> Result<Vec<(AccountId, u128)>> {
         if !self.config.oracle.auto {
             return Ok(Vec::new());
         }
-        let due: Vec<(AccountId, u128)> =
-            self.oracle_status()?.feeds.into_iter().filter_map(|f| f.due().map(|p| (f.account, p))).collect();
-        Ok(due
+        Ok(self.oracle_status()?.feeds.into_iter().filter_map(|f| f.due().map(|p| (f.account, p))).collect())
+    }
+
+    /// Post again every feed that is due ([`Feed::due`]); what each post
+    /// came to. The service's worker looks every few seconds while `auto` is
+    /// on, and queues this as a job when something is due.
+    pub fn oracle_refresh(&self) -> Result<Vec<Posted>> {
+        Ok(self
+            .oracle_due()?
             .into_iter()
             .map(|(feed, price)| match self.feed_post(&feed, price) {
                 Ok(p) => p,
