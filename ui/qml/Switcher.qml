@@ -67,10 +67,12 @@ Rectangle {
                 onClicked: topPicker.open()
             }
             Item { Layout.fillWidth: true; visible: !bar.client.configured }
-            LogosSpinner {
+            LogosText {
+                objectName: "topLoadingText"
                 visible: bar.client.loading
-                implicitWidth: 20
-                implicitHeight: 20
+                text: qsTr("Reading…")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
             }
             LogosIconButton {
                 objectName: "topRefresh"

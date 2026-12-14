@@ -623,8 +623,7 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
             return z.curate_planAsyncResult(text(0), count(1), text(2), text(3), done, timeout);
         if (method == QStringLiteral("curate_wizard")) return z.curate_wizardAsyncResult(text(0), text(1), done, timeout);
         // Relay · Headers' logic (relay_logic.cpp, headersCalls).
-        if (method == QStringLiteral("headers_plan")) return z.headers_planAsyncResult(text(0), done, timeout);
-        if (method == QStringLiteral("headers_rows")) return z.headers_rowsAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("headers_view")) return z.headers_viewAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("headers_times"))
             return z.headers_timesAsyncResult(count(0), text(1), done, timeout);
         if (method == QStringLiteral("headers_push_text"))

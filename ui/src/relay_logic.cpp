@@ -148,15 +148,15 @@ QList<Method> curateCalls()
     };
 }
 
-// Relay · Headers' logic (zxmr_module's headers.rs), pure: it reads and sends nothing. What the list of
-// heights reads next, a row for each height with what LEZ holds and the words for it, a time put in
-// words, and what a push says. Each takes JSON, which is checked here to be of the shape it names.
+// Relay · Headers' logic (zxmr_module's headers_store.rs, headers.rs). headers_view: the list of heights,
+// a row for each with what LEZ holds and the words for it, from what the module has read and keeps (its
+// worker reads, so the call itself sends nothing); a time put in words, and what a push says. Each takes
+// JSON, which is checked here to be of the shape it names.
 QList<Method> headersCalls()
 {
     using A = Arg;
     return {
-        {kZxmr, QStringLiteral("headers_plan"), {A::Text}},
-        {kZxmr, QStringLiteral("headers_rows"), {A::Text}},
+        {kZxmr, QStringLiteral("headers_view"), {A::Text}},
         {kZxmr, QStringLiteral("headers_times"), {A::Count, A::Text}},
         {kZxmr, QStringLiteral("headers_push_text"), {A::Text}},
         // Answering disputes (answers.rs): the Respond buttons' words, the attention line, the toggle's

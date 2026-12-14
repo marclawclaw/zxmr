@@ -38,6 +38,7 @@ use crate::{
     curate,
     deploy::{self, Program},
     forge::{NodeBlock, RelaySetup},
+    headers_store::{self, Source},
     verify::{self, MarketCheck, ProgramCheck},
     view,
     wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
@@ -184,16 +185,20 @@ pub trait ZxmrModule: Send + 'static {
     /// milliseconds. **The manual feed is testnet only**: its prices are
     /// typed in by its poster, not taken from a market.
     fn oracle_status(&mut self) -> String;
-    /// Relay · Headers' own logic (`headers.rs`), pure: it reads nothing and
-    /// sends nothing. `headers_plan(env)`: the next read the list of heights
-    /// needs (`{ top, lezTop, window, more, reset, read }`, or `{ retryIn }`
-    /// for a read that failed). `headers_rows(env)`: a row for each Monero
-    /// block of the window, with what LEZ holds there and the words for it.
+    /// Relay · Headers (`headers_store.rs`, `headers.rs`). `headers_view(env)` asks for
+    /// the list of heights and answers with the rows to draw: Monero's blocks beside what
+    /// the attestation holds, every word of each row's state, from what this module has read
+    /// and keeps (`monero_node_module`, `monero_attestation_module`). The first call starts
+    /// a worker that reads in the background, from Monero's newest block down and LEZ's
+    /// newest header down, whether the page shows or not; a height read stays, so another
+    /// view of the same heights (following Monero or LEZ) reads nothing. `env`: `{ follow:
+    /// "monero" | "lez", shown, visible, retry, pushing, now, tip, advancedAt, suspicious,
+    /// fraud, answers }`; answer `{ rows, window, top, lezTop, more, nodeHeight, moneroTop,
+    /// reading, error, lez, lezError, busy, reads }`.
     /// `headers_times(now, items)`: `[{ at, tense: past | future }]` as
     /// texts, a time that has happened never "in". `headers_push_text(env)`:
-    /// what the push button and the line under it say.
-    fn headers_plan(&mut self, env_json: String) -> String;
-    fn headers_rows(&mut self, env_json: String) -> String;
+    /// what the push button and the lines under it say.
+    fn headers_view(&mut self, env_json: String) -> String;
     fn headers_times(&mut self, now: u64, items_json: String) -> String;
     fn headers_push_text(&mut self, env_json: String) -> String;
     /// Answering disputes (`answers.rs`), pure like the rest of
@@ -745,6 +750,9 @@ struct ZxmrModuleImpl {
     /// The oracle's worker runs.
     worker: bool,
     deploys: Arc<Mutex<DeployState>>,
+    /// What Relay · Headers has read, and its worker runs.
+    headers: Arc<Mutex<headers_store::Store>>,
+    headers_worker: bool,
     /// The records `records` read last, as [`curate`] reads them: the
     /// curator's calls work on what the view shows. Dropped when something is
     /// sent; read again when a call finds none.
@@ -768,6 +776,94 @@ fn attestation_call(method: &str) -> Result<Value> {
         Value::String(s) => unwrap_ok(&s).map_err(|e| format!("monero_attestation_module: {e}")),
         v => Ok(v),
     }
+}
+
+/// A call to `module` by name, as the answer's JSON: `{ ok, result | error }` or a plain value.
+fn named_call(module: &str, method: &str, args: Value, timeout: std::time::Duration) -> Result<Value> {
+    let v = logos_rust_sdk::LogosModuleSDK::new()
+        .plugin(module)
+        .call_json_with_timeout(method, &args, timeout)
+        .map_err(|e| format!("{module}.{method} did not answer ({e})"))?;
+    let v = match v {
+        Value::String(s) => unwrap_ok(&s).map_err(|e| format!("{module}.{method}: {e}"))?,
+        v => v,
+    };
+    // A module that fails says so as `{ error }` only.
+    match v.as_object() {
+        Some(o) if o.len() == 1 && o.contains_key("error") => {
+            Err(format!("{module}.{method}: {}", o["error"].as_str().unwrap_or("failed")))
+        }
+        _ => Ok(v),
+    }
+}
+
+/// What Relay · Headers' worker reads: Monero's blocks from `monero_node_module` and the
+/// attestation's from `monero_attestation_module`, as the view did with their calls.
+#[derive(Default)]
+struct HeadersSource {
+    network: std::sync::Mutex<String>,
+}
+
+impl HeadersSource {
+    fn network(&self) -> String {
+        self.network.lock().map(|n| n.clone()).unwrap_or_default()
+    }
+}
+
+const NODE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const HEADERS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+impl Source for HeadersSource {
+    fn scope(&self) -> Result<String> {
+        let c = attestation_call("get_config")?;
+        let network = c["network"].as_str().unwrap_or("").to_owned();
+        if let Ok(mut n) = self.network.lock() {
+            n.clone_from(&network);
+        }
+        Ok(format!("{network}|{}", c["attestation"].as_str().unwrap_or("")))
+    }
+
+    fn node_height(&self) -> Result<u64> {
+        let info = named_call("monero_node_module", "get_info", json!([self.network()]), NODE_TIMEOUT)?;
+        info["height"].as_u64().ok_or_else(|| "the node gave no height".to_owned())
+    }
+
+    fn tip(&self) -> Result<u64> {
+        let a = named_call("monero_attestation_module", "attestation", json!([""]), HEADERS_TIMEOUT)?;
+        a["chain"]["tip"]["height"].as_u64().ok_or_else(|| "the attestation has no tip".to_owned())
+    }
+
+    fn monero(&self, from: u64, to: u64) -> Result<Vec<Value>> {
+        let range = json!({ "start_height": from, "end_height": to }).to_string();
+        let r = named_call(
+            "monero_node_module",
+            "raw_json_rpc",
+            json!([self.network(), "get_block_headers_range", range]),
+            NODE_TIMEOUT,
+        )?;
+        Ok(r["headers"].as_array().cloned().unwrap_or_default())
+    }
+
+    fn lez(&self, from: u64, to: u64) -> Result<Vec<Value>> {
+        let r = named_call("monero_attestation_module", "headers", json!(["", from, to]), HEADERS_TIMEOUT)?;
+        r.as_array().cloned().ok_or_else(|| "the attestation gave no list of heights".to_owned())
+    }
+}
+
+/// How long the worker waits after a read, and when it has nothing to read.
+const HEADERS_PACE: std::time::Duration = std::time::Duration::from_millis(100);
+const HEADERS_IDLE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Relay · Headers' worker: reads what the store lacks, one read at a time, as long as the module
+/// runs (headers_store.rs says what and how often).
+fn spawn_headers(store: Arc<Mutex<headers_store::Store>>) {
+    std::thread::spawn(move || {
+        let source = HeadersSource::default();
+        loop {
+            let read = headers_store::Store::step(&store, &source, now_ms());
+            std::thread::sleep(if read { HEADERS_PACE } else { HEADERS_IDLE });
+        }
+    });
 }
 
 /// `monero_attestation_module.program_check()`.
@@ -1408,12 +1504,16 @@ impl ZxmrModule for ZxmrModuleImpl {
         self.view_reply(self.zxmr(None).oracle_status())
     }
 
-    fn headers_plan(&mut self, env_json: String) -> String {
-        reply_value(parse_json(&env_json).and_then(|e| crate::headers::plan(&e)))
-    }
-
-    fn headers_rows(&mut self, env_json: String) -> String {
-        reply_value(parse_json(&env_json).and_then(|e| crate::headers::rows(&e)))
+    fn headers_view(&mut self, env_json: String) -> String {
+        let mut run = || -> Result<Value> {
+            let env = parse_json(&env_json)?;
+            if !self.headers_worker {
+                self.headers_worker = true;
+                spawn_headers(Arc::clone(&self.headers));
+            }
+            self.headers.lock().map_err(|e| e.to_string())?.view(&env, now_ms())
+        };
+        reply_value(run())
     }
 
     fn headers_times(&mut self, now: u64, items_json: String) -> String {

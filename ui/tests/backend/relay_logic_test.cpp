@@ -157,9 +157,9 @@ private slots:
                      QStringLiteral("[\"regtest\", \"{\\\"url\\\":\\\"http://127.0.0.1:18081\\\"}\"]")).error.isEmpty());
     }
 
-    // Relay · Headers' logic: four pure calls, each given JSON of the shape it names.
+    // Relay · Headers' logic: three calls, each given JSON of the shape it names.
     void the_headers_logic_is_allowed() {
-        for (const char *name : {"headers_plan", "headers_rows", "headers_push_text", "headers_answers"}) {
+        for (const char *name : {"headers_view", "headers_push_text", "headers_answers"}) {
             const Call ok = read(kZxmr, QString::fromLatin1(name), QStringLiteral("[\"{\\\"follow\\\":\\\"lez\\\"}\"]"));
             QVERIFY2(ok.error.isEmpty(), qPrintable(ok.error));
             QCOMPARE(ok.args.size(), 1);
@@ -172,7 +172,7 @@ private slots:
         QCOMPARE(times.args.size(), 2);
         QVERIFY(!read(kZxmr, QStringLiteral("headers_times"), QStringLiteral("[1, \"{}\"]")).error.isEmpty());
         // Not the attestation module's, and no others of the name.
-        QVERIFY(!read(kAtt, QStringLiteral("headers_plan"), QStringLiteral("[\"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kAtt, QStringLiteral("headers_view"), QStringLiteral("[\"{}\"]")).error.isEmpty());
         QVERIFY(!read(kZxmr, QStringLiteral("headers_send"), QStringLiteral("[\"{}\"]")).error.isEmpty());
     }
 

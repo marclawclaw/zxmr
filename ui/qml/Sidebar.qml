@@ -45,10 +45,14 @@ Rectangle {
                 font.pixelSize: Theme.typography.panelTitleText
                 font.weight: Theme.typography.weightBold
             }
-            LogosSpinner {
+            // Plain words, not a spinner: an animation keeps the whole window redrawing for as long as
+            // it runs (in software rendering that is several cores), and a read can take a minute.
+            LogosText {
+                objectName: "loadingText"
                 visible: bar.client.loading
-                implicitWidth: 20
-                implicitHeight: 20
+                text: qsTr("Reading…")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
             }
             LogosIconButton {
                 objectName: "refreshButton"
