@@ -95,6 +95,13 @@ ColumnLayout {
                 text: qsTr("Reading the wallet…")
                 color: Theme.palette.textTertiary
             }
+            // What the wallet read is doing (the backend's words).
+            ReadingLine {
+                objectName: "accountsReadingLine"
+                client: picker.client
+                failures: false
+                visible: picker.client.walletAccountsReading && readState === "reading" && text !== ""
+            }
             LogosText {
                 objectName: "accountsError"
                 Layout.fillWidth: true

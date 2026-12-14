@@ -4,10 +4,12 @@
 #include <map>
 
 #include <QJsonObject>
+#include <QElapsedTimer>
 #include <QString>
+#include <QTimer>
 
+#include "read_logic.h"
 #include "rep_zxmr_ui_source.h"
-#include "unlock_logic.h"
 #include "vault_logic.h"
 #include "logos_module_context.h"
 
@@ -35,8 +37,8 @@ public:
     void openVault(QString orderJson) override;
     void dismissVault() override;
     void readReserveBalance(QString wallet) override;
-    void checkLezWallet() override;
-    void unlockLezWallet(QString password) override;
+    void openLezWallet() override;
+    void watchLezWallet(bool on) override;
     void callModule(QString callId, QString module, QString method, QString argsJson, int timeoutMs) override;
 
 protected:
@@ -75,12 +77,23 @@ private:
     QString m_vaultState;
     quint64 m_vaultFlow = 0;
 
-    // Unlocking the LEZ wallet (unlock_logic.h): the state, what failed, and the attempt's number.
-    void publishUnlock(const QString &state, const QString &error = QString());
-    void openLezWallet(quint64 flow, const zxmrunlock::Paths &paths, const QString &password, int attempt);
-    QString m_unlockState = QStringLiteral("idle");
-    QString m_unlockError;
-    quint64 m_unlockFlow = 0;
+    // What is being read, for readingJson (read_logic.h): the account of the relayed calls, a clock
+    // for it, and a tick that restates the wait each second while a read is out.
+    qint64 now();
+    void publishReading(bool settled = false);
+    void tickReading();
+    void askSync();
+    zxmrread::Tracker m_reads;
+    QElapsedTimer m_clock;
+    QTimer *m_tick = nullptr;
+    QString m_reading;
+    bool m_syncAsking = false;
+    qint64 m_syncAt = 0;
+    quint64 m_readingSeq = 0;
+
+    // Whether the LEZ wallet is unlocked (the person does that in the LEZ Wallet app).
+    QTimer *m_watch = nullptr;
+    void probeLezWallet();
 
     Order m_order;
     QString m_step, m_state, m_requestId, m_txid, m_txKey;

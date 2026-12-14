@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Logos.Theme
 
 import "../qml"
 import "../qml/Zxmr.js" as Z
@@ -460,6 +461,9 @@ Item {
             property string payJson: ""
             property string addressJson: ""
             property string manageJson: ""
+            property string readingJson: ""
+            property string openLezJson: ""
+            property bool lezWalletOpen: false
             property var fixture: null
             property var sent: []
             // Answer at once, or keep the calls for the test to answer.
@@ -724,124 +728,125 @@ Item {
             tryVerify(() => !card.visible, 2000)
         }
 
-        function test_no_wallet_open_asks_to_open_it_not_an_error() {
+        // The wallet is locked: the card points to the LEZ Wallet app, where the person unlocks it.
+        // zXMR never asks for the wallet's password.
+        function locked(fixtureChanges) {
             const f = top.loadFixture()
             f.calls.state = { error: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet unlocked and synced?" }
+            Object.assign(f, fixtureChanges || {})
             const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
             const card = findChild(view, "setupNotice")
             tryVerify(() => card.visible, 2000)
+            return { view: view, card: card, calls: calls }
+        }
+
+        function test_no_wallet_open_asks_to_open_it_not_an_error() {
+            const { view, card } = locked()
             verify(!findChild(view, "errorNotice").visible)
             compare(card.title, "Your LEZ wallet is locked")
-            compare(findChild(card, "setupMessage").text, "Unlock your LEZ wallet: zXMR reads LEZ through it.")
+            compare(findChild(card, "setupMessage").text, "Your LEZ wallet is locked. Unlock it in the LEZ Wallet app: zXMR reads LEZ through it.")
             verify(!findChild(card, "setupSettings").visible)
             verify(!findChild(card, "setupDeploy").visible)
             // Check again reads once more, with the wallet open now.
             const retry = findChild(card, "setupRetry")
             verify(retry.visible)
+            compare(retry.text, "Check again")
             view.client.fixture.calls.state = top.loadFixture().calls.state
             mouseClick(retry)
             tryVerify(() => view.client.head !== null, 5000)
             tryVerify(() => !card.visible, 2000)
         }
 
-        // With the LEZ wallet locked, the card unlocks it: a password field (empty is a
-        // password), Unlock as the card's one primary action, and Check again.
-        function lockedView(unlock) {
-            const f = top.loadFixture()
-            f.calls.state = { error: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet unlocked and synced?" }
-            f.walletApp.unlock = unlock
-            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
-            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
-            tryVerify(() => findChild(view, "setupNotice").visible, 2000)
-            return view
+        function test_locked_card_has_no_password_and_opens_the_lez_wallet_app() {
+            const { view, card, calls } = locked()
+            // No password field, no Unlock: the wallet is unlocked in its own app.
+            verify(findChild(card, "setupPassword") === null)
+            verify(findChild(card, "setupUnlock") === null)
+            const open = findChild(card, "setupOpenLez")
+            verify(open.visible)
+            compare(open.text, "Open LEZ Wallet")
+            verify(open.enabled)
+            verify(findChild(card, "setupOpenError") !== null && !findChild(card, "setupOpenError").visible)
+            mouseClick(open)
+            compare(calls.filter(c => c.m === "zxmr_ui.openLezWallet").length, 1)
+            // The request is out: the button says so until Basecamp answers.
+            compare(open.text, "Opening…")
+            verify(!open.enabled)
+            view.client.backend.openLezJson = JSON.stringify({ state: "ok", error: "" })
+            compare(open.text, "Open LEZ Wallet")
+            verify(!findChild(card, "setupOpenError").visible)
         }
 
-        function test_unlock_the_lez_wallet_from_the_card() {
-            const view = lockedView({ state: "idle", error: "", saved: true, reason: "" })
-            const card = findChild(view, "setupNotice")
-            const field = findChild(card, "setupPassword")
-            const unlock = findChild(card, "setupUnlock")
-            verify(field.visible)
-            compare(field.echoMode, TextInput.Password)
-            verify(field.enabled)
-            verify(unlock.visible)
-            compare(unlock.text, "Unlock")
-            verify(unlock.primary)
-            verify(unlock.possible)
-            verify(findChild(card, "setupRetry").visible)
-            verify(!findChild(card, "setupUnlockError").visible)
-            // The card asked the backend whether a wallet is saved.
-            const calls = []
-            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
-            // The password goes to the backend as typed; empty is allowed.
-            field.textInput.text = "hunter2"
-            mouseClick(unlock.button)
-            tryVerify(() => calls.some(c => c.m === "zxmr_ui.unlockLezWallet"), 2000)
-            compare(calls.filter(c => c.m === "zxmr_ui.unlockLezWallet")[0].a, ["hunter2"])
-            // While it opens: greyed, "Unlocking…", the field too.
-            tryVerify(() => unlock.text === "Unlocking…", 2000)
-            verify(!unlock.possible)
-            verify(!field.enabled)
-            verify(!findChild(unlock, "setupUnlockReason").visible)
+        function test_locked_card_says_when_basecamp_did_not_open_the_app() {
+            const { view, card } = locked()
+            view.client.backend.openLezJson = JSON.stringify({ state: "failed", error: "Basecamp did not answer in time. Open LEZ Wallet in the sidebar." })
+            const why = findChild(card, "setupOpenError")
+            verify(why.visible)
+            compare(why.text, "Basecamp did not answer in time. Open LEZ Wallet in the sidebar.")
+            // Try again is possible.
+            verify(findChild(card, "setupOpenLez").enabled)
         }
 
-        function test_unlock_with_an_empty_password() {
-            const view = lockedView({ state: "idle", error: "", saved: true, reason: "" })
-            const card = findChild(view, "setupNotice")
-            const calls = []
-            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
-            mouseClick(findChild(card, "setupUnlock").button)
-            tryVerify(() => calls.some(c => c.m === "zxmr_ui.unlockLezWallet"), 2000)
-            compare(calls.filter(c => c.m === "zxmr_ui.unlockLezWallet")[0].a, [""])
-        }
-
-        function test_unlock_greyed_with_the_reason_when_there_is_no_wallet() {
-            const reason = "No LEZ wallet set up yet: create one in the LEZ Wallet app"
-            const view = lockedView({ state: "idle", error: "", saved: false, reason: reason })
-            const card = findChild(view, "setupNotice")
-            const unlock = findChild(card, "setupUnlock")
-            verify(unlock.visible)
-            verify(!unlock.possible)
-            compare(unlock.text, "Unlock")
-            compare(findChild(card, "setupUnlockReason").text, reason)
-            verify(findChild(card, "setupUnlockReason").visible)
-            verify(!findChild(card, "setupPassword").enabled)
-            // The text keeps pointing at the LEZ Wallet app; Check again stays.
-            verify(/LEZ Wallet app/.test(findChild(card, "setupMessage").text))
-            verify(findChild(card, "setupRetry").visible)
-            // A greyed Unlock asks nothing.
-            const calls = []
-            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
-            mouseClick(unlock.button)
-            wait(100)
-            verify(!calls.some(c => c.m === "zxmr_ui.unlockLezWallet"))
-        }
-
-        function test_a_failed_unlock_says_why_and_a_good_one_reads_again() {
-            const view = lockedView({ state: "idle", error: "", saved: true, reason: "" })
-            const card = findChild(view, "setupNotice")
-            const failure = findChild(card, "setupUnlockError")
-            verify(!failure.visible)
-            view.client.backend.unlockJson = JSON.stringify({ state: "failed", error: "Wrong password, or the wallet file is damaged", saved: true, reason: "" })
-            tryVerify(() => failure.visible, 2000)
-            compare(failure.text, "Wrong password, or the wallet file is damaged")
-            // Try again: the button is back, and the person may type another.
-            verify(findChild(card, "setupUnlock").possible)
-            verify(findChild(card, "setupPassword").enabled)
-            // Unlocked: zXMR reads LEZ again, as Check again does.
+        function test_locked_card_notices_the_wallet_was_unlocked() {
+            const { view, card, calls } = locked()
+            // The card has the backend watch the wallet while it shows.
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.watchLezWallet" && c.a[0] === true), 1000)
+            // The state's answer now: the wallet is open. The backend says so; the card reads LEZ again.
             view.client.fixture.calls.state = top.loadFixture().calls.state
-            view.client.backend.unlockJson = JSON.stringify({ state: "ok", error: "", saved: true, reason: "" })
+            view.client.backend.lezWalletOpen = true
             tryVerify(() => view.client.head !== null, 5000)
             tryVerify(() => !card.visible, 2000)
+            // And the watch stops with the card.
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.watchLezWallet" && c.a[0] === false), 1000)
         }
 
-        function test_check_again_asks_whether_a_wallet_is_saved() {
-            const view = lockedView({ state: "idle", error: "", saved: false, reason: "No LEZ wallet set up yet: create one in the LEZ Wallet app" })
-            const calls = []
-            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
-            mouseClick(findChild(findChild(view, "setupNotice"), "setupRetry"))
-            tryVerify(() => calls.some(c => c.m === "zxmr_ui.checkLezWallet"), 2000)
+        function test_locked_card_says_what_is_read() {
+            const { view, card } = locked()
+            const line = findChild(card, "setupReading")
+            verify(!line.visible)
+            const states = [
+                { text: "Reading the bridge program on LEZ…", state: "reading" },
+                { text: "Reading markets (3 of 7)…", state: "reading" },
+                { text: "LEZ wallet syncing: block 19820 of 19827", state: "reading" },
+                { text: "Waiting for LEZ to answer (12 s)", state: "reading" }
+            ]
+            for (const st of states) {
+                view.client.backend.readingJson = JSON.stringify(st)
+                verify(line.visible)
+                compare(line.text, st.text)
+                // One line, on the card: the page's strip gives way to it.
+                verify(!findChild(view, "readingLine").visible)
+            }
+            // A failure is the banner's to say: the card shows only what is being read.
+            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "LEZ did not answer: the bridge program on LEZ was not read (waited 60 s)" })
+            verify(!line.visible)
+            view.client.backend.readingJson = JSON.stringify({ state: "idle", text: "" })
+            verify(!line.visible)
+        }
+
+        // Every page: the strip says what is read, and what failed when no banner says it.
+        function test_reading_strip_says_what_is_read_and_what_failed() {
+            const f = top.loadFixture()
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            const line = findChild(view, "readingLine")
+            verify(!line.visible)
+            view.client.backend.readingJson = JSON.stringify({ state: "reading", text: "Reading your account…" })
+            verify(line.visible)
+            compare(line.text, "Reading your account…")
+            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "LEZ did not answer: your account was not read (waited 60 s)" })
+            verify(line.visible)
+            compare(line.text, "LEZ did not answer: your account was not read (waited 60 s)")
+            compare(line.color.toString(), Theme.palette.error.toString())
+            // With the red banner up, it does not say the same twice.
+            view.client.error = "zxmr_module.state did not answer (timeout)"
+            verify(!line.visible)
+            view.client.error = ""
+            view.client.backend.readingJson = JSON.stringify({ state: "idle", text: "" })
+            verify(!line.visible)
         }
 
         function test_a_real_error_is_still_an_error() {
@@ -1023,6 +1028,25 @@ Item {
             compare(picker.dialog.list.count, 0)
             picker.dialog.close()
             tryVerify(() => !picker.dialog.visible, 2000)
+        }
+
+        // While the wallet is read, the picker says what is being read, in the backend's words.
+        function test_account_picker_says_what_the_wallet_read_is_doing() {
+            const view = loaded(top.loadFixture())
+            const picker = findChild(view, "accountPicker")
+            picker.changeButton.clicked()
+            tryVerify(() => picker.dialog.opened, 2000)
+            tryVerify(() => view.client.walletAccountsRead && !view.client.walletAccountsReading, 2000)
+            const line = inOverlay("accountsReadingLine")
+            verify(line)
+            verify(!line.visible)
+            view.client.walletAccountsReading = true
+            view.client.backend.readingJson = JSON.stringify({ state: "reading", text: "Reading your account…" })
+            tryVerify(() => line.visible, 1000)
+            compare(line.text, "Reading your account…")
+            view.client.walletAccountsReading = false
+            verify(!line.visible)
+            picker.dialog.close()
         }
 
         // Settings holds what every role shares: no account, and saving keeps the one chosen.
