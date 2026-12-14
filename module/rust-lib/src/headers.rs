@@ -1,8 +1,7 @@
-//! What Relay · Headers decides and says, so the view only draws it: which
-//! heights to read next (Monero's side from the node, the attestation's from
-//! its own `headers`), how a time is put in words, and what a push says while
-//! it runs and when it has finished. Pure: JSON in, JSON out; the view makes
-//! the reads and asks again after each one.
+//! What Relay · Headers says, so the view only draws it: a row for each height
+//! (its state and every word of it), how a time is put in words, and what a
+//! push says while it runs and when it has finished. Pure: JSON in, JSON out.
+//! Which heights are read, and what is kept of them, is `headers_store.rs`.
 //!
 //! Times are milliseconds. A time of something that already happened (a block
 //! mined, a tip moved, a header pushed) never reads as "in X": Monero allows a
@@ -53,6 +52,21 @@ pub fn ago(when: u64, now: u64) -> String {
     }
 }
 
+/// A past time in its coarsest unit, for a narrow column: "33 s ago", "4 min ago", "24 h ago", "3 days ago".
+pub fn ago_short(when: u64, now: u64) -> String {
+    let dt = now.saturating_sub(when);
+    if dt < JUST_NOW_MS {
+        return "just now".to_owned();
+    }
+    let s = (dt + 500) / 1000;
+    match s {
+        0..=59 => format!("{s} s ago"),
+        60..=3599 => format!("{} min ago", s / 60),
+        3600..=172_799 => format!("{} h ago", s / 3600),
+        _ => format!("{} days ago", s / 86_400),
+    }
+}
+
 /// When something is still to come: "in 59 min"; "now" once it is due.
 pub fn until(when: u64, now: u64) -> String {
     if when <= now {
@@ -95,130 +109,6 @@ fn opt(v: &Value) -> Option<u64> {
     }
 }
 
-/// Which of the two sides' heights the list is anchored at.
-#[derive(PartialEq, Clone, Copy)]
-enum Follow {
-    Monero,
-    Lez,
-}
-
-/// `{ from, to }` as a pair, or none.
-fn interval(v: &Value) -> Option<(u64, u64)> {
-    if v.is_null() {
-        None
-    } else {
-        Some((whole(&v["from"]), whole(&v["to"])))
-    }
-}
-
-/// The next read the list needs, or none: the heights the window holds, with
-/// what is read already.
-///
-/// `env`: `{ follow: "monero" | "lez", nodeHeight (the node's block count; its
-/// newest block is one below), tip (the attested tip's height), claimsTo
-/// (the highest height the attestation has a pending header at, of the heights
-/// read so far), probedTo (the highest height of the attestation read to find
-/// the newest header), tipKnown (Monero's newest block is read), shown (rows
-/// asked for), monero and attested (`{ from, to }` heights read, or null),
-/// noHeights (the attestation module cannot give heights: nothing is asked of
-/// it), attestedFailed (its side could not be read: nothing more is asked of
-/// it), failed: `{ error, tries }` (a read that failed: the answer is only
-/// `{ retryIn, missing }`: milliseconds to wait or null, and whether the module
-/// lacks the call) }`.
-///
-/// Answer: `{ top, lezTop, window: { from, to }, more, reset, read }`. `top`
-/// is the newest height listed: Monero's newest block, or, following LEZ, the
-/// newest header the attestation has, one still in its challenge window
-/// included. `more`: older heights exist. `reset`: what was read does not
-/// touch the window (it moved on), so read it anew. `read`: the next read,
-/// `{ kind: "monero" | "attested", from, to }`; none when the window is read.
-pub fn plan(env: &Value) -> Result<Value> {
-    // A read failed: `{ error, tries }`. Whether to read it again, and when.
-    if !env["failed"].is_null() {
-        let error = env["failed"]["error"].as_str().unwrap_or("");
-        let retry = retry_in(error, whole(&env["failed"]["tries"]));
-        return Ok(json!({ "retryIn": retry, "missing": retry.is_none() && lacks_heights(error) }));
-    }
-    let follow = match env["follow"].as_str().unwrap_or("monero") {
-        "monero" => Follow::Monero,
-        "lez" => Follow::Lez,
-        other => return Err(format!("follow: monero or lez, not {other}")),
-    };
-    let shown = whole(&env["shown"]).max(1);
-    let Some(node_top) = opt(&env["nodeHeight"]).and_then(|h| h.checked_sub(1)) else {
-        return Ok(json!({ "top": null, "lezTop": null, "window": null, "more": false, "reset": false, "read": null }));
-    };
-    let tip = opt(&env["tip"]);
-    // A failed read of the attestation's side is not tried again by this plan: the person asks.
-    let no_heights = env["noHeights"].as_bool().unwrap_or(false) || env["attestedFailed"].as_bool().unwrap_or(false);
-    let attested = if no_heights { None } else { interval(&env["attested"]) };
-    let monero = interval(&env["monero"]);
-    let read = |kind: &str, from: u64, to: u64| json!({ "kind": kind, "from": from, "to": to });
-    let answer = |top: u64, lez_top: Option<u64>, reset: bool, next: Value| {
-        let from = (top + 1).saturating_sub(shown);
-        json!({ "top": top, "lezTop": lez_top, "window": { "from": from, "to": top }, "more": from > 0, "reset": reset, "read": next })
-    };
-
-    // The newest header the attestation has: its tip, or a pending header above it. The
-    // heights above the tip are read from the tip up, a chunk at a time, until one has no header.
-    let lez_top = match tip {
-        Some(tip) if !no_heights => {
-            let claims_to = opt(&env["claimsTo"]).unwrap_or(0);
-            let top = tip.max(claims_to).min(node_top.max(tip));
-            let probed = opt(&env["probedTo"]);
-            let more_above = match probed {
-                None => tip < node_top,
-                Some(p) => claims_to >= p && p < node_top,
-            };
-            if follow == Follow::Lez && more_above {
-                let from = probed.map_or(tip + 1, |p| p + 1);
-                return Ok(answer(top, None, false, read("attested", from, (from + ATTESTED_CHUNK - 1).min(node_top))));
-            }
-            Some(top)
-        }
-        Some(tip) => Some(tip),
-        None => None,
-    };
-    let top = match follow {
-        Follow::Monero => node_top,
-        Follow::Lez => lez_top.unwrap_or(node_top),
-    };
-    let from = (top + 1).saturating_sub(shown);
-
-    // The window's missing part, next to what is read: the newer end first, then the older.
-    let missing = |have: Option<(u64, u64)>, chunk: u64| -> std::result::Result<Option<(u64, u64)>, ()> {
-        let Some((a, b)) = have else { return Ok(Some((from.max((top + 1).saturating_sub(chunk)), top))) };
-        if b + 1 < from || a > top + 1 {
-            return Err(());
-        }
-        if top > b {
-            return Ok(Some((b + 1, top.min(b + chunk))));
-        }
-        if from < a {
-            return Ok(Some((from.max(a.saturating_sub(chunk)), a - 1)));
-        }
-        Ok(None)
-    };
-    // Monero's newest block is wanted for the tip line, whatever is listed.
-    if !env["tipKnown"].as_bool().unwrap_or(true) && follow == Follow::Lez {
-        return Ok(answer(top, lez_top, false, read("monero", node_top, node_top)));
-    }
-    // Monero's side first, so the rows stand at once; then what LEZ holds at those heights.
-    match missing(monero, MONERO_CHUNK) {
-        Err(()) => return Ok(answer(top, lez_top, true, Value::Null)),
-        Ok(Some((a, b))) => return Ok(answer(top, lez_top, false, read("monero", a, b))),
-        Ok(None) => {}
-    }
-    if !no_heights {
-        match missing(attested, ATTESTED_CHUNK) {
-            Err(()) => return Ok(answer(top, lez_top, true, Value::Null)),
-            Ok(Some((a, b))) => return Ok(answer(top, lez_top, false, read("attested", a, b))),
-            Ok(None) => {}
-        }
-    }
-    Ok(answer(top, lez_top, false, Value::Null))
-}
-
 /// Lower-case hex of a hash as the modules give it.
 fn hx(v: &Value) -> String {
     v.as_str().unwrap_or("").trim_start_matches("0x").to_ascii_lowercase()
@@ -244,24 +134,14 @@ fn reason_text(reason: &str) -> String {
     }
 }
 
-/// Whether a failed read is one the module will answer once its duties are done.
-fn busy(error: &str) -> bool {
-    error.starts_with("busy:")
-}
-
-/// Whether an error says the attestation module has no `headers` call (a version before 0.3.4).
-fn lacks_heights(error: &str) -> bool {
+/// Why LEZ could not be read, in plain words; the module's own error stays with the row.
+fn unreadable_text(error: &str) -> String {
     let e = error.to_ascii_lowercase();
-    ["method not found", "unknown method", "no such method", "not implemented", "is not called", "not found: headers"]
-        .iter()
-        .any(|m| e.contains(m))
-}
-
-/// How long to wait before a read that failed is made again, or none: a
-/// module's `busy:` answer (it is sending, and answers once it has) is tried
-/// again, up to eight times; anything else is a failure to show.
-pub fn retry_in(error: &str, tries: u64) -> Option<u64> {
-    (busy(error) && tries < 8).then_some(2_000)
+    if e.contains("timed out") || e.contains("timeout") || e.contains("did not answer") {
+        "LEZ did not answer in time. Try again in a moment.".to_owned()
+    } else {
+        "LEZ could not be read for this height. Try again; the details are on hover.".to_owned()
+    }
 }
 
 /// One row for each Monero block of the window, newest first, beside what the
@@ -270,11 +150,10 @@ pub fn retry_in(error: &str, tries: u64) -> Option<u64> {
 /// miner_tx_hash }`), window: { from, to }, tip: { height, hash, prev }
 /// (the attestation's), advancedAt (ms: when its tip last moved), attested
 /// (by height: the attestation module's `headers`, `{ block: { hash } | null,
-/// claims: [{ claim, hash, relayer, ours, claimedAt, windowEndsAt }] }`; null
-/// from a module without it), placed (by height, then: `{ blockHash }` or
-/// `{ error }`), suspicious (the pending claims the module finds false), lez:
-/// "ok" | "reading" | "failed" (the attestation's side: read, being read, or
-/// not readable), fraud (a FraudProof attestation) }`.
+/// claims: [{ claim, hash, relayer, ours, claimedAt, windowEndsAt }] }`; a
+/// height without one is not read yet), suspicious (the pending claims the
+/// module finds false), lez: "ok" | "failed" (the attestation's side: read or
+/// not readable), lezError (its words), fraud (a FraudProof attestation) }`.
 ///
 /// `answers` (from `answers::view`, absent when none): the disputes that await the person's move; a
 /// row at the height of one carries `answerKey`, `answerLine`, `answerTone` and `answerButton` (empty
@@ -284,7 +163,10 @@ pub fn retry_in(error: &str, tries: u64) -> Option<u64> {
 /// challenge window), `final` (past its window, Monero's block), `different`
 /// (LEZ holds another final block), `false` (a pushed header found false),
 /// `checking` (this row's LEZ read is not in yet), `unreadable` (it could
-/// not be read). `tone`: `ok`, `wait`, `bad` or `info`.
+/// not be read). `relayerShort` is the Relayer column's word: "you", the
+/// relayer's id cut, or "—" (a final block's relayer is not kept), with
+/// `relayerHint` for its tooltip. `detail` is a second line in plain words
+/// (why a header is false, why LEZ could not be read; the raw error is `note`). `tone`: `ok`, `wait`, `bad` or `info`.
 pub fn rows(env: &Value) -> Result<Value> {
     let now = whole(&env["now"]);
     let (from, to) = (whole(&env["window"]["from"]), whole(&env["window"]["to"]));
@@ -295,7 +177,6 @@ pub fn rows(env: &Value) -> Result<Value> {
     let lez_error = env["lezError"].as_str().unwrap_or("");
     let fraud = env["fraud"].as_bool().unwrap_or(false);
     let attested = env["attested"].as_object();
-    let placed = env["placed"].as_object();
     let suspicious: Vec<&Value> = env["suspicious"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
 
     let mut headers: Vec<&Value> = env["headers"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
@@ -357,29 +238,11 @@ pub fn rows(env: &Value) -> Result<Value> {
         } else if tip_height.is_some_and(|t| t > 0 && height == t - 1) {
             attested_hash = hx(&tip.map_or(Value::Null, |t| t["prev"].clone()));
             state = if attested_hash == mine { "final" } else { "different" };
-        } else if attested.is_some() {
-            // Heights are asked of the attestation and this one has not come yet.
+        } else {
+            // This height of the attestation has not been read yet.
             state = if lez == "failed" { "unreadable" } else { "checking" };
             if lez == "failed" {
                 note = lez_error.to_owned();
-            }
-        } else if tip_height.is_some_and(|t| height < t) {
-            let p = placed.and_then(|m| m.get(&height.to_string()));
-            match p {
-                Some(p) if p["blockHash"].is_string() => {
-                    attested_hash = hx(&p["blockHash"]);
-                    state = if attested_hash == mine { "final" } else { "different" };
-                }
-                Some(p) if p["error"].as_str().is_some_and(|e| e.contains("does not place")) => {
-                    // Its main chain has another block here: Monero's is not on it.
-                    state = "different";
-                    note = p["error"].as_str().unwrap_or("").to_owned();
-                }
-                Some(p) => {
-                    state = "unreadable";
-                    note = p["error"].as_str().unwrap_or("").to_owned();
-                }
-                None => state = if lez == "failed" { "unreadable" } else { "checking" },
             }
         }
         if let Some(c) = found.first() {
@@ -448,6 +311,20 @@ pub fn rows(env: &Value) -> Result<Value> {
         } else {
             format!("pushed by {}", short(&relayer))
         };
+        let (relayer_short, relayer_hint) = if relayer.is_empty() {
+            let hint =
+                if state == "final" { "Who relayed a final block is not kept." } else { "No header is pushed here." };
+            ("\u{2014}".to_owned(), hint.to_owned())
+        } else if ours {
+            ("you".to_owned(), format!("Your account, {relayer}"))
+        } else {
+            (short(&relayer), relayer.clone())
+        };
+        let detail = match state {
+            "false" => reason_text(&reason),
+            "unreadable" => unreadable_text(&note),
+            _ => String::new(),
+        };
         let attested_short = if !attested_hash.is_empty() {
             short(&attested_hash)
         } else if state == "different" {
@@ -459,10 +336,11 @@ pub fn rows(env: &Value) -> Result<Value> {
             "height": height, "heightText": group(height),
             "moneroHash": mine, "moneroShort": short(&mine),
             "attestedHash": attested_hash, "attestedShort": attested_short,
-            "mined": mined, "minedText": ago(mined, now),
+            "mined": mined, "minedText": ago_short(mined, now),
             "state": state, "stateText": state_text, "tone": tone,
             "extra": extra, "hint": hint,
-            "relayer": relayer, "relayerText": relayer_text, "ours": ours,
+            "relayer": relayer, "relayerText": relayer_text, "relayerShort": relayer_short, "relayerHint": relayer_hint,
+            "ours": ours, "detail": detail,
             "claim": claim, "reason": reason,
             "reasonText": if state == "false" { reason_text(&reason) } else { String::new() },
             "retry": state == "unreadable",
@@ -477,11 +355,13 @@ pub fn rows(env: &Value) -> Result<Value> {
 }
 
 /// What the push says. `env`: `{ stage: "pushing" | "done", count (headers to
-/// push), onLez (of them, seen on LEZ so far; null if not known), from, to
-/// (done: the heights pushed, `from` up to but not including `to`), fraud (a
-/// fraud-proof attestation: its headers wait out a challenge window),
-/// windowMs }`. Answer: `{ button, line }`: the push button's words and the
-/// line under it.
+/// push), sent (transactions sent so far: header claims on a fraud-proof
+/// attestation, headers on LEZ on a test one; null if not known), elapsedMs
+/// (since the push began), from, to (done: the heights pushed, `from` up to
+/// but not including `to`), fraud (a fraud-proof attestation: its headers wait
+/// out a challenge window), windowMs }`. Answer: `{ button, line, note }`: the
+/// push button's words, the line under it (how many are sent, about how long
+/// is left) and, apart, when they become final.
 pub fn push_text(env: &Value) -> Result<Value> {
     let fraud = env["fraud"].as_bool().unwrap_or(false);
     match env["stage"].as_str().unwrap_or("") {
@@ -492,16 +372,34 @@ pub fn push_text(env: &Value) -> Result<Value> {
                 1 => "1 header".to_owned(),
                 n => format!("{} headers", group(n)),
             };
-            let line = match opt(&env["onLez"]) {
-                Some(n) if count > 0 => format!("{} of {} are on LEZ so far.", group(n.min(count)), group(count)),
-                _ => "Your node is sending them to LEZ: one batch at a time, each in a LEZ block.".to_owned(),
+            let line = match opt(&env["sent"]) {
+                Some(n) if count > 0 => {
+                    let n = n.min(count);
+                    let elapsed = whole(&env["elapsedMs"]);
+                    let left = if n < count && n > 0 && elapsed >= 5_000 {
+                        // The pace so far, to the second.
+                        format!(", about {} left", duration(((count - n) * elapsed / n).div_ceil(1000) * 1000))
+                    } else {
+                        String::new()
+                    };
+                    format!("{} of {} header transactions sent{left}.", group(n), group(count))
+                }
+                _ => "Your node is sending them to LEZ: one transaction for each header.".to_owned(),
             };
-            Ok(json!({ "button": format!("Pushing {what}…"), "line": line }))
+            let note = if fraud {
+                format!(
+                    "Each header is final once its challenge window has passed, about {} after it is sent.",
+                    duration(whole(&env["windowMs"]))
+                )
+            } else {
+                String::new()
+            };
+            Ok(json!({ "button": format!("Pushing {what}\u{2026}"), "line": line, "note": note }))
         }
         "done" => {
             let (from, to) = (whole(&env["from"]), whole(&env["to"]));
             if to <= from {
-                return Ok(json!({ "button": "", "line": "There was nothing to push." }));
+                return Ok(json!({ "button": "", "line": "There was nothing to push.", "note": "" }));
             }
             let n = to - from;
             let what = if n == 1 { "1 header".to_owned() } else { format!("{} headers", group(n)) };
@@ -515,7 +413,7 @@ pub fn push_text(env: &Value) -> Result<Value> {
             } else {
                 format!("Submitted {what}, {heights}.")
             };
-            Ok(json!({ "button": "", "line": line }))
+            Ok(json!({ "button": "", "line": line, "note": "" }))
         }
         other => Err(format!("stage: pushing or done, not {other}")),
     }
@@ -537,10 +435,6 @@ pub fn group(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn p(v: Value) -> Value {
-        plan(&v).unwrap()
-    }
 
     #[test]
     fn a_time_in_the_past_is_ago_and_never_in() {
@@ -576,134 +470,6 @@ mod tests {
         assert!(times(now, &json!({})).is_err());
     }
 
-    #[test]
-    fn monero_follows_its_newest_block_and_reads_the_window_a_chunk_at_a_time() {
-        // The node counts 3,412,091 blocks: its newest is 3,412,090. Twenty rows.
-        let env = json!({ "follow": "monero", "nodeHeight": 3412091, "tip": 3412086, "shown": 20, "attested": null, "monero": null });
-        let a = p(env.clone());
-        assert_eq!(a["top"], 3412090);
-        assert_eq!(a["window"], json!({ "from": 3412071, "to": 3412090 }));
-        assert_eq!(a["more"], true);
-        // Monero's blocks first, so the rows stand; then what LEZ holds there.
-        assert_eq!(a["read"], json!({ "kind": "monero", "from": 3412071, "to": 3412090 }));
-        let mut env = env;
-        env["monero"] = json!({ "from": 3412071, "to": 3412090 });
-        assert_eq!(p(env.clone())["read"], json!({ "kind": "attested", "from": 3412071, "to": 3412090 }));
-        env["attested"] = json!({ "from": 3412071, "to": 3412090 });
-        assert_eq!(p(env.clone())["read"], Value::Null);
-        // Scrolled to the end: forty rows, the twenty below the ones read, from the older end of them.
-        env["shown"] = json!(40);
-        assert_eq!(p(env.clone())["read"], json!({ "kind": "monero", "from": 3412051, "to": 3412070 }));
-        env["monero"] = json!({ "from": 3412051, "to": 3412090 });
-        assert_eq!(p(env.clone())["read"], json!({ "kind": "attested", "from": 3412051, "to": 3412070 }));
-        env["attested"] = json!({ "from": 3412051, "to": 3412090 });
-        assert_eq!(p(env)["read"], Value::Null);
-    }
-
-    #[test]
-    fn a_chain_shorter_than_the_page_has_no_more() {
-        let a =
-            p(json!({ "follow": "monero", "nodeHeight": 8, "tip": 5, "shown": 20, "attested": null, "monero": null }));
-        assert_eq!(a["window"], json!({ "from": 0, "to": 7 }));
-        assert_eq!(a["more"], false);
-        assert_eq!(a["read"], json!({ "kind": "monero", "from": 0, "to": 7 }));
-        // Nothing read from the node yet: nothing to plan.
-        let none = p(json!({ "follow": "monero", "nodeHeight": null, "shown": 20 }));
-        assert_eq!(none["top"], Value::Null);
-        assert_eq!(none["read"], Value::Null);
-        assert_eq!(p(json!({ "follow": "monero", "nodeHeight": 0, "shown": 20 }))["top"], Value::Null);
-    }
-
-    #[test]
-    fn lez_follows_the_newest_header_pending_ones_included() {
-        // The tip is 100, Monero's newest block 150: look above the tip for headers.
-        let mut env = json!({ "follow": "lez", "nodeHeight": 151, "tip": 100, "shown": 20, "tipKnown": true,
-                              "attested": null, "monero": null, "probedTo": null, "claimsTo": null });
-        let a = p(env.clone());
-        assert_eq!(a["read"], json!({ "kind": "attested", "from": 101, "to": 132 }));
-        // Headers up to 112 and none after: the list is anchored at 112.
-        env["probedTo"] = json!(132);
-        env["claimsTo"] = json!(112);
-        env["attested"] = json!({ "from": 101, "to": 132 });
-        let a = p(env.clone());
-        assert_eq!(a["top"], 112);
-        assert_eq!(a["lezTop"], 112);
-        assert_eq!(a["window"], json!({ "from": 93, "to": 112 }));
-        // The heights below the tip, next to what was read.
-        assert_eq!(a["read"], json!({ "kind": "monero", "from": 93, "to": 112 }));
-        env["monero"] = json!({ "from": 93, "to": 112 });
-        assert_eq!(p(env.clone())["read"], json!({ "kind": "attested", "from": 93, "to": 100 }));
-        env["attested"] = json!({ "from": 93, "to": 132 });
-        assert_eq!(p(env.clone())["read"], Value::Null);
-        // A header at the end of what was read: look further up, and stop at Monero's newest block.
-        env["claimsTo"] = json!(132);
-        let a = p(env.clone());
-        assert_eq!(a["read"], json!({ "kind": "attested", "from": 133, "to": 150 }));
-        env["probedTo"] = json!(150);
-        env["claimsTo"] = json!(150);
-        assert_eq!(p(env)["lezTop"], 150);
-    }
-
-    #[test]
-    fn lez_with_nothing_pending_is_anchored_at_the_tip() {
-        let env = json!({ "follow": "lez", "nodeHeight": 151, "tip": 100, "shown": 10, "attested": { "from": 101, "to": 132 },
-                          "probedTo": 132, "claimsTo": null, "monero": null });
-        let a = p(env);
-        assert_eq!(a["top"], 100);
-        assert_eq!(a["window"], json!({ "from": 91, "to": 100 }));
-        // Level with Monero: nothing above to look at.
-        let level =
-            p(json!({ "follow": "lez", "nodeHeight": 101, "tip": 100, "shown": 10, "attested": null, "monero": null }));
-        assert_eq!(level["top"], 100);
-        assert_eq!(level["read"], json!({ "kind": "monero", "from": 91, "to": 100 }));
-    }
-
-    #[test]
-    fn lez_reads_monero_newest_block_for_the_tip_line() {
-        let env = json!({ "follow": "lez", "nodeHeight": 151, "tip": 100, "shown": 10, "tipKnown": false,
-                          "attested": { "from": 101, "to": 132 }, "probedTo": 132, "claimsTo": null, "monero": null });
-        assert_eq!(p(env)["read"], json!({ "kind": "monero", "from": 150, "to": 150 }));
-    }
-
-    #[test]
-    fn what_was_read_far_from_the_window_is_read_again() {
-        let env = json!({ "follow": "monero", "nodeHeight": 1001, "tip": 990, "shown": 20,
-                          "attested": null, "monero": { "from": 500, "to": 520 } });
-        let a = p(env);
-        assert_eq!(a["reset"], true);
-        assert_eq!(a["read"], Value::Null);
-    }
-
-    #[test]
-    fn a_module_without_heights_is_not_asked_for_them() {
-        let env = json!({ "follow": "lez", "nodeHeight": 151, "tip": 100, "shown": 10, "noHeights": true, "attested": null, "monero": null });
-        let a = p(env);
-        assert_eq!(a["top"], 100);
-        assert_eq!(a["read"], json!({ "kind": "monero", "from": 91, "to": 100 }));
-        // So is one whose read failed: it is Monero's side that goes on.
-        let failed = p(json!({ "follow": "monero", "nodeHeight": 151, "tip": 100, "shown": 10, "attestedFailed": true,
-                               "attested": null, "monero": { "from": 141, "to": 150 } }));
-        assert_eq!(failed["read"], Value::Null);
-    }
-
-    #[test]
-    fn a_busy_module_is_asked_again_and_a_failure_is_shown() {
-        let busy = p(json!({ "failed": { "error": "busy: sending headers", "tries": 0 } }));
-        assert_eq!(busy["retryIn"], 2000);
-        assert_eq!(p(json!({ "failed": { "error": "busy: sending headers", "tries": 8 } }))["retryIn"], Value::Null);
-        let timeout = p(json!({ "failed": { "error": "lez_core: timeout", "tries": 0 } }));
-        assert_eq!(timeout["retryIn"], Value::Null);
-        assert_eq!(timeout["missing"], false);
-        // A module before v0.3.4 has no `headers`: its blocks are placed one by one instead.
-        assert_eq!(p(json!({ "failed": { "error": "Method not found: headers", "tries": 0 } }))["missing"], true);
-        assert_eq!(p(json!({ "failed": { "error": "busy: sending", "tries": 8 } }))["missing"], false);
-    }
-
-    #[test]
-    fn follow_is_monero_or_lez() {
-        assert!(plan(&json!({ "follow": "ethereum", "nodeHeight": 5 })).is_err());
-    }
-
     fn row_env() -> Value {
         // The old view test's heights: the tip 10 (hash aa, parent 99) and Monero's blocks 7 to 12.
         let headers: Vec<Value> = [8u64, 9, 10, 11, 12, 7]
@@ -718,8 +484,9 @@ mod tests {
             })
             .collect();
         json!({ "now": 1_000_000, "headers": headers, "window": { "from": 0, "to": 100 },
-                "tip": { "height": 10, "hash": "aa", "prev": "99" }, "advancedAt": 940_000, "attested": null,
-                "placed": { "8": { "blockHash": "h8" }, "7": { "error": "the attestation does not place it: UnknownBlock" } },
+                "tip": { "height": 10, "hash": "aa", "prev": "99" }, "advancedAt": 940_000,
+                "attested": { "12": { "block": null, "claims": [] }, "11": { "block": null, "claims": [] },
+                              "8": { "block": { "hash": "h8" }, "claims": [] }, "7": { "block": { "hash": "zz" }, "claims": [] } },
                 "suspicious": [], "lez": "ok", "fraud": true })
     }
 
@@ -728,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_are_newest_first_beside_the_tip_its_parent_and_what_is_placed() {
+    fn rows_are_newest_first_beside_the_tip_its_parent_and_what_the_attestation_holds() {
         let mut env = row_env();
         env["suspicious"] = json!([{ "kind": "header", "height": 12, "blockHash": "ff", "claimHash": "c1", "challengeClaim": "c1",
                                      "reason": "invalid_pow", "windowEndsAt": 1_042_000 }, { "kind": "cache", "height": null, "claimHash": "c2" }]);
@@ -749,8 +516,54 @@ mod tests {
         assert_eq!(rs[2]["extra"], "became final 1 min ago");
         assert_eq!(rs[3]["extra"], "");
         assert_eq!(rs[5]["stateText"], "Different block on LEZ");
-        assert_eq!(rs[5]["attestedShort"], "another block");
+        assert_eq!(rs[5]["attestedShort"], "zz");
         assert_eq!(rs[2]["mined"], 910_000);
+        // The Relayer column: nobody pushed these, and a final block's relayer is not kept.
+        assert_eq!(rs[1]["relayerShort"], "\u{2014}");
+        assert_eq!(rs[1]["relayerHint"], "No header is pushed here.");
+        assert_eq!(rs[2]["relayerHint"], "Who relayed a final block is not kept.");
+        // A false header has its reason as a second line, in words.
+        assert_eq!(rs[0]["detail"], "Its proof of work does not hold.");
+        assert_eq!(rs[2]["detail"], "");
+    }
+
+    #[test]
+    fn the_relayer_is_you_or_a_short_address_and_mined_is_short() {
+        let mut env = row_env();
+        env["attested"] = json!({
+            "12": { "block": null, "claims": [{ "claim": "c12", "hash": "h12", "relayer": "27".repeat(32), "ours": true, "claimedAt": 980_000, "windowEndsAt": 1_042_000 }] },
+            "11": { "block": null, "claims": [{ "claim": "c11", "hash": "h11", "relayer": "63".repeat(32), "ours": false, "claimedAt": 990_000, "windowEndsAt": 1_052_000 }] },
+        });
+        let rs = rows(&env).unwrap();
+        assert_eq!(rs[0]["relayerShort"], "you");
+        assert_eq!(rs[0]["relayerHint"], format!("Your account, {}", "27".repeat(32)));
+        assert_eq!(rs[1]["relayerShort"], short(&"63".repeat(32)));
+        assert_eq!(rs[1]["relayerHint"], "63".repeat(32));
+        // Mined in its coarsest unit: a column narrow enough not to cut it.
+        let now = 500_000_000;
+        assert_eq!(ago_short(now - 33_000, now), "33 s ago");
+        assert_eq!(ago_short(now - 4 * 60_000, now), "4 min ago");
+        assert_eq!(ago_short(now - (24 * 3600 + 50 * 60) * 1000, now), "24 h ago");
+        assert_eq!(ago_short(now - 50 * 3_600_000, now), "2 days ago");
+        assert_eq!(ago_short(now + 5_000, now), "just now");
+    }
+
+    #[test]
+    fn an_unreadable_row_says_why_in_words_and_keeps_the_raw_error() {
+        let mut env = row_env();
+        env["attested"] = json!({});
+        env["lez"] = json!("failed");
+        env["lezError"] =
+            json!("monero_attestation_module.headers did not answer (timeout: call timed out after 30000ms)");
+        let rs = rows(&env).unwrap();
+        assert_eq!(rs[0]["state"], "unreadable");
+        assert_eq!(rs[0]["detail"], "LEZ did not answer in time. Try again in a moment.");
+        assert!(rs[0]["note"].as_str().unwrap().contains("timed out after 30000ms"));
+        env["lezError"] = json!("lez_core: no account");
+        assert_eq!(
+            rows(&env).unwrap()[0]["detail"],
+            "LEZ could not be read for this height. Try again; the details are on hover."
+        );
     }
 
     #[test]
@@ -821,20 +634,6 @@ mod tests {
     }
 
     #[test]
-    fn without_heights_a_block_below_the_tip_is_placed_or_not_read() {
-        let mut env = row_env();
-        env["placed"] = json!({ "8": { "error": "lez_core: timeout" } });
-        env["lez"] = json!("ok");
-        let rs = rows(&env).unwrap();
-        // Above the tip: not on LEZ. Below it: asked through `place`.
-        assert_eq!(states(&rs), ["absent", "absent", "final", "final", "unreadable", "checking"]);
-        assert_eq!(rs[4]["note"], "lez_core: timeout");
-        // The same blocks, a fork's: the attestation's main chain has another block there.
-        env["placed"] = json!({ "7": { "error": "the attestation does not place it: UnknownBlock" } });
-        assert_eq!(rows_of(&env)[5], "different");
-    }
-
-    #[test]
     fn a_row_at_the_height_of_a_dispute_that_awaits_an_answer_carries_its_button() {
         let mut env = row_env();
         env["attested"] = json!({
@@ -867,13 +666,29 @@ mod tests {
 
     #[test]
     fn the_push_says_what_it_is_doing_then_what_it_did() {
-        let t = push_text(&json!({ "stage": "pushing", "count": 12, "onLez": null })).unwrap();
-        assert_eq!(t["button"], "Pushing 12 headers…");
-        assert!(t["line"].as_str().unwrap().contains("sending them to LEZ"));
-        let t = push_text(&json!({ "stage": "pushing", "count": 12, "onLez": 5 })).unwrap();
-        assert_eq!(t["line"], "5 of 12 are on LEZ so far.");
-        assert_eq!(push_text(&json!({ "stage": "pushing", "count": 1 })).unwrap()["button"], "Pushing 1 header…");
-        assert_eq!(push_text(&json!({ "stage": "pushing", "count": 0 })).unwrap()["button"], "Pushing headers…");
+        let t =
+            push_text(&json!({ "stage": "pushing", "count": 12, "sent": null, "fraud": true, "windowMs": 3_600_000 }))
+                .unwrap();
+        assert_eq!(t["button"], "Pushing 12 headers\u{2026}");
+        assert_eq!(t["line"], "Your node is sending them to LEZ: one transaction for each header.");
+        // Final once the challenge window has passed: said apart from the count.
+        assert_eq!(t["note"], "Each header is final once its challenge window has passed, about 1 h after it is sent.");
+        // Transactions sent, and the time left at the pace so far (312 in 5 min: 1,524 more take about 24 min).
+        let t = push_text(&json!({ "stage": "pushing", "count": 1836, "sent": 312, "elapsedMs": 312_000, "fraud": true, "windowMs": 3_600_000 }))
+            .unwrap();
+        assert_eq!(t["line"], "312 of 1,836 header transactions sent, about 25 min left.");
+        // No pace to go by yet; and none left when all are sent.
+        let t = push_text(&json!({ "stage": "pushing", "count": 12, "sent": 5, "elapsedMs": 1_000, "fraud": false }))
+            .unwrap();
+        assert_eq!(t["line"], "5 of 12 header transactions sent.");
+        assert_eq!(t["note"], "");
+        let t = push_text(&json!({ "stage": "pushing", "count": 12, "sent": 12, "elapsedMs": 60_000 })).unwrap();
+        assert_eq!(t["line"], "12 of 12 header transactions sent.");
+        assert_eq!(
+            push_text(&json!({ "stage": "pushing", "count": 1 })).unwrap()["button"],
+            "Pushing 1 header\u{2026}"
+        );
+        assert_eq!(push_text(&json!({ "stage": "pushing", "count": 0 })).unwrap()["button"], "Pushing headers\u{2026}");
         let done = push_text(&json!({ "stage": "done", "from": 1901, "to": 1913, "fraud": true, "windowMs": 60_000 }))
             .unwrap();
         assert_eq!(done["line"], "Pushed 12 headers, heights 1,901\u{2013}1,912; final in about 1 min.");

@@ -1290,21 +1290,20 @@ Item {
             const view = loaded(top.loadFixture())
             view.client.calling.connect((m, a) => calls.push([m, a]))
             view.show("relay")
-            tryVerify(() => view.client.moneroHeaders.length === 10, 2000)
-            tryVerify(() => Object.keys(view.client.attestedHeights).length === 10, 2000)
-            const range = calls.find(c => c[0] === "monero_node_module.raw_json_rpc")
-            compare(range[1].slice(0, 2), ["regtest", "get_block_headers_range"])
-            // A page of twenty, newest first; the module's plan says which.
-            compare(JSON.parse(range[1][2]), { start_height: 3412071, end_height: 3412090 })
-            // The attestation's side in one call; place is not needed.
-            compare(calls.find(c => c[0] === "monero_attestation_module.headers")[1], ["", 3412071, 3412090])
-            compare(calls.filter(c => c[0] === "monero_attestation_module.place").length, 0)
+            tryVerify(() => view.client.headersView !== null && view.client.headersView.rows.length === 10, 2000)
+            // The page asks zxmr_module for the list, a page of twenty; it reads nothing itself: the module
+            // reads Monero's node and the attestation, in the background.
+            const ask = JSON.parse(calls.find(c => c[0] === "headers_view")[1][0])
+            compare(ask.follow, "monero")
+            compare(ask.shown, 20)
+            compare(calls.filter(c => c[0].indexOf("monero_node_module.") === 0 || c[0] === "monero_attestation_module.headers"
+                                     || c[0] === "monero_attestation_module.place").length, 0)
 
             const line = text => findChild(findChild(view, text), "lineText").text
             compare(line("moneroTipLine"), "Monero chain tip: 3,412,090, mined ")
-            compare(findChild(view, "moneroTipLine").when, "33 s ago")
+            tryVerify(() => findChild(view, "moneroTipLine").when === "33 s ago", 2000)
             compare(line("attestedTipLine"), "Attested tip: 3,412,086, moved ")
-            compare(findChild(view, "attestedTipLine").when, "4 min ago")
+            tryVerify(() => findChild(view, "attestedTipLine").when === "4 min ago", 2000)
             verify(findChild(view, "attestedTipLine").caption.indexOf("4 blocks behind Monero.") === 0)
 
             const rows = findChild(view, "headersTable").model
@@ -1334,32 +1333,26 @@ Item {
 
         // Rows the attestation, or a pending claim, disagrees with: red, and
         // a link to the claim's entry on Disputes.
-        // From a module without `headers` (before v0.3.4): each block placed
-        // through its miner transaction.
+        // The attestation holds another final block at a height: red, "Different block on LEZ".
         function test_headers_flag_what_differs() {
             const f = fraudFixture()
-            delete f.modules.monero_attestation_module.headers
-            // The attestation holds another block at 3,412,082.
-            const h82 = f.modules.monero_node_module.raw_json_rpc.headers.find(h => h.height === 3412082)
-            f.modules.monero_attestation_module.place.answers[h82.miner_tx_hash] = { error: "the attestation does not place it: UnknownBlock" }
+            f.headersScenario = "different"
             f.modules.monero_attestation_module.attestation.stalls.stalls = []
             const view = loaded(f)
             view.show("headers")
-            tryVerify(() => Object.keys(view.client.placed).length === 4, 2000)
             const rows = findChild(view, "headersTable").model
             tryVerify(() => rows.count === 10, 2000)
             const at = height => { for (let i = 0; i < rows.count; ++i) if (rows.get(i).height === Z.group(String(height))) return rows.get(i) }
             tryVerify(() => at(3412082).state === "different", 2000)
             compare(at(3412082).stateText, "Different block on LEZ")
-            compare(at(3412082).attestedHash, "another block")
+            compare(at(3412082).attestedHash, "abab\u2026abab")
             compare(at(3412088).state, "false")
             compare(at(3412088).stateText, "False header: challenge it")
             compare(at(3412088).reasonText, "Its proof of work does not hold.")
             compare(at(3412088).claim, "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6")
             compare(at(3412089).stateText, "False header: challenge it")
             compare(at(3412089).reasonText, "It is not on Monero's chain.")
-            compare(at(3412090).stateText, "Not on LEZ")
-            verify(view.client.attestedHeights === null)
+            compare(at(3412090).state, "window")
             verify(findChild(view, "verificationText").text.indexOf("A header is final once its challenge window (1 h) has passed") === 0)
             // No gaps recorded: the section is not shown.
             verify(!findChild(view, "relayGapsCard").visible)
@@ -1379,13 +1372,13 @@ Item {
         function test_headers_claims_and_relayers() {
             const view = loaded(fraudFixture())
             view.show("headers")
-            tryVerify(() => Object.keys(view.client.attestedHeights).length === 10 && view.client.moneroHeaders.length === 10, 2000)
             const rows = findChild(view, "headersTable").model
             tryVerify(() => rows.count === 10 && rows.get(0).state === "window", 2000)
             const at = height => { for (let i = 0; i < rows.count; ++i) if (rows.get(i).height === Z.group(String(height))) return rows.get(i) }
             compare(at(3412090).stateText, "Pushed, final in 59 min")
             verify(at(3412090).ours)
             compare(at(3412090).relayer, "pushed by you")
+            compare(at(3412090).relayerShort, "you")
             compare(at(3412090).relayerFull, view.client.attestationConfig.account)
             verify(at(3412090).attestedAt.indexOf("Pushed 20 s ago") === 0, at(3412090).attestedAt)
             // A forged claim beside ours: the forged one shows, and its relayer.
@@ -1398,6 +1391,91 @@ Item {
             compare(at(3412086).state, "final")
             compare(at(3412086).relayer, "")
             verify(!findChild(view, "headersGap") || !findChild(view, "headersGap").visible)
+        }
+
+        // While your push is sending, the attestation module answers "busy" or times out: that is not a
+        // failure of the rows. The page says LEZ is busy with the push, and the rows wait.
+        function test_headers_busy_with_your_push_is_not_a_failure() {
+            const f = fraudFixture()
+            f.headersScenario = "busy"
+            const view = loaded(f)
+            view.client.pushing = true
+            view.show("headers")
+            const busy = findChild(view, "headersBusy")
+            tryVerify(() => busy.visible, 2000)
+            compare(busy.text, "LEZ is busy with your push: rows will be read again when it's done.")
+            const table = findChild(view, "headersTable")
+            tryVerify(() => table.model.count === 10, 2000)
+            for (let i = 0; i < table.model.count; ++i) verify(table.model.get(i).state !== "unreadable", table.model.get(i).state)
+            compare(view.client.lez, "ok")
+            // Not pushing, a busy node is said as that.
+            view.client.pushing = false
+            tryVerify(() => busy.text === "Your node is busy: rows will be read again in a moment.", 2000)
+            // When it is free again the note goes.
+            view.client.fixture.headersScenario = ""
+            view.client.readHeaders()
+            tryVerify(() => !busy.visible, 2000)
+        }
+
+        // No animation runs while nothing shows it: a spinner left running keeps a window redrawing
+        // (several cores of software rendering), and the page says "Reading…" in words instead.
+        function test_nothing_animates_while_idle() {
+            const view = loaded(top.loadFixture())
+            view.show("headers")
+            const spinners = []
+            const walk = item => {
+                // Anything that animates has `running`; the Reading spinners are LogosSpinner.
+                if (typeof item.running === "boolean") spinners.push(item)
+                for (const c of item.children) walk(c)
+                if (item.contentItem) walk(item.contentItem)
+            }
+            walk(view)
+            for (const sp of spinners) verify(!sp.running || sp.visible, "an animation runs while hidden: " + sp)
+            // And nothing in the page is a running animation.
+            tryVerify(() => !view.client.loading, 2000)
+            verify(!findChild(view, "loadingText").visible)
+        }
+
+        // Every item below `item` that has the object name `name`.
+        function allNamed(item, name, found) {
+            found = found || []
+            if (item.objectName === name) found.push(item)
+            for (const c of item.children) allNamed(c, name, found)
+            if (item.contentItem) allNamed(item.contentItem, name, found)
+            return found
+        }
+
+        // The Relayer column: "you" for your own header, the other relayer's short address (copyable)
+        // for another's, a dash where nobody is known.
+        function test_headers_relayer_column() {
+            const view = loaded(fraudFixture())
+            view.show("headers")
+            const table = findChild(view, "headersTable")
+            tryVerify(() => table.model.count === 10 && table.model.get(0).state === "window", 2000)
+            tryVerify(() => allNamed(table, "relayerText").length >= 3, 2000)
+            const texts = allNamed(table, "relayerText").map(t => t.text)
+            verify(texts.indexOf("you") >= 0, texts.join(","))
+            verify(texts.indexOf(Z.short("6363636363636363636363636363636363636363636363636363636363636363")) >= 0, texts.join(","))
+            // A copy button beside each address that is somebody's; none beside a dash.
+            compare(allNamed(table, "relayerCopy").length, allNamed(table, "relayerText").length)
+        }
+
+        // At the usual window width no text cell is cut short with "…": the Mined time, the hashes
+        // (which are short forms already), the status.
+        function test_headers_cells_are_not_truncated() {
+            const view = loaded(fraudFixture(), 1280)
+            view.show("headers")
+            const table = findChild(view, "headersTable")
+            tryVerify(() => table.model.count === 10 && table.model.get(0).state === "window", 2000)
+            wait(100)
+            const cut = []
+            const walk = item => {
+                if (item.visible && item.truncated === true) cut.push((item.objectName || "?") + ": " + item.text)
+                for (const c of item.children) walk(c)
+                if (item.contentItem) walk(item.contentItem)
+            }
+            walk(table)
+            compare(cut, [])
         }
 
         // Disputes: open ones, then past outcomes apart.
@@ -1468,7 +1546,6 @@ Item {
         function test_headers_on_a_phone() {
             const view = loaded(top.loadFixture(), 390)
             view.show("headers")
-            tryVerify(() => view.client.moneroHeaders.length === 10, 2000)
             tryVerify(() => findChild(view, "headersCardList").visible, 2000)
             verify(!findChild(view, "headersTable").visible)
             tryVerify(() => findChild(view, "headersCardList").count === 10, 2000)
@@ -1483,8 +1560,52 @@ Item {
             verify(!findChild(wide, "headersCardList").visible)
         }
 
+        // The wheel scrolls the page wherever it is over the page: in the margins, in the gaps between the
+        // cards, in a card; over the list it scrolls the list, and the page once the list is at its end.
+        function test_headers_page_scrolls_wherever_the_wheel_is() {
+            const view = loaded(top.loadFixture())
+            view.show("headers")
+            const page = findChild(view, "relayView").headersPage
+            const flick = page.flickable.contentItem
+            const table = findChild(view, "headersTable")
+            tryVerify(() => table.model.count === 10, 2000)
+            verify(flick.contentHeight > flick.height)
+            const tips = findChild(view, "tipsCard")
+            const cards = findChild(view, "headersCard")
+            const at = (item, x, y) => item.mapToItem(page, x, y)
+            const spots = [
+                ["left margin", { x: 4, y: 400 }],
+                ["right margin", { x: page.width - 4, y: 400 }],
+                ["above the first card", { x: page.width / 2, y: 6 }],
+                ["in a card", at(tips, tips.width / 2, tips.height - 4)],
+                ["in the gap between cards", at(tips, tips.width / 2, tips.height + 3)],
+                ["in the headers card, above the list", at(cards, 30, 30)]
+            ]
+            for (const [name, p] of spots) {
+                flick.contentY = 0
+                wait(20)
+                mouseWheel(page, p.x, p.y, 0, -240)
+                tryVerify(() => flick.contentY > 0, 1000, name + ": the page did not scroll")
+            }
+            // Over the list, from its top: the list scrolls first, the page stays.
+            // The page a little above its end, the list well in view.
+            flick.contentY = Math.max(0, Math.min(table.mapToItem(flick.contentItem, 0, 0).y - 100, flick.contentHeight - flick.height - 150))
+            const before = flick.contentY
+            table.view.contentY = 0
+            wait(20)
+            const over = at(table, table.width / 2, table.height / 2)
+            mouseWheel(page, over.x, over.y, 0, -120)
+            tryVerify(() => table.view.contentY > 0, 1000, "the list did not scroll")
+            compare(flick.contentY, before)
+            // At the list's end, the page takes the wheel.
+            table.view.contentY = table.view.contentHeight - table.view.height
+            wait(20)
+            mouseWheel(page, over.x, over.y, 0, -240)
+            tryVerify(() => flick.contentY > before, 1000, "the page did not scroll at the list's end")
+        }
+
         // The list of heights is its own scroll area, a page high; at its end it asks for the next page
-        // of older heights, from Monero's node and from the attestation.
+        // of older heights, which zxmr_module has read already or reads.
         function test_headers_list_scrolls_and_reads_older() {
             const calls = []
             const view = loaded(top.loadFixture())
@@ -1498,21 +1619,15 @@ Item {
             compare(view.client.headersShown, 20)
             verify(view.client.headersMore)
             verify(findChild(view, "olderNote").visible)
-            const before = calls.filter(c => c[0] === "monero_node_module.raw_json_rpc").length
-            // To the end: twenty more heights, the ones below those read.
+            // To the end: twenty more heights asked for.
             table.view.contentY = table.view.contentHeight - table.view.height
             tryVerify(() => view.client.headersShown === 40, 2000)
-            tryVerify(() => calls.filter(c => c[0] === "monero_node_module.raw_json_rpc").length === before + 1, 2000)
-            const older = calls.filter(c => c[0] === "monero_node_module.raw_json_rpc").pop()
-            compare(JSON.parse(older[1][2]), { start_height: 3412051, end_height: 3412070 })
-            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.headers" && c[1][1] === 3412051 && c[1][2] === 3412070), 2000)
-            // Only what was missing was read: the newer heights are not read again.
-            compare(calls.filter(c => c[0] === "monero_node_module.raw_json_rpc").length, before + 1)
+            tryVerify(() => calls.some(c => c[0] === "headers_view" && JSON.parse(c[1][0]).shown === 40), 2000)
             // The list stays where it was scrolled.
             verify(table.view.contentY > 0)
             // A chain with nothing older has no more to ask for.
             const small = top.loadFixture()
-            small.modules.monero_node_module.get_info.height = 9
+            small.headersScenario = "short"
             const few = loaded(small)
             few.show("headers")
             tryVerify(() => few.client.headersWindow !== null, 2000)
@@ -1526,7 +1641,7 @@ Item {
         function test_headers_follow_monero_or_lez() {
             const f = fraudFixture()
             // Monero is ten blocks ahead of the newest header pushed (3,412,090).
-            f.modules.monero_node_module.get_info.height = 3412101
+            f.headersScenario = "ahead"
             const calls = []
             const view = loaded(f)
             view.client.calling.connect((m, a) => calls.push([m, a]))
@@ -1536,19 +1651,27 @@ Item {
             verify(findChild(view, "followMonero").checked)
             verify(!findChild(view, "followLez").checked)
             compare(view.client.headersWindow, { from: 3412081, to: 3412100 })
+            const table = findChild(view, "headersTable")
+            tryVerify(() => table.model.count === 10, 2000)
             findChild(view, "followLez").clicked()
             compare(view.client.headersFollow, "lez")
+            // Re-drawn from what the module holds: the rows are not emptied and nothing says it reads.
+            verify(table.model.count > 0)
+            verify(!findChild(view, "headersNote").visible)
             tryVerify(() => view.client.headersWindow.to === 3412090 && !view.client.headersReading, 2000)
             compare(view.client.headersWindow, { from: 3412071, to: 3412090 })
             compare(view.client.lezNewest, 3412090)
-            // The headers above the attested tip were looked for, from the tip up.
-            verify(calls.some(c => c[0] === "monero_attestation_module.headers" && c[1][1] === 3412087), "above the tip")
-            const table = findChild(view, "headersTable")
+            verify(!findChild(view, "headersNote").visible)
             tryVerify(() => table.model.count > 0 && table.model.get(0).height === "3,412,090", 2000)
             compare(table.model.get(0).state, "window")
             findChild(view, "followMonero").clicked()
             compare(view.client.headersFollow, "monero")
             tryVerify(() => view.client.headersWindow.to === 3412100, 2000)
+            verify(!findChild(view, "headersNote").visible)
+            verify(table.model.count > 0)
+            // The page itself reads nothing from the node or the attestation: zxmr_module holds what was read.
+            compare(calls.filter(c => c[0].indexOf("monero_node_module.") === 0 || c[0] === "monero_attestation_module.headers").length, 0)
+            compare(calls.filter(c => c[0] === "headers_view").map(c => JSON.parse(c[1][0]).follow).filter((x, i, l) => l.indexOf(x) === i), ["monero", "lez"])
         }
 
         // The hash columns say whose hash it is, and the card says what it is.
@@ -1558,19 +1681,19 @@ Item {
             const table = findChild(view, "headersTable")
             tryVerify(() => table.model.count === 10, 2000)
             const titles = Array.prototype.map.call(table.columns, c => c.title)
-            verify(titles.indexOf("Hash on LEZ") >= 0 && titles.indexOf("Hash on Monero") >= 0, titles.join(", "))
-            verify(titles.indexOf("LEZ hash") < 0 && titles.indexOf("Monero hash") < 0)
+            // One column each, in this order; the event text and "On LEZ" are not columns.
+            compare(titles, ["Monero block height", "Monero block hash", "Mined", "Block hash on LEZ", "Relayer", "Status"])
             const sub = findChild(view, "headersCard").subtitle
-            verify(sub.indexOf("the block hash the attestation program holds for that height on LEZ") >= 0, sub)
+            verify(sub.indexOf("the one the attestation program holds for that height on LEZ") >= 0, sub)
             verify(sub.indexOf("what was pushed") >= 0)
+            verify(sub.indexOf("the relayer is who pushed it") >= 0)
         }
 
         // A block's time is in the past: a time ahead of the clock (regtest allows it) is "just now",
         // never "in 4 min".
         function test_headers_times_in_the_past_never_say_in() {
             const f = top.loadFixture()
-            const now = f.now
-            for (const h of f.modules.monero_node_module.raw_json_rpc.headers) h.timestamp = Math.floor(now / 1000) + 240
+            f.headersScenario = "future-times"
             const view = loaded(f)
             view.show("headers")
             const table = findChild(view, "headersTable")
@@ -1584,13 +1707,16 @@ Item {
         // side stands all the while.
         function test_headers_unreadable_lez_and_try_again() {
             const f = fraudFixture()
-            f.modules.monero_attestation_module.headers = { error: "lez_core: timeout" }
+            f.headersScenario = "lez-failed"
             const view = loaded(f)
             view.show("headers")
             const table = findChild(view, "headersTable")
             tryVerify(() => table.model.count === 10 && table.model.get(0).state === "unreadable", 2000)
             compare(table.model.get(0).stateText, "Couldn't read LEZ")
             verify(table.model.get(0).retry)
+            // Why, in words under the status; the module's own words stay on hover.
+            compare(table.model.get(0).detail, "LEZ did not answer in time. Try again in a moment.")
+            compare(table.model.get(0).note, "lez_core: timeout")
             compare(view.client.lez, "failed")
             // The Monero side did not wait for it.
             compare(table.model.get(0).moneroHash.length > 0, true)
@@ -1599,7 +1725,7 @@ Item {
             for (let i = 0; i < table.model.count; ++i) if (table.model.get(i).state === "final") ++tips
             compare(tips, 2)
             // Try again, now that it answers.
-            view.client.fixture.modules.monero_attestation_module.headers = fraudFixture().modules.monero_attestation_module.headers
+            view.client.fixture.headersScenario = ""
             view.client.readHeaders()
             tryVerify(() => table.model.get(0).state === "window", 2000)
             compare(view.client.lez, "ok")
@@ -1627,12 +1753,18 @@ Item {
             tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
             compare(findChild(view, "pushButton").text, "Push missing headers")
             verify(!findChild(view, "pushProgress").visible)
-            // Under way: the button names the count, and the line says how many are on LEZ.
+            // Under way: the button names the count, the line says how many header transactions are sent, and,
+            // apart, when the headers become final.
             view.client.pushing = true
-            card.askText({ stage: "pushing", count: 12, onLez: 5 })
+            card.askText({ stage: "pushing", count: 12, sent: 5, elapsedMs: 0, fraud: false, windowMs: 0 })
             tryVerify(() => findChild(view, "pushButton").text === "Pushing 12 headers…", 2000)
             tryVerify(() => findChild(view, "pushProgress").visible, 1000)
-            compare(findChild(view, "pushProgress").text, "5 of 12 are on LEZ so far.")
+            compare(findChild(view, "pushProgress").text, "5 of 12 header transactions sent.")
+            verify(!findChild(view, "pushFinalNote").visible)
+            card.askText({ stage: "pushing", count: 1836, sent: 312, elapsedMs: 312000, fraud: true, windowMs: 3600000 })
+            tryVerify(() => findChild(view, "pushProgress").text === "312 of 1,836 header transactions sent, about 25 min left.", 2000)
+            tryVerify(() => findChild(view, "pushFinalNote").visible, 1000)
+            compare(findChild(view, "pushFinalNote").text, "Each header is final once its challenge window has passed, about 1 h after it is sent.")
             verify(!findChild(view, "pushButton").possible)
             view.client.pushing = false
             // Done: the heights, and when they are final.

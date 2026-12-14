@@ -19,54 +19,61 @@ Item {
 
     signal backRequested()
 
+    // The scroll area covers the whole page, margins included, so the wheel scrolls the page wherever
+    // it is over it: the margins are padding inside the area, not space beside it.
     LogosScrollView {
         id: scroll
         anchors.fill: parent
-        anchors.leftMargin: Theme.pageMargin(page.width)
-        anchors.rightMargin: Theme.pageMargin(page.width) - Theme.spacing.medium
-        anchors.topMargin: Theme.spacing.xlarge
         contentWidth: availableWidth
 
-        ColumnLayout {
-            width: scroll.availableWidth - Theme.spacing.medium
-            spacing: Theme.spacing.xlarge
-
-            LogosButton {
-                visible: page.canGoBack
-                text: "‹ " + page.backText
-                compact: true
-                onClicked: page.backRequested()
-            }
-
-            // The title, and what the page puts beside it: under it below
-            // desktop width, where beside it would squeeze the title.
-            GridLayout {
-                Layout.fillWidth: true
-                columns: Theme.windowClass(page.width) === "desktop" ? 2 : 1
-                columnSpacing: Theme.spacing.large
-                rowSpacing: Theme.spacing.medium
-                LogosPageHeader {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignTop
-                    title: page.title
-                    subtitle: page.subtitle
-                }
-                RowLayout {
-                    id: headerRow
-                    Layout.alignment: Qt.AlignTop
-                    Layout.maximumWidth: scroll.availableWidth - Theme.spacing.medium
-                    visible: children.length > 0
-                    spacing: Theme.spacing.medium
-                }
-            }
+        Item {
+            width: scroll.availableWidth
+            implicitHeight: body.implicitHeight + Theme.spacing.xlarge
 
             ColumnLayout {
-                id: column
-                Layout.fillWidth: true
-                spacing: Theme.spacing.large
-            }
+                id: body
+                x: Theme.pageMargin(page.width)
+                y: Theme.spacing.xlarge
+                width: scroll.availableWidth - Theme.pageMargin(page.width) * 2
+                spacing: Theme.spacing.xlarge
 
-            Item { implicitHeight: Theme.spacing.xlarge }
+                LogosButton {
+                    visible: page.canGoBack
+                    text: "‹ " + page.backText
+                    compact: true
+                    onClicked: page.backRequested()
+                }
+
+                // The title, and what the page puts beside it: under it below
+                // desktop width, where beside it would squeeze the title.
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: Theme.windowClass(page.width) === "desktop" ? 2 : 1
+                    columnSpacing: Theme.spacing.large
+                    rowSpacing: Theme.spacing.medium
+                    LogosPageHeader {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
+                        title: page.title
+                        subtitle: page.subtitle
+                    }
+                    RowLayout {
+                        id: headerRow
+                        Layout.alignment: Qt.AlignTop
+                        Layout.maximumWidth: body.width
+                        visible: children.length > 0
+                        spacing: Theme.spacing.medium
+                    }
+                }
+
+                ColumnLayout {
+                    id: column
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.large
+                }
+
+                Item { implicitHeight: Theme.spacing.xlarge }
+            }
         }
     }
 }

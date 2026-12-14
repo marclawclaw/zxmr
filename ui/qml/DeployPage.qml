@@ -287,7 +287,7 @@ Page {
             RowLayout {
                 visible: p.state === "deploying"
                 spacing: Theme.spacing.small
-                LogosSpinner { implicitWidth: 20; implicitHeight: 20 }
+                LogosSpinner { implicitWidth: 20; implicitHeight: 20; running: visible }
                 LogosText {
                     objectName: "deployProgress"
                     text: qsTr("Uploading, %2 s so far (%1 parts). This can take a few minutes.")
@@ -344,7 +344,7 @@ Page {
             }
             RowLayout {
                 visible: page.running === "deploy:" + p.name || page.running === "initialize:" + p.name
-                LogosSpinner { implicitWidth: 20; implicitHeight: 20 }
+                LogosSpinner { implicitWidth: 20; implicitHeight: 20; running: visible }
             }
         }
     }

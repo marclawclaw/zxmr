@@ -1,8 +1,8 @@
 .pragma library
 .import "Zxmr.js" as Z
 
-// The answers of a fixture to Relay · Headers' calls (headers_plan, headers_rows, headers_times,
-// headers_push_text), read once for the whole run from `url` (tests/fixtures/headers_calls.json,
+// The answers of a fixture to Relay · Headers' calls (headers_view, headers_times,
+// headers_push_text, headers_answers), read once for the whole run from `url` (tests/fixtures/headers_calls.json,
 // written by module/rust-lib's headers_fixture test with the module's own code) and found by the
 // call's arguments as canonical JSON. For tests and screenshots only: Basecamp never loads it.
 var files = {}

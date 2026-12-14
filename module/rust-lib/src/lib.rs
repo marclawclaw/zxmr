@@ -56,6 +56,7 @@ pub mod curate;
 pub mod deploy;
 pub mod forge;
 pub mod headers;
+pub mod headers_store;
 pub mod oracle;
 pub mod verify;
 pub mod view;

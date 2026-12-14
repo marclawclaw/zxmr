@@ -30,13 +30,25 @@ Card {
     property string error: ""
     property string done: ""
     readonly property var ready: client.pushReady
-    // A push under way: how many headers, the newest one LEZ had when it began, and
+    // A push under way: how many headers, what the account had claimed (a fraud-proof attestation: header
+    // claims, one transaction each) or the newest header LEZ had (a test one) when it began, when, and
     // what zxmr_module's headers_push_text says of it.
     property int pushCount: 0
     property int pushBase: 0
-    readonly property int onLez: client.lezNewest !== null && client.lezNewest !== undefined ? Math.max(0, client.lezNewest - pushBase) : -1
+    property real pushStarted: 0
+    // Header transactions sent since: the claims made on a fraud-proof attestation (they are what the
+    // module sends, one for each header; LEZ's final tip only moves once their windows pass), else the
+    // headers LEZ holds above where it was.
+    readonly property int sent: {
+        if (card.fraud) return card.standing && card.standing.claimed !== undefined ? Math.max(0, Z.num(card.standing.claimed) - card.pushBase) : -1
+        return client.lezNewest !== null && client.lezNewest !== undefined ? Math.max(0, client.lezNewest - card.pushBase) : -1
+    }
     property var pushText: null
-    onOnLezChanged: if (client.pushing) askText({ stage: "pushing", count: pushCount, onLez: onLez < 0 ? null : onLez })
+    onSentChanged: if (client.pushing) askPushing()
+    function askPushing() {
+        askText({ stage: "pushing", count: pushCount, sent: sent < 0 ? null : sent, elapsedMs: client.fixtureMode ? 0 : Math.max(0, Date.now() - pushStarted),
+                  fraud: fraud !== null, windowMs: fraud ? client.attestationMs(fraud.challenge_window) : 0 })
+    }
     // The Stakes page, when staking is what is missing.
     signal stakesRequested()
     signal settingsRequested()
@@ -76,13 +88,14 @@ Card {
     }
 
     function pushTo(to) {
-        const base = Math.max(card.attested, client.lezNewest !== null && client.lezNewest !== undefined ? client.lezNewest : 0)
-        card.pushBase = base
-        card.pushCount = Math.max(0, to - base)
+        const newest = Math.max(card.attested, client.lezNewest !== null && client.lezNewest !== undefined ? client.lezNewest : 0)
+        card.pushCount = Math.max(0, to - newest)
+        card.pushBase = card.fraud ? (card.standing && card.standing.claimed !== undefined ? Z.num(card.standing.claimed) : 0) : newest
+        card.pushStarted = Date.now()
         card.pushText = null
         // The person sees their headers arrive: the list follows LEZ, at its newest header.
         client.headersFollow = "lez"
-        askText({ stage: "pushing", count: card.pushCount, onLez: 0 })
+        askPushing()
         client.pushHeaders(to, function (err, r) {
             card.pushText = null
             if (err) { card.error = Z.busyText(err); return }
@@ -167,7 +180,8 @@ Card {
         }
     }
 
-    // While it pushes: what is on LEZ so far.
+    // While it pushes: how many header transactions are sent, and about how long is left; and, apart,
+    // when the headers become final.
     LogosText {
         objectName: "pushProgress"
         Layout.fillWidth: true
@@ -176,12 +190,21 @@ Card {
         color: Theme.palette.textSecondary
         wrapMode: Text.Wrap
     }
-    // The headers arrive on LEZ while the push runs: the list under reads again.
+    LogosText {
+        objectName: "pushFinalNote"
+        Layout.fillWidth: true
+        visible: card.client.pushing && card.pushText !== null && card.pushText.note !== ""
+        text: card.pushText ? card.pushText.note : ""
+        color: Theme.palette.textTertiary
+        font.pixelSize: Theme.typography.secondaryText
+        wrapMode: Text.Wrap
+    }
+    // The transactions sent are read from the relayer's standing, and the time left from the pace so far.
     Timer {
-        interval: 5000
+        interval: 4000
         repeat: true
-        running: card.client.pushing && card.client.headersWanted
-        onTriggered: card.client.readHeaders()
+        running: !card.client.fixtureMode && card.client.pushing
+        onTriggered: { card.client.pollStanding(); card.askPushing() }
     }
 
     RowLayout {

@@ -568,7 +568,7 @@ QtObject {
                     readDisputes(function () {
                         readStanding(function () {
                             // The window is read on its own: the rows stand as their reads come in.
-                            if (headersWanted) readHeaders()
+                            askHeaders()
                             if (forgeWanted) readForge()
                             readVerification(then)
                         })
@@ -928,209 +928,104 @@ QtObject {
 
     // ── Headers: Monero's chain beside the attestation's ────────────────
 
-    // Read while the Headers page shows (`headersWanted`): a window of heights,
-    // newest first, from Monero's side (monero_node_module `get_info`, then
-    // `get_block_headers_range` through its `raw_json_rpc`) and from the
-    // attestation's (monero_attestation_module `headers`, v0.3.4: final blocks,
-    // pending claims and their relayers; from an older module, `place` of each
-    // block's miner transaction below its tip's parent). Which heights, and
-    // which read next, is zxmr_module's (`headers_plan`, headers.rs): this
-    // makes the reads it names, one after the other, and asks again. The
-    // window is anchored at Monero's newest block (`headersFollow` "monero") or
-    // at the newest header the attestation has, one still in its challenge
-    // window included ("lez"), and grows by a page each time the list is
-    // scrolled to its end (`moreHeaders`).
+    // The list of heights is zxmr_module's (`headers_view`, headers_store.rs): it reads Monero's
+    // blocks (monero_node_module) and what the attestation holds at each height
+    // (monero_attestation_module `headers`) in the background, from the moment this client first
+    // asks, and keeps every height read, so following Monero or LEZ re-draws from what it holds.
+    // This asks for the window (`headersFollow`, `headersShown`) and keeps the answer: the rows with
+    // every word of them, the window, the newest header on LEZ and what is being read. It asks again
+    // every few seconds while the page shows, and when what it passes changes. The window grows by
+    // a page each time the list is scrolled to its end (`moreHeaders`).
     property bool headersWanted: false
     property string headersFollow: "monero"
     readonly property int headersPage: 20
     property int headersShown: headersPage
-    // The words for each row are zxmr_module's too (`headers_rows`): the page asks.
-    property var moneroHeaders: []
-    property var placed: ({})
-    // monero_attestation_module's `headers` (v0.3.4), by height; null from
-    // a module without the call, which `placed` stands in for.
-    property var attestedHeights: ({})
-    // The attestation's side: "ok", "reading" or "failed" (`lezError`).
-    property string lez: "ok"
-    property string lezError: ""
-    property string headersError: ""
-    property bool headersReading: false
-    // The window the plan chose: { from, to }, or null before the node answers; whether older
-    // heights exist; the newest header on LEZ (a pending one included) the reads found.
-    property var headersWindow: null
-    property bool headersMore: false
-    property var lezNewest: null
-    property int nodeHeight: 0
-    readonly property var moneroTop: moneroHeaders.length > 0 && nodeHeight > 0
-        ? (moneroHeaders.find(h => Z.num(h.height) === nodeHeight - 1) || null) : null
+    property var headersView: null
+    // The window the module chose: { from, to }, or null before the node answers; whether older
+    // heights exist; the newest header on LEZ (a pending one included); Monero's newest block.
+    readonly property var headersWindow: headersView ? headersView.window : null
+    readonly property bool headersMore: headersView ? headersView.more === true : false
+    readonly property var lezNewest: headersView ? headersView.lezTop : null
+    readonly property var moneroTop: headersView ? headersView.moneroTop : null
+    readonly property int nodeHeight: headersView && headersView.nodeHeight ? headersView.nodeHeight : 0
+    // The attestation's side: "ok" or "failed" (`lezError`, the module's words); `headersBusy` says
+    // in words that it is busy and the rows wait for it.
+    readonly property string lez: headersView ? headersView.lez : "ok"
+    readonly property string lezError: headersView && headersView.lezError ? headersView.lezError : ""
+    readonly property string headersBusy: headersView && headersView.busy ? headersView.busy : ""
+    readonly property string headersError: headersView && headersView.error ? headersView.error : ""
+    readonly property bool headersReading: headersView === null || headersView.reading === true
     readonly property string headersNetwork: attestationConfig.network || config.network || ""
-    // What of the reads is held: the heights read of each side, to read only what is missing.
-    property var headersHave: ({ monero: null, attested: null, probedTo: null, claimsTo: null })
-    property bool headersAgain: false
 
-    onHeadersWantedChanged: if (headersWanted) readHeaders()
-    onHeadersFollowChanged: { headersHave = ({ monero: null, attested: null, probedTo: null, claimsTo: null }); if (headersWanted) readHeaders() }
+    property int headersAsked: 0
+    property bool headersRetry: false
+
+    onHeadersWantedChanged: askHeaders()
+    onHeadersFollowChanged: askHeaders()
+    onHeadersShownChanged: askHeaders()
+    onAttestationChanged: askHeaders()
+    onSuspiciousChanged: askHeaders()
+    onPushingChanged: askHeaders()
 
     // The list reached its end: a page more, read on demand.
     function moreHeaders() {
         if (!headersMore) return
         headersShown += headersPage
-        readHeaders(null, true)
     }
 
-    // Read the window again (`keep`: only what the window lacks).
-    function readHeaders(then, keep) {
-        const done = function (err) {
-            client.headersError = err || ""
-            client.headersReading = false
-            if (client.lez === "reading") client.lez = "ok"
-            if (then) then()
-            if (client.headersAgain) { client.headersAgain = false; client.readHeaders(null, true) }
-        }
-        if (!headersNetwork || !attestation) { if (then) then(); return }
-        if (headersReading) { client.headersAgain = true; if (then) then(); return }
-        client.headersReading = true
-        if (!keep) client.headersHave = ({ monero: null, attested: null, probedTo: null, claimsTo: null })
-        const network = headersNetwork
-        callModule(nodeModule, "get_info", [network], function (err, info) {
-            if (err) { client.moneroHeaders = []; client.headersWindow = null; done(qsTr("The Monero node: %1").arg(err)); return }
-            client.nodeHeight = Z.num(info ? info.height : 0)
-            client.lez = "reading"
-            client.lezError = ""
-            headersStep({ tries: 0, failedAttested: false, noHeights: false, resets: 0, tipAsked: false }, network, done)
-        }, 20000)
+    // Read what failed again (`retry`), now.
+    function readHeaders() {
+        headersRetry = true
+        askHeaders()
     }
 
-    // The plan's environment: what is asked and what is read.
-    function headersEnv(st) {
-        const have = headersHave
-        return { follow: headersFollow, nodeHeight: nodeHeight, shown: headersShown,
-                 tip: attestation && attestation.chain ? Z.num(attestation.chain.tip.height) : null,
-                 tipKnown: moneroTop !== null || st.tipAsked, monero: have.monero, attested: have.attested,
-                 probedTo: have.probedTo, claimsTo: have.claimsTo,
-                 noHeights: st.noHeights, attestedFailed: st.failedAttested }
+    // What the module is asked: the window, and what only this side knows (the clock, the attestation's
+    // tip, the disputes that await a move). A fixture's `headersScenario` names which of its chains it reads.
+    function headersEnv() {
+        const att = attestation
+        const env = { follow: headersFollow, shown: headersShown, visible: headersWanted, retry: headersRetry,
+                      pushing: pushing, now: fixtureMode && fixture.now ? fixture.now : Date.now(),
+                      tip: att && att.chain ? att.chain.tip : null,
+                      advancedAt: att ? attestationMs(att.stalls.advanced_at) : 0,
+                      suspicious: suspicious, fraud: fraudParams !== null,
+                      answers: answers.items.length > 0 ? answers.items : undefined }
+        if (fixtureMode) env.scenario = fixture.headersScenario || ""
+        return env
     }
 
-    function headersStep(st, network, done) {
-        call("headers_plan", [JSON.stringify(headersEnv(st))], function (err, plan) {
-            if (err) { done(err); return }
-            client.headersWindow = plan.window
-            client.headersMore = plan.more
-            client.lezNewest = plan.lezTop !== null && plan.lezTop !== undefined ? plan.lezTop : client.lezNewest
-            if (plan.reset && st.resets++ < 2) {
-                client.headersHave = ({ monero: null, attested: null, probedTo: null, claimsTo: null })
-                headersStep(st, network, done)
-                return
-            }
-            const next = plan.read
-            if (!next) {
-                if (st.noHeights) { readPlaced(headersInWindow(), function () { client.lez = "ok"; done("") }); return }
-                if (client.lez === "reading") client.lez = "ok"
-                done("")
-                return
-            }
-            if (next.kind === "monero") {
-                // Monero's newest block is asked for once, even if the node does not give it.
-                if (next.from === next.to && next.to === nodeHeight - 1) st.tipAsked = true
-                readMoneroRange(st, network, next, done)
-            }
-            else readAttestedRange(st, next, done)
+    function askHeaders() {
+        // A fixture answers for a page that shows, not for the one in the background.
+        if (!headersNetwork || attestation === null || (fixtureMode && !headersWanted)) return
+        Qt.callLater(function () {
+            if (!life.alive || (client.fixtureMode && !client.headersWanted)) return
+            const mine = ++client.headersAsked
+            const env = client.headersEnv()
+            client.headersRetry = false
+            call("headers_view", [JSON.stringify(env)], function (err, v) {
+                if (mine !== client.headersAsked || err) return
+                client.headersView = v
+            })
         })
     }
 
-    function headersInWindow() {
-        const w = headersWindow
-        return w ? moneroHeaders.filter(h => Z.num(h.height) >= w.from && Z.num(h.height) <= w.to) : []
+    // While the page shows: the same question every few seconds, for what the worker has read since.
+    readonly property Timer headersPoll: Timer {
+        interval: 3000
+        repeat: true
+        running: !client.fixtureMode && client.headersWanted
+        onTriggered: client.askHeaders()
     }
 
-    // Widen what is held to take in `read`'s heights.
-    function headersTake(side, read) {
-        const have = headersHave[side]
-        const next = Object.assign({}, headersHave)
-        next[side] = have ? { from: Math.min(have.from, read.from), to: Math.max(have.to, read.to) } : { from: read.from, to: read.to }
-        client.headersHave = next
-    }
-
-    function readMoneroRange(st, network, read, done) {
-        const range = { start_height: read.from, end_height: read.to }
-        callModule(nodeModule, "raw_json_rpc", [network, "get_block_headers_range", JSON.stringify(range)], function (err, r) {
-            if (err) { done(qsTr("The Monero node: %1").arg(err)); return }
-            const by = ({})
-            for (const h of client.moneroHeaders) by[String(Z.num(h.height))] = h
-            for (const h of (r && r.headers) || [])
-                by[String(Z.num(h.height))] = { height: Z.num(h.height), hash: Z.hex(h.hash), timestamp: Z.num(h.timestamp), miner_tx_hash: Z.hex(h.miner_tx_hash) }
-            client.moneroHeaders = Object.keys(by).map(k => by[k])
-            headersTake("monero", read)
-            headersStep(st, network, done)
-        }, 20000)
-    }
-
-    function readAttestedRange(st, read, done) {
-        callModule(attestationModule, "headers", ["", read.from, read.to], function (err, hs) {
-            // A list (through the relay, not always a JS Array).
-            if (!err && hs && typeof hs.length === "number") {
-                const by = Object.assign({}, client.attestedHeights || ({}))
-                let claimsTo = headersHave.claimsTo
-                for (const h of hs) {
-                    by[String(Z.num(h.height))] = h
-                    if (h.claims && h.claims.length > 0) claimsTo = Math.max(claimsTo === null ? 0 : claimsTo, Z.num(h.height))
-                }
-                client.attestedHeights = by
-                headersTake("attested", read)
-                const have = Object.assign({}, headersHave)
-                have.claimsTo = claimsTo
-                have.probedTo = Math.max(have.probedTo === null ? 0 : have.probedTo, read.to)
-                client.headersHave = have
-                st.tries = 0
-                headersStep(st, client.headersNetwork, done)
-                return
-            }
-            // What went wrong: a module that is busy is asked again; one without the call is read
-            // through `place`; anything else is shown on the rows, with a way to try again.
-            call("headers_plan", [JSON.stringify({ failed: { error: String(err || "no answer"), tries: st.tries } })], function (e2, again) {
-                if (!e2 && again && again.retryIn) {
-                    st.tries++
-                    retryLater(again.retryIn, function () { readAttestedRange(st, read, done) })
-                    return
-                }
-                if (!e2 && again && again.missing) {
-                    st.noHeights = true
-                    client.attestedHeights = null
-                    headersStep(st, client.headersNetwork, done)
-                    return
-                }
-                st.failedAttested = true
-                client.lez = "failed"
-                client.lezError = Z.busyText(err)
-                headersStep(st, client.headersNetwork, done)
-            })
-        }, 30000)
-    }
-
-    readonly property Component retryTimer: Component {
-        Timer { repeat: false }
-    }
-    function retryLater(ms, then) {
-        if (fixtureMode) { Qt.callLater(then); return }
-        const t = retryTimer.createObject(client, { interval: ms })
-        t.triggered.connect(function () { t.destroy(); then() })
-        t.start()
-    }
-
-    // `place` for each block below the attestation's tip's parent: the tip
-    // and its parent's hashes are in its root already.
-    function readPlaced(headers, then) {
-        const tip = attestation && attestation.chain ? Z.num(attestation.chain.tip.height) : -1
-        const below = headers.filter(h => Z.num(h.height) < tip - 1 && h.miner_tx_hash)
-        const found = ({})
-        let left = below.length
-        if (left === 0) { client.placed = found; then(); return }
-        for (const h of below) {
-            callModule(attestationModule, "place", ["", Z.hex(h.miner_tx_hash)], function (err, p) {
-                found[String(Z.num(h.height))] = err ? { error: err } : (p || { error: qsTr("no answer") })
-                if (--left === 0) { client.placed = found; then() }
-            })
-        }
+    // The standing of the relayer account, read again while a push runs, for its count of header
+    // transactions sent (`claimed`): not kept if the module does not answer (it is sending).
+    property bool standingAsked: false
+    function pollStanding() {
+        if (standingAsked || !fraudProof || !attestationConfig.account) return
+        standingAsked = true
+        callModule(attestationModule, "relayer", ["", ""], function (err, r) {
+            client.standingAsked = false
+            if (!err && r) client.standing = r
+        })
     }
 
     // ── The price feeds (OraclePage.qml) ────────────────────────────────
