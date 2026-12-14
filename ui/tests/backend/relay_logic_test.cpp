@@ -118,6 +118,10 @@ private slots:
         QVERIFY2(push.error.isEmpty(), qPrintable(push.error));
         QCOMPARE(push.args.at(0).toULongLong(), 3412090ULL);
         QVERIFY(!read(kAtt, QStringLiteral("push_headers"), QStringLiteral("[-1]")).error.isEmpty());
+        // The push is a job (v0.3.8): its progress is read, and it can be stopped; neither takes an argument.
+        QVERIFY(read(kAtt, QStringLiteral("push_status"), QStringLiteral("[]")).error.isEmpty());
+        QVERIFY(read(kAtt, QStringLiteral("push_cancel"), QStringLiteral("[]")).error.isEmpty());
+        QVERIFY(!read(kAtt, QStringLiteral("push_status"), QStringLiteral("[1]")).error.isEmpty());
         QVERIFY(read(kAtt, QStringLiteral("relayer"), QStringLiteral("[\"\", \"\"]")).error.isEmpty());
         QVERIFY(read(kAtt, QStringLiteral("stake"), QStringLiteral("[]")).error.isEmpty());
         // The Stakes page: leaving, then withdrawing; neither takes an argument.

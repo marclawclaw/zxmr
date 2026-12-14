@@ -658,6 +658,8 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("headers"))
             return m.headersAsyncResult(text(0), count(1), count(2), done, timeout);
         if (method == QStringLiteral("push_headers")) return m.push_headersAsyncResult(count(0), done, timeout);
+        if (method == QStringLiteral("push_status")) return m.push_statusAsyncResult(done, timeout);
+        if (method == QStringLiteral("push_cancel")) return m.push_cancelAsyncResult(done, timeout);
         if (method == QStringLiteral("relayer")) return m.relayerAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("stake")) return m.stakeAsyncResult(done, timeout);
         if (method == QStringLiteral("unstake")) return m.unstakeAsyncResult(done, timeout);

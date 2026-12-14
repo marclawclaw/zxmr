@@ -1452,6 +1452,91 @@
           "windowMs": 3600000
         }
       ]
+    },
+    {
+      "answer": {
+        "button": "Pushing headers…",
+        "line": "Your node is sending them to LEZ: one transaction for each header.",
+        "note": ""
+      },
+      "args": [
+        {
+          "count": 0,
+          "elapsedMs": 0,
+          "fraud": false,
+          "sent": null,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "button": "Pushing 5 headers…",
+        "line": "5 of 5 header transactions sent.",
+        "note": ""
+      },
+      "args": [
+        {
+          "count": 5,
+          "elapsedMs": 0,
+          "fraud": false,
+          "sent": 5,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "button": "Pushing headers…",
+        "line": "Your node is sending them to LEZ: one transaction for each header.",
+        "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
+      },
+      "args": [
+        {
+          "count": 0,
+          "elapsedMs": 0,
+          "fraud": true,
+          "sent": null,
+          "stage": "pushing",
+          "windowMs": 3600000
+        }
+      ]
+    },
+    {
+      "answer": {
+        "button": "Pushing 5 headers…",
+        "line": "5 of 5 header transactions sent.",
+        "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
+      },
+      "args": [
+        {
+          "count": 5,
+          "elapsedMs": 0,
+          "fraud": true,
+          "sent": 5,
+          "stage": "pushing",
+          "windowMs": 3600000
+        }
+      ]
+    },
+    {
+      "answer": {
+        "button": "Pushing 1,836 headers…",
+        "line": "312 of 1,836 header transactions sent.",
+        "note": ""
+      },
+      "args": [
+        {
+          "count": 1836,
+          "elapsedMs": 0,
+          "fraud": false,
+          "sent": 312,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
     }
   ],
   "headers_times": [

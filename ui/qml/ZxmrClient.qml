@@ -662,19 +662,68 @@ QtObject {
         }, 0)
     }
 
-    // Push the headers the attestation lacks up to `height`, then stop:
-    // `push_headers(height)`, `{ from, to }` (claimed under FraudProof,
-    // submitted under Unchecked).
+    // Push the headers the attestation lacks up to `height`, then stop. The module runs the push as a
+    // job of its own (`push_headers`, v0.3.8, answers at once), so this starts it and then reads its
+    // progress (`push_status`) every 2 s until it ends: `pushStatus` is the last answer; `done(err, r)`
+    // comes when it ends, `r` the heights pushed `{ from, to }` (claimed under FraudProof, submitted
+    // under Unchecked), `err` its `lastError`. `pushCancel` stops it after the transaction in flight.
+    property var pushStatus: null
+    property var pushEnded: null
+    property bool pushReading: false
+    // The job this client started: a status of an older one (a read begun before the push did) is not its end.
+    property real pushJob: 0
     function pushHeaders(height, done) {
         client.pushing = true
+        client.pushStatus = null
+        client.pushJob = 0
+        client.pushEnded = done
         callModule(attestationModule, "push_headers", [height], function (err, r) {
-            client.pushing = false
-            if (!err) {
-                submitted("push_headers", r)
-                refresh()
+            if (err) {
+                client.pushing = false
+                client.pushEnded = null
+                done(err, null)
+                return
             }
-            done(err, r)
-        }, 0)
+            client.pushJob = r && r.job !== undefined ? Z.num(r.job) : 0
+            readPush()
+        })
+    }
+
+    // One read of the push job's status; reads again while it runs. A push already under way when the
+    // app opens (it outlives the view) is taken up here: `pushing` is true until it ends.
+    function readPush() {
+        if (pushReading) return
+        pushReading = true
+        callModule(attestationModule, "push_status", [], function (err, s) {
+            client.pushReading = false
+            if (err || !s) {
+                // A module before v0.3.8 has no push job: its push_headers answered when done.
+                if (client.pushing && client.pushEnded) retryLater(2000, readPush)
+                return
+            }
+            if (s.running !== true && client.pushEnded && Z.num(s.job) < client.pushJob) { retryLater(500, readPush); return }
+            client.pushStatus = s
+            if (s.running === true) {
+                client.pushing = true
+                retryLater(2000, readPush)
+                return
+            }
+            const ended = client.pushEnded
+            const wasPushing = client.pushing
+            client.pushEnded = null
+            client.pushing = false
+            if (!wasPushing) return
+            const heights = s.heightsDone ? { from: Z.num(s.heightsDone.from), to: Z.num(s.heightsDone.to) } : { from: 0, to: 0 }
+            if (s.state !== "failed") submitted("push_headers", heights)
+            refresh()
+            if (ended) ended(s.state === "failed" ? (s.lastError || qsTr("The push failed.")) : null,
+                             Object.assign({ cancelled: s.state === "cancelled" }, heights))
+        }, 15000)
+    }
+
+    // Stop the push after the transaction in flight (`push_cancel`); what was sent stays sent.
+    function pushCancel(done) {
+        callModule(attestationModule, "push_cancel", [], function (err) { if (done) done(err) })
     }
 
     // ── Try the protocol (Relay · Headers) ───────────────────────────────
@@ -1014,18 +1063,6 @@ QtObject {
         repeat: true
         running: !client.fixtureMode && client.headersWanted
         onTriggered: client.askHeaders()
-    }
-
-    // The standing of the relayer account, read again while a push runs, for its count of header
-    // transactions sent (`claimed`): not kept if the module does not answer (it is sending).
-    property bool standingAsked: false
-    function pollStanding() {
-        if (standingAsked || !fraudProof || !attestationConfig.account) return
-        standingAsked = true
-        callModule(attestationModule, "relayer", ["", ""], function (err, r) {
-            client.standingAsked = false
-            if (!err && r) client.standing = r
-        })
     }
 
     // ── The price feeds (OraclePage.qml) ────────────────────────────────

@@ -30,23 +30,22 @@ Card {
     property string error: ""
     property string done: ""
     readonly property var ready: client.pushReady
-    // A push under way: how many headers, what the account had claimed (a fraud-proof attestation: header
-    // claims, one transaction each) or the newest header LEZ had (a test one) when it began, when, and
-    // what zxmr_module's headers_push_text says of it.
-    property int pushCount: 0
-    property int pushBase: 0
-    property real pushStarted: 0
-    // Header transactions sent since: the claims made on a fraud-proof attestation (they are what the
-    // module sends, one for each header; LEZ's final tip only moves once their windows pass), else the
-    // headers LEZ holds above where it was.
-    readonly property int sent: {
-        if (card.fraud) return card.standing && card.standing.claimed !== undefined ? Math.max(0, Z.num(card.standing.claimed) - card.pushBase) : -1
-        return client.lezNewest !== null && client.lezNewest !== undefined ? Math.max(0, client.lezNewest - card.pushBase) : -1
-    }
+    // A push under way is the module's job (`push_status`, which the client reads every 2 s): how many
+    // headers it will push (`total`, null while it reads what is missing), how many of their transactions
+    // are sent (one for each header, whatever the attestation), and for how long it has run; what
+    // zxmr_module's headers_push_text says of it.
+    readonly property var job: client.pushStatus
     property var pushText: null
-    onSentChanged: if (client.pushing) askPushing()
+    // The numbers are read from `job` in one place, so that the words are asked once, for numbers that agree.
+    readonly property string progress: job ? JSON.stringify([job.total === undefined ? null : job.total, job.sent]) : ""
+    onProgressChanged: if (client.pushing) askPushing()
+    // A push already under way when the page opens (it outlives the view) is taken up.
+    Component.onCompleted: client.readPush()
     function askPushing() {
-        askText({ stage: "pushing", count: pushCount, sent: sent < 0 ? null : sent, elapsedMs: client.fixtureMode ? 0 : Math.max(0, Date.now() - pushStarted),
+        const j = card.job
+        askText({ stage: "pushing", count: j && j.total !== null && j.total !== undefined ? Z.num(j.total) : 0,
+                  sent: j && j.sent !== undefined ? Z.num(j.sent) : null,
+                  elapsedMs: client.fixtureMode || !j || !j.elapsedMs ? 0 : Z.num(j.elapsedMs),
                   fraud: fraud !== null, windowMs: fraud ? client.attestationMs(fraud.challenge_window) : 0 })
     }
     // The Stakes page, when staking is what is missing.
@@ -88,10 +87,6 @@ Card {
     }
 
     function pushTo(to) {
-        const newest = Math.max(card.attested, client.lezNewest !== null && client.lezNewest !== undefined ? client.lezNewest : 0)
-        card.pushCount = Math.max(0, to - newest)
-        card.pushBase = card.fraud ? (card.standing && card.standing.claimed !== undefined ? Z.num(card.standing.claimed) : 0) : newest
-        card.pushStarted = Date.now()
         card.pushText = null
         // The person sees their headers arrive: the list follows LEZ, at its newest header.
         client.headersFollow = "lez"
@@ -99,9 +94,10 @@ Card {
         client.pushHeaders(to, function (err, r) {
             card.pushText = null
             if (err) { card.error = Z.busyText(err); return }
+            if (r && r.cancelled && r.to <= r.from) { card.done = qsTr("Stopped: no header was sent."); return }
             askText({ stage: "done", from: r ? Z.num(r.from) : 0, to: r ? Z.num(r.to) : 0, fraud: card.fraud !== null,
                       windowMs: card.fraud ? client.attestationMs(card.fraud.challenge_window) : 0 },
-                    function (t) { card.done = t ? t.line : "" })
+                    function (t) { card.done = t ? (r && r.cancelled ? qsTr("Stopped. ") : "") + t.line : "" })
         })
     }
 
@@ -179,6 +175,17 @@ Card {
             onClicked: card.push()
         }
     }
+    // Stops the push after the transaction in flight; what was sent stays sent. Greyed out when nothing runs.
+    ActionRow {
+        objectName: "cancelRow"
+        ActionButton {
+            objectName: "pushCancelButton"
+            text: qsTr("Cancel")
+            reason: card.client.pushing && !(card.job && card.job.cancelling) ? "" : qsTr("No push is running.")
+            showReason: false
+            onClicked: card.client.pushCancel()
+        }
+    }
 
     // While it pushes: how many header transactions are sent, and about how long is left; and, apart,
     // when the headers become final.
@@ -199,12 +206,13 @@ Card {
         font.pixelSize: Theme.typography.secondaryText
         wrapMode: Text.Wrap
     }
-    // The transactions sent are read from the relayer's standing, and the time left from the pace so far.
+    // The transactions sent come from the module's push_status (read every 2 s); the time left is asked
+    // again as the job's elapsed time grows.
     Timer {
         interval: 4000
         repeat: true
         running: !card.client.fixtureMode && card.client.pushing
-        onTriggered: { card.client.pollStanding(); card.askPushing() }
+        onTriggered: card.askPushing()
     }
 
     RowLayout {
