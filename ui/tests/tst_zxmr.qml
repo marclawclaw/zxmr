@@ -470,7 +470,7 @@ Item {
             property bool answering: true
             readonly property var allowed: [
                 "zxmr_module.get_config", "zxmr_module.state", "zxmr_module.records", "zxmr_module.token", "zxmr_module.collateral",
-                "zxmr_module.wallet_automation", "zxmr_module.verification", "zxmr_module.configure", "zxmr_module.submit", "zxmr_module.prove_deposit",
+                "zxmr_module.wallet_automation", "zxmr_module.verification", "zxmr_module.configure", "zxmr_module.submit", "zxmr_module.job_status", "zxmr_module.prove_deposit",
                 "zxmr_module.attestation_choice", "lez_core.list_accounts", "lez_core.get_balance",
                 "monero_attestation_module.get_config", "monero_attestation_module.attestation",
                 "monero_attestation_module.suspicious_headers", "monero_attestation_module.disputes",
@@ -543,23 +543,38 @@ Item {
             compare(Object.keys(c.relayed).length, 0)
         }
 
-        // A submission waits as long as it takes: 0, and no deadline of the view's.
-        function test_submit_has_no_deadline() {
+        // A submission is a job: the start call has a short deadline (it answers at once), the job is
+        // asked after with job_status, and the caller is answered when the job ends, not before.
+        function test_submit_is_a_job_followed_to_its_end() {
             const relay = createTemporaryObject(relayComponent, top, { fixture: top.loadFixture(), answering: false })
             const c = bridged(relay)
+            c.jobPollMs = 5
             let done = null
             c.submit("deposit", { op: "request_deposit", vault: 4, amount: "1" }, ["amount"], (e, r) => done = { e: e, r: r })
             compare(relay.sent.length, 1)
             compare(relay.sent[0].method, "submit")
-            compare(relay.sent[0].timeoutMs, 0)
+            compare(relay.sent[0].timeoutMs, 30000)
             compare(relay.sent[0].args, ['{"op":"request_deposit","vault":4,"amount":1}'])
-            compare(c.relayed[relay.sent[0].id].timer, null)
-            wait(100)
+            relay.answered(relay.sent[0].id, JSON.stringify({ ok: true, result: { job: 7, kind: "submit", state: "queued", text: "Sending request deposit to LEZ: waiting for 1 other job" } }))
+            tryVerify(() => relay.sent.length === 2, 1000)
+            compare(relay.sent[1].method, "job_status")
+            compare(relay.sent[1].args, [7])
+            compare(relay.sent[1].timeoutMs, 20000)
+            compare(c.jobText, "Sending request deposit to LEZ: waiting for 1 other job")
+            wait(50)
             compare(done, null)
-            relay.answered(relay.sent[0].id, JSON.stringify({ ok: true, result: { id: 19 } }))
+            relay.answered(relay.sent[1].id, JSON.stringify({ ok: true, result: { job: 7, state: "running", text: "Sending request deposit to LEZ: waiting for its block (4 s)" } }))
+            tryVerify(() => relay.sent.length === 3, 1000)
+            compare(c.jobText, "Sending request deposit to LEZ: waiting for its block (4 s)")
+            compare(done, null)
+            relay.answered(relay.sent[2].id, JSON.stringify({ ok: true, result: { job: 7, state: "done", text: "", result: { id: 19 } } }))
             tryVerify(() => done !== null, 1000)
             compare(done.e, null)
             compare(done.r.id, 19)
+            compare(c.jobText, "")
+            // Two polls were asked, and the job's end read the bridge again (the page's refresh).
+            compare(relay.sent.filter(x => x.method === "job_status").length, 2)
+            tryVerify(() => relay.sent.some(x => x.method === "get_config"), 1000)
         }
 
         // What the backend refuses reaches the caller as an error.
@@ -656,6 +671,248 @@ Item {
             compare(set.module, "monero_node_module")
             compare(set.args[0], "regtest")
             compare(JSON.parse(set.args[1]), { url: "http://127.0.0.1:28081" })
+        }
+
+        function init() {
+            failOnWarning(/.*/)
+        }
+    }
+
+    // The calls that send are background jobs in zxmr_module: the call answers with the job and the client
+    // follows it with job_status (ZxmrClient.callJob). A fixture scripts one with `calls.jobs[method]`: the
+    // replies job_status gives in turn, the last one again and again; a test ends such a job by replacing
+    // `fixtureJobs[n].polls`, so what it looks at while the job runs does not depend on a timer.
+    TestCase {
+        name: "Jobs"
+        when: windowShown
+
+        function clientWith(jobs) {
+            const f = top.loadFixture()
+            f.calls.jobs = jobs
+            return createTemporaryObject(clientComponent, top, { fixture: f, jobPollMs: 5 })
+        }
+
+        function record(c) {
+            const calls = []
+            c.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            return calls
+        }
+
+        function finish(c, n, reply) {
+            c.fixtureJobs[n].polls = [reply]
+        }
+
+        function test_a_job_runs_then_ends_done() {
+            const c = clientWith({ submit: [
+                { state: "running", text: "Sending request deposit to LEZ: sending the transaction (2 s)" },
+                { state: "running", text: "Sending request deposit to LEZ: waiting for its block (5 s)" } ] })
+            const calls = record(c)
+            const said = []
+            const submitted = []
+            c.submitted.connect((what, r) => submitted.push([what, r.id]))
+            let done = null
+            c.callJob("submit", ["{}"], (e, r) => done = { e: e, r: r }, t => said.push(t))
+            tryVerify(() => c.jobText === "Sending request deposit to LEZ: waiting for its block (5 s)", 2000)
+            // The caller is told of progress, in order, and nothing else yet.
+            compare(said.slice(0, 3), ["Waiting to start", "Sending request deposit to LEZ: sending the transaction (2 s)",
+                                       "Sending request deposit to LEZ: waiting for its block (5 s)"])
+            compare(done, null)
+            compare(calls[0].m, "submit")
+            finish(c, 1, { state: "done", text: "", result: { id: 19 } })
+            tryVerify(() => done !== null, 2000)
+            compare(done.e, null)
+            compare(done.r.id, 19)
+            compare(c.jobText, "")
+            // A job asks job_status about its own number only, and stops asking once it is over.
+            const asked = calls.filter(x => x.m === "job_status")
+            verify(asked.length >= 3)
+            for (const x of asked) compare(x.a, [1])
+            wait(30)
+            compare(calls.filter(x => x.m === "job_status").length, asked.length)
+        }
+
+        // What the page does when its call returned still happens, once the job is done: the submitted
+        // signal and the refresh.
+        function test_a_submission_refreshes_once_its_job_is_done() {
+            const c = clientWith({ submit: [{ state: "running", text: "Sending to LEZ" }] })
+            const calls = record(c)
+            const submitted = []
+            c.submitted.connect((what, r) => submitted.push([what, r.id]))
+            let done = null
+            c.submitJson("deposit", '{"op":"request_deposit"}', (e, r) => done = { e: e, r: r })
+            tryVerify(() => c.jobText === "Sending to LEZ", 2000)
+            wait(30)
+            compare(calls.filter(x => x.m === "get_config").length, 0)
+            compare(submitted, [])
+            finish(c, 1, { state: "done", result: { id: 19 } })
+            tryVerify(() => done !== null, 2000)
+            compare(done.r.id, 19)
+            compare(submitted, [["deposit", 19]])
+            tryVerify(() => calls.some(x => x.m === "get_config"), 2000)
+        }
+
+        // The job's own error reaches the caller, and none of what follows a success happens.
+        function test_a_failed_job_gives_its_error() {
+            const c = clientWith({ submit: [{ state: "running", text: "Sending to LEZ" },
+                                            { state: "failed", text: "Sending to LEZ: failed: the program refused it: over cap", error: "the program refused it: over cap" }] })
+            const calls = record(c)
+            const submitted = []
+            c.submitted.connect(() => submitted.push(1))
+            let done = null
+            c.submitJson("deposit", "{}", (e, r) => done = { e: e, r: r })
+            tryVerify(() => done !== null, 2000)
+            compare(done.e, "the program refused it: over cap")
+            compare(done.r, null)
+            wait(30)
+            compare(submitted, [])
+            compare(calls.filter(x => x.m === "get_config").length, 0)
+            compare(c.jobText, "")
+        }
+
+        // A market's token that exists already is not a failure: the job's error is read as the call's was.
+        function test_create_token_tolerates_a_token_that_exists() {
+            const c = clientWith({ create_token: [{ state: "failed", error: "the token of market 9 exists already" }] })
+            let done = null
+            c.createNextToken((e, id) => done = { e: e, id: id })
+            tryVerify(() => done !== null, 2000)
+            compare(done.e, "")
+            compare(done.id, 24)
+            const d = clientWith({ create_token: [{ state: "failed", error: "lez_core: not sent" }] })
+            let bad = null
+            d.createNextToken((e, id) => bad = { e: e, id: id })
+            tryVerify(() => bad !== null, 2000)
+            compare(bad.e, "lez_core: not sent")
+            compare(bad.id, null)
+        }
+
+        // A call that is not a job (a refusal at once, or an answer with no job in it) ends at once,
+        // with no job_status.
+        function test_a_call_that_is_no_job_ends_at_once() {
+            const f = top.loadFixture()
+            f.calls.submit = { error: "the instruction is not valid JSON" }
+            f.calls.feed_post = { price: "5" }
+            const c = createTemporaryObject(clientComponent, top, { fixture: f, jobPollMs: 5 })
+            const calls = record(c)
+            let refused = null, plain = null
+            c.callJob("submit", ["x"], (e, r) => refused = { e: e, r: r })
+            c.callJob("feed_post", ["x", "5"], (e, r) => plain = { e: e, r: r })
+            tryVerify(() => refused !== null && plain !== null, 2000)
+            compare(refused.e, "the instruction is not valid JSON")
+            compare(plain.e, null)
+            compare(plain.r, { price: "5" })
+            wait(30)
+            compare(calls.filter(x => x.m === "job_status").length, 0)
+        }
+
+        // The polls are reads like the rest: one that is waiting for its answer holds nothing back, and
+        // the next poll waits for it rather than piling up behind a slow node.
+        function test_a_read_is_answered_while_a_job_is_polled() {
+            const relay = createTemporaryObject(relayComponent, top, { fixture: top.loadFixture(), answering: false })
+            const c = createTemporaryObject(clientComponent, top, { backend: relay, backendReady: true, relaySlackMs: 0, jobPollMs: 5 })
+            let job = null, read = null
+            c.callJob("submit", ["{}"], (e, r) => job = { e: e, r: r })
+            relay.answered(relay.sent[0].id, JSON.stringify({ ok: true, result: { job: 7, state: "queued", text: "Sending to LEZ" } }))
+            tryVerify(() => relay.sent.length === 2, 1000)
+            compare(relay.sent[1].method, "job_status")
+            // The status is not answered. A read goes out and comes back meanwhile.
+            c.call("state", [], (e, r) => read = { e: e, r: r })
+            tryVerify(() => relay.sent.length === 3, 1000)
+            compare(relay.sent[2].method, "state")
+            relay.answered(relay.sent[2].id, JSON.stringify({ ok: true, result: { bridge: { next_id: 9 } } }))
+            tryVerify(() => read !== null, 1000)
+            compare(read.r.bridge.next_id, 9)
+            compare(job, null)
+            wait(50)
+            compare(relay.sent.filter(x => x.method === "job_status").length, 1)
+            relay.answered(relay.sent[1].id, JSON.stringify({ ok: true, result: { job: 7, state: "done", result: { id: 3 } } }))
+            tryVerify(() => job !== null, 1000)
+            compare(job.r.id, 3)
+        }
+
+        // Several jobs can be live at once: each caller hears its own job's words, and the line shows the
+        // newest job's, then the older one's once the newer ends.
+        function test_two_jobs_keep_their_own_texts() {
+            const c = clientWith({ submit: [{ state: "running", text: "A: sending the deposit request" }],
+                                   feed_post: [{ state: "running", text: "B: posting the price" }] })
+            const sayA = [], sayB = []
+            let doneA = null, doneB = null
+            c.callJob("submit", ["{}"], (e, r) => doneA = { e: e, r: r }, t => sayA.push(t))
+            tryVerify(() => c.jobText === "A: sending the deposit request", 2000)
+            c.callJob("feed_post", ["ab", "5"], (e, r) => doneB = { e: e, r: r }, t => sayB.push(t))
+            tryVerify(() => c.jobText === "B: posting the price", 2000)
+            compare(Object.keys(c.jobTexts).length, 2)
+            // Let both be polled a few times: the texts do not cross.
+            wait(40)
+            verify(sayA.length > 1 && sayB.length > 1)
+            verify(sayA.every(t => t === "Waiting to start" || t === "A: sending the deposit request"), sayA.join(" | "))
+            verify(sayB.every(t => t === "Waiting to start" || t === "B: posting the price"), sayB.join(" | "))
+            compare(c.jobText, "B: posting the price")
+            // The newer ends: the older one's words show again, and its caller is still waiting.
+            finish(c, 2, { state: "done", result: { price: "5" } })
+            tryVerify(() => doneB !== null, 2000)
+            compare(doneB.r.price, "5")
+            compare(c.jobText, "A: sending the deposit request")
+            compare(doneA, null)
+            finish(c, 1, { state: "done", result: { id: 4 } })
+            tryVerify(() => doneA !== null, 2000)
+            compare(doneA.r.id, 4)
+            compare(c.jobText, "")
+        }
+
+        // A poll with no answer is asked again, up to five in a row.
+        function test_five_failed_polls_in_a_row_are_borne() {
+            const err = { error: "zxmr_module did not answer" }
+            const c = clientWith({ submit: [err, err, err, err, err, { state: "done", result: { id: 1 } }] })
+            const calls = record(c)
+            let done = null
+            c.callJob("submit", ["{}"], (e, r) => done = { e: e, r: r })
+            tryVerify(() => done !== null, 2000)
+            compare(done.e, null)
+            compare(done.r.id, 1)
+            compare(calls.filter(x => x.m === "job_status").length, 6)
+        }
+
+        // The sixth in a row ends the job in words that tell the person to check before trying again.
+        function test_six_failed_polls_in_a_row_are_reported() {
+            const c = clientWith({ submit: [{ error: "timed out" }] })
+            const calls = record(c)
+            let done = null
+            c.callJob("submit", ["{}"], (e, r) => done = { e: e, r: r })
+            tryVerify(() => done !== null, 2000)
+            verify(done.e.indexOf("stopped answering") >= 0, done.e)
+            verify(done.e.indexOf("check its result before trying again") >= 0, done.e)
+            verify(done.e.indexOf("timed out") >= 0, done.e)
+            compare(done.r, null)
+            compare(c.jobText, "")
+            wait(40)
+            compare(calls.filter(x => x.m === "job_status").length, 6)
+        }
+
+        // An answer in between starts the count again: six failures, but never six in a row.
+        function test_a_good_poll_starts_the_count_again() {
+            const err = { error: "no answer" }
+            const c = clientWith({ submit: [err, err, err, { state: "running", text: "Still going" }, err, err, err,
+                                            { state: "done", result: { id: 2 } }] })
+            let done = null
+            c.callJob("submit", ["{}"], (e, r) => done = { e: e, r: r })
+            tryVerify(() => done !== null, 2000)
+            compare(done.e, null)
+            compare(done.r.id, 2)
+        }
+
+        // A view that closed hears nothing more, and asks nothing more.
+        function test_nothing_is_called_back_after_the_view_closed() {
+            const c = clientWith({ submit: [{ state: "running", text: "Sending to LEZ" }] })
+            const calls = record(c)
+            let done = null
+            c.callJob("submit", ["{}"], (e, r) => done = { e: e, r: r })
+            tryVerify(() => calls.filter(x => x.m === "job_status").length >= 2, 2000)
+            c.destroy()
+            wait(30)
+            const asked = calls.filter(x => x.m === "job_status").length
+            wait(40)
+            compare(calls.filter(x => x.m === "job_status").length, asked)
+            compare(done, null)
         }
 
         function init() {
@@ -1924,6 +2181,57 @@ Item {
             verify(findChild(view, "forgeError").text.indexOf("insufficient funds") >= 0)
             verify(!findChild(view, "forgeResult").visible)
             verify(!view.client.forging)
+        }
+
+        // While the false header is pushed, the card says what the module's job says it is doing, in
+        // its words, in place of the one fixed sentence; the line every page has stays quiet meanwhile
+        // so the same words are not said twice.
+        function test_false_header_shows_the_jobs_words_while_pushing() {
+            const f = fraudFixture()
+            const staking = "Pushing a false header: paying the throwaway account 9d9d…9d9d, then staking it (24 s)"
+            f.calls.jobs = { forge_header: [{ state: "running", text: staking }] }
+            const view = loaded(f)
+            view.client.jobPollMs = 5
+            const calls = []
+            view.client.calling.connect(m => calls.push(m))
+            view.show("headers")
+            tryVerify(() => findChild(view, "forgeCard").visible, 2000)
+            const progress = findChild(view, "forgeProgress")
+            verify(!progress.visible)
+            findChild(view, "forgeButtonAsk").clicked()
+            findChild(view, "forgeButtonConfirm").clicked()
+            tryVerify(() => progress.visible && progress.text === staking, 2000)
+            verify(view.client.forging)
+            verify(!findChild(view, "forgeResult").visible)
+            verify(!findChild(view, "jobLine").visible)
+            // The job ends: its result is shown and the progress is gone.
+            view.client.fixtureJobs[Object.keys(view.client.fixtureJobs)[0]].polls = [{ state: "done", text: "", result: top.loadFixture().forgeCalls.result }]
+            tryVerify(() => findChild(view, "forgeResult").visible, 2000)
+            verify(!progress.visible)
+            verify(!view.client.forging)
+            compare(view.client.forgeText, "")
+            compare(findChild(view, "forgeHeight").value, "3,412,087")
+            compare(calls.filter(m => m === "forge_header").length, 1)
+        }
+
+        // What a job of the module is doing is said once, above every page, for as long as it runs.
+        function test_the_running_job_is_said_on_every_page() {
+            const f = top.loadFixture()
+            const text = "Sending request deposit to LEZ: waiting for its block (12 s)"
+            f.calls.jobs = { submit: [{ state: "running", text: text }] }
+            const view = loaded(f)
+            view.client.jobPollMs = 5
+            const line = findChild(view, "jobLine")
+            verify(!line.visible)
+            let done = null
+            view.client.submitJson("deposit", "{}", (e, r) => done = { e: e, r: r })
+            tryVerify(() => line.visible && line.text === text, 2000)
+            view.show("curate")
+            verify(line.visible)
+            compare(line.text, text)
+            view.client.fixtureJobs[1].polls = [{ state: "done", result: { id: 5 } }]
+            tryVerify(() => done !== null, 2000)
+            tryVerify(() => !line.visible, 1000)
         }
 
         // The stake is explained where it is shown: one covers any number of headers, what loses it, when
@@ -3237,6 +3545,19 @@ Item {
             }
         }
 
+        // While the vault is signed and sent, the backend says what the module's job is doing, as one line.
+        function test_open_flow_says_what_the_job_is_doing() {
+            const view = loaded("approved", 1280, "operate/open")
+            const note = findChild(view, "vaultNote")
+            const flow = (state, extra) => JSON.stringify(Object.assign({ market: 6, step: "send", state: state, wallet: "reserve-north", reserve: "r", error: "" }, extra))
+            const text = "Registering the vault: sending the transaction and waiting for its block (6 s)"
+            view.client.backend.vaultJson = flow("working", { note: text })
+            tryVerify(() => note.visible, 1000)
+            compare(note.text, text)
+            view.client.backend.vaultJson = flow("failed", { error: "NotApproved", note: text })
+            tryVerify(() => !note.visible, 1000)
+        }
+
         function test_reserve_wallet_actions() {
             const { view, calls } = loadedRecording("approved", 1280, "operate/open")
             tryVerify(() => findChild(view, "walletOption_cold") !== null, 1000)
@@ -3622,6 +3943,20 @@ Item {
             }
             // A proof that landed reads the bridge again.
             if (row.pay.state === "ok") verify(calls.some(c => c.m === "get_config"))
+        }
+
+        // While the proof is made and sent, the backend says what the module's job is doing, as one line.
+        function test_pay_says_what_the_proof_is_doing() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            const note = findChild(view, "payNote")
+            verify(!note.visible)
+            const text = "Proving deposit 17: building the evidence and waiting for the block (8 s)"
+            setPay(view, flow("prove", "working", { txid: paidTx, keyHeld: true, note: text }))
+            tryVerify(() => note.visible, 1000)
+            compare(note.text, text)
+            // A flow that stopped says why in its notice, not with the job's last words.
+            setPay(view, flow("prove", "failed", { txid: paidTx, keyHeld: true, error: "3 confirmations, 10 needed", note: text }))
+            tryVerify(() => !note.visible, 1000)
         }
 
         // Another deposit's flow running: this one waits its turn.

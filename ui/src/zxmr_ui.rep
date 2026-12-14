@@ -14,10 +14,13 @@ class ZxmrUi
     // Paying a deposit from the Monero wallet app, and proving it:
     // { deposit, step: "unlock" | "prepare" | "review" | "txkey" | "prove" | "done",
     //   state: "working" | "waiting" | "ok" | "cancelled" | "failed" | "uncertain" | "needs_wallet",
-    //   wallet, requestId, txid, error, keyHeld }
+    //   wallet, requestId, txid, error, note, keyHeld }
     // `waiting`: on the person, in the wallet app. `uncertain`: the payment may have gone out
     // (review_send's failed is no proof nothing was sent): check before paying again.
     // `keyHeld`: this backend holds the transaction key, so proving again asks nobody.
+    // `note`: while step "prove" works, the sentence zxmr_module's background job says it is doing
+    // ("Proving the deposit: ... (12 s)"); "" otherwise. prove_deposit is a job the backend follows
+    // with job_status (src/job_logic.h).
     PROP(QString payJson="" READONLY)
     // monero.wallet.receive_address's answer: { state: "asking" | "ok" | "cancelled" | "failed",
     //   address, wallet, network, label, error }.
@@ -31,7 +34,8 @@ class ZxmrUi
     PROP(QString reserveJson="" READONLY)
     // Opening a vault: { market, step: "unlock" | "grant" | "send" | "done",
     //   state: "working" | "waiting" | "ok" | "cancelled" | "failed" | "needs_wallet" | "needs_grant",
-    //   wallet, reserve, error }. `needs_grant`: nothing was signed or sent; zxmr_module has no
+    //   wallet, reserve, error, note }. `note`: while step "send" works, the sentence of the
+    // register_vault job zxmr_module runs in the background; "" otherwise. `needs_grant`: nothing was signed or sent; zxmr_module has no
     // automation grant on the wallet, which its owner makes in the Monero wallet app.
     PROP(QString vaultJson="" READONLY)
 

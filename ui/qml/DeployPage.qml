@@ -194,7 +194,7 @@ Page {
             client.refresh()
         }
         if (p.name === "zxmr")
-            client.call("initialize", ["", ""], finish, 0)
+            client.callJob("initialize", ["", ""], finish)
         else
             client.callModule(client.attestationModule, "initialize",
                               [checkpointField.text.trim(), powMode.currentIndex === 0 ? "unchecked" : powJson.text.trim()], finish, 0)

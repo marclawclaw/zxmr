@@ -50,12 +50,17 @@ QList<Method> core()
         {kZxmr, QStringLiteral("wallet_automation"), {}},
         {kZxmr, QStringLiteral("verification"), {}},
         {kZxmr, QStringLiteral("configure"), {A::Text}},
+        // The calls that send to LEZ or build a proof (submit, prove_deposit, create_token, initialize,
+        // feed_create, feed_post, forge_header, register_deposit_key_image...) answer at once with a
+        // background job; `job_status(job)` reads how far it is and, once over, what it returned.
         {kZxmr, QStringLiteral("submit"), {A::Text}},
+        {kZxmr, QStringLiteral("job_status"), {A::Count}},
         // The `attestation` field of an OpenMarket (Curate · Dashboard): program, image id, exposure cap. A read.
         {kZxmr, QStringLiteral("attestation_choice"), {A::Text, A::Text, A::Text}},
         {kZxmr, QStringLiteral("prove_deposit"), {A::Count, A::Text, A::Text, A::Text, A::Text}},
         // The text a reserve wallet signs to open a vault in a market: read only. register_vault is
-        // not relayed: the backend's openVault makes it, after its checks of the wallet.
+        // not relayed: the backend's openVault makes it (a job it follows with job_status itself),
+        // after its checks of the wallet.
         {kZxmr, QStringLiteral("reserve_message"), {A::Count}},
         // The operator's duty the person may do by hand: register a deposit's key image, signed by
         // the reserve wallet through its automation grant (the password stays empty).

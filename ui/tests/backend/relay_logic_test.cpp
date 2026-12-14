@@ -56,6 +56,19 @@ private slots:
         QCOMPARE(prove.args.at(0).toULongLong(), 4ULL);
         QCOMPARE(prove.args.at(1).toString(), kTx);
 
+        // A background job's status: one job number, a whole number (a digit string as well).
+        const Call job = read(kZxmr, QStringLiteral("job_status"), QStringLiteral("[12]"));
+        QVERIFY2(job.error.isEmpty(), qPrintable(job.error));
+        QCOMPARE(job.args.size(), 1);
+        QCOMPARE(job.args.at(0).typeId(), QMetaType::ULongLong);
+        QCOMPARE(job.args.at(0).toULongLong(), 12ULL);
+        QVERIFY(read(kZxmr, QStringLiteral("job_status"), QStringLiteral("[\"12\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("job_status"), QStringLiteral("[]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("job_status"), QStringLiteral("[-1]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("job_status"), QStringLiteral("[1.5]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("job_status"), QStringLiteral("[\"twelve\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("job_status"), QStringLiteral("[1, 2]")).error.isEmpty());
+
         // The open wallet's accounts and a public account's balance: reads, for the account picker.
         const Call accounts = read(kLez, QStringLiteral("list_accounts"), QStringLiteral("[]"));
         QVERIFY2(accounts.error.isEmpty(), qPrintable(accounts.error));

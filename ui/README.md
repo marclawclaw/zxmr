@@ -73,7 +73,7 @@ generic call):
 
 | Module | Methods |
 |---|---|
-| `zxmr_module` | `get_config`, `state`, `records`, `token`, `collateral`, `wallet_automation`, `verification`, `configure`, `submit`, `prove_deposit` (its wallet password empty), `create_token` (a market's token, before its OpenMarket: Curate) |
+| `zxmr_module` | `get_config`, `state`, `records`, `token`, `collateral`, `wallet_automation`, `verification`, `configure`, `submit`, `prove_deposit` (its wallet password empty), `create_token` (a market's token, before its OpenMarket: Curate), `register_deposit_key_image`, `job_status(job)` (how far a background job is; see below) |
 | `zxmr_module` and `monero_attestation_module`, the Deploy page's group (`deployCalls`) | `zxmr_module`: `deploy_status`, `deploy(program, path)`, `initialize(token, ata)`; `monero_attestation_module`: `initialize(checkpoint, pow)` |
 | `zxmr_module`, the price feeds' group (`oracleCalls`) | `oracle_status()`; `token_info(token)` (a token is `native` or its definition account, 64 hexadecimal digits); `feed_check(feed, token)` (a feed is 64 hexadecimal digits); `feed_create(quote)`; `feed_post(feed, price)` and `oracle_keep_fresh(feed, price)` (a price is digits, more than zero; empty only for `oracle_keep_fresh`, which then keeps the price it has); `oracle_stop_keeping(feed)`. `oracle_post` and `set_price` are gone: a feed is an account of its own, created before any market. |
 | `monero_attestation_module` (v0.3.8) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge`; answering disputes: `awaiting` (the disputes that await the account's move), `respond(program, claim, challenger)` (one move, one transaction: a person's call, after a confirmation), `set_auto_defend(enabled)` (the person's choice to let the node answer on its own; `configure` keeps it too); Headers: `headers` (each height's final block and pending claims), `place` (where it places a block's miner transaction: from a module without `headers`), `push_headers` (a job: it answers at once, and the view reads `push_status` every 2 s and can `push_cancel` it); Stakes: `relayer` (the configured account's stake), `stake`, `unstake`, `withdraw` |
@@ -93,6 +93,39 @@ In QML every call goes through `ZxmrClient.callModule` (`qml/ZxmrClient.qml`;
 while the backend starts wait for it; a backend that stops fails the calls it
 held. With a fixture (tests, screenshots) the fixture answers and nothing is
 relayed.
+
+### Calls that send are background jobs
+
+`zxmr_module` runs every call that sends to LEZ or builds a proof as a background job, one
+after the other, so a long one holds nothing else back: `submit`, `register_vault`,
+`prove_deposit`, `register_deposit_key_image`, `register_handover_key_image`, `justify_spend`,
+`report_spend`, `initialize`, `create_token`, `feed_create`, `feed_post` and `forge_header`. Each
+answers at once `{ ok: true, result: job }` with `job = { job (a number), kind, label, state
+("queued" | "running" | "done" | "failed"), text (a sentence for the person), step, ahead,
+queuedAt, startedAt, finishedAt, elapsedMs, result, error }`; arguments that do not parse still
+fail at once as `{ ok: false, error }`. `job_status(job)` answers the same shape: `result` is what
+the call used to return once the state is `done`, `error` why once it is `failed`; an unknown job
+is `{ ok: false, error: "no job N: …" }`. `deploy`, `configure`, the oracle's keep-fresh calls and
+every read are unchanged.
+
+- **QML**: `ZxmrClient.callJob(method, args, done, progress)` makes the call (30 s deadline), asks
+  `job_status` every `jobPollMs` (1 s, 20 s deadline each), says the job's `text` to `progress`
+  and to `client.jobText` (the newest live job's; `JobLine.qml` shows it once, in `Main.qml`), and
+  ends with `done(error, result)` as the blocking call did. A poll that gets no answer is asked
+  again, up to 5 in a row; the sixth ends the job in words that say it may have gone through and
+  to check before trying again. Nothing is called back once the view closed. Every job call the
+  QML makes (`submitJson`, `createNextToken`, `feedCreate`, `feedPost`, `pushFalseHeader`,
+  `proveDeposit`, Activities' key image, Deploy's `initialize` of zxmr) goes through it.
+- **Backend**: `prove_deposit` and `register_vault`, which the backend makes itself, follow the
+  job the same way (`ZxmrUiBackend::followJob`; the decisions are `src/job_logic.*`, tested in
+  `tests/backend/job_logic_test.cpp`). While the job runs its sentence is the `note` of `payJson`
+  and `vaultJson`, which Deposit and Open a vault show as one line; when it ends the flow gets the
+  `{ ok, result | error }` the blocking call gave.
+- **Fixtures**: a call that `fixture.calls.jobs` does not list answers as before (the fixture's
+  reply is the final one, no polling). `calls.jobs[method]` is a list of the `job_status` replies
+  in turn (each poll takes the next, the last repeats): `{ state: "running", text }`, `{ state:
+  "done", result }`, `{ state: "failed", error }`, or `{ error }` alone for a poll that fails; the
+  call itself answers `{ job, state: "queued", text }`.
 
 ## The Monero wallet app: intents, through the backend module
 
@@ -688,7 +721,7 @@ deployed.
 
 `screenshots` runs the backend's pay-flow decisions and its relay's
 allow-list (`tests/backend`, Qt Core alone: which wallet to unlock, what a
-`review_send` answer means given `send_status`, the amounts; which calls go
+`review_send` answer means given `send_status`, the amounts; how a background job is followed; which calls go
 out and with what arguments), then `tests/tst_zxmr.qml` (qmltestrunner: the
 relay against a fake backend replica, the encodings and
 arithmetic, the client against the fixture, the mint submitting the right
@@ -721,7 +754,7 @@ touch sizes follow the width class. Without nix, with Qt 6 and the design
 system checked out:
 
 ```sh
-cmake -S ui/tests/backend -B build && cmake --build build && build/pay_logic_test && build/relay_logic_test && build/vault_logic_test && build/read_logic_test && build/open_logic_test && build/dispatch_test
+cmake -S ui/tests/backend -B build && cmake --build build && build/pay_logic_test && build/relay_logic_test && build/vault_logic_test && build/read_logic_test && build/open_logic_test && build/job_logic_test && build/dispatch_test
 export QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1
 export QV4_GC_TIMELIMIT=0   # Qt 6.9.2's incremental GC crashes this suite (flake.nix)
 qmltestrunner -import $DESIGN_SYSTEM/src/qml -input ui/tests/tst_zxmr.qml
