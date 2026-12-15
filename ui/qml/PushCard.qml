@@ -37,16 +37,40 @@ Card {
     readonly property var job: client.pushStatus
     property var pushText: null
     // The numbers are read from `job` in one place, so that the words are asked once, for numbers that agree.
-    readonly property string progress: job ? JSON.stringify([job.total === undefined ? null : job.total, job.sent]) : ""
+    // What the words depend on: how far the push is, whether it waits to try again (after a call that got no
+    // answer: `job.retry`), and whether its status is not being answered at all (`client.pushSilent`).
+    readonly property string progress: JSON.stringify([job && job.total !== undefined ? job.total : null, job ? job.sent : null,
+                                                       job && job.retry ? job.retry.attempt : 0, client.pushSilent])
     onProgressChanged: if (client.pushing) askPushing()
     // A push already under way when the page opens (it outlives the view) is taken up.
     Component.onCompleted: client.readPush()
     function askPushing() {
         const j = card.job
-        askText({ stage: "pushing", count: j && j.total !== null && j.total !== undefined ? Z.num(j.total) : 0,
-                  sent: j && j.sent !== undefined ? Z.num(j.sent) : null,
+        const count = j && j.total !== null && j.total !== undefined ? Z.num(j.total) : 0
+        const sent = j && j.sent !== undefined ? Z.num(j.sent) : null
+        // The status is not answered: not "Pushing N headers…" on the strength of an old answer.
+        if (client.pushSilent) { askText({ stage: "silent" }); return }
+        if (j && j.retry) {
+            askText({ stage: "retrying", attempt: Z.num(j.retry.attempt), of: Z.num(j.retry.of), nextInMs: Z.num(j.retry.nextInMs),
+                      error: String(j.retry.error || ""), count: count, sent: sent === null ? 0 : sent })
+            return
+        }
+        askText({ stage: "pushing", count: count, sent: sent,
                   elapsedMs: client.fixtureMode || !j || !j.elapsedMs ? 0 : Z.num(j.elapsedMs),
                   fraud: fraud !== null, windowMs: fraud ? client.attestationMs(fraud.challenge_window) : 0 })
+    }
+    // The last push failed (the tries spent, or a refusal) and nothing here started it, or the view was away:
+    // its words, once, until another push begins.
+    readonly property bool lastFailed: job !== null && job.state === "failed" && !client.pushing
+    property string failedText: ""
+    onLastFailedChanged: {
+        failedText = ""
+        if (lastFailed) askFailed(String(job.lastError || ""), job.total, job.sent, function (t) { if (card.lastFailed) card.failedText = t })
+    }
+    function askFailed(error, total, sent, then) {
+        askText({ stage: "failed", error: error, count: total !== null && total !== undefined ? Z.num(total) : 0,
+                  sent: sent !== undefined && sent !== null ? Z.num(sent) : 0 },
+                function (t) { then(t ? t.line : Z.busyText(error)) })
     }
     // The Stakes page, when staking is what is missing.
     signal stakesRequested()
@@ -73,13 +97,14 @@ Card {
     function askText(env, then) {
         client.call("headers_push_text", [JSON.stringify(env)], function (err, t) {
             if (err) { if (then) then(null); return }
-            if (env.stage === "pushing") card.pushText = t
+            if (["pushing", "retrying", "silent"].indexOf(env.stage) >= 0) card.pushText = t
             if (then) then(t)
         })
     }
 
     function push() {
         card.error = ""
+        card.failedText = ""
         card.done = ""
         const to = parseInt(heightField.text.replace(/,/g, ""), 10)
         if (!(to > card.attested)) { card.error = qsTr("Give a height above the attested tip (%1).").arg(Z.count(card.attested)); return }
@@ -93,7 +118,13 @@ Card {
         askPushing()
         client.pushHeaders(to, function (err, r) {
             card.pushText = null
-            if (err) { card.error = Z.busyText(err); return }
+            if (String(err).indexOf("busy:") === 0) { card.error = Z.busyText(err); return }
+            if (err) {
+                const j = client.pushStatus
+                card.failedText = ""
+                askFailed(String(err), j ? j.total : null, j ? j.sent : null, function (t) { card.error = t })
+                return
+            }
             if (r && r.cancelled && r.to <= r.from) { card.done = qsTr("Stopped: no header was sent."); return }
             askText({ stage: "done", from: r ? Z.num(r.from) : 0, to: r ? Z.num(r.to) : 0, fraud: card.fraud !== null,
                       windowMs: card.fraud ? client.attestationMs(card.fraud.challenge_window) : 0 },
@@ -253,6 +284,15 @@ Card {
         Layout.fillWidth: true
         visible: card.error !== ""
         text: card.error
+        color: Theme.palette.error
+        wrapMode: Text.Wrap
+    }
+    // A push that failed with nobody to tell (the view was away, or another started it).
+    LogosText {
+        objectName: "pushFailed"
+        Layout.fillWidth: true
+        visible: card.failedText !== "" && card.error === "" && !card.client.pushing
+        text: card.failedText
         color: Theme.palette.error
         wrapMode: Text.Wrap
     }

@@ -808,10 +808,22 @@ QtObject {
     property bool pushReading: false
     // The job this client started: a status of an older one (a read begun before the push did) is not its end.
     property real pushJob: 0
+    // Reads of `push_status` in a row that got no answer, while a push shows as running. The view never
+    // takes its last answer for the push's state for good: from `pushSilentAfter` reads on it says that the
+    // attestation module isn't answering (the words are zxmr_module's: headers_push_text, stage "silent"),
+    // and asks again, more slowly, until it does.
+    property int pushUnanswered: 0
+    readonly property int pushSilentAfter: 3
+    readonly property bool pushSilent: pushing && pushUnanswered >= pushSilentAfter
+    // When the read in flight began (ms): one whose answer never comes does not stop the next for good.
+    property real pushReadAt: 0
+    readonly property int pushReadStaleMs: 30000
+    property int pushRetryMs: 2000
     function pushHeaders(height, done) {
         client.pushing = true
         client.pushStatus = null
         client.pushJob = 0
+        client.pushUnanswered = 0
         client.pushEnded = done
         callModule(attestationModule, "push_headers", [height], function (err, r) {
             if (err) {
@@ -825,23 +837,38 @@ QtObject {
         })
     }
 
+    // Do `action` once, in `ms`, unless the client is gone.
+    function retryLater(ms, action) {
+        const life = client.life
+        jobTimer.createObject(client, { interval: ms, action: function () { if (life.alive) action() } })
+    }
+
     // One read of the push job's status; reads again while it runs. A push already under way when the
-    // app opens (it outlives the view) is taken up here: `pushing` is true until it ends.
+    // app opens (it outlives the view) is taken up here: `pushing` is true until it ends. A read that gets
+    // no answer is made again (every 2 s, every 4 s once `pushSilent`) for as long as the push shows as
+    // running: the view does not keep a push going, or stop asking, on the strength of an old answer.
     function readPush() {
-        if (pushReading) return
+        if (pushReading && Date.now() - pushReadAt < pushReadStaleMs) return
         pushReading = true
+        const mine = Date.now()
+        pushReadAt = mine
         callModule(attestationModule, "push_status", [], function (err, s) {
+            // The answer of a read that was given up on (a newer one began) is not this client's now.
+            if (mine !== client.pushReadAt) return
             client.pushReading = false
             if (err || !s) {
-                // A module before v0.3.8 has no push job: its push_headers answered when done.
-                if (client.pushing && client.pushEnded) retryLater(2000, readPush)
+                if (client.pushing) {
+                    client.pushUnanswered = client.pushUnanswered + 1
+                    retryLater(client.pushSilent ? 2 * client.pushRetryMs : client.pushRetryMs, readPush)
+                }
                 return
             }
+            client.pushUnanswered = 0
             if (s.running !== true && client.pushEnded && Z.num(s.job) < client.pushJob) { retryLater(500, readPush); return }
             client.pushStatus = s
             if (s.running === true) {
                 client.pushing = true
-                retryLater(2000, readPush)
+                retryLater(client.pushRetryMs, readPush)
                 return
             }
             const ended = client.pushEnded

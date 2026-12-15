@@ -2063,6 +2063,71 @@ Item {
             compare(findChild(staked, "pushDone").text, "Pushed 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
         }
 
+        // A push whose calls get no answer says so (v0.3.9): the module waits to try again, and says why and
+        // for how long; and the view does not go on saying "Pushing N headers" when push_status itself is not
+        // answered.
+        function test_push_that_gets_no_answer_says_so() {
+            const view = loaded(top.loadFixture())
+            view.show("headers")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
+            view.client.pushing = true
+            view.client.pushStatus = { job: 3, state: "running", running: true, total: 596, sent: 312,
+                                       retry: { attempt: 1, of: 3, nextInMs: 9400, error: "lez_core: no answer within 420 s (send)" } }
+            tryVerify(() => findChild(view, "pushProgress").visible, 2000)
+            tryVerify(() => findChild(view, "pushProgress").text.indexOf("LEZ (lez_core) did not answer: try 1 of 3 failed.") === 0, 2000)
+            compare(findChild(view, "pushProgress").text,
+                    "LEZ (lez_core) did not answer: try 1 of 3 failed. Trying again in 10 s. 312 header transactions are sent and stay sent.")
+            compare(findChild(view, "pushButton").text, "Trying again…")
+            // Its status is not answered either: the old words go.
+            view.client.pushUnanswered = 3
+            tryVerify(() => findChild(view, "pushProgress").text.indexOf("The attestation module isn't answering") === 0, 2000)
+            compare(findChild(view, "pushButton").text, "Waiting for your node…")
+            view.client.pushUnanswered = 0
+            view.client.pushing = false
+        }
+
+        // push_status that is not answered is asked again, not given up on: the push is not shown as running on
+        // the strength of its last answer, and the view takes it up again when the module answers.
+        function test_push_status_not_answered_is_asked_again() {
+            const f = top.loadFixture()
+            f.modules.monero_attestation_module.push_status = { error: "monero_attestation_module.push_status did not answer" }
+            const view = loaded(f)
+            view.show("headers")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
+            view.client.pushRetryMs = 20
+            view.client.pushing = true
+            view.client.readPush()
+            tryVerify(() => view.client.pushSilent, 3000)
+            tryVerify(() => findChild(view, "pushProgress").text.indexOf("The attestation module isn't answering") === 0, 2000)
+            verify(view.client.pushUnanswered >= 3)
+            // The module answers again: the push, over, is shown as over.
+            view.client.fixture.modules.monero_attestation_module.push_status = { job: 1, state: "done", running: false, cancelling: false, total: 5,
+                sent: 5, remaining: 0, transactions: 5, failed: 0, lastError: null, heightsDone: { from: 3412087, to: 3412092 } }
+            tryVerify(() => !view.client.pushing, 3000)
+            compare(view.client.pushUnanswered, 0)
+            verify(!view.client.pushSilent)
+        }
+
+        // The tries spent: the push ends as failed, and the card says so in plain words, with what was sent.
+        function test_push_whose_tries_are_spent_is_said_to_have_failed() {
+            const f = top.loadFixture()
+            f.modules.monero_attestation_module.push_status = { job: 1, state: "failed", running: false, cancelling: false, total: 596,
+                sent: 312, remaining: 284, transactions: 312, failed: 1, retries: 2, retry: null, heightsDone: { from: 3412087, to: 3412399 },
+                lastError: "gave up after 3 tries in a row: lez_core: no answer within 420 s (send)" }
+            const view = loaded(f)
+            view.show("headers")
+            const field = findChild(view, "pushHeightField")
+            tryVerify(() => field.text === "3,412,090", 2000)
+            field.text = "3412089"
+            findChild(view, "pushButton").clicked()
+            tryVerify(() => findChild(view, "pushError").visible, 2000)
+            compare(findChild(view, "pushError").text,
+                    "The push stopped after 312 of 596 header transactions: LEZ (lez_core) did not answer. What was sent stays sent; push again when it is back.")
+            verify(!view.client.pushing)
+            compare(findChild(view, "pushButton").text, "Push missing headers")
+            verify(findChild(view, "pushButton").possible)
+        }
+
         // Try the protocol: on mainnet nothing is shown, not even greyed (the one exception to "greyed,
         // never hidden"), by the module's word and by the configured network's, which is not even asked.
         function test_false_header_is_not_shown_on_mainnet() {
