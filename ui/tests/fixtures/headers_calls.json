@@ -1537,6 +1537,68 @@
           "windowMs": 0
         }
       ]
+    },
+    {
+      "answer": {
+        "button": "Trying again…",
+        "line": "LEZ (lez_core) did not answer: try 1 of 3 failed. Trying again in 10 s. 312 header transactions are sent and stay sent.",
+        "note": ""
+      },
+      "args": [
+        {
+          "attempt": 1,
+          "count": 596,
+          "error": "lez_core: no answer within 420 s (send)",
+          "nextInMs": 9400,
+          "of": 3,
+          "sent": 312,
+          "stage": "retrying"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "button": "Waiting for your node…",
+        "line": "The attestation module isn't answering. The push may still be running; this view asks again every few seconds.",
+        "note": ""
+      },
+      "args": [
+        {
+          "stage": "silent"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "button": "",
+        "line": "The push stopped after 312 of 596 header transactions: LEZ (lez_core) did not answer. What was sent stays sent; push again when it is back.",
+        "note": ""
+      },
+      "args": [
+        {
+          "count": 596,
+          "error": "gave up after 3 tries in a row: lez_core: no answer within 420 s (send)",
+          "sent": 312,
+          "stage": "failed"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "button": "Pushing 596 headers…",
+        "line": "312 of 596 header transactions sent.",
+        "note": ""
+      },
+      "args": [
+        {
+          "count": 596,
+          "elapsedMs": 0,
+          "fraud": false,
+          "sent": 312,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
     }
   ],
   "headers_times": [

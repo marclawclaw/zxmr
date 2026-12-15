@@ -552,6 +552,13 @@ impl Wallet for WalletClient {
 /// see it in a block.
 const LEZ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
+/// How long `lez_core` may take to answer a read (an account, a balance, a
+/// transaction), and to make an account or save its wallet. Every call to
+/// `lez_core` here asks for its own limit: the protocol's default (20 s) is
+/// not relied on, and a call that gets no answer is an error, never a wait.
+const LEZ_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
+const LEZ_WALLET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// How long `lez_core` may take to upload a whole program: its segments one
 /// by one, each waited for.
 const UPLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
@@ -602,7 +609,10 @@ impl Lez for LezClient {
     }
 
     fn new_account(&self) -> Result<String> {
-        let id = modules().lez_core.create_account_public().map_err(|e| format!("lez_core: {e}"))?;
+        let id = modules()
+            .lez_core
+            .create_account_public_with_timeout(LEZ_WALLET_TIMEOUT)
+            .map_err(|e| format!("lez_core: {e}"))?;
         // Empty when the wallet could not make one: none is open.
         if id.is_empty() {
             return Err("lez_core made no account: is the LEZ wallet unlocked?".into());
@@ -611,7 +621,7 @@ impl Lez for LezClient {
     }
 
     fn persist(&self) -> Result<()> {
-        match modules().lez_core.save().map_err(|e| format!("lez_core: {e}"))? {
+        match modules().lez_core.save_with_timeout(LEZ_WALLET_TIMEOUT).map_err(|e| format!("lez_core: {e}"))? {
             0 => Ok(()),
             code => Err(format!("lez_core could not save the wallet (error {code})")),
         }
@@ -645,7 +655,10 @@ impl Lez for LezClient {
     }
 
     fn account(&self, id: &str) -> Result<Value> {
-        let r = modules().lez_core.get_account_public(id).map_err(|e| format!("lez_core: {e}"))?;
+        let r = modules()
+            .lez_core
+            .get_account_public_with_timeout(id, LEZ_READ_TIMEOUT)
+            .map_err(|e| format!("lez_core: {e}"))?;
         // Empty for a missing account and for any wallet error alike (FFI
         // error 1 while no wallet is open, 10 for an account the sequencer
         // does not have): `Lez::account`'s Null.
@@ -659,7 +672,10 @@ impl Lez for LezClient {
         // A decimal string; empty when the wallet could not read it, for
         // instance an account the sequencer does not hold yet: then the
         // account's state says.
-        let r = modules().lez_core.get_balance(id, true).map_err(|e| format!("lez_core: {e}"))?;
+        let r = modules()
+            .lez_core
+            .get_balance_with_timeout(id, true, LEZ_READ_TIMEOUT)
+            .map_err(|e| format!("lez_core: {e}"))?;
         match r.trim() {
             "" => crate::native_balance_of(&self.account(id)?),
             b => b.parse().map_err(|e| format!("lez_core: balance {b:?}: {e}")),
@@ -681,7 +697,7 @@ fn landed(r: &str) -> Result<Value> {
     if !lez.poll_transaction_status_with_timeout(&hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))? {
         return Err(format!("lez_core: transaction {hash} not included"));
     }
-    let tx = lez.get_transaction(&hash).map_err(|e| format!("lez_core: {e}"))?;
+    let tx = lez.get_transaction_with_timeout(&hash, LEZ_READ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))?;
     let tx: Value = serde_json::from_str(&tx).unwrap_or(Value::Null);
     if tx["receipt"]["success"].as_bool() == Some(false) {
         return Err(format!("lez_core: transaction {hash} reverted: {}", tx["receipt"]));

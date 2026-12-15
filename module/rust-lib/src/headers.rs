@@ -354,12 +354,32 @@ pub fn rows(env: &Value) -> Result<Value> {
     Ok(Value::Array(out))
 }
 
-/// What the push says. `env`: `{ stage: "pushing" | "done", count (headers to
+/// Why a push's call failed, in plain words: `error` as the attestation module's `lastError` or
+/// `retry.error` says it (`lez_core: no answer within 420 s (send)`, `gave up after 3 tries in a
+/// row: …`). A module that did not answer is said so, and that what was sent stays sent; any other
+/// error (a transaction the sequencer refused, an unstaked account) is given as it is.
+fn push_failure_reason(error: &str) -> String {
+    let silent =
+        ["no answer within", "not answering", "was lost", "in flight for over", "object_unavailable", "timed out"];
+    if silent.iter().any(|m| error.contains(m)) {
+        let who = if error.contains("monero_node_module") { "your Monero node" } else { "LEZ (lez_core)" };
+        return format!("{who} did not answer");
+    }
+    if let Some(rest) = error.strip_prefix("busy:") {
+        return format!("your node was busy{}", rest.trim_end_matches('.'));
+    }
+    error.trim().trim_end_matches('.').to_owned()
+}
+
+/// What the push says. `env`: `{ stage: "pushing" | "retrying" | "silent" | "failed" | "done", count (headers to
 /// push), sent (transactions sent so far: header claims on a fraud-proof
 /// attestation, headers on LEZ on a test one; null if not known), elapsedMs
 /// (since the push began), from, to (done: the heights pushed, `from` up to
 /// but not including `to`), fraud (a fraud-proof attestation: its headers wait
-/// out a challenge window), windowMs }`. Answer: `{ button, line, note }`: the
+/// out a challenge window), windowMs, attempt and of (retrying: the try that failed and the tries
+/// there are), nextInMs (retrying: the pause left), error (retrying and failed: the module's
+/// reason) }`. `silent`: the view's reads of the push's status have stopped being answered. Answer:
+/// `{ button, line, note }`: the
 /// push button's words, the line under it (how many are sent, about how long
 /// is left) and, apart, when they become final.
 pub fn push_text(env: &Value) -> Result<Value> {
@@ -396,6 +416,42 @@ pub fn push_text(env: &Value) -> Result<Value> {
             };
             Ok(json!({ "button": format!("Pushing {what}\u{2026}"), "line": line, "note": note }))
         }
+        "retrying" => {
+            let (attempt, of) = (whole(&env["attempt"]).max(1), whole(&env["of"]).max(2));
+            let pause = duration(whole(&env["nextInMs"]).div_ceil(1000) * 1000);
+            let sent = match opt(&env["sent"]) {
+                Some(n) if n > 0 => format!(" {} header transactions are sent and stay sent.", group(n)),
+                _ => String::new(),
+            };
+            Ok(json!({
+                "button": "Trying again\u{2026}",
+                "line": format!(
+                    "{}: try {attempt} of {of} failed. Trying again in {pause}.{sent}",
+                    capital(&push_failure_reason(env["error"].as_str().unwrap_or("")))
+                ),
+                "note": "",
+            }))
+        }
+        "silent" => Ok(json!({
+            "button": "Waiting for your node\u{2026}",
+            "line": "The attestation module isn't answering. The push may still be running; this view asks again every few seconds.",
+            "note": "",
+        })),
+        "failed" => {
+            let (count, sent) = (whole(&env["count"]), whole(&env["sent"]));
+            let progress = if count > 0 {
+                format!(" after {} of {} header transactions", group(sent.min(count)), group(count))
+            } else {
+                String::new()
+            };
+            let reason = push_failure_reason(env["error"].as_str().unwrap_or(""));
+            let line = if sent > 0 || count > 0 {
+                format!("The push stopped{progress}: {reason}. What was sent stays sent; push again when it is back.")
+            } else {
+                format!("The push did not start: {reason}.")
+            };
+            Ok(json!({ "button": "", "line": line, "note": "" }))
+        }
         "done" => {
             let (from, to) = (whole(&env["from"]), whole(&env["to"]));
             if to <= from {
@@ -415,8 +471,13 @@ pub fn push_text(env: &Value) -> Result<Value> {
             };
             Ok(json!({ "button": "", "line": line, "note": "" }))
         }
-        other => Err(format!("stage: pushing or done, not {other}")),
+        other => Err(format!("stage: pushing, retrying, silent, failed or done, not {other}")),
     }
+}
+
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
 
 /// Digits in groups of three: 3412090 is 3,412,090.
@@ -700,6 +761,56 @@ mod tests {
         let none = push_text(&json!({ "stage": "done", "from": 7, "to": 7, "fraud": true })).unwrap();
         assert_eq!(none["line"], "There was nothing to push.");
         assert!(push_text(&json!({ "stage": "later" })).is_err());
+    }
+
+    #[test]
+    fn a_push_that_gets_no_answer_says_so_in_plain_words() {
+        // Waiting to try again: the try that failed, the pause, what stays sent.
+        let t = push_text(&json!({
+            "stage": "retrying", "attempt": 1, "of": 3, "nextInMs": 9_400, "sent": 312, "count": 596,
+            "error": "lez_core: no answer within 420 s (send)",
+        }))
+        .unwrap();
+        assert_eq!(t["button"], "Trying again\u{2026}");
+        assert_eq!(
+            t["line"],
+            "LEZ (lez_core) did not answer: try 1 of 3 failed. Trying again in 10 s. 312 header transactions are sent and stay sent."
+        );
+        let t = push_text(&json!({
+            "stage": "retrying", "attempt": 2, "of": 3, "nextInMs": 20_000, "sent": 0,
+            "error": "monero_node_module: no answer within 30 s (get_block 5)",
+        }))
+        .unwrap();
+        assert_eq!(t["line"], "Your Monero node did not answer: try 2 of 3 failed. Trying again in 20 s.");
+        // The status of the push is not read: not "Pushing N headers…" any more.
+        let t = push_text(&json!({ "stage": "silent" })).unwrap();
+        assert_eq!(t["button"], "Waiting for your node\u{2026}");
+        assert_eq!(
+            t["line"],
+            "The attestation module isn't answering. The push may still be running; this view asks again every few seconds."
+        );
+        // Over: the tries spent, or an error that is not about an answer.
+        let t = push_text(&json!({
+            "stage": "failed", "count": 596, "sent": 312,
+            "error": "gave up after 3 tries in a row: lez_core: no answer within 420 s (send)",
+        }))
+        .unwrap();
+        assert_eq!(
+            t["line"],
+            "The push stopped after 312 of 596 header transactions: LEZ (lez_core) did not answer. What was sent stays sent; push again when it is back."
+        );
+        let t = push_text(&json!({ "stage": "failed", "count": 12, "sent": 2, "error": "header 5: lez_core: not sent: the sequencer refused" }))
+            .unwrap();
+        assert_eq!(
+            t["line"],
+            "The push stopped after 2 of 12 header transactions: header 5: lez_core: not sent: the sequencer refused. What was sent stays sent; push again when it is back."
+        );
+        let t = push_text(&json!({ "stage": "failed", "error": "the configured account is not staked on the attestation (call stake)" }))
+            .unwrap();
+        assert_eq!(
+            t["line"],
+            "The push did not start: the configured account is not staked on the attestation (call stake)."
+        );
     }
 
     #[test]
