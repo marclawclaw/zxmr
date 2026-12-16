@@ -38,11 +38,12 @@
     };
     # The Monero wallet app, opened next to zXMR by `nix run`: it answers the
     # intents the backend raises (unlock, review_send, tx_key,
-    # receive_address, accounts.manage). marclawclaw's branch zxmr-intents at
-    # 2cfcdc0, the last on backend 0.2.1: its source only, built below on
+    # receive_address, accounts.manage). marclawclaw's branch zxmr-intents-primary at
+    # 2938bd0 (zxmr-intents at 2cfcdc0, the last on backend 0.2.1, and receive_address's
+    # `primary`, which the reserve account's pick asks for): its source only, built below on
     # this app's monero_wallet_backend, so the run has one backend.
     monero_wallet_ui = {
-      url = "github:marclawclaw/logos-monero-wallet-ui/2cfcdc08bd7ab3b5147e557aceb8d1328b991084";
+      url = "github:marclawclaw/logos-monero-wallet-ui/2938bd0af4eb9ee406daf187f13d7d226b9fd2c3";
       flake = false;
     };
     # contracts/intents.lidl, for the backend's modules().bind_intents(): the

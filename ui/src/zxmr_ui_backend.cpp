@@ -324,7 +324,7 @@ void ZxmrUiBackend::proveNow()
             else if (!r.value(QStringLiteral("ok")).toBool())
                 publish(QStringLiteral("prove"), QStringLiteral("failed"), errorOf(r, QStringLiteral("not proven")));
             else
-                publish(QStringLiteral("done"), QStringLiteral("ok"));
+                publish(QStringLiteral("done"), QStringLiteral("ok"), QString(), r.value(QStringLiteral("sent")).toString());
         });
 }
 
@@ -352,6 +352,19 @@ void ZxmrUiBackend::chooseAddress(QString label)
                                                    : error == QStringLiteral("cancelled") ? QStringLiteral("cancelled")
                                                                                           : QStringLiteral("failed"));
             setAddressJson(compact(out));
+        });
+}
+
+void ZxmrUiBackend::chooseReserve(QString network)
+{
+    setReservePickJson(compact(QJsonObject{{QStringLiteral("state"), QStringLiteral("asking")}}));
+    // The reserve is a wallet's primary address (its spend key signs for it): the wallet app is told so.
+    ask(kReceive, QJsonObject{{QStringLiteral("label"), QStringLiteral("zXMR reserve")}, {QStringLiteral("primary"), true}},
+        [this, network](bool ok, const QJsonObject &data, const QString &error) {
+            const QJsonObject pick = zxmrvault::reservePick(ok, data, error, network);
+            setReservePickJson(compact(pick));
+            // The wallets and their addresses as the wallet app has them now.
+            if (pick.value(QStringLiteral("state")).toString() == QLatin1String("ok")) listReserveWallets(network);
         });
 }
 
@@ -524,7 +537,7 @@ void ZxmrUiBackend::registerNow()
         [this](const QString &note) { publishVault(QStringLiteral("send"), QStringLiteral("working"), QString(), note); },
         [this](bool answered, const QJsonObject &r) {
             const auto done = zxmrvault::afterRegister(answered, r);
-            if (done.ok) publishVault(QStringLiteral("done"), QStringLiteral("ok"));
+            if (done.ok) publishVault(QStringLiteral("done"), QStringLiteral("ok"), QString(), r.value(QStringLiteral("sent")).toString());
             else publishVault(QStringLiteral("send"), QStringLiteral("failed"), done.error);
         });
 }

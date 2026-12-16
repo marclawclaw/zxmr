@@ -998,3 +998,15 @@ function busyText(err) {
     const e = String(err || "")
     return e.indexOf("busy:") === 0 ? "Your node is busy with its duties right now; nothing was sent. Try again in a few seconds." : e
 }
+
+// What a send came to, in the words every send uses for its transaction's state: the state
+// first, then what it did. `plan` is a curate_plan's (`outcome`, and `outcomeWithId` where the
+// instruction returned an id), `result` what the instruction returned, `job` the job's last
+// status (`sent`: "Included in LEZ block 1234", from zxmr_module; a module that does not say
+// gives "Included in a LEZ block"). "Included in LEZ block 1234: market 1 is open."
+function sentNote(plan, result, job) {
+    var sent = job && job.sent ? job.sent : "Included in a LEZ block"
+    var id = result !== null && result !== undefined && result.id !== undefined ? result.id : null
+    var outcome = id !== null && plan.outcomeWithId ? plan.outcomeWithId.replace("{id}", id) : (plan.outcome || "")
+    return outcome !== "" ? sent + ": " + outcome + "." : sent + "."
+}

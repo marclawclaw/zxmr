@@ -79,13 +79,18 @@ Page {
     readonly property string termsProblem: market ? Z.termsProblem(bondBps, feeBps, market) : ""
     readonly property string capRaw: Z.parseXmr(capField.text) || ""
 
-    // The reserve wallets of the Monero wallet app, and the one chosen.
+    // The Monero Reserve Account: the one the person picked in the Monero wallet app (the backend's
+    // reservePick), and nothing before. No wallet is preselected, however many the app lists: the
+    // address is known only from the pick.
     readonly property var walletList: client.reserves && client.reserves.wallets ? client.reserves.wallets : []
-    property string pickedWallet: ""
+    readonly property var pick: client.reservePick
+    readonly property bool picking: pick !== null && pick.state === "asking"
+    readonly property bool picked: pick !== null && pick.state === "ok"
     readonly property var wallet: {
-        for (const w of walletList) if (w.name === pickedWallet) return w
-        for (const w of walletList) if (w.open) return w
-        return walletList.length > 0 ? walletList[0] : null
+        if (!picked) return null
+        // Open when the wallet app said so, unless the list says it has been closed since.
+        const listed = walletList.find(w => w.name === pick.wallet)
+        return { name: pick.wallet, address: pick.address, open: listed ? listed.open : true }
     }
     readonly property string reserve: wallet ? wallet.address : ""
     readonly property var reserveParsed: reserve !== "" && market ? Z.parseAddress(reserve, market.source.network) : null
@@ -117,16 +122,16 @@ Page {
         if (held && Z.num(amountRaw) > Z.num(held.balance))
             return qsTr("You hold %1; that is more.").arg(client.collateral(market, option.index, held.balance))
         if (termsProblem !== "") return termsProblem
-        if (walletList.length === 0) return qsTr("The Monero wallet app has no %1 wallet to use as the reserve: create or restore one there.").arg(client.config.network || "")
-        if (!wallet) return qsTr("Choose the reserve wallet.")
-        if (reserve === "") return qsTr("%1's address is read once it is open: open it in the Monero wallet app.").arg(wallet.name)
+        if (picking) return qsTr("Waiting for you to pick the reserve account in the Monero wallet app.")
+        if (!wallet) return qsTr("Select the reserve account in the Monero wallet app.")
+        if (!wallet.open) return qsTr("Open %1 in the Monero wallet app.").arg(wallet.name)
         if (reserveParsed === null || reserveParsed.error !== undefined)
             return qsTr("%1's address cannot be a reserve (%2).").arg(wallet.name).arg(reserveParsed ? reserveParsed.error : "")
         if (reserveParsed.subaddress) return qsTr("A reserve is a wallet's primary address, not a subaddress.")
         if (client.automation === null) return qsTr("Checking whether your node may sign for the reserve wallet…")
         if (!granted)
-            return grantedClosed ? qsTr("Your node's permission to sign for %1 is not in force: open %1 in the Monero wallet app.").arg(wallet.name)
-                                 : qsTr("Your node may not sign for %1 yet: grant it in the Monero wallet app (that makes %1 a hot wallet), so your node can sign for the reserve without a password.").arg(wallet.name)
+            return grantedClosed ? qsTr("Your node's access to %1 is not in force: open %1 in the Monero wallet app.").arg(wallet.name)
+                                 : qsTr("Your node may not sign for %1 yet: grant it signing access in the Monero wallet app.").arg(wallet.name)
         return ""
     }
 
@@ -155,6 +160,16 @@ Page {
     onMarketIdChanged: { confirming = false; pickedCollateral = -1; readMessage() }
     onVisibleChanged: if (visible) refreshWallets()
     Component.onCompleted: if (visible) refreshWallets()
+    // The person is in the Monero wallet app, opening the account or granting access: what they did
+    // is read as soon as it is done, so the page needs no "read again".
+    readonly property alias refresher: refreshTimer
+    Timer {
+        id: refreshTimer
+        interval: 3000
+        repeat: true
+        running: page.visible && page.client.backendReady && page.picked && (!page.granted || !page.wallet.open)
+        onTriggered: page.refreshWallets()
+    }
 
     // A flow that ended with the vault opened: the bridge is read again.
     readonly property bool opened: flow !== null && flow.state === "ok"
@@ -204,21 +219,23 @@ Page {
         Card {
             objectName: "marketCard"
             title: qsTr("1 · Market")
-            subtitle: qsTr("The curator approves this account first, with a cap on what its vault may owe, after the market's timelock. Then you open the vault. A market that has not approved you is greyed: select it to ask its curator.")
+            subtitle: qsTr("The curator approves this account first, with a cap on what its vault may owe, after the market's timelock. Then you open the vault. A market that has not approved you can still be selected, to ask its curator.")
             Repeater {
                 model: page.markets
-                delegate: LogosListRow {
+                // Chosen: an accent border and a filled mark. A market that has not approved this
+                // account is no less a choice: it says so, and choosing it asks its curator (below).
+                delegate: MarketRow {
                     required property var modelData
                     required property int index
                     readonly property var o: Z.opening(modelData, page.client.vaults, page.client.account, page.client.now)
                     objectName: "marketRow" + modelData.id
-                    Layout.fillWidth: true
-                    // Only a market that approved this account (or is about to) is in full colour.
-                    opacity: o.state === "approved" || selected ? 1 : 0.6
                     selected: page.market !== null && Z.num(page.market.id) === Z.num(modelData.id)
                     title: qsTr("Market %1 · curated by %2").arg(modelData.id).arg(page.client.nameOf(modelData.curator))
-                    subtitle: o.state === "none" ? qsTr("Not approved yet: select it to ask the curator.") : Z.openingText(o, page.client.now)
-                    subtitleWraps: true
+                    subtitle: o.state === "none" ? qsTr("The curator has not approved this account.") : Z.openingText(o, page.client.now)
+                    status: o.state === "none" ? qsTr("Not approved yet") : o.state === "pending" ? qsTr("Approval pending") : ""
+                    statusTone: "wait"
+                    hint: o.state === "none" ? qsTr("Selected: ask its curator for approval in the next card.")
+                        : o.state === "pending" ? qsTr("Selected: its approval is waiting on the timelock, see the next card.") : ""
                     onClicked: page.pickedMarket = Z.num(modelData.id)
                 }
             }
@@ -321,52 +338,70 @@ Page {
 
         Card {
             objectName: "reserveCard"
-            title: qsTr("3 · Reserve wallet")
-            subtitle: qsTr("A wallet of the Monero wallet app. Its primary address is where deposits are paid, and its spend key signs that the address is yours.")
+            title: qsTr("3 · Monero Reserve Account")
+            subtitle: qsTr("Where Monero deposits are paid by users, to mint zXMR tokens. You pick the account in the Monero wallet app, and your node is allowed to sign for it.")
 
-            // Whether your node may sign for it, said in words; coloured only while it needs a look.
-            Tone {
-                objectName: "grantNote"
-                Layout.fillWidth: true
-                visible: page.wallet !== null
-                wrapMode: Text.Wrap
-                text: page.granted ? qsTr("Your node may sign for this wallet, so it is a hot wallet: keep in it only what the reserve needs (testnet only).")
-                    : page.grantedClosed ? qsTr("Your node has permission to sign for this wallet, but the wallet is locked: unlock it in the Monero wallet app.")
-                    : qsTr("Your node may not sign for this wallet yet. Granting it in the Monero wallet app makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
-                tone: page.granted ? "info" : "wait"
-            }
-
+            // Nothing is selected until the person picks: what the pick did, in words.
             LogosText {
+                objectName: "pickNote"
                 Layout.fillWidth: true
-                visible: page.walletList.length === 0
-                objectName: "noWallets"
-                text: page.client.reserves && page.client.reserves.state === "failed"
-                      ? qsTr("The Monero wallet app did not answer (%1). Is it installed?").arg(page.client.reserves.error)
-                      : qsTr("The Monero wallet app has no %1 wallet that can spend. Create or restore one there.").arg(page.client.config.network || "")
-                color: Theme.palette.textTertiary
+                visible: page.pick !== null && page.pick.state !== "ok"
                 wrapMode: Text.Wrap
+                text: !page.pick ? "" : page.pick.state === "asking" ? qsTr("Waiting for you to pick an account in the Monero wallet app…")
+                      : page.pick.state === "cancelled" ? qsTr("No account was picked.")
+                      : qsTr("The account was not picked: %1").arg(page.pick.error)
+                color: page.pick && page.pick.state === "failed" ? Theme.palette.error : Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
             }
-            Repeater {
-                model: page.walletList
-                delegate: WrapRadio {
-                    required property var modelData
-                    objectName: "walletOption_" + modelData.name
-                    checked: page.wallet !== null && page.wallet.name === modelData.name
-                    onClicked: page.pickedWallet = modelData.name
-                    text: modelData.name + (modelData.label ? " (" + modelData.label + ")" : "")
-                          + (modelData.open ? qsTr(" · open") : qsTr(" · closed"))
-                }
+            Field {
+                objectName: "reserveFieldWallet"
+                visible: page.picked
+                label: qsTr("Account"); labelWidth: 120
+                value: page.wallet ? page.wallet.name : ""
             }
             Field {
                 objectName: "reserveFieldAddress"
-                visible: page.wallet !== null
-                label: qsTr("Reserve"); labelWidth: 100; mono: true; copyable: page.reserve !== ""
-                value: page.reserve !== "" ? Z.short(page.reserve, 8) : qsTr("known once the wallet is unlocked")
+                visible: page.picked
+                label: qsTr("Reserve address"); labelWidth: 120; mono: true; copyable: true
+                value: page.reserve !== "" ? Z.short(page.reserve, 8) : ""
                 copyValue: page.reserve
             }
 
+            // Why access, and what it is not: said once the account is picked, when it is asked for.
+            LogosText {
+                objectName: "grantWhy"
+                Layout.fillWidth: true
+                visible: page.picked
+                wrapMode: Text.Wrap
+                text: page.granted
+                      ? qsTr("Your node may sign for this account: it proves the address is yours and signs the key images and spend proofs the market asks of an operator. It never sends XMR: you pay redemptions yourself.")
+                      : qsTr("Grant your node access to sign for this account: it proves the address is yours and signs the key images and spend proofs the market asks of an operator. It never sends XMR: you pay redemptions yourself.")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+            }
+            // The hot-wallet warning, once access is asked for or in force.
+            Tone {
+                objectName: "grantNote"
+                Layout.fillWidth: true
+                visible: page.picked
+                wrapMode: Text.Wrap
+                text: page.granted ? qsTr("Hot wallet while access stands: keep in it only what the reserve needs (testnet only).")
+                    : page.grantedClosed ? qsTr("Your node has access to this account, but the wallet is locked: unlock it in the Monero wallet app.")
+                    : qsTr("Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
+                tone: page.granted ? "info" : "wait"
+            }
+
+            // One next action at a time; the others are greyed, with why.
             ActionRow {
                 reason: page.client.backendReady ? "" : qsTr("The app cannot reach the Monero wallet app right now.")
+                ActionButton {
+                    objectName: "selectReserveButton"
+                    primary: !page.picked
+                    text: page.picked ? qsTr("Select another account") : qsTr("Select reserve account in Monero wallet")
+                    reason: page.flowBusy ? qsTr("A vault is being opened: one at a time.")
+                          : page.picking ? qsTr("Waiting for the Monero wallet app.") : ""
+                    onClicked: page.client.chooseReserve()
+                }
                 ActionButton {
                     objectName: "unlockWalletButton"
                     visible: page.wallet !== null && !page.wallet.open
@@ -376,16 +411,12 @@ Page {
                     onClicked: page.client.unlockReserve(page.wallet.name)
                 }
                 ActionButton {
-                    objectName: "walletAppButton"
-                    primary: !unlockButtonShown && !page.granted
-                    readonly property bool unlockButtonShown: page.wallet !== null && !page.wallet.open
-                    text: page.granted ? qsTr("Revoke or manage in the Monero wallet app") : qsTr("Grant access or add a wallet in the Monero wallet app")
+                    objectName: "grantAccessButton"
+                    primary: page.picked && page.wallet.open && !page.granted
+                    text: page.granted ? qsTr("Manage access in the Monero wallet app") : qsTr("Grant your node signing access")
+                    reason: !page.picked ? qsTr("Select the reserve account first.")
+                          : !page.wallet.open ? qsTr("Open the account first.") : ""
                     onClicked: page.client.manageWallets()
-                }
-                ActionButton {
-                    objectName: "refreshWalletsButton"
-                    text: qsTr("Read the wallets again")
-                    onClicked: page.refreshWallets()
                 }
             }
             LogosText {
@@ -396,16 +427,16 @@ Page {
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
             }
-            LogosText {
-                Layout.fillWidth: true
-                text: qsTr("The app never asks for a wallet password: the Monero wallet app asks you, in its own window.")
-                color: Theme.palette.textTertiary
-                font.pixelSize: Theme.typography.secondaryText
-                wrapMode: Text.Wrap
-            }
             Details {
                 objectName: "messageDetails"
                 title: qsTr("What the reserve wallet signs")
+                LogosText {
+                    Layout.fillWidth: true
+                    text: qsTr("The app never asks for a wallet password: the Monero wallet app asks you, in its own window.")
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
                 LogosText {
                     Layout.fillWidth: true
                     text: qsTr("A short fixed text that names this market and this account. Signing it moves nothing and costs nothing; the bridge checks it against the reserve address.")
@@ -526,8 +557,10 @@ Page {
         if (!f || f.state === "working" || f.state === "waiting") return { title: "", text: "", severity: LogosNotice.Info }
         const err = f.error || ""
         if (f.state === "ok")
+            // The LEZ transaction's state first (the module says it: "Included in LEZ block 1234").
             return { severity: LogosNotice.Success, title: qsTr("Vault opened"),
-                     text: qsTr("It is in the list of your vaults, taking deposits at your terms. Your node does its duties from here.") }
+                     text: f.note ? qsTr("%1: it is in the list of your vaults, taking deposits at your terms. Your node does its duties from here.").arg(f.note)
+                                  : qsTr("It is in the list of your vaults, taking deposits at your terms. Your node does its duties from here.") }
         if (f.state === "needs_grant")
             return { severity: LogosNotice.Warning, title: qsTr("Nothing was signed or sent"),
                      text: qsTr("%1. Grant it in the Monero wallet app, then open the vault again.").arg(err) }

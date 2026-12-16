@@ -62,7 +62,7 @@ LogosDialog {
     readonly property var problems: stepAnswer ? stepAnswer.problems : []
     readonly property string reason: stepAnswer ? stepAnswer.reason : ""
     readonly property bool canGoOn: draft !== null && stepAnswer !== null && problems.length === 0 && !ask.pending && !resolving
-    readonly property string stepName: step < 3 ? (meta.wizardSteps || [])[step] || "" : qsTr("Review")
+    readonly property string stepName: step < 3 ? (meta.wizardSteps || [])[step] || "" : step === 3 ? qsTr("Review") : qsTr("Sent")
     // For tests.
     readonly property alias nextButton: next
     readonly property alias backButton: back
@@ -501,7 +501,7 @@ LogosDialog {
                     wiz.rev
                     const c = wiz.attCheck
                     if (wiz.settingsAtt.program === "") return qsTr("No attestation program is set in Settings: choose another attestation, or set one there first.")
-                    return qsTr("Program %1, image id %2, Monero network %3. %4")
+                    return qsTr("Program %1, image id %2, Monero address format %3. %4")
                         .arg(Z.short(wiz.settingsAtt.program, 6)).arg(wiz.settingsAtt.image !== "" ? Z.short(wiz.settingsAtt.image, 6) : qsTr("unknown"))
                         .arg(wiz.settingsAtt.network !== "" ? wiz.settingsAtt.network : qsTr("unknown"))
                         .arg(!c ? qsTr("No program check has been read for it.") : c.ok ? qsTr("Program check: verified, the reviewed build, immutable.") : qsTr("Program check: %1").arg(c.reason || c.code))
@@ -532,8 +532,8 @@ LogosDialog {
                 }
                 WizField {
                     objectName: "wizAttNetwork"
-                    label: qsTr("Monero network")
-                    help: qsTr("Mainnet, Stagenet or Testnet: the attestation's own.")
+                    label: qsTr("Monero address format")
+                    help: qsTr("Mainnet, Stagenet or Testnet: the format of the addresses the attestation reads. A regtest chain uses Mainnet's.")
                     text: { wiz.rev; return wiz.draft ? wiz.draft.att.network : "" }
                     message: wiz.message("attNetwork")
                     onEdited: t => { wiz.draft.att.network = t; wiz.changed() }
@@ -562,15 +562,51 @@ LogosDialog {
                 objectName: "wizRulesSummary"
                 Layout.fillWidth: true
                 visible: !wiz.editRules && wiz.problems.length === 0
-                spacing: Theme.spacing.small
+                spacing: Theme.spacing.medium
+                // Each group as a heading over a table of label and value, two pairs a line
+                // when there is room (the backend's rulesGroups; curate/wizard.rs).
                 Repeater {
-                    model: wiz.answer && wiz.step === 1 ? wiz.answer.rulesSummary : []
-                    delegate: LogosText {
-                        required property string modelData
+                    model: wiz.answer && wiz.step === 1 ? (wiz.answer.rulesGroups || []) : []
+                    delegate: ColumnLayout {
+                        id: rulesGroup
+                        required property var modelData
+                        required property int index
+                        objectName: "wizRulesGroup" + index
                         Layout.fillWidth: true
-                        text: modelData
-                        color: Theme.palette.textSecondary
-                        wrapMode: Text.Wrap
+                        spacing: Theme.spacing.small
+                        LogosText {
+                            Layout.fillWidth: true
+                            text: rulesGroup.modelData.title
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: width >= 560 ? 4 : 2
+                            columnSpacing: Theme.spacing.large
+                            rowSpacing: Theme.spacing.small
+                            Repeater {
+                                model: rulesGroup.modelData.rows
+                                delegate: RowLayout {
+                                    required property var modelData
+                                    Layout.columnSpan: 2
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    spacing: Theme.spacing.medium
+                                    LogosText {
+                                        Layout.fillWidth: true
+                                        text: modelData.label
+                                        color: Theme.palette.textSecondary
+                                        wrapMode: Text.Wrap
+                                    }
+                                    LogosText {
+                                        Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                                        text: modelData.value
+                                        horizontalAlignment: Text.AlignRight
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

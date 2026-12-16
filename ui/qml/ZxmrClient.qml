@@ -183,6 +183,9 @@ QtObject {
     // The Monero wallets a vault's reserve may come from, and the flow that opens
     // a vault with one (zxmr_ui.rep: reserveJson, vaultJson).
     readonly property var reserves: Z.parseOr(backend && backendReady ? backend.reserveJson : "", null)
+    // The reserve account the person picked in the Monero wallet app: `{ state: "asking" | "ok" |
+    // "cancelled" | "failed", wallet, address, network, error }`, null until asked. Nothing is preselected.
+    readonly property var reservePick: Z.parseOr(backend && backendReady ? backend.reservePickJson : "", null)
     readonly property var reserveBalance: Z.parseOr(backend && backendReady ? backend.reserveBalanceJson : "", null)
     readonly property var vaultFlow: Z.parseOr(backend && backendReady ? backend.vaultJson : "", null)
 
@@ -197,6 +200,8 @@ QtObject {
         property string addressJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.address
                                      ? JSON.stringify(client.fixture.walletApp.address) : ""
         property string manageJson: ""
+        property string reservePickJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.reservePick
+                                         ? JSON.stringify(client.fixture.walletApp.reservePick) : ""
         property string readingJson: client.fixtureMode && client.fixture.reading ? JSON.stringify(client.fixture.reading) : ""
         property string openLezJson: ""
         property bool lezWalletOpen: client.fixtureMode && client.fixture.lezWalletOpen === true
@@ -215,6 +220,7 @@ QtObject {
         function checkSend() { client.calling("zxmr_ui.checkSend", []) }
         function dismissPay() { client.calling("zxmr_ui.dismissPay", []); payJson = "" }
         function chooseAddress(label) { client.calling("zxmr_ui.chooseAddress", [label]); addressJson = JSON.stringify({ state: "asking" }) }
+        function chooseReserve(network) { client.calling("zxmr_ui.chooseReserve", [network]); reservePickJson = JSON.stringify({ state: "asking" }) }
         function manageWallets() { client.calling("zxmr_ui.manageWallets", []); manageJson = JSON.stringify({ state: "asking" }) }
         function listReserveWallets(network) { client.calling("zxmr_ui.listReserveWallets", [network]) }
         function unlockReserve(wallet, network) { client.calling("zxmr_ui.unlockReserve", [wallet, network]) }
@@ -328,6 +334,12 @@ QtObject {
         backend.chooseAddress(label)
         return true
     }
+    // The person picks the reserve account in the Monero wallet app (reservePick answers).
+    function chooseReserve() {
+        if (!backend || !backendReady) return false
+        backend.chooseReserve(config.network || "")
+        return true
+    }
     function manageWallets() {
         if (!backend || !backendReady) return false
         backend.manageWallets()
@@ -408,8 +420,10 @@ QtObject {
     // callJob(method, args, done, progress) makes such a call and follows its
     // job: it asks job_status every `jobPollMs`, says the job's `text` to
     // `progress(text)` (optional) and to `jobText`, and ends with
-    // `done(error, result)` exactly as `call` did when the call blocked:
-    // `error` null and the result, or the job's error. The polls are reads like
+    // `done(error, result, job)` exactly as `call` did when the call blocked:
+    // `error` null and the result, or the job's error; `job` (a third argument
+    // a caller may ignore) is the job's last status, whose `sent` says the
+    // blocks its transactions are in ("Included in LEZ block 1234"). The polls are reads like
     // any, so nothing else is held back meanwhile. A poll that gets no answer is
     // asked again, up to `jobPollFailuresTolerated` in a row; one more and the
     // job is given up on, in words that say it may have gone through. Nothing
@@ -454,10 +468,10 @@ QtObject {
         const life = client.life
         const n = ++jobSeq
         let failedPolls = 0
-        const end = function (err, result) {
+        const end = function (err, result, job) {
             if (!life.alive) return
             setJobText(n, null)
-            done(err, result)
+            done(err, result, job)
         }
         const say = function (job) {
             if (!life.alive) return
@@ -467,7 +481,7 @@ QtObject {
         }
         // A job read: over (done, failed) or to be asked again.
         const settle = function (job) {
-            if (job.state === "done") end(null, job.result === undefined ? null : job.result)
+            if (job.state === "done") end(null, job.result === undefined ? null : job.result, job)
             else if (job.state === "failed") end(job.error ? String(job.error) : qsTr("It failed."), null)
             else { say(job); poll(job.job) }
         }
@@ -614,7 +628,7 @@ QtObject {
         })
     }
     // The context every one of those calls takes with its question.
-    readonly property var curateEnv: ({ now: now, names: names, meta: tokenMeta, oracle: oracle })
+    readonly property var curateEnv: ({ now: now, names: names, meta: tokenMeta, oracle: oracle, account: account, network: config.network || "" })
 
     // A fixture's answers to curate_*: `fixture.curateCalls` holds them, made by
     // the module's own code from the fixture's records (module/rust-lib's
@@ -1262,24 +1276,24 @@ QtObject {
     // The feed of XMR in `quote` ("native" or a token definition, hex) for this
     // account, with no price yet: `done(err, feed)`.
     function feedCreate(quote, done) {
-        callJob("feed_create", [quote], function (err, feed) {
+        callJob("feed_create", [quote], function (err, feed, job) {
             if (!err) {
                 submitted("feed_create", feed)
                 readOracle()
             }
-            done(err, feed)
+            done(err, feed, job)
         })
     }
 
     // Post `price` (the quote's base units per XMR, a decimal string) to `feed`
     // (hex), which this account posts.
     function feedPost(feed, price, done) {
-        callJob("feed_post", [Z.hex(feed), String(price)], function (err, r) {
+        callJob("feed_post", [Z.hex(feed), String(price)], function (err, r, job) {
             if (!err) {
                 submitted("feed_post", r)
                 refresh()
             }
-            done(err, r)
+            done(err, r, job)
         })
     }
 
@@ -1427,21 +1441,21 @@ QtObject {
     // Send a plan of zxmr_module's `curate_plan` (what the person confirmed): the
     // market's token first when it names one (an OpenMarket), then the instruction.
     // `done(err, note)`: the reason it did not go through, in words, or "" and what
-    // to tell the person.
+    // to tell the person: the state of its transaction and what it did ("Included in
+    // LEZ block 1234: market 1 is open."; Z.sentNote).
     function sendPlan(p, done) {
         const submitIt = function (tokenFor) {
-            submitJson(p.title, p.instruction, function (err, result) {
+            submitJson(p.title, p.instruction, function (err, result, job) {
                 if (err) {
                     done(tokenFor !== null ? qsTr("The token of market %1 is made, but the market is not opened: %2").arg(tokenFor).arg(err) : err, "")
                     return
                 }
-                let note = p.mode === "timelock"
-                    ? (result && result.id !== undefined ? qsTr("Change #%1 is on the timelock.").arg(result.id) : qsTr("The change is on the timelock."))
-                    : qsTr("It is applied.")
+                let note = Z.sentNote(p, result, job)
                 // The market took another id than the token was made for
                 // (someone opened one in between): the token is not its.
                 if (tokenFor !== null && result && result.id !== undefined && Z.num(result.id) !== tokenFor)
-                    note = qsTr("The market took id %1, but its token was made for market %2: create market %1's token before anyone mints.").arg(result.id).arg(tokenFor)
+                    note = Z.sentNote({ outcome: "" }, null, job)
+                        + " " + qsTr("The market took id %1, but its token was made for market %2: create market %1's token before anyone mints.").arg(result.id).arg(tokenFor)
                 done("", note)
             })
         }
@@ -1518,12 +1532,12 @@ QtObject {
     // The same for the exact text `submit` takes (a plan's `instruction`, which
     // zxmr_module's `curate_plan` built from the program's own types).
     function submitJson(what, json, done) {
-        callJob("submit", [json], function (err, result) {
+        callJob("submit", [json], function (err, result, job) {
             if (!err) {
                 submitted(what, result)
                 refresh()
             }
-            done(err, result)
+            done(err, result, job)
         })
     }
 
