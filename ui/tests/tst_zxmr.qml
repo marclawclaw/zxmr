@@ -1085,23 +1085,17 @@ Item {
             verify(!line.visible)
         }
 
-        // Every page: the strip says what is read, and what failed when no banner says it.
-        function test_reading_strip_says_what_is_read_and_what_failed() {
+        // Every page: the strip says only what failed, when no banner says it. What is being read
+        // is on hover of "Reading…" by the title, so the page does not flicker with each read.
+        function test_reading_strip_says_only_what_failed() {
             const f = top.loadFixture()
             const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
             const line = findChild(view, "readingLine")
-            const slot = findChild(view, "readingSlot")
             verify(!line.visible)
-            const idleHeight = slot.height
-            verify(idleHeight > 0)
             view.client.backend.readingJson = JSON.stringify({ state: "reading", text: "Reading your account…" })
-            verify(line.visible)
-            compare(line.text, "Reading your account…")
-            // The page does not move: the slot keeps its height, read or not, long text or short.
-            compare(slot.height, idleHeight)
-            view.client.backend.readingJson = JSON.stringify({ state: "reading", text: "Reading the headers' times… ".repeat(20) })
-            compare(slot.height, idleHeight)
+            verify(!line.visible)
+            compare(view.client.readingText, "Reading your account…")
             view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "LEZ did not answer: your account was not read (waited 60 s)" })
             verify(line.visible)
             compare(line.text, "LEZ did not answer: your account was not read (waited 60 s)")
