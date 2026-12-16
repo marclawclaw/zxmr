@@ -1338,8 +1338,10 @@
   "headers_push_text": [
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 4 headers…",
         "line": "0 of 4 header transactions sent.",
+        "memo": null,
         "note": ""
       },
       "args": [
@@ -1355,8 +1357,10 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 3 headers…",
         "line": "0 of 3 header transactions sent.",
+        "memo": null,
         "note": ""
       },
       "args": [
@@ -1388,8 +1392,10 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing headers…",
         "line": "Your node is sending them to LEZ: one transaction for each header.",
+        "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
       },
       "args": [
@@ -1421,8 +1427,10 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 12 headers…",
         "line": "5 of 12 header transactions sent.",
+        "memo": null,
         "note": ""
       },
       "args": [
@@ -1438,8 +1446,10 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 1,836 headers…",
-        "line": "312 of 1,836 header transactions sent, about 25 min left.",
+        "line": "312 of 1,836 header transactions sent.",
+        "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
       },
       "args": [
@@ -1455,8 +1465,10 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing headers…",
         "line": "Your node is sending them to LEZ: one transaction for each header.",
+        "memo": null,
         "note": ""
       },
       "args": [
@@ -1472,8 +1484,10 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 5 headers…",
         "line": "5 of 5 header transactions sent.",
+        "memo": null,
         "note": ""
       },
       "args": [
@@ -1489,8 +1503,10 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing headers…",
         "line": "Your node is sending them to LEZ: one transaction for each header.",
+        "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
       },
       "args": [
@@ -1506,8 +1522,10 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 5 headers…",
         "line": "5 of 5 header transactions sent.",
+        "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
       },
       "args": [
@@ -1523,8 +1541,10 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 1,836 headers…",
         "line": "312 of 1,836 header transactions sent.",
+        "memo": null,
         "note": ""
       },
       "args": [
@@ -1540,6 +1560,7 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Trying again…",
         "line": "LEZ (lez_core) did not answer: try 1 of 3 failed. Trying again in 10 s. 312 header transactions are sent and stay sent.",
         "note": ""
@@ -1558,6 +1579,7 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Waiting for your node…",
         "line": "The attestation module isn't answering. The push may still be running; this view asks again every few seconds.",
         "note": ""
@@ -1585,8 +1607,10 @@
     },
     {
       "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 596 headers…",
         "line": "312 of 596 header transactions sent.",
+        "memo": null,
         "note": ""
       },
       "args": [
@@ -1595,6 +1619,261 @@
           "elapsedMs": 0,
           "fraud": false,
           "sent": 312,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Pushing headers…",
+        "line": "Your node is sending them to LEZ: one transaction for each header.",
+        "memo": null,
+        "note": ""
+      },
+      "args": [
+        {
+          "autoRelay": false,
+          "count": 0,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": false,
+          "memo": null,
+          "sent": null,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Takes over when this push is done: your node then pushes each new header itself.",
+        "button": "Pushing 12 headers…",
+        "line": "5 of 12 header transactions sent.",
+        "memo": null,
+        "note": ""
+      },
+      "args": [
+        {
+          "autoRelay": true,
+          "count": 12,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": false,
+          "memo": null,
+          "sent": 5,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Pushing 12 headers…",
+        "line": "5 of 12 header transactions sent.",
+        "memo": null,
+        "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
+      },
+      "args": [
+        {
+          "autoRelay": false,
+          "count": 12,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": true,
+          "memo": null,
+          "sent": 5,
+          "stage": "pushing",
+          "windowMs": 3600000
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Pushing 5 headers…",
+        "line": "5 of 5 header transactions sent.",
+        "memo": null,
+        "note": ""
+      },
+      "args": [
+        {
+          "autoRelay": false,
+          "count": 5,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": false,
+          "memo": null,
+          "sent": 5,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Pushing 5 headers…",
+        "line": "5 of 5 header transactions sent.",
+        "memo": null,
+        "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
+      },
+      "args": [
+        {
+          "autoRelay": false,
+          "count": 5,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": true,
+          "memo": null,
+          "sent": 5,
+          "stage": "pushing",
+          "windowMs": 3600000
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Pushing headers…",
+        "line": "Your node is sending them to LEZ: one transaction for each header.",
+        "memo": null,
+        "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
+      },
+      "args": [
+        {
+          "autoRelay": false,
+          "count": 0,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": true,
+          "memo": null,
+          "sent": null,
+          "stage": "pushing",
+          "windowMs": 3600000
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Pushing 1,836 headers…",
+        "line": "312 of 1,836 header transactions sent.",
+        "memo": null,
+        "note": ""
+      },
+      "args": [
+        {
+          "autoRelay": false,
+          "count": 1836,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": false,
+          "memo": null,
+          "sent": 312,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Pushing 1,836 headers…",
+        "line": "312 of 1,836 header transactions sent, about 25 min left.",
+        "memo": {
+          "at": 312000,
+          "eta": 1524000
+        },
+        "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
+      },
+      "args": [
+        {
+          "count": 1836,
+          "elapsedMs": 312000,
+          "etaMs": 1524000,
+          "fraud": true,
+          "sent": 312,
+          "stage": "pushing",
+          "windowMs": 3600000
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Waiting for your node…",
+        "line": "The attestation module isn't answering. The push may still be running; this view asks again every few seconds.",
+        "note": ""
+      },
+      "args": [
+        {
+          "autoRelay": false,
+          "stage": "silent"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Trying again…",
+        "line": "LEZ (lez_core) did not answer: try 1 of 3 failed. Trying again in 10 s. 312 header transactions are sent and stay sent.",
+        "note": ""
+      },
+      "args": [
+        {
+          "attempt": 1,
+          "autoRelay": false,
+          "count": 596,
+          "error": "lez_core: no answer within 420 s (send)",
+          "nextInMs": 9400,
+          "of": 3,
+          "sent": 312,
+          "stage": "retrying"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Pushing 596 headers…",
+        "line": "312 of 596 header transactions sent.",
+        "memo": null,
+        "note": ""
+      },
+      "args": [
+        {
+          "autoRelay": false,
+          "count": 596,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": false,
+          "memo": null,
+          "sent": 312,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "Switch it on and your node takes over when this push is done.",
+        "button": "Pushing 12 headers…",
+        "line": "5 of 12 header transactions sent.",
+        "memo": null,
+        "note": ""
+      },
+      "args": [
+        {
+          "autoRelay": false,
+          "count": 12,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": false,
+          "memo": null,
+          "sent": 5,
           "stage": "pushing",
           "windowMs": 0
         }

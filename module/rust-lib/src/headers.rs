@@ -371,22 +371,79 @@ fn push_failure_reason(error: &str) -> String {
     error.trim().trim_end_matches('.').to_owned()
 }
 
+/// How often the time left is renewed: between two renewals it is the same words.
+const ETA_EVERY_MS: u64 = 10_000;
+
+/// The time left to show, steady: `raw` is the module's `etaMs` (the time left at its
+/// pace of the last minute; none until it has one). Held for [`ETA_EVERY_MS`] after it was
+/// set, then renewed as the mean of the new raw value and what was shown, less the time
+/// that has passed, so a pace that wavers moves it by half. `now` is the push's elapsed
+/// time (0: no clock, nothing is held), `memo` what the last call made of it, `(at, eta)`.
+/// Answers what to show and the memo for the next call.
+fn steady_eta(raw: Option<u64>, now: u64, memo: Option<(u64, u64)>) -> Option<(u64, (u64, u64))> {
+    let raw = raw?;
+    let shown = match memo {
+        Some((at, eta)) if now > 0 && at <= now => {
+            let age = now - at;
+            if age < ETA_EVERY_MS {
+                return Some((eta, (at, eta)));
+            }
+            (raw + eta.saturating_sub(age)) / 2
+        }
+        _ => raw,
+    };
+    Some((shown, (now, shown)))
+}
+
+/// A time left in words, rounded so that it does not flicker: to 10 s under a minute, to the
+/// minute under an hour, to 5 min under 10 h, else to the hour.
+fn rough_left(ms: u64) -> String {
+    let step = match ms {
+        0..=59_999 => 10_000,
+        60_000..=3_599_999 => 60_000,
+        3_600_000..=35_999_999 => 300_000,
+        _ => 3_600_000,
+    };
+    let rounded = (ms + step / 2) / step * step;
+    if rounded == 0 {
+        "under 10 s".to_owned()
+    } else {
+        format!("about {}", duration(rounded))
+    }
+}
+
+/// The words under the "Automatically push headers" switch while a push runs: what turning it
+/// on does now, or what it will do. `autoRelay`: whether it is on.
+fn auto_line(env: &Value) -> &'static str {
+    if env["autoRelay"].as_bool().unwrap_or(false) {
+        "Takes over when this push is done: your node then pushes each new header itself."
+    } else {
+        "Switch it on and your node takes over when this push is done."
+    }
+}
+
 /// What the push says. `env`: `{ stage: "pushing" | "retrying" | "silent" | "failed" | "done", count (headers to
 /// push), sent (transactions sent so far: header claims on a fraud-proof
-/// attestation, headers on LEZ on a test one; null if not known), elapsedMs
-/// (since the push began), from, to (done: the heights pushed, `from` up to
+/// attestation, headers on LEZ on a test one; null if not known), etaMs (the
+/// attestation module's time left at the pace of the last minute; null while
+/// it has none), elapsedMs (since the push began: the clock the time left is
+/// renewed by), memo (what the last answer returned, passed back as it is),
+/// autoRelay (whether the module pushes on its own), from, to (done: the heights pushed, `from` up to
 /// but not including `to`), fraud (a fraud-proof attestation: its headers wait
 /// out a challenge window), windowMs, attempt and of (retrying: the try that failed and the tries
 /// there are), nextInMs (retrying: the pause left), error (retrying and failed: the module's
 /// reason) }`. `silent`: the view's reads of the push's status have stopped being answered. Answer:
-/// `{ button, line, note }`: the
+/// `{ button, line, note, auto, memo }`: the
 /// push button's words, the line under it (how many are sent, about how long
-/// is left) and, apart, when they become final.
+/// is left, no time until the module has a pace to give, and a time that is
+/// renewed every 10 s, rounded) and, apart, when they become final; `auto`, the line
+/// under the automatic-push switch while the push runs; `memo`, for the next call.
 pub fn push_text(env: &Value) -> Result<Value> {
     let fraud = env["fraud"].as_bool().unwrap_or(false);
     match env["stage"].as_str().unwrap_or("") {
         "pushing" => {
             let count = whole(&env["count"]);
+            let mut memo = Value::Null;
             let what = match count {
                 0 => "headers".to_owned(),
                 1 => "1 header".to_owned(),
@@ -395,12 +452,14 @@ pub fn push_text(env: &Value) -> Result<Value> {
             let line = match opt(&env["sent"]) {
                 Some(n) if count > 0 => {
                     let n = n.min(count);
-                    let elapsed = whole(&env["elapsedMs"]);
-                    let left = if n < count && n > 0 && elapsed >= 5_000 {
-                        // The pace so far, to the second.
-                        format!(", about {} left", duration(((count - n) * elapsed / n).div_ceil(1000) * 1000))
-                    } else {
-                        String::new()
+                    let raw = opt(&env["etaMs"]).filter(|_| n < count);
+                    let memo_in = env["memo"]["at"].as_u64().zip(env["memo"]["eta"].as_u64());
+                    let left = match steady_eta(raw, whole(&env["elapsedMs"]), memo_in) {
+                        Some((eta, m)) => {
+                            memo = json!({ "at": m.0, "eta": m.1 });
+                            format!(", {} left", rough_left(eta))
+                        }
+                        None => String::new(),
                     };
                     format!("{} of {} header transactions sent{left}.", group(n), group(count))
                 }
@@ -414,7 +473,13 @@ pub fn push_text(env: &Value) -> Result<Value> {
             } else {
                 String::new()
             };
-            Ok(json!({ "button": format!("Pushing {what}\u{2026}"), "line": line, "note": note }))
+            Ok(json!({
+                "button": format!("Pushing {what}\u{2026}"),
+                "line": line,
+                "note": note,
+                "auto": auto_line(env),
+                "memo": memo,
+            }))
         }
         "retrying" => {
             let (attempt, of) = (whole(&env["attempt"]).max(1), whole(&env["of"]).max(2));
@@ -430,12 +495,14 @@ pub fn push_text(env: &Value) -> Result<Value> {
                     capital(&push_failure_reason(env["error"].as_str().unwrap_or("")))
                 ),
                 "note": "",
+                "auto": auto_line(env),
             }))
         }
         "silent" => Ok(json!({
             "button": "Waiting for your node\u{2026}",
             "line": "The attestation module isn't answering. The push may still be running; this view asks again every few seconds.",
             "note": "",
+            "auto": auto_line(env),
         })),
         "failed" => {
             let (count, sent) = (whole(&env["count"]), whole(&env["sent"]));
@@ -734,16 +801,19 @@ mod tests {
         assert_eq!(t["line"], "Your node is sending them to LEZ: one transaction for each header.");
         // Final once the challenge window has passed: said apart from the count.
         assert_eq!(t["note"], "Each header is final once its challenge window has passed, about 1 h after it is sent.");
-        // Transactions sent, and the time left at the pace so far (312 in 5 min: 1,524 more take about 24 min).
-        let t = push_text(&json!({ "stage": "pushing", "count": 1836, "sent": 312, "elapsedMs": 312_000, "fraud": true, "windowMs": 3_600_000 }))
+        // Transactions sent, and the time left the module gives (the pace of its last minute), rounded.
+        let t = push_text(&json!({ "stage": "pushing", "count": 1836, "sent": 312, "etaMs": 1_524_000, "elapsedMs": 312_000, "fraud": true, "windowMs": 3_600_000 }))
             .unwrap();
         assert_eq!(t["line"], "312 of 1,836 header transactions sent, about 25 min left.");
-        // No pace to go by yet; and none left when all are sent.
-        let t = push_text(&json!({ "stage": "pushing", "count": 12, "sent": 5, "elapsedMs": 1_000, "fraud": false }))
-            .unwrap();
+        // No time left until the module has a pace to give (not the pace since the start); and none when all are sent.
+        let t = push_text(
+            &json!({ "stage": "pushing", "count": 12, "sent": 5, "etaMs": null, "elapsedMs": 120_000, "fraud": false }),
+        )
+        .unwrap();
         assert_eq!(t["line"], "5 of 12 header transactions sent.");
         assert_eq!(t["note"], "");
-        let t = push_text(&json!({ "stage": "pushing", "count": 12, "sent": 12, "elapsedMs": 60_000 })).unwrap();
+        let t = push_text(&json!({ "stage": "pushing", "count": 12, "sent": 12, "etaMs": 0, "elapsedMs": 60_000 }))
+            .unwrap();
         assert_eq!(t["line"], "12 of 12 header transactions sent.");
         assert_eq!(
             push_text(&json!({ "stage": "pushing", "count": 1 })).unwrap()["button"],
@@ -761,6 +831,66 @@ mod tests {
         let none = push_text(&json!({ "stage": "done", "from": 7, "to": 7, "fraud": true })).unwrap();
         assert_eq!(none["line"], "There was nothing to push.");
         assert!(push_text(&json!({ "stage": "later" })).is_err());
+    }
+
+    #[test]
+    fn the_time_left_is_rounded_and_renewed_every_ten_seconds() {
+        let ask = |eta: u64, now: u64, memo: &Value| {
+            push_text(
+                &json!({ "stage": "pushing", "count": 600, "sent": 100, "etaMs": eta, "elapsedMs": now, "memo": memo }),
+            )
+            .unwrap()
+        };
+        // Rounded: to 10 s under a minute, to the minute under an hour, to 5 min under 10 h.
+        for (ms, said) in [
+            (3_000, "under 10 s"),
+            (44_000, "about 40 s"),
+            (49_999, "about 50 s"),
+            (89_000, "about 1 min"),
+            (1_524_000, "about 25 min"),
+            (3_480_000, "about 58 min"),
+            (5_070_000, "about 1 h 25 min"),
+            (50_000_000, "about 14 h"),
+        ] {
+            let t = ask(ms, 20_000, &Value::Null);
+            assert_eq!(t["line"], format!("100 of 600 header transactions sent, {said} left."), "{ms}");
+        }
+        // Held for 10 s: the same words and memo however the module's figure moves meanwhile.
+        let first = ask(600_000, 60_000, &Value::Null);
+        assert_eq!(first["line"], "100 of 600 header transactions sent, about 10 min left.");
+        assert_eq!(first["memo"], json!({ "at": 60_000, "eta": 600_000 }));
+        for now in [62_000, 65_000, 69_999] {
+            let t = ask(1_200_000, now, &first["memo"]);
+            assert_eq!(t["line"], first["line"], "{now}");
+            assert_eq!(t["memo"], first["memo"], "{now}");
+        }
+        // Renewed at 10 s: half way between the new figure and what was shown, less the 10 s that passed
+        // (600 s - 10 s = 590 s; with 1,200 s: 895 s, 15 min), not a jump to the new one.
+        let renewed = ask(1_200_000, 70_000, &first["memo"]);
+        assert_eq!(renewed["line"], "100 of 600 header transactions sent, about 15 min left.");
+        assert_eq!(renewed["memo"], json!({ "at": 70_000, "eta": 895_000 }));
+        // A new push (its clock back at the start) starts from the module's figure; no clock holds nothing.
+        let fresh = ask(300_000, 15_000, &first["memo"]);
+        assert_eq!(fresh["memo"], json!({ "at": 15_000, "eta": 300_000 }));
+        let t = ask(300_000, 0, &first["memo"]);
+        assert_eq!(t["line"], "100 of 600 header transactions sent, about 5 min left.");
+        // The time left goes when the module has none, and the memo with it.
+        let t = push_text(&json!({ "stage": "pushing", "count": 600, "sent": 100, "etaMs": null, "elapsedMs": 90_000, "memo": first["memo"] }))
+            .unwrap();
+        assert_eq!(t["line"], "100 of 600 header transactions sent.");
+        assert_eq!(t["memo"], Value::Null);
+    }
+
+    #[test]
+    fn the_switch_says_what_it_does_during_a_push() {
+        let on = push_text(&json!({ "stage": "pushing", "count": 12, "sent": 5, "autoRelay": true })).unwrap();
+        assert_eq!(on["auto"], "Takes over when this push is done: your node then pushes each new header itself.");
+        let off = push_text(&json!({ "stage": "pushing", "count": 12, "sent": 5, "autoRelay": false })).unwrap();
+        assert_eq!(off["auto"], "Switch it on and your node takes over when this push is done.");
+        for stage in ["retrying", "silent"] {
+            let t = push_text(&json!({ "stage": stage, "autoRelay": true })).unwrap();
+            assert!(t["auto"].as_str().unwrap().starts_with("Takes over"), "{stage}");
+        }
     }
 
     #[test]
