@@ -9,7 +9,7 @@
 # adding blocks and doing both vaults' duties, the relayer (the daemon's
 # monero_attestation_module, `autoRelay`) and a watcher (a second daemon,
 # `autoWatch`). The attestation verifies proofs of work optimistically, by
-# fraud proofs, with a devnet's windows (2 minutes to challenge a claim, 1
+# fraud proofs, with a devnet's windows (5 minutes to challenge a claim, 1
 # for each move of a dispute). Everything is left running;
 # tools/demo-down.sh stops it; tools/demo-forge.sh makes a false claim to
 # challenge. See docs/demo.md.
@@ -39,7 +39,9 @@
 #              master (gh run download), or LGX_RUN=<run id>'s.
 #   MONEROD_PORT (default 18081), SEQ_PORT (default 3040)
 #   ZXMR_E2E_POW=unchecked  a test attestation that takes headers as relayed
-#   CHALLENGE_WINDOW_MS, RESPONSE_WINDOW_MS  the attestation's windows
+#   CHALLENGE_WINDOW_MS, RESPONSE_WINDOW_MS  the attestation's windows (default
+#              300000, 5 minutes to challenge, enough to notice a false header and
+#              challenge it by hand; and 60000; CI's e2e keeps 2 minutes)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -107,6 +109,7 @@ log "module/e2e/logosctl.sh, left running"
 b=$dir/build
 ZXMR_E2E_LEZ=1 ZXMR_E2E_DEMO=1 ZXMR_E2E_BARE=$bare ZXMR_E2E_DIR=$run \
   MONEROD_PORT=${MONEROD_PORT:-18081} SEQ_PORT=${SEQ_PORT:-3040} \
+  CHALLENGE_WINDOW_MS=${CHALLENGE_WINDOW_MS:-300000} \
   CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
   CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1 marclawclaw-modules:lez_core:0.8.1" \
   PACKAGES="" ZXMR_LGX=$ZXMR_LGX ATTESTATION_LGX=$ATTESTATION_LGX \

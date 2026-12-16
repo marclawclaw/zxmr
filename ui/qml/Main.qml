@@ -159,15 +159,35 @@ Rectangle {
             }
 
             // What is being read, on every page (the setup card says it itself under its buttons).
-            ReadingLine {
-                objectName: "readingLine"
-                client: client
-                suppressed: setupCard.visible
+            // One line in a slot of fixed height, kept whether or not a read is under way, so
+            // the page below never moves as reads come and go.
+            Item {
+                objectName: "readingSlot"
+                Layout.fillWidth: true
                 Layout.leftMargin: Theme.pageMargin(width)
                 Layout.rightMargin: Theme.pageMargin(width)
                 Layout.topMargin: Theme.spacing.medium
-                // The banner below says an error; this says a read that failed without one.
-                failures: client.error === ""
+                Layout.preferredHeight: lineProbe.implicitHeight
+                visible: !setupCard.visible
+
+                LogosText {
+                    id: lineProbe
+                    visible: false
+                    text: "X"
+                }
+
+                ReadingLine {
+                    objectName: "readingLine"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    client: client
+                    suppressed: setupCard.visible
+                    wrapMode: Text.NoWrap
+                    elide: Text.ElideRight
+                    // The banner below says an error; this says a read that failed without one.
+                    failures: client.error === ""
+                }
             }
 
             // What the module's background jobs (a send to LEZ, a proof) are doing, on every page.

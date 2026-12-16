@@ -1091,10 +1091,17 @@ Item {
             const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
             const line = findChild(view, "readingLine")
+            const slot = findChild(view, "readingSlot")
             verify(!line.visible)
+            const idleHeight = slot.height
+            verify(idleHeight > 0)
             view.client.backend.readingJson = JSON.stringify({ state: "reading", text: "Reading your account…" })
             verify(line.visible)
             compare(line.text, "Reading your account…")
+            // The page does not move: the slot keeps its height, read or not, long text or short.
+            compare(slot.height, idleHeight)
+            view.client.backend.readingJson = JSON.stringify({ state: "reading", text: "Reading the headers' times… ".repeat(20) })
+            compare(slot.height, idleHeight)
             view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "LEZ did not answer: your account was not read (waited 60 s)" })
             verify(line.visible)
             compare(line.text, "LEZ did not answer: your account was not read (waited 60 s)")

@@ -72,7 +72,8 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
      difficulty in the thousands that their hashes do not meet;
    - `zxmr_smoke setup` deploys the five programs (immutable) and
      initializes the attestation from `monero_attestation_module`'s
-     checkpoint in `FraudProof` mode (challenge window 2 min, response
+     checkpoint in `FraudProof` mode (challenge window 2 min, 5 min from
+     `demo-up`, response
      window 1 min, relayer stake 10 LGO, challenger bond 1 LGO; flags
      `--challenge-window`, `--response-window`, and `--unchecked` for a
      test attestation that takes headers as relayed), and the bridge; it
@@ -144,7 +145,7 @@ tip with its nonce changed (a block the node never had) and a RandomX
 hash of zero. That hash meets any difficulty but is not the block's, so
 every watcher lists the claim in `suspicious_headers` as `invalid_pow`,
 challengeable. Then, in Basecamp's Relay pages (Disputes), press
-Challenge on it within the challenge window (2 minutes from the claim;
+Challenge on it within the challenge window (5 minutes from the claim;
 its `windowEndsAt`): the module posts the bond (1 LGO) from its account
 and plays the rounds (the demo's watcher has `autoDefend` on; without it,
 Respond on Headers or Disputes makes each move). The forger never answers,
