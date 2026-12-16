@@ -154,8 +154,10 @@ impl<L: Lez> Lez for Guarded<L> {
     ) -> Result<Value> {
         self.refused()?;
         self.free()?;
-        self.progress.say("Sending the transaction to LEZ and waiting for its block");
-        self.inner.send(accounts, root, signers, message, actor_programs)
+        self.progress.say("Sending to LEZ: the wallet checks the transaction, then it waits to be included in a block");
+        let sent = self.inner.send(accounts, root, signers, message, actor_programs)?;
+        self.progress.included(sent["tx_hash"].as_str().unwrap_or_default(), sent["block_id"].as_u64());
+        Ok(sent)
     }
 
     fn account(&self, id: &str) -> Result<Value> {
@@ -176,7 +178,7 @@ impl<L: Lez> Lez for Guarded<L> {
     fn transfer(&self, from: &str, to: &str, amount: u128) -> Result<()> {
         self.refused()?;
         self.free()?;
-        self.progress.say("Paying from the account and waiting for LEZ's block");
+        self.progress.say("Paying from the account: sent to LEZ, then waiting to be included in a block");
         self.inner.transfer(from, to, amount)
     }
 
@@ -192,6 +194,37 @@ impl<L: Lez> Lez for Guarded<L> {
     fn now_ms(&self) -> Result<u64> {
         self.inner.now_ms()
     }
+}
+
+/// What LEZ's answers to a send come to (glue's `landed` asks them): `included(hash)` is whether a block
+/// took the transaction in, `transaction(hash)` its record.
+pub fn judge(
+    r: &str,
+    included: impl FnOnce(&str) -> Result<bool>,
+    transaction: impl FnOnce(&str) -> Result<String>,
+) -> Result<Value> {
+    let mut sent: Value = serde_json::from_str(r).map_err(|e| format!("lez_core: bad reply {r:?}: {e}"))?;
+    let hash = match (sent["success"].as_bool(), sent["tx_hash"].as_str()) {
+        (Some(true), Some(hash)) if !hash.is_empty() => hash.to_owned(),
+        _ => return Err(format!("Refused by LEZ, nothing was sent: {}", sent["error"].as_str().unwrap_or(r))),
+    };
+    // Wait for its block: the next message's dry run must see what this
+    // one wrote, and its nonce.
+    if !included(&hash)? {
+        return Err(format!(
+            "Sent, but not included in a LEZ block in time (transaction {hash}). It may still be included: check before sending it again."
+        ));
+    }
+    let tx: Value = serde_json::from_str(&transaction(&hash)?).unwrap_or(Value::Null);
+    let block = tx["block_id"].as_u64().or_else(|| tx["block_id"].as_str().and_then(|b| b.parse().ok()));
+    if tx["receipt"]["success"].as_bool() == Some(false) {
+        let at = block.map_or_else(|| "a LEZ block".to_owned(), |b| format!("LEZ block {b}"));
+        return Err(format!("Failed: included in {at}, but the program refused it there ({hash}): {}", tx["receipt"]));
+    }
+    if let (Some(b), Some(o)) = (block, sent.as_object_mut()) {
+        o.insert("block_id".to_owned(), b.into());
+    }
+    Ok(sent)
 }
 
 // ---------------------------------------------------------------------------
@@ -1171,6 +1204,38 @@ fn to_value<T: serde::Serialize>(r: Result<T>) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_send_is_judged_by_the_states_it_went_through() {
+        let sent = r#"{"success":true,"tx_hash":"ab12"}"#;
+        let in_block = |_: &str| Ok(true);
+        let tx = |_: &str| Ok(r#"{"block_id":1234,"receipt":{"success":true}}"#.to_owned());
+        // Included: the block's id is added.
+        let ok = judge(sent, in_block, tx).unwrap();
+        assert_eq!(ok["block_id"], 1234);
+        assert_eq!(ok["tx_hash"], "ab12");
+        // A block id LEZ gives as text is read too.
+        let text = |_: &str| Ok(r#"{"block_id":"77","receipt":{"success":true}}"#.to_owned());
+        assert_eq!(judge(sent, in_block, text).unwrap()["block_id"], 77);
+        // No block id known: still included.
+        let none = |_: &str| Ok("{}".to_owned());
+        assert!(judge(sent, in_block, none).unwrap().get("block_id").is_none());
+        // Refused: nothing was sent.
+        let refused = judge(r#"{"success":false,"error":"nonce too low"}"#, in_block, tx).unwrap_err();
+        assert_eq!(refused, "Refused by LEZ, nothing was sent: nonce too low");
+        // Sent but not in a block in time.
+        let late = judge(sent, |_| Ok(false), tx).unwrap_err();
+        assert!(late.starts_with("Sent, but not included in a LEZ block in time (transaction ab12)."), "{late}");
+        // Failed in a block.
+        let bad = |_: &str| Ok(r#"{"block_id":9,"receipt":{"success":false}}"#.to_owned());
+        let failed = judge(sent, in_block, bad).unwrap_err();
+        assert!(
+            failed.starts_with("Failed: included in LEZ block 9, but the program refused it there (ab12)"),
+            "{failed}"
+        );
+        // LEZ not answering is its own error.
+        assert_eq!(judge(sent, |_| Err("lez_core: timeout".into()), tx).unwrap_err(), "lez_core: timeout");
+    }
     use std::sync::atomic::AtomicUsize;
     use std::sync::{mpsc, Condvar};
     use std::time::{Duration, Instant};

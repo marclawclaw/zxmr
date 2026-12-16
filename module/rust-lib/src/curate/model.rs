@@ -464,6 +464,13 @@ pub struct Env {
     pub oracle: Option<Oracle>,
     #[serde(default)]
     pub source: Option<SourceHint>,
+    /// The account that sends (hex): who signs what the plans say.
+    #[serde(default)]
+    pub account: String,
+    /// The network the app is set to, as the person knows it (`regtest`,
+    /// `testnet`, `stagenet`, `mainnet`).
+    #[serde(default)]
+    pub network: String,
 }
 
 impl Env {
@@ -474,7 +481,21 @@ impl Env {
         let mut e: Env = serde_json::from_str(v).map_err(|e| format!("env: {e}"))?;
         e.names = e.names.into_iter().map(|(k, v)| (fmt::hex(&k), v)).collect();
         e.meta = e.meta.into_iter().map(|(k, v)| (fmt::hex(&k), v)).collect();
+        e.account = fmt::hex(&e.account);
         Ok(e)
+    }
+
+    /// The network a market on the Monero network `format` (an attestation's
+    /// `Mainnet`, `Stagenet` or `Testnet`: the format of the addresses it
+    /// reads) is on, as the person knows it. A regtest chain has no network
+    /// of its own to name: it uses mainnet's address format, so an app set to
+    /// regtest says "regtest" of a market recorded as Mainnet.
+    pub fn network_name(&self, format: &str) -> String {
+        let app = self.network.trim().to_ascii_lowercase();
+        if app == "regtest" && format.trim().eq_ignore_ascii_case("mainnet") {
+            return "regtest".to_owned();
+        }
+        format.trim().to_owned()
     }
 
     pub fn feeds(&self) -> &[Feed] {

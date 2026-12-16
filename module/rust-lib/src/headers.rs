@@ -532,9 +532,9 @@ pub fn push_text(env: &Value) -> Result<Value> {
                 format!("heights {}\u{2013}{}", group(from), group(to - 1))
             };
             let line = if fraud {
-                format!("Pushed {what}, {heights}; final in about {}.", duration(whole(&env["windowMs"])))
+                format!("Included in LEZ: {what}, {heights}; final in about {}.", duration(whole(&env["windowMs"])))
             } else {
-                format!("Submitted {what}, {heights}.")
+                format!("Included in LEZ: {what}, {heights}.")
             };
             Ok(json!({ "button": "", "line": line, "note": "" }))
         }
@@ -822,12 +822,12 @@ mod tests {
         assert_eq!(push_text(&json!({ "stage": "pushing", "count": 0 })).unwrap()["button"], "Pushing headers\u{2026}");
         let done = push_text(&json!({ "stage": "done", "from": 1901, "to": 1913, "fraud": true, "windowMs": 60_000 }))
             .unwrap();
-        assert_eq!(done["line"], "Pushed 12 headers, heights 1,901\u{2013}1,912; final in about 1 min.");
+        assert_eq!(done["line"], "Included in LEZ: 12 headers, heights 1,901\u{2013}1,912; final in about 1 min.");
         let hour =
             push_text(&json!({ "stage": "done", "from": 5, "to": 6, "fraud": true, "windowMs": 3_600_000 })).unwrap();
-        assert_eq!(hour["line"], "Pushed 1 header, height 5; final in about 1 h.");
+        assert_eq!(hour["line"], "Included in LEZ: 1 header, height 5; final in about 1 h.");
         let test = push_text(&json!({ "stage": "done", "from": 3412087, "to": 3412091, "fraud": false })).unwrap();
-        assert_eq!(test["line"], "Submitted 4 headers, heights 3,412,087\u{2013}3,412,090.");
+        assert_eq!(test["line"], "Included in LEZ: 4 headers, heights 3,412,087\u{2013}3,412,090.");
         let none = push_text(&json!({ "stage": "done", "from": 7, "to": 7, "fraud": true })).unwrap();
         assert_eq!(none["line"], "There was nothing to push.");
         assert!(push_text(&json!({ "stage": "later" })).is_err());

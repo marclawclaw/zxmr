@@ -51,7 +51,8 @@ fn answers() -> Value {
     let records = Records::from_json(&demo["calls"]["records"]).expect("the fixture's records");
     let env = Env::from_json(
         &json!({ "now": demo["now"], "names": demo["extras"]["names"], "meta": demo["extras"]["tokens"],
-                 "oracle": demo["calls"]["oracle_status"] })
+                 "oracle": demo["calls"]["oracle_status"], "account": demo["personas"]["curate"],
+                 "network": demo["calls"]["get_config"]["network"] })
         .to_string(),
     )
     .expect("the fixture's context");

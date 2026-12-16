@@ -105,7 +105,9 @@ answers at once `{ ok: true, result: job }` with `job = { job (a number), kind, 
 queuedAt, startedAt, finishedAt, elapsedMs, result, error }`; arguments that do not parse still
 fail at once as `{ ok: false, error }`. `job_status(job)` answers the same shape: `result` is what
 the call used to return once the state is `done`, `error` why once it is `failed`; an unknown job
-is `{ ok: false, error: "no job N: …" }`. `deploy`, `configure`, the oracle's keep-fresh calls and
+is `{ ok: false, error: "no job N: …" }`. A done job also has `sent` ("Included in LEZ block 1234",
+"" until it is in a block): the pages say a send as that, then what it did ("Included in LEZ block
+1234: market 1 is open."; `Z.sentNote`), and the backend's flows put it in their `note` once `ok`. `deploy`, `configure`, the oracle's keep-fresh calls and
 every read are unchanged.
 
 - **QML**: `ZxmrClient.callJob(method, args, done, progress)` makes the call (30 s deadline), asks
@@ -180,6 +182,7 @@ above every page (Main.qml), and under the setup card's buttons.
 | `monero.wallet.review_send` | right after `prepare_send({ address: reserve, amount })` | `{ requestId, exactAmount }` (the deposit's amount: one transaction, the fee on top) | `{ requestId, txids }`: the payment's txid |
 | `monero.wallet.tx_key` | once sent, or Ask my Monero wallet for its key (a txid alone) | `{ txid, wallet? }` | `{ txKey }`, to `prove_deposit(deposit, txid, reserve, txKey, "")` |
 | `monero.wallet.receive_address` | Redeem's Choose in my Monero wallet | `{ label: "zXMR redemption", fresh: true }` | `{ address, network, … }`: filled in if `network` is the bridge's |
+| `monero.wallet.receive_address` | Open a vault's Select reserve account in Monero wallet | `{ label: "zXMR reserve", primary: true }` | `{ address, wallet, network, addressIndex: 0, … }`: the reserve is that wallet's main address, `wallet` the one to grant (`primary` is the wallet app's, on marclawclaw/logos-monero-wallet-ui `zxmr-intents-primary`; an older app ignores it, and a subaddress, another network or no index is refused here: `reservePick`, `src/vault_logic.*`) |
 
 **Pay and prove a deposit** (Mint, a deposit awaiting payment) shows a
 row per step (unlock, prepare, review, key, prove), each done, now, yours
@@ -204,7 +207,11 @@ Paid from another wallet stays: the transaction id and its key, proven with
 
 **Open a vault** (Operate · Dashboard) takes a market, its collateral (a token, or
 LEZ's native token) and amount, the fee and bond of new deposits, the cap the
-curator is asked for, and the reserve wallet; then Review and Open the vault.
+curator is asked for, and the Monero Reserve Account ("where Monero deposits are
+paid by users, to mint zXMR tokens"); then Review and Open the vault. The market
+list marks each row's state apart: selected (a border, a tint and a filled mark),
+hovered, and not approved (a word, in warning colour; still selectable, and the
+line under it says what selecting does: ask its curator, on the card below).
 The curator approves first: `register_vault` needs an approval in force
 (`ApproveOperator`, after the market's timelock), so with none the form is greyed
 out and says so, and the cap field gives a request to send the curator (the
@@ -213,10 +220,18 @@ Dashboard as *Pending approval*, with when it takes effect; an approved one as
 *Approved*. Each of the other reasons the form cannot send yet (a vault there
 already, an amount over your balance, terms the program refuses, the wallet
 closed or not granted, the market unverified) is the text under the button.
-The reserve wallet is a wallet of the Monero wallet app: the backend lists them
-(`list_wallets`, the open wallet's primary address from `receive_info`),
-`monero.wallet.unlock` opens one (its password is asked there), and
-`openVault` (`src/vault_logic.*`) opens the wallet if it is not, checks that the
+The reserve account is picked in the Monero wallet app, never preselected: nothing is
+shown (no wallet, no address) and nothing is chosen, whatever wallets the backend
+lists, until the person raises `monero.wallet.receive_address { primary: true }` with
+**Select reserve account in Monero wallet** (`chooseReserve`, answered into
+`reservePickJson`). One next action shows at a time, the others greyed with a
+reason: select, then **Grant your node signing access** (what the node signs: the
+reserve-ownership message, key images and spends of that wallet; it sends no XMR,
+you pay redemptions yourself), then the Review. The hot-wallet warning shows once
+access is asked for or in force. The wallet list is read again when the app
+comes back to the front, so there is no button for it. `monero.wallet.unlock` opens the wallet
+if it is not (its password is asked there), and
+`openVault` (`src/vault_logic.*`) checks that the
 reserve is its primary address and that `zxmr_module` has an open grant on it
 (`automation_status`), then calls `zxmr_module.register_vault` with the
 password empty. **No intent of the wallet app signs a message**, so the reserve
@@ -362,10 +377,10 @@ allow-list like every call; each answers `{ ok, result | error }`):
 |---|---|---|
 | `curate_meta()` | none | the constants: `params` (the parameter groups: key, label, help, kind, suffix), `maxCollaterals`, and the wizard's `wizardSteps`, `networks`, `wizardRatios`, `wizardParams` (default texts). Read once (`client.readCurateMeta()`), kept in `client.curateMeta` |
 | `curate_view(market, env)` | a market id | `params` (text, input, pending line, by key), `pending` (every change, with its line, timing and why it cannot be executed), `health`, `operators`, `applicants`, `vaults` (next duty and open actions of each), `activity`, `fees`, with every sentence the pages show. Shapes: the doc comment of `view::build` |
-| `curate_plan(action, market, args, env)` | `action` `param` `{key,text}`, `approve`/`cap` `{operator,cap}`, `remove`, `add_stake`/`unstake` `{amount}`, `retire`, `list`, `feed`, `cancel`/`execute` `{id}`, `flag`/`liquidate`/`liquidate_exited` `{vault}`; amounts are the text as typed | a plan `{ instruction (what `submit` takes), pretty, mode (now or timelock), title, summary, effect, caveats, createToken? }`, or `{ error, field? }` |
+| `curate_plan(action, market, args, env)` | `action` `param` `{key,text}`, `approve`/`cap` `{operator,cap}`, `remove`, `add_stake`/`unstake` `{amount}`, `retire`, `list`, `feed`, `cancel`/`execute` `{id}`, `flag`/`liquidate`/`liquidate_exited` `{vault}`; amounts are the text as typed | a plan `{ instruction (what `submit` takes), pretty, mode (now or timelock), title, summary, effect, caveats, sections, outcome, outcomeWithId?, createToken? }`, or `{ error, field? }`. `sections` is the review's body, each `{ title, lead?, items, numbered }`: What happens (numbered), What is fixed for good, What comes next, Good to know, Who signs. `outcome` ("the market is open") is what the send did, for the result line: "Included in LEZ block 1234: market 1 is open." |
 | `curate_wizard(request, env)` | the draft's texts, the stake token's balance, the attestation's choice, `plan: true` at Review | each step's problems and reason, token states, feed lines and options, the stake and cap in each other's units, the rules summary, and (at Review) the plan |
 
-`env` is `{ now, names, meta, oracle }`, what the client knows and the module
+`env` is `{ now, names, meta, oracle, account, network }`, what the client knows and the module
 does not (the clock, local names, token metadata, the feeds): `client.curateEnv`.
 The module answers from the records it last read (the cache is dropped by
 `submit`), so no number goes through JavaScript: a refusal names its `field`.

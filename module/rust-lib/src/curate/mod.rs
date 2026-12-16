@@ -64,9 +64,46 @@ pub struct Plan {
     /// When it takes effect.
     pub effect: String,
     pub caveats: Vec<String>,
+    /// What the person should know, under short headings: what happens, what
+    /// is fixed, what comes next, who signs. The view lists them in order.
+    pub sections: Vec<Section>,
+    /// What the instruction did once it is in a block, said as the end of
+    /// "Included in LEZ block 1234: …": "the market is open".
+    pub outcome: String,
+    /// The same when the instruction returned an id (`{id}` stands for it):
+    /// "market {id} is open".
+    #[serde(rename = "outcomeWithId", skip_serializing_if = "String::is_empty")]
+    pub outcome_with_id: String,
     /// The market's zXMR token is made first (an OpenMarket).
     #[serde(rename = "createToken", skip_serializing_if = "std::ops::Not::not")]
     pub create_token: bool,
+}
+
+/// A short heading over a few lines of a plan's notes.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct Section {
+    pub title: String,
+    /// A line before the items, when they need one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub lead: String,
+    /// The lines; numbered, in the order they happen, when `numbered`.
+    pub items: Vec<String>,
+    pub numbered: bool,
+}
+
+impl Section {
+    pub fn list(title: &str, items: Vec<String>) -> Section {
+        Section { title: title.to_owned(), lead: String::new(), items, numbered: false }
+    }
+
+    pub fn steps(title: &str, items: Vec<String>) -> Section {
+        Section { title: title.to_owned(), lead: String::new(), items, numbered: true }
+    }
+
+    pub fn led(mut self, lead: &str) -> Section {
+        self.lead = lead.to_owned();
+        self
+    }
 }
 
 /// Why an input is not an instruction yet, and which field to mark.
@@ -99,6 +136,8 @@ impl Plan {
     ) -> Plan {
         // An instruction always writes as JSON.
         let json = records_view::to_json(ix, None).expect("an instruction is JSON");
+        let sections = if caveats.is_empty() { vec![] } else { vec![Section::list("Good to know", caveats.clone())] };
+        let timelock = mode == "timelock";
         Plan {
             instruction: json.to_string(),
             pretty: serde_json::to_string_pretty(&json).expect("JSON"),
@@ -107,8 +146,38 @@ impl Plan {
             summary,
             effect,
             caveats,
+            sections,
+            outcome: if timelock { "the change is waiting on the timelock".to_owned() } else { String::new() },
+            outcome_with_id: if timelock {
+                "change #{id} is waiting on the timelock".to_owned()
+            } else {
+                String::new()
+            },
             create_token: false,
         }
+    }
+
+    /// What the instruction did, in a block (`outcome`'s words).
+    pub fn done(mut self, outcome: impl Into<String>) -> Plan {
+        self.outcome = outcome.into();
+        self
+    }
+
+    /// Who signs, as the last section: the account the env names sends it
+    /// (`transactions`: how many of them go out).
+    pub fn signed(mut self, env: &Env) -> Plan {
+        let by = if env.account.is_empty() {
+            "your account".to_owned()
+        } else {
+            format!("your account ({})", fmt::short(&env.account, 6))
+        };
+        let line = if self.create_token {
+            format!("Your node sends both transactions, signed by {by}.")
+        } else {
+            format!("Your node sends it, signed by {by}.")
+        };
+        self.sections.push(Section::list("Who signs", vec![line]));
+        self
     }
 
     /// An instruction that applies at once.
