@@ -1275,6 +1275,10 @@ and the app's tests and screenshots.
 [docs/xmr-sale.md](docs/xmr-sale.md) sells a LEZ token for XMR directly
 against it, and compares that with selling through zXMR.
 
+## Acknowledgements
+
+Thanks to [spirobel](https://github.com/spirobel) for the initial idea.
+
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
