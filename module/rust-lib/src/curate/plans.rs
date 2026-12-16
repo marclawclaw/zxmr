@@ -20,7 +20,7 @@ use super::duties::{vault_actions, Actions};
 use super::fmt;
 use super::model::{Env, Market, Records, TokenMeta, Vault};
 use super::params;
-use super::{refuse, refuse_field, Plan, Planned, Refusal};
+use super::{refuse, refuse_field, Plan, Planned, Refusal, Section};
 
 /// `action` is one of `param { key, text }`, `approve { operator, cap }`,
 /// `cap { operator, cap }`, `remove { operator }`, `add_stake { amount }`,
@@ -30,6 +30,10 @@ use super::{refuse, refuse_field, Plan, Planned, Refusal};
 /// Every argument is a string as typed; `index`, `id` and `vault` may also be
 /// numbers.
 pub fn build(records: &Records, action: &str, market: u64, args: &Value, env: &Env) -> Planned {
+    build_plan(records, action, market, args, env).map(|p| p.signed(env))
+}
+
+fn build_plan(records: &Records, action: &str, market: u64, args: &Value, env: &Env) -> Planned {
     let Some(m) = records.market(market) else { return Err(refuse("No such market.")) };
     let text = |key: &str| arg_text(args, key);
     match action {
@@ -144,7 +148,8 @@ fn param(m: &Market, key: &str, text: &str, env: &Env) -> Planned {
                 "Raising the minimum is a rise in your own commitment, so it needs no timelock. A market whose stake is below the new minimum takes no deposits until the stake is added to.".to_owned(),
                 "A pending change of the parameters has its stake minimum raised to match, so it cannot undo this.".to_owned(),
             ],
-        ));
+        )
+        .done(format!("the stake minimum is now {}", params::text(f, &next))));
     }
     let mut caveats = vec![];
     let others = changes::pending(m, env.now)
@@ -220,7 +225,8 @@ fn cap(m: &Market, operator: &str, cap_text: &str, env: &Env) -> Planned {
                 "Its vault keeps what it owes but takes no deposits beyond the new cap. A cap of 0 stops its deposits."
                     .to_owned(),
             ],
-        ));
+        )
+        .done(format!("the cap of {} is now {} XMR", env.name_of(&op), xmr4(cap))));
     }
     let ix = propose(m, CoreChange::ApproveOperator { operator: operator_id, cap });
     Ok(Plan::timelock(&ix, m, env, "Raise a cap", line, vec![]))
@@ -251,7 +257,8 @@ fn remove(m: &Market, operator: &str, vault: Option<&Vault>, env: &Env) -> Plann
         caveats.push("Removal never takes XMR from the operator's reserve: it only winds the vault down.".to_owned());
     }
     let ix = Instruction::RemoveOperator { market: m.id, operator: operator_id };
-    Ok(Plan::now(&ix, "Remove an operator", format!("Remove {} from the market", env.name_of(&op)), caveats))
+    Ok(Plan::now(&ix, "Remove an operator", format!("Remove {} from the market", env.name_of(&op)), caveats)
+        .done(format!("{} is removed from the market", env.name_of(&op))))
 }
 
 // ── The first-loss stake ────────────────────────────────────────────────
@@ -269,7 +276,8 @@ fn add_stake(m: &Market, text: &str, env: &Env) -> Planned {
         "Add to the first-loss stake",
         format!("Lock {} from your account into the market's stake", fmt::units(amount, meta.as_ref())),
         vec!["Only you can take stake out again, and only on the timelock, never below the minimum while the market has supply.".to_owned()],
-    ))
+    )
+    .done(format!("{} is locked in the market's stake", fmt::units(amount, meta.as_ref()))))
 }
 
 /// Withdraw stake, on the timelock.
@@ -314,7 +322,8 @@ fn retire(m: &Market, index: Option<u64>, env: &Env) -> Planned {
             "Its vaults take no more deposits, and no new vault may post it. Nothing sets a deadline for the vaults already on it: to wind them down, remove their operators.".to_owned(),
             "Retiring is also the first step of changing a listing's ratios: list the token again with the new ratios (on the timelock), before which the listing it replaces must be retired.".to_owned(),
         ],
-    ))
+    )
+    .done(format!("{} is retired", env.token_label(&c.spec.token))))
 }
 
 /// The feed a collateral listing names: `feed_text` (an account) must be a
@@ -444,7 +453,8 @@ fn cancel(m: &Market, id: Option<u64>, env: &Env) -> Planned {
         "Cancel a change",
         format!("Cancel change #{}: {}", c.id, changes::change_line(m, &c, env)),
         vec![],
-    ))
+    )
+    .done(format!("change #{} is cancelled", c.id)))
 }
 
 /// Apply a due proposal (anyone may; here, the curator's account).
@@ -469,7 +479,8 @@ fn execute(m: &Market, id: Option<u64>, env: &Env) -> Planned {
         "Execute a change",
         format!("Execute change #{}: {}", c.id, changes::change_line(m, &c, env)),
         caveats,
-    ))
+    )
+    .done(format!("change #{} is executed", c.id)))
 }
 
 // ── Vault duties ────────────────────────────────────────────────────────
@@ -485,7 +496,7 @@ fn duty(
     env: &Env,
     which: fn(&Actions) -> &String,
     ix: Instruction,
-    (title, verb): (&str, &str),
+    (title, verb, past): (&str, &str, &str),
     caveats: Vec<String>,
 ) -> Planned {
     let actions = vault_actions(v, m, env);
@@ -493,7 +504,8 @@ fn duty(
     if !why.is_empty() {
         return Err(refuse(why.clone()));
     }
-    Ok(Plan::now(&ix, title, format!("{verb} {}", vault_title(v, env)), caveats))
+    Ok(Plan::now(&ix, title, format!("{verb} {}", vault_title(v, env)), caveats)
+        .done(format!("{} is {past}", vault_title(v, env))))
 }
 
 fn flag(v: &Vault, m: &Market, env: &Env) -> Planned {
@@ -503,7 +515,7 @@ fn flag(v: &Vault, m: &Market, env: &Env) -> Planned {
         env,
         |a| &a.flag,
         Instruction::FlagUndercollateralized { vault: v.id },
-        ("Flag an under-collateralised vault", "Flag"),
+        ("Flag an under-collateralised vault", "Flag", "flagged"),
         vec![
             format!(
                 "A flag lets anyone liquidate the vault from {} after it until twice that, if a price set since still shows the breach.",
@@ -521,7 +533,7 @@ fn liquidate(v: &Vault, m: &Market, env: &Env) -> Planned {
         env,
         |a| &a.liquidate,
         Instruction::LiquidateUndercollateralized { vault: v.id },
-        ("Liquidate an under-collateralised vault", "Liquidate"),
+        ("Liquidate an under-collateralised vault", "Liquidate", "liquidated"),
         vec![
             format!(
                 "What it owes is settled at the pro-rata rate, at most the price plus the default penalty of {}; the operator gets the rest.",
@@ -539,7 +551,7 @@ fn liquidate_exited(v: &Vault, m: &Market, env: &Env) -> Planned {
         env,
         |a| &a.liquidate_exited,
         Instruction::LiquidateExited { vault: v.id },
-        ("Liquidate a leaving vault", "Liquidate the exited"),
+        ("Liquidate a leaving vault", "Liquidate the exited", "liquidated"),
         vec![
             format!(
                 "It is settled as an under-collateralised vault is, with the removal penalty of {} on top of the default penalty, under the rules frozen when it started to wind down.",
@@ -756,22 +768,59 @@ pub fn open_market(d: &OpenDraft, env: &Env, choice: &Value) -> Planned {
     let o = check(d, env)?;
     let attestation = choice_of(choice)?;
     let labels: Vec<String> = o.collaterals.iter().map(|c| env.token_label(&hex::encode(c.token))).collect();
+    // The network the person knows (an app set to regtest says regtest), not
+    // the address format the attestation records.
+    let network = env.network_name(&o.network_name);
     let summary = format!(
-        "Open a market on {} in {}, staking {}, curated by you",
-        o.network_name,
+        "Open a market on {network} in {}, staking {}, curated by you",
         labels.join(" and "),
         fmt::units(o.stake, o.stake_meta.as_ref())
     );
+    let timelock = fmt::duration(o.params.timelock);
+    let image_note = "The image id is as its deployer published it: no program can check it, so check it yourself.";
+    let cap_text = match attestation.exposure_cap {
+        None => "The market has no exposure cap: nothing limits the zXMR it may have out.".to_owned(),
+        Some(c) => format!(
+            "The exposure cap is {} XMR: the most zXMR the market may have out.",
+            u64::try_from(c).map_or_else(|_| c.to_string(), xmr4)
+        ),
+    };
     let mut caveats = vec![
-        "The attestation and the exposure cap are fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.".to_owned(),
+        format!("The attestation and the exposure cap are fixed for the market's life. {image_note}"),
         "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.".to_owned(),
         format!(
-            "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock ({}).",
-            fmt::duration(o.params.timelock)
+            "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock ({timelock})."
         ),
     ];
+    let mut sections = vec![
+        Section::steps(
+            "What happens",
+            vec![
+                "Your node creates the market's zXMR token, in a transaction of its own. The token is named for the id the market will take, and its first holding is a fresh account of your wallet. If the market does not open after that, the token waits: sending again reuses it.".to_owned(),
+                "Your node then sends the instruction that opens the market.".to_owned(),
+            ],
+        ),
+        Section::list(
+            "What is fixed for good",
+            vec![
+                format!("The attestation the market trusts, for its whole life. {image_note}"),
+                cap_text,
+            ],
+        ),
+        Section::steps(
+            "What comes next",
+            vec![
+                "Each collateral's price feed holds a fresh price.".to_owned(),
+                format!("You approve an operator, on the Operators page; the approval waits out the market's timelock ({timelock})."),
+                "The approved operator opens a vault.".to_owned(),
+            ],
+        )
+        .led("The market takes no deposits until all of this is done."),
+    ];
     if env.source.is_none() {
-        caveats.push("The attestation's fork bound and retention are not known here, so the parameters could not be checked against them: the program checks them.".to_owned());
+        let note = "The attestation's fork bound and retention are not known here, so the parameters could not be checked against them: the program checks them.";
+        caveats.push(note.to_owned());
+        sections.push(Section::list("Not checked here", vec![note.to_owned()]));
     }
     let ix = Instruction::OpenMarket {
         attestation,
@@ -781,11 +830,17 @@ pub fn open_market(d: &OpenDraft, env: &Env, choice: &Value) -> Planned {
         stake_index: u16::try_from(o.stake_index).map_err(|_| refuse("No such collateral."))?,
         stake: o.stake,
     };
-    let mut plan = Plan::now(&ix, "Open a market", summary, caveats);
+    let mut plan = Plan::now(&ix, "Open a market", summary, caveats).done("the market is open");
+    plan.outcome_with_id = "market {id} is open".to_owned();
     plan.effect =
         "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.".to_owned();
     plan.create_token = true;
-    Ok(plan)
+    // The notes of this plan, grouped; its signer last.
+    let mut signed = plan.signed(env);
+    let who = signed.sections.pop();
+    signed.sections = sections;
+    signed.sections.extend(who);
+    Ok(signed)
 }
 
 #[cfg(test)]
@@ -1417,6 +1472,51 @@ mod tests {
         assert_eq!(p.caveats.len(), 4);
         assert!(p.caveats[2].ends_with("an approval waits out the market's timelock (3 days)."), "{}", p.caveats[2]);
         assert!(p.caveats[3].starts_with("The attestation's fork bound and retention are not known here"));
+    }
+
+    #[test]
+    fn the_review_of_a_market_is_in_sections_with_who_signs() {
+        let f = fixture();
+        let mut env = env_of(&f);
+        env.account = "ab".repeat(32);
+        let p = open_market(&draft(), &env, &choice()).unwrap();
+        let titles: Vec<&str> = p.sections.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(&titles[..3], ["What happens", "What is fixed for good", "What comes next"]);
+        assert_eq!(*titles.last().unwrap(), "Who signs");
+        let what = &p.sections[0];
+        assert!(what.numbered && what.items.len() == 2, "{:?}", what.items);
+        let signs = p.sections.last().unwrap();
+        assert!(!signs.numbered);
+        assert_eq!(
+            signs.items,
+            vec![format!(
+                "Your node sends both transactions, signed by your account ({}).",
+                fmt::short(&env.account, 6)
+            )]
+        );
+        assert_eq!(p.outcome, "the market is open");
+        assert_eq!(p.outcome_with_id, "market {id} is open");
+        // The sections go to the page as they are, the numbering with them.
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["sections"][0]["title"], "What happens");
+        assert_eq!(v["sections"][0]["numbered"], true);
+        assert_eq!(v["outcomeWithId"], "market {id} is open");
+    }
+
+    #[test]
+    fn a_regtest_app_says_regtest_of_a_market_in_mainnets_format() {
+        let f = fixture();
+        let mut env = env_of(&f);
+        assert_eq!(env.network_name("Mainnet"), "Mainnet");
+        env.network = "regtest".to_owned();
+        assert_eq!(env.network_name("Mainnet"), "regtest");
+        assert_eq!(env.network_name("Stagenet"), "Stagenet");
+        let p = open_market(&draft(), &env, &choice()).unwrap();
+        assert!(p.summary.starts_with("Open a market on regtest in "), "{}", p.summary);
+        assert!(!p.summary.contains("Mainnet"));
+        // The instruction still carries the format the program reads.
+        let v: Value = serde_json::from_str(&p.instruction).unwrap();
+        assert_eq!(v["network"], "Mainnet");
     }
 
     #[test]

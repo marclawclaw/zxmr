@@ -368,7 +368,11 @@ fn step1(d: &Draft, ts: &[TokenState], env: &Env) -> Vec<Problem> {
             "The attestation's image id is 64 hexadecimal digits.",
         ));
     } else if !NETWORKS.contains(&d.network.trim()) {
-        out.push(Problem::new("attNetwork", "Monero network", "The Monero network is Mainnet, Stagenet or Testnet."));
+        out.push(Problem::new(
+            "attNetwork",
+            "Monero address format",
+            "The Monero address format is Mainnet, Stagenet or Testnet (a regtest chain uses Mainnet's).",
+        ));
     }
     out
 }
@@ -648,6 +652,41 @@ fn rules_summary(d: &Draft, ts: &[TokenState]) -> Vec<String> {
     out
 }
 
+/// The rules of step 2 as groups to lay out as a table: each collateral's
+/// ratios, then each group of parameters, as `{ title, rows: [ { label, value } ] }`.
+fn rules_groups(d: &Draft, ts: &[TokenState]) -> Vec<Value> {
+    let row = |label: &str, value: String| json!({ "label": label, "value": value });
+    let mut out: Vec<Value> = d
+        .rows
+        .iter()
+        .zip(ts)
+        .enumerate()
+        .map(|(i, (r, t))| {
+            json!({
+                "title": format!(
+                    "Collateral {} · {}",
+                    i + 1,
+                    if t.display.is_empty() { "no token yet" } else { &t.display }
+                ),
+                "rows": [row("Secure at", format!("{}%", r.secure)), row("Liquidated below", format!("{}%", r.liq))],
+            })
+        })
+        .collect();
+    for (group, fields) in params::groups() {
+        let rows: Vec<Value> = fields
+            .iter()
+            .map(|f| {
+                let typed = d.params.get(f.key).map_or("", String::as_str);
+                let shown =
+                    params::parse(f, typed).ok().and_then(|v| value_text(f, v)).unwrap_or_else(|| typed.to_owned());
+                row(f.label, shown)
+            })
+            .collect();
+        out.push(json!({ "title": group, "rows": rows }));
+    }
+    out
+}
+
 /// The draft as the plan builder reads it (`wizardValues`).
 fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
     OpenDraft {
@@ -721,6 +760,9 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///   "stakeOverBalance": false,
 ///   "rulesSummary": [ "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
 ///                     "Fees and bonds: Curator fee 0%, …" ],
+///   "rulesGroups": [ { "title": "Collateral 1 · LGO (native)",
+///                      "rows": [ { "label": "Secure at", "value": "150%" }, … ] },
+///                    { "title": "Fees and bonds", "rows": [ { "label": "Curator fee", "value": "0%" }, … ] } ],
 ///   "plan": null | <the Plan, or { error, field? }, of plans::open_market> }
 /// ```
 ///
@@ -866,6 +908,7 @@ pub fn build(request: &Value, env: &Env) -> Result<Value, String> {
         "stakeBalanceText": balance_text,
         "stakeOverBalance": over,
         "rulesSummary": rules_summary(&d, &ts),
+        "rulesGroups": rules_groups(&d, &ts),
         "plan": plan,
     }))
 }
@@ -1207,6 +1250,12 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%"));
+        assert_eq!(a["rulesGroups"][0]["title"], "Collateral 1 · LGO (native)");
+        assert_eq!(a["rulesGroups"][0]["rows"][0], json!({ "label": "Secure at", "value": "150%" }));
+        assert_eq!(a["rulesGroups"][0]["rows"][1], json!({ "label": "Liquidated below", "value": "120%" }));
+        assert_eq!(a["rulesGroups"][1]["title"], "Fees and bonds");
+        assert_eq!(a["rulesGroups"][1]["rows"][0], json!({ "label": "Curator fee", "value": "0%" }));
+        assert_eq!(a["rulesGroups"].as_array().unwrap().len(), a["rulesSummary"].as_array().unwrap().len());
         assert_eq!(a["plan"], Value::Null);
         // The balance of the account.
         req["balance"] = "40000".into();

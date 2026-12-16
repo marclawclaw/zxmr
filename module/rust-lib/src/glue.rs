@@ -647,10 +647,10 @@ impl Lez for LezClient {
                 if lez.poll_transaction_status_with_timeout(hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))? {
                     Ok(())
                 } else {
-                    Err(format!("lez_core: the header's transaction {hash} was not included"))
+                    Err(format!("Sent, but the header's transaction {hash} was not included in a LEZ block in time"))
                 }
             }
-            _ => Err(format!("lez_core: not deployed: {}", sent["error"].as_str().unwrap_or(&r))),
+            _ => Err(format!("Refused by LEZ, nothing was deployed: {}", sent["error"].as_str().unwrap_or(&r))),
         }
     }
 
@@ -684,25 +684,15 @@ impl Lez for LezClient {
 }
 
 /// What `lez_core` answers to a send (`{ success, tx_hash, error, … }`),
-/// once the transaction is in a block and did not revert.
+/// once the transaction is in a block and did not fail there, with the
+/// block's id as `block_id` (the states: `jobs::included_text`).
 fn landed(r: &str) -> Result<Value> {
     let lez = &modules().lez_core;
-    let sent: Value = serde_json::from_str(r).map_err(|e| format!("lez_core: bad reply {r:?}: {e}"))?;
-    let hash = match (sent["success"].as_bool(), sent["tx_hash"].as_str()) {
-        (Some(true), Some(hash)) if !hash.is_empty() => hash.to_owned(),
-        _ => return Err(format!("lez_core: not sent: {}", sent["error"].as_str().unwrap_or(r))),
-    };
-    // Wait for its block: the next message's dry run must see what this
-    // one wrote, and its nonce.
-    if !lez.poll_transaction_status_with_timeout(&hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))? {
-        return Err(format!("lez_core: transaction {hash} not included"));
-    }
-    let tx = lez.get_transaction_with_timeout(&hash, LEZ_READ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))?;
-    let tx: Value = serde_json::from_str(&tx).unwrap_or(Value::Null);
-    if tx["receipt"]["success"].as_bool() == Some(false) {
-        return Err(format!("lez_core: transaction {hash} reverted: {}", tx["receipt"]));
-    }
-    Ok(sent)
+    crate::service::judge(
+        r,
+        |hash| lez.poll_transaction_status_with_timeout(hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}")),
+        |hash| lez.get_transaction_with_timeout(hash, LEZ_READ_TIMEOUT).map_err(|e| format!("lez_core: {e}")),
+    )
 }
 
 /// A module's answer: `{ ok, result }` or `{ ok: false, error }` (the Rust

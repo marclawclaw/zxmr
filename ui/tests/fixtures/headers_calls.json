@@ -1377,7 +1377,7 @@
     {
       "answer": {
         "button": "",
-        "line": "Submitted 5 headers, heights 3,412,087–3,412,091.",
+        "line": "Included in LEZ: 5 headers, heights 3,412,087–3,412,091.",
         "note": ""
       },
       "args": [
@@ -1412,7 +1412,7 @@
     {
       "answer": {
         "button": "",
-        "line": "Pushed 5 headers, heights 3,412,087–3,412,091; final in about 1 h.",
+        "line": "Included in LEZ: 5 headers, heights 3,412,087–3,412,091; final in about 1 h.",
         "note": ""
       },
       "args": [

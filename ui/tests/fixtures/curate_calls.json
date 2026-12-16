@@ -1464,7 +1464,24 @@
       "effect": "Takes effect at once, when the transaction is on LEZ.",
       "caveats": [
         "Only you can take stake out again, and only on the timelock, never below the minimum while the market has supply."
-      ]
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Only you can take stake out again, and only on the timelock, never below the minimum while the market has supply."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "1.00 USDL is locked in the market's stake"
     },
     "[\"param\",1,{\"key\":\"curator_fee_bps\",\"text\":\"0.1\"}]": {
       "error": "That is the value now."
@@ -1479,7 +1496,25 @@
       "caveats": [
         "Its vaults take no more deposits, and no new vault may post it. Nothing sets a deadline for the vaults already on it: to wind them down, remove their operators.",
         "Retiring is also the first step of changing a listing's ratios: list the token again with the new ratios (on the timelock), before which the listing it replaces must be retired."
-      ]
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Its vaults take no more deposits, and no new vault may post it. Nothing sets a deadline for the vaults already on it: to wind them down, remove their operators.",
+            "Retiring is also the first step of changing a listing's ratios: list the token again with the new ratios (on the timelock), before which the listing it replaces must be retired."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "LGO (native) is retired"
     },
     "[\"cap\",1,{\"cap\":\"500\",\"operator\":\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\"}]": {
       "instruction": "{\"op\":\"lower_cap\",\"market\":1,\"operator\":\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\",\"cap\":500000000000000}",
@@ -1490,7 +1525,24 @@
       "effect": "Takes effect at once, when the transaction is on LEZ.",
       "caveats": [
         "Its vault keeps what it owes but takes no deposits beyond the new cap. A cap of 0 stops its deposits."
-      ]
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Its vault keeps what it owes but takes no deposits beyond the new cap. A cap of 0 stops its deposits."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "the cap of north-1 · 7651…72ba is now 500 XMR"
     },
     "[\"param\",1,{\"key\":\"min_stake_bps\",\"text\":\"12\"}]": {
       "instruction": "{\"op\":\"raise_min_stake\",\"market\":1,\"min_stake_bps\":1200}",
@@ -1502,7 +1554,25 @@
       "caveats": [
         "Raising the minimum is a rise in your own commitment, so it needs no timelock. A market whose stake is below the new minimum takes no deposits until the stake is added to.",
         "A pending change of the parameters has its stake minimum raised to match, so it cannot undo this."
-      ]
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Raising the minimum is a rise in your own commitment, so it needs no timelock. A market whose stake is below the new minimum takes no deposits until the stake is added to.",
+            "A pending change of the parameters has its stake minimum raised to match, so it cannot undo this."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "the stake minimum is now 12%"
     },
     "[\"param\",1,{\"key\":\"penalty_bps\",\"text\":\"12\"}]": {
       "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"SetParams\":{\"min_confirmations\":30,\"penalty_bps\":1200,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":10,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":108000000,\"payment_grace\":21600000,\"key_image_period\":43200000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000}}}",
@@ -1513,7 +1583,25 @@
       "effect": "Proposed now, not applied yet. It waits out the market's timelock of 3 days: anyone may execute it from about 2026-12-15 10:00 UTC, and it expires, unexecuted, after about 2026-12-18 10:00 UTC. Until then holders and operators can still leave under today's rules.",
       "caveats": [
         "Another change of the parameters is waiting on the timelock. Each carries the whole set, so whichever executes last sets them all. Cancel the other first if you want only this one."
-      ]
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Another change of the parameters is waiting on the timelock. Each carries the whole set, so whichever executes last sets them all. Cancel the other first if you want only this one."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "the change is waiting on the timelock",
+      "outcomeWithId": "change #{id} is waiting on the timelock"
     },
     "[\"flag\",1,{\"vault\":11}]": {
       "instruction": "{\"op\":\"flag_undercollateralized\",\"vault\":11}",
@@ -1525,7 +1613,25 @@
       "caveats": [
         "A flag lets anyone liquidate the vault from 1 h after it until twice that, if a price set since still shows the breach.",
         "Meanwhile the operator may add collateral; once the vault is healthy again the flag clears. A lapsed flag is set again."
-      ]
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "A flag lets anyone liquidate the vault from 1 h after it until twice that, if a price set since still shows the breach.",
+            "Meanwhile the operator may add collateral; once the vault is healthy again the flag clears. A lapsed flag is set again."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "cinder · 0bc2…230d, vault 11 is flagged"
     },
     "[\"param\",1,{\"key\":\"curator_fee_bps\",\"text\":\"0.25\"}]": {
       "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"SetParams\":{\"min_confirmations\":30,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":25,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":108000000,\"payment_grace\":21600000,\"key_image_period\":43200000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000}}}",
@@ -1536,7 +1642,25 @@
       "effect": "Proposed now, not applied yet. It waits out the market's timelock of 3 days: anyone may execute it from about 2026-12-15 10:00 UTC, and it expires, unexecuted, after about 2026-12-18 10:00 UTC. Until then holders and operators can still leave under today's rules.",
       "caveats": [
         "Another change of the parameters is waiting on the timelock. Each carries the whole set, so whichever executes last sets them all. Cancel the other first if you want only this one."
-      ]
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Another change of the parameters is waiting on the timelock. Each carries the whole set, so whichever executes last sets them all. Cancel the other first if you want only this one."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "the change is waiting on the timelock",
+      "outcomeWithId": "change #{id} is waiting on the timelock"
     },
     "[\"execute\",1,{\"id\":24}]": {
       "instruction": "{\"op\":\"execute\",\"market\":1,\"change\":24}",
@@ -1545,7 +1669,17 @@
       "title": "Execute a change",
       "summary": "Execute change #24: Point LGO (native) at the price feed 9e1a…5413",
       "effect": "Takes effect at once, when the transaction is on LEZ.",
-      "caveats": []
+      "caveats": [],
+      "sections": [
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "change #24 is executed"
     },
     "[\"remove\",1,{\"operator\":\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\"}]": {
       "instruction": "{\"op\":\"remove_operator\",\"market\":1,\"operator\":\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\"}",
@@ -1558,7 +1692,26 @@
         "Its approval is deleted. Approving it again waits out the timelock.",
         "Its vault stops taking deposits at once and must owe nothing by about 2026-12-16 10:00 UTC (the removal notice of 4 days). If it still owes zXMR then, anyone may liquidate it, and holders are paid the removal penalty of 5% on top of the default penalty.",
         "Removal never takes XMR from the operator's reserve: it only winds the vault down."
-      ]
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Its approval is deleted. Approving it again waits out the timelock.",
+            "Its vault stops taking deposits at once and must owe nothing by about 2026-12-16 10:00 UTC (the removal notice of 4 days). If it still owes zXMR then, anyone may liquidate it, and holders are paid the removal penalty of 5% on top of the default penalty.",
+            "Removal never takes XMR from the operator's reserve: it only winds the vault down."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "north-1 · 7651…72ba is removed from the market"
     },
     "[\"approve\",1,{\"cap\":\"250\",\"operator\":\"abababababababababababababababababababababababababababababababab\"}]": {
       "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"abababababababababababababababababababababababababababababababab\",\"cap\":250000000000000}}}",
@@ -1569,7 +1722,25 @@
       "effect": "Proposed now, not applied yet. It waits out the market's timelock of 3 days: anyone may execute it from about 2026-12-15 10:00 UTC, and it expires, unexecuted, after about 2026-12-18 10:00 UTC. Until then holders and operators can still leave under today's rules.",
       "caveats": [
         "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral."
-      ]
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "the change is waiting on the timelock",
+      "outcomeWithId": "change #{id} is waiting on the timelock"
     }
   },
   "curate_wizard": {
@@ -1649,6 +1820,134 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -1726,6 +2025,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -1811,6 +2238,134 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -1883,6 +2438,134 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"100\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"50\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -1948,6 +2631,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -2015,18 +2826,183 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": {
         "instruction": "{\"op\":\"open_market\",\"attestation\":{\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"exposure_cap\":null},\"network\":\"Mainnet\",\"params\":{\"min_confirmations\":30,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":0,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":86400000,\"payment_grace\":21600000,\"key_image_period\":86400000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000},\"collaterals\":[{\"token\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"asset\":{\"kind\":\"native\"}}],\"stake_index\":0,\"stake\":\"50000000000\"}",
         "pretty": "{\n  \"op\": \"open_market\",\n  \"attestation\": {\n    \"program\": \"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\n    \"config\": \"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\n    \"image_id\": \"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\n    \"exposure_cap\": null\n  },\n  \"network\": \"Mainnet\",\n  \"params\": {\n    \"min_confirmations\": 30,\n    \"penalty_bps\": 1000,\n    \"removal_penalty_bps\": 500,\n    \"reporter_reward_bps\": 500,\n    \"curator_fee_bps\": 0,\n    \"min_stake_bps\": 1000,\n    \"max_bond_bps\": 1000,\n    \"handover_bond_bps\": 100,\n    \"deposit_period\": 86400000,\n    \"payment_grace\": 21600000,\n    \"key_image_period\": 86400000,\n    \"redemption_period\": 86400000,\n    \"justification_period\": 86400000,\n    \"handover_period\": 86400000,\n    \"removal_notice\": 345600000,\n    \"max_price_age\": 3600000,\n    \"max_chain_lag\": 7200000,\n    \"liquidation_delay\": 3600000,\n    \"redemptions_per_period\": 500,\n    \"timelock\": 259200000,\n    \"max_spend_fee\": 10000000000,\n    \"min_amount\": 1000000000\n  },\n  \"collaterals\": [\n    {\n      \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n      \"feed\": \"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"asset\": {\n        \"kind\": \"native\"\n      }\n    }\n  ],\n  \"stake_index\": 0,\n  \"stake\": \"50000000000\"\n}",
         "mode": "now",
         "title": "Open a market",
-        "summary": "Open a market on Mainnet in LGO (native), staking 50.00 LGO, curated by you",
+        "summary": "Open a market on regtest in LGO (native), staking 50.00 LGO, curated by you",
         "effect": "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.",
         "caveats": [
           "The attestation and the exposure cap are fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
           "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
           "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (3 days)."
         ],
+        "sections": [
+          {
+            "title": "What happens",
+            "items": [
+              "Your node creates the market's zXMR token, in a transaction of its own. The token is named for the id the market will take, and its first holding is a fresh account of your wallet. If the market does not open after that, the token waits: sending again reuses it.",
+              "Your node then sends the instruction that opens the market."
+            ],
+            "numbered": true
+          },
+          {
+            "title": "What is fixed for good",
+            "items": [
+              "The attestation the market trusts, for its whole life. The image id is as its deployer published it: no program can check it, so check it yourself.",
+              "The market has no exposure cap: nothing limits the zXMR it may have out."
+            ],
+            "numbered": false
+          },
+          {
+            "title": "What comes next",
+            "lead": "The market takes no deposits until all of this is done.",
+            "items": [
+              "Each collateral's price feed holds a fresh price.",
+              "You approve an operator, on the Operators page; the approval waits out the market's timelock (3 days).",
+              "The approved operator opens a vault."
+            ],
+            "numbered": true
+          },
+          {
+            "title": "Who signs",
+            "items": [
+              "Your node sends both transactions, signed by your account (97dfd4…4fa77f)."
+            ],
+            "numbered": false
+          }
+        ],
+        "outcome": "the market is open",
+        "outcomeWithId": "market {id} is open",
         "createToken": true
       }
     },
@@ -2093,6 +3069,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -2172,6 +3276,134 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"412\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -2237,6 +3469,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -2309,6 +3669,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 4 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "170%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "4 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -2387,6 +3875,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -2491,6 +4107,147 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · token abab…abab",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"abababababababababababababababababababababababababababababababab\",\"check\":null,\"feed\":\"\",\"id\":2,\"info\":{\"authority\":null,\"decimals\":null,\"error\":\"that account holds no token definition\",\"exists\":false,\"id\":\"abababababababababababababababababababababababababababababababab\",\"name\":null,\"totalSupply\":null},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -2593,6 +4350,147 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · token abab…abab",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -2710,6 +4608,147 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"100\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -2788,6 +4827,134 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "100%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":{\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"exposure_cap\":null,\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"50\",\"stakeId\":1},\"plan\":true,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -2854,18 +5021,183 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": {
         "instruction": "{\"op\":\"open_market\",\"attestation\":{\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"exposure_cap\":null},\"network\":\"Mainnet\",\"params\":{\"min_confirmations\":30,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":0,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":86400000,\"payment_grace\":21600000,\"key_image_period\":86400000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000},\"collaterals\":[{\"token\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"asset\":{\"kind\":\"native\"}}],\"stake_index\":0,\"stake\":\"50000000000\"}",
         "pretty": "{\n  \"op\": \"open_market\",\n  \"attestation\": {\n    \"program\": \"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\n    \"config\": \"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\n    \"image_id\": \"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\n    \"exposure_cap\": null\n  },\n  \"network\": \"Mainnet\",\n  \"params\": {\n    \"min_confirmations\": 30,\n    \"penalty_bps\": 1000,\n    \"removal_penalty_bps\": 500,\n    \"reporter_reward_bps\": 500,\n    \"curator_fee_bps\": 0,\n    \"min_stake_bps\": 1000,\n    \"max_bond_bps\": 1000,\n    \"handover_bond_bps\": 100,\n    \"deposit_period\": 86400000,\n    \"payment_grace\": 21600000,\n    \"key_image_period\": 86400000,\n    \"redemption_period\": 86400000,\n    \"justification_period\": 86400000,\n    \"handover_period\": 86400000,\n    \"removal_notice\": 345600000,\n    \"max_price_age\": 3600000,\n    \"max_chain_lag\": 7200000,\n    \"liquidation_delay\": 3600000,\n    \"redemptions_per_period\": 500,\n    \"timelock\": 259200000,\n    \"max_spend_fee\": 10000000000,\n    \"min_amount\": 1000000000\n  },\n  \"collaterals\": [\n    {\n      \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n      \"feed\": \"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"asset\": {\n        \"kind\": \"native\"\n      }\n    }\n  ],\n  \"stake_index\": 0,\n  \"stake\": \"50000000000\"\n}",
         "mode": "now",
         "title": "Open a market",
-        "summary": "Open a market on Mainnet in LGO (native), staking 50.00 LGO, curated by you",
+        "summary": "Open a market on regtest in LGO (native), staking 50.00 LGO, curated by you",
         "effect": "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.",
         "caveats": [
           "The attestation and the exposure cap are fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
           "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
           "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (3 days)."
         ],
+        "sections": [
+          {
+            "title": "What happens",
+            "items": [
+              "Your node creates the market's zXMR token, in a transaction of its own. The token is named for the id the market will take, and its first holding is a fresh account of your wallet. If the market does not open after that, the token waits: sending again reuses it.",
+              "Your node then sends the instruction that opens the market."
+            ],
+            "numbered": true
+          },
+          {
+            "title": "What is fixed for good",
+            "items": [
+              "The attestation the market trusts, for its whole life. The image id is as its deployer published it: no program can check it, so check it yourself.",
+              "The market has no exposure cap: nothing limits the zXMR it may have out."
+            ],
+            "numbered": false
+          },
+          {
+            "title": "What comes next",
+            "lead": "The market takes no deposits until all of this is done.",
+            "items": [
+              "Each collateral's price feed holds a fresh price.",
+              "You approve an operator, on the Operators page; the approval waits out the market's timelock (3 days).",
+              "The approved operator opens a vault."
+            ],
+            "numbered": true
+          },
+          {
+            "title": "Who signs",
+            "items": [
+              "Your node sends both transactions, signed by your account (97dfd4…4fa77f)."
+            ],
+            "numbered": false
+          }
+        ],
+        "outcome": "the market is open",
+        "outcomeWithId": "market {id} is open",
         "createToken": true
       }
     },
@@ -2875,11 +5207,11 @@
           "problems": [
             {
               "field": "attNetwork",
-              "short": "Monero network",
-              "message": "The Monero network is Mainnet, Stagenet or Testnet."
+              "short": "Monero address format",
+              "message": "The Monero address format is Mainnet, Stagenet or Testnet (a regtest chain uses Mainnet's)."
             }
           ],
-          "reason": "Needed before going on: Monero network."
+          "reason": "Needed before going on: Monero address format."
         },
         {
           "problems": [],
@@ -2944,6 +5276,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -3011,6 +5471,134 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"4\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"170\"}],\"stake\":\"7\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -3076,6 +5664,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 4 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "170%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "4 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -3150,6 +5866,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -3256,6 +6100,147 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"custom\":true,\"image\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"network\":\"Stagenet\",\"program\":\"abababababababababababababababababababababababababababababababab\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":null}]": {
@@ -3327,6 +6312,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -3407,6 +6520,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -3519,6 +6760,147 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":{\"code\":\"ok\",\"key\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"ok\":true,\"reason\":\"\"},\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -3586,6 +6968,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -3686,6 +7196,147 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"ok\":true,\"reason\":\"\"},\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -3767,6 +7418,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -3867,6 +7646,147 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"165800000\",\"stakeId\":2},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -3959,6 +7879,147 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -4053,6 +8114,147 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"1250000000\",\"choice\":{\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"exposure_cap\":null,\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"2\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"165800000\",\"stakeId\":2},\"plan\":true,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -4146,18 +8348,196 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": {
         "instruction": "{\"op\":\"open_market\",\"attestation\":{\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"exposure_cap\":null},\"network\":\"Mainnet\",\"params\":{\"min_confirmations\":30,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":0,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":86400000,\"payment_grace\":21600000,\"key_image_period\":86400000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000},\"collaterals\":[{\"token\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"asset\":{\"kind\":\"native\"}},{\"token\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"asset\":{\"kind\":\"token\",\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\"}}],\"stake_index\":1,\"stake\":\"165800000\"}",
         "pretty": "{\n  \"op\": \"open_market\",\n  \"attestation\": {\n    \"program\": \"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\n    \"config\": \"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\n    \"image_id\": \"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\n    \"exposure_cap\": null\n  },\n  \"network\": \"Mainnet\",\n  \"params\": {\n    \"min_confirmations\": 30,\n    \"penalty_bps\": 1000,\n    \"removal_penalty_bps\": 500,\n    \"reporter_reward_bps\": 500,\n    \"curator_fee_bps\": 0,\n    \"min_stake_bps\": 1000,\n    \"max_bond_bps\": 1000,\n    \"handover_bond_bps\": 100,\n    \"deposit_period\": 86400000,\n    \"payment_grace\": 21600000,\n    \"key_image_period\": 86400000,\n    \"redemption_period\": 86400000,\n    \"justification_period\": 86400000,\n    \"handover_period\": 86400000,\n    \"removal_notice\": 345600000,\n    \"max_price_age\": 3600000,\n    \"max_chain_lag\": 7200000,\n    \"liquidation_delay\": 3600000,\n    \"redemptions_per_period\": 500,\n    \"timelock\": 259200000,\n    \"max_spend_fee\": 10000000000,\n    \"min_amount\": 1000000000\n  },\n  \"collaterals\": [\n    {\n      \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n      \"feed\": \"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"asset\": {\n        \"kind\": \"native\"\n      }\n    },\n    {\n      \"token\": \"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\n      \"feed\": \"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"asset\": {\n        \"kind\": \"token\",\n        \"definition\": \"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\"\n      }\n    }\n  ],\n  \"stake_index\": 1,\n  \"stake\": \"165800000\"\n}",
         "mode": "now",
         "title": "Open a market",
-        "summary": "Open a market on Mainnet in LGO (native) and USDL, staking 165,800,000 USDL, curated by you",
+        "summary": "Open a market on regtest in LGO (native) and USDL, staking 165,800,000 USDL, curated by you",
         "effect": "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.",
         "caveats": [
           "The attestation and the exposure cap are fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
           "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
           "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (3 days)."
         ],
+        "sections": [
+          {
+            "title": "What happens",
+            "items": [
+              "Your node creates the market's zXMR token, in a transaction of its own. The token is named for the id the market will take, and its first holding is a fresh account of your wallet. If the market does not open after that, the token waits: sending again reuses it.",
+              "Your node then sends the instruction that opens the market."
+            ],
+            "numbered": true
+          },
+          {
+            "title": "What is fixed for good",
+            "items": [
+              "The attestation the market trusts, for its whole life. The image id is as its deployer published it: no program can check it, so check it yourself.",
+              "The market has no exposure cap: nothing limits the zXMR it may have out."
+            ],
+            "numbered": false
+          },
+          {
+            "title": "What comes next",
+            "lead": "The market takes no deposits until all of this is done.",
+            "items": [
+              "Each collateral's price feed holds a fresh price.",
+              "You approve an operator, on the Operators page; the approval waits out the market's timelock (3 days).",
+              "The approved operator opens a vault."
+            ],
+            "numbered": true
+          },
+          {
+            "title": "Who signs",
+            "items": [
+              "Your node sends both transactions, signed by your account (97dfd4…4fa77f)."
+            ],
+            "numbered": false
+          }
+        ],
+        "outcome": "the market is open",
+        "outcomeWithId": "market {id} is open",
         "createToken": true
       }
     },
@@ -4269,6 +8649,147 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Collateral 2 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"abc\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -4346,6 +8867,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "abc%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     },
@@ -4425,6 +9074,134 @@
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock soon",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
       ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "soon"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
+      ],
       "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"cap\":\"lots\",\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"1\",\"handover_bond_bps\":\"1\",\"handover_period\":\"1\",\"justification_period\":\"1\",\"key_image_period\":\"1\",\"liquidation_delay\":\"1\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"2\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"30\",\"min_stake_bps\":\"10\",\"payment_grace\":\"6\",\"penalty_bps\":\"10\",\"redemption_period\":\"1\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"4\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"3\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"secure\":\"150\"}],\"stake\":\"0\",\"stakeId\":1},\"plan\":false,\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}]": {
@@ -4501,6 +9278,134 @@
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
         "Periods: Time to pay a deposit 24 h, Payment grace 6 h, Time to register a key image 24 h, Time to pay a redemption 24 h, Time to justify a spend 24 h, Time to pay a handover 24 h, Removal notice 4 days, Oldest price accepted 1 h, Monero lag allowed 2 h, Liquidation delay 1 h, Timelock 3 days",
         "Confirmations and sizes: Monero confirmations 30, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · LGO (native)",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "24 h"
+            },
+            {
+              "label": "Payment grace",
+              "value": "6 h"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "24 h"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "24 h"
+            },
+            {
+              "label": "Removal notice",
+              "value": "4 days"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "1 h"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "2 h"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "1 h"
+            },
+            {
+              "label": "Timelock",
+              "value": "3 days"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "30"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "500"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            }
+          ]
+        }
       ],
       "plan": null
     }

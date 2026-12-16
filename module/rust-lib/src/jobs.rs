@@ -67,6 +67,8 @@ struct Job {
     finished_ms: u64,
     result: Value,
     error: String,
+    /// The transactions it got into a block, in order: `(hash, block id)`.
+    txs: Vec<(String, Option<u64>)>,
     /// A job the module asks for itself (the oracle's posts): not listed, not kept.
     hidden: bool,
 }
@@ -136,6 +138,11 @@ impl Progress {
             j.stage = stage.to_owned();
             j.step.clear();
         });
+    }
+
+    /// A transaction of the job is in a block (`block`: its id, when LEZ says).
+    pub fn included(&self, hash: &str, block: Option<u64>) {
+        self.with(|j| j.txs.push((hash.to_owned(), block)));
     }
 
     fn with(&self, f: impl FnOnce(&mut Job)) {
@@ -218,6 +225,7 @@ impl Jobs {
                 finished_ms: 0,
                 result: Value::Null,
                 error: String::new(),
+                txs: Vec::new(),
                 hidden,
             },
         );
@@ -265,6 +273,33 @@ pub fn lasted(ms: u64) -> String {
     }
 }
 
+/// The states a transaction goes through, in the words every send uses (the
+/// jobs' `sent`, the plans' outcomes, the pages' notes):
+///
+/// ```text
+/// Sending       the wallet checks it and the sequencer takes it
+/// Refused       the wallet or the sequencer turned it down: nothing was sent
+/// Sent          the sequencer has it; not in a block yet
+/// Not included  it was sent but no block took it in time: it may still be included
+/// Included      in LEZ block N
+/// Failed        included in a block, but the program refused it there: it changed nothing
+/// ```
+///
+/// What a job's transactions are now, "Included in LEZ block 1234" (two or
+/// more: "Included in LEZ blocks 1234 and 1236"); empty when none got in.
+pub fn included_text(txs: &[(String, Option<u64>)]) -> String {
+    if txs.is_empty() {
+        return String::new();
+    }
+    let mut blocks: Vec<String> = txs.iter().filter_map(|(_, b)| b.map(|b| b.to_string())).collect();
+    blocks.dedup();
+    match blocks.as_slice() {
+        [] => "Included in a LEZ block".to_owned(),
+        [one] => format!("Included in LEZ block {one}"),
+        [first @ .., last] => format!("Included in LEZ blocks {} and {last}", first.join(", ")),
+    }
+}
+
 /// What a running job does: its stage, then its step.
 fn doing(j: &Job) -> String {
     match (j.stage.as_str(), j.step.as_str()) {
@@ -303,6 +338,8 @@ fn describe(id: JobId, j: &Job, ahead: usize, now: u64) -> Value {
         "startedAt": at(j.started_ms),
         "finishedAt": at(j.finished_ms),
         "elapsedMs": elapsed,
+        "txs": j.txs.iter().map(|(hash, block)| json!({ "hash": hash, "block": block })).collect::<Vec<_>>(),
+        "sent": included_text(&j.txs),
         "result": if j.state == State::Done { j.result.clone() } else { Value::Null },
         "error": if j.state == State::Failed { Value::String(j.error.clone()) } else { Value::Null },
     })
@@ -398,6 +435,36 @@ mod tests {
         let s = wait_for(&jobs, id, "done");
         assert_eq!(s["result"], json!({ "answer": 42 }));
         assert!(s["text"].as_str().unwrap().starts_with("Doing a thing: done ("), "{s}");
+    }
+
+    #[test]
+    fn the_blocks_a_job_got_into_are_said_in_the_sends_words() {
+        let one = |b: Option<u64>| vec![("aa".to_owned(), b)];
+        assert_eq!(included_text(&[]), "");
+        assert_eq!(included_text(&one(Some(1234))), "Included in LEZ block 1234");
+        assert_eq!(included_text(&one(None)), "Included in a LEZ block");
+        let two = vec![("aa".to_owned(), Some(7)), ("bb".to_owned(), Some(9))];
+        assert_eq!(included_text(&two), "Included in LEZ blocks 7 and 9");
+        let same = vec![("aa".to_owned(), Some(7)), ("bb".to_owned(), Some(7))];
+        assert_eq!(included_text(&same), "Included in LEZ block 7");
+        let three = vec![("a".to_owned(), Some(7)), ("b".to_owned(), Some(8)), ("c".to_owned(), Some(9))];
+        assert_eq!(included_text(&three), "Included in LEZ blocks 7, 8 and 9");
+    }
+
+    #[test]
+    fn a_job_says_the_transactions_it_got_into_a_block() {
+        let jobs = Jobs::new();
+        let id = jobs.submit("test", "Sending", |p| {
+            p.included("ab12", Some(1234));
+            Ok(json!(1))
+        });
+        let s = wait_for(&jobs, id, "done");
+        assert_eq!(s["sent"], "Included in LEZ block 1234");
+        assert_eq!(s["txs"], json!([{ "hash": "ab12", "block": 1234 }]));
+        let none = jobs.submit("test", "Reading", |_| Ok(json!(1)));
+        let s = wait_for(&jobs, none, "done");
+        assert_eq!(s["sent"], "");
+        assert_eq!(s["txs"], json!([]));
     }
 
     #[test]

@@ -233,7 +233,15 @@ maps the contract onto them):
   does not parse fails at once as before; otherwise it answers
   `{ ok: true, result: <job> }` in milliseconds, and `job_status(job)` reads the job:
   `{ job, kind, label, state (queued|running|done|failed), text, step, ahead,
-  queuedAt, startedAt, finishedAt, elapsedMs, result, error }`. `text` is the
+  queuedAt, startedAt, finishedAt, elapsedMs, result, error, sent, txs }`. `sent` is
+  the state of the job's LEZ transactions in one phrase once they are in a block
+  ("Included in LEZ block 1234", "Included in LEZ blocks 7 and 9"; "" until then)
+  and `txs` the hashes and blocks. Every send is worded by the states of a LEZ
+  transaction: *sending* (before it is accepted), *refused* ("Refused by LEZ,
+  nothing was sent: …"), *sent* (accepted, not yet in a block), *not included*
+  ("Sent, but not included in a LEZ block in time: it may still be included"),
+  *included* ("Included in LEZ block N") and *failed* ("Failed: included in LEZ
+  block N, but the program refused it there"). `text` is the
   sentence for the person ("Opening a vault: Asking the Monero wallet to
   sign (4 s)", "Pushing a false header: Claiming the false header: Sending
   the transaction to LEZ and waiting for its block (31 s)"); `result` is what
