@@ -27,6 +27,10 @@ class ZxmrUi
     PROP(QString addressJson="" READONLY)
     // monero.accounts.manage's answer: { state: "asking" | "ok" | "failed", error }.
     PROP(QString manageJson="" READONLY)
+    // The reserve account the person picked in the Monero wallet app (chooseReserve):
+    // { state: "asking" | "ok" | "cancelled" | "failed", wallet, address (its primary one), network, error }.
+    // "" until asked. Nothing is preselected: no wallet is the reserve until this says ok.
+    PROP(QString reservePickJson="" READONLY)
 
     // The Monero wallets a vault's reserve may be chosen from, on the bridge's network:
     // { state: "ok" | "failed", error, open, wallets: [{ name, label, address (primary; "" until
@@ -77,6 +81,9 @@ class ZxmrUi
 
     // monero.wallet.receive_address { label, fresh: true }.
     SLOT(void chooseAddress(QString label))
+    // monero.wallet.receive_address { label, primary: true }: the person picks the reserve account in the
+    // Monero wallet app, which answers its primary address (reservePickJson).
+    SLOT(void chooseReserve(QString network))
     // monero.accounts.manage: the wallet app, to open a wallet or grant or revoke automation.
     SLOT(void manageWallets())
 

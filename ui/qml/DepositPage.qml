@@ -68,7 +68,10 @@ Page {
         if (!f) return { text: "", title: "", severity: LogosNotice.Info }
         const err = f.error ? f.error : ""
         if (f.state === "ok")
-            return { severity: LogosNotice.Success, title: qsTr("Proven"), text: qsTr("Your payment is proven. The operator registers the output next.") }
+            // The LEZ transaction's state first (the module says it: "Included in LEZ block 1234").
+            return { severity: LogosNotice.Success, title: qsTr("Proven"),
+                     text: f.note ? qsTr("%1: your payment is proven. The operator registers the output next.").arg(f.note)
+                                  : qsTr("Your payment is proven. The operator registers the output next.") }
         if (f.state === "uncertain")
             return { severity: LogosNotice.Warning, title: qsTr("The payment may have gone out"),
                      text: qsTr("The wallet could not say whether it was sent (%1). Check its activity before paying again: paying twice pays twice.").arg(err) }

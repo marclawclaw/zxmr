@@ -56,6 +56,8 @@ Page {
     property bool creating: false
     property string createError: ""
     property string createNote: ""
+    // What the last price post did, as a LEZ transaction state (Z.sentNote).
+    property string postNote: ""
 
     // ── What the view knows of a feed ────────────────────────────────────
 
@@ -364,10 +366,11 @@ Page {
                     page.createError = ""
                     page.createNote = ""
                     page.creating = true
-                    page.client.feedCreate(Z.tokenArg(quote.tokenId), function (err, feed) {
+                    page.client.feedCreate(Z.tokenArg(quote.tokenId), function (err, feed, job) {
                         page.creating = false
                         if (err) { page.createError = err; return }
-                        page.createNote = qsTr("Feed made: XMR in %1. Post its price below.").arg(quote.display)
+                        // The LEZ transaction's state, then what it did (Z.sentNote).
+                        page.createNote = Z.sentNote({ outcome: qsTr("the feed of XMR in %1 is made, with no price yet. Post its price below").arg(quote.display) }, null, job)
                     })
                 }
             }
@@ -399,6 +402,15 @@ Page {
         subtitle: page.myFeeds.length > 0
             ? qsTr("Type the price of 1 XMR in the feed's token. Every market naming the feed uses it as soon as it is on LEZ. Only a feed's poster can post to it, so only your feeds are listed.")
             : qsTr("You post no feed yet. Create one above, then post its price here: only a feed's poster can post to it.")
+
+        LogosText {
+            objectName: "oraclePostNote"
+            Layout.fillWidth: true
+            visible: page.postNote !== ""
+            text: page.postNote
+            color: Theme.palette.success
+            wrapMode: Text.Wrap
+        }
 
         Repeater {
             objectName: "oracleFeedList"
@@ -477,6 +489,7 @@ Page {
                                 page.postTarget = entry.modelData
                                 page.postPrice = entry.typed
                                 page.postError = ""
+                                page.postNote = ""
                                 confirmPost.open()
                             }
                         }
@@ -565,9 +578,10 @@ Page {
                 text: page.posting ? qsTr("Posting…") : qsTr("Post the price")
                 onClicked: {
                     page.posting = true
-                    page.client.feedPost(page.postTarget.account, page.postPrice, function (err) {
+                    page.client.feedPost(page.postTarget.account, page.postPrice, function (err, r, job) {
                         page.posting = false
                         if (err) { page.postError = err; return }
+                        page.postNote = Z.sentNote({ outcome: qsTr("the price is posted") }, null, job)
                         confirmPost.close()
                     })
                 }

@@ -89,6 +89,16 @@ private slots:
         QCOMPARE(p.reply, obj("{\"ok\":true,\"result\":{\"txid\":\"ab\"}}"));
     }
 
+    void a_done_job_that_was_included_in_a_block_says_so() {
+        QJsonObject reply = jobReply(QStringLiteral("done"), QStringLiteral("x"), obj("{\"txid\":\"ab\"}"));
+        QJsonObject job = reply.value(QStringLiteral("result")).toObject();
+        job.insert(QStringLiteral("sent"), QStringLiteral("Included in LEZ block 1234"));
+        reply.insert(QStringLiteral("result"), job);
+        const Poll p = afterPoll(true, reply, 0);
+        QCOMPARE(p.kind, Poll::DoneOk);
+        QCOMPARE(p.reply, obj("{\"ok\":true,\"result\":{\"txid\":\"ab\"},\"sent\":\"Included in LEZ block 1234\"}"));
+    }
+
     void a_failed_job_gives_its_error() {
         const Poll p = afterPoll(true, jobReply(QStringLiteral("failed"), QString(), QJsonValue::Null,
                                                 QStringLiteral("the transaction is not in the block")), 2);

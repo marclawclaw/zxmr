@@ -31,6 +31,7 @@ public:
     void checkSend() override;
     void dismissPay() override;
     void chooseAddress(QString label) override;
+    void chooseReserve(QString network) override;
     void manageWallets() override;
     void listReserveWallets(QString network) override;
     void unlockReserve(QString wallet, QString network) override;

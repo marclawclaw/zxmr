@@ -7,14 +7,14 @@ import Logos.Controls
 import "Zxmr.js" as Z
 
 // What a plan of zxmr_module's curate_plan will do, said before it is sent and after: its summary,
-// when it takes effect, the caveats, and the exact instruction `zxmr_module.submit`
+// when it takes effect, its notes in sections, and the exact instruction `zxmr_module.submit`
 // is given. Shared by the curator's confirmation (CurateDialog) and the market wizard's
 // review; the dialog holds the buttons.
 ColumnLayout {
     id: root
 
     required property ZxmrClient client
-    // The plan shown (`{ instruction, pretty, mode, title, summary, effect, caveats, createToken }`, or `{ error }`).
+    // The plan shown (`{ instruction, pretty, mode, title, summary, effect, caveats, sections, outcome, createToken }`, or `{ error }`).
     property var plan: null
     // Before Send (caveats, the instruction's note) or after it.
     property bool confirming: true
@@ -23,6 +23,12 @@ ColumnLayout {
 
     readonly property bool planOk: plan !== null && plan !== undefined && plan.error === undefined
     readonly property alias instructionItem: jsonText
+
+    // The plan's notes in sections: its own, or its caveats as one.
+    function sectionsOf(p) {
+        if (p.sections !== undefined) return p.sections
+        return p.caveats && p.caveats.length > 0 ? [{ title: qsTr("Good to know"), items: p.caveats, numbered: false }] : []
+    }
     readonly property alias effectItem: effectText
 
     spacing: Theme.spacing.medium
@@ -52,35 +58,64 @@ ColumnLayout {
         color: root.planOk && root.plan.mode === "timelock" ? Theme.palette.warning : Theme.palette.text
         wrapMode: Text.Wrap
     }
+    // What to know, under short headings (the plan's `sections`: what happens, what is fixed,
+    // what comes next, who signs; a plan from an older module has its caveats only).
     Repeater {
-        model: root.planOk && root.confirming ? root.plan.caveats : []
-        delegate: LogosText {
-            required property string modelData
+        objectName: "planSections"
+        model: root.planOk && root.confirming ? root.sectionsOf(root.plan) : []
+        delegate: ColumnLayout {
+            id: section
+            required property var modelData
+            required property int index
+            objectName: "planSection" + index
             Layout.fillWidth: true
-            text: modelData
-            color: Theme.palette.textSecondary
-            font.pixelSize: Theme.typography.secondaryText
-            wrapMode: Text.Wrap
+            spacing: Theme.spacing.tiny
+            LogosText {
+                objectName: "planSectionTitle"
+                Layout.fillWidth: true
+                text: section.modelData.title
+                font.weight: Theme.typography.weightBold
+                wrapMode: Text.Wrap
+            }
+            LogosText {
+                objectName: "planSectionLead"
+                Layout.fillWidth: true
+                visible: !!section.modelData.lead
+                text: section.modelData.lead || ""
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
+            Repeater {
+                model: section.modelData.items
+                delegate: RowLayout {
+                    id: item
+                    required property string modelData
+                    required property int index
+                    objectName: "planItem"
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.small
+                    LogosText {
+                        objectName: "planItemMark"
+                        Layout.alignment: Qt.AlignTop
+                        Layout.preferredWidth: Theme.spacing.large
+                        text: section.modelData.numbered ? (item.index + 1) + "." : "\u2022"
+                        color: Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
+                    }
+                    LogosText {
+                        objectName: "planItemText"
+                        Layout.fillWidth: true
+                        text: item.modelData
+                        color: Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
         }
     }
 
-    LogosText {
-        objectName: "tokenFirst"
-        Layout.fillWidth: true
-        visible: root.confirming && root.planOk && !!root.plan.createToken
-        text: qsTr("First your node makes the zXMR token of the market that opens next.")
-        color: Theme.palette.textSecondary
-        font.pixelSize: Theme.typography.secondaryText
-        wrapMode: Text.Wrap
-    }
-    LogosText {
-        Layout.fillWidth: true
-        visible: root.confirming && root.planOk
-        text: qsTr("Your node sends it, signed by your account (%1).").arg(Z.short(root.client.account, 6))
-        color: Theme.palette.textSecondary
-        font.pixelSize: Theme.typography.secondaryText
-        wrapMode: Text.Wrap
-    }
     Details {
         objectName: "instructionDetails"
         visible: root.planOk
@@ -115,12 +150,27 @@ ColumnLayout {
         color: Theme.palette.error
         wrapMode: Text.Wrap
     }
-    LogosText {
-        objectName: "sentNote"
+    // What the send came to: its transaction's state and what it did ("Included in LEZ block
+    // 1234: market 1 is open."). The mark has a slot of its own beside the text, so nothing sits
+    // over the words.
+    RowLayout {
+        objectName: "sentResult"
         Layout.fillWidth: true
         visible: root.sentNote !== ""
-        text: root.sentNote
-        color: Theme.palette.success
-        wrapMode: Text.Wrap
+        spacing: Theme.spacing.small
+        LogosText {
+            objectName: "sentMark"
+            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: Theme.spacing.large
+            text: "\u2713"
+            color: Theme.palette.success
+        }
+        LogosText {
+            objectName: "sentNote"
+            Layout.fillWidth: true
+            text: root.sentNote
+            color: Theme.palette.success
+            wrapMode: Text.Wrap
+        }
     }
 }

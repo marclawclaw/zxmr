@@ -59,6 +59,9 @@ Poll afterPoll(bool answered, const QJsonObject &reply, int failedBefore)
         if (state == QStringLiteral("done")) {
             p.kind = Poll::DoneOk;
             p.reply = QJsonObject{{kOk, true}, {kResult, job.value(kResult)}};
+            // The LEZ transaction's state, when it sent one: "Included in LEZ block 1234".
+            const QString sent = job.value(QStringLiteral("sent")).toString();
+            if (!sent.isEmpty()) p.reply.insert(QStringLiteral("sent"), sent);
         } else if (state == QStringLiteral("failed")) {
             const QString e = job.value(kError).toString();
             p.kind = Poll::DoneFailed;

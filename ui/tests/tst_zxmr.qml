@@ -2061,7 +2061,7 @@ Item {
             tryVerify(() => findChild(staked, "pushHeightField").text === "3,412,090" && staked.client.standing !== null, 2000)
             findChild(staked, "pushButton").clicked()
             tryVerify(() => findChild(staked, "pushDone").visible, 2000)
-            compare(findChild(staked, "pushDone").text, "Pushed 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
+            compare(findChild(staked, "pushDone").text, "Included in LEZ: 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
         }
 
         // A push whose calls get no answer says so (v0.3.9): the module waits to try again, and says why and
@@ -2782,6 +2782,8 @@ Item {
             tryVerify(() => calls.some(c => c[0] === "feed_post"), 2000)
             compare(calls.filter(c => c[0] === "feed_post")[0][1], [page.feeds[0].account, "170500000"])
             tryVerify(() => !dialog.visible, 2000)
+            // What the post came to, as its LEZ transaction's state.
+            compare(findChild(view, "oraclePostNote").text, "Included in a LEZ block: the price is posted.")
             // The feeds are read again.
             tryVerify(() => calls.filter(c => c[0] === "oracle_status").length > 0, 2000)
             compare(calls.filter(c => c[0] === "oracle_post").length, 0)
@@ -2907,6 +2909,7 @@ Item {
             tryVerify(() => calls.some(c => c[0] === "feed_create"), 2000)
             compare(calls.filter(c => c[0] === "feed_create")[0][1], ["native"])
             tryVerify(() => findChild(view, "oracleCreateNote").visible, 2000)
+            compare(findChild(view, "oracleCreateNote").text, "Included in a LEZ block: the feed of XMR in LGO (native) is made, with no price yet. Post its price below.")
             // A token of the token program: its details first, then the feed.
             quote.kind = 1
             verify(!create.possible)
@@ -2963,7 +2966,7 @@ Item {
             tryVerify(() => findChild(view, "pushDone").visible, 2000)
             compare(calls.find(c => c[0] === "monero_attestation_module.push_headers")[1], [3412089])
             compare(calls.filter(c => c[0] === "monero_attestation_module.stake").length, 0)
-            compare(findChild(view, "pushDone").text, "Submitted 5 headers, heights 3,412,087\u20133,412,091.")
+            compare(findChild(view, "pushDone").text, "Included in LEZ: 5 headers, heights 3,412,087\u20133,412,091.")
             // The list follows LEZ now, so the headers can be seen arriving.
             compare(view.client.headersFollow, "lez")
             // A height at or below the attested tip is not sent.
@@ -3024,7 +3027,7 @@ Item {
             view.client.calling.connect((m, a) => calls.push([m, a]))
             findChild(view, "pushButton").clicked()
             tryVerify(() => findChild(view, "pushDone").visible, 2000)
-            compare(findChild(view, "pushDone").text, "Pushed 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
+            compare(findChild(view, "pushDone").text, "Included in LEZ: 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
             compare(calls.filter(c => c[0] === "monero_attestation_module.stake").length, 0)
             // Automatic pushing: autoRelay on, the other settings kept.
             calls.length = 0
@@ -3436,6 +3439,12 @@ Item {
             return { view: view, calls: calls }
         }
 
+        // The reserve account the person picked in the Monero wallet app (the backend's reservePick).
+        function picked(fx, wallet) {
+            const w = fx.walletApp.reserve.wallets.find(x => x.name === (wallet || "reserve-north"))
+            fx.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
+        }
+
         function press(item) {
             waitForItemPolished(item.parent)
             wait(50)
@@ -3525,7 +3534,7 @@ Item {
         // Open a vault, with a market that approved the account: everything the form asks, then the order.
         function test_open_a_vault_data() { return widths_data() }
         function test_open_a_vault(row) {
-            const { view, calls } = loadedRecording("approved", row.width, "operate/open")
+            const { view, calls } = loadedRecording("approved", row.width, "operate/open", fx => picked(fx))
             const send = findChild(view, "sendButton"), review = findChild(view, "reviewButton")
             tryVerify(() => findChild(view, "marketRow6").selected, 2000)
             // One column, in the order it is done.
@@ -3568,24 +3577,26 @@ Item {
                 { tag: "has a vault already", persona: "operate", market: 1, text: /operates vault 4 in market 1/, request: false },
                 { tag: "no grant", persona: "approved", market: 6, amount: "100", text: /may not sign for reserve-north yet/,
                   tweak: fx => { fx.calls.wallet_automation.grants = [] } },
-                { tag: "grant, wallet closed", persona: "approved", market: 6, amount: "100", text: /permission to sign for reserve-north is not in force/,
+                { tag: "grant, wallet closed", persona: "approved", market: 6, amount: "100", text: /access to reserve-north is not in force/,
                   tweak: fx => { fx.calls.wallet_automation.grants[0].open = false } },
                 { tag: "more than held", persona: "approved", market: 6, amount: "5000", text: /You hold 2,400 LGO; that is more/ },
                 { tag: "bond too small", persona: "approved", market: 6, amount: "100", fee: "9", text: /The bond must cover your fee/ },
                 { tag: "bond too big", persona: "approved", market: 6, amount: "100", bond: "11", text: /The bond is at most 10%/ },
                 { tag: "fraction of a unit", persona: "approved", market: 6, amount: "0.0000000001", text: /Give the collateral to lock/ },
-                { tag: "no wallet", persona: "approved", market: 6, amount: "100", text: /has no regtest wallet to use as the reserve/,
-                  tweak: fx => { fx.walletApp.reserve.wallets = [] } },
-                { tag: "address not known", persona: "approved", market: 6, amount: "100", text: /address is read once it is open/,
-                  tweak: fx => { fx.walletApp.reserve.wallets[0].address = "" } },
+                { tag: "no account picked", persona: "approved", market: 6, amount: "100", text: /^Select the reserve account in the Monero wallet app\.$/,
+                  tweak: fx => { delete fx.walletApp.reservePick } },
+                { tag: "waiting for the pick", persona: "approved", market: 6, amount: "100", text: /^Waiting for you to pick the reserve account/,
+                  tweak: fx => { fx.walletApp.reservePick = { state: "asking" } } },
+                { tag: "account closed", persona: "approved", market: 6, amount: "100", text: /^Open reserve-north in the Monero wallet app\.$/,
+                  tweak: fx => { fx.walletApp.reserve.wallets[0].open = false } },
                 { tag: "market unverified", persona: "approved", market: 6, amount: "100", text: /Market 6 is not verified/,
                   tweak: fx => { fx.calls.verification.markets.find(m => m.market === 6).ok = false } }
             ]
         }
         function test_open_blockers(row) {
-            const view = loaded(row.persona, 1280, "operate/open", row.tweak)
+            const view = loaded(row.persona, 1280, "operate/open", fx => { picked(fx); if (row.tweak) row.tweak(fx) })
             const calls = record(view)
-            mouseClick(findChild(view, "marketRow" + row.market))
+            press(findChild(view, "marketRow" + row.market))
             tryVerify(() => findChild(view, "marketRow" + row.market).selected, 1000)
             if (row.amount) findChild(view, "vaultAmountField").text = row.amount
             if (row.fee) findChild(view, "feeField").text = row.fee
@@ -3596,11 +3607,56 @@ Item {
             verify(!calls.some(c => c.m === "zxmr_ui.openVault"))
         }
 
+        // The market list: chosen, hovered and not approved are told apart, and none is dimmed.
+        function test_market_rows_say_their_state() {
+            const view = loaded("applicant", 1280, "operate/open")
+            const r1 = findChild(view, "marketRow1"), r8 = findChild(view, "marketRow8")
+            tryVerify(() => r1.visible && r8.visible, 1000)
+            // Market 1: this account's approval waits on the timelock; market 8: not approved.
+            compare(r1.statusItem.text, "Approval pending")
+            compare(r8.statusItem.text, "Not approved yet")
+            compare(r8.subtitleItem.text, "The curator has not approved this account.")
+            // Not dimmed: a market that is not approved is a choice like any other.
+            compare(r8.opacity, 1)
+            compare(r1.opacity, 1)
+            // The first market is chosen: an accent border and a filled mark; the other is plain.
+            verify(r1.selected && !r8.selected)
+            const mark = row => findChild(row, "rowMark")
+            compare(r1.frame.border.width, 2)
+            verify(r8.frame.border.width < 2)
+            verify(r1.frame.border.color != r8.frame.border.color)
+            verify(r1.frame.color != r8.frame.color)
+            verify(mark(r1).children[0].visible && !mark(r8).children[0].visible)
+            verify(!r8.hintItem.visible)
+            // Hovering is lighter than plain and not the chosen look.
+            waitForItemPolished(r8.parent)
+            wait(50)
+            mouseMove(r8, 10, 10)
+            mouseMove(r8, 20, 20)
+            tryVerify(() => r8.hovered, 1000)
+            verify(r8.frame.color != "transparent" && r8.frame.color != r1.frame.color)
+            verify(r8.frame.border.width < 2)
+            verify(!r8.selected)
+            // Clicking chooses it: the mark and border follow, and what comes next is said.
+            mouseClick(r8, 20, 20)
+            tryVerify(() => r8.selected && !r1.selected, 1000)
+            compare(r8.frame.border.width, 2)
+            verify(mark(r8).children[0].visible && !mark(r1).children[0].visible)
+            verify(r8.hintItem.visible)
+            compare(r8.hintItem.text, "Selected: ask its curator for approval in the next card.")
+            verify(findChild(view, "requestCard").visible)
+            compare(findChild(view, "requestCard").title !== "", true)
+            // A pending approval says where to look.
+            mouseClick(r1, 20, 20)
+            tryVerify(() => r1.selected, 1000)
+            compare(r1.hintItem.text, "Selected: its approval is waiting on the timelock, see the next card.")
+        }
+
         // What the person can ask the curator: the request, with the cap.
         function test_request_to_the_curator() {
             const view = loaded("applicant", 1280, "operate/open")
             tryVerify(() => findChild(view, "marketRow8").visible, 1000)
-            mouseClick(findChild(view, "marketRow8"))
+            press(findChild(view, "marketRow8"))
             const text = findChild(findChild(view, "requestText"), "fieldValue")
             tryVerify(() => text.text !== "", 1000)
             verify(text.text.indexOf(view.client.account) >= 0)
@@ -3622,7 +3678,7 @@ Item {
             verify(findChild(view, "collateralOption0"))
             verify(/^LGO \(native\) · secure 175%, liquidation 130%$/.test(findChild(view, "collateralOption0").text))
             compare(findChild(view, "heldText").text, "You hold 2,400 LGO")
-            mouseClick(findChild(view, "marketRow1"))
+            press(findChild(view, "marketRow1"))
             tryVerify(() => findChild(view, "collateralOption1") !== null, 1000)
             verify(/^USDL · secure /.test(findChild(view, "collateralOption0").text))
             verify(/LGO \(native\)/.test(findChild(view, "collateralOption1").text))
@@ -3668,6 +3724,18 @@ Item {
             }
         }
 
+        // A vault that was opened says the state of its LEZ transaction, when the module said it.
+        function test_open_flow_ok_says_the_block() {
+            const view = loaded("approved", 1280, "operate/open")
+            const flow = extra => JSON.stringify(Object.assign({ market: 6, step: "done", state: "ok", wallet: "reserve-north", reserve: "r", error: "" }, extra))
+            view.client.backend.vaultJson = flow({ note: "Included in LEZ block 1234" })
+            const notice = findChild(view, "vaultNotice")
+            tryVerify(() => notice.visible, 1000)
+            verify(notice.message.indexOf("Included in LEZ block 1234: it is in the list of your vaults") === 0, notice.message)
+            view.client.backend.vaultJson = flow({})
+            tryVerify(() => notice.message.indexOf("It is in the list of your vaults") === 0, 1000)
+        }
+
         // While the vault is signed and sent, the backend says what the module's job is doing, as one line.
         function test_open_flow_says_what_the_job_is_doing() {
             const view = loaded("approved", 1280, "operate/open")
@@ -3681,38 +3749,117 @@ Item {
             tryVerify(() => !note.visible, 1000)
         }
 
-        function test_reserve_wallet_actions() {
+        // The reserve account is what the person picks in the Monero wallet app: however many wallets the app
+        // lists, none is preselected, and no address is shown, before the pick.
+        function test_no_reserve_account_is_preselected() {
             const { view, calls } = loadedRecording("approved", 1280, "operate/open")
-            tryVerify(() => findChild(view, "walletOption_cold") !== null, 1000)
-            // The open wallet is chosen; its grant is in force.
-            tryVerify(() => /^Your node may sign for this wallet, so it is a hot wallet/.test(findChild(view, "grantNote").text), 1000)
-            verify(findChild(view, "grantBadge") === null)
-            verify(!findChild(view, "unlockWalletButton").visible)
-            mouseClick(findChild(view, "walletOption_cold"))
-            tryVerify(() => findChild(view, "unlockWalletButton").visible, 1000)
-            compare(findChild(view, "unlockWalletButton").text, "Open cold in the Monero wallet app")
-            verify(/^Your node may not sign for this wallet yet/.test(findChild(view, "grantNote").text))
-            press(findChild(view, "unlockWalletButton"))
-            compare(calls.filter(c => c.m === "zxmr_ui.unlockReserve").map(c => c.a), [["cold", "regtest"]])
-            press(findChild(view, "walletAppButton"))
-            compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 1)
-            press(findChild(view, "refreshWalletsButton"))
-            verify(calls.filter(c => c.m === "zxmr_ui.listReserveWallets").length >= 2)
-            // cold is not granted: the form says so.
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.listReserveWallets"), 1000)
+            // Two wallets are listed, one of them open: the page still names none.
+            compare(view.client.reserves.wallets.length, 2)
+            compare(view.client.reservePick, null)
+            verify(!findChild(view, "reserveFieldAddress").visible)
+            verify(!findChild(view, "reserveFieldWallet").visible)
+            verify(!findChild(view, "grantNote").visible)
+            verify(!findChild(view, "grantWhy").visible)
+            verify(findChild(view, "unlockWalletButton") !== null && !findChild(view, "unlockWalletButton").visible)
+            // Nothing to choose from on the page: no radio button for a wallet.
+            compare(findAll(view, i => String(i.objectName).indexOf("walletOption") === 0, []).length, 0)
+            // The one action is Select; granting access waits for it, with why.
+            const select = findChild(view, "selectReserveButton"), grant = findChild(view, "grantAccessButton")
+            compare(select.text, "Select reserve account in Monero wallet")
+            verify(select.primary && select.possible)
+            verify(!grant.possible && !grant.primary)
+            compare(grant.text, "Grant your node signing access")
+            compare(grant.reason, "Select the reserve account first.")
             findChild(view, "vaultAmountField").text = "100"
-            tryVerify(() => /may not sign for cold yet/.test(blocker(view)), 1000)
-            // Without the backend nothing goes to the wallet app.
+            tryVerify(() => /^Select the reserve account in the Monero wallet app\.$/.test(blocker(view)), 1000)
+            verify(!findChild(view, "reviewButton").possible)
+        }
+
+        // Select, then grant, then the form: one next action at a time.
+        function test_reserve_account_pick_and_grant() {
+            const { view, calls } = loadedRecording("approved", 1280, "operate/open", fx => {
+                fx.calls.wallet_automation.grants = []
+            })
+            const select = findChild(view, "selectReserveButton"), grant = findChild(view, "grantAccessButton")
+            tryVerify(() => select.possible, 1000)
+            press(select)
+            compare(calls.filter(c => c.m === "zxmr_ui.chooseReserve").map(c => c.a), [["regtest"]])
+            // In the wallet app: asked, then picked.
+            tryCompare(view.client.reservePick, "state", "asking")
+            compare(findChild(view, "pickNote").text, "Waiting for you to pick an account in the Monero wallet app…")
+            verify(!select.possible)
+            compare(select.reason, "Waiting for the Monero wallet app.")
+            view.client.backend.reservePickJson = JSON.stringify({ state: "ok", wallet: "reserve-north", network: "regtest", error: "",
+                                                                    address: view.client.reserves.wallets[0].address })
+            tryVerify(() => findChild(view, "reserveFieldAddress").visible, 1000)
+            compare(findChild(findChild(view, "reserveFieldWallet"), "fieldValue").text, "reserve-north")
+            verify(!findChild(view, "pickNote").visible)
+            // Not granted: granting is the next action, and the warning comes with it, once.
+            compare(select.text, "Select another account")
+            verify(!select.primary && grant.primary && grant.possible)
+            verify(/^Grant your node access to sign for this account: it proves the address is yours/.test(findChild(view, "grantWhy").text))
+            verify(/It never sends XMR: you pay redemptions yourself\.$/.test(findChild(view, "grantWhy").text))
+            compare(findChild(view, "grantNote").text, "Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
+            press(grant)
+            compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 1)
+            // The grant is read again by itself while the person is in the wallet app: no button to read again.
+            verify(findChild(view, "refreshWalletsButton") === null)
+            verify(findChild(view, "openVaultPage").refresher.running)
+            const before = calls.filter(c => c.m === "wallet_automation").length
+            tryVerify(() => calls.filter(c => c.m === "wallet_automation").length > before, 5000)
+            // The grant is made: the page reads it, and nothing is asked any more.
+            view.client.automation = { available: true, module: "zxmr_module", wallet: "reserve-north", error: null,
+                grants: [{ wallet: "reserve-north", module: "zxmr_module", scope: "duties", hot: true, open: true }] }
+            tryVerify(() => /^Your node may sign for this account/.test(findChild(view, "grantWhy").text), 1000)
+            compare(findChild(view, "grantNote").text, "Hot wallet while access stands: keep in it only what the reserve needs (testnet only).")
+            compare(grant.text, "Manage access in the Monero wallet app")
+            verify(!grant.primary)
+            tryVerify(() => !findChild(view, "openVaultPage").refresher.running, 1000)
+        }
+
+        // A pick the page cannot use says why, and picks nothing.
+        function test_reserve_account_pick_refused_or_declined_data() {
+            return [
+                { tag: "declined", pick: { state: "cancelled", error: "cancelled" }, text: "No account was picked." },
+                { tag: "a subaddress", pick: { state: "failed", error: "That was a subaddress. The reserve is the wallet's primary address: choose it again and take the primary address (address 0)." },
+                  text: "The account was not picked: That was a subaddress. The reserve is the wallet's primary address: choose it again and take the primary address (address 0)." }
+            ]
+        }
+        function test_reserve_account_pick_refused_or_declined(row) {
+            const view = loaded("approved", 1280, "operate/open", fx => { fx.walletApp.reservePick = row.pick })
+            const note = findChild(view, "pickNote")
+            tryVerify(() => note.visible, 1000)
+            compare(note.text, row.text)
+            verify(!findChild(view, "reserveFieldAddress").visible)
+            verify(findChild(view, "selectReserveButton").primary)
+            verify(!findChild(view, "grantAccessButton").possible)
+        }
+
+        // The picked account is closed: opening it is the next action, and granting waits.
+        function test_reserve_account_closed() {
+            const { view, calls } = loadedRecording("approved", 1280, "operate/open", fx => {
+                picked(fx, "cold")
+                // Granted, and the wallet is not open.
+                Object.assign(fx.calls.wallet_automation.grants[0], { wallet: "cold", open: false })
+            })
+            const unlock = findChild(view, "unlockWalletButton"), grant = findChild(view, "grantAccessButton")
+            tryVerify(() => unlock.visible, 1000)
+            compare(unlock.text, "Open cold in the Monero wallet app")
+            verify(unlock.primary && !grant.primary && !grant.possible)
+            compare(grant.reason, "Open the account first.")
+            tryCompare(findChild(view, "grantNote"), "text", "Your node has access to this account, but the wallet is locked: unlock it in the Monero wallet app.")
         }
 
         function test_no_backend_blocks_the_opening() {
-            const view = loaded("approved", 1280, "operate/open")
+            const view = loaded("approved", 1280, "operate/open", fx => picked(fx))
             findChild(view, "vaultAmountField").text = "100"
             tryVerify(() => findChild(view, "reviewButton").possible, 1000)
             view.client.backendReady = false
             tryVerify(() => /cannot reach the Monero wallet app/.test(blocker(view)), 1000)
             verify(!findChild(view, "reviewButton").possible)
-            verify(!findChild(view, "walletAppButton").possible)
-            verify(!findChild(view, "refreshWalletsButton").possible)
+            verify(!findChild(view, "selectReserveButton").possible)
+            verify(!findChild(view, "grantAccessButton").possible)
         }
 
         // Activities: what is due, with what can be done from here, then the history.
@@ -4066,6 +4213,18 @@ Item {
             }
             // A proof that landed reads the bridge again.
             if (row.pay.state === "ok") verify(calls.some(c => c.m === "get_config"))
+        }
+
+        // A proof that landed says the state of its LEZ transaction, when the module said it.
+        function test_pay_proven_says_the_block() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            setPay(view, flow("done", "ok", { txid: paidTx, keyHeld: true, note: "Included in LEZ block 1234" }))
+            const notice = findChild(view, "payNotice")
+            tryVerify(() => notice.visible, 1000)
+            compare(notice.title, "Proven")
+            compare(notice.message, "Included in LEZ block 1234: your payment is proven. The operator registers the output next.")
+            setPay(view, flow("done", "ok", { txid: paidTx, keyHeld: true }))
+            tryCompare(notice, "message", "Your payment is proven. The operator registers the output next.")
         }
 
         // While the proof is made and sent, the backend says what the module's job is doing, as one line.
@@ -4575,7 +4734,7 @@ Item {
             tryVerify(() => dlg.step === "sent", 2000)
             compare(sent.length, 1)
             compare(sent[0], dlg.instruction)
-            compare(findChild(dlg.contentItem, "sentNote").text, "Change #24 is on the timelock.")
+            compare(findChild(dlg.contentItem, "sentNote").text, "Included in a LEZ block: change #24 is waiting on the timelock.")
             mouseClick(dlg.doneButton)
             tryVerify(() => !dlg.opened, 2000)
         }
@@ -5102,8 +5261,60 @@ Item {
             const d = openedMarketDialog(view)
             mouseClick(d.sendButton)
             tryVerify(() => d.step === 4, 2000)
-            verify(d.sentNote.indexOf("The market took id 25, but its token was made for market 24") === 0)
+            verify(d.sentNote.indexOf("Included in a LEZ block. The market took id 25, but its token was made for market 24") === 0, d.sentNote)
             closeDialog(d)
+        }
+
+        // The review is in sections a person can scan, each with its heading: what happens, in
+        // numbered steps, what is fixed for good, what comes next, and who signs. The app is set
+        // to regtest, so the market is on "regtest", not "Mainnet" (the address format).
+        function test_review_is_in_sections() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const d = openedMarketDialog(view)
+            const sections = findChild(d.contentItem, "planSections")
+            verify(sections !== null)
+            const titles = []
+            const numbered = []
+            for (let i = 0; i < 8; ++i) {
+                const sec = findChild(d.contentItem, "planSection" + i)
+                if (!sec) break
+                titles.push(findChild(sec, "planSectionTitle").text)
+                numbered.push(findChild(sec, "planItemMark") !== null && /^1[.)]?$/.test(findChild(sec, "planItemMark").text))
+            }
+            compare(titles.slice(0, 3), ["What happens", "What is fixed for good", "What comes next"])
+            compare(titles[titles.length - 1], "Who signs")
+            // What happens is numbered, what is fixed is not.
+            compare(numbered[0], true)
+            compare(numbered[1], false)
+            const what = findChild(findChild(d.contentItem, "planSection0"), "planItemText")
+            verify(what.text !== "")
+            const signs = findChild(findChild(d.contentItem, "planSection" + (titles.length - 1)), "planItemText")
+            verify(signs.text.indexOf("Your node sends both transactions, signed by your account (") === 0, signs.text)
+            const summary = findChild(d.contentItem, "summary").text
+            verify(summary.indexOf("Open a market on regtest in ") === 0, summary)
+            verify(summary.indexOf("Mainnet") < 0, summary)
+            closeDialog(d)
+        }
+
+        // What a send came to is said in the states of its LEZ transaction, the state first and
+        // then what it did; the job says the block, and a module that does not still says it.
+        function test_a_send_says_its_transaction_state() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const d = openedMarketDialog(view)
+            mouseClick(d.sendButton)
+            tryVerify(() => d.step === 4, 2000)
+            const result = findChild(d.contentItem, "sentResult")
+            verify(result.visible)
+            compare(findChild(result, "sentNote").text, "Included in a LEZ block: market 24 is open.")
+            compare(d.sentNote, "Included in a LEZ block: market 24 is open.")
+            closeDialog(d)
+            const plan = { outcome: "the market is open", outcomeWithId: "market {id} is open" }
+            compare(Z.sentNote(plan, { id: 7 }, { sent: "Included in LEZ block 1234" }), "Included in LEZ block 1234: market 7 is open.")
+            compare(Z.sentNote(plan, null, { sent: "Included in LEZ blocks 7 and 9" }), "Included in LEZ blocks 7 and 9: the market is open.")
+            compare(Z.sentNote(plan, null, null), "Included in a LEZ block: the market is open.")
+            compare(Z.sentNote({ outcome: "" }, null, { sent: "Included in LEZ block 5" }), "Included in LEZ block 5.")
         }
 
         // The wizard's first step: a greyed Next says what is missing, the field is marked
@@ -5542,7 +5753,14 @@ Item {
             // Step 2 starts as a summary of the defaults, with Change.
             verify(wz(view, "wizRulesSummary").visible)
             verify(!wz(view, "wizRulesFields").visible)
-            verify(allText(wz(view, "wizRulesSummary")).indexOf("Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%") >= 0)
+            // Grouped, a label on the left and its value on the right.
+            const g0 = wz(view, "wizRulesGroup0")
+            verify(g0 !== null && g0.visible)
+            verify(allText(g0).indexOf("Collateral 1 \u00b7 LGO (native)") >= 0, allText(g0))
+            verify(allText(g0).indexOf("Secure at") >= 0 && allText(g0).indexOf("150%") >= 0, allText(g0))
+            verify(allText(g0).indexOf("Liquidated below") >= 0 && allText(g0).indexOf("120%") >= 0, allText(g0))
+            verify(allText(wz(view, "wizRulesGroup1")).indexOf("Fees and bonds") >= 0)
+            verify(allText(wz(view, "wizRulesGroup1")).indexOf("Curator fee") >= 0)
             wz(view, "wizChange").clicked()
             verify(wz(view, "wizRulesFields").visible)
             verify(!wz(view, "wizRulesSummary").visible)

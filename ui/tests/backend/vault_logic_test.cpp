@@ -111,6 +111,41 @@ private slots:
         QCOMPARE(reserveWallets(status, {}, {}, QStringLiteral("regtest")).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
     }
 
+    void the_reserve_picked_in_the_wallet_app_is_its_primary_address() {
+        const QJsonObject answer = obj(
+            "{\"address\":\"41jZ\",\"wallet\":\"north\",\"network\":\"regtest\",\"accountIndex\":0,"
+            "\"addressIndex\":0,\"label\":\"\"}");
+        const QJsonObject ok = reservePick(true, answer, QString(), QStringLiteral("regtest"));
+        QCOMPARE(ok.value("state").toString(), QStringLiteral("ok"));
+        QCOMPARE(ok.value("wallet").toString(), QStringLiteral("north"));
+        QCOMPARE(ok.value("address").toString(), QStringLiteral("41jZ"));
+        QCOMPARE(ok.value("error").toString(), QString());
+        // Nothing is the reserve before a pick, and a pick that did not happen names nothing.
+        const QJsonObject cancelled = reservePick(false, {}, QStringLiteral("cancelled"), QStringLiteral("regtest"));
+        QCOMPARE(cancelled.value("state").toString(), QStringLiteral("cancelled"));
+        QCOMPARE(cancelled.value("address").toString(), QString());
+        const QJsonObject failed = reservePick(false, {}, QStringLiteral("busy"), QStringLiteral("regtest"));
+        QCOMPARE(failed.value("state").toString(), QStringLiteral("failed"));
+        QCOMPARE(failed.value("error").toString(), QStringLiteral("busy"));
+    }
+
+    void a_subaddress_or_another_network_is_not_a_reserve() {
+        QJsonObject sub = obj("{\"address\":\"84ab\",\"wallet\":\"north\",\"network\":\"regtest\",\"addressIndex\":3}");
+        const QJsonObject s = reservePick(true, sub, QString(), QStringLiteral("regtest"));
+        QCOMPARE(s.value("state").toString(), QStringLiteral("failed"));
+        QVERIFY(s.value("error").toString().contains(QStringLiteral("primary address")));
+        QCOMPARE(s.value("address").toString(), QString());
+        sub.insert("addressIndex", 0);
+        const QJsonObject other = reservePick(true, sub, QString(), QStringLiteral("testnet"));
+        QCOMPARE(other.value("state").toString(), QStringLiteral("failed"));
+        QCOMPARE(other.value("error").toString(), QStringLiteral("north is on regtest; this bridge is on testnet"));
+        // An answer without an index cannot be told from a subaddress's; one without an address is no pick.
+        QCOMPARE(reservePick(true, obj("{\"address\":\"41jZ\",\"wallet\":\"n\"}"), QString(), QString()).value("state").toString(),
+                 QStringLiteral("failed"));
+        QCOMPARE(reservePick(true, obj("{\"wallet\":\"n\",\"addressIndex\":0}"), QString(), QString()).value("state").toString(),
+                 QStringLiteral("failed"));
+    }
+
     void the_wallet_must_be_the_open_one_on_the_network() {
         const QJsonObject ready = obj("{\"ok\":true,\"state\":\"syncing\",\"wallet\":\"reserve-north\",\"network\":\"regtest\"}");
         QCOMPARE(openProblem(ready, QStringLiteral("reserve-north"), QStringLiteral("regtest")), QString());

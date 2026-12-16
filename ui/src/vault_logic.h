@@ -35,6 +35,13 @@ QString termsJson(const Order &order);
 QJsonObject reserveWallets(const QJsonObject &status, const QJsonObject &wallets, const QJsonObject &receiveInfo,
                            const QString &network);
 
+// What monero.wallet.receive_address answered to the reserve's pick (`ok`, its `data` or its `error`),
+// for a bridge on `network`:
+//   { state: "ok" | "cancelled" | "failed", wallet, address, network, error }
+// The reserve is a wallet's primary address (index 0: its spend key signs for it, and the deposits it
+// is paid are scanned on it): a subaddress, or an address of another network, is refused in words.
+QJsonObject reservePick(bool ok, const QJsonObject &data, const QString &error, const QString &network);
+
 // Is `wallet` open and on `network`? "" if so, else why not.
 QString openProblem(const QJsonObject &status, const QString &wallet, const QString &network);
 
