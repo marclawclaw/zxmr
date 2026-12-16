@@ -158,36 +158,18 @@ Rectangle {
                 app: root
             }
 
-            // What is being read, on every page (the setup card says it itself under its buttons).
-            // One line in a slot of fixed height, kept whether or not a read is under way, so
-            // the page below never moves as reads come and go.
-            Item {
-                objectName: "readingSlot"
-                Layout.fillWidth: true
+            // A read that failed, on every page, when no banner says it. What is being read is not
+            // shown here (it came and went with every read): hover "Reading…" by the title for it.
+            ReadingLine {
+                objectName: "readingLine"
+                client: client
+                suppressed: setupCard.visible
+                reading: false
                 Layout.leftMargin: Theme.pageMargin(width)
                 Layout.rightMargin: Theme.pageMargin(width)
                 Layout.topMargin: Theme.spacing.medium
-                Layout.preferredHeight: lineProbe.implicitHeight
-                visible: !setupCard.visible
-
-                LogosText {
-                    id: lineProbe
-                    visible: false
-                    text: "X"
-                }
-
-                ReadingLine {
-                    objectName: "readingLine"
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    client: client
-                    suppressed: setupCard.visible
-                    wrapMode: Text.NoWrap
-                    elide: Text.ElideRight
-                    // The banner below says an error; this says a read that failed without one.
-                    failures: client.error === ""
-                }
+                // The banner below says an error; this says a read that failed without one.
+                failures: client.error === ""
             }
 
             // What the module's background jobs (a send to LEZ, a proof) are doing, on every page.

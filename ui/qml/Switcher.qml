@@ -73,6 +73,13 @@ Rectangle {
                 text: qsTr("Reading…")
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
+                // Hover for what is being read (the backend's words, read_logic.cpp).
+                HoverHandler { id: topLoadingTextHover }
+                LogosToolTip {
+                    objectName: "topLoadingTextTip"
+                    text: bar.client.readingText
+                    visible: topLoadingTextHover.hovered && text !== ""
+                }
             }
             LogosIconButton {
                 objectName: "topRefresh"
