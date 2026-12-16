@@ -40,7 +40,7 @@ Card {
     // What the words depend on: how far the push is, whether it waits to try again (after a call that got no
     // answer: `job.retry`), and whether its status is not being answered at all (`client.pushSilent`).
     readonly property string progress: JSON.stringify([job && job.total !== undefined ? job.total : null, job ? job.sent : null,
-                                                       job && job.retry ? job.retry.attempt : 0, client.pushSilent])
+                                                       job && job.retry ? job.retry.attempt : 0, client.pushSilent, client.autoRelay])
     onProgressChanged: if (client.pushing) askPushing()
     // A push already under way when the page opens (it outlives the view) is taken up.
     Component.onCompleted: client.readPush()
@@ -49,13 +49,17 @@ Card {
         const count = j && j.total !== null && j.total !== undefined ? Z.num(j.total) : 0
         const sent = j && j.sent !== undefined ? Z.num(j.sent) : null
         // The status is not answered: not "Pushing N headers…" on the strength of an old answer.
-        if (client.pushSilent) { askText({ stage: "silent" }); return }
+        if (client.pushSilent) { askText({ stage: "silent", autoRelay: client.autoRelay }); return }
         if (j && j.retry) {
             askText({ stage: "retrying", attempt: Z.num(j.retry.attempt), of: Z.num(j.retry.of), nextInMs: Z.num(j.retry.nextInMs),
-                      error: String(j.retry.error || ""), count: count, sent: sent === null ? 0 : sent })
+                      error: String(j.retry.error || ""), count: count, sent: sent === null ? 0 : sent, autoRelay: client.autoRelay })
             return
         }
-        askText({ stage: "pushing", count: count, sent: sent,
+        // The module's time left (at its pace of the last minute) and what the last answer made of it: the
+        // words, the rounding and the renewal every 10 s are zxmr_module's.
+        askText({ stage: "pushing", count: count, sent: sent, autoRelay: client.autoRelay,
+                  etaMs: client.fixtureMode || !j || j.etaMs === undefined || j.etaMs === null ? null : Z.num(j.etaMs),
+                  memo: card.pushText && card.pushText.memo ? card.pushText.memo : null,
                   elapsedMs: client.fixtureMode || !j || !j.elapsedMs ? 0 : Z.num(j.elapsedMs),
                   fraud: fraud !== null, windowMs: fraud ? client.attestationMs(fraud.challenge_window) : 0 })
     }
@@ -89,8 +93,10 @@ Card {
         : moneroHeight < 0 ? qsTr("Monero's tip is not read yet.")
         : missing === 0 ? qsTr("The attested tip is level with Monero: there is nothing to push.")
         : ""
-    // Why automatic pushing cannot be turned on now, or "": turning it off is always possible.
-    readonly property string autoBlocked: client.autoRelay || ready.ok ? "" : ready.text
+    // Why automatic pushing cannot be turned on now, or "": turning it off is always possible, and so is
+    // turning it on while a push runs (the stake was read when it began; a read that times out behind the
+    // push's transactions must not grey the switch): it takes over when the push is done.
+    readonly property string autoBlocked: client.autoRelay || client.pushing || ready.ok ? "" : ready.text
     // What the greyed controls point at: Stakes, or Settings for a missing account.
     readonly property string pointer: (blocked !== "" && !client.autoRelay && !client.pushing && !ready.ok && ready.action) || ""
 
@@ -263,6 +269,16 @@ Card {
             LogosText {
                 Layout.fillWidth: true
                 text: card.fraud ? (card.client.answers.texts.autoPush || "") : qsTr("Your node pushes each new Monero block.")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
+            // While a push runs: what the switch does now (zxmr_module's words).
+            LogosText {
+                objectName: "autoRelayNote"
+                Layout.fillWidth: true
+                visible: card.client.pushing && card.pushText !== null && !!card.pushText.auto
+                text: card.pushText && card.pushText.auto ? card.pushText.auto : ""
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap

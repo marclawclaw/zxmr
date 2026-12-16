@@ -2046,7 +2046,7 @@ Item {
             tryVerify(() => findChild(view, "pushProgress").visible, 1000)
             compare(findChild(view, "pushProgress").text, "5 of 12 header transactions sent.")
             verify(!findChild(view, "pushFinalNote").visible)
-            card.askText({ stage: "pushing", count: 1836, sent: 312, elapsedMs: 312000, fraud: true, windowMs: 3600000 })
+            card.askText({ stage: "pushing", count: 1836, sent: 312, etaMs: 1524000, elapsedMs: 312000, fraud: true, windowMs: 3600000 })
             tryVerify(() => findChild(view, "pushProgress").text === "312 of 1,836 header transactions sent, about 25 min left.", 2000)
             tryVerify(() => findChild(view, "pushFinalNote").visible, 1000)
             compare(findChild(view, "pushFinalNote").text, "Each header is final once its challenge window has passed, about 1 h after it is sent.")
@@ -3034,6 +3034,63 @@ Item {
             compare(cfg.autoRelay, true)
             compare(cfg.autoWatch, true)
             compare(cfg.attestation, view.client.attestationConfig.attestation)
+        }
+
+        // Automatic pushing can be switched on while a push runs (it takes over when the push is done); the
+        // line under the switch says so.
+        function test_auto_push_can_be_switched_during_a_push() {
+            const view = loaded(top.loadFixture())
+            view.show("headers")
+            const card = findChild(view, "pushCard")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
+            const sw = findChild(view, "autoRelaySwitch")
+            verify(!findChild(view, "autoRelayNote").visible, "no push: no line")
+            view.client.pushing = true
+            card.askText({ stage: "pushing", count: 12, sent: 5, autoRelay: false, etaMs: null, memo: null, elapsedMs: 0, fraud: false, windowMs: 0 })
+            tryVerify(() => findChild(view, "autoRelayNote").visible, 2000)
+            compare(findChild(view, "autoRelayNote").text, "Switch it on and your node takes over when this push is done.")
+            verify(sw.enabled, "a push running: the switch is free")
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            sw.toggle()
+            sw.toggled()
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.configure"), 2000)
+            compare(JSON.parse(calls.find(c => c[0] === "monero_attestation_module.configure")[1][0]).autoRelay, true)
+            view.client.pushing = false
+            verify(!findChild(view, "autoRelayNote").visible)
+        }
+
+        // A stake that is not read (a read behind the push's transactions timed out) does not grey the switch
+        // while a push runs; it does when nothing runs.
+        function test_auto_push_is_not_greyed_by_an_unread_stake_during_a_push() {
+            const view = loaded(fraudFixture())
+            view.show("headers")
+            const card = findChild(view, "pushCard")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090" && view.client.standing !== null, 2000)
+            const sw = findChild(view, "autoRelaySwitch")
+            verify(!sw.enabled, "not staked, nothing running: greyed out")
+            compare(card.autoBlocked, card.ready.text)
+            view.client.pushing = true
+            compare(card.autoBlocked, "")
+            tryVerify(() => sw.enabled, 2000)
+            view.client.pushing = false
+        }
+
+        // The switch is on already: the line says what happens, and that turning it off stops nothing.
+        function test_auto_push_on_during_a_push_takes_over_after_it() {
+            const f = top.loadFixture()
+            f.modules.monero_attestation_module.get_config.autoRelay = true
+            const view = loaded(f)
+            view.show("headers")
+            const card = findChild(view, "pushCard")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
+            view.client.pushing = true
+            card.askText({ stage: "pushing", count: 12, sent: 5, autoRelay: true, etaMs: null, memo: null, elapsedMs: 0, fraud: false, windowMs: 0 })
+            tryVerify(() => findChild(view, "autoRelayNote").visible, 2000)
+            compare(findChild(view, "autoRelayNote").text, "Takes over when this push is done: your node then pushes each new header itself.")
+            verify(findChild(view, "autoRelaySwitch").enabled)
+            verify(findChild(view, "autoRelaySwitch").checked)
+            view.client.pushing = false
         }
 
         // A busy module (its duties worker holds what the call needs): said
