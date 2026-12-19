@@ -37,19 +37,24 @@ pub const MIN: &str = "1000";
 /// `networks`, `wizardRatios` (`{ secure, liq, min }`, the texts a collateral row
 /// starts with) and `wizardParams` (`{ key: text }`: every parameter as a
 /// field starts with it, the market's defaults).
-pub fn meta() -> Value {
+pub fn meta(test: bool) -> Value {
     json!({
         "wizardSteps": STEPS,
         "networks": NETWORKS,
         "wizardRatios": { "secure": SECURE, "liq": LIQ, "min": MIN },
-        "wizardParams": default_param_texts(),
+        "wizardParams": default_param_texts(test),
     })
 }
 
-/// Every parameter as a field starts with it: `MarketParams`' defaults.
-pub fn default_param_texts() -> BTreeMap<String, String> {
-    let d = params::defaults();
-    params::groups().iter().flat_map(|(_, fs)| fs.iter()).map(|f| (f.key.to_owned(), params::input(f, &d))).collect()
+/// Every parameter as a field starts with it: `MarketParams`' defaults, with
+/// the short timelock where `test` ([`params::defaults`]).
+pub fn default_param_texts(test: bool) -> BTreeMap<String, String> {
+    let d = params::defaults(test);
+    params::groups()
+        .iter()
+        .flat_map(|(_, fs)| fs.iter())
+        .map(|f| (f.key.to_owned(), params::input(f, &d, test)))
+        .collect()
 }
 
 // ── A token choice ──────────────────────────────────────────────────────
@@ -437,12 +442,12 @@ fn step2(d: &Draft, ts: &[TokenState], env: &Env) -> Vec<Problem> {
             out.push(Problem::new(format!("min{}", r.id), format!("least collateral of collateral {n}"), message));
         }
     }
-    let mut p = params::defaults();
+    let mut p = params::defaults(env.is_test());
     let mut clean = true;
     for (_, fields) in params::groups() {
         for f in *fields {
             let text = d.params.get(f.key).map_or("", String::as_str);
-            let read = params::parse(f, text).and_then(|v| params::set(&mut p, f.key, v));
+            let read = params::parse(f, text, env.is_test()).and_then(|v| params::set(&mut p, f.key, v));
             if let Err(message) = read {
                 clean = false;
                 out.push(Problem::new(format!("p_{}", f.key), f.label.to_lowercase(), message));
@@ -618,13 +623,13 @@ fn approx_units(num: u128, den: u128, meta: Option<&TokenMeta>) -> String {
 
 fn min_stake_bps(d: &Draft) -> u128 {
     params::field("min_stake_bps")
-        .and_then(|f| params::parse(f, d.params.get("min_stake_bps").map_or("", String::as_str)).ok())
+        .and_then(|f| params::parse(f, d.params.get("min_stake_bps").map_or("", String::as_str), false).ok())
         .unwrap_or(0)
 }
 
 /// The text of a parameter's value, as it reads on a page.
 fn value_text(f: &params::Field, v: u128) -> Option<String> {
-    let mut p = params::defaults();
+    let mut p = params::defaults(false);
     params::set(&mut p, f.key, v).ok()?;
     Some(params::text(f, &p))
 }
@@ -637,9 +642,23 @@ fn minimum_text(r: &Row, t: &TokenState) -> String {
     }
 }
 
+/// What waiting out the timelock comes to for the market the draft opens, in
+/// words: the delay, the time a change then has to be executed, and that it
+/// expires after that. "" while the draft's timelock is not a time.
+fn timelock_note(d: &Draft, test: bool) -> String {
+    let typed = d.params.get("timelock").map_or("", String::as_str);
+    let Some(ms) = params::field("timelock").and_then(|f| params::parse(f, typed, test).ok()) else {
+        return String::new();
+    };
+    let t = fmt::duration(u64::try_from(ms).unwrap_or(u64::MAX));
+    format!(
+        "A later change to these rules waits out the timelock ({t}), can then be executed for {t} more, and expires, unexecuted, after that."
+    )
+}
+
 /// The rules of step 2 in words: each collateral's ratios, then each group
 /// of parameters.
-fn rules_summary(d: &Draft, ts: &[TokenState]) -> Vec<String> {
+fn rules_summary(d: &Draft, ts: &[TokenState], test: bool) -> Vec<String> {
     let mut out: Vec<String> = d
         .rows
         .iter()
@@ -661,8 +680,10 @@ fn rules_summary(d: &Draft, ts: &[TokenState]) -> Vec<String> {
             .iter()
             .map(|f| {
                 let typed = d.params.get(f.key).map_or("", String::as_str);
-                let shown =
-                    params::parse(f, typed).ok().and_then(|v| value_text(f, v)).unwrap_or_else(|| typed.to_owned());
+                let shown = params::parse(f, typed, test)
+                    .ok()
+                    .and_then(|v| value_text(f, v))
+                    .unwrap_or_else(|| typed.to_owned());
                 format!("{} {shown}", f.label)
             })
             .collect();
@@ -673,7 +694,7 @@ fn rules_summary(d: &Draft, ts: &[TokenState]) -> Vec<String> {
 
 /// The rules of step 2 as groups to lay out as a table: each collateral's
 /// ratios, then each group of parameters, as `{ title, rows: [ { label, value } ] }`.
-fn rules_groups(d: &Draft, ts: &[TokenState]) -> Vec<Value> {
+fn rules_groups(d: &Draft, ts: &[TokenState], test: bool) -> Vec<Value> {
     let row = |label: &str, value: String| json!({ "label": label, "value": value });
     let mut out: Vec<Value> = d
         .rows
@@ -700,8 +721,10 @@ fn rules_groups(d: &Draft, ts: &[TokenState]) -> Vec<Value> {
             .iter()
             .map(|f| {
                 let typed = d.params.get(f.key).map_or("", String::as_str);
-                let shown =
-                    params::parse(f, typed).ok().and_then(|v| value_text(f, v)).unwrap_or_else(|| typed.to_owned());
+                let shown = params::parse(f, typed, test)
+                    .ok()
+                    .and_then(|v| value_text(f, v))
+                    .unwrap_or_else(|| typed.to_owned());
                 row(f.label, shown)
             })
             .collect();
@@ -783,6 +806,7 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///   "suggestedStake": "" | "Suggested: about 8,240 LGO covers the minimum stake of 10% for the whole exposure cap.",
 ///   "stakeBalanceText": "" | "Your balance: 0.00004 LGO." [+ " That is more than you hold."],
 ///   "stakeOverBalance": false,
+///   "timelockNote": "" | "A later change to these rules waits out the timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that.",
 ///   "rulesSummary": [ "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
 ///                     "Fees and bonds: Curator fee 0%, …" ],
 ///   "rulesGroups": [ { "title": "Collateral 1 · LGO (native)",
@@ -932,8 +956,9 @@ pub fn build(request: &Value, env: &Env) -> Result<Value, String> {
         "suggestedStake": suggested_stake,
         "stakeBalanceText": balance_text,
         "stakeOverBalance": over,
-        "rulesSummary": rules_summary(&d, &ts),
-        "rulesGroups": rules_groups(&d, &ts),
+        "timelockNote": timelock_note(&d, env.is_test()),
+        "rulesSummary": rules_summary(&d, &ts, env.is_test()),
+        "rulesGroups": rules_groups(&d, &ts, env.is_test()),
         "plan": plan,
     }))
 }
@@ -1239,7 +1264,7 @@ mod tests {
 
     fn request(rows: Vec<Value>, stake: &str, cap: &str) -> Value {
         let stake_id = rows[0]["id"].clone();
-        let texts = default_param_texts();
+        let texts = default_param_texts(false);
         json!({ "draft": { "rows": rows, "stakeId": stake_id,
                            "att": { "program": "aa".repeat(32), "image": "bb".repeat(32), "network": "Mainnet" },
                            "params": texts, "stake": stake, "cap": cap },
@@ -1361,5 +1386,67 @@ mod tests {
         // A step with a problem: no plan.
         req["draft"]["stake"] = "".into();
         assert_eq!(build(&req, &e).unwrap()["plan"], Value::Null);
+    }
+
+    /// The wizard on `network`: the texts the form starts with, the answer for
+    /// them, and the SetParams the plan sends.
+    fn timelock_on(network: &str) -> (Value, Value, Value) {
+        let mut e = env();
+        e.network = network.to_owned();
+        let texts = default_param_texts(e.is_test());
+        let mut req = request(vec![checked(NATIVE_FEED, "native")], "412", "2");
+        req["draft"]["params"] = json!(texts);
+        req["plan"] = true.into();
+        req["choice"] = json!({ "program": "aa".repeat(32), "config": "cc".repeat(32), "image_id": "bb".repeat(32), "exposure_cap": 2_000_000_000_000u64 });
+        let a = build(&req, &e).unwrap();
+        let instruction: Value = serde_json::from_str(a["plan"]["instruction"].as_str().expect("a plan")).unwrap();
+        (json!(texts["timelock"]), a, instruction)
+    }
+
+    #[test]
+    fn a_market_on_a_test_network_starts_with_a_timelock_of_ten_minutes() {
+        for network in ["regtest", "stagenet", "testnet"] {
+            let (typed, a, ix) = timelock_on(network);
+            assert_eq!(typed, "10", "{network}");
+            assert_eq!(ix["params"]["timelock"], 600_000, "{network}");
+            assert_eq!(a["problems"], Value::Null);
+            let summary =
+                a["rulesSummary"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect::<Vec<_>>().join(" ");
+            assert!(summary.contains("Timelock 10 min"), "{network}: {summary}");
+            assert_eq!(
+                a["timelockNote"],
+                "A later change to these rules waits out the timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that.",
+                "{network}"
+            );
+            // The open plan says what the approvals wait, and that they expire.
+            let caveats = a["plan"]["caveats"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c.as_str().unwrap())
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert!(caveats.contains("an approval waits out the market's timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that"), "{caveats}");
+        }
+    }
+
+    #[test]
+    fn mainnet_and_an_unnamed_network_keep_seventy_two_hours() {
+        for network in ["mainnet", "Mainnet", ""] {
+            let (typed, a, ix) = timelock_on(network);
+            assert_eq!(typed, "3", "{network:?}");
+            assert_eq!(ix["params"]["timelock"], 259_200_000, "{network:?}");
+            assert!(a["timelockNote"].as_str().unwrap().contains("timelock (3 days)"), "{network:?}");
+        }
+        // The program's own defaults are what they were.
+        assert_eq!(zxmr_core::MarketParams::with_defaults(1000).timelock, 259_200_000);
+    }
+
+    #[test]
+    fn a_timelock_that_is_no_time_has_no_note() {
+        let e = env();
+        let mut req = request(vec![row(1, "")], "", "");
+        req["draft"]["params"]["timelock"] = "soon".into();
+        assert_eq!(build(&req, &e).unwrap()["timelockNote"], "");
     }
 }

@@ -214,10 +214,11 @@ pub fn view(records: &Records, market: u64, env: &Env) -> Result<Value, String> 
 }
 
 /// The answer of `curate_meta`: the parameters' labels and help, the wizard's
-/// steps and defaults. The same for every call.
-pub fn meta() -> Value {
-    let mut m = params::meta();
-    if let (Some(o), Value::Object(w)) = (m.as_object_mut(), wizard::meta()) {
+/// steps and defaults, for an app set to a test network or not (`test`): the
+/// timelock starts at 10 minutes, typed in minutes, on a test network.
+pub fn meta(test: bool) -> Value {
+    let mut m = params::meta(test);
+    if let (Some(o), Value::Object(w)) = (m.as_object_mut(), wizard::meta(test)) {
         o.extend(w);
     }
     m

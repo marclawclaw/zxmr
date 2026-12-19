@@ -332,10 +332,12 @@ LogosDialog {
             }
         }
         LogosText {
+            objectName: "wizStepText"
             Layout.fillWidth: true
             visible: wiz.step < 3
             text: wiz.step === 0 ? qsTr("You become the curator. Choose what the market takes as collateral, the feed that prices each collateral, and the attestation it trusts. Your entries are kept until you open the market or discard the draft.")
                 : wiz.step === 1 ? qsTr("Each collateral's ratios and the market's rates, fees and timings. They are prefilled with sensible defaults; the parameters can be changed later, on the timelock.")
+                  + (wiz.answer && wiz.answer.timelockNote ? " " + wiz.answer.timelockNote : "")
                 : qsTr("The first-loss stake you lock when the market opens, and the exposure cap of the attestation.")
             color: Theme.palette.textSecondary
             wrapMode: Text.Wrap

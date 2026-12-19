@@ -741,6 +741,13 @@ impl<B: Backends> Service<B> {
 
     // -- the curator's logic ------------------------------------------------------
 
+    /// The parameters' labels and the wizard's constants, for the network the
+    /// module is set to: a test network's market starts with a timelock of
+    /// 10 minutes, typed in minutes; mainnet's keeps 72 hours, in days.
+    pub fn curate_meta(&self) -> String {
+        ok(curate::meta(curate::params::is_test(&self.config().network)))
+    }
+
     pub fn curate_view(&self, market: u64, env_json: String) -> String {
         let run = || -> Result<Value> {
             let env = curate::model::Env::from_json(&env_json)?;

@@ -968,7 +968,7 @@ logic it runs.
   | `max_price_age` | 1 h | stale prices |
   | `liquidation_delay` | 1 h | one price print liquidating a vault |
   | `max_chain_lag` | 2 h | a stalled light client |
-  | `timelock` | 72 h | curator changes |
+  | `timelock` | 72 h (the program's default; the zxmr_module wizard prefills 10 minutes on regtest, stagenet and testnet, and 72 h on mainnet; the field is editable and a market keeps what it was opened with) | curator changes; one that is due expires, unexecuted, one further timelock later |
   | `max_spend_fee`, `min_amount` | 0.01 XMR, 0.001 XMR | reserve spends, dust |
 
   Parameters must also suit the market's source (`validate_for`, at

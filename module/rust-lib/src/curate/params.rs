@@ -155,7 +155,7 @@ static PERIODS: [Field; 11] = [
         "timelock",
         "Timelock",
         true,
-        "The delay before one of your changes takes effect, so holders and operators who disagree can leave first.",
+        "The delay before one of your changes takes effect, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that.",
     ),
 ];
 
@@ -301,14 +301,16 @@ fn decimal(whole: u128, frac: u128, width: usize) -> String {
     }
 }
 
-/// The value as a field starts with it: "0.1", "3", "0.001".
-pub fn input(f: &Field, p: &MarketParams) -> String {
+/// The value as a field starts with it: "0.1", "3", "0.001". `test`: the
+/// market is on a test network ([`is_test`]), where the timelock is typed in
+/// minutes.
+pub fn input(f: &Field, p: &MarketParams, test: bool) -> String {
     let v = value_of(f, p);
     match f.kind {
         Kind::Bps => decimal(u128::from(v / 100), u128::from(v % 100), 2),
         Kind::Time => {
             // Rounded half up to a millionth of the unit.
-            let unit = u128::from(fmt::unit_ms(f.days));
+            let unit = u128::from(unit_ms(f, test));
             let scaled = (u128::from(v) * 1_000_000 + unit / 2) / unit;
             decimal(scaled / 1_000_000, scaled % 1_000_000, 6)
         }
@@ -317,10 +319,30 @@ pub fn input(f: &Field, p: &MarketParams) -> String {
     }
 }
 
-/// What follows the field: "%", "days", "hours", "XMR", "".
-pub fn suffix(f: &Field) -> &'static str {
+/// Whether `network` (the app's, as the person knows it: `regtest`,
+/// `stagenet`, `testnet`, `mainnet`, or a market's `Mainnet`/`Stagenet`/
+/// `Testnet`) is a test network. What is not named is taken for mainnet: the
+/// longer, safer defaults.
+pub fn is_test(network: &str) -> bool {
+    matches!(network.trim().to_ascii_lowercase().as_str(), "regtest" | "stagenet" | "testnet")
+}
+
+/// The unit a time field is typed in, in milliseconds: hours, days where the
+/// field says so, and minutes for the timelock on a test network (where it
+/// starts at 10 minutes, which days could not write exactly).
+fn unit_ms(f: &Field, test: bool) -> u64 {
+    if test && f.key == "timelock" {
+        60_000
+    } else {
+        fmt::unit_ms(f.days)
+    }
+}
+
+/// What follows the field: "%", "days", "hours", "minutes", "XMR", "".
+pub fn suffix(f: &Field, test: bool) -> &'static str {
     match f.kind {
         Kind::Bps => "%",
+        Kind::Time if test && f.key == "timelock" => "minutes",
         Kind::Time if f.days => "days",
         Kind::Time => "hours",
         Kind::Xmr => "XMR",
@@ -339,7 +361,7 @@ fn plain_decimal(t: &str) -> Option<(&str, &str)> {
 }
 
 /// What a person typed as the parameter's value, or why not (in words).
-pub fn parse(f: &Field, text: &str) -> Result<u128, String> {
+pub fn parse(f: &Field, text: &str, test: bool) -> Result<u128, String> {
     let t: String = text.trim().chars().filter(|&c| c != ',').collect();
     let value = match f.kind {
         Kind::Xmr => {
@@ -352,8 +374,8 @@ pub fn parse(f: &Field, text: &str) -> Result<u128, String> {
             u128::from(b)
         }
         Kind::Time => {
-            let (whole, frac) = plain_decimal(&t).ok_or_else(|| format!("Not a number of {}.", suffix(f)))?;
-            let unit = u128::from(fmt::unit_ms(f.days));
+            let (whole, frac) = plain_decimal(&t).ok_or_else(|| format!("Not a number of {}.", suffix(f, test)))?;
+            let unit = u128::from(unit_ms(f, test));
             let whole: u128 = match whole.trim_start_matches('0') {
                 "" => 0,
                 w => w.parse().map_err(|_| "Too long.")?,
@@ -504,14 +526,26 @@ pub fn validate_on(p: &MarketParams, source: Option<&SourceHint>, network: Netwo
     })
 }
 
-/// `MarketParams::with_defaults(1000)`: a start for the form.
-pub fn defaults() -> MarketParams {
-    MarketParams::with_defaults(1000)
+/// How long a change waits on a test network (regtest, stagenet, testnet):
+/// ten minutes, so a market can be tried in a sitting. Mainnet keeps the
+/// program's own 72 hours.
+pub const TEST_TIMELOCK_MS: u64 = 10 * 60_000;
+
+/// `MarketParams::with_defaults(1000)`: a start for the form, with the timelock
+/// of [`TEST_TIMELOCK_MS`] where `test`. The program's own defaults are not
+/// touched: this is only what the form starts with, and every field stays
+/// editable.
+pub fn defaults(test: bool) -> MarketParams {
+    let mut p = MarketParams::with_defaults(1000);
+    if test {
+        p.timelock = TEST_TIMELOCK_MS;
+    }
+    p
 }
 
-/// `curate_meta`'s answer.
-pub fn meta() -> Value {
-    let d = defaults();
+/// `curate_meta`'s answer, for an app set to a test network or not.
+pub fn meta(test: bool) -> Value {
+    let d = defaults(test);
     let groups: Vec<Value> = groups()
         .iter()
         .map(|(group, items)| {
@@ -522,12 +556,12 @@ pub fn meta() -> Value {
                         "key": f.key,
                         "label": f.label,
                         "kind": f.kind.as_str(),
-                        "suffix": suffix(f),
+                        "suffix": suffix(f, test),
                         "help": f.help,
-                        "default": input(f, &d),
+                        "default": input(f, &d, test),
                     });
-                    if f.kind == Kind::Time && f.days {
-                        o["unit"] = json!("days");
+                    if f.kind == Kind::Time && (f.days || (test && f.key == "timelock")) {
+                        o["unit"] = json!(suffix(f, test));
                     }
                     o
                 })
@@ -553,7 +587,7 @@ mod tests {
 
     #[test]
     fn every_parameter_has_a_label_and_reads_back() {
-        let d = defaults();
+        let d = defaults(false);
         assert_eq!(fields().count(), 22);
         let mut p = d.clone();
         for field in fields() {
@@ -561,74 +595,77 @@ mod tests {
             let v = get(&d, field.key);
             set(&mut p, field.key, v).unwrap();
             // What a field starts with reads back as the same value.
-            assert_eq!(parse(field, &input(field, &d)), Ok(v), "{}", field.key);
+            assert_eq!(parse(field, &input(field, &d, false), false), Ok(v), "{}", field.key);
         }
         assert_eq!(p, d);
     }
 
     #[test]
     fn writes_values_as_the_pages_always_did() {
-        let d = defaults();
+        let d = defaults(false);
         assert_eq!(text(f("penalty_bps"), &d), "10%");
         assert_eq!(text(f("timelock"), &d), "3 days");
         assert_eq!(text(f("max_price_age"), &d), "1 h");
         assert_eq!(text(f("min_amount"), &d), "0.001 XMR");
         assert_eq!(text(f("max_spend_fee"), &d), "0.01 XMR");
         assert_eq!(text(f("min_confirmations"), &d), "30");
-        assert_eq!(input(f("penalty_bps"), &d), "10");
-        assert_eq!(input(f("curator_fee_bps"), &d), "0");
-        assert_eq!(input(f("deposit_period"), &d), "1");
-        assert_eq!(input(f("removal_notice"), &d), "4");
-        assert_eq!(input(f("payment_grace"), &d), "6");
-        assert_eq!(input(f("min_amount"), &d), "0.001");
-        assert_eq!(input(f("redemptions_per_period"), &d), "500");
+        assert_eq!(input(f("penalty_bps"), &d, false), "10");
+        assert_eq!(input(f("curator_fee_bps"), &d, false), "0");
+        assert_eq!(input(f("deposit_period"), &d, false), "1");
+        assert_eq!(input(f("removal_notice"), &d, false), "4");
+        assert_eq!(input(f("payment_grace"), &d, false), "6");
+        assert_eq!(input(f("min_amount"), &d, false), "0.001");
+        assert_eq!(input(f("redemptions_per_period"), &d, false), "500");
         let mut p = d;
         p.curator_fee_bps = 25;
         p.timelock = 36 * 3_600_000;
         p.max_spend_fee = 18_000_000_000_000_001;
-        assert_eq!(input(f("curator_fee_bps"), &p), "0.25");
-        assert_eq!(input(f("timelock"), &p), "1.5");
-        assert_eq!(input(f("max_spend_fee"), &p), "18,000.000000000001");
+        assert_eq!(input(f("curator_fee_bps"), &p, false), "0.25");
+        assert_eq!(input(f("timelock"), &p, false), "1.5");
+        assert_eq!(input(f("max_spend_fee"), &p, false), "18,000.000000000001");
         assert_eq!(text(f("max_spend_fee"), &p), "18,000 XMR");
-        assert_eq!(suffix(f("curator_fee_bps")), "%");
-        assert_eq!(suffix(f("timelock")), "days");
-        assert_eq!(suffix(f("max_price_age")), "hours");
-        assert_eq!(suffix(f("min_amount")), "XMR");
-        assert_eq!(suffix(f("min_confirmations")), "");
+        assert_eq!(suffix(f("curator_fee_bps"), false), "%");
+        assert_eq!(suffix(f("timelock"), false), "days");
+        assert_eq!(suffix(f("max_price_age"), false), "hours");
+        assert_eq!(suffix(f("min_amount"), false), "XMR");
+        assert_eq!(suffix(f("min_confirmations"), false), "");
     }
 
     #[test]
     fn reads_what_was_typed() {
-        assert_eq!(parse(f("curator_fee_bps"), "0.2"), Ok(20));
-        assert_eq!(parse(f("curator_fee_bps"), " 12 "), Ok(1200));
+        assert_eq!(parse(f("curator_fee_bps"), "0.2", false), Ok(20));
+        assert_eq!(parse(f("curator_fee_bps"), " 12 ", false), Ok(1200));
         assert_eq!(
-            parse(f("curator_fee_bps"), "abc"),
+            parse(f("curator_fee_bps"), "abc", false),
             Err("Not a percentage (up to 2 decimals, for example 0.25).".to_owned())
         );
-        assert!(parse(f("curator_fee_bps"), "0.123").is_err());
-        assert!(parse(f("curator_fee_bps"), "10001").is_err());
-        assert_eq!(parse(f("timelock"), "2.5"), Ok(216_000_000));
-        assert_eq!(parse(f("timelock"), "2.5.1"), Err("Not a number of days.".to_owned()));
-        assert_eq!(parse(f("max_price_age"), "x"), Err("Not a number of hours.".to_owned()));
-        assert_eq!(parse(f("max_price_age"), "0.5"), Ok(1_800_000));
-        assert_eq!(parse(f("max_price_age"), "1,5"), Ok(15 * 3_600_000));
-        assert_eq!(parse(f("timelock"), "100000000"), Err("Too long.".to_owned()));
-        assert_eq!(parse(f("timelock"), "99999999999999999999999999999999999999999"), Err("Too long.".to_owned()));
-        assert_eq!(parse(f("min_confirmations"), "60"), Ok(60));
-        assert_eq!(parse(f("min_confirmations"), "6.5"), Err("Not a whole number.".to_owned()));
-        assert_eq!(parse(f("min_confirmations"), ""), Err("Not a whole number.".to_owned()));
-        assert_eq!(parse(f("redemptions_per_period"), "4294967296"), Err("Too large.".to_owned()));
-        assert_eq!(parse(f("min_amount"), "0.002"), Ok(2_000_000_000));
-        assert_eq!(parse(f("max_spend_fee"), "18000.000000000001"), Ok(18_000_000_000_000_001));
-        assert_eq!(parse(f("max_spend_fee"), "x"), Err("Not an amount of XMR (up to 12 decimals).".to_owned()));
+        assert!(parse(f("curator_fee_bps"), "0.123", false).is_err());
+        assert!(parse(f("curator_fee_bps"), "10001", false).is_err());
+        assert_eq!(parse(f("timelock"), "2.5", false), Ok(216_000_000));
+        assert_eq!(parse(f("timelock"), "2.5.1", false), Err("Not a number of days.".to_owned()));
+        assert_eq!(parse(f("max_price_age"), "x", false), Err("Not a number of hours.".to_owned()));
+        assert_eq!(parse(f("max_price_age"), "0.5", false), Ok(1_800_000));
+        assert_eq!(parse(f("max_price_age"), "1,5", false), Ok(15 * 3_600_000));
+        assert_eq!(parse(f("timelock"), "100000000", false), Err("Too long.".to_owned()));
+        assert_eq!(
+            parse(f("timelock"), "99999999999999999999999999999999999999999", false),
+            Err("Too long.".to_owned())
+        );
+        assert_eq!(parse(f("min_confirmations"), "60", false), Ok(60));
+        assert_eq!(parse(f("min_confirmations"), "6.5", false), Err("Not a whole number.".to_owned()));
+        assert_eq!(parse(f("min_confirmations"), "", false), Err("Not a whole number.".to_owned()));
+        assert_eq!(parse(f("redemptions_per_period"), "4294967296", false), Err("Too large.".to_owned()));
+        assert_eq!(parse(f("min_amount"), "0.002", false), Ok(2_000_000_000));
+        assert_eq!(parse(f("max_spend_fee"), "18000.000000000001", false), Ok(18_000_000_000_000_001));
+        assert_eq!(parse(f("max_spend_fee"), "x", false), Err("Not an amount of XMR (up to 12 decimals).".to_owned()));
         // The longest period is 2^48 milliseconds, just over 78,187,493 hours.
-        assert_eq!(parse(f("max_chain_lag"), "78187493"), Ok(78_187_493 * 3_600_000));
-        assert_eq!(parse(f("max_chain_lag"), "78187494"), Err("Too long.".to_owned()));
+        assert_eq!(parse(f("max_chain_lag"), "78187493", false), Ok(78_187_493 * 3_600_000));
+        assert_eq!(parse(f("max_chain_lag"), "78187494", false), Err("Too long.".to_owned()));
     }
 
     #[test]
     fn set_refuses_what_does_not_fit() {
-        let mut p = defaults();
+        let mut p = defaults(false);
         assert!(set(&mut p, "penalty_bps", u128::from(u32::MAX) + 1).is_err());
         assert!(set(&mut p, "min_amount", u128::from(u64::MAX) + 1).is_err());
         assert!(set(&mut p, "nope", 1).is_err());
@@ -639,7 +676,7 @@ mod tests {
 
     #[test]
     fn refuses_what_the_program_refuses_in_words() {
-        let ok = defaults();
+        let ok = defaults(false);
         assert_eq!(validate(&ok, None), Ok(()));
         assert_eq!(validate(&ok, Some(&fork())), Ok(()));
         let with = |key: &str, v: u128| {
@@ -687,7 +724,7 @@ mod tests {
 
     #[test]
     fn meta_lists_every_parameter_with_its_start() {
-        let m = meta();
+        let m = meta(false);
         assert_eq!(m["maxCollaterals"], 16);
         let groups = m["params"].as_array().unwrap();
         let names: Vec<_> = groups.iter().map(|g| g["group"].as_str().unwrap()).collect();
@@ -707,5 +744,78 @@ mod tests {
         assert_eq!(find("min_confirmations")["kind"], "count");
         assert_eq!(find("timelock")["label"], "Timelock");
         assert_eq!(find("timelock")["default"], "3");
+    }
+
+    #[test]
+    fn a_test_networks_timelock_starts_at_ten_minutes_in_minutes() {
+        for network in ["regtest", "Regtest", "stagenet", "testnet", "Testnet", " testnet "] {
+            assert!(is_test(network), "{network}");
+        }
+        // Mainnet, and anything not named, keeps the program's own 72 hours.
+        for network in ["mainnet", "Mainnet", "", "somenet"] {
+            assert!(!is_test(network), "{network:?}");
+        }
+        let test = defaults(true);
+        let main = defaults(false);
+        assert_eq!(test.timelock, 600_000);
+        assert_eq!(main.timelock, 72 * 3_600_000);
+        assert_eq!(main, MarketParams::with_defaults(1000));
+        // Nothing else differs: only the timelock.
+        let mut same = test.clone();
+        same.timelock = main.timelock;
+        assert_eq!(same, main);
+        // It reads "10 min", is typed as 10 minutes, and comes back exact.
+        assert_eq!(text(f("timelock"), &test), "10 min");
+        assert_eq!(input(f("timelock"), &test, true), "10");
+        assert_eq!(suffix(f("timelock"), true), "minutes");
+        assert_eq!(parse(f("timelock"), "10", true), Ok(600_000));
+        assert_eq!(input(f("timelock"), &main, false), "3");
+        assert_eq!(suffix(f("timelock"), false), "days");
+        // The other times keep their hours.
+        assert_eq!(suffix(f("max_price_age"), true), "hours");
+        assert_eq!(input(f("deposit_period"), &test, true), "1");
+        // Minutes are exact for any whole minute and for a fraction of one.
+        for minutes in [1u64, 5, 10, 59, 60, 1_440, 4_320, 100_000] {
+            let mut p = test.clone();
+            p.timelock = minutes * 60_000;
+            let typed = input(f("timelock"), &p, true);
+            assert_eq!(typed, minutes.to_string());
+            assert_eq!(parse(f("timelock"), &typed, true), Ok(u128::from(minutes) * 60_000));
+        }
+        assert_eq!(parse(f("timelock"), "0.5", true), Ok(30_000));
+        assert_eq!(parse(f("timelock"), "x", true), Err("Not a number of minutes.".to_owned()));
+        assert_eq!(parse(f("timelock"), "100000000000", true), Err("Too long.".to_owned()));
+        // A market opened with 3 days reads and edits as 4320 minutes on a test network, and as 3 days on mainnet.
+        let mut three = test;
+        three.timelock = 72 * 3_600_000;
+        assert_eq!(text(f("timelock"), &three), "3 days");
+        assert_eq!(input(f("timelock"), &three, true), "4320");
+        assert_eq!(parse(f("timelock"), "4320", true), Ok(259_200_000));
+        assert_eq!(input(f("timelock"), &three, false), "3");
+        assert_eq!(parse(f("timelock"), "3", false), Ok(259_200_000));
+    }
+
+    #[test]
+    fn the_meta_follows_the_network() {
+        let timelock = |m: &Value| {
+            m["params"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|g| g["items"].as_array().unwrap().clone())
+                .find(|i| i["key"] == "timelock")
+                .unwrap()
+        };
+        let test = timelock(&meta(true));
+        assert_eq!(
+            (test["default"].as_str(), test["suffix"].as_str(), test["unit"].as_str()),
+            (Some("10"), Some("minutes"), Some("minutes"))
+        );
+        let main = timelock(&meta(false));
+        assert_eq!(
+            (main["default"].as_str(), main["suffix"].as_str(), main["unit"].as_str()),
+            (Some("3"), Some("days"), Some("days"))
+        );
+        assert!(test["help"].as_str().unwrap().contains("expires, unexecuted, one more timelock"));
     }
 }
