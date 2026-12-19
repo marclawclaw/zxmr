@@ -4765,6 +4765,34 @@ Item {
             tryVerify(() => !dlg.opened, 2000)
         }
 
+        // On a test network (the fixture's app is on regtest) the timelock is typed in minutes, exact: a
+        // market opened with 3 days reads 4320 minutes and takes 10 for ten minutes.
+        function test_the_timelock_is_typed_in_minutes_on_a_test_network() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            settled(page)
+            compare(page.view.params.timelock.text, "3 days")
+            compare(page.view.params.timelock.input, "4320")
+            compare(page.view.params.timelock.suffix, "minutes")
+            compare(page.view.params.max_price_age.suffix, "hours")
+            expand(page, "timelock")
+            const row = findChild(page, "param_timelock")
+            reveal(page, row)
+            mouseClick(row.editButton.button)
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            compare(dlg.field("value").text, "4320")
+            answered(dlg)
+            compare(findChild(dlg.contentItem, "formError").text, "That is the value now.")
+            dlg.field("value").text = "10"
+            tryVerify(() => dlg.nextButton.enabled, 3000)
+            mouseClick(dlg.nextButton)
+            compare(dlg.step, "confirm")
+            compare(JSON.parse(dlg.instruction).change.SetParams.timelock, 600000)
+            closeDialog(dlg)
+        }
+
         // A rise of the stake minimum applies at once, and the form says so.
         function test_raise_stake_minimum_applies_now() {
             const view = loaded(fixtureFor("curate"))
@@ -5345,7 +5373,7 @@ Item {
             compare(ix.collaterals[0].feed_program, view.client.oracle.program)
             compare(ix.collaterals[0].token, "0".repeat(64))
             compare(ix.attestation.config, "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc")
-            compare(ix.params.timelock, 259200000)
+            compare(ix.params.timelock, 600000)
             compare(ix.params.min_amount, 1000000000)
             verify(w.summaryItem.effectItem.text.indexOf("at once") > 0)
             // The token is named by the id the market takes: made first.
@@ -5623,6 +5651,27 @@ Item {
             closeDialog(w)
         }
 
+        // On a test network (the fixture's app is on regtest) a market starts with a timelock of 10 minutes,
+        // typed in minutes, and the step says what a later change goes through, expiry included.
+        function test_wizard_timelock_starts_at_ten_minutes_on_a_test_network() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened && w.draft !== null, 2000)
+            compare(view.client.curateMeta.wizardParams.timelock, "10")
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.canGoOn, 2000)
+            goNext(w)
+            compare(wz(view, "wiz_p_timelock").field.text, "10")
+            compare(wz(view, "wiz_p_timelock").suffix, "minutes")
+            compare(wz(view, "wiz_p_max_price_age").suffix, "hours")
+            const note = "A later change to these rules waits out the timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that."
+            tryVerify(() => wz(view, "wizStepText").text.indexOf(note) > 0, 2000)
+            closeDialog(w)
+        }
+
         // What was typed stays across Back and Next, and across closing and opening the wizard,
         // until the market is opened or the draft discarded.
         function test_wizard_draft_persists() {
@@ -5742,7 +5791,7 @@ Item {
             wz(view, "wiz_p_timelock").field.text = "soon"
             tryVerify(() => wz(view, "wiz_p_timelock").message !== "", 1000)
             tryVerify(() => /timelock/i.test(w.reasonItem.text), 1000)
-            wz(view, "wiz_p_timelock").field.text = "3"
+            wz(view, "wiz_p_timelock").field.text = "10"
             tryVerify(() => w.canGoOn, 1000)
             goNext(w)
             // A stake that is nothing, a cap that is not an amount.

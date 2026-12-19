@@ -30,7 +30,7 @@ CuratePage {
             intro: f.help + " " + qsTr("Now: %1.").arg(view.params[f.key].text) + " "
                    + (raising ? qsTr("Raising it applies at once; lowering it waits out the timelock (%1).").arg(Z.duration(market.params.timelock))
                               : qsTr("The change waits out the timelock (%1) before it takes effect.").arg(Z.duration(market.params.timelock))),
-            fields: [{ key: "value", label: f.label, suffix: f.suffix, value: view.params[f.key].input }],
+            fields: [{ key: "value", label: f.label, suffix: view.params[f.key].suffix, value: view.params[f.key].input }],
             request: v => page.planRequest("param", { key: f.key, text: v.value })
         })
     }

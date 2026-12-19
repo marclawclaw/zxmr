@@ -1411,7 +1411,7 @@ The defaults are `MarketParams::with_defaults(1000)` of the reference implementa
 | `max_chain_lag` | how far the attestation's tip may trail LEZ time before the chain counts as behind (see the [chain-lag rule](#the-chain-lag-rule)). MUST exceed normal timestamp lag | time | 2 h | `≤ 2^48` | curator | `SetParams` |
 | `liquidation_delay` | time between flagging an under-collateralised vault and liquidating it (the window is this to twice this); zero liquidates at once without a flag | time | 1 h | `≤ 2^48` | curator | `SetParams` |
 | `redemptions_per_period` | redemptions a vault must pay per `redemption_period`; beyond that they queue, each due `⌊redemption_period / redemptions_per_period⌋` after the previous | count | 500 | `≥ 1` | curator | `SetParams` |
-| `timelock` | delay before a curator's change takes effect; it expires after another `timelock`. SHOULD exceed a redemption and its justification | time | 72 h | `≤ 2^48` | curator | `SetParams` |
+| `timelock` | delay before a curator's change takes effect; it expires after another `timelock`. SHOULD exceed a redemption and its justification | time | 72 h (the program's default; zxmr_module's market wizard prefills 10 min on a test network, never in the program) | `≤ 2^48` | curator | `SetParams` |
 | `max_spend_fee` | the highest Monero fee a justified spend of reserve outputs may pay | piconero | 10^10 (0.01 XMR) | any `u64` | curator | `SetParams` |
 | `min_amount` | the smallest deposit, redemption or handover (a redemption or handover of everything that is left is exempt) | piconero | 10^9 (0.001 XMR) | `≥ 1` | curator | `SetParams` |
 

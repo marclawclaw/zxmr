@@ -122,7 +122,12 @@ their strings on the configured network. `u64`s stay numbers.
   output and `SettleJustification`, each under LEZ's cycle cap), `report_spend`.
   They answer at once with the job; `job_status(job)` has what they return.
 * The curator's logic (`src/curate/`), which the Curate pages only show: `curate_meta()`
-  (the parameters' labels, help and kinds and the wizard's constants),
+  (the parameters' labels, help and kinds and the wizard's constants, for the
+  network the module is set to: on regtest, stagenet and testnet the wizard
+  prefills a timelock of 10 minutes, typed in minutes, and on mainnet 72 hours,
+  in days; only the form's start, `MarketParams::with_defaults` is the program's
+  and unchanged; a change that is due expires one further timelock later, which
+  the wizard says),
   `curate_view(market, env)` (a market's parameters, pending changes, health,
   operators, duties, activity and fees, with their sentences),
   `curate_plan(action, market, args, env)` (a curator's instruction from the

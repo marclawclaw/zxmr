@@ -313,7 +313,8 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// help and kinds of a market's parameters (`params`: `[{ group, items:
     /// [{ key, label, kind, unit?, suffix, help, default }] }]`), the
     /// wizard's constants (`wizardSteps`, `networks`, `wizardRatios`) and
-    /// `maxCollaterals`. The same for every call.
+    /// `maxCollaterals`, for the network the module is set to (a test
+    /// network's timelock starts at 10 minutes and is typed in minutes).
     fn curate_meta(&self) -> String;
     /// One market's derived state for the curator's pages, from the records
     /// last read (`records`): parameter texts, pending changes in words,
@@ -1068,7 +1069,7 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn curate_meta(&self) -> String {
-        ok(crate::curate::meta())
+        self.svc.curate_meta()
     }
 
     fn curate_view(&self, market: u64, env_json: String) -> String {

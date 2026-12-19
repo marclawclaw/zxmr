@@ -540,6 +540,12 @@ impl Env {
         format.trim().to_owned()
     }
 
+    /// Whether the app is set to a test network (regtest, stagenet, testnet):
+    /// a new market starts with the short timelock there ([`super::params::defaults`]).
+    pub fn is_test(&self) -> bool {
+        super::params::is_test(&self.network)
+    }
+
     pub fn feeds(&self) -> &[Feed] {
         self.oracle.as_ref().map_or(&[], |o| &o.feeds)
     }

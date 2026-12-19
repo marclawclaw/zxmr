@@ -627,6 +627,15 @@ QtObject {
             client.curateMeta = m
         })
     }
+    // The module answers `curate_meta` for the network it is set to (a test network's timelock starts
+    // at 10 minutes, typed in minutes): read again, if it was read, when the network changes.
+    readonly property string metaNetwork: config.network || ""
+    onMetaNetworkChanged: {
+        const had = curateMetaAsked
+        curateMeta = null
+        curateMetaAsked = false
+        if (had) readCurateMeta()
+    }
     // The context every one of those calls takes with its question.
     readonly property var curateEnv: ({ now: now, names: names, meta: tokenMeta, oracle: oracle, account: account, network: config.network || "" })
 

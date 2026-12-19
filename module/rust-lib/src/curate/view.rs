@@ -90,13 +90,15 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
     let list = changes::pending(market, env.now);
     let now = env.now;
 
-    // Parameters, with what is pending on each.
+    // Parameters, with what is pending on each. The timelock is typed in minutes on a market of a test network.
+    let test = super::plans::market_is_test(market, env);
     let mut params_json = Map::new();
     for (_, fields) in params::groups() {
         for f in *fields {
             params_json.insert(
                 f.key.to_owned(),
-                json!({ "text": params::text(f, &market.params), "input": params::input(f, &market.params),
+                json!({ "text": params::text(f, &market.params), "input": params::input(f, &market.params, test),
+                        "suffix": params::suffix(f, test),
                         "pending": pending_param(market, &list, f, env) }),
             );
         }
@@ -418,5 +420,26 @@ mod tests {
             .unwrap()
             .iter()
             .all(|a| a["operator"] != "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c"));
+    }
+
+    #[test]
+    fn the_timelock_reads_and_edits_in_minutes_on_a_test_network() {
+        let (records, mut env) = setup();
+        // The market was opened with 3 days.
+        let main = build(&records, 1, &env).unwrap();
+        assert_eq!(main["params"]["timelock"]["text"], "3 days");
+        assert_eq!(
+            (main["params"]["timelock"]["input"].as_str(), main["params"]["timelock"]["suffix"].as_str()),
+            (Some("3"), Some("days"))
+        );
+        env.network = "regtest".to_owned();
+        let test = build(&records, 1, &env).unwrap();
+        assert_eq!(test["params"]["timelock"]["text"], "3 days");
+        assert_eq!(
+            (test["params"]["timelock"]["input"].as_str(), test["params"]["timelock"]["suffix"].as_str()),
+            (Some("4320"), Some("minutes"))
+        );
+        // Other times keep their hours.
+        assert_eq!(test["params"]["max_price_age"]["suffix"], "hours");
     }
 }
