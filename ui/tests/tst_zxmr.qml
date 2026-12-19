@@ -1349,27 +1349,27 @@ Item {
                 compare(c.hasRole(role), false, role)
                 if (role !== "oracle") compare(barOf(view, role).account, "", role)
             }
-            compare(findChild(barOf(view, "operator"), "selectAccount").text, "Select account in LEZ wallet")
+            compare(findChild(barOf(view, "operator"), "selectAccount").text, "Select account")
             compare(findChild(barOf(view, "operator"), "roleAccount").text, "no account chosen")
-            verify(findChild(barOf(view, "operator"), "roleNote").text.indexOf("greyed until you select an account in the LEZ wallet") > 0)
+            verify(findChild(barOf(view, "operator"), "roleNote").text.indexOf("greyed until you select an account") > 0)
             // Curate: opening a market is greyed with the reason; nothing is curated.
             view.show("curate")
             const page = findChild(view, "curateDashboardPage")
             const open = findChild(page, "openFirstMarket")
             compare(open.possible, false)
-            verify(open.reason.indexOf("Select the curator's account in the LEZ wallet first") === 0, open.reason)
+            verify(open.reason.indexOf("Select the curator's account first") === 0, open.reason)
             // Operate: no vault, and the way to open one is greyed.
             view.show("operate")
             const link = findChild(view, "openVaultLink")
             compare(link.enabled, false)
             const state = findChild(view, "noVaultState")
-            verify(state.message.indexOf("Select the operator's account in the LEZ wallet first") === 0, state.message)
+            verify(state.message.indexOf("Select the operator's account first") === 0, state.message)
             // Oracle: making a feed is greyed with the reason.
             view.show("oracle")
             compare(barOf(view, "oracle").account, "")
-            compare(findChild(barOf(view, "oracle"), "selectAccount").text, "Select account in LEZ wallet")
+            compare(findChild(barOf(view, "oracle"), "selectAccount").text, "Select account")
             const oracle = findChild(view, "oraclePage")
-            verify(oracle.postReason({}).indexOf("Select the oracle's account in the LEZ wallet first") === 0, oracle.postReason({}))
+            verify(oracle.postReason({}).indexOf("Select the oracle's account first") === 0, oracle.postReason({}))
         }
 
         // A change the module refuses (a relayer with a stake, say) says why and changes nothing.
@@ -2254,6 +2254,127 @@ Item {
             tryVerify(() => !view.client.pushing, 3000)
             compare(view.client.pushUnanswered, 0)
             verify(!view.client.pushSilent)
+        }
+
+        // What automatic pushing is doing, from push_status.autoRelay (v0.3.11), as a fixture's status.
+        function autoStatus(state, why, extra) {
+            const rest = Object.assign({}, extra || {})
+            delete rest.autoRelay
+            const auto = Object.assign({ enabled: true, state: state, why: why || null, reason: null, error: null, behind: null, failures: 0,
+                                         nextInMs: null, held: false, at: 1 }, (extra || {}).autoRelay || {})
+            return Object.assign({ job: 0, state: "idle", running: false, cancelling: false, total: null, sent: 0, remaining: 0, auto: false,
+                                   autoRelay: auto }, rest)
+        }
+        function autoView(fixture, status) {
+            fixture.modules.monero_attestation_module.get_config.autoRelay = true
+            fixture.modules.monero_attestation_module.push_status = status
+            const view = loaded(fixture)
+            view.show("headers")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
+            return view
+        }
+
+        // Automatic pushing that waits for the stake says so, and does not say the node pushes.
+        function test_automatic_pushing_waiting_for_a_stake() {
+            const view = autoView(fraudFixture(), autoStatus("waiting", "not_staked", { autoRelay: { reason: "the configured account is not staked on the attestation (call stake)" } }))
+            tryVerify(() => findChild(view, "autoRelayState").visible, 2000)
+            compare(findChild(view, "autoRelayState").text, "Waiting for your stake: your node pushes nothing until the account is staked. It starts by itself once it is.")
+            verify(findChild(view, "autoRelayLink").visible)
+            compare(findChild(view, "autoRelayLink").text, "Go to Stakes ›")
+            verify(findChild(view, "autoRelaySwitch").checked)
+            verify(!findChild(view, "pushProgress").visible)
+            verify(!view.client.pushing)
+            verify(findChild(view, "autoRelayState").text.indexOf("pushes each") < 0)
+            compare(findChild(view, "pushRowReason").text, "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.")
+        }
+
+        // Each thing automatic pushing can wait for, or fail on, in plain words with the way out where there is one.
+        function test_automatic_pushing_data() {
+            return [
+                { tag: "wallet", why: "wallet_closed", starts: "Your LEZ wallet is closed", link: "Open the LEZ Wallet app ›" },
+                { tag: "node", why: "node_unreachable", starts: "Your node cannot reach the Monero node", link: "Open Settings ›" },
+                { tag: "account", why: "no_account", starts: "No account to push as: select one at the top of this page.", link: "" },
+                { tag: "program", why: "program_refused", starts: "The attestation program failed its check", link: "Open Settings ›" },
+                { tag: "manual", why: "manual_push", starts: "A push you started is running", link: "" }
+            ]
+        }
+        function test_automatic_pushing(row) {
+            const view = autoView(top.loadFixture(), autoStatus("waiting", row.why))
+            tryVerify(() => findChild(view, "autoRelayState").visible, 2000)
+            verify(findChild(view, "autoRelayState").text.indexOf(row.starts) === 0, findChild(view, "autoRelayState").text)
+            compare(findChild(view, "autoRelayLink").visible, row.link !== "")
+            if (row.link !== "") compare(findChild(view, "autoRelayLink").text, row.link)
+        }
+
+        function test_automatic_pushing_level_relaying_and_failing() {
+            const view = autoView(top.loadFixture(), autoStatus("level"))
+            tryVerify(() => findChild(view, "autoRelayState").visible, 2000)
+            compare(findChild(view, "autoRelayState").text, "Level with Monero: your node pushes each new header as it is mined.")
+            view.client.pushStatus = autoStatus("relaying", null, { autoRelay: { behind: 12 } })
+            tryVerify(() => findChild(view, "autoRelayState").text === "Your node pushes the next headers, a batch at a time. 12 still to go.", 2000)
+            view.client.pushStatus = autoStatus("retrying", null, { autoRelay: { error: "lez_core: no answer within 60 s", failures: 2, nextInMs: 41500 } })
+            tryVerify(() => findChild(view, "autoRelayState").text.indexOf("The last try failed: LEZ (lez_core) did not answer. Trying again in 42 s.") === 0, 2000)
+            view.client.pushStatus = autoStatus("starting")
+            tryVerify(() => findChild(view, "autoRelayState").text.indexOf("Starting") === 0, 2000)
+        }
+
+        // Automatic pushing off says nothing, and a module that does not say gives no claim that the node pushes.
+        function test_automatic_pushing_off_and_unread() {
+            const off = loaded(top.loadFixture())
+            off.show("headers")
+            tryVerify(() => findChild(off, "pushHeightField").text === "3,412,090", 2000)
+            verify(!findChild(off, "autoRelayState").visible)
+            const f = top.loadFixture()
+            f.modules.monero_attestation_module.get_config.autoRelay = true
+            const view = loaded(f)
+            view.show("headers")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
+            tryVerify(() => findChild(view, "autoRelayState").visible, 2000)
+            compare(findChild(view, "autoRelayState").text, "Automatic pushing is on. What it is doing has not been read yet.")
+        }
+
+        // A catch-up of autoRelay's own is shown as a push is: progress, time left, Cancel, and what Cancel does.
+        function test_automatic_catch_up_shows_progress_and_cancel() {
+            const status = autoStatus("catching_up", null, { job: 4, state: "running", running: true, total: 1836, sent: 312, remaining: 1524, auto: true,
+                                                              autoRelay: { behind: 1524 } })
+            const view = autoView(top.loadFixture(), status)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push(m))
+            tryVerify(() => view.client.pushing, 2000)
+            verify(view.client.pushAuto)
+            tryVerify(() => findChild(view, "pushProgress").visible, 2000)
+            tryVerify(() => findChild(view, "pushProgress").text === "312 of 1,836 header transactions sent.", 2000)
+            compare(findChild(view, "pushButton").text, "Catching up…")
+            verify(!findChild(view, "pushButton").possible)
+            compare(findChild(view, "pushRowReason").text, "Your node is catching up on its own: Cancel that, or switch automatic pushing off, to push by hand.")
+            tryVerify(() => findChild(view, "pushCancelNote").visible, 2000)
+            verify(findChild(view, "pushCancelNote").text.indexOf("Automatic pushing stays on") >= 0)
+            verify(!findChild(view, "autoRelayNote").visible, "the switch's manual-push line is not about a catch-up")
+            tryVerify(() => findChild(view, "autoRelayState").text.indexOf("Catching up on its own") === 0, 2000)
+            const cancel = findChild(view, "pushCancelButton")
+            verify(cancel.possible)
+            cancel.clicked()
+            tryVerify(() => calls.indexOf("monero_attestation_module.push_cancel") >= 0, 2000)
+        }
+
+        // push_headers answering that the catch-up runs: that is the push; no second one, no error.
+        function test_push_headers_while_a_catch_up_runs_follows_it() {
+            const f = top.loadFixture()
+            f.modules.monero_attestation_module.push_headers = { error: "autoRelay is catching up on its own: its push is running (1,836 headers)" }
+            f.modules.monero_attestation_module.push_status = autoStatus("catching_up", null, { job: 4, state: "running", running: true, total: 1836, sent: 10, remaining: 1826, auto: true,
+                                                                                               autoRelay: { enabled: false } })
+            const view = loaded(f)
+            view.show("headers")
+            const card = findChild(view, "pushCard")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
+            view.client.pushing = false
+            card.pushTo(3412100)
+            tryVerify(() => findChild(view, "pushNotice").visible, 3000)
+            compare(findChild(view, "pushNotice").text, "Your node is already catching up on its own, so no second push was started. Its progress is shown here; Cancel stops it.")
+            verify(!findChild(view, "pushError").visible)
+            verify(view.client.pushing)
+            verify(view.client.pushAuto)
+            tryVerify(() => findChild(view, "pushProgress").text === "10 of 1,836 header transactions sent.", 2000)
         }
 
         // The tries spent: the push ends as failed, and the card says so in plain words, with what was sent.
@@ -3265,7 +3386,7 @@ Item {
             const view = loaded(f)
             view.show("headers")
             tryVerify(() => findChild(view, "pushRowReason").visible, 2000)
-            compare(findChild(view, "pushRowReason").text, "Automatic pushing is on: your node pushes the headers itself.")
+            compare(findChild(view, "pushRowReason").text, "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.")
             verify(!findChild(view, "pushButton").possible)
             verify(findChild(view, "autoRelaySwitch").checked)
         }
@@ -3487,11 +3608,11 @@ Item {
             f.modules.monero_attestation_module.get_config.account = ""
             const view = loaded(f)
             view.show("stakes")
-            compare(findChild(view, "readyPushText").text, "No account is chosen for the relayer: select one in the LEZ wallet, at the top of this page.")
+            compare(findChild(view, "readyPushText").text, "No account is chosen for the relayer: select one at the top of this page.")
             const bar = barOf(view, "relayer")
             verify(bar)
             compare(bar.account, "")
-            compare(findChild(bar, "selectAccount").text, "Select account in LEZ wallet")
+            compare(findChild(bar, "selectAccount").text, "Select account")
             verify(!findChild(view, "stakeButton").possible)
             // All three buttons wait for the same: said once, above them.
             verify(findChild(view, "stakeButtonReason").visible === false)
@@ -3995,11 +4116,16 @@ Item {
             // Not granted: granting is the next action, and the warning comes with it, once.
             compare(select.text, "Select another account")
             verify(!select.primary && grant.primary && grant.possible)
-            verify(/^Grant your node access to sign for this account: it proves the address is yours/.test(findChild(view, "grantWhy").text))
-            verify(/It never sends XMR: you pay redemptions yourself\.$/.test(findChild(view, "grantWhy").text))
-            compare(findChild(view, "grantNote").text, "Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
+            // Before the click it says which scope is asked for, and why it is that one.
+            verify(/^Asked for: duties only\. Your node proves the address is yours/.test(findChild(view, "grantWhy").text), findChild(view, "grantWhy").text)
+            verify(/It does not ask to send payouts: you pay each redemption yourself, and confirm it in the wallet app\.$/.test(findChild(view, "grantWhy").text))
+            compare(findChild(view, "grantNote").text, "Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only). The Monero wallet app opens the account itself and asks you once.")
             press(grant)
-            compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 1)
+            // The wallet app is asked for it, with the wallet, not sent to its front page.
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north"]])
+            compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 0)
+            verify(!grant.possible)
+            compare(grant.reason, "Waiting for you in the Monero wallet app.")
             // The grant is read again by itself while the person is in the wallet app: no button to read again.
             verify(findChild(view, "refreshWalletsButton") === null)
             verify(findChild(view, "openVaultPage").refresher.running)
@@ -4013,6 +4139,84 @@ Item {
             compare(grant.text, "Manage access in the Monero wallet app")
             verify(!grant.primary)
             tryVerify(() => !findChild(view, "openVaultPage").refresher.running, 1000)
+        }
+
+        // Every answer of the wallet app to "let my node use this wallet", in the backend's words: allowed (only when the
+        // status shows it), declined, refused, failed (checked first), and a wallet app without the intent.
+        function test_grant_answers_data() {
+            const asked = { wallet: "reserve-north", module: "zxmr_module", scope: "duties", purpose: "p", error: "", checked: false, canAsk: true, fallback: false, shown: null }
+            return [
+                { tag: "declined", state: Object.assign({}, asked, { state: "declined", checked: true, text: "You declined. Your node has no access to reserve-north, so it cannot sign for the reserve. Ask again whenever you want it." }),
+                  button: "Ask again", possible: true, check: false, bad: false },
+                { tag: "refused", state: Object.assign({}, asked, { state: "refused", error: "bad_request", text: "The wallet app refused the request (bad_request). Nothing was granted." }),
+                  button: "Ask again", possible: true, check: false, bad: true },
+                { tag: "failed, checked", state: Object.assign({}, asked, { state: "failed", error: "failed", checked: true, text: "The request failed: it gave no reason. The wallet app's status shows no access for your node, so nothing was granted. You can ask again." }),
+                  button: "Ask again", possible: true, check: true, bad: true },
+                { tag: "failed, status unread", state: Object.assign({}, asked, { state: "failed", error: "failed", canAsk: false, text: "The request failed: it gave no reason. The wallet app's status could not be read, so whether access was granted is not known. Check before asking again." }),
+                  button: "Ask again", possible: false, reason: "Check first whether the last request went through.", check: true, bad: true },
+                { tag: "unconfirmed", state: Object.assign({}, asked, { state: "unconfirmed", checked: true, text: "The wallet app said access was allowed, but its status does not show your node's access to reserve-north, so it is not counted. Check again in a moment." }),
+                  button: "Ask again", possible: true, check: true, bad: false },
+                { tag: "no such intent", state: Object.assign({}, asked, { state: "failed", error: "not_declared", checked: true, fallback: true, text: "The request failed: this Monero wallet app does not offer monero.wallet.automate (it needs the zxmr-intents-automate build). Nothing was granted." }),
+                  button: "Grant in the Monero wallet app", possible: true, check: true, bad: true, manual: true }
+            ]
+        }
+        function test_grant_answers(row) {
+            const { view, calls } = loadedRecording("approved", 1280, "operate/open", fx => {
+                picked(fx)
+                fx.calls.wallet_automation.grants = []
+            })
+            const grant = findChild(view, "grantAccessButton")
+            tryVerify(() => grant.possible, 1000)
+            view.client.backend.automateJson = JSON.stringify(row.state)
+            const text = findChild(view, "grantText")
+            tryVerify(() => view.client.automate !== null, 1000)
+            tryVerify(() => text.visible, 1000)
+            compare(text.text, row.state.text)
+            compare(grant.text, row.button)
+            compare(grant.possible, row.possible)
+            if (row.reason) compare(grant.reason, row.reason)
+            compare(findChild(view, "checkGrantButton").visible, row.check)
+            // Never "granted" on a refusal or a failure the status does not back.
+            verify(!/Your node may use/.test(text.text))
+            verify(!/^Manage/.test(grant.text))
+            if (row.check) {
+                press(findChild(view, "checkGrantButton"))
+                compare(calls.filter(c => c.m === "zxmr_ui.checkAutomation").map(c => c.a), [["reserve-north"]])
+            }
+            calls.length = 0
+            if (row.possible) {
+                press(grant)
+                compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, row.manual ? 1 : 0)
+                compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").length, row.manual ? 0 : 1)
+            }
+        }
+
+        // Access that the status shows is the only access called granted; then the button manages it.
+        function test_grant_shown_by_the_status_is_granted() {
+            const { view, calls } = loadedRecording("approved", 1280, "operate/open", fx => {
+                picked(fx)
+                fx.calls.wallet_automation.grants = []
+            })
+            const grant = findChild(view, "grantAccessButton")
+            tryVerify(() => grant.possible && grant.text === "Grant your node signing access", 1000)
+            press(grant)
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").length, 1)
+            tryVerify(() => view.client.automate !== null && view.client.automate.state === "asking", 1000)
+            compare(grant.reason, "Waiting for you in the Monero wallet app.")
+            verify(!findChild(view, "checkGrantButton").visible)
+            view.client.backend.automateJson = JSON.stringify({ wallet: "reserve-north", module: "zxmr_module", scope: "duties", state: "granted", checked: true, canAsk: true,
+                                                               shown: { scope: "duties", open: true }, text: "Your node may use reserve-north to do the reserve's duties (it sends no Monero), without your password. reserve-north is a hot wallet while this stands." })
+            tryVerify(() => grant.text === "Manage access in the Monero wallet app", 1000)
+            verify(!grant.primary)
+            compare(findChild(view, "grantText").text.indexOf("Your node may use reserve-north"), 0)
+            // The grant is read again by itself after an answer.
+            const before = calls.filter(c => c.m === "wallet_automation").length
+            view.client.backend.automateJson = JSON.stringify({ wallet: "reserve-north", state: "granted", checked: true, canAsk: true, text: "x" })
+            tryVerify(() => calls.filter(c => c.m === "wallet_automation").length > before, 2000)
+            calls.length = 0
+            press(grant)
+            compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 1)
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").length, 0)
         }
 
         // A pick the page cannot use says why, and picks nothing.
@@ -4043,8 +4247,10 @@ Item {
             const unlock = findChild(view, "unlockWalletButton"), grant = findChild(view, "grantAccessButton")
             tryVerify(() => unlock.visible, 1000)
             compare(unlock.text, "Open cold in the Monero wallet app")
-            verify(unlock.primary && !grant.primary && !grant.possible)
-            compare(grant.reason, "Open the account first.")
+            tryCompare(findChild(view, "grantNote"), "text", "Your node has access to this account, but the wallet is locked: unlock it in the Monero wallet app.")
+            verify(unlock.primary && !grant.primary)
+            // The wallet app opens the account itself when it is asked: no "open it first" before granting.
+            compare(grant.reason, "")
             tryCompare(findChild(view, "grantNote"), "text", "Your node has access to this account, but the wallet is locked: unlock it in the Monero wallet app.")
         }
 
@@ -4665,9 +4871,9 @@ Item {
                 { tag: "hot", a: null, hot: true, lead: "Your node does the reserve's duties on reserve-north, without your password.",
                   unavailable: false, button: "Revoke in the Monero wallet app" },
                 { tag: "not granted", a: { available: true, module: "zxmr_module", grants: [], wallet: null, error: "no grant" },
-                  hot: false, lead: "Not automated: duties need you.", unavailable: false, button: "Grant in the Monero wallet app" },
+                  hot: false, lead: "Not automated: duties need you.", unavailable: false, button: "Let your node use the reserve wallet" },
                 { tag: "no automation", a: { available: false, module: "zxmr_module", grants: [], wallet: null, error: "monero_wallet_backend: not loaded" },
-                  hot: false, lead: "Not automated: duties need you.", unavailable: true, button: "Grant in the Monero wallet app" },
+                  hot: false, lead: "Not automated: duties need you.", unavailable: true, button: "Let your node use the reserve wallet" },
                 { tag: "granted, closed", a: { available: true, module: "zxmr_module", wallet: null, error: "not open",
                                                grants: [{ wallet: "reserve-north", module: "zxmr_module", scope: "duties+payouts", grantedAt: 1, expiresAt: null, hot: true, open: false }] },
                   hot: true, lead: "Your node does the reserve's duties on reserve-north, without your password.",
@@ -4697,7 +4903,52 @@ Item {
             const manage = findChild(view, "manageWalletButton")
             compare(manage.text, row.button)
             press(manage)
+            if (row.hot) {
+                compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 1)
+            } else {
+                // Not granted: the wallet app is asked, for the wallet that holds a vault's reserve, in one review.
+                const asked = calls.filter(c => c.m === "zxmr_ui.automateReserve")
+                compare(asked.length, 1)
+                compare(asked[0].a[1], "regtest")
+                compare(asked[0].a[0].length, 95)
+                compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 0)
+                verify(!manage.possible, "waiting for the person in the wallet app")
+                compare(manage.reason, "Waiting for you in the Monero wallet app.")
+                verify(/^Asked for: duties only\./.test(findChild(view, "automationAsk").text))
+            }
+        }
+
+        // The Dashboard asks the same way, and says what the wallet app answered; a wallet it cannot name goes the manual way.
+        function test_dashboard_grant_answers() {
+            const f = top.loadFixture()
+            f.calls.get_config.account = f.personas.operate
+            f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null, error: "no grant" }
+            const view = loaded(f, 1280, "operate")
+            const calls = record(view)
+            const manage = findChild(view, "manageWalletButton")
+            tryVerify(() => findChild(view, "automationLead").visible, 1000)
+            compare(manage.text, "Let your node use the reserve wallet")
+            view.client.backend.automateJson = JSON.stringify({ wallet: "reserve-north", state: "failed", checked: false, canAsk: false, fallback: false,
+                text: "The request failed: it gave no reason. The wallet app's status could not be read, so whether access was granted is not known. Check before asking again." })
+            tryVerify(() => findChild(view, "automateText").visible, 1000)
+            compare(manage.text, "Ask again")
+            verify(!manage.possible)
+            compare(manage.reason, "Check first whether the last request went through.")
+            const check = findChild(view, "reserveCheckGrantButton")
+            verify(check.visible)
+            press(check)
+            compare(calls.filter(c => c.m === "zxmr_ui.checkAutomation").map(c => c.a), [["reserve-north"]])
+            // A reserve whose wallet is not known: the manual way, and why.
+            view.client.backend.automateJson = JSON.stringify({ wallet: "", state: "unknown_wallet", checked: false, canAsk: true, fallback: true,
+                text: "zXMR cannot tell which Monero wallet holds the reserve: open it in the Monero wallet app, or select it under Open a vault." })
+            tryVerify(() => manage.text === "Grant in the Monero wallet app", 1000)
+            verify(manage.possible)
+            press(manage)
             compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 1)
+            // Granted, as the status shows it: the card says so in its own words and offers to revoke.
+            view.client.backend.automateJson = JSON.stringify({ wallet: "reserve-north", state: "granted", checked: true, canAsk: true,
+                text: "Your node may use reserve-north to do the reserve's duties (it sends no Monero), without your password. reserve-north is a hot wallet while this stands." })
+            tryVerify(() => findChild(view, "automateText").text.indexOf("Your node may use reserve-north") === 0, 1000)
         }
 
         // Settings shows the chosen network's Monero node and sets it.

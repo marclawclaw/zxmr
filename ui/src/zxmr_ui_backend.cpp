@@ -1,5 +1,6 @@
 #include "zxmr_ui_backend.h"
 
+#include "grant_logic.h"
 #include "job_logic.h"
 #include "logos_sdk.h"
 #include "open_logic.h"
@@ -21,6 +22,7 @@ const QString kManage = QStringLiteral("monero.accounts.manage");
 const QString kReview = QStringLiteral("monero.wallet.review_send");
 const QString kTxKey = QStringLiteral("monero.wallet.tx_key");
 const QString kReceive = QStringLiteral("monero.wallet.receive_address");
+const QString kAutomate = QStringLiteral("monero.wallet.automate");
 
 // intents_module answers request/result at once; the person's answer comes with `settled`.
 constexpr int kIntentsCallMs = 10000;
@@ -423,6 +425,67 @@ void ZxmrUiBackend::manageWallets()
         setManageJson(compact(QJsonObject{{QStringLiteral("state"), ok ? QStringLiteral("ok") : QStringLiteral("failed")},
                                           {QStringLiteral("error"), error}}));
     });
+}
+
+// ── Letting zxmr_module use the reserve wallet ───────────────────────────
+//
+// monero.wallet.automate: the wallet app opens the wallet itself if it is closed (its password
+// prompt, in its own sheet), shows one review and the person allows or declines. zXMR never sees a
+// password and never grants anything itself. The scope asked is `duties` (src/grant_logic.h says
+// why), and whatever the answer, the wallet backend's own automation_status is read afterwards:
+// what is shown as granted is what that shows.
+
+void ZxmrUiBackend::automate(const QString &wallet)
+{
+    if (m_automating) return;
+    if (wallet.isEmpty()) {
+        setAutomateJson(compact(zxmrgrant::unknownWallet(QString())));
+        return;
+    }
+    if (!isContextReady()) {
+        setAutomateJson(compact(zxmrgrant::outcome(wallet, false, {}, QStringLiteral("unavailable"), false, {})));
+        return;
+    }
+    m_automating = true;
+    setAutomateJson(compact(zxmrgrant::asking(wallet)));
+    ask(kAutomate, zxmrgrant::request(wallet), [this, wallet](bool ok, const QJsonObject &data, const QString &error) {
+        m_automating = false;
+        // The status decides what is said, also after an ok: nothing is claimed that it does not show.
+        const QJsonObject status = parse(modules().monero_wallet_backend.automation_status());
+        setAutomateJson(compact(zxmrgrant::outcome(wallet, ok, data, error, !status.isEmpty(), status)));
+    });
+}
+
+void ZxmrUiBackend::automateWallet(QString wallet)
+{
+    automate(wallet);
+}
+
+void ZxmrUiBackend::automateReserve(QString address, QString network)
+{
+    if (m_automating) return;
+    if (!isContextReady()) {
+        setAutomateJson(compact(zxmrgrant::outcome(QString(), false, {}, QStringLiteral("unavailable"), false, {})));
+        return;
+    }
+    auto &b = modules().monero_wallet_backend;
+    const QJsonObject status = parse(b.wallet_status());
+    QJsonObject receive;
+    if (zxmrvault::openProblem(status, status.value(QStringLiteral("wallet")).toString(), network).isEmpty())
+        receive = parse(b.receive_info(0));
+    const QString wallet = zxmrgrant::walletOfReserve(zxmrvault::reserveWallets(status, parse(b.list_wallets()), receive, network), address);
+    if (wallet.isEmpty()) {
+        setAutomateJson(compact(zxmrgrant::unknownWallet(address)));
+        return;
+    }
+    automate(wallet);
+}
+
+void ZxmrUiBackend::checkAutomation(QString wallet)
+{
+    if (m_automating || wallet.isEmpty() || !isContextReady()) return;
+    const QJsonObject status = parse(modules().monero_wallet_backend.automation_status());
+    setAutomateJson(compact(zxmrgrant::checked(wallet, !status.isEmpty(), status)));
 }
 
 // ── Opening a vault ──────────────────────────────────────────────────────

@@ -172,7 +172,7 @@ QtObject {
     }
     // Why `role`'s actions are greyed for want of an account, or "".
     function roleReason(role) {
-        return hasRole(role) ? "" : qsTr("Select the %1's account in the LEZ wallet first: at the top of this page.").arg(roleName(role))
+        return hasRole(role) ? "" : qsTr("Select the %1's account first: at the top of this page.").arg(roleName(role))
     }
     function readRoles(then) {
         call("role_accounts", [], function (err, r) {
@@ -210,6 +210,11 @@ QtObject {
     readonly property var chosenAddress: Z.parseOr(backend && backendReady ? backend.addressJson : "", null)
     // monero.accounts.manage's answer.
     readonly property var walletApp: Z.parseOr(backend && backendReady ? backend.manageJson : "", null)
+    // Asking the Monero wallet app to let zxmr_module use the reserve wallet (zxmr_ui.rep: automateJson): the
+    // words and what may be done next are the backend's (src/grant_logic.h).
+    readonly property var automate: Z.parseOr(backend && backendReady ? backend.automateJson : "", null)
+    // What the module's own read shows as granted follows each answer.
+    onAutomateChanged: if (automate && automate.state !== "asking") readAutomation()
 
     // What is being read, said by the backend (read_logic.h; zxmr_ui.rep: readingJson):
     // { state: "idle" | "reading" | "failed", text, done, total, waitedSec, syncing }. The words
@@ -273,6 +278,11 @@ QtObject {
         function chooseAddress(label) { client.calling("zxmr_ui.chooseAddress", [label]); addressJson = JSON.stringify({ state: "asking" }) }
         function chooseReserve(network) { client.calling("zxmr_ui.chooseReserve", [network]); reservePickJson = JSON.stringify({ state: "asking" }) }
         function manageWallets() { client.calling("zxmr_ui.manageWallets", []); manageJson = JSON.stringify({ state: "asking" }) }
+        property string automateJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.automate
+                                      ? JSON.stringify(client.fixture.walletApp.automate) : ""
+        function automateWallet(wallet) { client.calling("zxmr_ui.automateWallet", [wallet]); automateJson = JSON.stringify({ state: "asking", wallet: wallet, canAsk: false, text: "" }) }
+        function automateReserve(address, network) { client.calling("zxmr_ui.automateReserve", [address, network]); automateJson = JSON.stringify({ state: "asking", wallet: "", canAsk: false, text: "" }) }
+        function checkAutomation(wallet) { client.calling("zxmr_ui.checkAutomation", [wallet]) }
         function listReserveWallets(network) { client.calling("zxmr_ui.listReserveWallets", [network]) }
         function unlockReserve(wallet, network) { client.calling("zxmr_ui.unlockReserve", [wallet, network]) }
         function openVault(order) { client.calling("zxmr_ui.openVault", [order]) }
@@ -394,6 +404,25 @@ QtObject {
     function manageWallets() {
         if (!backend || !backendReady) return false
         backend.manageWallets()
+        return true
+    }
+    // The person lets zxmr_module use the reserve wallet `wallet` (one review in the Monero wallet app, which
+    // opens the wallet itself if it is closed): `automate` answers. The scope and the words are the backend's.
+    function automateWallet(wallet) {
+        if (!backend || !backendReady) return false
+        backend.automateWallet(wallet)
+        return true
+    }
+    // The same for the wallet that holds the reserve address `address` (the backend finds it).
+    function automateReserve(address) {
+        if (!backend || !backendReady) return false
+        backend.automateReserve(address, config.network || "")
+        return true
+    }
+    // Read what the wallet app's automation status shows, after a failed or unconfirmed request.
+    function checkAutomation(wallet) {
+        if (!backend || !backendReady) return false
+        backend.checkAutomation(wallet)
         return true
     }
 
@@ -910,6 +939,10 @@ QtObject {
     // comes when it ends, `r` the heights pushed `{ from, to }` (claimed under FraudProof, submitted
     // under Unchecked), `err` its `lastError`. `pushCancel` stops it after the transaction in flight.
     property var pushStatus: null
+    // What the module says automatic pushing is doing (push_status's `autoRelay`, v0.3.11), null before it is
+    // read and from a module that does not say; and whether the push that runs is autoRelay's own catch-up.
+    readonly property var autoStatus: pushStatus && pushStatus.autoRelay ? pushStatus.autoRelay : null
+    readonly property bool pushAuto: pushing && pushStatus !== null && pushStatus.auto === true
     property var pushEnded: null
     property bool pushReading: false
     // The job this client started: a status of an older one (a read begun before the push did) is not its end.
@@ -932,6 +965,14 @@ QtObject {
         client.pushUnanswered = 0
         client.pushEnded = done
         callModule(attestationModule, "push_headers", [height], function (err, r) {
+            if (err && String(err).indexOf("catching up on its own") >= 0) {
+                // autoRelay's catch-up runs: that is the push, and this view follows it (no second push was started).
+                client.pushEnded = null
+                client.pushing = true
+                readPush()
+                done("auto: " + err, null)
+                return
+            }
             if (err) {
                 client.pushing = false
                 client.pushEnded = null

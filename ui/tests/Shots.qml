@@ -70,6 +70,9 @@ Window {
         { name: "operate-open", screen: "operate/open", persona: "approved", height: 1900 },
         { name: "operate-pending", screen: "operate", persona: "applicant", height: 800 },
         { name: "operate-manual", screen: "operate", persona: "operate", manual: true, height: 1500 },
+        { name: "operate-open-reserve-before", screen: "operate/open", persona: "approved", reserve: "before", height: 1900 },
+        { name: "operate-open-reserve-after", screen: "operate/open", persona: "approved", reserve: "after", height: 1900 },
+        { name: "operate-open-reserve-declined", screen: "operate/open", persona: "approved", reserve: "declined", height: 1900 },
         { name: "curate", screen: "curate", persona: "curate", height: 1500 },
         { name: "curate-parameters", screen: "curate/parameters", persona: "curate", height: 3600 },
         { name: "curate-balances", screen: "curate/balances", persona: "curate", height: 1500 },
@@ -82,6 +85,8 @@ Window {
         { name: "relay", screen: "headers", height: 2400 },
         { name: "relay-unset", screen: "headers", noAttestation: true, height: 700 },
         { name: "relay-headers-fraud", screen: "headers", fraud: true, height: 2400 },
+        { name: "relay-headers-waiting-stake", screen: "headers", fraud: true, auto: "waiting_stake", height: 2400 },
+        { name: "relay-headers-catching-up", screen: "headers", fraud: true, stake: "active", auto: "catching_up", height: 2400 },
         { name: "relay-disputes", screen: "disputes", fraud: true, height: 2100 },
         { name: "relay-disputes-devnet", screen: "disputes", height: 700 },
         { name: "relay-stakes", screen: "stakes", fraud: true, height: 1500 },
@@ -164,6 +169,34 @@ Window {
             since: f.now - 20 * 3600 * 1000 }
     }
 
+    // Automatic pushing as push_status (monero_attestation_module v0.3.11) says it: waiting for the stake, or a
+    // catch-up of its own under way.
+    function autoRelay(f, how) {
+        const att = f.modules.monero_attestation_module
+        att.get_config.autoRelay = true
+        const idle = { job: 0, state: "idle", running: false, cancelling: false, total: null, sent: 0, remaining: 0, auto: false }
+        const say = (state, why, extra) => Object.assign({ enabled: true, state: state, why: why || null, reason: null, error: null,
+                                                           behind: null, failures: 0, nextInMs: null, held: false, at: 1 }, extra || {})
+        if (how === "waiting_stake")
+            att.push_status = Object.assign(idle, { autoRelay: say("waiting", "not_staked") })
+        else
+            att.push_status = { job: 4, state: "running", running: true, cancelling: false, total: 1836, sent: 312, remaining: 1524, transactions: 312,
+                                failed: 0, auto: true, autoRelay: say("catching_up", null, { behind: 1524 }) }
+    }
+
+    // The reserve account's card: the wallet picked and not yet allowed, allowed (the status shows it), or declined.
+    function reserve(f, how) {
+        const w = f.walletApp.reserve.wallets.find(x => x.name === "reserve-north")
+        f.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
+        const asked = { wallet: w.name, module: "zxmr_module", scope: "duties", purpose: "p", error: "", checked: true, canAsk: true, fallback: false, shown: null }
+        if (how !== "after") f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null, error: "zxmr_module has no automation grant in monero_wallet_backend" }
+        if (how === "after")
+            f.walletApp.automate = Object.assign(asked, { state: "granted", shown: { scope: "duties", open: true },
+                text: "Your node may use reserve-north to do the reserve's duties (it sends no Monero), without your password. reserve-north is a hot wallet while this stands." })
+        if (how === "declined")
+            f.walletApp.automate = Object.assign(asked, { state: "declined", text: "You declined. Your node has no access to reserve-north, so it cannot sign for the reserve. Ask again whenever you want it." })
+    }
+
     function fixtureFor(s) {
         const f = JSON.parse(JSON.stringify(fixture))
         if (s.persona) f.calls.get_config.account = f.personas[s.persona]
@@ -175,6 +208,8 @@ Window {
         }
         if (s.fraud) fraudProof(f)
         if (s.stake) staked(f, s.stake)
+        if (s.auto) autoRelay(f, s.auto)
+        if (s.reserve) reserve(f, s.reserve)
         if (s.pay) f.walletApp = { pay: pays[s.pay] }
         if (s.manual) f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null,
                                                     error: "zxmr_module has no automation grant in monero_wallet_backend" }

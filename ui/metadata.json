@@ -22,7 +22,7 @@
     },
     {
       "name": "monero_attestation_module",
-      "version": "~0.3.7"
+      "version": "~0.3.11"
     },
     {
       "name": "monero_node_module",
@@ -43,6 +43,7 @@
     { "intent": "monero.wallet.review_send" },
     { "intent": "monero.wallet.tx_key" },
     { "intent": "monero.wallet.receive_address" },
+    { "intent": "monero.wallet.automate" },
     { "intent": "basecamp.apps.launch" }
   ],
   "codegen": {

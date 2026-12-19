@@ -184,7 +184,7 @@ pub fn view(env: &Value) -> Result<Value> {
     };
 
     let blocked = if account.is_empty() {
-        "Set your account in Settings first."
+        "Select the relayer's account first, at the top of this page."
     } else if env["walletClosed"].as_bool().unwrap_or(false) {
         "Open your LEZ wallet first: your account signs there."
     } else if env["programOk"].as_bool() == Some(false) {
@@ -204,7 +204,7 @@ pub fn view(env: &Value) -> Result<Value> {
             _ => "Your node's attestation module is older than v0.3.7: it always answers disputes on its own. Update it to choose.".to_owned(),
         },
         "why": if mode == "always" { "Your node's attestation module is older than v0.3.7: it always answers on its own." }
-               else if account.is_empty() { "Set your account in Settings first." } else { "" },
+               else if account.is_empty() { "Select the relayer's account first, at the top of this page." } else { "" },
         "confirmTitle": "Answer disputes automatically?",
         "confirmMessage": format!("From now on your node sends each move of a dispute from {who} on its own, while your LEZ wallet is unlocked, with no question asked: it defends your pushed headers when they are challenged, and plays the disputes you start. Each move is a LEZ transaction, and its fee comes out of that account. The account signs without you, so it is a hot wallet, and it holds the stake and the bonds that are at risk. If your node is stopped or the wallet is locked past a deadline ({window_text} for each move), the stake or the bond is lost. Turn it off to respond yourself."),
         "confirmButton": "Turn on",
@@ -401,7 +401,7 @@ mod tests {
         e["busy"] = json!(true);
         assert_eq!(view(&e).unwrap()["blocked"], "Waiting for the last transaction.");
         e["account"] = json!("");
-        assert!(view(&e).unwrap()["blocked"].as_str().unwrap().starts_with("Set your account"));
-        assert!(view(&e).unwrap()["toggle"]["why"].as_str().unwrap().starts_with("Set your account"));
+        assert!(view(&e).unwrap()["blocked"].as_str().unwrap().starts_with("Select the relayer"));
+        assert!(view(&e).unwrap()["toggle"]["why"].as_str().unwrap().starts_with("Select the relayer"));
     }
 }

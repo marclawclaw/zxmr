@@ -28,6 +28,7 @@ Card {
     readonly property int missing: attested >= 0 && moneroHeight >= 0 ? Math.max(0, moneroHeight - attested) : 0
     readonly property string account: client.attestationConfig.account || ""
     property string error: ""
+    property string notice: ""
     property string done: ""
     readonly property var ready: client.pushReady
     // A push under way is the module's job (`push_status`, which the client reads every 2 s): how many
@@ -40,40 +41,47 @@ Card {
     // What the words depend on: how far the push is, whether it waits to try again (after a call that got no
     // answer: `job.retry`), and whether its status is not being answered at all (`client.pushSilent`).
     readonly property string progress: JSON.stringify([job && job.total !== undefined ? job.total : null, job ? job.sent : null,
-                                                       job && job.retry ? job.retry.attempt : 0, client.pushSilent, client.autoRelay])
+                                                       job && job.retry ? job.retry.attempt : 0, client.pushSilent, client.autoRelay,
+                                                       client.pushAuto])
     onProgressChanged: if (client.pushing) askPushing()
-    // A push already under way when the page opens (it outlives the view) is taken up.
-    Component.onCompleted: client.readPush()
+    // A push already under way when the page opens (it outlives the view) is taken up (Component.onCompleted, below).
     function askPushing() {
         const j = card.job
         const count = j && j.total !== null && j.total !== undefined ? Z.num(j.total) : 0
         const sent = j && j.sent !== undefined ? Z.num(j.sent) : null
         // The status is not answered: not "Pushing N headers…" on the strength of an old answer.
-        if (client.pushSilent) { askText({ stage: "silent", autoRelay: client.autoRelay }); return }
+        if (client.pushSilent) { askText(withAuto({ stage: "silent", autoRelay: client.autoRelay })); return }
         if (j && j.retry) {
-            askText({ stage: "retrying", attempt: Z.num(j.retry.attempt), of: Z.num(j.retry.of), nextInMs: Z.num(j.retry.nextInMs),
-                      error: String(j.retry.error || ""), count: count, sent: sent === null ? 0 : sent, autoRelay: client.autoRelay })
+            askText(withAuto({ stage: "retrying", attempt: Z.num(j.retry.attempt), of: Z.num(j.retry.of), nextInMs: Z.num(j.retry.nextInMs),
+                              error: String(j.retry.error || ""), count: count, sent: sent === null ? 0 : sent, autoRelay: client.autoRelay }))
             return
         }
         // The module's time left (at its pace of the last minute) and what the last answer made of it: the
         // words, the rounding and the renewal every 10 s are zxmr_module's.
-        askText({ stage: "pushing", count: count, sent: sent, autoRelay: client.autoRelay,
-                  etaMs: client.fixtureMode || !j || j.etaMs === undefined || j.etaMs === null ? null : Z.num(j.etaMs),
-                  memo: card.pushText && card.pushText.memo ? card.pushText.memo : null,
-                  elapsedMs: client.fixtureMode || !j || !j.elapsedMs ? 0 : Z.num(j.elapsedMs),
-                  fraud: fraud !== null, windowMs: fraud ? client.attestationMs(fraud.challenge_window) : 0 })
+        askText(withAuto({ stage: "pushing", count: count, sent: sent, autoRelay: client.autoRelay,
+                          etaMs: client.fixtureMode || !j || j.etaMs === undefined || j.etaMs === null ? null : Z.num(j.etaMs),
+                          memo: card.pushText && card.pushText.memo ? card.pushText.memo : null,
+                          elapsedMs: client.fixtureMode || !j || !j.elapsedMs ? 0 : Z.num(j.elapsedMs),
+                          fraud: fraud !== null, windowMs: fraud ? client.attestationMs(fraud.challenge_window) : 0 }))
     }
     // The last push failed (the tries spent, or a refusal) and nothing here started it, or the view was away:
     // its words, once, until another push begins.
+    // An automatic catch-up that failed says so in the line under the switch (what failed and when it tries again).
     readonly property bool lastFailed: job !== null && job.state === "failed" && !client.pushing
+                                       && !(job.auto === true && client.autoRelay)
     property string failedText: ""
     onLastFailedChanged: {
         failedText = ""
         if (lastFailed) askFailed(String(job.lastError || ""), job.total, job.sent, function (t) { if (card.lastFailed) card.failedText = t })
     }
+    // The push that runs is autoRelay's own catch-up: its words say so (the key is left out otherwise).
+    function withAuto(env) {
+        if (job !== null && job.auto === true) env.autoJob = true
+        return env
+    }
     function askFailed(error, total, sent, then) {
-        askText({ stage: "failed", error: error, count: total !== null && total !== undefined ? Z.num(total) : 0,
-                  sent: sent !== undefined && sent !== null ? Z.num(sent) : 0 },
+        askText(withAuto({ stage: "failed", error: error, count: total !== null && total !== undefined ? Z.num(total) : 0,
+                           sent: sent !== undefined && sent !== null ? Z.num(sent) : 0 }),
                 function (t) { then(t ? t.line : Z.busyText(error)) })
     }
     // The Stakes page, when staking is what is missing.
@@ -86,9 +94,22 @@ Card {
     subtitle: fraud ? qsTr("Your node puts Monero's headers on LEZ as your account; your stake stands behind each one until it is final.")
                     : qsTr("Your node puts Monero's headers on LEZ as your account.")
 
+    // What automatic pushing is doing (push_status's `autoRelay`, in zxmr_module's words, headers_push_text's stage
+    // "auto"): the line under the switch, its tone, and where to go about what it waits for. Asked again whenever
+    // what the module says changes; never "pushing" on the strength of the switch alone.
+    property var autoText: null
+    readonly property string autoSignature: JSON.stringify([client.autoRelay, client.autoStatus])
+    onAutoSignatureChanged: askAuto()
+    Component.onCompleted: { client.readPush(); askAuto() }
+    function askAuto() {
+        if (!client.autoRelay && !(client.autoStatus && client.autoStatus.why === "stopping")) { card.autoText = null; return }
+        const env = { stage: "auto", enabled: client.autoRelay, autoRelay: client.autoStatus, fraud: fraud !== null }
+        client.call("headers_push_text", [JSON.stringify(env)], function (err, t) { card.autoText = err ? null : t })
+    }
     // Why pushing by hand is not offered now, or "".
-    readonly property string blocked: client.pushing ? qsTr("Your node is pushing the headers: this is free again when it is done.")
-        : client.autoRelay ? qsTr("Automatic pushing is on: your node pushes the headers itself.")
+    readonly property string blocked: client.pushAuto && client.autoRelay && autoText && autoText.blocked ? autoText.blocked
+        : client.pushing ? qsTr("Your node is pushing the headers: this is free again when it is done.")
+        : client.autoRelay ? (autoText && autoText.blocked ? autoText.blocked : qsTr("Automatic pushing is on: your node pushes the headers itself."))
         : !ready.ok ? ready.text
         : moneroHeight < 0 ? qsTr("Monero's tip is not read yet.")
         : missing === 0 ? qsTr("The attested tip is level with Monero: there is nothing to push.")
@@ -110,6 +131,7 @@ Card {
 
     function push() {
         card.error = ""
+        card.notice = ""
         card.failedText = ""
         card.done = ""
         const to = parseInt(heightField.text.replace(/,/g, ""), 10)
@@ -124,6 +146,11 @@ Card {
         askPushing()
         client.pushHeaders(to, function (err, r) {
             card.pushText = null
+            if (String(err).indexOf("auto:") === 0) {
+                // autoRelay's catch-up was running: no push of this view's own began; its progress is shown.
+                askText({ stage: "refused", error: String(err) }, function (t) { card.notice = t ? t.line : "" })
+                return
+            }
             if (String(err).indexOf("busy:") === 0) { card.error = Z.busyText(err); return }
             if (err) {
                 const j = client.pushStatus
@@ -223,6 +250,24 @@ Card {
             onClicked: card.client.pushCancel()
         }
     }
+    // What Cancel does to the push that runs: for a catch-up of autoRelay's own, that automatic pushing stays on.
+    LogosText {
+        objectName: "pushCancelNote"
+        Layout.fillWidth: true
+        visible: card.client.pushing && card.pushText !== null && !!card.pushText.cancel
+        text: card.pushText && card.pushText.cancel ? card.pushText.cancel : ""
+        color: Theme.palette.textTertiary
+        font.pixelSize: Theme.typography.secondaryText
+        wrapMode: Text.Wrap
+    }
+    LogosText {
+        objectName: "pushNotice"
+        Layout.fillWidth: true
+        visible: card.notice !== "" && card.client.pushing
+        text: card.notice
+        color: Theme.palette.textSecondary
+        wrapMode: Text.Wrap
+    }
 
     // While it pushes: how many header transactions are sent, and about how long is left; and, apart,
     // when the headers become final.
@@ -250,6 +295,15 @@ Card {
         repeat: true
         running: !card.client.fixtureMode && card.client.pushing
         onTriggered: card.askPushing()
+    }
+    // Automatic pushing says what it is doing (push_status, from the module's memory) and may start a catch-up
+    // at any time: read it every 5 s while it is on and nothing else reads it (a push's own read does).
+    Timer {
+        objectName: "autoStatusTimer"
+        interval: 5000
+        repeat: true
+        running: !card.client.fixtureMode && card.visible && card.client.autoRelay && !card.client.pushing
+        onTriggered: card.client.readPush()
     }
 
     RowLayout {
@@ -282,6 +336,27 @@ Card {
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
+            }
+            // What automatic pushing is doing now, from the module (push_status.autoRelay), and the way out of what it waits for.
+            LogosText {
+                objectName: "autoRelayState"
+                Layout.fillWidth: true
+                visible: card.client.autoRelay && card.autoText !== null && card.autoText.line !== ""
+                text: card.autoText ? card.autoText.line : ""
+                color: !card.autoText ? Theme.palette.textSecondary
+                     : card.autoText.tone === "bad" ? Theme.palette.error
+                     : card.autoText.tone === "ok" ? Theme.palette.success
+                     : card.autoText.tone === "wait" ? Theme.palette.warning : Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
+            LogosLink {
+                objectName: "autoRelayLink"
+                visible: card.client.autoRelay && card.autoText !== null && ["stakes", "settings", "wallet"].indexOf(card.autoText.action) >= 0
+                text: !card.autoText ? "" : card.autoText.action === "stakes" ? qsTr("Go to Stakes ›")
+                      : card.autoText.action === "settings" ? qsTr("Open Settings ›") : qsTr("Open the LEZ Wallet app ›")
+                onActivated: card.autoText.action === "stakes" ? card.stakesRequested()
+                           : card.autoText.action === "settings" ? card.settingsRequested() : card.client.openLezWallet()
             }
             // Only when it differs from the reason written above the button.
             Reason {

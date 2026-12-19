@@ -432,15 +432,31 @@ fn auto_line(env: &Value) -> &'static str {
 /// but not including `to`), fraud (a fraud-proof attestation: its headers wait
 /// out a challenge window), windowMs, attempt and of (retrying: the try that failed and the tries
 /// there are), nextInMs (retrying: the pause left), error (retrying and failed: the module's
-/// reason) }`. `silent`: the view's reads of the push's status have stopped being answered. Answer:
-/// `{ button, line, note, auto, memo }`: the
+/// reason), autoJob (the push is `autoRelay`'s own catch-up: `push_status.auto`) }`. `silent`: the view's
+/// reads of the push's status have stopped being answered. Two more stages say what `autoRelay`
+/// is doing when no push is the thing to say: `auto` (env `{ autoRelay: push_status's autoRelay
+/// (null if not read), enabled: the config's switch, fraud }`: answer `{ line, tone: ok | info | wait | bad,
+/// action: stakes | settings | account | wallet | "", blocked }`) and `refused` (env `{ error }`: what
+/// push_headers answered while a catch-up runs). Answer of the push stages:
+/// `{ button, line, note, auto, cancel, memo }`: the
 /// push button's words, the line under it (how many are sent, about how long
 /// is left, no time until the module has a pace to give, and a time that is
 /// renewed every 10 s, rounded) and, apart, when they become final; `auto`, the line
-/// under the automatic-push switch while the push runs; `memo`, for the next call.
+/// under the automatic-push switch while the push runs; `cancel`, what Cancel does to it; `memo`,
+/// for the next call.
 pub fn push_text(env: &Value) -> Result<Value> {
     let fraud = env["fraud"].as_bool().unwrap_or(false);
+    let auto_job = env["autoJob"].as_bool().unwrap_or(false);
     match env["stage"].as_str().unwrap_or("") {
+        "auto" => Ok(auto_text(env)),
+        "refused" => {
+            let line = if env["error"].as_str().unwrap_or("").contains("catching up on its own") {
+                "Your node is already catching up on its own, so no second push was started. Its progress is shown here; Cancel stops it."
+            } else {
+                ""
+            };
+            Ok(json!({ "line": line }))
+        }
         "pushing" => {
             let count = whole(&env["count"]);
             let mut memo = Value::Null;
@@ -474,10 +490,11 @@ pub fn push_text(env: &Value) -> Result<Value> {
                 String::new()
             };
             Ok(json!({
-                "button": format!("Pushing {what}\u{2026}"),
+                "button": if auto_job { "Catching up\u{2026}".to_owned() } else { format!("Pushing {what}\u{2026}") },
                 "line": line,
                 "note": note,
-                "auto": auto_line(env),
+                "auto": if auto_job { "" } else { auto_line(env) },
+                "cancel": cancel_line(auto_job),
                 "memo": memo,
             }))
         }
@@ -495,14 +512,16 @@ pub fn push_text(env: &Value) -> Result<Value> {
                     capital(&push_failure_reason(env["error"].as_str().unwrap_or("")))
                 ),
                 "note": "",
-                "auto": auto_line(env),
+                "auto": if auto_job { "" } else { auto_line(env) },
+                "cancel": cancel_line(auto_job),
             }))
         }
         "silent" => Ok(json!({
             "button": "Waiting for your node\u{2026}",
             "line": "The attestation module isn't answering. The push may still be running; this view asks again every few seconds.",
             "note": "",
-            "auto": auto_line(env),
+            "auto": if auto_job { "" } else { auto_line(env) },
+            "cancel": cancel_line(auto_job),
         })),
         "failed" => {
             let (count, sent) = (whole(&env["count"]), whole(&env["sent"]));
@@ -512,7 +531,11 @@ pub fn push_text(env: &Value) -> Result<Value> {
                 String::new()
             };
             let reason = push_failure_reason(env["error"].as_str().unwrap_or(""));
-            let line = if sent > 0 || count > 0 {
+            let line = if auto_job {
+                format!(
+                    "The automatic catch-up stopped{progress}: {reason}. What was sent stays sent; your node tries again by itself, after a pause."
+                )
+            } else if sent > 0 || count > 0 {
                 format!("The push stopped{progress}: {reason}. What was sent stays sent; push again when it is back.")
             } else {
                 format!("The push did not start: {reason}.")
@@ -538,7 +561,124 @@ pub fn push_text(env: &Value) -> Result<Value> {
             };
             Ok(json!({ "button": "", "line": line, "note": "" }))
         }
-        other => Err(format!("stage: pushing, retrying, silent, failed or done, not {other}")),
+        other => Err(format!("stage: pushing, retrying, silent, failed, done, auto or refused, not {other}")),
+    }
+}
+
+/// What Cancel does to the push that runs: a push by hand stops after the transaction in flight; an
+/// automatic catch-up too, and `autoRelay` then claims a batch each pass until it is switched off and on.
+fn cancel_line(auto_job: bool) -> &'static str {
+    if auto_job {
+        "Cancel stops this catch-up after the transaction in flight; what was sent stays sent. Automatic pushing stays on, and your node then pushes one batch about every 20 s (slower than a catch-up) until you switch it off and on."
+    } else {
+        "Cancel stops the push after the transaction in flight; what was sent stays sent."
+    }
+}
+
+/// What `autoRelay` says it is doing (`push_status.autoRelay`, monero_attestation_module v0.3.11), in words.
+/// Never that the node pushes when it does not: each waiting `why` says what it waits for and where to
+/// go about it (`action`: `stakes`, `settings`, `account` for the account bar above, `wallet` for the LEZ Wallet app).
+fn auto_text(env: &Value) -> Value {
+    let a = &env["autoRelay"];
+    let enabled = a["enabled"].as_bool().or_else(|| env["enabled"].as_bool()).unwrap_or(false);
+    let say = |line: String, tone: &str, action: &str| {
+        let blocked = if a["state"] == "catching_up" {
+            "Your node is catching up on its own: Cancel that, or switch automatic pushing off, to push by hand."
+        } else {
+            "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand."
+        };
+        json!({ "line": line, "tone": tone, "action": action, "blocked": if enabled { blocked } else { "" } })
+    };
+    if !enabled {
+        // Off, though a catch-up it started ends its transaction in flight.
+        return if a["why"] == "stopping" {
+            say("Stopping: your node ends the transaction it is sending, then stops.".into(), "wait", "")
+        } else {
+            say(String::new(), "info", "")
+        };
+    }
+    if !a.is_object() {
+        return say("Automatic pushing is on. What it is doing has not been read yet.".into(), "wait", "");
+    }
+    let behind = opt(&a["behind"]);
+    let reason = a["reason"].as_str().unwrap_or("");
+    match a["state"].as_str().unwrap_or("") {
+        "starting" => say("Starting: your node is looking at where the attestation stands.".into(), "wait", ""),
+        "level" => say("Level with Monero: your node pushes each new header as it is mined.".into(), "ok", ""),
+        "catching_up" => {
+            let left = behind.filter(|n| *n > 0).map(|n| format!(" {} still to push.", group(n))).unwrap_or_default();
+            say(format!("Catching up on its own: the attestation lacked more than a batch.{left} Progress and time left are below."), "info", "")
+        }
+        "relaying" => {
+            let left = behind.filter(|n| *n > 0).map(|n| format!(" {} still to go.", group(n))).unwrap_or_default();
+            let held = if a["held"].as_bool().unwrap_or(false) {
+                " The catch-up was cancelled, so your node pushes one batch about every 20 s until you switch automatic pushing off and on."
+            } else {
+                ""
+            };
+            say(format!("Your node pushes the next headers, a batch at a time.{left}{held}"), "info", "")
+        }
+        "waiting" => match a["why"].as_str().unwrap_or("") {
+            "not_staked" => say(
+                "Waiting for your stake: your node pushes nothing until the account is staked. It starts by itself once it is.".into(),
+                "wait",
+                "stakes",
+            ),
+            "stake_not_active" => say(
+                "Your stake is not active (leaving or lost), so your node pushes nothing. Stake again; it starts by itself once the stake is active.".into(),
+                "wait",
+                "stakes",
+            ),
+            "wallet_closed" => say(
+                "Your LEZ wallet is closed, so your node cannot sign. Unlock it in the LEZ Wallet app; your node goes on by itself.".into(),
+                "wait",
+                "wallet",
+            ),
+            "node_unreachable" => say(
+                "Your node cannot reach the Monero node, so it pushes nothing. Check the Monero node in Settings; it goes on by itself when the node answers.".into(),
+                "wait",
+                "settings",
+            ),
+            "no_account" => say(
+                "No account to push as: select one at the top of this page.".into(),
+                "wait",
+                "account",
+            ),
+            "no_attestation" => say("No attestation to push to: set one in Settings.".into(), "wait", "settings"),
+            "attestation_unreadable" => say(
+                "The attestation cannot be read now (LEZ or its program did not answer). Your node tries again by itself.".into(),
+                "wait",
+                "",
+            ),
+            "program_refused" => say(
+                format!("The attestation program failed its check, so nothing is pushed to it{}. Check the attestation program in Settings.",
+                        if reason.is_empty() { String::new() } else { format!(" ({})", reason.trim_end_matches('.')) }),
+                "bad",
+                "settings",
+            ),
+            "manual_push" => say(
+                "A push you started is running. Automatic pushing goes on from the tip when it has ended.".into(),
+                "info",
+                "",
+            ),
+            _ => say(
+                if reason.is_empty() { "Waiting: your node cannot push yet.".to_owned() } else { format!("Waiting: {}.", reason.trim_end_matches('.')) },
+                "wait",
+                "",
+            ),
+        },
+        "retrying" => {
+            let why = capital(&push_failure_reason(a["error"].as_str().unwrap_or("")));
+            let failures = whole(&a["failures"]);
+            let next = match opt(&a["nextInMs"]) {
+                Some(ms) if ms > 0 => format!("Trying again in {}.", duration(ms.div_ceil(1000) * 1000)),
+                _ => "Trying again with the next pass (about 20 s).".to_owned(),
+            };
+            let row = if failures > 1 { format!(" {failures} failures in a row: the pause grows, up to 5 min.") } else { String::new() };
+            say(format!("The last try failed: {}. {next}{row}", why.trim_end_matches('.')), "bad", "")
+        }
+        // "off" while the config says on: the module has not caught up with a switch.
+        _ => say("Automatic pushing is on. What it is doing has not been read yet.".into(), "wait", ""),
     }
 }
 
@@ -949,5 +1089,125 @@ mod tests {
         assert_eq!(group(999), "999");
         assert_eq!(group(1000), "1,000");
         assert_eq!(group(3412090), "3,412,090");
+    }
+
+    fn auto(a: Value) -> Value {
+        push_text(&json!({ "stage": "auto", "enabled": true, "autoRelay": a })).unwrap()
+    }
+
+    #[test]
+    fn automatic_pushing_says_each_state_and_never_that_it_pushes_when_it_does_not() {
+        let at = |state: &str, why: Value| json!({ "enabled": true, "state": state, "why": why, "behind": null, "failures": 0, "nextInMs": null, "held": false });
+        let level = auto(at("level", Value::Null));
+        assert_eq!(level["line"], "Level with Monero: your node pushes each new header as it is mined.");
+        assert_eq!(level["tone"], "ok");
+        let start = auto(at("starting", Value::Null));
+        assert!(start["line"].as_str().unwrap().starts_with("Starting"));
+        let mut relaying = at("relaying", Value::Null);
+        relaying["behind"] = json!(1200);
+        assert_eq!(
+            auto(relaying.clone())["line"],
+            "Your node pushes the next headers, a batch at a time. 1,200 still to go."
+        );
+        relaying["held"] = json!(true);
+        assert!(auto(relaying)["line"].as_str().unwrap().contains("The catch-up was cancelled"));
+        let mut catching = at("catching_up", Value::Null);
+        catching["behind"] = json!(1836);
+        let c = auto(catching);
+        assert!(c["line"].as_str().unwrap().starts_with("Catching up on its own"));
+        assert!(c["line"].as_str().unwrap().contains("1,836 still to push"));
+        assert!(c["blocked"].as_str().unwrap().contains("Cancel"));
+        // Waiting: each why says what it waits for, and the way out where there is one.
+        let waits = [
+            ("not_staked", "Waiting for your stake", "stakes"),
+            ("stake_not_active", "Your stake is not active", "stakes"),
+            ("wallet_closed", "Your LEZ wallet is closed", "wallet"),
+            ("node_unreachable", "Your node cannot reach the Monero node", "settings"),
+            ("no_account", "No account to push as", "account"),
+            ("no_attestation", "No attestation to push to", "settings"),
+            ("attestation_unreadable", "The attestation cannot be read now", ""),
+            ("program_refused", "The attestation program failed its check", "settings"),
+            ("manual_push", "A push you started is running", ""),
+        ];
+        for (why, starts, action) in waits {
+            let t = auto(at("waiting", json!(why)));
+            assert!(t["line"].as_str().unwrap().starts_with(starts), "{why}: {}", t["line"]);
+            assert_eq!(t["action"], action, "{why}");
+            assert!(!t["line"].as_str().unwrap().contains("pushes each"), "{why} must not claim it pushes");
+            assert_eq!(
+                t["tone"],
+                if why == "program_refused" {
+                    "bad"
+                } else if why == "manual_push" {
+                    "info"
+                } else {
+                    "wait"
+                },
+                "{why}"
+            );
+        }
+        // A why the view does not know yet: the module's own words.
+        let mut other = at("waiting", json!("something_new"));
+        other["reason"] = json!("the moon is in the wrong phase.");
+        assert_eq!(auto(other)["line"], "Waiting: the moon is in the wrong phase.");
+        let mut refused = at("waiting", json!("program_refused"));
+        refused["reason"] = json!("the image id is not the one expected");
+        assert!(auto(refused)["line"].as_str().unwrap().contains("(the image id is not the one expected)"));
+    }
+
+    #[test]
+    fn automatic_pushing_that_failed_says_how_and_when_it_tries_again() {
+        let t = auto(
+            json!({ "enabled": true, "state": "retrying", "error": "lez_core: no answer within 60 s", "failures": 3,
+                             "nextInMs": 41_500, "behind": null, "why": null, "held": false }),
+        );
+        assert_eq!(
+            t["line"],
+            "The last try failed: LEZ (lez_core) did not answer. Trying again in 42 s. 3 failures in a row: the pause grows, up to 5 min."
+        );
+        assert_eq!(t["tone"], "bad");
+        let next =
+            auto(json!({ "enabled": true, "state": "retrying", "error": "refused", "failures": 1, "nextInMs": null }));
+        assert_eq!(next["line"], "The last try failed: Refused. Trying again with the next pass (about 20 s).");
+    }
+
+    #[test]
+    fn automatic_pushing_off_says_nothing_unless_it_is_stopping_and_unread_says_so() {
+        let off = push_text(&json!({ "stage": "auto", "enabled": false, "autoRelay": { "enabled": false, "state": "off", "why": null } })).unwrap();
+        assert_eq!(off["line"], "");
+        assert_eq!(off["blocked"], "");
+        let stopping = push_text(&json!({ "stage": "auto", "enabled": false, "autoRelay": { "enabled": false, "state": "off", "why": "stopping" } })).unwrap();
+        assert!(stopping["line"].as_str().unwrap().starts_with("Stopping"));
+        // On in the config, status not read (an older module has none): not "pushing".
+        let unread = push_text(&json!({ "stage": "auto", "enabled": true, "autoRelay": null })).unwrap();
+        assert_eq!(unread["line"], "Automatic pushing is on. What it is doing has not been read yet.");
+    }
+
+    #[test]
+    fn a_catch_up_of_its_own_says_so_and_what_cancel_does() {
+        let manual = push_text(&json!({ "stage": "pushing", "count": 600, "sent": 100 })).unwrap();
+        assert_eq!(manual["button"], "Pushing 600 headers\u{2026}");
+        assert_eq!(
+            manual["cancel"],
+            "Cancel stops the push after the transaction in flight; what was sent stays sent."
+        );
+        let auto_job =
+            push_text(&json!({ "stage": "pushing", "count": 600, "sent": 100, "autoJob": true, "autoRelay": true }))
+                .unwrap();
+        assert_eq!(auto_job["button"], "Catching up\u{2026}");
+        assert_eq!(auto_job["line"], "100 of 600 header transactions sent.");
+        assert_eq!(auto_job["auto"], "");
+        assert!(auto_job["cancel"].as_str().unwrap().contains("Automatic pushing stays on"));
+        let failed = push_text(
+            &json!({ "stage": "failed", "autoJob": true, "count": 600, "sent": 100, "error": "lez_core: timed out" }),
+        )
+        .unwrap();
+        assert_eq!(
+            failed["line"],
+            "The automatic catch-up stopped after 100 of 600 header transactions: LEZ (lez_core) did not answer. What was sent stays sent; your node tries again by itself, after a pause."
+        );
+        let refused = push_text(&json!({ "stage": "refused", "error": "autoRelay is catching up on its own: its push is running (1,836 headers)" })).unwrap();
+        assert!(refused["line"].as_str().unwrap().starts_with("Your node is already catching up on its own"));
+        assert_eq!(push_text(&json!({ "stage": "refused", "error": "a push is running" })).unwrap()["line"], "");
     }
 }

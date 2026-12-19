@@ -37,6 +37,9 @@ public:
     void pickAccount(QString ref) override;
     void cancelAccountSelect() override;
     void manageWallets() override;
+    void automateWallet(QString wallet) override;
+    void automateReserve(QString address, QString network) override;
+    void checkAutomation(QString wallet) override;
     void listReserveWallets(QString network) override;
     void unlockReserve(QString wallet, QString network) override;
     void openVault(QString orderJson) override;
@@ -97,6 +100,9 @@ private:
     QString m_selectNetwork;
     QJsonArray m_selectOffered;
     quint64 m_selectSeq = 0;
+    // Asking for access to the reserve wallet: one request at a time.
+    bool m_automating = false;
+    void automate(const QString &wallet);
     zxmrvault::Order m_vault;
     QString m_vaultState;
     quint64 m_vaultFlow = 0;

@@ -196,6 +196,9 @@ Item {
                                              ? (a.grants.find(g => g.open) || a.grants[0]) : null
                 readonly property bool hot: grant !== null
                 readonly property var manage: view.client.walletApp
+                // The reserve this card is about, whose wallet the wallet app is asked to let the node use.
+                readonly property string reserve: view.mine.length > 0 && page.market ? Z.addressString(view.mine[0].reserve_address, page.market.source.network) : ""
+                readonly property var asked: view.client.automate
 
                 LogosText {
                     objectName: "automationLead"
@@ -239,13 +242,44 @@ Item {
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
                 }
+                // What the wallet app answered when asked to let the node use the reserve wallet: only what its status shows is granted.
+                Tone {
+                    objectName: "automateText"
+                    Layout.fillWidth: true
+                    visible: auto.asked !== null && auto.asked.text !== ""
+                    wrapMode: Text.Wrap
+                    text: auto.asked ? auto.asked.text : ""
+                    tone: !auto.asked ? "info" : auto.asked.state === "granted" ? "info" : auto.asked.state === "failed" || auto.asked.state === "refused" ? "bad" : "wait"
+                }
                 ActionRow {
                     reason: view.client.backendReady ? "" : qsTr("The app cannot reach the Monero wallet app right now.")
+                    // Granting asks the wallet app for one review (it opens the wallet itself); revoking is its Settings.
                     ActionButton {
                         objectName: "manageWalletButton"
-                        text: auto.hot ? qsTr("Revoke in the Monero wallet app") : qsTr("Grant in the Monero wallet app")
-                        onClicked: view.client.manageWallets()
+                        primary: !auto.hot
+                        text: auto.hot ? qsTr("Revoke in the Monero wallet app")
+                              : auto.asked !== null && auto.asked.state !== "asking" && !(auto.asked.fallback === true) ? qsTr("Ask again")
+                              : auto.asked !== null && auto.asked.fallback === true ? qsTr("Grant in the Monero wallet app")
+                              : qsTr("Let your node use the reserve wallet")
+                        reason: auto.hot ? "" : auto.asked !== null && auto.asked.state === "asking" ? qsTr("Waiting for you in the Monero wallet app.")
+                              : auto.asked !== null && auto.asked.canAsk === false ? qsTr("Check first whether the last request went through.") : ""
+                        onClicked: auto.hot || (auto.asked !== null && auto.asked.fallback === true) ? view.client.manageWallets() : view.client.automateReserve(auto.reserve)
                     }
+                    ActionButton {
+                        objectName: "reserveCheckGrantButton"
+                        visible: !auto.hot && auto.asked !== null && (auto.asked.state === "failed" || auto.asked.state === "unconfirmed")
+                        text: qsTr("Check access again")
+                        onClicked: view.client.checkAutomation(auto.asked.wallet)
+                    }
+                }
+                LogosText {
+                    objectName: "automationAsk"
+                    Layout.fillWidth: true
+                    visible: !auto.hot
+                    text: qsTr("Asked for: duties only. Your node signs what the market asks of an operator and sends no XMR; the Monero wallet app shows the request and you allow it there. It makes the wallet hot (testnet only).")
+                    color: Theme.palette.textTertiary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
                 }
                 LogosText {
                     Layout.fillWidth: true
