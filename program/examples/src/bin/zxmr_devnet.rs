@@ -79,8 +79,14 @@ fn main() {
             let mut params = MarketParams::with_defaults(1000);
             params.timelock = 30_000;
             params.min_stake_bps = 0;
-            let spec =
-                CollateralSpec { token, feed, feed_program, secure_ratio_bps: 15_000, liquidation_ratio_bps: 12_000 };
+            let spec = CollateralSpec {
+                token,
+                feed,
+                feed_program,
+                secure_ratio_bps: 15_000,
+                liquidation_ratio_bps: 12_000,
+                min_collateral: 1_000_000_000,
+            };
             print_ix(&Instruction::OpenMarket {
                 attestation: devnet_choice(attestation),
                 network: Network::Mainnet,

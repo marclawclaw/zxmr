@@ -197,6 +197,15 @@ pub enum Change {
         #[serde(with = "crate::amount")]
         amount: Collateral,
     },
+    /// Change the least collateral a vault of a listed collateral token must
+    /// post to register ([`crate::CollateralSpec::min_collateral`]).
+    SetMinCollateral {
+        /// The token's place in the market's list.
+        index: CollateralIndex,
+        /// The new minimum, in the token's smallest unit.
+        #[serde(with = "crate::amount")]
+        amount: Collateral,
+    },
 }
 
 /// A proposed change and when it may be executed.

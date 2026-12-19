@@ -365,7 +365,15 @@ fn a_reserve_address_cannot_be_squatted() {
     let replayed = victim.sign(reserve_message(&w.domain(w.market), &acct(OPERATOR2)).as_bytes(), &mut w.rng);
     for sig in [forged, replayed] {
         assert_eq!(
-            w.run(BOB, |b, ctx, _| b.register_vault(ctx, squat, 0, address, &sig, 0, DepositTerms::default())),
+            w.run(BOB, |b, ctx, _| b.register_vault(
+                ctx,
+                squat,
+                0,
+                address,
+                &sig,
+                MIN_COLLATERAL,
+                DepositTerms::default()
+            )),
             Err(Error::Monero(MoneroError::BadSignature))
         );
     }

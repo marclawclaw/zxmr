@@ -6,9 +6,12 @@
 //!    payer's associated holding;
 //! 2. initialize the attestation from a synthetic checkpoint and submit two
 //!    headers; initialize zxmr and create market 1's zXMR token;
-//! 3. open the market on the attestation (the stake goes into its escrow),
-//!    approve an operator through the timelock, set a price, register a
-//!    vault (collateral in);
+//! 3. open the market on the attestation (the stake goes into its escrow);
+//!    register a vault before the curator approves its operator (it waits,
+//!    takes no deposit, and closes at once with all its collateral back, a
+//!    registration below the market's minimum refused), register it again,
+//!    approve the operator through the timelock (the vault takes deposits
+//!    from then on), set a price;
 //! 4. a whole deposit: request it (bond in), pay the reserve in a synthetic
 //!    block, submit it and one more header, prove the payment (read from the
 //!    attestation, checked there), register the output's key image (zXMR
@@ -16,8 +19,8 @@
 //! 5. request a second deposit, cancel it once it lapses (a deadline: the
 //!    attestation's clock is read; the bond out to the operator) and
 //!    withdraw some collateral (out);
-//! 6. steps 3 to 5 again in market 2, whose only collateral is LEZ's native
-//!    token: the stake, the vault's collateral and the bonds go from the
+//! 6. steps 3 to 5 again in market 2 (approved first, then registered),
+//!    whose only collateral is LEZ's native token: the stake, the vault's collateral and the bonds go from the
 //!    payer's native balance into the market's native escrow and back out,
 //!    through the native token program (no token or ATA call).
 //!
@@ -99,6 +102,9 @@ const TIMELOCK: u64 = 30_000;
 const DEPOSIT_PERIOD: u64 = 5_000;
 /// How far behind the wall clock `now` is put, so the next block's stamp is in the window.
 const LAG: u64 = 5_000;
+/// The least collateral the smoke's markets ask a vault to register with, in
+/// each token's base units: a tenth of what the first vault posts.
+const MIN_COLLATERAL: u128 = 1_000_000_000;
 /// The collateral the payer starts with.
 const MINTED: u128 = 1_000_000_000_000;
 /// One XMR in piconero.
@@ -206,7 +212,7 @@ async fn main() -> Result<()> {
     s.send_to("zxmr: initialize", zxmr, &init, &[], vec![], &TokenPlan::default(), true, &[]).await?;
     // A fresh bridge numbers markets, changes, vaults and requests from one
     // counter starting at 1.
-    let (market, change, vault_id, deposit, lapsed) = (1, 2, 3, 4, 5);
+    let (market, waiting, vault_id, change, deposit, lapsed) = (1, 2, 3, 4, 5, 6);
     let first_holding = s.w.create_new_account_public(None).0;
     s.w.store_persistent_data()?;
     let create = Message::CreateToken { market, holding: *first_holding.value() };
@@ -230,6 +236,7 @@ async fn main() -> Result<()> {
         feed_program: *s.feed.value(),
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        min_collateral: MIN_COLLATERAL,
     };
     let stake = 1_000_000_000;
     let choice = AttestationChoice {
@@ -249,6 +256,33 @@ async fn main() -> Result<()> {
     s.execute("open market", open).await?;
     let escrow = AccountId::new(escrow(zxmr.value(), market, collateral.value()));
     assert_eq!(s.balance(escrow).await?, stake);
+    // The operator registers first: the vault waits for the curator's approval.
+    let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
+    let source = ChainSource::of(&choice, &Attestation::partial(head), CLOCK_UNITS_PER_SECOND)?;
+    let domain = market_domain(zxmr.value(), &source, market);
+    let ownership = reserve.sign(reserve_message(&domain, &me).as_bytes(), &mut StdRng::seed_from_u64(8));
+    let vault_collateral = 10_000_000_000;
+    let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
+    let register = |collateral| Instruction::RegisterVault {
+        market,
+        collateral_index: 0,
+        reserve_address: reserve.address(),
+        ownership,
+        collateral,
+        terms,
+    };
+    s.refused("register vault (below the minimum)", register(MIN_COLLATERAL - 1), "BelowMinimumCollateral").await?;
+    s.execute("register vault (waiting for approval)", register(vault_collateral)).await?;
+    assert_eq!(s.balance(escrow).await?, stake + vault_collateral);
+    let request = Instruction::RequestDeposit { vault: waiting, amount: XMR, terms, curator_fee_bps: 0 };
+    s.refused("request deposit (the vault is not approved)", request, "NotApproved").await?;
+    // It closes at once, in one transaction, with all its collateral back; the operator registers again.
+    s.execute("close the waiting vault", Instruction::CloseVault { vault: waiting }).await?;
+    assert_eq!(s.balance(escrow).await?, stake, "the waiting vault's collateral came back");
+    s.execute("register vault (again)", register(vault_collateral)).await?;
+    assert_eq!(s.balance(escrow).await?, stake + vault_collateral);
+
+    // The curator approves it, through the timelock: the vault takes deposits.
     let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
     let proposed = s.execute("propose approval", Instruction::Propose { market, change: approve }).await?;
     while now_ms()? < proposed + TIMELOCK + LAG + 1_000 {
@@ -256,22 +290,6 @@ async fn main() -> Result<()> {
     }
     s.execute("execute approval", Instruction::Execute { market, change }).await?;
     s.post_price(token_feed, 300_000_000).await?;
-    let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
-    let source = ChainSource::of(&choice, &Attestation::partial(head), CLOCK_UNITS_PER_SECOND)?;
-    let domain = market_domain(zxmr.value(), &source, market);
-    let ownership = reserve.sign(reserve_message(&domain, &me).as_bytes(), &mut StdRng::seed_from_u64(8));
-    let vault_collateral = 10_000_000_000;
-    let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
-    let register = Instruction::RegisterVault {
-        market,
-        collateral_index: 0,
-        reserve_address: reserve.address(),
-        ownership,
-        collateral: vault_collateral,
-        terms,
-    };
-    s.execute("register vault", register).await?;
-    assert_eq!(s.balance(escrow).await?, stake + vault_collateral);
 
     // A whole deposit: request, pay in a synthetic block, prove, register
     // the key image; the zXMR is minted.
@@ -333,7 +351,7 @@ async fn main() -> Result<()> {
     // Market 2, in LEZ's native token alone: the same steps, through the
     // native token program. The payer pays the fees from the same native
     // balance, so the escrow's balance is what is checked.
-    let (market2, change2, vault2, deposit2, lapsed2) = (6, 7, 8, 9, 10);
+    let (market2, change2, vault2, deposit2, lapsed2) = (7, 8, 9, 10, 11);
     let first_holding = s.w.create_new_account_public(None).0;
     s.w.store_persistent_data()?;
     let create = Message::CreateToken { market: market2, holding: *first_holding.value() };
@@ -348,6 +366,7 @@ async fn main() -> Result<()> {
         feed_program: *s.feed.value(),
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        min_collateral: MIN_COLLATERAL,
     };
     // 100 native units (10^9 base units each) per XMR; the stake covers 10%
     // of 5 XMR.
@@ -581,6 +600,21 @@ impl Smoke {
         self.submit("feed: create", Actor::new(self.payer, program), &create, actors, &[], &[]).await?;
         println!("feed of XMR in {}: {}", hex::encode(quote), hex::encode(account));
         Ok(account)
+    }
+
+    /// Check the bridge refuses `ix` with the error `why` (named as `zxmr_core::Error`'s
+    /// Debug): the dry run, which the program repeats, says so, and nothing is sent.
+    async fn refused(&self, what: &str, ix: Instruction, why: &str) -> Result<()> {
+        let now = now_ms()? - LAG;
+        let me = *self.payer.value();
+        match self.dry_run(|s| s.execute(me, now, ix.clone())).await {
+            Err(e) if e.to_string().contains(why) => {
+                println!("{what}: refused, as it should be ({why})");
+                Ok(())
+            }
+            Err(e) => bail!("{what}: refused for another reason than {why}: {e}"),
+            Ok(_) => bail!("{what}: the bridge accepted it; it should have refused it ({why})"),
+        }
     }
 
     /// Post `per_xmr` units per XMR to the payer's feed `account`.

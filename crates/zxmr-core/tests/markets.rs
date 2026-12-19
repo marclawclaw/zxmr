@@ -34,24 +34,25 @@ fn anyone_opens_a_market_with_its_own_token() {
     assert_ne!(other, w.market);
     assert_eq!(bob - w.balance(BOB), STAKE);
     assert_eq!(w.bridge.market(other).unwrap().curator, acct(BOB));
-    // Another curator's approval does not carry over.
+    // Another curator's approval does not carry over: registering is open,
+    // but the vault waits, and takes no deposit, until this curator approves.
     let wallet = SimWallet::random(&mut w.rng);
     let address = wallet.address();
     let sig = wallet.sign(reserve_message(&w.domain(other), &acct(OPERATOR2)).as_bytes(), &mut w.rng);
-    assert_eq!(
-        w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, other, 0, address, &sig, COLLATERAL, TERMS)),
-        Err(Error::NotApproved)
-    );
+    let vault =
+        w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, other, 0, address, &sig, COLLATERAL, TERMS)).unwrap();
+    assert!(w.bridge.waiting_for_approval(vault));
+    w.set_price(PRICE);
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)), Err(Error::NotApproved));
     let id = w
         .run(BOB, |b, ctx, _| b.propose(ctx, other, Change::ApproveOperator { operator: acct(OPERATOR2), cap: CAP }))
         .unwrap();
     w.advance(w.params().timelock);
     w.run(WATCHER, |b, ctx, _| b.execute(ctx, other, id)).unwrap();
+    // The vault was waiting; it takes deposits now, with no further step.
     // The feed is the same account as market 1's: one price serves both.
+    assert!(!w.bridge.waiting_for_approval(vault));
     w.set_price(PRICE);
-    let sig = wallet.sign(reserve_message(&w.domain(other), &acct(OPERATOR2)).as_bytes(), &mut w.rng);
-    let vault =
-        w.run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, other, 0, address, &sig, COLLATERAL, TERMS)).unwrap();
 
     // Each market mints its own zXMR.
     w.deposit(ALICE, XMR);
@@ -66,12 +67,6 @@ fn anyone_opens_a_market_with_its_own_token() {
 fn the_curator_approves_operators_through_the_timelock_and_caps_them() {
     let mut w = World::new();
     let market = w.market;
-    let (bob_wallet, address) = w.user_address();
-    let sig = bob_wallet.sign(reserve_message(&w.domain(market), &acct(BOB)).as_bytes(), &mut w.rng);
-    assert_eq!(
-        w.run(BOB, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS)),
-        Err(Error::NotApproved)
-    );
     let approve = Change::ApproveOperator { operator: acct(BOB), cap: CAP };
     assert_eq!(w.run(BOB, |b, ctx, _| b.propose(ctx, market, approve.clone())), Err(Error::Unauthorized));
     let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve.clone())).unwrap();
@@ -528,4 +523,198 @@ fn prices_come_from_the_named_feed_of_xmr_in_that_token() {
     assert_eq!(deposit(&mut w), Err(Error::StalePrice));
     w.post(FEED, TOKEN, PRICE);
     assert_eq!(deposit(&mut w), Ok(()));
+}
+
+/// BOB registers a vault in the market without an approval, with `collateral`.
+fn register_unapproved(w: &mut World, collateral: u128) -> (zxmr_core::VaultId, SimWallet) {
+    let market = w.market;
+    let (wallet, address) = w.user_address();
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(BOB)).as_bytes(), &mut w.rng);
+    let vault = w
+        .run(BOB, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, collateral, TERMS))
+        .expect("an operator registers before the curator approves it");
+    (vault, wallet)
+}
+
+#[test]
+fn an_operator_registers_before_the_curator_approves_it() {
+    let mut w = World::new();
+    let market = w.market;
+    let bob = w.balance(BOB);
+    let (vault, wallet) = register_unapproved(&mut w, COLLATERAL);
+    // The vault is there, waiting: collateral locked, reserve recorded, terms set.
+    let v = w.bridge.vault(vault).unwrap();
+    assert_eq!((v.operator, v.collateral, v.terms, v.issued), (acct(BOB), COLLATERAL, TERMS, 0));
+    assert_eq!(v.reserve_address, wallet.address());
+    assert_eq!(v.status, VaultStatus::Active);
+    assert!(w.bridge.waiting_for_approval(vault));
+    assert_eq!(bob - w.balance(BOB), COLLATERAL);
+    // Registering again is refused: one vault each.
+    let (_, address) = w.user_address();
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(BOB)).as_bytes(), &mut w.rng);
+    assert_eq!(
+        w.run(BOB, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS)),
+        Err(Error::AlreadyHasVault)
+    );
+    w.check_books();
+}
+
+#[test]
+fn a_waiting_vault_takes_no_deposit_and_no_handover() {
+    let mut w = World::new();
+    let (vault, _) = register_unapproved(&mut w, COLLATERAL);
+    let terms = w.bridge.vault(vault).unwrap().terms;
+    // Not on the first request, whoever asks, whatever the price.
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, terms, 0)), Err(Error::NotApproved));
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.request_deposit(ctx, vault, XMR, terms, 0)), Err(Error::NotApproved));
+    // Nor by taking over another vault's obligations.
+    let source = w.vault;
+    w.deposit(ALICE, 2 * XMR);
+    let handover = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, source, XMR)).unwrap();
+    assert_eq!(w.run(BOB, |b, ctx, _| b.accept_handover(ctx, handover, vault)), Err(Error::NotApproved));
+    // Opening and closing it to deposits changes nothing.
+    w.run(BOB, |b, ctx, _| b.set_accepting_deposits(ctx, vault, false)).unwrap();
+    w.run(BOB, |b, ctx, _| b.set_accepting_deposits(ctx, vault, true)).unwrap();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, terms, 0)), Err(Error::NotApproved));
+    let v = w.bridge.vault(vault).unwrap();
+    assert_eq!((v.issued, v.to_be_issued, v.to_be_received), (0, 0, 0));
+    w.check_books();
+}
+
+#[test]
+fn approval_after_registration_activates_the_vault() {
+    let mut w = World::new();
+    let (vault, wallet) = register_unapproved(&mut w, COLLATERAL);
+    assert!(w.bridge.waiting_for_approval(vault));
+    w.approve(BOB, 5 * XMR);
+    assert!(!w.bridge.waiting_for_approval(vault));
+    // No further step: the vault takes deposits, up to the cap.
+    w.deposit_at(vault, &wallet, ALICE, 2 * XMR);
+    let terms = w.bridge.vault(vault).unwrap().terms;
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 4 * XMR, terms, 0)), Err(Error::OverCap));
+    assert_eq!(w.bridge.vault(vault).unwrap().issued, 2 * XMR);
+    w.check_books();
+}
+
+#[test]
+fn approval_before_registration_still_works() {
+    let mut w = World::new();
+    w.approve(BOB, 5 * XMR);
+    let (vault, wallet) = register_unapproved(&mut w, COLLATERAL);
+    // Approved first: it is active from the start, never waiting.
+    assert!(!w.bridge.waiting_for_approval(vault));
+    w.deposit_at(vault, &wallet, ALICE, XMR);
+    assert_eq!(w.bridge.vault(vault).unwrap().issued, XMR);
+    w.check_books();
+}
+
+#[test]
+fn a_registration_below_the_minimum_is_refused() {
+    let mut w = World::new();
+    let market = w.market;
+    let (wallet, address) = w.user_address();
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(BOB)).as_bytes(), &mut w.rng);
+    let bob = w.balance(BOB);
+    assert_eq!(
+        w.run(BOB, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, MIN_COLLATERAL - 1, TERMS)),
+        Err(Error::BelowMinimumCollateral)
+    );
+    assert_eq!(w.balance(BOB), bob);
+    // The minimum itself is enough.
+    w.run(BOB, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, MIN_COLLATERAL, TERMS)).unwrap();
+    w.check_books();
+}
+
+#[test]
+fn the_minimum_is_per_token_and_the_curator_changes_it_through_the_timelock() {
+    let mut w = World::new();
+    let market = w.market;
+    let spec = &w.bridge.market(market).unwrap().collaterals[0].spec;
+    assert_eq!(spec.min_collateral, MIN_COLLATERAL);
+    let more = Change::SetMinCollateral { index: 0, amount: 2 * MIN_COLLATERAL };
+    assert_eq!(w.run(BOB, |b, ctx, _| b.propose(ctx, market, more.clone())), Err(Error::Unauthorized));
+    assert_eq!(
+        w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetMinCollateral { index: 9, amount: 1 })),
+        Err(Error::UnknownCollateral)
+    );
+    let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, more)).unwrap();
+    // Not yet: the old minimum holds until it executes.
+    assert_eq!(w.bridge.market(market).unwrap().collaterals[0].spec.min_collateral, MIN_COLLATERAL);
+    w.advance(w.params().timelock);
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)).unwrap();
+    assert_eq!(w.bridge.market(market).unwrap().collaterals[0].spec.min_collateral, 2 * MIN_COLLATERAL);
+    // The second token's is its own.
+    assert_eq!(w.bridge.market(market).unwrap().collaterals[1].spec.min_collateral, MIN_COLLATERAL);
+    let (wallet, address) = w.user_address();
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(BOB)).as_bytes(), &mut w.rng);
+    assert_eq!(
+        w.run(BOB, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, 2 * MIN_COLLATERAL - 1, TERMS)),
+        Err(Error::BelowMinimumCollateral)
+    );
+    w.run(BOB, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, 2 * MIN_COLLATERAL, TERMS)).unwrap();
+    // A minimum of zero asks for nothing.
+    w.timelocked(Change::SetMinCollateral { index: 1, amount: 0 });
+    assert_eq!(w.bridge.market(market).unwrap().collaterals[1].spec.min_collateral, 0);
+    w.check_books();
+}
+
+#[test]
+fn closing_a_waiting_vault_refunds_at_once_and_frees_the_reserve_and_the_place() {
+    let mut w = World::new();
+    let market = w.market;
+    let (vault, wallet) = register_unapproved(&mut w, COLLATERAL);
+    let after_register = w.balance(BOB);
+    let held = w.bridge.total_collateral(&acct(TOKEN));
+    // In one transaction, with no exit to wait for.
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.close_vault(ctx, vault)), Err(Error::Unauthorized));
+    let refund = w.run(BOB, |b, ctx, _| b.close_vault(ctx, vault)).unwrap();
+    assert_eq!(refund, COLLATERAL);
+    assert_eq!(w.balance(BOB), after_register + COLLATERAL);
+    assert_eq!(w.bridge.total_collateral(&acct(TOKEN)), held - COLLATERAL);
+    let v = w.bridge.vault(vault).unwrap();
+    assert_eq!((v.status, v.collateral), (VaultStatus::Closed, 0));
+    assert!(!w.bridge.waiting_for_approval(vault));
+    // The reserve's spend key is free and so is the operator's place: the same
+    // wallet registers again.
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(BOB)).as_bytes(), &mut w.rng);
+    let address = wallet.address();
+    let again = w.run(BOB, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS)).unwrap();
+    assert_ne!(again, vault);
+    assert!(w.bridge.waiting_for_approval(again));
+    w.check_books();
+}
+
+#[test]
+fn a_waiting_vault_withdraws_below_the_minimum_only_by_closing() {
+    let mut w = World::new();
+    let (vault, _) = register_unapproved(&mut w, COLLATERAL);
+    let before = w.balance(BOB);
+    // Down to the minimum is fine; below it is not.
+    w.run(BOB, |b, ctx, _| b.withdraw_collateral(ctx, vault, COLLATERAL - MIN_COLLATERAL)).unwrap();
+    assert_eq!(w.balance(BOB), before + COLLATERAL - MIN_COLLATERAL);
+    assert_eq!(w.run(BOB, |b, ctx, _| b.withdraw_collateral(ctx, vault, 1)), Err(Error::BelowMinimumCollateral));
+    assert_eq!(
+        w.run(BOB, |b, ctx, _| b.withdraw_collateral(ctx, vault, MIN_COLLATERAL)),
+        Err(Error::BelowMinimumCollateral)
+    );
+    // All of it, by closing.
+    assert_eq!(w.run(BOB, |b, ctx, _| b.close_vault(ctx, vault)).unwrap(), MIN_COLLATERAL);
+    assert_eq!(w.balance(BOB), before + COLLATERAL);
+    w.check_books();
+
+    // An approved operator is not held to it: nothing is at stake before it issues.
+    let operator = w.vault;
+    w.run(OPERATOR, |b, ctx, _| b.withdraw_collateral(ctx, operator, COLLATERAL - 1)).unwrap();
+}
+
+#[test]
+fn an_operator_removed_by_the_curator_is_no_longer_waiting_but_closes_at_once() {
+    let mut w = World::new();
+    let market = w.market;
+    let (vault, _) = register_unapproved(&mut w, COLLATERAL);
+    w.run(CURATOR, |b, ctx, _| b.remove_operator(ctx, market, acct(BOB))).unwrap();
+    assert!(!w.bridge.waiting_for_approval(vault));
+    assert!(w.bridge.vault(vault).unwrap().exit.is_some());
+    assert_eq!(w.run(BOB, |b, ctx, _| b.close_vault(ctx, vault)).unwrap(), COLLATERAL);
+    w.check_books();
 }

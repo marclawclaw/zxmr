@@ -687,8 +687,10 @@ the program loader, initializes the attestation from a synthetic checkpoint
 whose tip is the wall clock and submits headers to it, initializes the
 bridge, creates a collateral token and mints it to the payer through the
 token program, creates market 1's zXMR token, opens the market on the
-attestation (stake in, an exposure cap of 100 XMR), proposes and executes an
-operator approval, sets a price and registers a vault (collateral in). Then
+attestation (stake in, an exposure cap of 100 XMR), registers a vault (collateral
+in, at least the collateral's minimum; a registration below it is refused), shows
+that the vault waits for approval (no deposit; it closes at once and the operator
+registers again), proposes and executes the operator's approval and sets a price. Then
 a full deposit: it requests one (bond in), pays the reserve on the simulated
 chain, submits the block holding the payment and one more, proves the
 payment (`ProveDeposit`, reading the attestation) and registers the key

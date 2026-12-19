@@ -41,9 +41,17 @@ impl Bridge {
     /// Open a vault in `market` whose reserve receives XMR at
     /// `reserve_address` (a standard address), locking `collateral` of the
     /// market's collateral token `collateral_index` from the caller, who
-    /// becomes its operator. The caller must be approved in the market and
-    /// have no other open vault there. New deposits pay the bond and operator
-    /// fee of `terms`.
+    /// becomes its operator. The caller must have no other open vault there,
+    /// and post at least the token's minimum
+    /// ([`crate::CollateralSpec::min_collateral`], `BelowMinimumCollateral`).
+    /// New deposits pay the bond and operator fee of `terms`.
+    ///
+    /// The caller need not be approved: a vault whose operator is not
+    /// approved waits for the curator ([`Bridge::waiting_for_approval`]).
+    /// It holds its collateral, reserve and terms but takes no deposit and
+    /// accepts no handover (`NotApproved`), and its operator may close it at
+    /// once ([`Bridge::close_vault`]); it opens to deposits as soon as the
+    /// operator is approved, before or after the vault was registered.
     ///
     /// `ownership` is the reserve wallet's signature with its spend key of
     /// [`reserve_message`] for this market and caller (the wallet RPC's
@@ -62,15 +70,15 @@ impl Bridge {
         terms: DepositTerms,
     ) -> Result<Outcome<VaultId>, Error> {
         let m = self.market_ref(market)?;
-        if !m.approvals.contains_key(&ctx.caller) {
-            return Err(Error::NotApproved);
-        }
         if self.operator_vault(market, &ctx.caller).is_some() {
             return Err(Error::AlreadyHasVault);
         }
         let c = m.collaterals.get(usize::from(collateral_index)).ok_or(Error::UnknownCollateral)?;
         if c.retired {
             return Err(Error::CollateralRetired);
+        }
+        if collateral < c.spec.min_collateral {
+            return Err(Error::BelowMinimumCollateral);
         }
         let token = c.spec.token;
         self.check_terms(market, &terms)?;
@@ -174,6 +182,12 @@ impl Bridge {
             return Err(Error::OpenChallenge);
         }
         let left = v.collateral.checked_sub(amount).ok_or(Error::InsufficientCollateral)?;
+        // An operator the curator has not approved has issued nothing: it
+        // leaves with all of it by closing the vault, and withdraws no
+        // further than the minimum it registered with otherwise.
+        if self.is_waiting(v) && left < self.collateral_of(v)?.spec.min_collateral {
+            return Err(Error::BelowMinimumCollateral);
+        }
         if v.committed() > 0 {
             let price = self.vault_price(v, ctx.now)?;
             let ratio = self.collateral_of(v)?.spec.secure_ratio_bps;
@@ -227,7 +241,10 @@ impl Bridge {
     /// Close a vault that owes nothing (operator only): no zXMR issued, no
     /// deposit, redemption or handover in progress, no open spend report. All
     /// its collateral comes back, its registered outputs are released, and its
-    /// reserve's spend key is freed.
+    /// reserve's spend key is freed, with the operator's place in the market:
+    /// it may register again. There is no delay: a vault still waiting for
+    /// approval ([`Bridge::waiting_for_approval`]) has issued nothing, and
+    /// closes in one transaction, whatever it posted.
     pub fn close_vault(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<Collateral>, Error> {
         let v = self.operated(ctx, vault)?;
         if v.committed() > 0 || v.handing_over > 0 {
@@ -238,8 +255,10 @@ impl Bridge {
         }
         let (market, token) = (v.market, self.token_of(v).expect("vault's token"));
         let spend_key = v.reserve_address.spend;
+        let operator = v.operator;
         self.release_all(vault);
         self.reserve_spend_keys.remove(&spend_key);
+        self.operator_vaults.remove(&(market, operator));
         let v = self.vaults.get_mut(&vault).expect("checked");
         let amount = core::mem::take(&mut v.collateral);
         v.held = 0;
@@ -309,6 +328,24 @@ impl Bridge {
         for ki in self.live_outputs(vault) {
             self.outputs.get_mut(&ki).expect("found").status = OutputStatus::Released;
         }
+    }
+
+    /// Whether `vault` waits for its operator's approval: it is operating,
+    /// not winding down, and its operator has no approval in the market. It
+    /// has taken no deposit and accepted no handover, since both need the
+    /// approval (`NotApproved`), and a curator's removal of an operator
+    /// starts the vault's wind-down, so it is no longer waiting. Approving
+    /// the operator, before or after it registers, ends the wait with no
+    /// further step.
+    pub(crate) fn is_waiting(&self, v: &Vault) -> bool {
+        v.status == VaultStatus::Active
+            && v.exit.is_none()
+            && self.markets.get(&v.market).is_some_and(|m| !m.approvals.contains_key(&v.operator))
+    }
+
+    /// [`Bridge::is_waiting`] for the vault `vault`; false for an unknown one.
+    pub fn waiting_for_approval(&self, vault: VaultId) -> bool {
+        self.vaults.get(&vault).is_some_and(|v| self.is_waiting(v))
     }
 
     /// The active vault `vault`, if the caller operates it.

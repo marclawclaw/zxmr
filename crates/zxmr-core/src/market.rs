@@ -74,7 +74,9 @@ impl Bridge {
             Change::ApproveOperator { cap, .. } if *cap == 0 => return Err(Error::InvalidParams),
             Change::SetParams(p) => p.validate_for(&m.source)?,
             Change::ListCollateral(c) => c.validate()?,
-            Change::SetFeed { index, .. } if usize::from(*index) >= m.collaterals.len() => {
+            Change::SetFeed { index, .. } | Change::SetMinCollateral { index, .. }
+                if usize::from(*index) >= m.collaterals.len() =>
+            {
                 return Err(Error::UnknownCollateral)
             }
             _ => {}
@@ -130,6 +132,13 @@ impl Bridge {
                 // The price is read from the new feed from now on.
                 c.spec.feed = feed;
                 c.spec.feed_program = feed_program;
+            }
+            Change::SetMinCollateral { index, amount } => {
+                let c = next.collaterals.get_mut(usize::from(index)).ok_or(Error::UnknownCollateral)?;
+                // Vaults already registered keep what they posted; the next
+                // registration, and a withdrawal by an operator that is not
+                // approved yet, are held to the new minimum.
+                c.spec.min_collateral = amount;
             }
             Change::Unstake { amount } => {
                 next.stake = next.stake.checked_sub(amount).ok_or(Error::InsufficientStake)?;
