@@ -18,8 +18,8 @@ Page {
     property var markets: []
     property int picked: 0
     property var market: null
-    // The configured account is the market's curator: only then actions are offered.
-    readonly property bool canAct: market !== null && client.configured && Z.sameAccount(market.curator, client.account)
+    // The curator's account (chosen at the top of the page) is the market's curator: only then actions are offered.
+    readonly property bool canAct: market !== null && client.configured && client.hasRole("curator") && Z.sameAccount(market.curator, client.curatorAccount)
     readonly property var vaults: market ? client.marketVaults(market.id) : []
     // What the module derives of the market (curate_view): pending changes, parameters as
     // texts, health, operators, duties, activity, fees. null until its answer is in, and
@@ -30,10 +30,12 @@ Page {
     // Why the account cannot act here, or "": every action is listed, greyed out
     // for it, and the page says why once (the notice at its top, not under each button).
     readonly property string curatorReason: market === null || canAct ? ""
-        : !client.configured ? qsTr("Set up the bridge first: Settings holds the account that signs.")
-        : qsTr("Only the market's curator, %1, can do this. This account is %2.").arg(client.nameOf(market.curator)).arg(client.nameOf(client.account))
+        : !client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.")
+        : !client.hasRole("curator") ? client.roleReason("curator")
+        : qsTr("Only the market's curator, %1, can do this. This account is %2.").arg(client.nameOf(market.curator)).arg(client.nameOf(client.curatorAccount))
     // Why a market cannot be opened now, or "".
-    readonly property string openReason: !client.configured ? qsTr("Set up the bridge first: Settings holds the account that signs.")
+    readonly property string openReason: !client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.")
+        : !client.hasRole("curator") ? client.roleReason("curator")
         : client.attestationProgram === "" ? qsTr("Set the attestation program in Settings first: a market trusts one.") : ""
     // The market as a page names it: "zXMR-EMB (market 1)".
     readonly property string marketName: market ? qsTr("%1 (market %2)").arg(client.symbolOf(market.id)).arg(market.id) : ""
@@ -78,7 +80,7 @@ Page {
     LogosNotice {
         objectName: "notCuratorNotice"
         Layout.fillWidth: true
-        visible: page.market !== null && !page.canAct
+        visible: page.market !== null && !page.canAct && client.hasRole("curator")
         severity: LogosNotice.Info
         title: qsTr("You don't curate %1").arg(page.marketName)
         message: page.market ? qsTr("%1 does. Everything here is shown as the market holds it; the actions are greyed out because only its curator may do them.")

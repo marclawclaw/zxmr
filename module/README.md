@@ -23,12 +23,40 @@ any client, JavaScript included (`rust-lib/src/view.rs`): `u128` amounts
 (accounts, hashes, keys, blobs) hex, map keys included, and Monero addresses
 their strings on the configured network. `u64`s stay numbers.
 
-* Config: `configure({ network, programId, stateAccount, account,
+* Config: `configure({ network, programId, stateAccount, account, accounts,
   feedProgram })` (ids in hex; `stateAccount` and `feedProgram` may be
   empty), `get_config`, `wallet_support`,
   `wallet_automation` (the reserve wallet's automation grant, below). The
   attestation headers are relayed to is `monero_attestation_module`'s config,
   not this module's.
+* **An account for each role** (`rust-lib/src/roles.rs`). `accounts: { curator, operator,
+  oracle, user }` (hex, "" for none; every key optional) is the LEZ account each role signs,
+  pays and is the caller as: **curator** (every curator instruction, the opening of a market
+  and its token, `deploy`, `initialize`), **operator** (a vault's instructions and duties, the
+  reserve's ownership message), **oracle** (`feed_create`, `feed_post`, the node keeping a
+  price fresh), **user** (the depositor's: deposits, payment proofs, redemptions, defaults,
+  the default holder of `token` and of `collateral`). `role_of(instruction)` is one table with
+  no wildcard, so a new instruction cannot be sent before it has a role. The relayer's
+  account is not here: it is `monero_attestation_module`'s `account`. **The fallback**: a
+  config stored before roles holds only `account` (kept as it was); a role with none in
+  `accounts` acts as it, so every existing market, vault, feed and stake keeps its signer,
+  and a role with neither (or the all-zero `account`) has none and its calls fail with
+  `no_account: choose the account the curator acts as (Curate: Select account in LEZ
+  wallet)`. `configure` without `accounts` leaves them as they are; a value that is not
+  64 hexadecimal digits is refused. `role_accounts()` answers `{ "<role>": { account,
+  source } }` (`source`: `chosen`, `shared` or `none`). `account_change(role, account)`
+  says what choosing `account` for `role` (one of the four, or `relayer`) would do before it
+  happens: `{ role, from, to, ok, refusal, warnings }`. A change is refused while a
+  transaction is being sent as the account; for the oracle while the node keeps a price
+  fresh (`oracle.auto` or `oracle.prices`; `configure` refuses it too); for the relayer
+  while its account has a stake, headers in their challenge window, a push running, an open
+  dispute or `autoRelay` / `autoDefend` on, or when any of that cannot be read. A change
+  that leaves markets, vaults, open deposits or redemptions with the account being left is
+  allowed with a warning saying so. `choose_account(role, account)` makes it when
+  `account_change` allows it (`{ change, roles }`, else the refusal as the error); for
+  `relayer` it calls `monero_attestation_module`'s `configure` with its own config and only
+  `account` changed. `curate_view`, `curate_plan`, `curate_wizard` and `operate_view` take
+  the account of the role whatever `env.account` says, so a page shows what its action signs.
 * Price feeds (`rust-lib/src/oracle.rs`; [docs/oracle-feeds.md](../docs/oracle-feeds.md)):
   a market's collateral names a price feed, an account of a feed program in
   RFP-019's `OraclePriceAccount` format (XMR's price in the collateral, by
@@ -152,7 +180,7 @@ their strings on the configured network. `u64`s stay numbers.
   largest collateral first (`waiting`).
 * Trying the fraud-proof protocol on a devnet or testnet (`src/forge.rs`;
   Relay · Headers' "Try the protocol"): `forge_status()` and `forge_header()`
-  take no arguments, as the configured account.
+  take no arguments; the funder is the relayer's account (`monero_attestation_module`'s `account`).
   `forge_status()` is a read, `{ hidden, available, code, reason, action,
   network, height, tip, funder, balance, stake, fees, cost,
   challengeWindowMs, responseWindowMs, challengerBond, confirm: { title,
@@ -166,7 +194,7 @@ their strings on the configured network. `u64`s stay numbers.
   `forge_header()` does what `zxmr_smoke forge` (`tools/demo-forge.sh`) does,
   through this module's own access: a **new account** of the LEZ wallet (the
   forger, never the person's own relayer account: their stake is never at
-  risk), paid just its stake and fees (`FEES`, 2 LGO) by the configured
+  risk), paid just its stake and fees (`FEES`, 2 LGO) by the relayer's
   account with `lez_core`'s `transfer_public`, staked as a relayer on the
   attestation `monero_attestation_module` is configured with, claiming a
   true cache of the block's RandomX seed and then a **sibling of the node's

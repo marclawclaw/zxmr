@@ -28,8 +28,23 @@ Item {
     }
     readonly property var market: vault ? client.market(vault.market) : null
 
+    AccountSelect {
+        id: roleBar
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: implicitHeight
+        objectName: "roleAccountBar"
+        client: view.client
+        role: "operator"
+        purpose: qsTr("It opens vaults, locks their collateral and does their duties.")
+    }
+
     StackLayout {
-        anchors.fill: parent
+        anchors.top: roleBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         currentIndex: Math.max(0, Math.min(view.picked, 3))
 
         DashboardPage {

@@ -30,6 +30,8 @@ logos_module(
         src/read_logic.cpp
         src/open_logic.h
         src/open_logic.cpp
+        src/select_logic.h
+        src/select_logic.cpp
         src/job_logic.h
         src/job_logic.cpp
     INCLUDE_DIRS

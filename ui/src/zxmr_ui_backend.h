@@ -32,6 +32,9 @@ public:
     void dismissPay() override;
     void chooseAddress(QString label) override;
     void chooseReserve(QString network) override;
+    void selectAccount(QString role, QString network) override;
+    void pickAccount(QString ref) override;
+    void cancelAccountSelect() override;
     void manageWallets() override;
     void listReserveWallets(QString network) override;
     void unlockReserve(QString wallet, QString network) override;
@@ -88,6 +91,11 @@ private:
     void publishReserves(const QJsonObject &status, const QJsonObject &wallets, const QString &network);
     void checkReserve();
     void registerNow();
+    // Selecting a LEZ account: the role and network asked, and what was offered.
+    QString m_selectRole;
+    QString m_selectNetwork;
+    QJsonArray m_selectOffered;
+    quint64 m_selectSeq = 0;
     zxmrvault::Order m_vault;
     QString m_vaultState;
     quint64 m_vaultFlow = 0;

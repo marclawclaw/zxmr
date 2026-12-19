@@ -5,6 +5,7 @@
 #include "open_logic.h"
 #include "pay_logic.h"
 #include "relay_logic.h"
+#include "select_logic.h"
 #include "vault_logic.h"
 
 #include <QJsonArray>
@@ -368,6 +369,53 @@ void ZxmrUiBackend::chooseReserve(QString network)
         });
 }
 
+// ── Selecting a LEZ account for a role ───────────────────────────────────
+//
+// The draft LIP's `lez.accounts.select` is what the LEZ wallet is to be asked; none answers it yet,
+// and the pinned wallet's `lez.choose_deposit_account` offers a deposit address (with the words and
+// the need of a deposit channel that go with it), not an account to sign as. So the same request is
+// answered here from lez_core's accounts (reads only: no password, nothing signed) and the view
+// lists what is offered. Nothing is preselected, and zxmr_module's `choose_account` is the view's
+// next call, after the person has seen what the change does.
+
+void ZxmrUiBackend::selectAccount(QString role, QString network)
+{
+    m_selectRole = role;
+    m_selectNetwork = network;
+    m_selectOffered = QJsonArray();
+    const quint64 seq = ++m_selectSeq;
+    setAccountSelectJson(compact(zxmrselect::asking(role, network)));
+    if (!isContextReady()) {
+        setAccountSelectJson(compact(zxmrselect::choosing(role, network, {}, true, QStringLiteral("zXMR is not ready yet: try again in a moment."))));
+        return;
+    }
+    modules().lez_core.list_accountsAsyncResult(
+        [this, seq, role, network](logos::AsyncResult<QVariantList> reply) {
+            // A newer selection, or one cancelled, makes this answer stale.
+            if (seq != m_selectSeq) return;
+            const QJsonObject out = zxmrselect::choosing(role, network, reply.ok() ? reply.value : QVariantList(), !reply.ok(),
+                                                         reply.ok() ? QString() : QStringLiteral("The LEZ wallet's accounts could not be read (%1).").arg(QString::fromStdString(reply.error.code)));
+            m_selectOffered = out.value(QStringLiteral("accounts")).toArray();
+            setAccountSelectJson(compact(out));
+        },
+        Timeout(kLezProbeMs));
+}
+
+void ZxmrUiBackend::pickAccount(QString ref)
+{
+    if (m_selectRole.isEmpty()) return;
+    setAccountSelectJson(compact(zxmrselect::picked(m_selectRole, m_selectNetwork, m_selectOffered, ref)));
+}
+
+void ZxmrUiBackend::cancelAccountSelect()
+{
+    ++m_selectSeq;
+    m_selectOffered = QJsonArray();
+    if (m_selectRole.isEmpty()) return;
+    setAccountSelectJson(compact(zxmrselect::cancelled(m_selectRole)));
+    m_selectRole.clear();
+}
+
 void ZxmrUiBackend::manageWallets()
 {
     setManageJson(compact(QJsonObject{{QStringLiteral("state"), QStringLiteral("asking")}}));
@@ -682,6 +730,10 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("curate_plan"))
             return z.curate_planAsyncResult(text(0), count(1), text(2), text(3), done, timeout);
         if (method == QStringLiteral("curate_wizard")) return z.curate_wizardAsyncResult(text(0), text(1), done, timeout);
+        // The account of each role (relay_logic.cpp, roleCalls).
+        if (method == QStringLiteral("role_accounts")) return z.role_accountsAsyncResult(done, timeout);
+        if (method == QStringLiteral("account_change")) return z.account_changeAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("choose_account")) return z.choose_accountAsyncResult(text(0), text(1), done, timeout);
         // The operator's logic (relay_logic.cpp, operateCalls).
         if (method == QStringLiteral("operate_view")) return z.operate_viewAsyncResult(text(0), text(1), done, timeout);
         // Relay · Headers' logic (relay_logic.cpp, headersCalls).

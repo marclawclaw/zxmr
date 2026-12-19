@@ -63,8 +63,8 @@ Page {
     OperateQuery {
         id: operate
         client: page.client
-        request: page.markets.length > 0 && page.market
-                 ? { method: "operate_view", args: [{ account: page.client.account, market: Z.num(page.market.id),
+        request: page.markets.length > 0 && page.market && page.client.hasRole("operator")
+                 ? { method: "operate_view", args: [{ account: page.client.operatorAccount, market: Z.num(page.market.id),
                                                       collateral: page.option ? page.option.index : null, amount: amountField.text }] }
                  : null
     }
@@ -119,6 +119,7 @@ Page {
     readonly property string blocker: {
         if (!client.backendReady) return qsTr("The app cannot reach the Monero wallet app right now.")
         if (flowBusy) return qsTr("A vault is being opened: one at a time.")
+        if (!client.hasRole("operator")) return client.roleReason("operator")
         if (!market) return qsTr("There is no market yet: a curator opens one first.")
         const check = client.marketCheck(market.id)
         if (check && !check.ok) return qsTr("Market %1 is not verified (%2): its operators are not trusted here.").arg(market.id).arg(check.reason || check.code)

@@ -23,13 +23,56 @@ One app, a role for each kind of user, chosen in a sidebar:
 Operators, curators and relayers run nodes on their own servers that do their
 duties; the UI shows status and, later, only what the owner's key signs. Remote
 control of a server's Logos core is planned by Logos and not built here.
-**Settings** holds `zxmr_module`'s config (network, bridge program, your LEZ
-account) and the attestation program `monero_attestation_module` relays to and
+**Settings** holds `zxmr_module`'s config (network, bridge program; the LEZ
+account of each role is not here: each role selects its own, at the top of its
+pages) and the attestation program `monero_attestation_module` relays to and
 reads (its config, shared with other apps that read Monero through it; its
-relaying account is kept, or set to yours if it has none), the Monero node of
+relaying account is kept, or none), the Monero node of
 the chosen network (`monero_node_module`'s, shared too) and where the LEZ
 wallet that signs is opened (the LEZ Wallet app); with no `zxmr_module`
 config stored the app opens there.
+
+## The account of each role
+
+Each role acts as a LEZ account of its own, chosen on its pages, not one for the whole app:
+the curator (Curate, and the program's deploy and start), the operator (Operate: its LEZ
+signing account, apart from its Monero reserve), the oracle (Relay · Oracle: the feeds it
+posts and keeps fresh), the depositor (Use) and the relayer (Relay · Stakes, Headers,
+Disputes: `monero_attestation_module`'s own `account`, which zxmr_module sets through that
+module's `configure`, keeping the rest of its config). `zxmr_module` keeps the first four in
+its config (`accounts: { curator, operator, oracle, user }`, hex, "" for none), and every
+action signs as the account of the role it belongs to (`module/rust-lib/src/roles.rs`): the
+account a page shows is the account its action signs.
+
+* **The fallback.** A config stored before roles had accounts holds only `account`. A role
+  with none of its own acts as that one, so an existing market, vault, feed or stake keeps its
+  signer: nothing changes until the person selects a role's account, and selecting one changes
+  that role only. `role_accounts()` says for each role `{ account, source }`, source `chosen`
+  (its own), `shared` (the old account) or `none` (no account at all: the all-zero account is
+  none). A role with none has its actions greyed, each with "Select the curator's account in
+  the LEZ wallet first: at the top of this page." The relayer's account was always the
+  attestation module's, so a relayer account already there is its own. Nothing is
+  preselected: with none, the bar offers **Select account in LEZ wallet**.
+* **Selecting** (`qml/AccountSelect.qml`, one component for every role). The wallet app's
+  `lez.choose_deposit_account` (the LEZ wallet UI's, pinned at rev 1e5362ec) does not fit: it
+  ignores what it is asked but the requester's name, offers a deposit address ("Receive a
+  deposit", words about receiving from the Logos Blockchain), and refuses with `unavailable`
+  on a network with no deposit channel, which a local devnet has none of. So the backend
+  (`src/select_logic.*`) asks for the account in the shape of the draft LIP's
+  `lez.accounts.select`, `{ schema: "lez.accounts.v1", chain: "lez:<network>", kinds:
+  ["public"], count: "one" }`, and answers it from `lez_core`'s accounts (reads only), as
+  `{ accounts: [{ ref (CAIP-10: lez:<network>:<base58 id>), kind, label }] }`, which the view
+  lists. When a wallet answers that intent, the request goes to it as it is. The intent is not
+  declared in `metadata.json` because nothing asks it yet.
+* **Changing an account** is checked by the module before it happens (`account_change`), and
+  a refusal is said, with why: a relayer account that has a stake, headers in their challenge
+  window, a push running, disputes open or either automation on; an oracle account whose
+  prices the node keeps fresh; any role's account while a transaction is being sent. A change
+  that leaves something behind (markets, vaults, deposits or redemptions still held by the
+  account being left) is allowed and says what stays, and waits for **Change anyway**. A
+  stake is never lost track of: it belongs to the account that made it.
+* **The sidebar and the switcher** choose no account. They show the Monero network and say
+  that each role selects its own. There is one choice per role, and none that competes.
 
 ## Layout
 
@@ -39,11 +82,11 @@ a sidebar (`qml/Sidebar.qml`), in a `LogosSidebarLayout`, with
 1. the app's name and ⟳ (refresh);
 2. the four roles as a 2×2 grid: Use, Operate, Curate, Relay;
 3. the role's pages, as above;
-4. **Your account** and the Monero network (the one place the app shows the network; the account is chosen here, from the open LEZ wallet's accounts, listed by name and balance in LGO: *Change*), and **Settings**. Settings is the current place while it (or Deploy, under its Advanced) is open: no role or page stays lit.
+4. the Monero network (the one place the app shows the network; no account is chosen here: each role selects its own at the top of its pages, see "The account of each role"), and **Settings**. Settings is the current place while it (or Deploy, under its Advanced) is open: no role or page stays lit.
 
 Where the content would get narrower than the layout's minimum (560) beside
 it, that is under 792 wide (a phone, a tablet, a narrow pane), the same
-choices are a switcher over the content (`qml/Switcher.qml`): name, account,
+choices are a switcher over the content (`qml/Switcher.qml`): name, network,
 ⟳ and Settings; the roles in a row; the role's pages in a row when it has more
 than one (short labels where a name is long: Balances, Redeem). There is no ☰ drawer: the design
 system keeps navigation out of drawers on a phone (its `mobile-ready-ui`
@@ -288,7 +331,7 @@ reads (they go under *Technical details*, below, or into the README).
 | **the Monero node** | `monero_node_module`, `monerod` | the node that reads Monero (Settings → Monero) |
 | **the bridge** | "the zXMR program", `zxmr` | zXMR's programs on LEZ: markets, vaults, deposits |
 | **the attestation** | "light client", `monero_attestation_module` | LEZ's record of Monero's chain, which every market names as its source |
-| **your account** | "LEZ account", "root account", PDA | the account this app acts as, chosen in the sidebar |
+| **your account** | "LEZ account", "root account", PDA | the account a role acts as, selected at the top of its pages |
 | **header pushed** (a relayer *pushes* headers) | "claim" for a header | a relayer's statement that a Monero header is right, put on LEZ |
 | **false header** (one pushed that is wrong: forged, or not on Monero's chain) | "forged" as a status | what a challenge disputes; the row says "False header: challenge it" |
 | **forged** (a header that is wrong) | "false claim", "suspicious" | what a **challenge** disputes; the **dispute** is what follows |
@@ -415,11 +458,10 @@ token, a vault's name).
 
 ## Each role's files
 
-The LEZ account is each role's own choice, not a shared setting: `AccountPicker`
-is a shared component (the sidebar's account block, the switcher's button), so
-each future role app mounts its own, and its config keeps the account apart from
-what Settings holds. Until an account is chosen the settings save with the
-all-zero account, which the app reads as none.
+The LEZ account is each role's own choice, not a shared setting: `AccountSelect`
+is one shared component, mounted at the top of each role's view, so each future
+role app mounts its own. See "The account of each role" below. Until an account
+is chosen the settings save with the all-zero account, which the app reads as none.
 
 Use, Operate, Curate and Relay are meant to become four apps, so each role's
 code stays its own: a role's views import no other role's. Curate's are
@@ -474,7 +516,7 @@ instruction it names.
 | Relay · Disputes | A line saying the node always checks every pending header (the module's `autoWatch`, which the view switches on whenever an attestation is configured: checking costs nothing, only a challenge posts a bond, and a person starts each one); the headers the module finds forged, each with who pushed it, its window, hashes under Technical details, and Challenge (greyed out with why and a Go to Stakes link when the account's balance is short of the bond); ongoing disputes (Your move / Their move with a deadline, a captioned bar, rounds and the last move under Technical details); past outcomes in words; Answer disputes automatically (mirrored from Stakes), and on a dispute that awaits your move, with the switch off, the deadline, what the move does and a primary **Respond** (confirmation, then one transaction); "Nothing to dispute" on a test attestation | `suspicious_headers("")`, `disputes()`, `awaiting()`, `respond("", claim, challenger)`, `set_auto_defend(enabled)`, `challenge("", claim)` (v0.3.0), `configure` (autoWatch); `zxmr_module`: `headers_answers` | relayers |
 | Relay · Stakes | What this account can do ("Ready to push headers" / "Ready to challenge", or what is missing: "Stake 3.2 LGO to push headers"), its account under Technical details; the relayer stake: held (staked, leaving, lost), free to withdraw, headers pushed, the wait before withdrawing, **Answer disputes automatically** (the switch's home: off by default, turning it on asks first), Stake, Unstake, Withdraw (greyed out, each with its reason, or one reason above them when all three wait for the same); an attention line on top while a dispute awaits your move and the switch is off; challenging: the bond per challenge (posted with each challenge from the balance, never deposited beforehand), the balance, what it covers, what open disputes hold; an empty state on a test attestation | `relayer("", "")`, `stake()`, `unstake()`, `withdraw()`, `disputes()`, `awaiting()`, `set_auto_defend(enabled)`; `lez_core.get_balance`; `zxmr_module`: `headers_answers` | |
 | Relay · Oracle (**testnet only**) | a plain "Testnet only" banner (a typed-in price is not a market price; a market that holds value needs a real oracle); **every feed** of the price-feed program: pair (XMR / quote token, compared by the token's account, never its symbol; the poster's short id told apart where two feeds look alike), price per XMR, age, status (stale or no price in colour; fresh in words), the markets that use it (cards on a phone); **Create a feed** (the quote chosen with a TokenField); an editable price with **Post price** behind a confirmation and a **Keep fresh automatically** switch, for each feed this account posts (another's has none); with no feed program deployed, a card that says so and opens Settings · Deploy | `zxmr_module`: `oracle_status()`, `token_info(token)`, `feed_create(quote)`, `feed_post(feed, price)`, `oracle_keep_fresh(feed, price)`, `oracle_stop_keeping(feed)` (its own group on the allow-list, and `OraclePage.qml`, so it can become an app of its own) | any price that is not typed in |
-| Sidebar · LEZ account | the open LEZ wallet's public accounts with their balances; choosing one acts as it. With no wallet open: an empty state pointing to the LEZ Wallet app | `lez_core`: `list_accounts`, `get_balance` (public accounts; reads only, through the backend's allow-list); `configure` (the config with the account changed, the rest kept) | — |
+| The account bar (every role) | which account the role acts as, and **Select account in LEZ wallet** (**Change** once one is chosen): the wallet's public accounts are listed, none preselected; what the pick would do is asked of the module (refused with why, or allowed with what stays behind) before anything changes. With no wallet open: a notice pointing to the LEZ Wallet app | backend `selectAccount`, `pickAccount`, `cancelAccountSelect`; `zxmr_module`: `role_accounts`, `account_change`, `choose_account` | — |
 | Settings | what every role shares, in titled groups: **Monero** (the network as a list of choices, the Monero node), **Bridge** (its program, the attestation program), **Advanced** (folded: the bridge's state account, a devnet's own build ids, Deploy). Save is greyed out, with "Nothing has changed.", until something changes (first run: a short numbered path and "Save and continue"). Not the account | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
 | Settings · Deploy | the five programs (zxmr, attestation, token, ata, feed) on the LEZ network the wallet is connected to: state in words (a coloured word only when it failed), the id under Technical details, whether it is the reviewed build, Deploy, Use in Settings, Start (the bridge, the attestation from a checkpoint with a proof-of-work mode; `initialize` in the module); one primary per row (the next step), each button greyed out with its reason | `deploy_status` (read every 2.5 s while an upload runs), `deploy(program, folder/<program>.bin)`, `initialize("", "")`, `configure` (the ids of what was deployed, and a devnet's own image id); `monero_attestation_module.initialize(checkpoint, pow)` | per-segment progress (`lez_core` uploads in one call: the segments and the elapsed time are shown) |
 
@@ -697,8 +739,9 @@ With a LEZ sequencer, the bridge deployed and a regtest monerod (as
 2. **zXMR** tab, **Settings**: network `regtest`, the bridge program id
    (`programs.zxmr`), the attestation program (`programs.attestation`) and each program's image id
    (`zxmrModuleConfig.expectedImageId`,
-   `attestationModuleConfig.expectedImageId`); *Save*. Then, in the sidebar's
-   LEZ account block, *Choose*: the wallet's public account (`account`) to act as.
+   `attestationModuleConfig.expectedImageId`); *Save*. Then, at the top of each
+   role's pages (Use, Operate, Curate, Relay, and Relay · Oracle), *Select account in LEZ
+   wallet*: the wallet's public account that role acts as (they may be the same account or four).
 3. Same page, **Monero node**: the devnet's monerod (`monerod`, e.g.
    `http://127.0.0.1:28081`), *Use this node*; it says *Reached: height N*.
    In a fresh data dir `monero_node_module` has no regtest node at all

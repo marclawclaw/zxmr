@@ -60,6 +60,7 @@ pub mod headers_store;
 pub mod jobs;
 pub mod operate;
 pub mod oracle;
+pub mod roles;
 pub mod service;
 pub mod verify;
 pub mod view;
@@ -68,6 +69,7 @@ pub mod wallet;
 #[cfg(feature = "logos_module")]
 mod glue;
 
+pub use roles::Role;
 pub use wallet::{ReceivedOutput, Wallet};
 
 /// Errors cross the module boundary as text.
@@ -192,11 +194,18 @@ pub struct Config {
     /// The program's root account, as hex; empty to derive it from
     /// `program_id` ([`state_account`]).
     pub state_account: String,
-    /// The LEZ account this module acts as: it signs and pays, and it is the
-    /// caller the program sees. Hex. Each market names the attestation it
-    /// reads; which one headers are relayed to is `monero_attestation_module`'s
-    /// config.
+    /// The LEZ account this module acted as before each role had its own: hex.
+    /// A role with no account in `accounts` acts as this one ([`roles`]), so
+    /// a config stored before roles keeps its signer for everything. Nothing
+    /// writes it any more but the person's own config. Each market names the
+    /// attestation it reads; which one headers are relayed to is
+    /// `monero_attestation_module`'s config.
     pub account: String,
+    /// The LEZ account of each role (curator, operator, oracle, user), hex,
+    /// "" for a role not chosen yet: it signs and pays for what the role
+    /// does, and is the caller the program sees ([`roles`]). The relayer's is
+    /// `monero_attestation_module`'s `account`.
+    pub accounts: roles::RoleAccounts,
     /// The image id the zXMR program must have, as hex, for a devnet that
     /// deploys its own build; empty for the reviewed build this module ships
     /// with ([`verify::ZXMR_IMAGE_ID`]).
@@ -230,11 +239,6 @@ impl Config {
     /// The chain network: regtest blocks count as mainnet's.
     pub fn chain_network(&self) -> Result<Network> {
         self.address_network()
-    }
-
-    /// The caller's account id.
-    pub fn account_id(&self) -> Result<AccountId> {
-        hash(&self.account).map_err(|e| format!("account: {e}"))
     }
 
     /// The program's state account, as hex.
@@ -550,7 +554,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         terms: DepositTerms,
     ) -> Result<Instruction> {
         let reserve_address = self.address(reserve)?;
-        let message = reserve_message(&self.domain(market)?, &self.config.account_id()?);
+        let message = reserve_message(&self.domain(market)?, &self.config.account_of(Role::Operator)?);
         let signature = self.wallet.sign_with_spend_key(reserve, &message)?;
         let ownership = MessageSignature::parse(&signature).map_err(|e| format!("{e:?}"))?;
         ownership.verify(&reserve_address, message.as_bytes()).map_err(|e| format!("ownership: {e:?}"))?;
@@ -560,7 +564,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// The text a reserve wallet signs to open a vault in `market` for the
     /// configured account.
     pub fn reserve_text(&self, market: MarketId) -> Result<String> {
-        Ok(reserve_message(&self.domain(market)?, &self.config.account_id()?))
+        Ok(reserve_message(&self.domain(market)?, &self.config.account_of(Role::Operator)?))
     }
 
     /// Justify a spend of `vault`'s reserve that made `payments`: the
@@ -652,7 +656,8 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         Ok(Instruction::ReportSpend { vault, tx: e.tx, inclusion: e.inclusion })
     }
 
-    /// Send `instruction` to the program, as the configured account, and
+    /// Send `instruction` to the program, as the account of the role it belongs
+    /// to ([`roles::role_of`]), and
     /// return what the dry run says it returns.
     ///
     /// The module first runs the instruction on records fetched from LEZ, as
@@ -667,7 +672,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     pub fn submit(&self, instruction: &Instruction) -> Result<Returned> {
         let c = &self.config;
         let program = c.program()?;
-        let caller = c.account_id()?;
+        let caller = self.caller_of(instruction)?;
         let now = self.lez.now_ms()?;
         let root = self.root()?;
         // Which attestation the instruction may read, then its state.
@@ -704,6 +709,13 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         Ok(out.value)
     }
 
+    /// The account `instruction` is sent as: that of the role it belongs to
+    /// ([`roles::role_of`]), the one its page shows. An error that starts with
+    /// `no_account` when that role has none.
+    pub fn caller_of(&self, instruction: &Instruction) -> Result<AccountId> {
+        self.config.account_of(roles::role_of(instruction))
+    }
+
     /// Send each instruction in turn, stopping at the first refusal.
     pub fn submit_all(&self, instructions: &[Instruction]) -> Result<Vec<Returned>> {
         instructions.iter().enumerate().map(|(i, ix)| self.submit(ix).map_err(|e| format!("step {i}: {e}"))).collect()
@@ -716,7 +728,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// PDA's evidence the program would otherwise need.
     pub fn initialize(&self, tokens: TokenPrograms) -> Result<()> {
         let program = self.config.program()?;
-        let admin = self.config.account_id()?;
+        let admin = self.config.account_of(Role::Curator)?;
         let root = state_account(&program);
         if self.actor_state(&root, &program)?.is_some() {
             return Err(format!("the program {} is initialized already", hex::encode(program)));
@@ -731,7 +743,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// pays. Returns the token's definition and that holding, hex.
     pub fn create_token(&self, market: MarketId) -> Result<Value> {
         let program = self.config.program()?;
-        let caller = self.config.account_id()?;
+        let caller = self.config.account_of(Role::Curator)?;
         let root = self.root()?;
         let definition = zxmr_definition(&program, market);
         if self.account_exists(&definition)? {
@@ -790,7 +802,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// [`deploy::absent`].
     fn absent(&self, program: &AccountId, what: &str, prefix: &str) -> String {
         let id = hex::encode(program);
-        let code = deploy::absent(&self.lez, program, &self.config.account);
+        let code = deploy::absent(&self.lez, program, &self.config.probe_account());
         match code {
             NOT_DEPLOYED => format!("{prefix}{code}: no program is deployed at {id}"),
             NOT_INITIALIZED => format!("{prefix}{code}: {what} {id} is deployed but not initialized"),
@@ -933,7 +945,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         })
     }
 
-    /// `market`'s zXMR token and `holder`'s holding of it (the configured
+    /// `market`'s zXMR token and `holder`'s holding of it (the depositor's
     /// account if `None`).
     pub fn token(&self, market: MarketId, holder: Option<AccountId>) -> Result<Token> {
         let program = self.config.program()?;
@@ -943,7 +955,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             .ok_or_else(|| format!("unknown market {market}"))?;
         let holder = match holder {
             Some(h) => h,
-            None => self.config.account_id()?,
+            None => self.config.account_of(Role::User)?,
         };
         let definition = zxmr_definition(&program, market);
         let tokens = root.tokens;
@@ -978,7 +990,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     }
 
     /// Collateral `index` of `market`: LEZ's native token or a token,
-    /// `holder`'s balance of it (the configured account if `None`) and the
+    /// `holder`'s balance of it (the depositor's account if `None`) and the
     /// market's escrow of it.
     pub fn collateral(
         &self,
@@ -993,7 +1005,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             .ok_or_else(|| format!("market {market} has no collateral {index}"))?;
         let holder = match holder {
             Some(h) => h,
-            None => self.config.account_id()?,
+            None => self.config.account_of(Role::User)?,
         };
         let asset = CollateralAsset::of(&token);
         let escrow = escrow(&program, market, &token);
@@ -1361,5 +1373,102 @@ mod tests {
             assert_eq!(Kind::parse(k.name()), Ok(k));
         }
         assert!(Kind::parse("change").is_err());
+    }
+
+    /// LEZ that keeps what is sent to it: who the transaction names first and who signs.
+    #[derive(Default)]
+    struct Recorder(std::cell::RefCell<Vec<(Vec<String>, Vec<bool>)>>);
+
+    impl Lez for Recorder {
+        fn send(&self, accounts: Vec<String>, _: u64, signers: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
+            self.0.borrow_mut().push((accounts, signers));
+            Ok(Value::Null)
+        }
+        fn account(&self, _: &str) -> Result<Value> {
+            Ok(Value::Null)
+        }
+    }
+
+    /// One account per role, and an old shared one none of them is.
+    fn four_accounts() -> Config {
+        let a = |n: u8| hex::encode([n; 32]);
+        Config {
+            program_id: a(0x5a),
+            feed_program: a(0x6c),
+            account: a(0x11),
+            accounts: roles::RoleAccounts { curator: a(0xc1), operator: a(0xd2), oracle: a(0xe3), user: a(0xf4) },
+            ..Config::default()
+        }
+    }
+
+    fn signer(sent: &Recorder) -> String {
+        let log = sent.0.borrow();
+        let (accounts, signers) = log.last().expect("something was sent");
+        let who: Vec<&String> = accounts.iter().zip(signers).filter(|(_, s)| **s).map(|(a, _)| a).collect();
+        assert_eq!(who.len(), 1, "one account signs: {accounts:?}");
+        who[0].clone()
+    }
+
+    /// Each action is sent as the account of the role it belongs to, whatever the other roles chose
+    /// and whatever the old shared account is: the curator's program start, the oracle's feed, and
+    /// each kind of instruction.
+    #[test]
+    fn every_role_signs_as_its_own_account() {
+        let a = |n: u8| hex::encode([n; 32]);
+        let module = |config: Config| Zxmr { chain: Nothing, wallet: Nothing, lez: Recorder::default(), config };
+        // The curator starts the program, as its admin.
+        let z = module(four_accounts());
+        z.initialize(TokenPrograms { token: [7; 32], ata: [8; 32] }).unwrap();
+        assert_eq!(signer(&z.lez), a(0xc1));
+        // The oracle creates its feed.
+        let z = module(four_accounts());
+        let _ = z.feed_create(zxmr_core::NATIVE_TOKEN);
+        assert_eq!(signer(&z.lez), a(0xe3));
+        // Each instruction is its role's.
+        let z = module(four_accounts());
+        let account = |ix: Instruction| hex::encode(z.caller_of(&ix).unwrap());
+        assert_eq!(account(Instruction::Execute { market: 1, change: 1 }), a(0xc1));
+        assert_eq!(account(Instruction::AddStake { market: 1, amount: 1 }), a(0xc1));
+        assert_eq!(account(Instruction::Leave { vault: 1 }), a(0xd2));
+        assert_eq!(account(Instruction::CloseVault { vault: 1 }), a(0xd2));
+        assert_eq!(account(Instruction::ClaimDepositDefault { deposit: 1 }), a(0xf4));
+        assert_eq!(account(Instruction::ClaimRedemptionDefault { redemption: 1 }), a(0xf4));
+        // The reserve's ownership message is the operator's.
+        assert_eq!(z.config.account_hex(Role::Operator), a(0xd2));
+    }
+
+    /// A role that never chose acts as the old account (nothing changes for an existing config); with
+    /// no account at all it sends nothing and says which role to choose for.
+    #[test]
+    fn a_role_with_no_account_of_its_own_signs_as_the_old_one_or_not_at_all() {
+        let a = |n: u8| hex::encode([n; 32]);
+        let mut config = four_accounts();
+        config.accounts.curator.clear();
+        let z = Zxmr { chain: Nothing, wallet: Nothing, lez: Recorder::default(), config };
+        z.initialize(TokenPrograms { token: [7; 32], ata: [8; 32] }).unwrap();
+        assert_eq!(signer(&z.lez), a(0x11), "the curator never chose: the old account");
+        let curator = Config { accounts: roles::RoleAccounts::default(), account: String::new(), ..four_accounts() };
+        let z2 = Zxmr { chain: Nothing, wallet: Nothing, lez: Recorder::default(), config: curator };
+        for e in [
+            z2.initialize(TokenPrograms { token: [7; 32], ata: [8; 32] }).unwrap_err(),
+            z2.feed_create(zxmr_core::NATIVE_TOKEN).unwrap_err(),
+        ] {
+            assert!(e.starts_with("no_account: choose the account "), "{e}");
+        }
+        assert!(z2.lez.0.borrow().is_empty(), "nothing was sent");
+        // Another role's account does not stand in for it: only the old one does.
+        let z3 = Zxmr {
+            chain: Nothing,
+            wallet: Nothing,
+            lez: Recorder::default(),
+            config: Config { account: String::new(), ..four_accounts() },
+        };
+        assert_eq!(hex::encode(z3.caller_of(&Instruction::Leave { vault: 1 }).unwrap()), a(0xd2));
+        let mut only_user =
+            Config { account: String::new(), accounts: roles::RoleAccounts::default(), ..four_accounts() };
+        only_user.accounts.user = a(0xf4);
+        let z4 = Zxmr { chain: Nothing, wallet: Nothing, lez: Recorder::default(), config: only_user };
+        assert!(z4.caller_of(&Instruction::Leave { vault: 1 }).unwrap_err().starts_with("no_account"));
+        assert_eq!(hex::encode(z4.caller_of(&Instruction::ClaimDepositDefault { deposit: 1 }).unwrap()), a(0xf4));
     }
 }

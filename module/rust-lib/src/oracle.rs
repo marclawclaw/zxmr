@@ -34,7 +34,7 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 use zxmr_core::{AccountId, CollateralAsset, CollateralIndex, Market, MarketId, MarketParams, NATIVE_TOKEN};
 use zxmr_program_types::feed::{self as feed_types, FeedMessage, FeedRoot, PriceAccount, XMR_ASSET_ID};
 
-use crate::{hash, state_account, Chain, Lez, Result, TokenState, Wallet, Zxmr};
+use crate::{hash, state_account, Chain, Lez, Result, Role, TokenState, Wallet, Zxmr};
 
 /// The kind of source the manual feed is.
 pub const MANUAL: &str = "manual";
@@ -397,7 +397,8 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
 
     /// Every feed of the configured feed program, with what LEZ has for each.
     pub fn oracle_status(&self) -> Result<OracleStatus> {
-        let account = self.config.account_id()?;
+        // With no oracle account chosen the feeds are still listed, none of them its own.
+        let account = self.config.account_of(Role::Oracle).unwrap_or([0; 32]);
         let now = self.lez.now_ms()?;
         let oracle = &self.config.oracle;
         let program = self.feed_program().ok();
@@ -434,12 +435,12 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             .ok_or_else(|| format!("no feed {} on the price-feed program", hex::encode(account)))
     }
 
-    /// Create the configured account's feed of XMR in `quote` (a token's
+    /// Create the oracle account's feed of XMR in `quote` (a token's
     /// definition, or the native token) on the feed program: a testnet's
     /// manual feed, with no price until one is posted.
     pub fn feed_create(&self, quote: AccountId) -> Result<Feed> {
         let program = self.feed_program()?;
-        let me = self.config.account_id()?;
+        let me = self.config.account_of(Role::Oracle)?;
         if quote != NATIVE_TOKEN {
             let t = self.token_info(quote)?;
             if !t.exists {
@@ -457,13 +458,13 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     }
 
     /// Post `price` (base units of the feed's quote per XMR) to a feed of the
-    /// configured account.
+    /// oracle account.
     pub fn feed_post(&self, feed: &AccountId, price: u128) -> Result<Posted> {
         if price == 0 {
             return Err("a price is more than zero".into());
         }
         let program = self.feed_program()?;
-        let me = self.config.account_id()?;
+        let me = self.config.account_of(Role::Oracle)?;
         let data = self.price_account(&program, feed)?.ok_or("no such feed")?;
         if data.source_id != me {
             return Err("only the feed's poster posts to it; this account is not".into());
@@ -585,7 +586,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             Ok(None) => return Ok(no("not_found", "no feed at this account on the price-feed program".into(), None)),
             Err(e) => return Ok(no("not_a_price_account", e, None)),
         };
-        let me = self.config.account_id()?;
+        let me = self.config.account_of(Role::Oracle).unwrap_or([0; 32]);
         let f = feed_of(program, *feed, &data, &me, &self.markets_or_none(), self.lez.now_ms()?, &self.config.oracle);
         if !f.base_is_xmr {
             return Ok(no("not_xmr", "this feed does not price XMR".into(), Some(f)));

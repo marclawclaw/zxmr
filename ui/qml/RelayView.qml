@@ -55,8 +55,23 @@ Item {
         }
     }
 
+    AccountSelect {
+        id: roleBar
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: implicitHeight
+        objectName: "roleAccountBar"
+        client: view.client
+        role: view.section === 3 ? "oracle" : "relayer"
+        purpose: view.section === 3 ? qsTr("It posts the testnet price feeds and keeps them fresh.") : qsTr("It pushes headers, holds the relayer stake and answers disputes.")
+    }
+
     StackLayout {
-        anchors.fill: parent
+        anchors.top: roleBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         currentIndex: view.section
 
         StakesPage {

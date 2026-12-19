@@ -47,7 +47,7 @@ Page {
     readonly property string readyReason: status && status.ready && !status.ready.ok ? status.ready.reason : ""
 
     title: qsTr("Deploy programs")
-    subtitle: qsTr("For a test network of your own: put the zXMR programs on the network your wallet is connected to, then start them. You need an account with funds to pay with (chosen in the sidebar) and the program files on this computer.")
+    subtitle: qsTr("For a test network of your own: put the zXMR programs on the network your wallet is connected to, then start them. You need the curator's account (selected on Curate) with funds to pay with, and the program files on this computer.")
 
     function byName(name) {
         return programs.find(p => p.name === name) || null
@@ -98,7 +98,7 @@ Page {
         const p = byName(name)
         if (!p || p.state !== "deployed") return qsTr("Deploy it first.")
         if (inSettings(name)) return qsTr("Settings already hold it.")
-        if (client.config.account === undefined || client.config.account === "") return qsTr("Choose your LEZ account in the sidebar first.")
+        if (client.config.account === undefined || client.config.account === "") return qsTr("Save Settings first: they hold the bridge's program.")
         return ""
     }
 
