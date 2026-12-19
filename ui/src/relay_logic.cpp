@@ -157,6 +157,18 @@ QList<Method> curateCalls()
     };
 }
 
+// The operator's logic (zxmr_module's operate.rs): what the Operate pages show of the markets' minimum
+// collateral, the account's vaults (waiting for the curator's approval, or approved, and whether one closes
+// at once) and the amount typed to register. Reads only. `operate_view(request, env)`: the request is a
+// JSON object, the context as for the curator's calls.
+QList<Method> operateCalls()
+{
+    using A = Arg;
+    return {
+        {kZxmr, QStringLiteral("operate_view"), {A::Text, A::Text}},
+    };
+}
+
 // Relay · Headers' logic (zxmr_module's headers_store.rs, headers.rs). headers_view: the list of heights,
 // a row for each with what LEZ holds and the words for it, from what the module has read and keeps (its
 // worker reads, so the call itself sends nothing); a time put in words, and what a push says. Each takes
@@ -236,6 +248,7 @@ const QList<Method> &allowed()
         QList<Method> l = core();
         l += oracleCalls();
         l += curateCalls();
+        l += operateCalls();
         l += headersCalls();
         l += forgeCalls();
         l += deployCalls();
@@ -331,7 +344,8 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
         // a plan is of an action it knows.
         static const QStringList actions{QStringLiteral("param"), QStringLiteral("approve"), QStringLiteral("cap"),
                                          QStringLiteral("remove"), QStringLiteral("add_stake"), QStringLiteral("unstake"),
-                                         QStringLiteral("retire"), QStringLiteral("list"), QStringLiteral("feed"),
+                                         QStringLiteral("retire"), QStringLiteral("list"), QStringLiteral("minimum"),
+                                         QStringLiteral("feed"),
                                          QStringLiteral("cancel"), QStringLiteral("execute"), QStringLiteral("flag"),
                                          QStringLiteral("liquidate"), QStringLiteral("liquidate_exited")};
         auto isObject = [](const QString &text, bool emptyOk) {
@@ -351,6 +365,20 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
             }
             return QString();
         }();
+        if (!bad.isEmpty()) {
+            call.error = QStringLiteral("%1: %2").arg(name, bad);
+            call.args.clear();
+            return call;
+        }
+    }
+    if (module == kZxmr && method == QStringLiteral("operate_view")) {
+        // The request is a JSON object (or nothing), and so is the context.
+        auto isObject = [](const QString &text) {
+            return text.trimmed().isEmpty() || QJsonDocument::fromJson(text.toUtf8()).isObject();
+        };
+        const QString bad = !isObject(call.args[0].toString()) ? QStringLiteral("the request is not a JSON object")
+                          : !isObject(call.args[1].toString()) ? QStringLiteral("the context is not a JSON object")
+                                                               : QString();
         if (!bad.isEmpty()) {
             call.error = QStringLiteral("%1: %2").arg(name, bad);
             call.args.clear();

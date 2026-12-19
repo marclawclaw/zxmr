@@ -7,8 +7,9 @@ import Logos.Layouts
 
 import "Zxmr.js" as Z
 
-// Curate · Operators: what is waiting for the curator first (approving an operator,
-// approvals on the timelock), then one list of the operators with their vaults: what
+// Curate · Operators: what is waiting for the curator first (the vaults operators registered
+// and wait for approval on, approving an operator, approvals on the timelock), then one list
+// of the operators with their vaults: what
 // each owes against its cap, its ratio and what is due, with Flag or Liquidate in a
 // row only when the rules allow it, and Change cap and Remove. Approving and raising
 // a cap wait out the timelock; lowering a cap and removing apply at once, and each
@@ -45,7 +46,7 @@ CuratePage {
                                                                                     : qsTr("runs vaults in markets %1").arg(a.vaults.join(", "))) })))
         ask({
             title: qsTr("Approve an operator"),
-            intro: qsTr("The operator may then register a vault in the market, up to the cap, with its own reserve and collateral. Approval waits out the timelock (%1).").arg(Z.duration(market.params.timelock)),
+            intro: qsTr("The operator's vault takes deposits, up to the cap, once the approval is in force: the operator registers it itself, before or after, with its own reserve and collateral. Approval waits out the timelock (%1).").arg(Z.duration(market.params.timelock)),
             fields: [
                 { key: "operator", label: qsTr("Operator"), options: options, other: qsTr("Another operator (paste its account)"),
                   hint: qsTr("Operators that run a vault elsewhere on this bridge are listed. For one that is not, paste its account.") },
@@ -85,11 +86,20 @@ CuratePage {
     }
 
     // ── What the curator may do first ───────────────────────────────────
+    CurateWaitingCard {
+        objectName: "waitingVaultsCard"
+        client: page.client
+        market: page.market
+        view: page.view
+        curatorReason: page.curatorReason
+        onAct: spec => page.ask(spec)
+    }
+
     Card {
         objectName: "approveCard"
         visible: page.market !== null
         title: qsTr("Approve an operator")
-        subtitle: page.market ? qsTr("You propose an approval and a cap; it waits out the timelock (%1); then anyone, or your node, executes it. Only then may the operator register its vault, up to the cap: one that opens a vault before it is approved is refused.").arg(Z.duration(page.market.params.timelock)) : ""
+        subtitle: page.market ? qsTr("You propose an approval and a cap; it waits out the timelock (%1); then anyone, or your node, executes it. An operator that registered a vault is on the list above; to approve one that has not, choose or paste its account here. Its vault takes deposits, up to the cap, once the approval is in force.").arg(Z.duration(page.market.params.timelock)) : ""
         ActionRow {
             reason: page.curatorReason
             showReason: false
@@ -111,7 +121,7 @@ CuratePage {
         curatorReason: page.curatorReason
         kinds: ["ApproveOperator"]
         title: qsTr("Approvals waiting on the timelock")
-        subtitle: qsTr("Proposed, not applied. Once an approval is executed the operator may register its vault, up to the cap.")
+        subtitle: qsTr("Proposed, not applied. Once an approval is executed the operator's vault takes deposits, up to the cap.")
         onAct: spec => page.ask(spec)
     }
 

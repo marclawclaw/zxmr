@@ -166,6 +166,16 @@ fn keep_two(s: &str) -> String {
     }
 }
 
+/// The least collateral of a vault for reading: the amount with its symbol,
+/// or "no minimum" for 0.
+pub fn minimum(v: u128, meta: Option<&TokenMeta>) -> String {
+    if v == 0 {
+        "no minimum".to_owned()
+    } else {
+        units(v, meta)
+    }
+}
+
 /// A collateral amount (raw units of a token) for reading, with its symbol.
 /// `meta` is what the view knows of the token. Decimals as a person wants
 /// them: none from 1,000 up, two from 1 (2.50, 0.00), every digit up to six

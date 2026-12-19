@@ -170,26 +170,6 @@ Item {
             verify(Z.termsProblem(null, 30, m) !== "")
         }
 
-        // Where an account stands toward a market: the program's rules, in order.
-        function test_opening() {
-            const f = top.loadFixture()
-            const recs = f.calls.records
-            const m = id => recs.market.find(r => r.id === id)
-            const mine = "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba"
-            compare(Z.opening(m(1), recs.vault, mine, f.now).state, "has_vault")
-            compare(Z.opening(m(1), recs.vault, mine, f.now).vault.id, 4)
-            compare(Z.opening(m(6), recs.vault, f.personas.approved, f.now).state, "approved")
-            compare(Z.opening(m(6), recs.vault, f.personas.approved, f.now).cap, 50000000000000)
-            const p = Z.opening(m(1), recs.vault, f.personas.applicant, f.now)
-            compare(p.state, "pending")
-            compare(p.change, "23")
-            compare(p.cap, 200000000000000)
-            compare(Z.openingText(p, f.now), "Waiting for the curator's approval (cap 200 XMR), executes in 2 days")
-            compare(Z.openingText(p, p.executableAt + 1), "Waiting for the curator's approval (cap 200 XMR), due: anyone can execute it now")
-            compare(Z.opening(m(8), recs.vault, f.personas.applicant, f.now).state, "none")
-            compare(Z.openingText(Z.opening(m(8), recs.vault, f.personas.applicant, f.now), f.now), "Not approved: ask the curator")
-        }
-
         // What the vault may let go, and what it earned and did.
         function test_vault_limits_and_history() {
             const f = top.loadFixture()
@@ -246,7 +226,7 @@ Item {
             tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
             compare(c.error, "")
             compare(c.markets.map(m => m.id), [1, 5, 6, 8])
-            compare(c.vaults.length, 9)
+            compare(c.vaults.length, 11)
             compare(c.deposits.map(d => d.id), [14, 15, 17, 18])
             compare(c.redemptions.length, 4)
             compare(c.mine(c.deposits, "user").length, 3)
@@ -3514,21 +3494,59 @@ Item {
             verify(findChild(view, "noVaultState").visible)
             verify(findChild(view, "openVaultLink").visible)
             verify(!findChild(view, "openVaultButton").visible)
-            verify(!findChild(view, "waitingCard").visible)
             press(findChild(view, "openVaultLink"))
             tryVerify(() => findChild(view, "marketCard").visible, 1000)
         }
 
-        function test_dashboard_pending_approval() {
-            const view = loaded("applicant")
-            const card = findChild(view, "waitingCard")
-            tryVerify(() => card.visible, 1000)
-            // Said in words, with no badge, and one Open a vault button (the empty state's).
-            const lines = findAll(card, i => /^Market 1 · Waiting for the curator's approval/.test(String(i.text)), [])
-            compare(lines.length, 1)
-            compare(findAll(card, i => i.tone !== undefined, []).length, 0)
-            verify(!findChild(view, "openVaultButton").visible)
-            verify(findChild(view, "openVaultLink").visible)
+        // Where the curator's approval of a vault stands is in words, from the module (operate_view).
+        function test_dashboard_says_an_approved_vault_takes_deposits() {
+            const view = loaded("operate")
+            const line = findChild(view, "vaultApproval4")
+            tryVerify(() => line.visible, 2000)
+            compare(line.text, "Approved, taking deposits")
+            // Closing at once is only for a vault that waits: greyed out, with why.
+            const close = findChild(view, "withdrawAndClose4")
+            verify(close.visible)
+            verify(!findChild(view, "withdrawAndClose4Ask").enabled)
+            verify(/^Only a vault still waiting for approval closes at once/.test(reason(view, "withdrawAndClose4")))
+        }
+
+        function test_dashboard_says_a_proposed_approval_is_due() {
+            const view = loaded("proposed")
+            const line = findChild(view, "vaultApproval27")
+            tryVerify(() => line.visible, 2000)
+            compare(line.text, "Approval proposed, due: it takes effect once it is executed")
+        }
+
+        function test_dashboard_says_a_vault_waits_for_the_curator() {
+            const view = loaded("waiting")
+            const line = findChild(view, "vaultApproval28")
+            tryVerify(() => line.visible, 2000)
+            compare(line.text, "Waiting for the curator's approval")
+            // No card of markets "waiting to open": the vault is what waits.
+            verify(findChild(view, "waitingCard") === null)
+        }
+
+        // "Withdraw and close": one transaction, all the collateral back, then the vault is gone from the list.
+        function test_withdraw_and_close_a_waiting_vault() {
+            const view = loaded("waiting")
+            const calls = record(view)
+            const ask = findChild(view, "withdrawAndClose28Ask")
+            tryVerify(() => findChild(view, "withdrawAndClose28").visible, 2000)
+            compare(ask.enabled, true)
+            compare(reason(view, "withdrawAndClose28"), "")
+            // Said before the second click: the amount, no delay, the reserve freed.
+            press(ask)
+            tryVerify(() => findChild(view, "withdrawAndClose28Confirm").visible, 1000)
+            const detail = findChild(view, "withdrawAndClose28Detail").text
+            verify(/all 3,000 LGO of its collateral comes back/.test(detail), detail)
+            verify(/no exit delay/.test(detail), detail)
+            verify(/reserve address is freed/.test(detail), detail)
+            // Nothing is sent until the second click.
+            verify(!calls.some(c => c.m === "submit"))
+            press(findChild(view, "withdrawAndClose28Confirm"))
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.filter(c => c.m === "submit").pop().a[0]), { op: "close_vault", vault: 28 })
         }
 
         // Open a vault, with a market that approved the account: everything the form asks, then the order.
@@ -3536,6 +3554,8 @@ Item {
         function test_open_a_vault(row) {
             const { view, calls } = loadedRecording("approved", row.width, "operate/open", fx => picked(fx))
             const send = findChild(view, "sendButton"), review = findChild(view, "reviewButton")
+            tryVerify(() => findChild(view, "marketRow6").visible, 2000)
+            press(findChild(view, "marketRow6"))
             tryVerify(() => findChild(view, "marketRow6").selected, 2000)
             // One column, in the order it is done.
             const y = n => findChild(view, n).mapToItem(view, 0, 0).y
@@ -3546,7 +3566,9 @@ Item {
             verify(calls.some(c => c.m === "wallet_automation"))
             // Nothing to lock yet.
             verify(!review.possible)
-            compare(blocker(view), "Give the collateral to lock, in LGO.")
+            tryVerify(() => blocker(view) === "Give the collateral to lock, in LGO.", 2000)
+            // The curator's minimum for the token is shown, before anything is typed.
+            tryVerify(() => findChild(view, "minimumText").text === "The curator's minimum for this token: 10.00 LGO.", 2000)
             findChild(view, "vaultAmountField").text = "100"
             tryVerify(() => review.possible, 1000)
             compare(blocker(view), "")
@@ -3572,9 +3594,9 @@ Item {
         // Each reason the form is not ready, greyed out with the reason.
         function test_open_blockers_data() {
             return [
-                { tag: "no vault in the way, approval pending", persona: "applicant", market: 1, text: /waits on the timelock: it executes in 2 days/, request: false },
-                { tag: "not approved", persona: "applicant", market: 8, text: /The curator of market 8 has not approved this account/, request: true },
-                { tag: "has a vault already", persona: "operate", market: 1, text: /operates vault 4 in market 1/, request: false },
+                { tag: "has a vault already", persona: "operate", market: 1, amount: "5000", text: /operates vault 4 in market 1/ },
+                { tag: "below the minimum", persona: "approved", market: 6, amount: "5", text: /^Lock at least 10\.00 LGO: the curator's minimum for LGO \(native\) in market 6\.$/ },
+                { tag: "below the minimum, a token", persona: "applicant", market: 1, amount: "999", text: /^Lock at least 1,000 USDL: the curator's minimum for USDL in market 1\.$/ },
                 { tag: "no grant", persona: "approved", market: 6, amount: "100", text: /may not sign for reserve-north yet/,
                   tweak: fx => { fx.calls.wallet_automation.grants = [] } },
                 { tag: "grant, wallet closed", persona: "approved", market: 6, amount: "100", text: /access to reserve-north is not in force/,
@@ -3603,20 +3625,19 @@ Item {
             if (row.bond) findChild(view, "bondField").text = row.bond
             tryVerify(() => row.text.test(blocker(view)), 2000)
             verify(!findChild(view, "reviewButton").possible)
-            if (row.request !== undefined) compare(findChild(view, "requestText").visible, row.request)
             verify(!calls.some(c => c.m === "zxmr_ui.openVault"))
         }
 
-        // The market list: chosen, hovered and not approved are told apart, and none is dimmed.
+        // The market list: chosen and hovered are told apart, and none is dimmed. Each says what it asks.
         function test_market_rows_say_their_state() {
             const view = loaded("applicant", 1280, "operate/open")
             const r1 = findChild(view, "marketRow1"), r8 = findChild(view, "marketRow8")
             tryVerify(() => r1.visible && r8.visible, 1000)
-            // Market 1: this account's approval waits on the timelock; market 8: not approved.
-            compare(r1.statusItem.text, "Approval pending")
-            compare(r8.statusItem.text, "Not approved yet")
-            compare(r8.subtitleItem.text, "The curator has not approved this account.")
-            // Not dimmed: a market that is not approved is a choice like any other.
+            // Each market's minimum collateral, per token, from the module; this account has no vault in either.
+            tryVerify(() => r1.subtitleItem.text === "At least 1,000 USDL, or 10.00 LGO.", 2000)
+            compare(r8.subtitleItem.text, "At least 1,000 USDL.")
+            compare(r1.statusItem.text, "")
+            // Not dimmed.
             compare(r8.opacity, 1)
             compare(r1.opacity, 1)
             // The first market is chosen: an accent border and a filled mark; the other is plain.
@@ -3637,34 +3658,37 @@ Item {
             verify(r8.frame.color != "transparent" && r8.frame.color != r1.frame.color)
             verify(r8.frame.border.width < 2)
             verify(!r8.selected)
-            // Clicking chooses it: the mark and border follow, and what comes next is said.
+            // Clicking chooses it: the mark and border follow.
             mouseClick(r8, 20, 20)
             tryVerify(() => r8.selected && !r1.selected, 1000)
             compare(r8.frame.border.width, 2)
             verify(mark(r8).children[0].visible && !mark(r1).children[0].visible)
-            verify(r8.hintItem.visible)
-            compare(r8.hintItem.text, "Selected: ask its curator for approval in the next card.")
-            verify(findChild(view, "requestCard").visible)
-            compare(findChild(view, "requestCard").title !== "", true)
-            // A pending approval says where to look.
-            mouseClick(r1, 20, 20)
-            tryVerify(() => r1.selected, 1000)
-            compare(r1.hintItem.text, "Selected: its approval is waiting on the timelock, see the next card.")
         }
 
-        // What the person can ask the curator: the request, with the cap.
-        function test_request_to_the_curator() {
+        // A market where the account has a vault, or is approved, says so.
+        function test_market_rows_say_where_the_account_stands() {
+            const view = loaded("operate", 1280, "operate/open")
+            tryVerify(() => findChild(view, "marketRow1").statusItem.text === "You operate vault 4 here", 2000)
+            const approved = loaded("approved", 1280, "operate/open")
+            tryVerify(() => findChild(approved, "marketRow6").statusItem.text === "Approved, cap 50 XMR", 2000)
+        }
+
+        // An operator registers first and is approved after: nothing on the page asks the curator.
+        function test_nothing_asks_the_curator_to_approve_first() {
             const view = loaded("applicant", 1280, "operate/open")
             tryVerify(() => findChild(view, "marketRow8").visible, 1000)
             press(findChild(view, "marketRow8"))
-            const text = findChild(findChild(view, "requestText"), "fieldValue")
-            tryVerify(() => text.text !== "", 1000)
-            verify(text.text.indexOf(view.client.account) >= 0)
-            verify(/in market 8 with a cap of 100 XMR\./.test(text.text))
-            findChild(view, "capField").text = "2.5"
-            tryVerify(() => /cap of 2\.5 XMR/.test(text.text), 1000)
-            findChild(view, "capField").text = "x"
-            tryVerify(() => !findChild(view, "requestText").visible, 1000)
+            verify(findChild(view, "requestCard") === null)
+            verify(findChild(view, "capField") === null)
+            compare(findAll(view, i => /Ask the curator|Cap to ask for/.test(String(i.text || i.title || "")), []).length, 0)
+            // Not being approved is no reason: with the rest in place the vault may be opened.
+            const ready = loaded("applicant", 1280, "operate/open", fx => picked(fx))
+            tryVerify(() => findChild(ready, "marketRow8").visible, 1000)
+            press(findChild(ready, "marketRow8"))
+            tryVerify(() => findChild(ready, "marketRow8").selected, 1000)
+            findChild(ready, "vaultAmountField").text = "1100"
+            tryVerify(() => blocker(ready) === "", 3000)
+            verify(findChild(ready, "reviewButton").possible)
         }
 
         // The native token and a token: each is posted in its own units.
@@ -3674,6 +3698,8 @@ Item {
                 const m = fx.calls.records.market.find(r => r.id === 6)
                 m.approvals = m.approvals
             })
+            tryVerify(() => findChild(view, "marketRow6").visible, 1000)
+            press(findChild(view, "marketRow6"))
             tryVerify(() => findChild(view, "marketRow6").selected, 1000)
             verify(findChild(view, "collateralOption0"))
             verify(/^LGO \(native\) · secure 175%, liquidation 130%$/.test(findChild(view, "collateralOption0").text))
@@ -4859,7 +4885,8 @@ Item {
             compare(findChild(page, "executeChange24").why, reason)
             compare(findChild(page, "cancelChange22").why, reason)
             // No price is set here any more: a price is its feed's (Relay · Oracle).
-            verify(findChild(page, "collateral0").showThird === false)
+            compare(findChild(page, "collateral0").thirdText, "Change minimum")
+            compare(findChild(page, "collateral0").thirdButton.why, reason)
             // Hovering a greyed-out button shows why.
             expand(page, "curator_fee_bps")
             const b = findChild(page, "param_curator_fee_bps").editButton
@@ -5037,6 +5064,122 @@ Item {
             verify(findChild(north, "rowPending") !== null)
         }
 
+        // Vaults waiting for approval: the largest collateral first, each with what the curator decides on.
+        function test_waiting_vaults_are_listed_largest_first() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            settled(page)
+            const card = findChild(page, "waitingVaultsCard")
+            tryVerify(() => findChild(card, "waiting27") !== null && findChild(card, "waiting28") !== null, 3000)
+            const y = n => findChild(card, n).mapToItem(card, 0, 0).y
+            verify(y("waiting27") < y("waiting28"), "10,000 USDL (about 60 XMR) before 3,000 LGO (about 7 XMR)")
+            verify(card.y < findChild(page, "approveCard").y, "listed before the rest")
+            const dune = findChild(card, "waiting27")
+            compare(findChild(dune, "waitingName").text, "dune · 33b9…d46c · vault 27")
+            verify(/^10,000 USDL · About 60\.\d+ XMR at the price$/.test(findChild(findChild(dune, "waitingCollateral"), "fieldValue").text))
+            compare(findChild(findChild(dune, "waitingTerms"), "fieldValue").text, "Bond 5% of each deposit, operator fee 0.25%")
+            compare(findChild(findChild(dune, "waitingReserve"), "fieldValue").text.length > 0, true)
+            const reed = findChild(card, "waiting28")
+            compare(findChild(findChild(reed, "waitingCollateral"), "fieldValue").text.indexOf("3,000 LGO · About "), 0)
+            // The operators' list does not repeat them.
+            verify(findChild(page, "operator_" + f_op(view, 27)) === null)
+        }
+        function f_op(view, vault) { return view.client.vault(vault).operator }
+
+        function test_a_waiting_vaults_approval_is_proposed_with_a_cap() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            settled(page)
+            const sent = submits(view)
+            const card = findChild(page, "waitingVaultsCard")
+            tryVerify(() => findChild(card, "waiting28") !== null, 3000)
+            const reed = findChild(card, "waiting28")
+            // Nothing is proposed for it: it says it waits, Execute is greyed with why.
+            compare(findChild(reed, "waitingApproval").text, "Waiting for the curator's approval")
+            const propose = findChild(reed, "proposeApproval28"), execute = findChild(reed, "executeApproval28")
+            compare(propose.possible, true)
+            compare(execute.possible, false)
+            compare(execute.why, "Nothing is proposed yet: propose the approval first.")
+            // The cap starts at what its collateral secures, and is the curator's to change.
+            verify(findChild(reed, "waitingCap28").text !== "")
+            findChild(reed, "waitingCap28").text = "100"
+            propose.clicked()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            review(dlg)
+            const change = JSON.parse(dlg.instruction).change.ApproveOperator
+            compare(change.operator, view.client.vault(28).operator)
+            compare(change.cap, 100000000000000)
+            verify(dlg.effectItem.text.indexOf("not applied yet") > 0)
+            mouseClick(dlg.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            compare(JSON.parse(sent[0]).change.ApproveOperator.cap, 100000000000000)
+            closeDialog(dlg)
+        }
+
+        function test_a_proposed_approval_says_so_and_executes_when_due() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            settled(page)
+            const sent = submits(view)
+            const card = findChild(page, "waitingVaultsCard")
+            tryVerify(() => findChild(card, "waiting27") !== null, 3000)
+            const dune = findChild(card, "waiting27")
+            // Proposed (change 26) and due: it takes effect once executed.
+            verify(/^Approval proposed, due: it takes effect once it is executed \(cap 150 XMR\)$/.test(findChild(dune, "waitingApproval").text), findChild(dune, "waitingApproval").text)
+            compare(findChild(dune, "proposeApproval27").possible, false)
+            verify(/^An approval is proposed already/.test(findChild(dune, "proposeApproval27").why))
+            const execute = findChild(dune, "executeApproval27")
+            compare(execute.possible, true)
+            execute.clicked()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            review(dlg)
+            compare(JSON.parse(dlg.instruction), { op: "execute", market: 1, change: 26 })
+            closeDialog(dlg)
+            verify(sent.length === 0, "nothing is sent until the curator sends it")
+        }
+
+        // With no vault waiting, the list says so (what the module answers is laid out as it is).
+        function test_no_vault_is_waiting() {
+            const f = fixtureFor("curate")
+            f.curateCalls.curate_view["[1]"].waiting = []
+            const view = loaded(f)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            settled(page)
+            const card = findChild(page, "waitingVaultsCard")
+            tryVerify(() => findChild(card, "noWaiting").visible, 3000)
+        }
+
+        // The least collateral of a vault: shown with each token, changed through the timelock.
+        function test_change_the_least_collateral_of_a_token() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            const sent = submits(view)
+            settled(page)
+            const row = findChild(page, "collateral0")
+            tryVerify(() => row.value.indexOf("least collateral of a vault 1,000 USDL") > 0, 3000)
+            compare(row.thirdText, "Change minimum")
+            compare(row.thirdButton.possible, true)
+            row.third()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            dlg.field("amount").text = "2,000"
+            review(dlg)
+            const change = JSON.parse(dlg.instruction).change.SetMinCollateral
+            compare(change.index, 0)
+            compare(String(change.amount), "2000000000")
+            verify(dlg.effectItem.text.indexOf("not applied yet") > 0)
+            mouseClick(dlg.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            closeDialog(dlg)
+        }
+
         function test_not_the_curator_operators_greyed_out() {
             const view = loaded(fixtureFor(null))
             const m = view.client.market(1)
@@ -5068,8 +5211,9 @@ Item {
             const ids = page.feed.map(a => a.id)
             verify(ids.length > 5)
             for (let i = 1; i < ids.length; ++i) verify(ids[i - 1] > ids[i], "newest first")
-            compare(ids[0], 25)
-            verify(page.feed[0].text.indexOf("Change proposed: Withdraw") === 0)
+            compare(ids[0], 28)
+            verify(page.feed[0].text.indexOf("Vault 28 of reed") === 0)
+            verify(page.feed.find(a => a.id === 25).text.indexOf("Change proposed: Withdraw") === 0)
             // Ten at first, all on request.
             verify(findChild(page, "activity_" + ids[0]))
             // Another market's deposits are not this one's.
@@ -5585,6 +5729,15 @@ Item {
             wz(view, "wizLiq0").field.text = "abc"
             tryVerify(() => wz(view, "wizLiq0").message === "Not a percentage (for example 120).", 1000)
             wz(view, "wizLiq0").field.text = "120"
+            // The least collateral of a vault: an amount of the token, 0 for none.
+            compare(wz(view, "wizMin0").field.text, "1000")
+            wz(view, "wizMin0").field.text = "lots"
+            tryVerify(() => wz(view, "wizMin0").message === "An amount of LGO (0 for none).", 1000)
+            wz(view, "wizMin0").field.text = ""
+            tryVerify(() => wz(view, "wizMin0").message === "Give the least collateral a vault registers with: an amount of LGO (0 for none).", 1000)
+            wz(view, "wizMin0").field.text = "0"
+            tryVerify(() => wz(view, "wizMin0").message === "", 1000)
+            wz(view, "wizMin0").field.text = "1000"
             // A parameter that does not read.
             wz(view, "wiz_p_timelock").field.text = "soon"
             tryVerify(() => wz(view, "wiz_p_timelock").message !== "", 1000)

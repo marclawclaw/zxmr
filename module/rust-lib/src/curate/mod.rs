@@ -18,7 +18,7 @@
 //! at once          lower_cap, raise_min_stake, retire_collateral,
 //!                  remove_operator; add_stake (anyone)
 //! on the timelock  propose { ApproveOperator | SetParams | ListCollateral |
-//!                  SetFeed | Unstake }, then anyone's execute once it is due
+//!                  SetFeed | SetMinCollateral | Unstake }, then anyone's execute once it is due
 //!                  and before it expires (a second timelock later);
 //!                  cancel_change (curator) drops a proposal
 //! the feed's own   a collateral's price is a feed account of its own (the
@@ -43,6 +43,7 @@ pub mod model;
 pub mod params;
 pub mod plans;
 pub mod view;
+pub mod waiting;
 pub mod wizard;
 
 use model::{Env, Market, Records};

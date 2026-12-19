@@ -1,0 +1,282 @@
+//! The Operate pages' logic: what an operator sees before and after it
+//! registers a vault, computed from the records the module last read, so the
+//! view only shows it.
+//!
+//! An operator registers first and the curator approves after. Registering
+//! needs no approval, but a minimum of collateral, set by the curator for each
+//! listed token ([`zxmr_core::CollateralSpec::min_collateral`]). A vault whose
+//! operator is not approved yet waits: it takes no deposit. While it waits the
+//! operator can close it and take all its collateral back at once.
+//!
+//! `operate_view(request, env)` answers, for the account `request.account`
+//! (else `env.account`):
+//!
+//! ```text
+//! request: { "account"?: hex, "market"?: 1, "collateral"?: 0, "amount"?: "1,000" }
+//!   // the market and collateral being registered in, and the amount typed
+//! answer:
+//! { "markets": { "1": { "minimums": [ { "index": 0, "raw": "1000000000", "text": "1,000 USDL" } ],
+//!                       "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+//!                       "line": "" | "You operate vault 4 here" | "Approved, cap 600 XMR" | "Approval proposed, takes effect at …",
+//!                       "vault": null | 4 } },
+//!   "vaults": { "4": { "market": 1,
+//!                      "stage": "" | "waiting" | "proposed" | "due" | "approved",
+//!                      "line": "Waiting for the curator's approval" | "Approval proposed, takes effect at …"
+//!                              | "Approved, taking deposits" | "",
+//!                      "tone": "" | "wait" | "ok",
+//!                      "close": { "text": "Withdraw and close", "detail": "…", "reason": "" | "why not" } } },
+//!   "register": null | { "market": 1, "index": 0, "minimum": "1000000000", "minimumText": "1,000 USDL",
+//!                        "reason": "" | "Lock at least 1,000 USDL …" } }
+//! ```
+//!
+//! `vaults` are the account's active vaults. `reason` is "" when nothing in
+//! the answer stops the action (the view adds what only it knows: the wallet,
+//! the balance).
+
+use serde_json::{json, Map, Value};
+
+use crate::curate::model::{Env, Market, Records, Vault};
+use crate::curate::plans::parse_units;
+use crate::curate::{fmt, waiting};
+
+/// The Operate pages' answer for `request`, from `records`.
+pub fn view(records: &Records, request: &Value, env: &Env) -> Result<Value, String> {
+    if !request.is_object() && !request.is_null() {
+        return Err("the request is not a JSON object".into());
+    }
+    let account =
+        request["account"].as_str().map(fmt::hex).filter(|a| !a.is_empty()).unwrap_or_else(|| env.account.clone());
+
+    let mut markets = Map::new();
+    for m in &records.markets {
+        markets.insert(m.id.to_string(), market(records, m, &account, env));
+    }
+    let mut vaults = Map::new();
+    for v in records.vaults.iter().filter(|v| v.operator == account && v.is_active()) {
+        if let Some(m) = records.market(v.market) {
+            vaults.insert(v.id.to_string(), vault(m, v, env));
+        }
+    }
+    Ok(json!({ "markets": markets, "vaults": vaults, "register": register(records, request, &account, env) }))
+}
+
+/// The minimums a market asks, and where `account` stands in it.
+fn market(records: &Records, m: &Market, account: &str, env: &Env) -> Value {
+    let minimums: Vec<Value> = m
+        .collaterals
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| !c.retired)
+        .map(|(index, c)| {
+            let meta = env.token_meta(&c.spec.token);
+            json!({ "index": index, "raw": c.spec.min_collateral.to_string(), "text": fmt::minimum(c.spec.min_collateral, meta.as_ref()) })
+        })
+        .collect();
+    let texts: Vec<String> = minimums.iter().filter_map(|x| x["text"].as_str().map(str::to_owned)).collect();
+    let minimums_text = if texts.is_empty() {
+        "This market lists no collateral to post.".to_owned()
+    } else if minimums.iter().all(|x| x["raw"] == "0") {
+        "No minimum collateral.".to_owned()
+    } else {
+        format!("At least {}.", texts.join(", or "))
+    };
+    let mine = records.vaults.iter().find(|v| v.market == m.id && v.operator == account && v.is_active());
+    let line = match mine {
+        Some(v) => format!("You operate vault {} here", v.id),
+        None => match m.approval_of(account) {
+            Some(a) => format!("Approved, cap {} XMR", fmt::xmr(u128::from(a.cap), 2)),
+            None => String::new(),
+        },
+    };
+    json!({ "minimums": minimums, "minimumsText": minimums_text, "line": line, "vault": mine.map(|v| v.id) })
+}
+
+/// The operator's vault `v` in `m`: what the curator's approval comes to, and
+/// whether the operator may close it at once.
+fn vault(m: &Market, v: &Vault, env: &Env) -> Value {
+    let meta = m.collaterals.get(v.collateral_index).and_then(|c| env.token_meta(&c.spec.token));
+    let waits = v.is_waiting(m);
+    let (stage, line, tone) = if v.exit.is_some() {
+        ("", String::new(), "")
+    } else if waits {
+        let (kind, line) = waiting::approval_line(m, &v.operator, env.now);
+        let stage = match kind {
+            "waiting" => "proposed",
+            other => other,
+        };
+        let stage = if stage == "none" { "waiting" } else { stage };
+        (stage, line, "wait")
+    } else if v.accepting_deposits {
+        ("approved", "Approved, taking deposits".to_owned(), "ok")
+    } else {
+        ("approved", "Approved, closed to deposits: open them again in Parameters".to_owned(), "ok")
+    };
+    let reason = if waits {
+        String::new()
+    } else if v.exit.is_some() {
+        "The vault is winding down: once it owes nothing, close it from Parameters.".to_owned()
+    } else {
+        "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
+            .to_owned()
+    };
+    let detail = format!(
+        "The vault closes now and all {} of its collateral comes back to your account, in this one transaction. \
+         There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
+        fmt::units(v.collateral, meta.as_ref())
+    );
+    json!({
+        "market": v.market,
+        "stage": stage,
+        "line": line,
+        "tone": tone,
+        "close": { "text": "Withdraw and close", "detail": detail, "reason": reason },
+    })
+}
+
+/// Whether the account may register `request.amount` of the collateral
+/// `request.collateral` in the market `request.market`, as far as the records
+/// say: the minimum, and the one vault a market has for each operator.
+fn register(records: &Records, request: &Value, account: &str, env: &Env) -> Value {
+    let (Some(id), Some(index)) = (request["market"].as_u64(), request["collateral"].as_u64()) else {
+        return Value::Null;
+    };
+    let Some(m) = records.market(id) else { return Value::Null };
+    let Some(c) = usize::try_from(index).ok().and_then(|i| m.collaterals.get(i)) else { return Value::Null };
+    let meta = env.token_meta(&c.spec.token);
+    let min = c.spec.min_collateral;
+    let min_text = fmt::minimum(min, meta.as_ref());
+    let reason =
+        if let Some(v) = records.vaults.iter().find(|v| v.market == id && v.operator == account && v.is_active()) {
+            format!("This account operates vault {} in market {id}: one vault for each operator in a market.", v.id)
+        } else if c.retired {
+            "The curator retired this collateral: pick another.".to_owned()
+        } else {
+            let typed = request["amount"].as_str().unwrap_or_default();
+            match parse_units(typed, meta.as_ref()) {
+                Some(a) if a < min => format!(
+                    "Lock at least {min_text}: the curator's minimum for {} in market {id}.",
+                    env.token_label(&c.spec.token)
+                ),
+                _ => String::new(),
+            }
+        };
+    json!({ "market": id, "index": index, "minimum": min.to_string(), "minimumText": min_text, "reason": reason })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::curate::changes::testkit::{env_of, fixture, records_of};
+
+    const DUNE: &str = "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c";
+    const REED: &str = "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4";
+    const NORTH: &str = "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba";
+    const APPLICANT: &str = "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc";
+
+    fn ask(request: Value) -> Value {
+        let f = fixture();
+        view(&records_of(&f), &request, &env_of(&f)).unwrap()
+    }
+
+    #[test]
+    fn a_waiting_vault_says_so_and_may_close_at_once() {
+        let a = ask(json!({ "account": REED }));
+        let v = &a["vaults"]["28"];
+        assert_eq!((v["stage"].as_str(), v["tone"].as_str()), (Some("waiting"), Some("wait")));
+        assert_eq!(v["line"], "Waiting for the curator's approval");
+        assert_eq!(v["close"]["text"], "Withdraw and close");
+        assert_eq!(v["close"]["reason"], "");
+        let detail = v["close"]["detail"].as_str().unwrap();
+        assert!(detail.contains("3,000 LGO") && detail.contains("no exit delay"), "{detail}");
+    }
+
+    #[test]
+    fn a_proposed_approval_says_when_it_takes_effect() {
+        // The fixture proposes dune's approval, due since a few minutes: anyone can execute it.
+        let a = ask(json!({ "account": DUNE }));
+        let v = &a["vaults"]["27"];
+        assert_eq!(v["stage"], "due");
+        assert!(v["line"].as_str().unwrap().starts_with("Approval proposed, due"), "{v}");
+        // Not due yet: the timelock's end is named.
+        let mut f = fixture();
+        f["calls"]["records"]["market"][0]["pending"]["26"]["executable_at"] = json!(1_797_242_400_000u64);
+        let a = view(&records_of(&f), &json!({ "account": DUNE }), &env_of(&f)).unwrap();
+        let v = &a["vaults"]["27"];
+        assert_eq!(v["stage"], "proposed");
+        assert_eq!(v["line"], "Approval proposed, takes effect at 2026-12-14 10:00 UTC");
+        assert_eq!(v["close"]["reason"], "");
+    }
+
+    #[test]
+    fn an_approved_vault_takes_deposits_and_does_not_close_at_once() {
+        let a = ask(json!({ "account": NORTH }));
+        let v = &a["vaults"]["4"];
+        assert_eq!(
+            (v["stage"].as_str(), v["line"].as_str(), v["tone"].as_str()),
+            (Some("approved"), Some("Approved, taking deposits"), Some("ok"))
+        );
+        assert!(v["close"]["reason"].as_str().unwrap().starts_with("Only a vault still waiting"), "{v}");
+        // A vault that wound down says that instead.
+        let a = ask(json!({ "account": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720" }));
+        let v = &a["vaults"]["12"];
+        assert_eq!(v["line"], "");
+        assert!(v["close"]["reason"].as_str().unwrap().contains("winding down"), "{v}");
+    }
+
+    #[test]
+    fn an_account_without_a_vault_has_none() {
+        let a = ask(json!({ "account": APPLICANT }));
+        assert_eq!(a["vaults"], json!({}));
+        assert_eq!(a["markets"]["1"]["vault"], Value::Null);
+    }
+
+    #[test]
+    fn each_market_says_what_it_asks() {
+        let a = ask(json!({ "account": APPLICANT }));
+        let m = &a["markets"]["1"];
+        assert_eq!(m["minimums"][0], json!({ "index": 0, "raw": "1000000000", "text": "1,000 USDL" }));
+        assert_eq!(m["minimumsText"], "At least 1,000 USDL, or 10.00 LGO.");
+        assert_eq!(m["line"], "");
+        // The operator's own vault, and an approval of an account that has none.
+        assert_eq!(ask(json!({ "account": NORTH }))["markets"]["1"]["line"], "You operate vault 4 here");
+        assert!(ask(json!({ "account": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c" }))
+            ["markets"]["6"]["line"]
+            .as_str()
+            .unwrap()
+            .starts_with("Approved, cap "));
+    }
+
+    #[test]
+    fn registering_below_the_minimum_says_the_minimum() {
+        let ask = |amount: &str| {
+            ask(json!({ "account": APPLICANT, "market": 1, "collateral": 0, "amount": amount }))["register"].clone()
+        };
+        let r = ask("999.99");
+        assert_eq!((r["minimum"].as_str(), r["minimumText"].as_str()), (Some("1000000000"), Some("1,000 USDL")));
+        assert_eq!(r["reason"], "Lock at least 1,000 USDL: the curator's minimum for USDL in market 1.");
+        assert_eq!(ask("1,000")["reason"], "");
+        assert_eq!(ask("1000.000001")["reason"], "");
+        // Nothing typed, or not an amount: the view says that; this does not say the minimum.
+        assert_eq!(ask("")["reason"], "");
+        assert_eq!(ask("lots")["reason"], "");
+    }
+
+    #[test]
+    fn an_operator_with_a_vault_there_registers_no_other() {
+        let r = ask(json!({ "account": NORTH, "market": 1, "collateral": 0, "amount": "5000" }))["register"].clone();
+        assert_eq!(r["reason"], "This account operates vault 4 in market 1: one vault for each operator in a market.");
+        // In a market where it has none, it may.
+        assert_eq!(
+            ask(json!({ "account": NORTH, "market": 6, "collateral": 0, "amount": "5000" }))["register"]["reason"],
+            ""
+        );
+    }
+
+    #[test]
+    fn a_question_about_nothing_is_answered_with_none() {
+        assert_eq!(ask(json!({ "account": NORTH }))["register"], Value::Null);
+        assert_eq!(ask(json!({ "account": NORTH, "market": 99, "collateral": 0 }))["register"], Value::Null);
+        assert_eq!(ask(json!({ "account": NORTH, "market": 1, "collateral": 9 }))["register"], Value::Null);
+        assert!(view(&records_of(&fixture()), &json!([1]), &env_of(&fixture())).is_err());
+    }
+}

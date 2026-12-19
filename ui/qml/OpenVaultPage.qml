@@ -6,12 +6,14 @@ import Logos.Controls
 
 import "Zxmr.js" as Z
 
-// Operate · Open a vault: become an operator in a market. The curator approves
-// the account first (a cap, after the market's timelock); then the account
-// opens its vault: collateral locked in escrow, the reserve's Monero address,
-// the deposit terms, and the reserve wallet's signature of a fixed message
-// with its spend key (register_vault), so nobody can claim an address it does
-// not control.
+// Operate · Open a vault: become an operator in a market. The account registers first, and
+// the curator approves it after: its vault is opened with collateral locked in escrow (at
+// least the market's minimum for the token, which the curator sets), the reserve's Monero
+// address, the deposit terms, and the reserve wallet's signature of a fixed message with its
+// spend key (register_vault), so nobody can claim an address it does not control. Until the
+// curator approves the account the vault takes no deposit, and the account can close it and
+// take all its collateral back at once (the Dashboard says where it stands). What the market
+// asks and whether what is typed may be registered is zxmr_module's (operate_view).
 //
 // The reserve wallet is a wallet of the Monero wallet app. No intent of that
 // app signs a message yet, so zxmr_module makes the signature through
@@ -44,7 +46,7 @@ Page {
     backText: qsTr("Dashboard")
     objectName: "openVaultPage"
     title: qsTr("Open a vault")
-    subtitle: qsTr("Become an operator: lock collateral in a market whose curator approved this account, and prove with your reserve wallet that the reserve address is yours.")
+    subtitle: qsTr("Become an operator: lock collateral in a market, and prove with your reserve wallet that the reserve address is yours. The curator approves you after; until then the vault takes no deposit and you can close it and take your collateral back.")
 
     // ── What is chosen ──────────────────────────────────────────────────
 
@@ -53,12 +55,21 @@ Page {
     readonly property var market: {
         if (markets.length === 0) return null
         for (const m of markets) if (Z.num(m.id) === pickedMarket) return m
-        // Before a pick: a market that approved this account, then one that will, then the first.
-        for (const state of ["approved", "pending"])
-            for (const m of markets) if (Z.opening(m, client.vaults, client.account, client.now).state === state) return m
         return markets[0]
     }
-    readonly property var op: market ? Z.opening(market, client.vaults, client.account, client.now) : null
+
+    // What zxmr_module says of the markets' minimums and of what is typed (operate_view): null until
+    // its answer is in. `register` is for the market, collateral and amount shown.
+    OperateQuery {
+        id: operate
+        client: page.client
+        request: page.markets.length > 0 && page.market
+                 ? { method: "operate_view", args: [{ account: page.client.account, market: Z.num(page.market.id),
+                                                      collateral: page.option ? page.option.index : null, amount: amountField.text }] }
+                 : null
+    }
+    readonly property var answer: operate.result
+    readonly property var register: answer ? answer.register : null
 
     // The market's collaterals that can still be posted.
     readonly property var options: market ? market.collaterals.map((c, i) => ({ index: i, c: c })).filter(o => !o.c.retired) : []
@@ -77,7 +88,6 @@ Page {
     readonly property var feeBps: Z.percentToBps(feeField.text)
     readonly property var bondBps: Z.percentToBps(bondField.text)
     readonly property string termsProblem: market ? Z.termsProblem(bondBps, feeBps, market) : ""
-    readonly property string capRaw: Z.parseXmr(capField.text) || ""
 
     // The Monero Reserve Account: the one the person picked in the Monero wallet app (the backend's
     // reservePick), and nothing before. No wallet is preselected, however many the app lists: the
@@ -110,14 +120,12 @@ Page {
         if (!client.backendReady) return qsTr("The app cannot reach the Monero wallet app right now.")
         if (flowBusy) return qsTr("A vault is being opened: one at a time.")
         if (!market) return qsTr("There is no market yet: a curator opens one first.")
-        const op = Z.opening(market, client.vaults, client.account, client.now)
         const check = client.marketCheck(market.id)
         if (check && !check.ok) return qsTr("Market %1 is not verified (%2): its operators are not trusted here.").arg(market.id).arg(check.reason || check.code)
-        if (op.state === "has_vault") return qsTr("This account operates vault %1 in market %2: one vault for each operator in a market.").arg(op.vault.id).arg(market.id)
-        if (op.state === "pending")
-            return qsTr("The curator's approval waits on the timelock: it executes %1.").arg(Z.relative(op.executableAt, client.now))
-        if (op.state === "none") return qsTr("The curator of market %1 has not approved this account: send them the request above.").arg(market.id)
         if (!option) return qsTr("Market %1 lists no collateral to post.").arg(market.id)
+        if (operate.error !== "") return qsTr("What the market asks could not be read (%1).").arg(operate.error)
+        if (register === null) return qsTr("Reading what the market asks…")
+        if (register.reason !== "") return register.reason
         if (amountRaw === "") return qsTr("Give the collateral to lock, in %1.").arg(symbol)
         if (held && Z.num(amountRaw) > Z.num(held.balance))
             return qsTr("You hold %1; that is more.").arg(client.collateral(market, option.index, held.balance))
@@ -219,7 +227,7 @@ Page {
         Card {
             objectName: "marketCard"
             title: qsTr("1 · Market")
-            subtitle: qsTr("The curator approves this account first, with a cap on what its vault may owe, after the market's timelock. Then you open the vault. A market that has not approved you can still be selected, to ask its curator.")
+            subtitle: qsTr("Each market's curator sets the least collateral a vault registers with, for each token. You register the vault first; the curator approves you after, with a cap on what the vault may owe, and the vault then takes deposits.")
             Repeater {
                 model: page.markets
                 // Chosen: an accent border and a filled mark. A market that has not approved this
@@ -227,60 +235,22 @@ Page {
                 delegate: MarketRow {
                     required property var modelData
                     required property int index
-                    readonly property var o: Z.opening(modelData, page.client.vaults, page.client.account, page.client.now)
+                    readonly property var info: page.answer ? page.answer.markets[modelData.id] : null
                     objectName: "marketRow" + modelData.id
                     selected: page.market !== null && Z.num(page.market.id) === Z.num(modelData.id)
                     title: qsTr("Market %1 · curated by %2").arg(modelData.id).arg(page.client.nameOf(modelData.curator))
-                    subtitle: o.state === "none" ? qsTr("The curator has not approved this account.") : Z.openingText(o, page.client.now)
-                    status: o.state === "none" ? qsTr("Not approved yet") : o.state === "pending" ? qsTr("Approval pending") : ""
-                    statusTone: "wait"
-                    hint: o.state === "none" ? qsTr("Selected: ask its curator for approval in the next card.")
-                        : o.state === "pending" ? qsTr("Selected: its approval is waiting on the timelock, see the next card.") : ""
+                    subtitle: info ? info.minimumsText : ""
+                    status: info ? info.line : ""
+                    statusTone: "info"
                     onClicked: page.pickedMarket = Z.num(modelData.id)
                 }
             }
         }
 
         Card {
-            objectName: "requestCard"
-            visible: page.op !== null && page.op.state !== "approved" && page.op.state !== "has_vault"
-            title: page.op && page.op.state === "pending" ? qsTr("Waiting for the curator") : qsTr("Ask the curator")
-            subtitle: page.op && page.op.state === "pending"
-                      ? qsTr("The approval is proposed and waits out the market's %1 timelock; once it is due anyone can execute it.").arg(page.market ? Z.duration(page.market.params.timelock) : "")
-                      : qsTr("There is no request to send from the app: the curator proposes the approval, it waits out the timelock, then anyone can execute it. Send them this.")
-            Field {
-                visible: page.op !== null && page.op.state === "pending"
-                label: qsTr("Cap proposed"); labelWidth: 150
-                value: page.op && page.op.cap ? qsTr("%1 XMR, %2").arg(Z.xmr(page.op.cap, 2)).arg(Z.relative(page.op.executableAt, page.client.now)) : ""
-            }
-            LogosText { visible: page.op !== null && page.op.state === "none"; text: qsTr("Cap to ask for (XMR)"); color: Theme.palette.textSecondary }
-            LogosTextField {
-                id: capField
-                objectName: "capField"
-                Layout.fillWidth: true
-                visible: page.op !== null && page.op.state === "none"
-                placeholderText: "100"
-                text: "100"
-            }
-            Field {
-                objectName: "requestText"
-                visible: page.op !== null && page.op.state === "none" && page.capRaw !== ""
-                label: qsTr("Request"); labelWidth: 150; copyable: true
-                value: page.market ? qsTr("Please approve operator %1 in market %2 with a cap of %3 XMR.").arg(page.client.account).arg(page.market.id).arg(Z.xmrExact(page.capRaw).replace(/,/g, "").replace(/\.?0+$/, "")) : ""
-            }
-            LogosText {
-                Layout.fillWidth: true
-                visible: page.op !== null && page.op.state === "none" && page.capRaw === ""
-                text: qsTr("Give the cap as an amount of XMR.")
-                color: Theme.palette.error
-                font.pixelSize: Theme.typography.secondaryText
-            }
-        }
-
-        Card {
             objectName: "openTermsCard"
             title: qsTr("2 · Collateral and terms")
-            subtitle: qsTr("Locked in the market's escrow from your account until the vault owes nothing and you leave.")
+            subtitle: qsTr("Locked in the market's escrow from your account until the vault owes nothing and you leave. Until the curator approves you, you can close the vault and take all of it back at once.")
 
             LogosText { text: qsTr("Collateral"); color: Theme.palette.textSecondary }
             Repeater {
@@ -309,6 +279,16 @@ Page {
             }
             LogosTextField { id: amountField; objectName: "vaultAmountField"; Layout.fillWidth: true; placeholderText: "100"
                              text: page.client.fixtureMode && page.client.extras.collateralAmount ? page.client.extras.collateralAmount : "" }
+            // What the curator asks at least, from the module; red once what is typed is below it.
+            LogosText {
+                objectName: "minimumText"
+                Layout.fillWidth: true
+                visible: page.register !== null
+                text: page.register ? qsTr("The curator's minimum for this token: %1.").arg(page.register.minimumText) : ""
+                color: page.register && page.register.reason !== "" && page.amountRaw !== "" ? Theme.palette.error : Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
             LogosText {
                 objectName: "securedText"
                 Layout.fillWidth: true
@@ -462,8 +442,6 @@ Page {
                     value: page.market ? qsTr("%1 · curated by %2").arg(page.market.id).arg(page.client.nameOf(page.market.curator)) : "" }
             Field { visible: page.flow === null && page.option !== null; label: qsTr("Locks"); labelWidth: 120
                     value: page.option && page.amountRaw !== "" ? qsTr("%1 from your account").arg(page.client.collateral(page.market, page.option.index, page.amountRaw)) : "" }
-            Field { visible: page.flow === null; label: qsTr("Cap"); labelWidth: 120
-                    value: page.op && page.op.cap ? qsTr("%1 XMR, as the curator approved").arg(Z.xmr(page.op.cap, 2)) : "" }
             Field { visible: page.flow === null; label: qsTr("Terms"); labelWidth: 120
                     value: qsTr("fee %1 · bond %2").arg(Z.bps(page.feeBps)).arg(Z.bps(page.bondBps)) }
             Field { visible: page.flow === null && page.wallet !== null; label: qsTr("Reserve"); labelWidth: 120; mono: true
@@ -559,8 +537,8 @@ Page {
         if (f.state === "ok")
             // The LEZ transaction's state first (the module says it: "Included in LEZ block 1234").
             return { severity: LogosNotice.Success, title: qsTr("Vault opened"),
-                     text: f.note ? qsTr("%1: it is in the list of your vaults, taking deposits at your terms. Your node does its duties from here.").arg(f.note)
-                                  : qsTr("It is in the list of your vaults, taking deposits at your terms. Your node does its duties from here.") }
+                     text: f.note ? qsTr("%1: it is in the list of your vaults. The Dashboard says whether it waits for the curator's approval, or takes deposits at your terms. Your node does its duties from here.").arg(f.note)
+                                  : qsTr("It is in the list of your vaults. The Dashboard says whether it waits for the curator's approval, or takes deposits at your terms. Your node does its duties from here.") }
         if (f.state === "needs_grant")
             return { severity: LogosNotice.Warning, title: qsTr("Nothing was signed or sent"),
                      text: qsTr("%1. Grant it in the Monero wallet app, then open the vault again.").arg(err) }

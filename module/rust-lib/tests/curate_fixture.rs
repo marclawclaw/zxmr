@@ -1,6 +1,6 @@
 //! The answers of `ui/tests/fixtures/curate_calls.json`: what the view's
 //! fixture (tests and screenshots, in place of zxmr_module) says to the
-//! curator's calls, made by this crate's own code from the fixture's records
+//! curator's calls (and the operator's `operate_view`), made by this crate's own code from the fixture's records
 //! (`demo.json`). The questions are `curate_requests.json`; each is the
 //! call's arguments but its context, as the view asks them (`Z.canonicalJson`
 //! of them is the key). A view test that asks something not listed gets an
@@ -83,6 +83,14 @@ fn answers() -> Value {
         wizards.insert(canonical(&q), a);
     }
     out.insert("curate_wizard".into(), wizards.into());
+
+    // The Operate pages' question (operate_view): the request names the account.
+    let mut operates = Map::new();
+    for q in questions("operate_view") {
+        let a = zxmr_module::operate::view(&records, &q[0], &env).unwrap_or_else(|e| json!({ "$error": e }));
+        operates.insert(canonical(&q), a);
+    }
+    out.insert("operate_view".into(), operates.into());
     Value::Object(out)
 }
 

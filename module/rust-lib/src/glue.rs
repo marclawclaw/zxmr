@@ -339,6 +339,15 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// the OpenMarket plan. Request and answer: `curate/wizard.rs`.
     fn curate_wizard(&self, request_json: String, env_json: String) -> String;
 
+    /// The operator's logic (`operate.rs`), which the Operate pages only show,
+    /// from the records last read: for each market what it asks (the least
+    /// collateral a vault registers with, for each token) and where the
+    /// account stands, for each of its vaults whether it waits for the
+    /// curator's approval, has it proposed or is approved, and whether it may
+    /// close at once, and whether the amount typed may be registered. `env_json`
+    /// as for `curate_view`. Request and answer: `operate.rs`.
+    fn operate_view(&self, request_json: String, env_json: String) -> String;
+
     fn on_context_ready(&self, _ctx: &RustModuleContext) {}
 }
 
@@ -1076,6 +1085,10 @@ impl ZxmrModule for ZxmrModuleImpl {
             crate::curate::wizard(&request, &crate::curate::model::Env::from_json(&env_json)?)
         };
         reply_value(run())
+    }
+
+    fn operate_view(&self, request_json: String, env_json: String) -> String {
+        self.svc.operate_view(request_json, env_json)
     }
 }
 

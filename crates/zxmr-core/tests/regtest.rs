@@ -121,7 +121,10 @@ fn bridge_round_trip_with_real_wallets() {
     let ownership = MessageSignature::parse(&reserve.sign(&message)).unwrap();
     let stranger = MessageSignature::parse(&user.sign(&message)).unwrap();
     assert_eq!(
-        h.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, reserve_address, &stranger, 1, TERMS)).err(),
+        h.run(OPERATOR, |b, ctx, _| {
+            b.register_vault(ctx, market, 0, reserve_address, &stranger, 10_000 * 1_000_000, TERMS)
+        })
+        .err(),
         Some(Error::Monero(MoneroError::BadSignature))
     );
     let (vault_id, _) = h

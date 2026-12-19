@@ -682,6 +682,8 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("curate_plan"))
             return z.curate_planAsyncResult(text(0), count(1), text(2), text(3), done, timeout);
         if (method == QStringLiteral("curate_wizard")) return z.curate_wizardAsyncResult(text(0), text(1), done, timeout);
+        // The operator's logic (relay_logic.cpp, operateCalls).
+        if (method == QStringLiteral("operate_view")) return z.operate_viewAsyncResult(text(0), text(1), done, timeout);
         // Relay · Headers' logic (relay_logic.cpp, headersCalls).
         if (method == QStringLiteral("headers_view")) return z.headers_viewAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("headers_times"))

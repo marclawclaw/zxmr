@@ -28,16 +28,20 @@ pub const NETWORKS: [&str; 3] = ["Mainnet", "Stagenet", "Testnet"];
 /// What a collateral's ratios start as, in percent.
 pub const SECURE: &str = "150";
 pub const LIQ: &str = "120";
+/// What the least collateral of a vault starts as, in the token's own units
+/// ("1,000" of whichever token): a starting point the curator is expected to
+/// set for the token and its price.
+pub const MIN: &str = "1000";
 
 /// The wizard's constants, merged into `curate_meta`'s answer: `wizardSteps`,
-/// `networks`, `wizardRatios` (`{ secure, liq }`, the texts a collateral row
+/// `networks`, `wizardRatios` (`{ secure, liq, min }`, the texts a collateral row
 /// starts with) and `wizardParams` (`{ key: text }`: every parameter as a
 /// field starts with it, the market's defaults).
 pub fn meta() -> Value {
     json!({
         "wizardSteps": STEPS,
         "networks": NETWORKS,
-        "wizardRatios": { "secure": SECURE, "liq": LIQ },
+        "wizardRatios": { "secure": SECURE, "liq": LIQ, "min": MIN },
         "wizardParams": default_param_texts(),
     })
 }
@@ -164,6 +168,7 @@ struct Row {
     check: Option<Check>,
     secure: String,
     liq: String,
+    min: String,
 }
 
 #[derive(Clone, Debug)]
@@ -203,6 +208,7 @@ impl Draft {
                         }),
                         secure: text_of(&r["secure"]),
                         liq: text_of(&r["liq"]),
+                        min: text_of(&r["min"]),
                     })
                     .collect()
             })
@@ -397,7 +403,7 @@ fn check_wanted(r: &Row, t: &TokenState, env: &Env) -> Option<Value> {
 
 // ── Step 2: the ratios and the parameters ───────────────────────────────
 
-fn step2(d: &Draft, env: &Env) -> Vec<Problem> {
+fn step2(d: &Draft, ts: &[TokenState], env: &Env) -> Vec<Problem> {
     let mut out = vec![];
     for (i, r) in d.rows.iter().enumerate() {
         let n = i + 1;
@@ -425,6 +431,10 @@ fn step2(d: &Draft, env: &Env) -> Vec<Problem> {
                     "The secure ratio is at least the liquidation ratio.",
                 ));
             }
+        }
+        let meta = ts.get(i).and_then(|t| t.meta.as_ref());
+        if let Err(message) = plans::parse_minimum(&r.min, meta) {
+            out.push(Problem::new(format!("min{}", r.id), format!("least collateral of collateral {n}"), message));
         }
     }
     let mut p = params::defaults();
@@ -619,6 +629,14 @@ fn value_text(f: &params::Field, v: u128) -> Option<String> {
     Some(params::text(f, &p))
 }
 
+/// What a collateral row's minimum comes to in words ("1,000 USDL"), or as typed.
+fn minimum_text(r: &Row, t: &TokenState) -> String {
+    match plans::parse_minimum(&r.min, t.meta.as_ref()) {
+        Ok(v) => fmt::minimum(v, t.meta.as_ref()),
+        Err(_) => r.min.trim().to_owned(),
+    }
+}
+
 /// The rules of step 2 in words: each collateral's ratios, then each group
 /// of parameters.
 fn rules_summary(d: &Draft, ts: &[TokenState]) -> Vec<String> {
@@ -629,11 +647,12 @@ fn rules_summary(d: &Draft, ts: &[TokenState]) -> Vec<String> {
         .enumerate()
         .map(|(i, (r, t))| {
             format!(
-                "Collateral {} ({}): secure at {}%, liquidated below {}%",
+                "Collateral {} ({}): secure at {}%, liquidated below {}%, a vault registers with at least {}",
                 i + 1,
                 if t.display.is_empty() { "no token yet" } else { &t.display },
                 r.secure,
-                r.liq
+                r.liq,
+                minimum_text(r, t)
             )
         })
         .collect();
@@ -668,7 +687,11 @@ fn rules_groups(d: &Draft, ts: &[TokenState]) -> Vec<Value> {
                     i + 1,
                     if t.display.is_empty() { "no token yet" } else { &t.display }
                 ),
-                "rows": [row("Secure at", format!("{}%", r.secure)), row("Liquidated below", format!("{}%", r.liq))],
+                "rows": [
+                    row("Secure at", format!("{}%", r.secure)),
+                    row("Liquidated below", format!("{}%", r.liq)),
+                    row("Least collateral of a vault", minimum_text(r, t)),
+                ],
             })
         })
         .collect();
@@ -705,6 +728,7 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
                 feed: r.feed.clone(),
                 secure: r.secure.clone(),
                 liq: r.liq.clone(),
+                min: r.min.clone(),
             })
             .collect(),
         params: d.params.clone(),
@@ -721,7 +745,8 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///                          "info": null | token_info's reply, "infoError": "",
 ///                          "feed": "<account>",
 ///                          "check": null | { "key", "ok", "reason", "code" },  // feed_check's answer
-///                          "secure": "150", "liq": "120" } ],
+///                          "secure": "150", "liq": "120",
+///                          "min": "1000" } ],  // the least collateral of a vault, in the token's units
 ///              "stakeId": 1,                       // the row that holds the stake
 ///              "att": { "program", "image", "network" },  // the attestation as chosen
 ///                                                         // (Settings' unless another is typed)
@@ -780,7 +805,7 @@ pub fn build(request: &Value, env: &Env) -> Result<Value, String> {
         env.source = Some(source);
     }
     let stake_meta = ts.get(d.stake_row()).and_then(|t| t.meta.clone());
-    let problems = [step1(&d, &ts, &env), step2(&d, &env), step3(&d, stake_meta.as_ref())];
+    let problems = [step1(&d, &ts, &env), step2(&d, &ts, &env), step3(&d, stake_meta.as_ref())];
 
     let stake_price = feed_price(&env, &d.rows[d.stake_row()].feed);
     let stake = parse_units(&d.stake, stake_meta.as_ref()).filter(|s| *s > 0);
@@ -938,7 +963,7 @@ mod tests {
 
     fn row(id: u64, feed: &str) -> Value {
         json!({ "id": id, "kind": 0, "address": "", "info": null, "infoError": "", "feed": feed,
-                "check": null, "secure": "150", "liq": "120" })
+                "check": null, "secure": "150", "liq": "120", "min": "1000" })
     }
 
     fn draft_of(rows: Vec<Value>) -> Draft {
@@ -1294,7 +1319,7 @@ mod tests {
         let second = json!({ "id": 2, "kind": 1, "address": USDL,
             "info": { "id": USDL, "exists": true, "name": "USDL", "decimals": null },
             "infoError": "", "feed": USDL_FEED,
-            "check": { "key": format!("{USDL_FEED}|{USDL}"), "ok": true }, "secure": "150", "liq": "120" });
+            "check": { "key": format!("{USDL_FEED}|{USDL}"), "ok": true }, "secure": "150", "liq": "120", "min": "1000" });
         let mut req = request(vec![checked(NATIVE_FEED, "native"), second], "165800000", "2");
         req["draft"]["stakeId"] = 2.into();
         let a = build(&req, &e).unwrap();

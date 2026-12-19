@@ -58,6 +58,7 @@ pub mod forge;
 pub mod headers;
 pub mod headers_store;
 pub mod jobs;
+pub mod operate;
 pub mod oracle;
 pub mod service;
 pub mod verify;
@@ -1336,6 +1337,7 @@ mod tests {
             feed_program: [3; 32],
             secure_ratio_bps: 15_000,
             liquidation_ratio_bps: 12_000,
+            min_collateral: 0,
         };
         let ix = |token| Instruction::Propose { market: 1, change: zxmr_core::Change::ListCollateral(spec(token)) };
         let native = ix(zxmr_core::NATIVE_TOKEN);
@@ -1349,7 +1351,7 @@ mod tests {
         assert_eq!(*shown, serde_json::json!({ "kind": "token", "definition": "09".repeat(32) }));
         // Read back, with the asset or without; the token as hex or "native".
         assert_eq!(instruction_from_json(&viewed.to_string(), Network::Mainnet).unwrap(), native);
-        let json = r#"{"op":"propose","market":1,"change":{"ListCollateral":{"token":"native","feed":"0202020202020202020202020202020202020202020202020202020202020202","feed_program":"0303030303030303030303030303030303030303030303030303030303030303","secure_ratio_bps":15000,"liquidation_ratio_bps":12000}}}"#;
+        let json = r#"{"op":"propose","market":1,"change":{"ListCollateral":{"token":"native","feed":"0202020202020202020202020202020202020202020202020202020202020202","feed_program":"0303030303030303030303030303030303030303030303030303030303030303","secure_ratio_bps":15000,"liquidation_ratio_bps":12000,"min_collateral":"0"}}}"#;
         assert_eq!(instruction_from_json(json, Network::Mainnet).unwrap(), native);
     }
 

@@ -135,6 +135,16 @@ their strings on the configured network. `u64`s stay numbers.
   `tests/curate_fixture.rs` writes the UI fixture's answers
   (`ui/tests/fixtures/curate_calls.json`) from the demo records
   (`UPDATE_CURATE_FIXTURE=1`).
+* The operator's logic (`src/operate.rs`), which the Operate pages only show:
+  `operate_view(request, env)` says, for each market, the least collateral a
+  vault registers with (set by its curator for each token), and, for each vault
+  of the account, whether it waits for the curator's approval ("Waiting for the
+  curator's approval", "Approval proposed, takes effect at …", "Approved, taking
+  deposits"), and whether it may be closed at once (a vault that waits has issued
+  nothing: all its collateral comes back in one transaction). It also says
+  whether the amount typed may be registered. Operators register first and the
+  curator approves after: the curator's `curate_view` lists the vaults that wait,
+  largest collateral first (`waiting`).
 * Trying the fraud-proof protocol on a devnet or testnet (`src/forge.rs`;
   Relay · Headers' "Try the protocol"): `forge_status()` and `forge_header()`
   take no arguments, as the configured account.
@@ -459,8 +469,9 @@ signed key images); `monero_attestation_module`'s checkpoint and the
 payment's evidence. With `ZXMR_E2E_LEZ=1`, on a local LEZ v0.4.1 sequencer:
 `zxmr_smoke setup` deploys and initializes the programs (the attestation is
 logos-monero-attestation's guest) from that checkpoint (what the modules
-cannot send), then this module opens market 1, approves an operator, sets a
-price, registers a vault (the reserve wallet signs) and requests a deposit;
+cannot send), then this module opens market 1, registers a vault (the reserve
+wallet signs; it waits for approval, and a second vault is closed at once and
+registered again), approves an operator, sets a price and requests a deposit;
 `monero_attestation_module` relays the headers and places the payment; this
 module proves the payment and registers its key image: zXMR is minted;
 `records`, `list` and `token` then show the vault and the depositor's

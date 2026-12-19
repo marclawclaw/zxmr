@@ -112,7 +112,7 @@ LogosDialog {
     // What a new collateral, and a new draft, start as.
     function newRow(id) {
         const q = meta.wizardRatios || {}
-        return { id: id, kind: 0, address: "", info: null, infoError: "", feed: "", check: null, secure: q.secure, liq: q.liq }
+        return { id: id, kind: 0, address: "", info: null, infoError: "", feed: "", check: null, secure: q.secure, liq: q.liq, min: q.min }
     }
     function newAtt() { return { custom: false, program: "", image: "", network: "" } }
 
@@ -189,7 +189,7 @@ LogosDialog {
             draft.stakeId = draft.rows[0].id
             draft.att = newAtt()
         } else if (step === 1) {
-            draft.rows.forEach(r => { r.secure = meta.wizardRatios.secure; r.liq = meta.wizardRatios.liq })
+            draft.rows.forEach(r => { r.secure = meta.wizardRatios.secure; r.liq = meta.wizardRatios.liq; r.min = meta.wizardRatios.min })
             draft.params = Object.assign({}, meta.wizardParams)
         } else if (step === 2) {
             draft.stake = ""
@@ -656,6 +656,15 @@ LogosDialog {
                             message: wiz.message("liq" + ratio.modelData)
                             onEdited: t => { ratio.r.liq = t; wiz.changed() }
                             onBlurred: wiz.touch("liq" + ratio.modelData)
+                        }
+                        WizField {
+                            objectName: "wizMin" + ratio.index
+                            label: qsTr("Least collateral of a vault"); suffix: ratio.ts ? ratio.ts.symbol : ""
+                            help: qsTr("An operator registers a vault with at least this much of the token (0 for none). Set it for the token and its price; you can change it later, on the timelock.")
+                            text: { wiz.rev; return ratio.r ? ratio.r.min : "" }
+                            message: wiz.message("min" + ratio.modelData)
+                            onEdited: t => { ratio.r.min = t; wiz.changed() }
+                            onBlurred: wiz.touch("min" + ratio.modelData)
                         }
                     }
                 }

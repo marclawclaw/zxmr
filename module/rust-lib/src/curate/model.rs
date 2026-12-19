@@ -74,6 +74,9 @@ pub struct Spec {
     pub feed_program: String,
     pub secure_ratio_bps: u32,
     pub liquidation_ratio_bps: u32,
+    /// The least collateral a vault registers with, in the token's base units.
+    #[serde(default, deserialize_with = "u128_any")]
+    pub min_collateral: u128,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -111,6 +114,11 @@ pub enum Change {
         #[serde(deserialize_with = "u128_any")]
         amount: u128,
     },
+    SetMinCollateral {
+        index: usize,
+        #[serde(deserialize_with = "u128_any")]
+        amount: u128,
+    },
 }
 
 impl Change {
@@ -122,6 +130,7 @@ impl Change {
             Change::ListCollateral(_) => "ListCollateral",
             Change::SetFeed { .. } => "SetFeed",
             Change::Unstake { .. } => "Unstake",
+            Change::SetMinCollateral { .. } => "SetMinCollateral",
         }
     }
 }
@@ -153,6 +162,14 @@ pub struct Market {
     pub supply: u128,
 }
 
+impl Market {
+    /// The operator's approval, whatever the case its account is written in.
+    pub fn approval_of(&self, operator: &str) -> Option<&Approval> {
+        let op = fmt::hex(operator);
+        self.approvals.get(&op).or_else(|| self.approvals.iter().find(|(k, _)| fmt::hex(k) == op).map(|(_, a)| a))
+    }
+}
+
 /// A vault's winding down.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Exit {
@@ -161,6 +178,15 @@ pub struct Exit {
     pub deadline: u64,
     /// The market's rules frozen for it.
     pub params: MarketParams,
+}
+
+/// A vault's deposit terms.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+pub struct Terms {
+    #[serde(default)]
+    pub bond_bps: u32,
+    #[serde(default)]
+    pub operator_fee_bps: u32,
 }
 
 /// A vault's state: `"Active"`, `"Closed"` or `{ "Liquidated": … }`.
@@ -191,6 +217,14 @@ pub struct Vault {
     pub collateral_index: usize,
     #[serde(deserialize_with = "u128_any")]
     pub collateral: u128,
+    /// The reserve's address, as the records write it (base58, or its keys).
+    #[serde(default)]
+    pub reserve_address: Value,
+    /// What new deposits pay.
+    #[serde(default)]
+    pub terms: Terms,
+    #[serde(default)]
+    pub accepting_deposits: bool,
     #[serde(default, deserialize_with = "u64_any")]
     pub issued: u64,
     #[serde(default, deserialize_with = "u64_any")]
@@ -228,6 +262,14 @@ impl Vault {
 
     pub fn is_active(&self) -> bool {
         matches!(self.status, Status::Active)
+    }
+
+    /// Whether it waits for its operator's approval: operating, not winding
+    /// down, and its operator has no approval in the market (the program's
+    /// `Bridge::waiting_for_approval`). It has taken no deposit: both need the
+    /// approval.
+    pub fn is_waiting(&self, market: &Market) -> bool {
+        self.is_active() && self.exit.is_none() && market.approval_of(&self.operator).is_none()
     }
 
     /// The rules that apply to it: frozen ones while it winds down.

@@ -118,7 +118,10 @@ pub struct PriceHealth {
 /// The vaults of the market by state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
+    /// Operating and approved: vaults that take deposits.
     pub active: u64,
+    /// Operating, but waiting for the curator to approve their operator.
+    pub waiting: u64,
     pub winding: u64,
     pub liquidated: u64,
     pub other: u64,
@@ -178,6 +181,8 @@ pub fn health(market: &Market, vaults: &[&Vault], env: &Env) -> Health {
         }
         if v.exit.is_some() {
             c.winding += 1;
+        } else if v.is_waiting(market) {
+            c.waiting += 1;
         } else {
             c.active += 1;
         }
@@ -207,7 +212,8 @@ impl Health {
             "stake": { "have": self.stake.have.to_string(), "needed": self.stake.needed.to_string(), "state": self.stake.state },
             "prices": self.prices.iter().map(|p| json!({ "index": p.index, "state": p.state, "age": p.age })).collect::<Vec<_>>(),
             "vaults": {
-                "active": self.vaults.active, "winding": self.vaults.winding, "liquidated": self.vaults.liquidated,
+                "active": self.vaults.active, "waiting": self.vaults.waiting, "winding": self.vaults.winding,
+                "liquidated": self.vaults.liquidated,
                 "other": self.vaults.other, "belowSecure": self.vaults.below_secure,
                 "belowLiquidation": self.vaults.below_liquidation, "flagged": self.vaults.flagged,
                 "due": self.vaults.due,
@@ -218,7 +224,8 @@ impl Health {
 
 // ── Operators ───────────────────────────────────────────────────────────
 
-/// An operator of the market: approved, or running a vault that is active.
+/// An operator of the market: approved, or running a vault that is active
+/// (not one that waits for approval: those are [`super::waiting`]'s).
 #[derive(Clone, Debug)]
 pub struct OperatorRow<'a> {
     pub operator: String,
@@ -257,7 +264,7 @@ pub fn operators<'a>(market: &'a Market, vaults: &[&'a Vault]) -> Vec<OperatorRo
         at.push(op);
     }
     for v in vaults {
-        if at.contains(&v.operator) || !v.is_active() {
+        if at.contains(&v.operator) || !v.is_active() || v.is_waiting(market) {
             continue;
         }
         at.push(v.operator.clone());
@@ -281,8 +288,9 @@ pub struct Applicant {
 /// The operators that could be approved in `market`: those that run an active
 /// vault anywhere on the bridge (`vaults`, every market's) and are not
 /// approved here, nor already proposed for approval on the timelock (an
-/// expired proposal does not count). In the order their first vault was
-/// opened.
+/// expired proposal does not count). An operator whose vault waits for
+/// approval here is not one: it is on the curator's waiting list
+/// ([`super::waiting`]). In the order their first vault was opened.
 pub fn applicants(market: &Market, vaults: &[Vault], env: &Env) -> Vec<Applicant> {
     let approved: Vec<String> = market.approvals.keys().map(|k| fmt::hex(k)).collect();
     let proposed: Vec<String> = changes::pending(market, env.now)
@@ -293,9 +301,11 @@ pub fn applicants(market: &Market, vaults: &[Vault], env: &Env) -> Vec<Applicant
             _ => None,
         })
         .collect();
+    let here: Vec<&str> =
+        vaults.iter().filter(|v| v.market == market.id && v.is_waiting(market)).map(|v| v.operator.as_str()).collect();
     let mut out: Vec<Applicant> = vec![];
     for v in vaults.iter().filter(|v| v.is_active()) {
-        if approved.contains(&v.operator) || proposed.contains(&v.operator) {
+        if approved.contains(&v.operator) || proposed.contains(&v.operator) || here.contains(&v.operator.as_str()) {
             continue;
         }
         let i = match out.iter().position(|a| a.operator == v.operator) {
@@ -651,9 +661,12 @@ mod tests {
         for w in feed.windows(2) {
             assert!(w[0].id > w[1].id, "newest first");
         }
-        assert_eq!(feed[0].id, 25);
-        assert!(feed[0].text.starts_with("Change proposed: Withdraw"), "{}", feed[0].text);
-        assert_eq!(feed[0].kind, "change");
+        assert_eq!(feed[0].id, 28);
+        assert!(feed[0].text.starts_with("Vault 28 of reed"), "{}", feed[0].text);
+        assert_eq!(feed[0].kind, "vault");
+        let change = feed.iter().find(|a| a.id == 25).unwrap();
+        assert!(change.text.starts_with("Change proposed: Withdraw"), "{}", change.text);
+        assert_eq!(change.kind, "change");
         // Another market's deposits are not this one's.
         assert!(feed.iter().all(|a| a.kind != "deposit" || a.text.contains('(')));
         let minted = feed.iter().find(|a| a.id == 14).unwrap();
