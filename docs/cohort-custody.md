@@ -215,6 +215,51 @@ term is `B`. Old shares must then be deleted; like possession, deletion cannot
 be proven, so a departing member's bond stays locked for a while after it
 leaves.
 
+## Choosing the cohort, and stopping it colluding
+
+Nothing cryptographic stops `t` members from being one person, or from agreeing
+off-chain to pool their shares. Every answer is economic or social, and they
+combine:
+
+- **A named committee** (Wormhole's guardians are 13 of 19 known entities).
+  The simplest, and the deterrent is reputation and law, not capital. It is
+  the honest description of most bridges, and a fair choice for a testnet.
+- **A bond per member.** It has the same capital problem as operator
+  collateral, unless the bond is a **liquid staking token**: members keep their
+  stake's yield while it is locked, which makes a large bond cheap to hold. The
+  slash must reach the underlying stake, and the bond's price is still exposed
+  to its own token against XMR, as collateral is today.
+- **Random selection from a large staked pool.** Each batch of addresses gets a
+  cohort drawn by stake weight from a randomness beacon that the pool cannot
+  steer. Splitting stake into many identities gains an attacker nothing, since
+  selection follows stake. An attacker holding a fraction `f` of the pool
+  controls `t` of a cohort only with the probability below, per cohort drawn:
+
+  | Cohort | `f = 0.2` | `f = 1/3` | `f = 0.5` |
+  |---|---|---|---|
+  | 11 of 16 | 3 × 10⁻⁵ | 4 × 10⁻³ | 0.1 |
+  | 22 of 32 | 3 × 10⁻⁹ | 5 × 10⁻⁵ | 0.03 |
+  | 43 of 64 | 4 × 10⁻¹⁶ | 3 × 10⁻⁸ | 4 × 10⁻³ |
+
+  An attacker gets one try per cohort drawn, so the number of cohorts matters
+  too. Cohorts can be re-drawn by [resharing](#cohort-churn), so a long-lived
+  deposit does not stay with one cohort.
+- **Caps, or fixed deposit sizes,** as BitVM2 bridges fix their peg-in size.
+  With every address holding one fixed denomination and each cohort a capped
+  number of addresses, the most a colluding cohort can take is known in
+  advance, and the bond (or the pool's total stake, under random selection)
+  can be sized against it.
+- **A reward for betrayal.** Anyone who proves they know a member's share,
+  for example by signing a possession challenge under that member's `Y_i`, takes
+  that member's bond. Colluders must then trust each other not to sell one
+  another out, which makes a cartel unstable. The share is then known to two
+  parties, so the address it belongs to is moved or reshared at once.
+
+The strongest combination is random selection from a liquid-staked pool, fixed
+deposit sizes with a cap per cohort, and the betrayal reward: stealing a capped
+cohort's XMR then requires controlling a large share of the whole pool's stake,
+and the stake lost is worth more than the cap.
+
 ## Verifying on LEZ
 
 A transcript for `n` members has `n·t` commitments per address. For `n = 16`
@@ -264,8 +309,9 @@ version that can be built today.
 
 ## Open questions
 
-- **Who is the cohort,** and how is it chosen: by the curator, by stake, by an
-  existing network such as Threshold's TACo node set?
+- **Which pool the cohort is drawn from:** LEZ's native stake, a liquid
+  staking token, or an existing network such as Threshold's TACo node set?
+  And which randomness beacon draws it?
 - **Bond size:** what bond makes `t`-member collusion unprofitable, and can the
   cohort's bond replace operator collateral entirely under option 2?
 - **DKG cost and latency:** how large a batch, how often, and how long before a
