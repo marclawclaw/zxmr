@@ -815,7 +815,8 @@
         "feed": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
         "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
         "secure_ratio_bps": 15000,
-        "liquidation_ratio_bps": 12000
+        "liquidation_ratio_bps": 12000,
+        "min_collateral": "1000000000"
        },
        "retired": false
       },
@@ -826,7 +827,8 @@
         "feed": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
         "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
         "secure_ratio_bps": 17500,
-        "liquidation_ratio_bps": 13000
+        "liquidation_ratio_bps": 13000,
+        "min_collateral": "10000000000"
        },
        "retired": false
       }
@@ -906,6 +908,15 @@
         }
        },
        "executable_at": 1797328800000
+      },
+      "26": {
+       "change": {
+        "ApproveOperator": {
+         "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
+         "cap": 150000000000000
+        }
+       },
+       "executable_at": 1797069000000
       }
      },
      "supply": "1204600000000000",
@@ -958,7 +969,8 @@
         "feed": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
         "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
         "secure_ratio_bps": 15000,
-        "liquidation_ratio_bps": 12000
+        "liquidation_ratio_bps": 12000,
+        "min_collateral": "1000000000"
        },
        "retired": false
       }
@@ -1024,7 +1036,8 @@
         "feed": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
         "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
         "secure_ratio_bps": 17500,
-        "liquidation_ratio_bps": 13000
+        "liquidation_ratio_bps": 13000,
+        "min_collateral": "10000000000"
        },
        "retired": false
       }
@@ -1090,7 +1103,8 @@
         "feed": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
         "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
         "secure_ratio_bps": 15000,
-        "liquidation_ratio_bps": 12000
+        "liquidation_ratio_bps": 12000,
+        "min_collateral": "1000000000"
        },
        "price": null,
        "retired": false
@@ -1414,6 +1428,60 @@
       "d87cd39d95f807f2a19d225b53296cc9911bc4d891d069dd569e7e3347c68170"
      ],
      "paid_handovers": []
+    },
+    {
+     "id": 27,
+     "market": 1,
+     "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
+     "collateral_index": 0,
+     "reserve_address": "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs",
+     "collateral": "10000000000",
+     "issued": 0,
+     "to_be_issued": 0,
+     "unpaid": 0,
+     "to_be_redeemed": 0,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": null,
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 0,
+     "accepting_deposits": true,
+     "terms": {
+      "bond_bps": 500,
+      "operator_fee_bps": 25
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [],
+     "paid_handovers": []
+    },
+    {
+     "id": 28,
+     "market": 1,
+     "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
+     "collateral_index": 1,
+     "reserve_address": "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs",
+     "collateral": "3000000000000",
+     "issued": 0,
+     "to_be_issued": 0,
+     "unpaid": 0,
+     "to_be_redeemed": 0,
+     "to_be_received": 0,
+     "handing_over": 0,
+     "exit": null,
+     "flagged_at": null,
+     "last_redemption_deadline": 0,
+     "held": 0,
+     "accepting_deposits": true,
+     "terms": {
+      "bond_bps": 400,
+      "operator_fee_bps": 0
+     },
+     "open_challenges": 0,
+     "status": "Active",
+     "live_outputs": [],
+     "paid_handovers": []
     }
    ],
    "deposit": [
@@ -1610,6 +1678,8 @@
   "curate": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f",
   "feed": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
   "applicant": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+  "waiting": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
+  "proposed": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
   "approved": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
   "keyimage": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
   "minted": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3"
@@ -1642,7 +1712,9 @@
    "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50": "lumen",
    "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc": "slate",
    "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc": "quarry-2",
-   "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0": "you"
+   "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0": "you",
+   "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c": "dune",
+   "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4": "reed"
   },
   "tokens": {
    "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a": {

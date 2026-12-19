@@ -764,6 +764,22 @@ impl<B: Backends> Service<B> {
         reply_value(run())
     }
 
+    // -- the operator's logic -----------------------------------------------------
+
+    pub fn operate_view(&self, request_json: String, env_json: String) -> String {
+        let run = || -> Result<Value> {
+            let request: Value = if request_json.trim().is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_str(&request_json).map_err(|e| format!("request: {e}"))?
+            };
+            let env = curate::model::Env::from_json(&env_json)?;
+            let records = self.curate_records()?;
+            crate::operate::view(&records, &request, &env)
+        };
+        reply_value(run())
+    }
+
     // -- the oracle ---------------------------------------------------------------
 
     /// Keep a feed fresh (`keep`) or not, save the config (with the feed

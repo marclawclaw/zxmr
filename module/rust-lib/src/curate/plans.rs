@@ -25,7 +25,8 @@ use super::{refuse, refuse_field, Plan, Planned, Refusal, Section};
 /// `action` is one of `param { key, text }`, `approve { operator, cap }`,
 /// `cap { operator, cap }`, `remove { operator }`, `add_stake { amount }`,
 /// `unstake { amount }`, `retire { index }`, `list { token, feed, secure,
-/// liquidation }`, `feed { index, feed }`, `cancel { id }`, `execute { id }`,
+/// liquidation, minimum }`, `minimum { index, amount }`, `feed { index, feed }`,
+/// `cancel { id }`, `execute { id }`,
 /// `flag { vault }`, `liquidate { vault }` or `liquidate_exited { vault }`.
 /// Every argument is a string as typed; `index`, `id` and `vault` may also be
 /// numbers.
@@ -47,7 +48,8 @@ fn build_plan(records: &Records, action: &str, market: u64, args: &Value, env: &
         "add_stake" => add_stake(m, &text("amount"), env),
         "unstake" => unstake(m, &text("amount"), env),
         "retire" => retire(m, arg_number(args, "index"), env),
-        "list" => list(m, &text("token"), &text("feed"), &text("secure"), &text("liquidation"), env),
+        "list" => list(m, &text("token"), &text("feed"), &text("secure"), &text("liquidation"), &text("minimum"), env),
+        "minimum" => minimum(m, arg_number(args, "index"), &text("amount"), env),
         "feed" => set_feed(m, arg_number(args, "index"), &text("feed"), env),
         "cancel" => cancel(m, arg_number(args, "id"), env),
         "execute" => execute(m, arg_number(args, "id"), env),
@@ -111,6 +113,21 @@ fn units_error(meta: Option<&TokenMeta>, known: &str, unknown: &str) -> String {
         }
         _ => unknown.to_owned(),
     }
+}
+
+/// "at least 2,000 USDL", or "no minimum" for 0.
+fn at_least(v: u128, meta: Option<&TokenMeta>) -> String {
+    if v == 0 {
+        "no minimum".to_owned()
+    } else {
+        format!("at least {}", fmt::units(v, meta))
+    }
+}
+
+/// `text` with its first letter lower case, to follow a prefix.
+fn lower_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |c| c.to_lowercase().chain(chars).collect())
 }
 
 fn propose(market: &Market, change: CoreChange) -> Instruction {
@@ -185,7 +202,7 @@ fn approve(m: &Market, operator: &str, cap_text: &str, env: &Env) -> Planned {
         return Err(refuse(format!("{} is approved already: change its cap instead.", env.name_of(&op))));
     }
     let mut caveats = vec![
-        "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral.".to_owned(),
+        "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral. If it has registered already, its vault takes deposits as soon as the approval executes.".to_owned(),
     ];
     for c in changes::pending(m, env.now) {
         if let super::model::Change::ApproveOperator { operator: o, .. } = c.change {
@@ -372,13 +389,23 @@ fn ratios(secure: &str, liquidation: &str) -> Result<(u32, u32), Refusal> {
 }
 
 /// List a collateral token, on the timelock.
-fn list(m: &Market, token_text: &str, feed_text: &str, secure: &str, liquidation: &str, env: &Env) -> Planned {
+fn list(
+    m: &Market,
+    token_text: &str,
+    feed_text: &str,
+    secure: &str,
+    liquidation: &str,
+    minimum: &str,
+    env: &Env,
+) -> Planned {
     let token = fmt::token_id(token_text);
     if !fmt::is_account(&token) {
         return Err(refuse_field("token", "The token is native or an account of 64 hexadecimal digits."));
     }
     let (feed, feed_program) = feed_choice(feed_text, &token, env, "")?;
     let (secure_bps, liquidation_bps) = ratios(secure, liquidation)?;
+    let meta = env.token_meta(&token);
+    let min_collateral = parse_minimum(minimum, meta.as_ref()).map_err(|e| refuse_field("minimum", e))?;
     if m.collaterals.len() >= MAX_COLLATERALS {
         return Err(refuse(format!("A market lists at most {MAX_COLLATERALS} tokens.")));
     }
@@ -394,6 +421,7 @@ fn list(m: &Market, token_text: &str, feed_text: &str, secure: &str, liquidation
         feed_program: account(&feed_program)?,
         secure_ratio_bps: secure_bps,
         liquidation_ratio_bps: liquidation_bps,
+        min_collateral,
     };
     let ix = propose(m, CoreChange::ListCollateral(spec));
     Ok(Plan::timelock(
@@ -402,15 +430,62 @@ fn list(m: &Market, token_text: &str, feed_text: &str, secure: &str, liquidation
         env,
         "List a collateral token",
         format!(
-            "List {}: secure at {}, liquidated below {}, priced by {}",
+            "List {}: secure at {}, liquidated below {}, a vault registers with {}, priced by {}",
             env.token_label(&token),
             fmt::bps(u64::from(secure_bps)),
             fmt::bps(u64::from(liquidation_bps)),
+            at_least(min_collateral, meta.as_ref()),
             fmt::short(&feed, 4)
         ),
         vec![
             "The program checks again when it executes: the token must not be listed (unretired) by then.".to_owned(),
             "It has no price until its feed holds one; vaults cannot take deposits on it before.".to_owned(),
+        ],
+    ))
+}
+
+/// The least collateral a vault registers with, typed in the token's units
+/// (`0` asks for none), or why not.
+pub fn parse_minimum(text: &str, meta: Option<&TokenMeta>) -> Result<u128, String> {
+    let named = meta
+        .filter(|m| m.decimals.is_some())
+        .map(|m| m.symbol.as_deref().filter(|s| !s.is_empty()).unwrap_or("the token").to_owned());
+    if text.trim().is_empty() {
+        return Err(match named {
+            Some(n) => format!("Give the least collateral a vault registers with: an amount of {n} (0 for none)."),
+            None => "Give the least collateral a vault registers with, in the token's smallest units (0 for none)."
+                .to_owned(),
+        });
+    }
+    parse_units(text, meta).ok_or_else(|| match named {
+        Some(n) => format!("An amount of {n} (0 for none)."),
+        None => "A whole number of the token's smallest units (0 for none).".to_owned(),
+    })
+}
+
+/// Change the least collateral a vault registers with, on the timelock.
+fn minimum(m: &Market, index: Option<u64>, text: &str, env: &Env) -> Planned {
+    let found = index.and_then(|i| usize::try_from(i).ok()).and_then(|i| m.collaterals.get(i).map(|c| (i, c)));
+    let Some((i, c)) = found else { return Err(refuse("No such collateral.")) };
+    let meta = env.token_meta(&c.spec.token);
+    let amount = parse_minimum(text, meta.as_ref()).map_err(|e| refuse_field("amount", e))?;
+    if amount == c.spec.min_collateral {
+        return Err(refuse_field("amount", "That is the minimum now."));
+    }
+    let Ok(index) = u16::try_from(i) else { return Err(refuse("No such collateral.")) };
+    let ix = propose(m, CoreChange::SetMinCollateral { index, amount });
+    Ok(Plan::timelock(
+        &ix,
+        m,
+        env,
+        "Change the least collateral of a vault",
+        format!(
+            "A vault registers with {} (now {})",
+            at_least(amount, meta.as_ref()),
+            fmt::minimum(c.spec.min_collateral, meta.as_ref())
+        ),
+        vec![
+            "Vaults registered already keep what they posted. The new minimum holds for the next registrations, and for an operator that is not approved yet and withdraws part of its collateral (it may still close its vault and take all of it).".to_owned(),
         ],
     ))
 }
@@ -575,6 +650,9 @@ pub struct DraftCollateral {
     pub secure: String,
     /// Liquidation ratio, a percentage ("120").
     pub liq: String,
+    /// The least collateral a vault registers with, in the token's units as
+    /// typed ("1,000"; "0" for none).
+    pub min: String,
 }
 
 /// The Open a market form, with the texts as typed.
@@ -665,6 +743,8 @@ pub fn check(d: &OpenDraft, env: &Env) -> Result<Opening, Refusal> {
         if secure < liquidation {
             return Err(refuse(format!("Collateral {n}: the secure ratio is at least the liquidation ratio.")));
         }
+        let min_collateral = parse_minimum(&c.min, env.token_meta(&token).as_ref())
+            .map_err(|e| refuse(format!("Collateral {n}: {}", lower_first(&e))))?;
         let token = account(&token)?;
         if specs.iter().any(|s| s.token == token) {
             return Err(refuse("A token is listed once."));
@@ -676,6 +756,7 @@ pub fn check(d: &OpenDraft, env: &Env) -> Result<Opening, Refusal> {
             secure_ratio_bps: u32::try_from(secure).map_err(|_| refuse("Ratios are percentages (for example 150)."))?,
             liquidation_ratio_bps: u32::try_from(liquidation)
                 .map_err(|_| refuse("Ratios are percentages (for example 150)."))?,
+            min_collateral,
         });
     }
     let stake_in = match d.stake_in.trim() {
@@ -1198,7 +1279,10 @@ mod tests {
         let fake = feed_starting(&f, SECOND_USDL_FEED);
         let feed = fake["account"].as_str().unwrap();
         let program = fake["program"].as_str().unwrap();
-        let l = ok("list", json!({ "token": SECOND_USDL, "feed": feed, "secure": "160", "liquidation": "125" }));
+        let l = ok(
+            "list",
+            json!({ "token": SECOND_USDL, "feed": feed, "secure": "160", "liquidation": "125", "minimum": "2,000" }),
+        );
         assert_eq!(l.mode, "timelock");
         assert_eq!(
             ix(&l),
@@ -1210,6 +1294,7 @@ mod tests {
                     feed_program: acct(program),
                     secure_ratio_bps: 16_000,
                     liquidation_ratio_bps: 12_500,
+                    min_collateral: 2_000_000_000,
                 })
             }
         );
@@ -1226,15 +1311,23 @@ mod tests {
         }
         assert_eq!(
             l.summary,
-            format!("List USDL: secure at 160%, liquidated below 125%, priced by {}…{}", &feed[..4], &feed[60..])
+            format!(
+                "List USDL: secure at 160%, liquidated below 125%, a vault registers with at least 2,000 USDL, priced by {}…{}",
+                &feed[..4],
+                &feed[60..]
+            )
         );
         assert_eq!(l.caveats.len(), 2);
         // A feed of another token.
         let wrong =
-            plan("list", json!({ "token": USDL, "feed": feed, "secure": "160", "liquidation": "125" })).unwrap_err();
+            plan("list", json!({ "token": USDL, "feed": feed, "secure": "160", "liquidation": "125", "minimum": "1" }))
+                .unwrap_err();
         assert!(wrong.error.contains("prices XMR in"), "{}", wrong.error);
         assert_eq!(wrong.field.as_deref(), Some("feed"));
-        let listed = err("list", json!({ "token": USDL, "feed": USDL_FEED, "secure": "160", "liquidation": "125" }));
+        let listed = err(
+            "list",
+            json!({ "token": USDL, "feed": USDL_FEED, "secure": "160", "liquidation": "125", "minimum": "2,000" }),
+        );
         assert!(listed.contains("is listed already"), "{listed}");
         let low = plan("list", json!({ "token": SECOND_USDL, "feed": feed, "secure": "110", "liquidation": "125" }))
             .unwrap_err();
@@ -1249,15 +1342,21 @@ mod tests {
         let bad = plan("list", json!({ "token": SECOND_USDL, "feed": feed, "secure": "x", "liquidation": "125" }))
             .unwrap_err();
         assert_eq!(bad.field.as_deref(), Some("secure"));
-        let token =
-            plan("list", json!({ "token": "abc", "feed": feed, "secure": "160", "liquidation": "125" })).unwrap_err();
+        let token = plan(
+            "list",
+            json!({ "token": "abc", "feed": feed, "secure": "160", "liquidation": "125", "minimum": "1" }),
+        )
+        .unwrap_err();
         assert_eq!(
             (token.error.as_str(), token.field.as_deref()),
             ("The token is native or an account of 64 hexadecimal digits.", Some("token"))
         );
         // The native token is a word, not 64 zeros.
-        let native = plan("list", json!({ "token": "native", "feed": feed, "secure": "160", "liquidation": "125" }))
-            .unwrap_err();
+        let native = plan(
+            "list",
+            json!({ "token": "native", "feed": feed, "secure": "160", "liquidation": "125", "minimum": "1" }),
+        )
+        .unwrap_err();
         assert!(native.error.contains("prices XMR in USDL, not in LGO (native)"), "{}", native.error);
         // Retired, a token may be listed again with its new ratios.
         let mut g = fixture();
@@ -1266,18 +1365,21 @@ mod tests {
             &g,
             &env_of(&g),
             "list",
-            json!({ "token": "native", "feed": OTHER_NATIVE_FEED, "secure": "200", "liquidation": "140" }),
+            json!({ "token": "native", "feed": OTHER_NATIVE_FEED, "secure": "200", "liquidation": "140", "minimum": "1" }),
         );
         assert!(again.is_ok(), "{:?}", again.err());
         // Not a feed of the program, or not hex at all.
         let nofeed = plan(
             "list",
-            json!({ "token": SECOND_USDL, "feed": "22".repeat(32), "secure": "160", "liquidation": "125" }),
+            json!({ "token": SECOND_USDL, "feed": "22".repeat(32), "secure": "160", "liquidation": "125", "minimum": "1" }),
         )
         .unwrap_err();
         assert!(nofeed.error.contains("not a feed of the price-feed program"));
         assert_eq!(
-            err("list", json!({ "token": SECOND_USDL, "feed": "abc", "secure": "160", "liquidation": "125" })),
+            err(
+                "list",
+                json!({ "token": SECOND_USDL, "feed": "abc", "secure": "160", "liquidation": "125", "minimum": "1" })
+            ),
             "the price feed is an account of 64 hexadecimal digits."
         );
     }
@@ -1295,7 +1397,7 @@ mod tests {
             &f,
             &env_of(&f),
             "list",
-            json!({ "token": SECOND_USDL, "feed": fake["account"], "secure": "160", "liquidation": "125" }),
+            json!({ "token": SECOND_USDL, "feed": fake["account"], "secure": "160", "liquidation": "125", "minimum": "0" }),
         );
         assert_eq!(r.unwrap_err().error, "A market lists at most 16 tokens.");
     }
@@ -1327,6 +1429,45 @@ mod tests {
             "the price feed is an account of 64 hexadecimal digits."
         );
         assert_eq!(err("feed", json!({ "index": 9, "feed": NATIVE_FEED })), "No such collateral.");
+    }
+
+    #[test]
+    fn changing_the_least_collateral_of_a_vault() {
+        let p = ok("minimum", json!({ "index": 0, "amount": "2,000" }));
+        assert_eq!(p.mode, "timelock");
+        assert_eq!(
+            ix(&p),
+            Instruction::Propose {
+                market: 1,
+                change: CoreChange::SetMinCollateral { index: 0, amount: 2_000_000_000 }
+            }
+        );
+        assert_eq!(p.summary, "A vault registers with at least 2,000 USDL (now 1,000 USDL)");
+        // 0 is no minimum, and is a value.
+        let none = ok("minimum", json!({ "index": 1, "amount": "0" }));
+        assert_eq!(none.summary, "A vault registers with no minimum (now 10.00 LGO)");
+        assert_eq!(err("minimum", json!({ "index": 0, "amount": "1000" })), "That is the minimum now.");
+        assert_eq!(
+            err("minimum", json!({ "index": 0, "amount": "" })),
+            "Give the least collateral a vault registers with: an amount of USDL (0 for none)."
+        );
+        assert_eq!(err("minimum", json!({ "index": 0, "amount": "lots" })), "An amount of USDL (0 for none).");
+        assert_eq!(err("minimum", json!({ "index": 9, "amount": "1" })), "No such collateral.");
+        // Read back from the program's own JSON, as the change on the timelock.
+        let v: Value = serde_json::from_str(&p.instruction).unwrap();
+        assert_eq!(v["change"]["SetMinCollateral"], json!({ "index": 0, "amount": "2000000000" }));
+    }
+
+    #[test]
+    fn a_registration_minimum_is_asked_for_when_listing() {
+        let feed = feed_starting(&fixture(), SECOND_USDL_FEED)["account"].as_str().unwrap().to_owned();
+        let e = err("list", json!({ "token": SECOND_USDL, "feed": feed, "secure": "160", "liquidation": "125" }));
+        assert!(e.starts_with("Give the least collateral a vault registers with"), "{e}");
+        let e = err(
+            "list",
+            json!({ "token": SECOND_USDL, "feed": feed, "secure": "160", "liquidation": "125", "minimum": "x" }),
+        );
+        assert!(e.starts_with("An amount of"), "{e}");
     }
 
     #[test]
@@ -1395,12 +1536,14 @@ mod tests {
                     feed: USDL_FEED.to_owned(),
                     secure: "150".into(),
                     liq: "120".into(),
+                    min: "1,000".into(),
                 },
                 DraftCollateral {
                     token: "native".to_owned(),
                     feed: NATIVE_FEED.to_owned(),
                     secure: "175".into(),
                     liq: "130".into(),
+                    min: "1".into(),
                 },
             ],
             params: texts,
@@ -1450,6 +1593,7 @@ mod tests {
                         feed_program: acct(f["calls"]["oracle_status"]["program"].as_str().unwrap()),
                         secure_ratio_bps: 15_000,
                         liquidation_ratio_bps: 12_000,
+                        min_collateral: 1_000_000_000,
                     },
                     CollateralSpec {
                         token: [0; 32],
@@ -1457,6 +1601,7 @@ mod tests {
                         feed_program: acct(f["calls"]["oracle_status"]["program"].as_str().unwrap()),
                         secure_ratio_bps: 17_500,
                         liquidation_ratio_bps: 13_000,
+                        min_collateral: 1_000_000_000,
                     },
                 ],
                 stake_index: 0,

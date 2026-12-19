@@ -648,6 +648,7 @@ mod tests {
                         feed_program: PROGRAM,
                         secure_ratio_bps: 15_000,
                         liquidation_ratio_bps: 12_000,
+                        min_collateral: 0,
                     },
                     retired,
                 })

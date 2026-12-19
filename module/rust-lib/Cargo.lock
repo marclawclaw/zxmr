@@ -799,7 +799,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[package]]
 name = "zxmr-core"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/zxmr?rev=83836e6#83836e6080609491694ba9ab5bfe0f90a9b6170c"
+source = "git+https://github.com/marclawclaw/zxmr?rev=cfb18c2#cfb18c22e411ca2fde2f302f342ccbd771132584"
 dependencies = [
  "borsh",
  "monero-lightclient",
@@ -830,7 +830,7 @@ dependencies = [
 [[package]]
 name = "zxmr_program_types"
 version = "0.1.0"
-source = "git+https://github.com/marclawclaw/zxmr?rev=83836e6#83836e6080609491694ba9ab5bfe0f90a9b6170c"
+source = "git+https://github.com/marclawclaw/zxmr?rev=cfb18c2#cfb18c22e411ca2fde2f302f342ccbd771132584"
 dependencies = [
  "borsh",
  "monero-attestation-types",

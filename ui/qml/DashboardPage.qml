@@ -9,9 +9,12 @@ import "Zxmr.js" as Z
 
 // Operate · Dashboard: every vault this account operates with its state,
 // ratio, what it owes against its cap, its collateral, fees earned and
-// reserve; the markets where this account waits for approval; Open a vault;
-// and whether the reserve wallet is automated. Your node does the duties;
-// Activities lists them.
+// reserve; where the curator's approval of each stands (an operator registers
+// first and is approved after: "Waiting for the curator's approval", "Approval
+// proposed, takes effect at …", "Approved, taking deposits", which zxmr_module
+// says: operate_view); "Withdraw and close" for a vault that still waits, which
+// gives all its collateral back at once; Open a vault; and whether the reserve
+// wallet is automated. Your node does the duties; Activities lists them.
 Item {
     id: view
 
@@ -29,9 +32,25 @@ Item {
             id: page
 
             readonly property var market: view.mine.length > 0 ? view.client.market(view.mine[0].market) : null
-            // The markets where this account is approved or waits for approval, without a vault yet.
-            readonly property var waiting: view.client.markets.map(m => ({ market: m, o: Z.opening(m, view.client.vaults, view.client.account, view.client.now) }))
-                                              .filter(x => x.o.state === "approved" || x.o.state === "pending")
+            // What zxmr_module says of each vault's approval (operate_view), by vault id.
+            readonly property var answer: operate.result
+            property bool closing: false
+            property string closeError: ""
+
+            OperateQuery {
+                id: operate
+                client: view.client
+                request: view.mine.length > 0 ? { method: "operate_view", args: [{ account: view.client.account }] } : null
+            }
+
+            function closeVault(id) {
+                closing = true
+                closeError = ""
+                view.client.submit("close_vault", { op: "close_vault", vault: id }, [], function (err) {
+                    closing = false
+                    if (err) closeError = err
+                })
+            }
 
             title: qsTr("Dashboard")
             subtitle: view.mine.length > 0 ? qsTr("Operated as %1. Your node does the day-to-day work; this page watches your vaults.").arg(view.client.nameOf(view.client.account))
@@ -51,7 +70,7 @@ Item {
                 visible: view.mine.length === 0
                 kind: view.client.loading ? LogosStateView.Loading : LogosStateView.Empty
                 title: view.client.loading ? qsTr("Reading the bridge") : qsTr("This account operates no vault")
-                message: view.client.loading ? "" : qsTr("A market's curator approves an operator; the operator then locks collateral and proves, with its reserve wallet, that the reserve address is its own. Its node then runs the vault's duties.")
+                message: view.client.loading ? "" : qsTr("An operator locks collateral in a market and proves, with its reserve wallet, that the reserve address is its own. The market's curator approves it after; its vault then takes deposits, and its node runs the vault's duties.")
                 rightActions: [
                     LogosButton {
                         objectName: "openVaultLink"
@@ -76,6 +95,8 @@ Item {
                     title: qsTr("Vault %1 · market %2").arg(modelData.id).arg(modelData.market)
                     // Only a state that needs a look is coloured: "Active" is just said.
                     trailing: Tone { objectName: "vaultState" + modelData.id; text: st.text; tone: st.tone === "ok" ? "info" : st.tone }
+                    // Where the curator's approval stands, as the module says it ("" for a vault that winds down).
+                    readonly property var ov: page.answer && page.answer.vaults ? (page.answer.vaults[modelData.id] || null) : null
 
                     // Captions stay short (a card elides one line); the rest is in the rows below.
                     LogosCardGrid {
@@ -113,6 +134,34 @@ Item {
                             valueFontSizeMode: Text.HorizontalFit
                         }
                     }
+                    Tone {
+                        objectName: "vaultApproval" + modelData.id
+                        Layout.fillWidth: true
+                        visible: ov !== null && ov.line !== ""
+                        wrapMode: Text.Wrap
+                        text: ov ? ov.line : ""
+                        tone: ov ? ov.tone : "info"
+                    }
+                    // A vault that waits for approval has issued nothing: it closes at once and all
+                    // its collateral comes back. Listed for every vault, greyed with why where it cannot.
+                    ConfirmButton {
+                        objectName: "withdrawAndClose" + modelData.id
+                        visible: ov !== null
+                        text: ov ? ov.close.text : ""
+                        busy: page.closing
+                        detail: ov ? ov.close.detail : ""
+                        reason: ov ? ov.close.reason : ""
+                        onConfirmed: page.closeVault(Z.num(modelData.id))
+                    }
+                    LogosText {
+                        objectName: "closeError" + modelData.id
+                        Layout.fillWidth: true
+                        visible: page.closeError !== ""
+                        text: page.closeError
+                        color: Theme.palette.error
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
                     Field { label: qsTr("Owes"); labelWidth: 120
                             value: qsTr("%1, with deposits in progress").arg(Z.xmrAmount(Z.vaultOwed(modelData), 2)) }
                     Field { label: qsTr("Liquidated"); labelWidth: 120
@@ -130,22 +179,6 @@ Item {
                             value: qsTr("%1, counted by the bridge in %2 outputs").arg(Z.xmrAmount(modelData.held, 4)).arg(modelData.live_outputs.length) }
                     Field { objectName: "vaultTerms" + modelData.id; label: qsTr("Deposit terms"); labelWidth: 120
                             value: qsTr("bond %1 · fee %2").arg(Z.bps(modelData.terms.bond_bps)).arg(Z.bps(modelData.terms.operator_fee_bps)) }
-                }
-            }
-
-            Card {
-                objectName: "waitingCard"
-                visible: page.waiting.length > 0
-                title: qsTr("Waiting to open")
-                subtitle: qsTr("Markets whose curator approved this account, or proposed to. A vault opens once the approval is in force.")
-                Repeater {
-                    model: page.waiting
-                    delegate: LogosText {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        text: qsTr("Market %1 · %2").arg(modelData.market.id).arg(Z.openingText(modelData.o, view.client.now))
-                    }
                 }
             }
 

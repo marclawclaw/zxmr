@@ -26,7 +26,7 @@ use super::params;
 ///   // the market's changes on the timelock, soonest first (then by id), all kinds,
 ///   // expired ones included (a card lists the kinds it shows):
 ///   "pending": [ { "id": 22, "kind": "SetParams" | "ApproveOperator" | "ListCollateral"
-///                                   | "SetFeed" | "Unstake",
+///                                   | "SetFeed" | "SetMinCollateral" | "Unstake",
 ///                  "state": "waiting" | "due" | "expired",
 ///                  "executableAt": ms, "expiresAt": ms,
 ///                  "line": "Approve North · abcd…wxyz with a cap of 20 XMR",
@@ -41,6 +41,10 @@ use super::params;
 ///                  "feedIndex": 1, "feedText": "Pending: price feed 9e1a…5413, due now." | "…, effective …." } ],
 ///   // the last non-expired SetFeed's text, by collateral index (a collateral row's pending text):
 ///   "feedPending": { "1": "Pending: price feed 9e1a…5413, effective …." },
+///   // the same for the least collateral a vault registers with (SetMinCollateral):
+///   "minimum": { "0": { "text": "1,000 USDL", "pending": "" | "Pending: 2,000 USDL, effective …." } },
+///   // what is pending for each collateral (its feed's and its minimum's lines), by index, one per line:
+///   "collateralPending": { "0": "", "1": "Pending: price feed 9e1a…5413, effective …." },
 ///   "health": {
 ///     "stake": { "have": "40000000000", "needed": "…",   // the stake token's base units
 ///                "state": "ok" | "short" | "none" | "noprice",
@@ -58,6 +62,12 @@ use super::params;
 ///                    "pending": "" | "Pending: cap 20 XMR, due now." } ],  // its approval on the timelock
 ///   // operators of any market that could be approved here (not approved, not proposed):
 ///   "applicants": [ { "operator": hex, "vaults": [market ids] } ],
+///   // the market's vaults waiting for their operator's approval, the largest collateral
+///   // (by its worth in XMR) first (see `waiting::list`): the operator, its collateral,
+///   // reserve and terms, and the approval where one is proposed
+///   "waiting": [ { "vault": 12, "name": "north-1 · 7651…72ba", "collateralText": "10,000 USDL",
+///                  "reserve": "<address>", "termsText": "…", "approval": "none" | "waiting" | "due",
+///                  "approvalText": "Approval proposed, takes effect at 2026-12-15 10:00 UTC", … } ],
 ///   // for each ACTIVE vault of the market, by vault id:
 ///   "vaults": { "4": { "next": { "text": "Nothing due", "tone": "bad" | "wait" | "info" | "ok",
 ///                                "due": ms | null },
@@ -99,6 +109,34 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
         if let Change::SetFeed { index, feed, .. } = p.change {
             feed_pending.insert(index.to_string(), json!(feed_text(feed, p, now)));
         }
+    }
+
+    // The least collateral of each listed token, and what is proposed for it.
+    let mut minimum = Map::new();
+    let mut collateral_pending = Map::new();
+    for (index, c) in market.collaterals.iter().enumerate() {
+        let meta = env.token_meta(&c.spec.token);
+        let pending = list
+            .iter()
+            .filter(|p| p.state != State::Expired)
+            .filter_map(|p| match p.change {
+                Change::SetMinCollateral { index: i, amount } if *i == index => Some((p, *amount)),
+                _ => None,
+            })
+            .next_back()
+            .map_or(String::new(), |(p, amount)| {
+                format!("Pending: {}, {}.", fmt::units(amount, meta.as_ref()), due_or_effective(p, now))
+            });
+        minimum.insert(
+            index.to_string(),
+            json!({ "text": fmt::units(c.spec.min_collateral, meta.as_ref()), "pending": pending }),
+        );
+        let lines: Vec<&str> = [feed_pending.get(&index.to_string()).and_then(Value::as_str), Some(pending.as_str())]
+            .into_iter()
+            .flatten()
+            .filter(|l| !l.is_empty())
+            .collect();
+        collateral_pending.insert(index.to_string(), json!(lines.join("\n")));
     }
 
     // Health, with the stake in words.
@@ -173,6 +211,9 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
         "health": hj,
         "operators": operators,
         "applicants": applicants,
+        "waiting": super::waiting::list(market, &vaults, env),
+        "minimum": minimum,
+        "collateralPending": collateral_pending,
         "vaults": vaults_json,
         "activity": activity,
         "fees": fees,
@@ -318,14 +359,14 @@ mod tests {
         let (r, env) = setup();
         let v = build(&r, 1, &env).unwrap();
         assert_eq!(v["market"], 1);
-        // The pending changes, soonest first: 24 (SetFeed, executable already), 23, 22 and 25.
+        // The pending changes, soonest first: 24 (SetFeed) and 26 (an approval), both executable already, then 23, 22 and 25.
         let ids: Vec<u64> = v["pending"].as_array().unwrap().iter().map(|p| p["id"].as_u64().unwrap()).collect();
-        assert_eq!(ids, [24, 23, 22, 25]);
+        assert_eq!(ids, [24, 26, 23, 22, 25]);
         let p24 = &v["pending"][0];
         assert_eq!(p24["kind"], "SetFeed");
         assert_eq!(p24["feedIndex"], 1);
         assert!(p24["feedText"].as_str().unwrap().starts_with("Pending: price feed 9e1a…5413, "));
-        let p23 = &v["pending"][1];
+        let p23 = &v["pending"][2];
         assert_eq!(p23["kind"], "ApproveOperator");
         assert_eq!(p23["state"], "waiting");
         assert!(p23["timing"].as_str().unwrap().starts_with("Effective in "));
@@ -356,7 +397,26 @@ mod tests {
         assert_eq!(v["health"]["stake"]["state"], "ok");
         assert_eq!(v["health"]["stake"]["haveText"], "40,000 USDL");
         assert_eq!(v["fees"][0]["text"], "0.78 USDL");
-        assert_eq!(v["activity"][0]["id"], 25);
+        assert_eq!(v["activity"][0]["id"], 28);
         assert!(v["applicants"].is_array());
+        // The vaults waiting for approval, the larger collateral first; the minimum of each token.
+        let waiting: Vec<u64> = v["waiting"].as_array().unwrap().iter().map(|w| w["vault"].as_u64().unwrap()).collect();
+        assert_eq!(waiting, [27, 28]);
+        assert_eq!(
+            v["waiting"][0]["approvalText"].as_str().unwrap().split(" (").next(),
+            Some("Approval proposed, due: it takes effect once it is executed")
+        );
+        assert_eq!(v["minimum"]["0"], json!({ "text": "1,000 USDL", "pending": "" }));
+        assert_eq!(v["minimum"]["1"]["text"], "10.00 LGO");
+        assert_eq!(v["health"]["vaults"]["waiting"], 2);
+        // Their operators are not in the operators' list, nor among those that could be approved.
+        let operators: Vec<&str> =
+            v["operators"].as_array().unwrap().iter().map(|o| o["operator"].as_str().unwrap()).collect();
+        assert!(!operators.contains(&"33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c"));
+        assert!(v["applicants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a["operator"] != "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c"));
     }
 }

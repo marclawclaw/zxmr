@@ -276,6 +276,23 @@ private slots:
         QCOMPARE(n, 4);
     }
 
+    // The operator's logic: one read, the request and the context JSON objects, and it sends nothing.
+    void the_operators_logic_is_allowed() {
+        const Call view = read(kZxmr, QStringLiteral("operate_view"),
+                               QStringLiteral("[\"{\\\"market\\\":1}\", \"{\\\"now\\\":5}\"]"));
+        QVERIFY2(view.error.isEmpty(), qPrintable(view.error));
+        QCOMPARE(view.args.size(), 2);
+        QVERIFY(read(kZxmr, QStringLiteral("operate_view"), QStringLiteral("[\"\", \"\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("operate_view"), QStringLiteral("[\"[1]\", \"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("operate_view"), QStringLiteral("[\"{}\", \"nope\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("operate_view"), QStringLiteral("[\"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kAtt, QStringLiteral("operate_view"), QStringLiteral("[\"{}\", \"{}\"]")).error.isEmpty());
+        // The minimum is an action a curator may plan.
+        const Call plan = read(kZxmr, QStringLiteral("curate_plan"),
+                               QStringLiteral("[\"minimum\", 1, \"{\\\"index\\\":0,\\\"amount\\\":\\\"500\\\"}\", \"{}\"]"));
+        QVERIFY2(plan.error.isEmpty(), qPrintable(plan.error));
+    }
+
     // A plan is of an action the module knows; its arguments and context are JSON objects.
     void the_curators_arguments_are_checked() {
         QVERIFY(!read(kZxmr, QStringLiteral("curate_plan"), QStringLiteral("[\"submit\", 1, \"{}\", \"{}\"]")).error.isEmpty());

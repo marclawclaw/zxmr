@@ -38,16 +38,18 @@ CuratePage {
     function listToken() {
         ask({
             title: qsTr("List a collateral token"),
-            intro: qsTr("A listing's ratios are fixed once it is listed. To change a token's ratios, retire its listing and list it again with the new ratios: listing waits out the timelock (%1).").arg(Z.duration(market.params.timelock)),
+            intro: qsTr("A listing's ratios are fixed once it is listed. To change a token's ratios, retire its listing and list it again with the new ratios: listing waits out the timelock (%1). The least collateral of a vault can be changed later.").arg(Z.duration(market.params.timelock)),
             fields: [
                 { key: "token", label: qsTr("Token"), value: "native", token: true },
                 { key: "feed", label: qsTr("Price feed"),
                   optionsFor: v => feedOptions(Z.tokenId(v.token || ""), undefined, qsTr("Choose the token first")),
                   hint: qsTr("A feed of XMR in this token, made on Relay · Oracle first. Checked against the token when you review.") },
                 { key: "secure", label: qsTr("Secure ratio"), suffix: "%", value: "150", hint: qsTr("Collateral value over obligations a vault needs to take deposits or withdraw.") },
-                { key: "liquidation", label: qsTr("Liquidation ratio"), suffix: "%", value: "120", hint: qsTr("Below this anyone may liquidate the vault.") }
+                { key: "liquidation", label: qsTr("Liquidation ratio"), suffix: "%", value: "120", hint: qsTr("Below this anyone may liquidate the vault.") },
+                { key: "minimum", label: qsTr("Least collateral of a vault"), value: (client.curateMeta && client.curateMeta.wizardRatios ? client.curateMeta.wizardRatios.min : ""),
+                  hint: qsTr("In the token's own units (0 for none): an operator registers a vault with at least this much of it.") }
             ],
-            request: v => page.planRequest("list", { token: v.token, feed: v.feed, secure: v.secure, liquidation: v.liquidation })
+            request: v => page.planRequest("list", { token: v.token, feed: v.feed, secure: v.secure, liquidation: v.liquidation, minimum: v.minimum })
         })
     }
 
@@ -58,6 +60,16 @@ CuratePage {
             fields: [{ key: "feed", label: qsTr("New price feed"), value: Z.hex(market.collaterals[index].spec.feed),
                        options: feedOptions(market.collaterals[index].spec.token, market.collaterals[index].spec.feed) }],
             request: v => page.planRequest("feed", { index: index, feed: v.feed })
+        })
+    }
+
+    function changeMinimum(index) {
+        ask({
+            title: qsTr("Change the least collateral of %1").arg(client.collateralName(market, index)),
+            intro: qsTr("Now %1. An operator registers a vault with at least this much, in the token's own units (0 for none); one that is not approved yet may not withdraw below it, only close its vault. Vaults registered already keep what they posted. It waits out the timelock (%2).")
+                       .arg(view.minimum[index].text).arg(Z.duration(market.params.timelock)),
+            fields: [{ key: "amount", label: qsTr("Least collateral"), value: "" }],
+            request: v => page.planRequest("minimum", { index: index, amount: v.amount })
         })
     }
 
@@ -77,7 +89,7 @@ CuratePage {
         market: page.market
         view: page.view
         curatorReason: page.curatorReason
-        kinds: ["SetParams", "ListCollateral", "SetFeed"]
+        kinds: ["SetParams", "ListCollateral", "SetFeed", "SetMinCollateral"]
         title: qsTr("Waiting on the timelock")
         subtitle: qsTr("Proposed, not applied. Your node executes each when it is due; it expires a timelock later if nobody does. Approvals of operators are on the Operators page, stake withdrawals on Balances.")
         onAct: spec => page.ask(spec)
@@ -137,7 +149,7 @@ CuratePage {
         objectName: "collateralCard"
         visible: page.market !== null
         title: qsTr("Collateral")
-        subtitle: qsTr("The tokens vaults may post, each with its price feed and ratios. A listing's ratios are fixed: to change them, retire the listing and list the token again.")
+        subtitle: qsTr("The tokens vaults may post, each with its price feed, ratios and the least collateral a vault registers with. A listing's ratios are fixed: to change them, retire the listing and list the token again; the least collateral and the feed change on the timelock.")
         trailing: ActionButton {
             objectName: "listToken"
             text: qsTr("List a token")
@@ -156,10 +168,11 @@ CuratePage {
                 objectName: "collateral" + modelData
                 label: page.client.collateralName(page.market, modelData) + (isStake ? qsTr(" · the stake's token") : "") + (c.retired ? qsTr(" · retired") : "")
                 value: qsTr("Secure at %1, liquidated below %2").arg(Z.bps(c.spec.secure_ratio_bps)).arg(Z.bps(c.spec.liquidation_ratio_bps))
+                       + (page.view && page.view.minimum[crow.modelData] ? qsTr(" · least collateral of a vault %1").arg(page.view.minimum[crow.modelData].text) : "")
                 help: qsTr("Price: %1 · feed %2 · %3 vaults").arg(page.priceText(modelData)).arg(Z.short(c.spec.feed))
                       .arg(page.vaults.filter(v => Z.num(v.collateral_index) === crow.modelData && Z.tag(v.status) === "Active").length)
                       + (c.retired ? qsTr(" · takes no new deposits or vaults") : "")
-                pendingText: page.view && page.view.feedPending[crow.modelData] ? page.view.feedPending[crow.modelData] : ""
+                pendingText: page.view && page.view.collateralPending[crow.modelData] ? page.view.collateralPending[crow.modelData] : ""
                 showEdit: true
                 actionText: qsTr("Change feed")
                 sharedReason: page.curatorReason
@@ -167,8 +180,12 @@ CuratePage {
                 alsoText: qsTr("Retire")
                 alsoReason: c.retired ? qsTr("Already retired.")
                           : isStake ? qsTr("The stake's token cannot be retired: the stake is held in it.") : ""
+                showThird: true
+                thirdText: qsTr("Change minimum")
+                thirdReason: c.retired ? qsTr("The listing is retired: nothing registers in it.") : ""
                 onEdit: page.changeFeed(modelData)
                 onAlso: page.retire(modelData)
+                onThird: page.changeMinimum(modelData)
             }
         }
     }

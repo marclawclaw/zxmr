@@ -617,6 +617,7 @@ fn the_module_runs_a_deposit_and_a_redemption() {
         feed_program: FEEDS,
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        min_collateral: 0,
     };
     // The curator names the attestation, by its published config.
     let choice = curator.attestation_choice(&ATTESTATION, [0x1d; 32], None).unwrap();
@@ -630,14 +631,6 @@ fn the_module_runs_a_deposit_and_a_redemption() {
             stake: 0,
         })
         .unwrap());
-    let change = id(curator
-        .submit(&Instruction::Propose {
-            market,
-            change: Change::ApproveOperator { operator: account(OPERATOR), cap: 1_000 * XMR },
-        })
-        .unwrap());
-    curator.submit(&Instruction::Execute { market, change }).unwrap();
-
     // The operator opens a vault; its wallet signs for the reserve.
     let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
     let vault = id(operator
@@ -646,6 +639,20 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     // Without the reserve's wallet, no vault.
     let stranger = module(&node, Box::new(NoWallet), &lez, OPERATOR);
     assert!(stranger.register_vault(market, 0, &reserve.address, 1, terms).is_err());
+
+    // The operator registered first: its vault waits for the curator, and takes no deposit.
+    assert!(lez.with(|p| p.bridge.waiting_for_approval(vault)));
+    let early = Instruction::RequestDeposit { vault, amount: XMR, terms, curator_fee_bps: 0 };
+    assert!(alice.submit(&early).is_err(), "no deposit before the curator approves");
+    // The curator approves it after.
+    let change = id(curator
+        .submit(&Instruction::Propose {
+            market,
+            change: Change::ApproveOperator { operator: account(OPERATOR), cap: 1_000 * XMR },
+        })
+        .unwrap());
+    curator.submit(&Instruction::Execute { market, change }).unwrap();
+    assert!(!lez.with(|p| p.bridge.waiting_for_approval(vault)));
 
     // Alice deposits 1.5 XMR from a stock wallet.
     let amount = 3 * XMR / 2;

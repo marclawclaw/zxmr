@@ -61,6 +61,17 @@ pub fn pending<'a>(market: &'a Market, now: u64) -> Vec<Pend<'a>> {
     out
 }
 
+/// The approval of `operator` on the timelock that is not expired: the one
+/// that takes effect first. `None` if there is none (an expired one does not
+/// count: it can no longer be executed).
+pub fn approval_proposal<'a>(market: &'a Market, operator: &str, now: u64) -> Option<Pend<'a>> {
+    let who = fmt::hex(operator);
+    pending(market, now).into_iter().find(|p| {
+        p.state != State::Expired
+            && matches!(p.change, Change::ApproveOperator { operator: o, .. } if fmt::hex(o) == who)
+    })
+}
+
 /// A pending `SetParams` that would set a parameter to another value than it
 /// has.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +148,21 @@ pub fn change_line(market: &Market, p: &Pend, env: &Env) -> String {
             let meta = env.stake_meta(market);
             format!("Withdraw {} of the first-loss stake", fmt::units(*amount, meta.as_ref()))
         }
+        Change::SetMinCollateral { index, amount } => match market.collaterals.get(*index) {
+            Some(c) => {
+                let meta = env.token_meta(&c.spec.token);
+                format!(
+                    "A vault registers with {} (now {})",
+                    if *amount == 0 {
+                        "no minimum".to_owned()
+                    } else {
+                        format!("at least {}", fmt::units(*amount, meta.as_ref()))
+                    },
+                    fmt::minimum(c.spec.min_collateral, meta.as_ref())
+                )
+            }
+            None => format!("A vault registers with at least {amount} of collateral {index}"),
+        },
     }
 }
 
@@ -191,8 +217,8 @@ mod tests {
         let (r, env) = (records_of(&f), env_of(&f));
         let m = r.market(1).unwrap();
         let list = pending(m, env.now);
-        // Soonest first: the due one, then the two that execute in 2 and 3 days.
-        assert_eq!(list.iter().map(|c| c.id).collect::<Vec<_>>(), [24, 23, 22, 25]);
+        // Soonest first: the two that are due (24, 26), then the ones that execute in 2 and 3 days.
+        assert_eq!(list.iter().map(|c| c.id).collect::<Vec<_>>(), [24, 26, 23, 22, 25]);
         let by = |id: u64| list.iter().find(|c| c.id == id).unwrap();
         assert_eq!(by(24).state, State::Due);
         assert_eq!(by(23).state, State::Waiting);
@@ -214,21 +240,21 @@ mod tests {
         let m2 = r2.market(1).unwrap();
         let pp = pending_param(m2, "penalty_bps", env.now).unwrap();
         assert_eq!((pp.id, pp.value, pp.state), (22, 1500, State::Waiting));
-        assert!(change_line(m2, &pending(m2, env.now)[2], &env)
+        assert!(change_line(m2, &pending(m2, env.now)[3], &env)
             .starts_with("Market parameters: Default penalty 10% to 15%"));
         // Later still, every change has expired and none counts.
         let late = env.now + 4 * 259_200_000;
         assert!(pending(m2, late).iter().all(|c| c.state == State::Expired));
         assert_eq!(pending_param(m2, "penalty_bps", late), None);
         // Another proposal executing after change 22 wins over it.
-        f2["calls"]["records"]["market"][0]["pending"]["26"] = serde_json::json!({
+        f2["calls"]["records"]["market"][0]["pending"]["27"] = serde_json::json!({
             "change": { "SetParams": f2["calls"]["records"]["market"][0]["pending"]["22"]["change"]["SetParams"].clone() },
             "executable_at": 1_797_328_800_001u64
         });
-        f2["calls"]["records"]["market"][0]["pending"]["26"]["change"]["SetParams"]["penalty_bps"] = 1600.into();
+        f2["calls"]["records"]["market"][0]["pending"]["27"]["change"]["SetParams"]["penalty_bps"] = 1600.into();
         let r3 = records_of(&f2);
         let pp = pending_param(r3.market(1).unwrap(), "penalty_bps", env.now).unwrap();
-        assert_eq!((pp.id, pp.value), (26, 1600));
+        assert_eq!((pp.id, pp.value), (27, 1600));
     }
 
     #[test]

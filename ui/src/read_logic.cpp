@@ -40,6 +40,7 @@ Step describe(const QString &module, const QString &method)
         {"zxmr_module", "headers_answers", "headers", "what the headers answer", false},
         {"zxmr_module", "curate_view", "curate", "the market's curation", false},
         {"zxmr_module", "curate_meta", "curate", "the curation's setup", false},
+        {"zxmr_module", "operate_view", "operate", "your vaults and the markets' minimums", false},
         {"zxmr_module", "token_info", "token_info", "the token on LEZ", false},
         {"monero_attestation_module", "get_config", "attestation_config", "the attestation's settings", false},
         {"monero_attestation_module", "attestation", "attestation", "the attestation program on LEZ", false},

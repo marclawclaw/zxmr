@@ -532,6 +532,43 @@ EOF
     "[c['spec']['asset']['kind'] for c in r['collaterals']] == ['token', 'native']"
   check "zxmr_module verified its program and markets 1 and 2" "$(zxmr verification)" \
     'r["program"]["ok"] and r["program"]["immutable"] and r["attestation"]["ok"] and [m["ok"] for m in r["markets"]] == [True, True]'
+  # An operator registers first and the curator approves after: the vaults are registered
+  # before any approval, and wait for it, taking no deposit.
+  log "zxmr_module: a vault, the reserve wallet signing"
+  wallet_close
+  wallet_open reserve
+  msg=$(zxmr reserve_message 1)
+  [[ $msg == *"$ME"* ]] || die "the reserve message does not name the operator: $msg"
+  echo "ok: reserve message: $msg" >&2
+  vault=$(zxmr register_vault 1 0 "$RESERVE" str:10000000000 'str:{"bond_bps":100,"operator_fee_bps":0}' "$PW")
+  check "vault registered" "$vault" '"id" in r'
+  VAULT=$(get "$vault" 'r["id"]')
+  wallet_close
+  check "the vault waits for the curator's approval, and is on the curator's list" "$(zxmr curate_view 1 'str:{}')" \
+    "[w['vault'] for w in r['waiting']] == [$VAULT]"
+
+  log "zxmr_module: a vault in market 2, its collateral 500 native tokens, reserve2 signing"
+  wallet_open reserve2
+  NATIVE_COLLATERAL=500000000000
+  before=$(get "$(zxmr collateral 2 0 str:)" 'r["escrowBalance"]')
+  vault2=$(zxmr register_vault 2 0 "$RESERVE2" "str:$NATIVE_COLLATERAL" 'str:{"bond_bps":100,"operator_fee_bps":0}' "$PW")
+  check "native vault registered" "$vault2" '"id" in r'
+  VAULT2=$(get "$vault2" 'r["id"]')
+  check "its collateral is in market 2's native escrow" "$(zxmr collateral 2 0 str:)" \
+    "int(r['escrowBalance']) == $before + $NATIVE_COLLATERAL"
+  # It waits for the curator's approval, so the operator closes it at once: all its collateral
+  # comes back in one transaction, and the reserve and the place are free to register again.
+  waiting=$(zxmr operate_view "str:{\"account\":\"$ME\"}" 'str:{}')
+  check "the native vault waits for the curator's approval" "$waiting" \
+    "r['vaults']['$VAULT2']['stage'] == 'waiting' and r['vaults']['$VAULT2']['close']['reason'] == ''"
+  zxmr submit "str:{\"op\":\"close_vault\",\"vault\":$VAULT2}" > /dev/null
+  check "closed at once: its collateral is out of the native escrow" "$(zxmr collateral 2 0 str:)" "int(r['escrowBalance']) == $before"
+  vault2=$(zxmr register_vault 2 0 "$RESERVE2" "str:$NATIVE_COLLATERAL" 'str:{"bond_bps":100,"operator_fee_bps":0}' "$PW")
+  check "the same reserve registers again after closing" "$vault2" '"id" in r'
+  VAULT2=$(get "$vault2" 'r["id"]')
+  check "its collateral is in the native escrow again" "$(zxmr collateral 2 0 str:)" \
+    "int(r['escrowBalance']) == $before + $NATIVE_COLLATERAL"
+  wallet_close
   # Accounts may go as hex and amounts as decimal strings, as records come.
   approve="{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"$ME\",\"cap\":\"1000000000000000\"}}}"
   change=$(zxmr submit "str:$approve")
@@ -553,30 +590,11 @@ EOF
   market=$(zxmr get market 1)
   check "operator approved" "$market" 'len(r["approvals"]) == 1'
   check "operator approved in market 2" "$(zxmr get market 2)" 'len(r["approvals"]) == 1'
+  check "approval ends the wait: both vaults take deposits" "$(zxmr operate_view "str:{\"account\":\"$ME\"}" 'str:{}')" \
+    "r['vaults']['$VAULT']['stage'] == 'approved' and r['vaults']['$VAULT2']['stage'] == 'approved'"
   check "both feeds fresh, the native one named by both markets" "$(zxmr oracle_status)" \
     "[f['state'] for f in r['feeds']] == ['fresh', 'fresh'] and r['feeds'][0]['price'] == '300000000' and sorted((u['market'], u['collateral']) for u in r['feeds'][1]['usedBy']) == [(1, 1), (2, 0)]"
 
-  log "zxmr_module: a vault, the reserve wallet signing"
-  wallet_close
-  wallet_open reserve
-  msg=$(zxmr reserve_message 1)
-  [[ $msg == *"$ME"* ]] || die "the reserve message does not name the operator: $msg"
-  echo "ok: reserve message: $msg" >&2
-  vault=$(zxmr register_vault 1 0 "$RESERVE" str:10000000000 'str:{"bond_bps":100,"operator_fee_bps":0}' "$PW")
-  check "vault registered" "$vault" '"id" in r'
-  VAULT=$(get "$vault" 'r["id"]')
-  wallet_close
-
-  log "zxmr_module: a vault in market 2, its collateral 500 native tokens, reserve2 signing"
-  wallet_open reserve2
-  NATIVE_COLLATERAL=500000000000
-  before=$(get "$(zxmr collateral 2 0 str:)" 'r["escrowBalance"]')
-  vault2=$(zxmr register_vault 2 0 "$RESERVE2" "str:$NATIVE_COLLATERAL" 'str:{"bond_bps":100,"operator_fee_bps":0}' "$PW")
-  check "native vault registered" "$vault2" '"id" in r'
-  VAULT2=$(get "$vault2" 'r["id"]')
-  check "its collateral is in market 2's native escrow" "$(zxmr collateral 2 0 str:)" \
-    "int(r['escrowBalance']) == $before + $NATIVE_COLLATERAL"
-  wallet_close
   wallet_open depositor
 
   log "zxmr_module: a deposit request"

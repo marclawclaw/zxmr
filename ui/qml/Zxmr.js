@@ -585,42 +585,6 @@ function termsProblem(bondBps, feeBps, market) {
     return ""
 }
 
-// How `account` stands toward opening a vault in `market`, `vaults` being
-// every vault: { state, cap, vault, change, executableAt }.
-//   "has_vault": it has one there already (one per market, ever), `vault`;
-//   "approved":  the curator's approval is in force, with `cap`;
-//   "pending":   an approval waits on the timelock (`change`, `cap`,
-//                `executableAt`, ms);
-//   "none":      nothing: the curator has not proposed it.
-function opening(market, vaults, account, now) {
-    var me = hex(account)
-    for (var i = 0; i < vaults.length; ++i)
-        if (num(vaults[i].market) === num(market.id) && hex(vaults[i].operator) === me)
-            return { state: "has_vault", vault: vaults[i], cap: null, change: null, executableAt: 0 }
-    var a = market.approvals ? market.approvals[me] : null
-    if (a) return { state: "approved", vault: null, cap: a.cap, change: null, executableAt: 0 }
-    var pend = market.pending || {}
-    var found = null
-    for (var k in pend) {
-        var b = pend[k] && pend[k].change && tag(pend[k].change) === "ApproveOperator" ? body(pend[k].change) : null
-        if (b && hex(b.operator) === me && (found === null || num(pend[k].executable_at) < num(found.p.executable_at)))
-            found = { id: k, p: pend[k], b: b }
-    }
-    if (found) return { state: "pending", vault: null, cap: found.b.cap, change: found.id, executableAt: found.p.executable_at }
-    return { state: "none", vault: null, cap: null, change: null, executableAt: 0 }
-}
-
-// The opening as one line for a list of markets.
-function openingText(o, now) {
-    switch (o.state) {
-    case "has_vault": return "You operate vault " + o.vault.id + " here"
-    case "approved": return "Approved, cap " + xmr(o.cap, 2) + " XMR: ready to open"
-    case "pending": return "Waiting for the curator's approval (cap " + xmr(o.cap, 2) + " XMR), "
-                           + (num(now) >= num(o.executableAt) ? "due: anyone can execute it now" : "executes " + relative(o.executableAt, now))
-    }
-    return "Not approved: ask the curator"
-}
-
 // The XMR (piconero) `collateral` (raw units) secures in `market`'s
 // collateral `index` at the secure ratio and the market's price; null
 // without a price.

@@ -549,7 +549,7 @@ QtObject {
             if (v === undefined) return [qsTr("Fixture mode: %1.%2 is not called.").arg(module).arg(method), null]
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
-        if (method.indexOf("curate_") === 0) return curateFixtureReply(method, args)
+        if (method.indexOf("curate_") === 0 || method === "operate_view") return curateFixtureReply(method, args)
         if (method.indexOf("headers_") === 0) return headersFixtureReply(method, args)
         const calls = fixture.calls || {}
         // A job a fixture scripts (`calls.jobs[method]`, the replies job_status gives in turn).
