@@ -4,7 +4,7 @@
     {
       "answer": {
         "attention": null,
-        "blocked": "Set your account in Settings first.",
+        "blocked": "Select the relayer's account first, at the top of this page.",
         "byKey": {},
         "items": [],
         "mode": "always",
@@ -47,7 +47,7 @@
     {
       "answer": {
         "attention": null,
-        "blocked": "Set your account in Settings first.",
+        "blocked": "Select the relayer's account first, at the top of this page.",
         "byKey": {},
         "items": [],
         "mode": "always",
@@ -1333,6 +1333,49 @@
           "walletClosed": false
         }
       ]
+    },
+    {
+      "answer": {
+        "attention": null,
+        "blocked": "Waiting for the last transaction.",
+        "byKey": {},
+        "items": [],
+        "mode": "always",
+        "texts": {
+          "autoPush": "Your node pushes each new Monero block, finalizes each header once its window has passed, and defends it if challenged. Keep it running while it relays.",
+          "bondNote": "Your node plays each move of a dispute you started within 30 min; a move it misses forfeits the bond, as does a header that turns out true.",
+          "challengeAfter": "Your node then plays every round of the dispute for you, each within 30 min. Keep it running until the dispute ends: if a round's deadline passes while it is stopped or offline, you lose the bond. If the header turns out to be true, you lose the bond too. If it is forged, you get the bond back and part of the relayer's stake.",
+          "challengedNote": "0 of your headers are challenged: their windows are paused, and your node defends them",
+          "hot": "Its stake is at risk if a header it pushed is proven forged, or if it stops defending a challenged header in time.",
+          "noDisputes": "None. A dispute starts when you challenge a header, or when someone challenges one your node pushed; your node then plays it.",
+          "ongoing": "Your node plays each move within the response window (30 min). Keep it running until a dispute ends.",
+          "suspicious": "Pending headers your node finds forged. Challenge one to post a bond; your node then plays every round of the dispute for you until it ends.",
+          "unstake": "Headers already pushed stay open and your node keeps defending them."
+        },
+        "toggle": {
+          "checked": true,
+          "confirmButton": "Turn on",
+          "confirmMessage": "From now on your node sends each move of a dispute from your account 2744…b2e0 on its own, while your LEZ wallet is unlocked, with no question asked: it defends your pushed headers when they are challenged, and plays the disputes you start. Each move is a LEZ transaction, and its fee comes out of that account. The account signs without you, so it is a hot wallet, and it holds the stake and the bonds that are at risk. If your node is stopped or the wallet is locked past a deadline (30 min for each move), the stake or the bond is lost. Turn it off to respond yourself.",
+          "confirmTitle": "Answer disputes automatically?",
+          "label": "Answer disputes automatically",
+          "line": "Your node's attestation module is older than v0.3.7: it always answers disputes on its own. Update it to choose.",
+          "why": "Your node's attestation module is older than v0.3.7: it always answers on its own."
+        }
+      },
+      "args": [
+        {
+          "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+          "autoDefend": null,
+          "awaiting": [],
+          "busy": true,
+          "challengedCount": 0,
+          "programOk": true,
+          "readAt": 0,
+          "responseWindowMs": 1800000,
+          "tzOffset": 0,
+          "walletClosed": false
+        }
+      ]
     }
   ],
   "headers_push_text": [
@@ -1340,6 +1383,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 4 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "0 of 4 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1359,6 +1403,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 3 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "0 of 3 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1394,6 +1439,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "Your node is sending them to LEZ: one transaction for each header.",
         "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
@@ -1429,6 +1475,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 12 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "5 of 12 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1448,6 +1495,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 1,836 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "312 of 1,836 header transactions sent.",
         "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
@@ -1467,6 +1515,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "Your node is sending them to LEZ: one transaction for each header.",
         "memo": null,
         "note": ""
@@ -1486,6 +1535,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 5 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "5 of 5 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1505,6 +1555,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "Your node is sending them to LEZ: one transaction for each header.",
         "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
@@ -1524,6 +1575,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 5 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "5 of 5 header transactions sent.",
         "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
@@ -1543,6 +1595,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 1,836 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "312 of 1,836 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1562,6 +1615,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Trying again…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "LEZ (lez_core) did not answer: try 1 of 3 failed. Trying again in 10 s. 312 header transactions are sent and stay sent.",
         "note": ""
       },
@@ -1581,6 +1635,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Waiting for your node…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "The attestation module isn't answering. The push may still be running; this view asks again every few seconds.",
         "note": ""
       },
@@ -1609,6 +1664,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 596 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "312 of 596 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1628,6 +1684,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "Your node is sending them to LEZ: one transaction for each header.",
         "memo": null,
         "note": ""
@@ -1650,6 +1707,7 @@
       "answer": {
         "auto": "Takes over when this push is done: your node then pushes each new header itself.",
         "button": "Pushing 12 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "5 of 12 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1672,6 +1730,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 12 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "5 of 12 header transactions sent.",
         "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
@@ -1694,6 +1753,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 5 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "5 of 5 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1716,6 +1776,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 5 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "5 of 5 header transactions sent.",
         "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
@@ -1738,6 +1799,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "Your node is sending them to LEZ: one transaction for each header.",
         "memo": null,
         "note": "Each header is final once its challenge window has passed, about 1 h after it is sent."
@@ -1760,6 +1822,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 1,836 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "312 of 1,836 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1782,6 +1845,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 1,836 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "312 of 1,836 header transactions sent, about 25 min left.",
         "memo": {
           "at": 312000,
@@ -1805,6 +1869,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Waiting for your node…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "The attestation module isn't answering. The push may still be running; this view asks again every few seconds.",
         "note": ""
       },
@@ -1819,6 +1884,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Trying again…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "LEZ (lez_core) did not answer: try 1 of 3 failed. Trying again in 10 s. 312 header transactions are sent and stay sent.",
         "note": ""
       },
@@ -1839,6 +1905,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 596 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "312 of 596 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1861,6 +1928,7 @@
       "answer": {
         "auto": "Switch it on and your node takes over when this push is done.",
         "button": "Pushing 12 headers…",
+        "cancel": "Cancel stops the push after the transaction in flight; what was sent stays sent.",
         "line": "5 of 12 header transactions sent.",
         "memo": null,
         "note": ""
@@ -1876,6 +1944,445 @@
           "sent": 5,
           "stage": "pushing",
           "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "Automatic pushing is on. What it is doing has not been read yet.",
+        "tone": "wait"
+      },
+      "args": [
+        {
+          "autoRelay": null,
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "Automatic pushing is on. What it is doing has not been read yet.",
+        "tone": "wait"
+      },
+      "args": [
+        {
+          "autoRelay": null,
+          "enabled": true,
+          "fraud": true,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "",
+        "button": "Catching up…",
+        "cancel": "Cancel stops this catch-up after the transaction in flight; what was sent stays sent. Automatic pushing stays on, and your node then pushes one batch about every 20 s (slower than a catch-up) until you switch it off and on.",
+        "line": "312 of 1,836 header transactions sent.",
+        "memo": null,
+        "note": ""
+      },
+      "args": [
+        {
+          "autoJob": true,
+          "autoRelay": false,
+          "count": 1836,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": false,
+          "memo": null,
+          "sent": 312,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "",
+        "button": "Catching up…",
+        "cancel": "Cancel stops this catch-up after the transaction in flight; what was sent stays sent. Automatic pushing stays on, and your node then pushes one batch about every 20 s (slower than a catch-up) until you switch it off and on.",
+        "line": "312 of 1,836 header transactions sent.",
+        "memo": null,
+        "note": ""
+      },
+      "args": [
+        {
+          "autoJob": true,
+          "autoRelay": true,
+          "count": 1836,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": false,
+          "memo": null,
+          "sent": 312,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "auto": "",
+        "button": "Catching up…",
+        "cancel": "Cancel stops this catch-up after the transaction in flight; what was sent stays sent. Automatic pushing stays on, and your node then pushes one batch about every 20 s (slower than a catch-up) until you switch it off and on.",
+        "line": "10 of 1,836 header transactions sent.",
+        "memo": null,
+        "note": ""
+      },
+      "args": [
+        {
+          "autoJob": true,
+          "autoRelay": false,
+          "count": 1836,
+          "elapsedMs": 0,
+          "etaMs": null,
+          "fraud": false,
+          "memo": null,
+          "sent": 10,
+          "stage": "pushing",
+          "windowMs": 0
+        }
+      ]
+    },
+    {
+      "answer": {
+        "line": "Your node is already catching up on its own, so no second push was started. Its progress is shown here; Cancel stops it."
+      },
+      "args": [
+        {
+          "error": "auto: autoRelay is catching up on its own: its push is running (1,836 headers)",
+          "stage": "refused"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Your node is catching up on its own: Cancel that, or switch automatic pushing off, to push by hand.",
+        "line": "Catching up on its own: the attestation lacked more than a batch. 1,524 still to push. Progress and time left are below.",
+        "tone": "info"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": 1524,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "catching_up",
+            "why": null
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "wallet",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "Your LEZ wallet is closed, so your node cannot sign. Unlock it in the LEZ Wallet app; your node goes on by itself.",
+        "tone": "wait"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "waiting",
+            "why": "wallet_closed"
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "settings",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "Your node cannot reach the Monero node, so it pushes nothing. Check the Monero node in Settings; it goes on by itself when the node answers.",
+        "tone": "wait"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "waiting",
+            "why": "node_unreachable"
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "account",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "No account to push as: select one at the top of this page.",
+        "tone": "wait"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "waiting",
+            "why": "no_account"
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "settings",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "The attestation program failed its check, so nothing is pushed to it. Check the attestation program in Settings.",
+        "tone": "bad"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "waiting",
+            "why": "program_refused"
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "A push you started is running. Automatic pushing goes on from the tip when it has ended.",
+        "tone": "info"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "waiting",
+            "why": "manual_push"
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "Level with Monero: your node pushes each new header as it is mined.",
+        "tone": "ok"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "level",
+            "why": null
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "stakes",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "Waiting for your stake: your node pushes nothing until the account is staked. It starts by itself once it is.",
+        "tone": "wait"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": "the configured account is not staked on the attestation (call stake)",
+            "state": "waiting",
+            "why": "not_staked"
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "Your node pushes the next headers, a batch at a time. 12 still to go.",
+        "tone": "info"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": 12,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "relaying",
+            "why": null
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "The last try failed: LEZ (lez_core) did not answer. Trying again in 42 s. 2 failures in a row: the pause grows, up to 5 min.",
+        "tone": "bad"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": "lez_core: no answer within 60 s",
+            "failures": 2,
+            "held": false,
+            "nextInMs": 41500,
+            "reason": null,
+            "state": "retrying",
+            "why": null
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "Starting: your node is looking at where the attestation stands.",
+        "tone": "wait"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "starting",
+            "why": null
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "stakes",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "line": "Waiting for your stake: your node pushes nothing until the account is staked. It starts by itself once it is.",
+        "tone": "wait"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "waiting",
+            "why": "not_staked"
+          },
+          "enabled": true,
+          "fraud": false,
+          "stage": "auto"
         }
       ]
     }
@@ -10236,6 +10743,405 @@
           "pushing": false,
           "retry": false,
           "scenario": "busy",
+          "shown": 20,
+          "suspicious": [
+            {
+              "blockHash": "81b2230eb58f2b2e9f9c19d10e9f1481efe7e9cdc1c73981c6c0d776806b0492",
+              "challengeBond": "5200000000",
+              "challengeClaim": "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6",
+              "challengeable": true,
+              "challengers": [],
+              "claimHash": "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6",
+              "height": 3412088,
+              "kind": "header",
+              "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+              "reason": "invalid_pow",
+              "relayer": "6363636363636363636363636363636363636363636363636363636363636363",
+              "windowEndsAt": 1797072060000
+            },
+            {
+              "blockHash": "5e0a1d0c33b4e8a2f17c9d6b0a4e3f2c1b0a99887766554433221100ffeeddcc",
+              "challengeBond": "5200000000",
+              "challengeClaim": null,
+              "challengeable": false,
+              "challengers": [],
+              "claimHash": "4c7fe9e118f724e090671cf48e37ccfb2a87f8477431b4f07eb4b25d84d7dfcb",
+              "height": 3412089,
+              "kind": "header",
+              "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+              "reason": "not_on_main_chain",
+              "relayer": "6363636363636363636363636363636363636363636363636363636363636363",
+              "windowEndsAt": 1797072240000
+            },
+            {
+              "blockHash": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+              "challengeBond": "5200000000",
+              "challengeClaim": "9a3e5c7b1d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c",
+              "challengeable": true,
+              "challengers": [
+                "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0"
+              ],
+              "claimHash": "9a3e5c7b1d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c",
+              "height": 3412087,
+              "kind": "header",
+              "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+              "reason": "invalid_pow",
+              "relayer": "6666666666666666666666666666666666666666666666666666666666666666",
+              "windowEndsAt": null
+            }
+          ],
+          "tip": {
+            "cumulative_difficulty": "1000000000000000000",
+            "hash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397",
+            "height": 3412086,
+            "prev": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6",
+            "timestamp": 1797069340
+          },
+          "visible": true
+        }
+      ]
+    },
+    {
+      "answer": {
+        "busy": "",
+        "error": null,
+        "lez": "ok",
+        "lezError": null,
+        "lezTop": 3412090,
+        "moneroTop": {
+          "height": 3412090,
+          "timestamp": 1797069567
+        },
+        "more": true,
+        "nodeHeight": 3412091,
+        "reading": false,
+        "rows": [
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "51119b1e0120422142d2cf31ca743b52a2e25502055f234fc3e5dba3a0d7e6b1",
+            "attestedShort": "5111…e6b1",
+            "claim": "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412090,
+            "heightText": "3,412,090",
+            "hint": "Pushed 20 s ago; final in 59 min unless challenged",
+            "mined": 1797069567000,
+            "minedText": "33 s ago",
+            "moneroHash": "51119b1e0120422142d2cf31ca743b52a2e25502055f234fc3e5dba3a0d7e6b1",
+            "moneroShort": "5111…e6b1",
+            "note": "",
+            "ours": true,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+            "relayerHint": "Your account, 2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+            "relayerShort": "you",
+            "relayerText": "pushed by you",
+            "retry": false,
+            "state": "window",
+            "stateText": "Pushed, final in 59 min",
+            "tone": "wait"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "5e0a1d0c33b4e8a2f17c9d6b0a4e3f2c1b0a99887766554433221100ffeeddcc",
+            "attestedShort": "5e0a…ddcc",
+            "claim": "4c7fe9e118f724e090671cf48e37ccfb2a87f8477431b4f07eb4b25d84d7dfcb",
+            "detail": "It is not on Monero's chain.",
+            "extra": "its window ends in 44 min",
+            "fraud": true,
+            "height": 3412089,
+            "heightText": "3,412,089",
+            "hint": "Pushed 1 min ago; final in 44 min unless challenged",
+            "mined": 1797069510000,
+            "minedText": "1 min ago",
+            "moneroHash": "5c8daf2988cdf4689bc2f1f2a8fe6e919ee3c60e068450f0b0bf6e44c909da37",
+            "moneroShort": "5c8d…da37",
+            "note": "",
+            "ours": false,
+            "reason": "not_on_main_chain",
+            "reasonText": "It is not on Monero's chain.",
+            "relayer": "6363636363636363636363636363636363636363636363636363636363636363",
+            "relayerHint": "6363636363636363636363636363636363636363636363636363636363636363",
+            "relayerShort": "6363…6363",
+            "relayerText": "pushed by 6363…6363",
+            "retry": false,
+            "state": "false",
+            "stateText": "False header: challenge it",
+            "tone": "bad"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "81b2230eb58f2b2e9f9c19d10e9f1481efe7e9cdc1c73981c6c0d776806b0492",
+            "attestedShort": "81b2…0492",
+            "claim": "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6",
+            "detail": "Its proof of work does not hold.",
+            "extra": "its window ends in 41 min",
+            "fraud": true,
+            "height": 3412088,
+            "heightText": "3,412,088",
+            "hint": "Pushed 1 min ago; final in 41 min unless challenged",
+            "mined": 1797069460000,
+            "minedText": "2 min ago",
+            "moneroHash": "291e711fa35b90ad56cd00b5c82a2f8081200b33470b1b8f4db68ebe28b0dd80",
+            "moneroShort": "291e…dd80",
+            "note": "",
+            "ours": false,
+            "reason": "invalid_pow",
+            "reasonText": "Its proof of work does not hold.",
+            "relayer": "6363636363636363636363636363636363636363636363636363636363636363",
+            "relayerHint": "6363636363636363636363636363636363636363636363636363636363636363",
+            "relayerShort": "6363…6363",
+            "relayerText": "pushed by 6363…6363",
+            "retry": false,
+            "state": "false",
+            "stateText": "False header: challenge it",
+            "tone": "bad"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+            "attestedShort": "0f1e…e1f0",
+            "claim": "9a3e5c7b1d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c",
+            "detail": "Its proof of work does not hold.",
+            "extra": "in dispute",
+            "fraud": true,
+            "height": 3412087,
+            "heightText": "3,412,087",
+            "hint": "Pushed 3 min ago; its window is paused by a dispute",
+            "mined": 1797069400000,
+            "minedText": "3 min ago",
+            "moneroHash": "1ac2795d7fb21f7b11e02a43766a12a69a7669bfc220038092dfa4a0995c29ef",
+            "moneroShort": "1ac2…29ef",
+            "note": "",
+            "ours": false,
+            "reason": "invalid_pow",
+            "reasonText": "Its proof of work does not hold.",
+            "relayer": "6666666666666666666666666666666666666666666666666666666666666666",
+            "relayerHint": "6666666666666666666666666666666666666666666666666666666666666666",
+            "relayerShort": "6666…6666",
+            "relayerText": "pushed by 6666…6666",
+            "retry": false,
+            "state": "false",
+            "stateText": "False header: challenge it",
+            "tone": "bad"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397",
+            "attestedShort": "9738…7397",
+            "claim": "",
+            "detail": "",
+            "extra": "became final 4 min ago",
+            "fraud": true,
+            "height": 3412086,
+            "heightText": "3,412,086",
+            "hint": "Final on LEZ since 4 min ago",
+            "mined": 1797069340000,
+            "minedText": "4 min ago",
+            "moneroHash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397",
+            "moneroShort": "9738…7397",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6",
+            "attestedShort": "1b57…04d6",
+            "claim": "",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412085,
+            "heightText": "3,412,085",
+            "hint": "Final on LEZ; when it became final is not recorded",
+            "mined": 1797069200000,
+            "minedText": "6 min ago",
+            "moneroHash": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6",
+            "moneroShort": "1b57…04d6",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "331d62974678bd779f8b94b3065a9674d06e8fabd2bad10c69b83b04414c193d",
+            "attestedShort": "331d…193d",
+            "claim": "",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412084,
+            "heightText": "3,412,084",
+            "hint": "Final on LEZ; when it became final is not recorded",
+            "mined": 1797069090000,
+            "minedText": "8 min ago",
+            "moneroHash": "331d62974678bd779f8b94b3065a9674d06e8fabd2bad10c69b83b04414c193d",
+            "moneroShort": "331d…193d",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "b5bdff6f908a7ae229d715ffe0ade02f8c176654a49b9e5cbe693c09e2a410e2",
+            "attestedShort": "b5bd…10e2",
+            "claim": "",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412083,
+            "heightText": "3,412,083",
+            "hint": "Final on LEZ; when it became final is not recorded",
+            "mined": 1797068950000,
+            "minedText": "10 min ago",
+            "moneroHash": "b5bdff6f908a7ae229d715ffe0ade02f8c176654a49b9e5cbe693c09e2a410e2",
+            "moneroShort": "b5bd…10e2",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "22b0cb1c8127b22b6524a698aad50cb9200de29f93c0dabb54e54616915f1d5f",
+            "attestedShort": "22b0…1d5f",
+            "claim": "",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412082,
+            "heightText": "3,412,082",
+            "hint": "Final on LEZ; when it became final is not recorded",
+            "mined": 1797068830000,
+            "minedText": "12 min ago",
+            "moneroHash": "22b0cb1c8127b22b6524a698aad50cb9200de29f93c0dabb54e54616915f1d5f",
+            "moneroShort": "22b0…1d5f",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "327cecb75f5b864dc9dacd7f73b24861b14b3f8ea7d81a48c97d96bfee6cb2d6",
+            "attestedShort": "327c…b2d6",
+            "claim": "",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412081,
+            "heightText": "3,412,081",
+            "hint": "Final on LEZ; when it became final is not recorded",
+            "mined": 1797068700000,
+            "minedText": "15 min ago",
+            "moneroHash": "327cecb75f5b864dc9dacd7f73b24861b14b3f8ea7d81a48c97d96bfee6cb2d6",
+            "moneroShort": "327c…b2d6",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          }
+        ],
+        "top": 3412090,
+        "window": {
+          "from": 3412071,
+          "to": 3412090
+        }
+      },
+      "args": [
+        {
+          "advancedAt": 1797069360000,
+          "follow": "monero",
+          "fraud": true,
+          "now": 1797069600000,
+          "pushing": true,
+          "retry": false,
+          "scenario": "",
           "shown": 20,
           "suspicious": [
             {

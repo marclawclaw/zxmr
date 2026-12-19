@@ -9,7 +9,7 @@ through `monero_attestation_module`
 
 | Depends on | For |
 |---|---|
-| `monero_attestation_module` (logos-monero-attestation v0.3.9) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); for `forge_header`, its `get_config`, `program_check`, `height` and `block(height)`; it brings `monero_node_module` and `tor_module` |
+| `monero_attestation_module` (logos-monero-attestation v0.3.11) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); for `forge_header`, its `get_config`, `program_check`, `height` and `block(height)`; it brings `monero_node_module` and `tor_module` |
 | `monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
 | `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records; `transfer_public` to pay `forge_header`'s throwaway account |
 | `monero_wallet_backend` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation), optional, called by name: not listed) | the same wallet calls without the password, on the reserve wallet its owner granted `zxmr_module` automation on (see Automation) |
@@ -41,8 +41,7 @@ their strings on the configured network. `u64`s stay numbers.
   config stored before roles holds only `account` (kept as it was); a role with none in
   `accounts` acts as it, so every existing market, vault, feed and stake keeps its signer,
   and a role with neither (or the all-zero `account`) has none and its calls fail with
-  `no_account: choose the account the curator acts as (Curate: Select account in LEZ
-  wallet)`. `configure` without `accounts` leaves them as they are; a value that is not
+  `no_account: choose the account the curator acts as (Curate: Select account)`. `configure` without `accounts` leaves them as they are; a value that is not
   64 hexadecimal digits is refused. `role_accounts()` answers `{ "<role>": { account,
   source } }` (`source`: `chosen`, `shared` or `none`). `account_change(role, account)`
   says what choosing `account` for `role` (one of the four, or `relayer`) would do before it
@@ -402,7 +401,9 @@ method uses is chosen at its first wallet call:
 grants, wallet, error }`, `grants` being `zxmr_module`'s, each `{ wallet,
 module, scope, grantedAt, expiresAt, hot, open }`. This module never grants
 or revokes: only the wallet app (the backend's custodian) can, and the zXMR
-app sends the person there with `monero.accounts.manage`. Payouts
+app asks it with `monero.wallet.automate { wallet, module: "zxmr_module", scope: "duties", purpose }`
+(one review, one click; `monero.accounts.manage` for revoking). The scope is `duties`: nothing in
+this module builds or sends a payout, so it never needs `duties+payouts`. Payouts
 (`prepare_payout`, then `confirm_send` with `duties+payouts`) are not used:
 this module sends no XMR.
 
@@ -529,7 +530,7 @@ since the official catalogue has upstream's wallet module and `lez_core`
 
 ```sh
 nix build .#lgx-portable -o zxmr-lgx
-nix build 'github:marclawclaw/logos-monero-attestation/v0.3.9?dir=module#lgx-portable' -o att-lgx
+nix build 'github:marclawclaw/logos-monero-attestation/v0.3.11?dir=module#lgx-portable' -o att-lgx
 CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
 CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1 marclawclaw-modules:lez_core:0.8.1" \
 PACKAGES= ATTESTATION_LGX=$(echo att-lgx/*.lgx) ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
@@ -545,7 +546,7 @@ four guests and `zxmr_smoke` built by `../tools/lez-build.sh` and cached
 running, is the local demo: `../tools/demo-up.sh` ([../docs/demo.md](../docs/demo.md)).
 
 `flake.nix` takes `monero_attestation_module` from
-`github:marclawclaw/logos-monero-attestation/v0.3.9?dir=module`, its
+`github:marclawclaw/logos-monero-attestation/v0.3.11?dir=module`, its
 builder, `monero_node_module` and `lez_core` following this flake's. It adds
 `tor_module` to the module's dependencies for bundling (`configFor`;
 `tor_module` follows `monero_node_module`'s): the node module needs it but its

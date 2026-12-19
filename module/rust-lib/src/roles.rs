@@ -216,7 +216,7 @@ impl Config {
         let hex = self.account_hex(role);
         if hex.is_empty() {
             return Err(format!(
-                "no_account: choose the account {} acts as ({}: Select account in LEZ wallet)",
+                "no_account: choose the account {} acts as ({}: Select account)",
                 role.noun(),
                 role.page()
             ));

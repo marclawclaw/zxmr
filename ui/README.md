@@ -52,7 +52,7 @@ account a page shows is the account its action signs.
   none). A role with none has its actions greyed, each with "Select the curator's account in
   the LEZ wallet first: at the top of this page." The relayer's account was always the
   attestation module's, so a relayer account already there is its own. Nothing is
-  preselected: with none, the bar offers **Select account in LEZ wallet**.
+  preselected: with none, the bar offers **Select account**.
 * **Selecting** (`qml/AccountSelect.qml`, one component for every role). The wallet app's
   `lez.choose_deposit_account` (the LEZ wallet UI's, pinned at rev 1e5362ec) does not fit: it
   ignores what it is asked but the requester's name, offers a deposit address ("Receive a
@@ -119,7 +119,7 @@ generic call):
 | `zxmr_module` | `get_config`, `state`, `records`, `token`, `collateral`, `wallet_automation`, `verification`, `configure`, `submit`, `prove_deposit` (its wallet password empty), `create_token` (a market's token, before its OpenMarket: Curate), `register_deposit_key_image`, `job_status(job)` (how far a background job is; see below) |
 | `zxmr_module` and `monero_attestation_module`, the Deploy page's group (`deployCalls`) | `zxmr_module`: `deploy_status`, `deploy(program, path)`, `initialize(token, ata)`; `monero_attestation_module`: `initialize(checkpoint, pow)` |
 | `zxmr_module`, the price feeds' group (`oracleCalls`) | `oracle_status()`; `token_info(token)` (a token is `native` or its definition account, 64 hexadecimal digits); `feed_check(feed, token)` (a feed is 64 hexadecimal digits); `feed_create(quote)`; `feed_post(feed, price)` and `oracle_keep_fresh(feed, price)` (a price is digits, more than zero; empty only for `oracle_keep_fresh`, which then keeps the price it has); `oracle_stop_keeping(feed)`. `oracle_post` and `set_price` are gone: a feed is an account of its own, created before any market. |
-| `monero_attestation_module` (v0.3.9) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge`; answering disputes: `awaiting` (the disputes that await the account's move), `respond(program, claim, challenger)` (one move, one transaction: a person's call, after a confirmation), `set_auto_defend(enabled)` (the person's choice to let the node answer on its own; `configure` keeps it too); Headers: `headers` (each height's final block and pending claims), `place` (where it places a block's miner transaction: from a module without `headers`), `push_headers` (a job: it answers at once, and the view reads `push_status` every 2 s and can `push_cancel` it; while the module waits to try again after a call that got no answer (`retry`) the card says why and for how long, a push whose tries are spent is shown as failed in plain words, and when `push_status` itself is not answered three reads in a row the card says "The attestation module isn't answering" instead of "Pushing N headers…", and keeps asking, every 4 s); Stakes: `relayer` (the configured account's stake), `stake`, `unstake`, `withdraw` |
+| `monero_attestation_module` (v0.3.11) | `get_config`, `attestation`, `suspicious_headers`, `disputes`, `configure`, `challenge`; answering disputes: `awaiting` (the disputes that await the account's move), `respond(program, claim, challenger)` (one move, one transaction: a person's call, after a confirmation), `set_auto_defend(enabled)` (the person's choice to let the node answer on its own; `configure` keeps it too); Headers: `headers` (each height's final block and pending claims), `place` (where it places a block's miner transaction: from a module without `headers`), `push_headers` (a job: it answers at once, and the view reads `push_status` every 2 s and can `push_cancel` it; while the module waits to try again after a call that got no answer (`retry`) the card says why and for how long, a push whose tries are spent is shown as failed in plain words, and when `push_status` itself is not answered three reads in a row the card says "The attestation module isn't answering" instead of "Pushing N headers…", and keeps asking, every 4 s); Stakes: `relayer` (the configured account's stake), `stake`, `unstake`, `withdraw` |
 | `zxmr_module`, Relay · Headers' Try the protocol (`forgeCalls`, forge.rs) | `forge_status()` (a read: whether a false header may be pushed now, its reason if not, what it costs and the words of the confirmation; `hidden` on mainnet) and `forge_header()` (a person's click, after the confirmation: a new throwaway relayer account is funded from your account, staked and claims a false sibling of Monero's next block; about a minute, so no timeout). Neither takes an argument: the module reads everything it needs. A fixture's answers are the module's own (`tests/fixtures/forge_calls.json`, written by forge.rs's test, `UPDATE_FORGE_FIXTURE=1`) |
 | `monero_node_module` | `get_node_config`, `set_node_config`, `get_info` (Settings, the Monero node; Headers); `raw_json_rpc` for `get_block_headers_range` only, `{ start_height, end_height }`, at most 20 headers (Headers: a page at a time, older ones as the list is scrolled) |
 | `zxmr_module`, Relay · Headers' logic (`headersCalls`, headers.rs; pure) | `headers_view(env)` (the list for the window, anchored at Monero's tip or LEZ's newest header, from what zxmr_module holds: it reads Monero's node and the attestation itself, in the background from the client's start, newest first then older, and keeps what it read for both sides, so Follow: Monero | LEZ re-draws from that and reads only what is missing or new; a row for each height: the state, its words, who relayed it and every time in them; headers_store.rs, headers.rs), `headers_times(now, items)` (a time in words; what has happened is never "in"), `headers_push_text(env)` (what Push says while it runs and when it is done), `headers_answers(env)` (who answers disputes: the Respond buttons' words and confirmations, the attention line, the switch's confirmation and every sentence that depends on it; see Disputes). The view makes no reads for the list and draws the answers; a fixture's answers are the module's own (`tests/fixtures/headers_calls.json`, written by `module/rust-lib/tests/headers_fixture.rs`) |
@@ -221,11 +221,12 @@ above every page (Main.qml), and under the setup card's buttons.
 | Intent | Raised from | Params | Its answer, used for |
 |---|---|---|---|
 | `monero.wallet.unlock` | Pay from my Monero wallet, with no wallet open and one on the bridge's network to open | `{ wallet }` | paying on |
-| `monero.accounts.manage` | the same, with none or several to choose from; Operate's Grant / Revoke | `{}` (a hand-off) | the person opens a wallet, or grants or revokes automation, there |
+| `monero.accounts.manage` | the same, with none or several to choose from; Operate's Revoke and Manage access, and Grant when the wallet app has no `monero.wallet.automate` | `{}` (a hand-off) | the person opens a wallet, or grants or revokes automation, there |
+| `monero.wallet.automate` | Open a vault's **Grant your node signing access**, and the Dashboard's **Let your node use the reserve wallet** | `{ wallet, module: "zxmr_module", scope: "duties", purpose }` (all four, filled in by the backend: `src/grant_logic.*`) | `{ wallet, module, scope, network }`; `cancelled` (declined), `bad_request`, `failed`. Whatever it answers, `monero_wallet_backend.automation_status()` is read after it, and only what that shows is called granted |
 | `monero.wallet.review_send` | right after `prepare_send({ address: reserve, amount })` | `{ requestId, exactAmount }` (the deposit's amount: one transaction, the fee on top) | `{ requestId, txids }`: the payment's txid |
 | `monero.wallet.tx_key` | once sent, or Ask my Monero wallet for its key (a txid alone) | `{ txid, wallet? }` | `{ txKey }`, to `prove_deposit(deposit, txid, reserve, txKey, "")` |
 | `monero.wallet.receive_address` | Redeem's Choose in my Monero wallet | `{ label: "zXMR redemption", fresh: true }` | `{ address, network, … }`: filled in if `network` is the bridge's |
-| `monero.wallet.receive_address` | Open a vault's Select reserve account in Monero wallet | `{ label: "zXMR reserve", primary: true }` | `{ address, wallet, network, addressIndex: 0, … }`: the reserve is that wallet's main address, `wallet` the one to grant (`primary` is the wallet app's, on marclawclaw/logos-monero-wallet-ui `zxmr-intents-primary`; an older app ignores it, and a subaddress, another network or no index is refused here: `reservePick`, `src/vault_logic.*`) |
+| `monero.wallet.receive_address` | Open a vault's Select reserve account in Monero wallet | `{ label: "zXMR reserve", primary: true }` | `{ address, wallet, network, addressIndex: 0, … }`: the reserve is that wallet's main address, `wallet` the one to grant (`primary` is the wallet app's, on marclawclaw/logos-monero-wallet-ui `zxmr-intents-primary`, and `monero.wallet.automate` is `zxmr-intents-automate` at bc436ba, which the flake pins; an older app ignores it, and a subaddress, another network or no index is refused here: `reservePick`, `src/vault_logic.*`) |
 
 **Pay and prove a deposit** (Mint, a deposit awaiting payment) shows a
 row per step (unlock, prepare, review, key, prove), each done, now, yours
@@ -273,7 +274,19 @@ lists, until the person raises `monero.wallet.receive_address { primary: true }`
 `reservePickJson`). One next action shows at a time, the others greyed with a
 reason: select, then **Grant your node signing access** (what the node signs: the
 reserve-ownership message, key images and spends of that wallet; it sends no XMR,
-you pay redemptions yourself), then the Review. The hot-wallet warning shows once
+you pay redemptions yourself), then the Review. **Grant** raises `monero.wallet.automate`
+with the wallet picked, `zxmr_module`, the scope and a one-line purpose, and the wallet app
+opens the account itself if it is closed, so nothing says "open it first". **The scope is
+`duties`**: zxmr_module's duties on a reserve wallet are its view key, a transaction's key,
+the received outputs, the signed key images and a signature with the spend key
+(`module/rust-lib/src/wallet.rs`'s `Wallet`); it never builds or sends a payout, so
+`duties+payouts` (which would let it send Monero with nobody confirming) is not asked for, and
+the page says so before the click. The answer in words (`automateJson`, `src/grant_logic.*`):
+allowed (called granted only when `automation_status` shows the grant, with the scope it shows),
+declined (what that leaves), refused (`bad_request`: nothing granted), failed (the status is
+read first: a grant that went through is shown as granted, one that did not as "nothing was
+granted, ask again", and when the status cannot be read, asking again waits for **Check access
+again**), and a wallet app without the intent (the manual **Grant in the Monero wallet app**). The hot-wallet warning shows once
 access is asked for or in force. The wallet list is read again when the app
 comes back to the front, so there is no button for it. `monero.wallet.unlock` opens the wallet
 if it is not (its password is asked there), and
@@ -297,8 +310,10 @@ password", then a two-sentence hot-wallet note (it can sign with the wallet's
 keys, so its funds are at risk: keep only what the reserve needs), with the
 grant's scope and whether the wallet is open (it acts only then); or "Not
 automated: duties need you", with what that means for the key image and
-redemption deadlines. Grant or Revoke raises `monero.accounts.manage`: zXMR
-never grants automation itself. Open a vault is one column in the order it is
+redemption deadlines. Revoke (and Manage access) raises `monero.accounts.manage`; Grant
+asks `monero.wallet.automate` for the wallet that holds a vault's reserve (the backend finds it
+by its address, else says so and offers the manual way): zXMR never grants automation itself,
+the wallet app does after the person's click on its own review. Open a vault is one column in the order it is
 done (market, collateral and terms, reserve wallet, confirm); a market that has
 not approved the account is greyed (select it to ask its curator), and the
 text the reserve wallet signs is folded away
@@ -516,7 +531,7 @@ instruction it names.
 | Relay · Disputes | A line saying the node always checks every pending header (the module's `autoWatch`, which the view switches on whenever an attestation is configured: checking costs nothing, only a challenge posts a bond, and a person starts each one); the headers the module finds forged, each with who pushed it, its window, hashes under Technical details, and Challenge (greyed out with why and a Go to Stakes link when the account's balance is short of the bond); ongoing disputes (Your move / Their move with a deadline, a captioned bar, rounds and the last move under Technical details); past outcomes in words; Answer disputes automatically (mirrored from Stakes), and on a dispute that awaits your move, with the switch off, the deadline, what the move does and a primary **Respond** (confirmation, then one transaction); "Nothing to dispute" on a test attestation | `suspicious_headers("")`, `disputes()`, `awaiting()`, `respond("", claim, challenger)`, `set_auto_defend(enabled)`, `challenge("", claim)` (v0.3.0), `configure` (autoWatch); `zxmr_module`: `headers_answers` | relayers |
 | Relay · Stakes | What this account can do ("Ready to push headers" / "Ready to challenge", or what is missing: "Stake 3.2 LGO to push headers"), its account under Technical details; the relayer stake: held (staked, leaving, lost), free to withdraw, headers pushed, the wait before withdrawing, **Answer disputes automatically** (the switch's home: off by default, turning it on asks first), Stake, Unstake, Withdraw (greyed out, each with its reason, or one reason above them when all three wait for the same); an attention line on top while a dispute awaits your move and the switch is off; challenging: the bond per challenge (posted with each challenge from the balance, never deposited beforehand), the balance, what it covers, what open disputes hold; an empty state on a test attestation | `relayer("", "")`, `stake()`, `unstake()`, `withdraw()`, `disputes()`, `awaiting()`, `set_auto_defend(enabled)`; `lez_core.get_balance`; `zxmr_module`: `headers_answers` | |
 | Relay · Oracle (**testnet only**) | a plain "Testnet only" banner (a typed-in price is not a market price; a market that holds value needs a real oracle); **every feed** of the price-feed program: pair (XMR / quote token, compared by the token's account, never its symbol; the poster's short id told apart where two feeds look alike), price per XMR, age, status (stale or no price in colour; fresh in words), the markets that use it (cards on a phone); **Create a feed** (the quote chosen with a TokenField); an editable price with **Post price** behind a confirmation and a **Keep fresh automatically** switch, for each feed this account posts (another's has none); with no feed program deployed, a card that says so and opens Settings · Deploy | `zxmr_module`: `oracle_status()`, `token_info(token)`, `feed_create(quote)`, `feed_post(feed, price)`, `oracle_keep_fresh(feed, price)`, `oracle_stop_keeping(feed)` (its own group on the allow-list, and `OraclePage.qml`, so it can become an app of its own) | any price that is not typed in |
-| The account bar (every role) | which account the role acts as, and **Select account in LEZ wallet** (**Change** once one is chosen): the wallet's public accounts are listed, none preselected; what the pick would do is asked of the module (refused with why, or allowed with what stays behind) before anything changes. With no wallet open: a notice pointing to the LEZ Wallet app | backend `selectAccount`, `pickAccount`, `cancelAccountSelect`; `zxmr_module`: `role_accounts`, `account_change`, `choose_account` | — |
+| The account bar (every role) | which account the role acts as, and **Select account** (**Change** once one is chosen): the LEZ wallet's public accounts are listed here (read, nothing signed; no wallet window opens, the wallet's wording is kept for when one does), none preselected; what the pick would do is asked of the module (refused with why, or allowed with what stays behind) before anything changes. With no wallet open: a notice pointing to the LEZ Wallet app | backend `selectAccount`, `pickAccount`, `cancelAccountSelect`; `zxmr_module`: `role_accounts`, `account_change`, `choose_account` | — |
 | Settings | what every role shares, in titled groups: **Monero** (the network as a list of choices, the Monero node), **Bridge** (its program, the attestation program), **Advanced** (folded: the bridge's state account, a devnet's own build ids, Deploy). Save is greyed out, with "Nothing has changed.", until something changes (first run: a short numbered path and "Save and continue"). Not the account | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
 | Settings · Deploy | the five programs (zxmr, attestation, token, ata, feed) on the LEZ network the wallet is connected to: state in words (a coloured word only when it failed), the id under Technical details, whether it is the reviewed build, Deploy, Use in Settings, Start (the bridge, the attestation from a checkpoint with a proof-of-work mode; `initialize` in the module); one primary per row (the next step), each button greyed out with its reason | `deploy_status` (read every 2.5 s while an upload runs), `deploy(program, folder/<program>.bin)`, `initialize("", "")`, `configure` (the ids of what was deployed, and a devnet's own image id); `monero_attestation_module.initialize(checkpoint, pow)` | per-segment progress (`lez_core` uploads in one call: the segments and the elapsed time are shown) |
 
@@ -630,6 +645,33 @@ column or the line out, or says one plain line; the fixture
 10. **Free capacity** counts an operator's cap and collateral; the market's
     stake and exposure cap, which the program also checks, are not counted.
 
+## Automatic pushing says what it is doing
+
+`monero_attestation_module` v0.3.11's `push_status` carries `autoRelay` (`{ enabled, state, why, reason, error,
+behind, failures, nextInMs, held, at }`) and `auto` (the push that runs is autoRelay's own catch-up). The Headers
+card shows it under the switch, in zxmr_module's words (`headers_push_text`, stage `auto`: `headers.rs`),
+and never says the node pushes when it does not:
+
+| state / why | the card says | the way out |
+|---|---|---|
+| `starting` | Starting: your node is looking at where the attestation stands | none |
+| `level` | Level with Monero: it pushes each new header as it is mined | none |
+| `relaying` | a batch at a time, N still to go (and that a cancelled catch-up goes a batch every ~20 s until the switch is cycled) | none |
+| `catching_up` | Catching up on its own, with the push's progress and time left below | Cancel |
+| `waiting` · `not_staked` / `stake_not_active` | Waiting for your stake / your stake is not active | Go to Stakes |
+| `waiting` · `wallet_closed` | your LEZ wallet is closed, so the node cannot sign | Open the LEZ Wallet app |
+| `waiting` · `node_unreachable` / `no_attestation` / `program_refused` | the Monero node cannot be reached / no attestation / the program failed its check | Open Settings |
+| `waiting` · `no_account` | no account to push as | the account bar at the top of the page |
+| `waiting` · `attestation_unreadable` / `manual_push` | the attestation cannot be read now / a push you started runs | none: it goes on by itself |
+| `retrying` | the last try failed (why), trying again in N s, K failures in a row | none |
+
+A catch-up of autoRelay's own is a push: the button reads "Catching up…", the line counts its header
+transactions and the time left as for a push by hand, and **Cancel** works; under it the card says what Cancel does
+here (it stops the catch-up after the transaction in flight, and automatic pushing then claims one batch about
+every 20 s until it is switched off and on). `push_headers` answering "autoRelay is catching up on its own" is not
+an error: the view follows that catch-up and says no second push was started. While the switch is on and
+nothing runs the card reads `push_status` every 5 s, so a catch-up that starts by itself is shown.
+
 ## Disputes: a person challenges, and answers or lets the node answer
 
 On a `FraudProof` attestation, Relay's **Disputes** page lists what
@@ -740,8 +782,7 @@ With a LEZ sequencer, the bridge deployed and a regtest monerod (as
    (`programs.zxmr`), the attestation program (`programs.attestation`) and each program's image id
    (`zxmrModuleConfig.expectedImageId`,
    `attestationModuleConfig.expectedImageId`); *Save*. Then, at the top of each
-   role's pages (Use, Operate, Curate, Relay, and Relay · Oracle), *Select account in LEZ
-   wallet*: the wallet's public account that role acts as (they may be the same account or four).
+   role's pages (Use, Operate, Curate, Relay, and Relay · Oracle), *Select account*: the account, read from the LEZ wallet's public ones, that role acts as (they may be the same account or four).
 3. Same page, **Monero node**: the devnet's monerod (`monerod`, e.g.
    `http://127.0.0.1:28081`), *Use this node*; it says *Reached: height N*.
    In a fresh data dir `monero_node_module` has no regtest node at all

@@ -34,6 +34,15 @@ class ZxmrUi
     // the wallet's public accounts are listed, waiting on the person; `ok`: `account` (64 hex digits)
     // is the one picked, from what was offered. "" until asked. Nothing is preselected.
     PROP(QString accountSelectJson="" READONLY)
+    // Asking the Monero wallet app to let zxmr_module use the reserve wallet (monero.wallet.automate;
+    // automateWallet, automateReserve, checkAutomation; src/grant_logic.h): { wallet, module, scope
+    // (asked: "duties"), purpose, state: "asking" | "granted" | "unconfirmed" | "declined" | "refused" |
+    // "failed" | "unknown_wallet", error, text (the whole sentence to show), checked (the wallet
+    // backend's automation_status was read after the answer), canAsk (false until a failed request is
+    // checked: a grant may have gone through), fallback (this wallet app has no such intent: the manual
+    // path), shown ({ scope, open }: the grant the status shows) }. "" until asked. `granted` is only
+    // ever what the status shows.
+    PROP(QString automateJson="" READONLY)
     // The reserve account the person picked in the Monero wallet app (chooseReserve):
     // { state: "asking" | "ok" | "cancelled" | "failed", wallet, address (its primary one), network, error }.
     // "" until asked. Nothing is preselected: no wallet is the reserve until this says ok.
@@ -101,6 +110,15 @@ class ZxmrUi
     SLOT(void cancelAccountSelect())
     // monero.accounts.manage: the wallet app, to open a wallet or grant or revoke automation.
     SLOT(void manageWallets())
+    // monero.wallet.automate { wallet, module: "zxmr_module", scope: "duties", purpose }: the wallet app
+    // opens the wallet itself if it is closed, shows one review, and the person allows or declines
+    // (automateJson). Whatever it answers, the wallet backend's automation_status is read after.
+    SLOT(void automateWallet(QString wallet))
+    // The same for the wallet whose primary address is `address` (a vault's reserve) on `network`;
+    // automateJson says unknown_wallet when no wallet of the wallet app is known to hold it.
+    SLOT(void automateReserve(QString address, QString network))
+    // Read automation_status again, for `wallet`, after a failed or unconfirmed request.
+    SLOT(void checkAutomation(QString wallet))
 
     // Read the wallets the reserve may come from (wallet_status, list_wallets, receive_info).
     SLOT(void listReserveWallets(QString network))

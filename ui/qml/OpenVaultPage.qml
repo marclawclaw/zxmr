@@ -109,6 +109,16 @@ Page {
     readonly property bool grantedClosed: wallet !== null && !granted && client.automation !== null && client.automation.grants !== undefined
                                           && client.automation.grants.some(g => g.wallet === wallet.name)
 
+    // Letting zxmr_module use this wallet (monero.wallet.automate): what the wallet app and the status said.
+    readonly property var automate: client.automate
+    readonly property bool automating: automate !== null && automate.state === "asking"
+    // The wallet app has no such intent: the grant is made by hand there.
+    readonly property bool manualGrant: automate !== null && automate.fallback === true
+    // Access that the status shows (the wallet app's own, read by the backend after each answer, or the module's).
+    readonly property bool shownGranted: granted || grantedClosed || (automate !== null && automate.state === "granted")
+    // A request that failed or was not shown by the status must be checked before it is asked again.
+    readonly property bool mustCheck: automate !== null && automate.canAsk === false && !automating
+
     readonly property var flow: client.vaultFlow
     readonly property bool flowBusy: flow !== null && (flow.state === "working" || flow.state === "waiting")
     property bool confirming: false
@@ -348,7 +358,7 @@ Page {
                 copyValue: page.reserve
             }
 
-            // Why access, and what it is not: said once the account is picked, when it is asked for.
+            // Why access, which kind is asked for, and what it is not: said once the account is picked, before the click.
             LogosText {
                 objectName: "grantWhy"
                 Layout.fillWidth: true
@@ -356,7 +366,7 @@ Page {
                 wrapMode: Text.Wrap
                 text: page.granted
                       ? qsTr("Your node may sign for this account: it proves the address is yours and signs the key images and spend proofs the market asks of an operator. It never sends XMR: you pay redemptions yourself.")
-                      : qsTr("Grant your node access to sign for this account: it proves the address is yours and signs the key images and spend proofs the market asks of an operator. It never sends XMR: you pay redemptions yourself.")
+                      : qsTr("Asked for: duties only. Your node proves the address is yours and signs the key images and spend proofs the market asks of an operator, with this account's keys. It does not ask to send payouts: you pay each redemption yourself, and confirm it in the wallet app.")
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
             }
@@ -368,8 +378,19 @@ Page {
                 wrapMode: Text.Wrap
                 text: page.granted ? qsTr("Hot wallet while access stands: keep in it only what the reserve needs (testnet only).")
                     : page.grantedClosed ? qsTr("Your node has access to this account, but the wallet is locked: unlock it in the Monero wallet app.")
-                    : qsTr("Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
+                    : qsTr("Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only). The Monero wallet app opens the account itself and asks you once.")
                 tone: page.granted ? "info" : "wait"
+            }
+            // What the wallet app answered, in words: allowed, declined, refused, failed. Only what its status shows is
+            // called granted.
+            Tone {
+                objectName: "grantText"
+                Layout.fillWidth: true
+                visible: page.automate !== null && page.automate.text !== "" && page.picked
+                wrapMode: Text.Wrap
+                text: page.automate ? page.automate.text : ""
+                tone: !page.automate ? "info" : page.automate.state === "granted" ? "info"
+                      : page.automate.state === "failed" || page.automate.state === "refused" ? "bad" : "wait"
             }
 
             // One next action at a time; the others are greyed, with why.
@@ -391,13 +412,25 @@ Page {
                     reason: page.flowBusy ? qsTr("A vault is being opened: one at a time.") : ""
                     onClicked: page.client.unlockReserve(page.wallet.name)
                 }
+                // The wallet app opens the account itself, so this needs no "open the account first".
                 ActionButton {
                     objectName: "grantAccessButton"
-                    primary: page.picked && page.wallet.open && !page.granted
-                    text: page.granted ? qsTr("Manage access in the Monero wallet app") : qsTr("Grant your node signing access")
+                    primary: page.picked && !page.shownGranted
+                    text: page.shownGranted ? qsTr("Manage access in the Monero wallet app")
+                          : page.manualGrant ? qsTr("Grant in the Monero wallet app")
+                          : page.automate !== null && page.automate.state !== "asking" ? qsTr("Ask again")
+                          : qsTr("Grant your node signing access")
                     reason: !page.picked ? qsTr("Select the reserve account first.")
-                          : !page.wallet.open ? qsTr("Open the account first.") : ""
-                    onClicked: page.client.manageWallets()
+                          : page.automating ? qsTr("Waiting for you in the Monero wallet app.")
+                          : page.mustCheck ? qsTr("Check first whether the last request went through.")
+                          : page.flowBusy ? qsTr("A vault is being opened: one at a time.") : ""
+                    onClicked: page.shownGranted || page.manualGrant ? page.client.manageWallets() : page.client.automateWallet(page.wallet.name)
+                }
+                ActionButton {
+                    objectName: "checkGrantButton"
+                    visible: page.automate !== null && (page.automate.state === "failed" || page.automate.state === "unconfirmed") && !page.granted
+                    text: qsTr("Check access again")
+                    onClicked: page.client.checkAutomation(page.automate.wallet)
                 }
             }
             LogosText {

@@ -181,5 +181,5 @@ function stakeReason(ctx, st) {
 }
 
 function qsNoAccount(ctx) {
-    return ctx.account ? "" : "No account is chosen for the relayer: select one in the LEZ wallet, at the top of this page."
+    return ctx.account ? "" : "No account is chosen for the relayer: select one at the top of this page."
 }

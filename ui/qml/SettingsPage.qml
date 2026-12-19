@@ -14,7 +14,7 @@ import "Zxmr.js" as Z
 // devnet's own build ids, Deploy). Save is enabled when something changed (and
 // on first run, until the app is set up); first run is a short numbered
 // path. The account is not here: each role selects its own, at the top of its pages
-// ("Select account in LEZ wallet"). Stored by the modules, so every app that uses them shares it.
+// ("Select account"). Stored by the modules, so every app that uses them shares it.
 Page {
     id: page
     objectName: "settingsPage"

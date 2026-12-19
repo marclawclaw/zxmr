@@ -7,7 +7,7 @@ import Logos.Controls
 
 import "Zxmr.js" as Z
 
-// The account a role acts as, at the top of its pages: which it is, "Select account in LEZ wallet"
+// The account a role acts as, at the top of its pages: which it is, "Select account"
 // (or "Change"), and why the role's actions are greyed while it has none. One component for every
 // role (curator, operator, oracle, user, relayer); each role's account is its own, and zXMR never
 // shares one choice between them (zxmr_module's roles.rs).
@@ -83,7 +83,7 @@ Item {
                     Layout.fillWidth: true
                     visible: text !== ""
                     text: !root.client.rolesRead ? ""
-                        : root.account === "" ? qsTr("Nothing is chosen: the %1's actions are greyed until you select an account in the LEZ wallet. %2").arg(root.client.roleName(root.role)).arg(root.purpose)
+                        : root.account === "" ? qsTr("Nothing is chosen: the %1's actions are greyed until you select an account. %2").arg(root.client.roleName(root.role)).arg(root.purpose)
                         : root.source === "shared" ? qsTr("This is your original account, which every role acted as. Select another to give the %1 its own. %2").arg(root.client.roleName(root.role)).arg(root.purpose)
                         : root.purpose
                     color: Theme.palette.textTertiary
@@ -95,7 +95,7 @@ Item {
                 id: select
                 objectName: "selectAccount"
                 compact: true
-                text: root.account === "" ? qsTr("Select account in LEZ wallet") : qsTr("Change")
+                text: root.account === "" ? qsTr("Select account") : qsTr("Change")
                 variant: root.account === "" ? LogosButton.Variant.Primary : LogosButton.Variant.Secondary
                 enabled: root.client.rolesRead && !root.client.roleChanging
                 onClicked: root.client.selectAccount(root.role)
@@ -118,14 +118,14 @@ Item {
 
             LogosText {
                 Layout.fillWidth: true
-                text: qsTr("The account the %1 acts as: it signs and pays for what the %1 does. These are the public accounts of the wallet open in the LEZ Wallet app. Nothing is chosen for you.").arg(root.client.roleName(root.role))
+                text: qsTr("The account the %1 acts as: it signs and pays for what the %1 does. The list is read from your LEZ wallet (its public accounts, nothing is signed); no wallet window opens. Nothing is chosen for you.").arg(root.client.roleName(root.role))
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }
             LogosText {
                 objectName: "selectAsking"
                 visible: root.pick !== null && root.pick.state === "asking"
-                text: qsTr("Asking the LEZ wallet…")
+                text: qsTr("Reading your LEZ wallet's accounts…")
                 color: Theme.palette.textTertiary
             }
             LogosNotice {
