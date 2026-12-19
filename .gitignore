@@ -1,1 +1,3 @@
 /target
+# Basecamp's dev profile: it holds wallet files.
+/.logos-basecamp-dev/
