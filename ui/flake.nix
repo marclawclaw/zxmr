@@ -78,7 +78,7 @@
           src = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
-              ./src/pay_logic.h ./src/pay_logic.cpp ./src/relay_logic.h ./src/relay_logic.cpp ./src/vault_logic.h ./src/vault_logic.cpp ./src/read_logic.h ./src/read_logic.cpp ./src/open_logic.h ./src/open_logic.cpp ./src/job_logic.h ./src/job_logic.cpp ./src/zxmr_ui_backend.cpp ./tests/backend
+              ./src/pay_logic.h ./src/pay_logic.cpp ./src/relay_logic.h ./src/relay_logic.cpp ./src/vault_logic.h ./src/vault_logic.cpp ./src/read_logic.h ./src/read_logic.cpp ./src/open_logic.h ./src/open_logic.cpp ./src/job_logic.h ./src/job_logic.cpp ./src/select_logic.h ./src/select_logic.cpp ./src/zxmr_ui_backend.cpp ./tests/backend
             ];
           };
           nativeBuildInputs = [ pkgs.cmake pkgs.qt6.qtbase ];
@@ -86,7 +86,7 @@
           dontWrapQtApps = true;
           cmakeDir = "../tests/backend";
           doCheck = true;
-          checkPhase = "QT_QPA_PLATFORM=offscreen ./pay_logic_test && QT_QPA_PLATFORM=offscreen ./relay_logic_test && QT_QPA_PLATFORM=offscreen ./vault_logic_test && QT_QPA_PLATFORM=offscreen ./read_logic_test && QT_QPA_PLATFORM=offscreen ./open_logic_test && QT_QPA_PLATFORM=offscreen ./job_logic_test && QT_QPA_PLATFORM=offscreen ./dispatch_test";
+          checkPhase = "QT_QPA_PLATFORM=offscreen ./pay_logic_test && QT_QPA_PLATFORM=offscreen ./relay_logic_test && QT_QPA_PLATFORM=offscreen ./vault_logic_test && QT_QPA_PLATFORM=offscreen ./read_logic_test && QT_QPA_PLATFORM=offscreen ./open_logic_test && QT_QPA_PLATFORM=offscreen ./job_logic_test && QT_QPA_PLATFORM=offscreen ./select_logic_test && QT_QPA_PLATFORM=offscreen ./dispatch_test";
           installPhase = "mkdir -p $out && echo passed > $out/pay-logic";
         };
 
