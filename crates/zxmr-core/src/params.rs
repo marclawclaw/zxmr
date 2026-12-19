@@ -214,6 +214,14 @@ pub struct CollateralSpec {
     pub secure_ratio_bps: u32,
     /// Below this anyone may liquidate the vault (basis points).
     pub liquidation_ratio_bps: u32,
+    /// The least collateral a vault must post to register, in this token's
+    /// smallest unit. An operator that is not approved yet may not withdraw
+    /// below it either, except by closing its vault. Zero asks for none.
+    /// The curator changes it through the timelock
+    /// ([`crate::Change::SetMinCollateral`]); a vault already registered is
+    /// not held to a later change.
+    #[serde(with = "crate::amount")]
+    pub min_collateral: crate::Collateral,
 }
 
 impl CollateralSpec {

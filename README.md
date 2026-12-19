@@ -151,12 +151,18 @@ The design, including how operators are added and removed, is in
 
 ## Vaults and operators
 
-A curator approves an operator, and the operator opens a vault in that market:
+An operator opens a vault in a market, and the market's curator approves the
+operator, before or after:
 
 * **Approval.** The curator proposes the operator with a cap on what its vault
   may owe. After the timelock, anyone executes the approval. The curator may
-  lower the cap at once, and raise it through the timelock.
-* **Opening.** `register_vault` takes the market, one of the market's
+  lower the cap at once, and raise it through the timelock. A vault takes
+  deposits only once its operator is approved.
+* **Opening.** An operator registers first and needs no approval for it: the
+  vault then waits for the curator's approval, taking no deposit, and the operator
+  may close it at once and take all its collateral back. The curator sets the
+  least collateral a vault registers with, for each listed token
+  (`min_collateral`, changed through the timelock). `register_vault` takes the market, one of the market's
   collateral tokens, the reserve's Monero standard address (an ordinary
   wallet's), a signature of a fixed message with the reserve's spend key (the
   wallet RPC's `sign`), the collateral, locked in escrow, and the deposit

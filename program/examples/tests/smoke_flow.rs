@@ -28,6 +28,7 @@ fn the_smoke_flow_registers_a_vault() {
         feed_program: [0xf0; 32],
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        min_collateral: 0,
     };
     let choice =
         AttestationChoice { program: [0xa5; 32], config: att.config_hash(), image_id: [0; 32], exposure_cap: None };

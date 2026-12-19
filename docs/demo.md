@@ -90,24 +90,27 @@ It is CI's `lez-e2e` run left running: the same script, the same pieces.
      setup's token (index 0, the stake's) and LEZ's native token (index 1);
      market 2 opened beside it with the native token its only collateral,
      its stake (50 LGO) from the account's native balance into the market's
-     native escrow; the operator approved in both (after the 30 s
-     timelock), prices posted to the feeds (`feed_post`: the token
+     native escrow, each collateral with a least collateral of 1,000,000,000
+     units (the setup's `DEVNET_MIN_COLLATERAL`); the vaults registered first,
+     where they wait for approval (the second is closed at once and
+     registered again), then the operator approved in both (after the 30 s
+     timelock: the vaults then take deposits), prices posted to the feeds (`feed_post`: the token
      300000000 units per XMR; LGO 100 per XMR, the one feed both markets'
      native collateral names) and kept fresh by the daemon's module
      (`oracle_keep_fresh`: it posts again at half of `max_price_age`);
    - market 1: a vault registered in the token (the reserve wallet signs;
-     vault 5), a deposit of 1.5 XMR requested (deposit 7), paid from the
+     vault 3), a deposit of 1.5 XMR requested (deposit 8), paid from the
      depositor wallet, relayed, proven, and its key image registered: 1.5
      zXMR-1 minted;
    - market 2: a vault registered with 500 LGO of native collateral
-     (reserve2 signs; vault 6), a deposit of 1 XMR (deposit 8) whose 1 LGO
+     (reserve2 signs; vault 5), a deposit of 1 XMR (deposit 9) whose 1 LGO
      bond is locked from the native balance, paid to reserve2, proven (the
      bond paid back from the escrow), its key image registered: 1 zXMR-2
      minted;
-   - a redemption of 0.5 XMR in each (redemptions 9 and 10: 0.5 zXMR-1 and
+   - a redemption of 0.5 XMR in each (redemptions 10 and 11: 0.5 zXMR-1 and
      0.5 zXMR-2 burned), paid from each reserve and justified by rounds of
      `tools/demo-operator.sh`; the depositor wallet holds both outputs;
-   - vault 6 withdraws 100 LGO of collateral, paid back from market 2's
+   - vault 5 withdraws 100 LGO of collateral, paid back from market 2's
      native escrow (`zxmr_module.collateral` reads the escrow's balance
      before and after, through `lez_core`).
    - a watcher: a second logosctl daemon (`run/watcher/`) signing as the
@@ -182,7 +185,7 @@ account's, with nothing automatic on.
 `tools/demo-operator.sh` does, each round, what a vault's operator node
 would, through the demo daemon's `zxmr_module`, `monero_attestation_module`
 and wallet module, with the vault's reserve wallet open (it opens it if
-another is): `reserve` for vault 5, `reserve2` for vault 6, each with its
+another is): `reserve` for vault 3, `reserve2` for vault 5, each with its
 own state file (`run/operator-state.json`, `run/operator-state-2.json`):
 
 - a deposit of the vault awaiting its key image: `register_deposit_key_image`
@@ -292,9 +295,9 @@ What the run leaves, and so what the app should show by role (read from
   bond in LGO and shows the account's LGO balance. A new deposit from the
   mint form advances as the relayer (or `demo-mine.sh`) adds
   confirmations, and the operator registers its key image. Redeem:
-  redemptions 9 and 10 `Paid`; a new one is paid to its address by the
+  redemptions 10 and 11 `Paid`; a new one is paid to its address by the
   operator's next rounds.
-- **Operate**: vault 5, `Active`, accepting deposits: collateral
+- **Operate**: vault 3, `Active`, accepting deposits: collateral
   10000000000 units of the token, 1.0 XMR issued, about 1 XMR held (the
   change of the redemption's payment, its key image registered), the
   reserve's address, terms of 1 % bond and no fee. Vault 6 the same in

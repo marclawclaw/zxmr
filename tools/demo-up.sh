@@ -5,7 +5,10 @@
 # token, XMR in LGO; the testnet's manual feed, kept fresh by the daemon's
 # module) created before the markets that name them, market 1 (collateral a token or LEZ's native token) with an
 # operator's vault and a minted deposit, market 2 (collateral LEZ's native
-# token only) with a second vault and a minted deposit, a miner that keeps
+# token only) with a second vault and a minted deposit (each vault registers
+# first, with at least the markets' minimum collateral, 1,000,000,000 units of the
+# token or of LGO: `DEVNET_MIN_COLLATERAL` in program/smoke/src/setup.rs; the
+# operator's approval comes after), a miner that keeps
 # adding blocks and doing both vaults' duties, the relayer (the daemon's
 # monero_attestation_module, `autoRelay`) and a watcher (a second daemon,
 # `autoWatch`). The attestation verifies proofs of work optimistically, by

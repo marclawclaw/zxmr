@@ -32,7 +32,7 @@ Monero: adding and removing operators.
 | Role | Does | Cannot |
 |---|---|---|
 | **Curator** | Opens a market (anyone may), approves operators and their caps, sets the market's parameters, stakes first-loss collateral, starts operator removals, charges the curator fee | Touch any reserve's XMR or any vault's collateral; change a parameter without the timelock, except to lower risk |
-| **Operator** | Runs one vault in one market: reserve wallet, collateral, deposit terms | Take deposits beyond its cap, or in a market that has not approved it |
+| **Operator** | Runs one vault in one market: reserve wallet, collateral, deposit terms | Take deposits beyond its cap, or before the market has approved it |
 | **Holder** | Holds one market's zXMR; redeems against that market's vaults | Redeem against another market |
 | **Anyone** | Reports spends, slashes, liquidates, executes timelocked changes | |
 
@@ -58,7 +58,8 @@ Market {
                            redemptions_per_period, max_spend_fee, min_amount },
     collaterals: [ { spec: CollateralSpec { token, feed, feed_program,
                                             secure_ratio_bps,
-                                            liquidation_ratio_bps },
+                                            liquidation_ratio_bps,
+                                            min_collateral },   // least collateral a vault registers with
                      retired } ],
     stake_index,      // which listed token the stake is in
     stake,                 // the curator's first-loss collateral
@@ -352,21 +353,27 @@ sequenceDiagram
     actor C as Curator
     participant M as Market on LEZ
     actor O as Operator
+    O->>M: register_vault(market, collateral index, reserve address,<br/>ownership signature, collateral, terms)
+    Note over M: the vault waits: no deposit yet
     C->>M: propose(market, ApproveOperator { operator, cap })
     Note over M: pending until the timelock passes
     O->>M: execute(market, change id)
-    O->>M: register_vault(market, collateral index, reserve address,<br/>ownership signature, collateral, terms)
     Note over M: deposits up to the cap
 ```
 
-1. The curator proposes `ApproveOperator { operator, cap }`. The cap bounds
-   what the vault may owe, deposits in progress and handovers accepted
-   included. Only the curator proposes changes, or cancels them.
-2. After the timelock, anyone executes it. Holders had the timelock to object
-   by redeeming.
-3. The operator registers its vault in the market, naming the collateral token
-   it posts and proving with the reserve's spend key that it controls the
-   reserve address. Its deposit terms must fit the market's bond limit.
+1. The operator registers its vault in the market, naming the collateral token
+   it posts (at least the curator's minimum for that token) and proving with
+   the reserve's spend key that it controls the reserve address. Its deposit
+   terms must fit the market's bond limit. The vault **waits for approval**: it
+   takes no deposit, and the operator may close it at once and take all its
+   collateral back, since nothing was issued.
+2. The curator sees the waiting vaults, the largest collateral first, and
+   proposes `ApproveOperator { operator, cap }`. The cap bounds what the vault
+   may owe, deposits in progress and handovers accepted included. Only the
+   curator proposes changes, or cancels them. The approval may as well come
+   before the operator registers: the vault then takes deposits at once.
+3. After the timelock, anyone executes it. Holders had the timelock to object
+   by redeeming. The vault takes deposits from then on.
 4. The curator may later lower the cap at once, or raise it through the
    timelock.
 
@@ -382,8 +389,10 @@ nothing, by one of three routes.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Approved: ApproveOperator, after the timelock
-    Approved --> Active: register_vault
+    [*] --> Waiting: register_vault, the operator not approved yet
+    [*] --> Active: register_vault, the operator approved
+    Waiting --> Active: ApproveOperator, after the timelock
+    Waiting --> Closed: close_vault, at once, all the collateral back
     Active --> Exiting: leave, or remove_operator
     Exiting --> Closed: close_vault, once it owes nothing
     Exiting --> Liquidated: liquidate_exited after the deadline,<br/>or settle_exit before it
@@ -538,12 +547,15 @@ liquidation into a theft liquidation, with no cap.
 * Curator: `open_market` (anyone), `propose` and `cancel_change` (the curator
   only) and `execute` (anyone, after the timelock, until it expires) for a
   `Change`: `ApproveOperator` (also raises a
-  cap), `SetParams`, `ListCollateral`, `SetFeed` and `Unstake`. Immediate: `lower_cap`,
+  cap), `SetParams`, `ListCollateral`, `SetFeed`, `SetMinCollateral` and `Unstake`. Immediate: `lower_cap`,
   `raise_min_stake`, `retire_collateral` and `remove_operator`. Anyone:
   `add_stake`. Prices are not instructions: each token's feed is read.
-* Operator: `register_vault` needs an approval and a spend-key signature of
-  `reserve_message(domain, operator)` (the market's domain), and allows one
-  open vault per market;
+* Operator: `register_vault` needs a spend-key signature of
+  `reserve_message(domain, operator)` (the market's domain) and at least the
+  collateral's `min_collateral` (the curator's, changed by `SetMinCollateral`),
+  and allows one open vault per market; it needs no approval, but the vault
+  takes deposits only once its operator is approved, and until then
+  `close_vault` returns all its collateral at once;
   `leave`, `close_vault`, `settle_exit`; `request_handover`, `accept_handover`,
   `cancel_handover`, `register_handover_key_image`, with
   `OutputUse::Handover(id)` in `justify_spend` (or

@@ -108,6 +108,10 @@ pub enum Error {
     ChangeExpired,
     /// The operator is not approved in the market.
     NotApproved,
+    /// The collateral is below the market's minimum for its token: a vault
+    /// registers with at least that, and an operator not approved yet may
+    /// not withdraw below it (it closes the vault instead).
+    BelowMinimumCollateral,
     /// The operator already has a vault in the market that is not finished
     /// (closed, or liquidated and swept).
     AlreadyHasVault,

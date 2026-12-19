@@ -187,6 +187,7 @@ pub fn steps() -> Vec<Step> {
         feed_program: FEED_PROGRAM,
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        min_collateral: 0,
     };
     let market = id(r.run(
         Some("OpenMarket"),

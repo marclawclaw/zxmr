@@ -21,6 +21,8 @@ pub const XMR: Piconero = 1_000_000_000_000;
 /// Collateral has 6 decimals; 1 XMR = 300 collateral units.
 pub const PRICE: u128 = 300_000_000;
 pub const COLLATERAL: u128 = 10_000 * 1_000_000;
+/// The least collateral the test markets ask a vault to register with: a tenth of `COLLATERAL`.
+pub const MIN_COLLATERAL: u128 = 1_000 * 1_000_000;
 /// Deposit terms of the test vaults: a 1% bond and no fee.
 pub const TERMS: DepositTerms = DepositTerms { bond_bps: 100, operator_fee_bps: 0 };
 
@@ -330,7 +332,8 @@ impl World {
         let out = self.deposit_proof(&tx, 0, id);
         self.run(user, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)).unwrap();
         let (ki, ki_proof) = wallet.key_image_proof(&tx, 0, &mut self.rng);
-        let operator = if vault == self.vault { OPERATOR } else { OPERATOR2 };
+        let who = self.bridge.vault(vault).unwrap().operator;
+        let operator = [OPERATOR, OPERATOR2, BOB].into_iter().find(|&o| acct(o) == who).expect("a test operator");
         self.run(operator, |b, ctx, _| b.register_deposit_key_image(ctx, id, &ki, &ki_proof)).unwrap();
         assert!(matches!(self.bridge.deposit(id).unwrap().status, DepositStatus::Minted { .. }));
         (id, tx, ki)
@@ -368,6 +371,7 @@ pub fn spec(token: u8, feed: u8) -> CollateralSpec {
         feed_program: acct(FEED_PROGRAM),
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        min_collateral: MIN_COLLATERAL,
     }
 }
 

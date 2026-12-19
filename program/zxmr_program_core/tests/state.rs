@@ -563,6 +563,7 @@ fn stakes_collateral_and_bonds_move_through_the_token_program() {
         feed_program: FEEDS,
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        min_collateral: 0,
     };
     let stake = 1_000_000_000;
     let mut now = 1_000;
@@ -692,6 +693,7 @@ fn a_market_reads_only_its_own_attestation_program() {
         feed_program: FEEDS,
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        min_collateral: 0,
     };
     let choice = lez.choice(ATT);
     let open = |attestation| Instruction::OpenMarket {
@@ -823,6 +825,7 @@ fn stakes_collateral_and_bonds_move_through_the_native_token_program() {
         feed_program: FEEDS,
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        min_collateral: 0,
     };
     let stake = 50_000_000_000;
     let mut now = 1_000;
@@ -1112,6 +1115,7 @@ fn prices_are_read_from_the_named_feed_and_confirmed_by_its_program() {
         feed_program: FEEDS,
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        min_collateral: 0,
     };
     let now = 1_000;
     let open = Instruction::OpenMarket {

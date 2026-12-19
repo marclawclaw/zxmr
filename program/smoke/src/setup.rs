@@ -55,6 +55,9 @@ use zxmr_program_core::feed::{feed_account, XMR_ASSET_ID};
 /// token, market 2 in the native token alone.
 const MARKET: u64 = 1;
 const NATIVE_MARKET: u64 = 2;
+/// The least collateral the demo's markets ask a vault to register with, in the
+/// base units of each collateral token.
+const DEVNET_MIN_COLLATERAL: u128 = 1_000_000_000;
 /// The native token's price in the markets: 100 native units (10^9 base
 /// units each) per XMR.
 const NATIVE_PRICE: u128 = 100_000_000_000;
@@ -152,6 +155,9 @@ pub async fn run(args: &[String]) -> Result<()> {
         feed_program: *feed.value(),
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
+        // 1,000,000,000 base units of either token: a tenth of the devnet vault's
+        // collateral in the token (10,000,000,000), a five-hundredth of its native one.
+        min_collateral: DEVNET_MIN_COLLATERAL,
     };
     let open = Instruction::OpenMarket {
         attestation,
