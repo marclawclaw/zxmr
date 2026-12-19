@@ -23,7 +23,7 @@ RowLayout {
     LogosComboBox {
         objectName: "marketPicker"
         model: picker.markets.map(m => picker.client.symbolOf(m.id)
-                                       + (Z.sameAccount(m.curator, picker.client.account) ? qsTr(" · yours") : qsTr(" · curated by %1").arg(picker.client.nameOf(m.curator))))
+                                       + (Z.sameAccount(m.curator, picker.client.curatorAccount) ? qsTr(" · yours") : qsTr(" · curated by %1").arg(picker.client.nameOf(m.curator))))
         currentIndex: Math.min(picker.picked, Math.max(0, picker.markets.length - 1))
         onActivated: index => picker.choose(index)
     }

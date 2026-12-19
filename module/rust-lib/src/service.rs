@@ -36,6 +36,7 @@ use crate::{
     curate,
     deploy::{self, Program},
     forge::{NodeBlock, RelaySetup},
+    roles::{self, Role},
     view, Chain, Config, Evidence, Kind, Lez, Payment, Result, Wallet, Zxmr,
 };
 use zxmr_core::monero::Hash;
@@ -54,6 +55,11 @@ pub trait Backends: Send + Sync + 'static {
     fn lez(&self) -> Self::L;
     /// `monero_attestation_module`'s `method`, with no arguments, its answer unwrapped.
     fn attestation_call(&self, method: &str) -> Result<Value>;
+    /// The same with `args` (a JSON array), for the calls that take some:
+    /// `relayer`, `attestation`, `configure`.
+    fn attestation_request(&self, _method: &str, _args: Value) -> Result<Value> {
+        Err("this module has no attestation module to ask".into())
+    }
     /// The grants this module has in `monero_wallet_backend`, if it has automation.
     fn automation_grants(&self) -> Result<Vec<wallet::Grant>>;
 }
@@ -384,7 +390,7 @@ impl<B: Backends> Service<B> {
         if config.oracle.auto {
             eprintln!(
                 "zxmr_module: account {} posts prices by itself (oracle.auto): a hot account, for a testnet only",
-                config.account
+                config.account_hex(Role::Oracle)
             );
         }
         // The program's check, once LEZ answers (again on each call until it does).
@@ -509,13 +515,23 @@ impl<B: Backends> Service<B> {
             Ok(c) => c,
             Err(e) => return err(format!("bad config: {e}")),
         };
-        if let Err(e) = config.address_network().and(config.account_id()).and(config.oracle.check()) {
+        if let Err(e) = config.address_network().and(config.check_accounts()).and(config.oracle.check()) {
             return err(e);
         }
-        // A config that does not mention the oracle leaves it as it is.
-        let names_oracle = serde_json::from_str::<Value>(&config_json).is_ok_and(|v| v.get("oracle").is_some());
-        if !names_oracle {
-            config.oracle = self.config().oracle;
+        let named = |key: &str| serde_json::from_str::<Value>(&config_json).is_ok_and(|v| v.get(key).is_some());
+        let before = self.config();
+        // A config that does not mention the oracle or the roles' accounts leaves them as they are.
+        if !named("oracle") {
+            config.oracle = before.oracle.clone();
+        }
+        if !named("accounts") {
+            config.accounts = before.accounts.clone();
+        }
+        // The oracle's account is not swapped under the feeds it keeps fresh, by any route.
+        if config.account_hex(Role::Oracle) != before.account_hex(Role::Oracle) {
+            if let Some(why) = roles::oracle_refusal(&before) {
+                return err(why);
+            }
         }
         if let Err(e) = self.keep_config(config.clone()) {
             return err(e);
@@ -748,9 +764,18 @@ impl<B: Backends> Service<B> {
         ok(curate::meta(curate::params::is_test(&self.config().network)))
     }
 
+    /// The context a call of `role`'s pages takes with its question: what
+    /// the client knows, and the account of that role, which is the module's
+    /// own: the account a page shows and the one an action signs as are one.
+    fn env_as(&self, env_json: &str, role: Role) -> Result<curate::model::Env> {
+        let mut env = curate::model::Env::from_json(env_json)?;
+        env.account = self.config().account_hex(role);
+        Ok(env)
+    }
+
     pub fn curate_view(&self, market: u64, env_json: String) -> String {
         let run = || -> Result<Value> {
-            let env = curate::model::Env::from_json(&env_json)?;
+            let env = self.env_as(&env_json, Role::Curator)?;
             let records = self.curate_records()?;
             curate::view(&records, market, &env)
         };
@@ -764,9 +789,17 @@ impl<B: Backends> Service<B> {
             } else {
                 serde_json::from_str(&args_json).map_err(|e| format!("args: {e}"))?
             };
-            let env = curate::model::Env::from_json(&env_json)?;
+            let env = self.env_as(&env_json, Role::Curator)?;
             let records = self.curate_records()?;
             Ok(curate::plan(&records, &action, market, &args, &env))
+        };
+        reply_value(run())
+    }
+
+    pub fn curate_wizard(&self, request_json: String, env_json: String) -> String {
+        let run = || -> Result<Value> {
+            let request: Value = serde_json::from_str(&request_json).map_err(|e| format!("request: {e}"))?;
+            curate::wizard(&request, &self.env_as(&env_json, Role::Curator)?)
         };
         reply_value(run())
     }
@@ -780,9 +813,110 @@ impl<B: Backends> Service<B> {
             } else {
                 serde_json::from_str(&request_json).map_err(|e| format!("request: {e}"))?
             };
-            let env = curate::model::Env::from_json(&env_json)?;
+            let env = self.env_as(&env_json, Role::Operator)?;
             let records = self.curate_records()?;
             crate::operate::view(&records, &request, &env)
+        };
+        reply_value(run())
+    }
+
+    // -- the accounts of the roles --------------------------------------------------
+
+    /// What each role acts as: `{ curator, operator, oracle, user }`, each
+    /// `{ account (hex, "" for none), source (chosen | shared | none) }`
+    /// ([`roles`]). The relayer's is `monero_attestation_module`'s `account`.
+    pub fn role_accounts(&self) -> String {
+        ok(self.config().roles_json())
+    }
+
+    fn attestation_read(&self, method: &str, args: Value) -> Result<Value> {
+        self.b.attestation_request(method, args)
+    }
+
+    /// What the relayer's account holds in `monero_attestation_module`, and its
+    /// config. Every read must answer: a stake that cannot be seen is not
+    /// taken for none.
+    fn relayer_state(&self) -> Result<(Value, roles::RelayerHolds)> {
+        let config = self.attestation_read("get_config", json!([]))?;
+        let configured = config["attestation"].as_str().is_some_and(|a| !roles::is_none(a));
+        let null = Value::Null;
+        let (attestation, relayer, push, disputes) = if configured {
+            let attestation = self.attestation_read("attestation", json!([""]))?;
+            let fraud = roles::RelayerHolds::read(&config, &attestation, &null, &null, &null).fraud_proof;
+            let relayer = if fraud { self.attestation_read("relayer", json!(["", ""]))? } else { null.clone() };
+            let push = self.attestation_read("push_status", json!([]))?;
+            let disputes = if fraud { self.attestation_read("disputes", json!([]))? } else { null.clone() };
+            (attestation, relayer, push, disputes)
+        } else {
+            (null.clone(), null.clone(), self.attestation_read("push_status", json!([])).unwrap_or(null.clone()), null)
+        };
+        let holds = roles::RelayerHolds::read(&config, &attestation, &relayer, &push, &disputes);
+        Ok((config, holds))
+    }
+
+    /// What changing `role`'s account to `to` would do, before it happens:
+    /// `{ role, from, to, ok, refusal, warnings }`. `role` is `curator`,
+    /// `operator`, `oracle`, `user` or `relayer`.
+    fn change_for(&self, role: &str, to: &str) -> Result<roles::Change> {
+        if role == roles::RELAYER {
+            // What it holds that cannot be read is not taken for nothing: the change is refused, with why.
+            let (config, holds) = match self.relayer_state() {
+                Ok(read) => read,
+                Err(e) => {
+                    return Ok(roles::Change {
+                        role: roles::RELAYER.to_owned(),
+                        to: to.trim().to_ascii_lowercase(),
+                        refusal: format!(
+                            "The relayer's stake, headers and disputes could not be read, so its account is not changed: {e}"
+                        ),
+                        ..roles::Change::default()
+                    })
+                }
+            };
+            return Ok(roles::check_relayer_change(config["account"].as_str().unwrap_or(""), to, &holds));
+        }
+        let role = Role::parse(role)?;
+        let config = self.config();
+        // A transaction being sent refuses the change at once, without waiting on LEZ for the records.
+        let sending = self.s.jobs.busy();
+        let held = (|| -> Option<roles::Holdings> {
+            let account = config.account_hex(role);
+            if sending || account.is_empty() {
+                return None;
+            }
+            let records = self.json(&config, &self.reader().records().ok()?).ok()?;
+            Some(roles::holdings(&records, &account))
+        })();
+        Ok(roles::check_change(&config, role, to, sending, held))
+    }
+
+    pub fn account_change(&self, role: String, account: String) -> String {
+        reply(self.change_for(&role, &account))
+    }
+
+    /// Act as `account` in `role` from now on, if the change is allowed
+    /// (`account_change`): the role's account in this module's config, the
+    /// rest kept; for the relayer, `monero_attestation_module`'s own `account`
+    /// through its `configure`, the rest of its config kept. Answers with the
+    /// change.
+    pub fn choose_account(&self, role: String, account: String) -> String {
+        let run = || -> Result<Value> {
+            let change = self.change_for(&role, &account)?;
+            if !change.ok {
+                return Err(change.refusal);
+            }
+            if role == roles::RELAYER {
+                let mut att = self.attestation_read("get_config", json!([]))?;
+                att["account"] = Value::String(change.to.clone());
+                self.attestation_read("configure", json!([att.to_string()]))?;
+            } else {
+                let role = Role::parse(&role)?;
+                let mut config = self.config();
+                config.accounts.set(role, change.to.clone());
+                self.keep_config(config.clone())?;
+                self.ensure_check(&config);
+            }
+            Ok(json!({ "change": change, "roles": self.config().roles_json() }))
         };
         reply_value(run())
     }
@@ -955,7 +1089,12 @@ impl<B: Backends> Service<B> {
             s["initialized"] = initialized.map_or(Value::Null, Value::Bool);
             programs.push(s);
         }
-        Ok(json!({ "ready": ready, "account": config.account, "programs": programs }))
+        Ok(json!({
+            "ready": ready,
+            "account": config.account_hex(Role::Curator),
+            "role": Role::Curator.name(),
+            "programs": programs
+        }))
     }
 
     pub fn deploy_status(&self) -> String {
@@ -993,7 +1132,7 @@ impl<B: Backends> Service<B> {
         }
         let summary = json!({ "program": program.name(), "header": record.header, "segments": record.segments.len() });
         let svc = self.clone();
-        let payer = config.account;
+        let payer = config.account_hex(Role::Curator);
         std::thread::spawn(move || {
             eprintln!(
                 "zxmr_module: deploying {} at {} in {} segments",
@@ -1259,6 +1398,7 @@ mod tests {
         // LEZ not answering is its own error.
         assert_eq!(judge(sent, |_| Err("lez_core: timeout".into()), tx).unwrap_err(), "lez_core: timeout");
     }
+    use std::collections::BTreeMap;
     use std::sync::atomic::AtomicUsize;
     use std::sync::{mpsc, Condvar};
     use std::time::{Duration, Instant};
@@ -1313,6 +1453,10 @@ mod tests {
         accounts: Arc<Gate>,
         upload: Arc<Gate>,
         made: AtomicUsize,
+        /// What `monero_attestation_module` answers by method; an unlisted one fails.
+        att: Mutex<BTreeMap<String, Value>>,
+        /// The configs sent to its `configure`.
+        configured: Mutex<Vec<Value>>,
     }
 
     struct SlowLez(Arc<World>);
@@ -1382,13 +1526,29 @@ mod tests {
         fn attestation_call(&self, _: &str) -> Result<Value> {
             Err("mock: no attestation module".into())
         }
+        fn attestation_request(&self, method: &str, args: Value) -> Result<Value> {
+            if method == "configure" {
+                let config: Value = serde_json::from_str(args[0].as_str().unwrap()).unwrap();
+                locked(&self.0.att).insert("get_config".into(), config.clone());
+                locked(&self.0.configured).push(config);
+                return Ok(Value::Null);
+            }
+            locked(&self.0.att).get(method).cloned().ok_or_else(|| format!("mock: {method} fails"))
+        }
         fn automation_grants(&self) -> Result<Vec<wallet::Grant>> {
             Err("mock: no backend".into())
         }
     }
 
     fn setup() -> (Service<Mock>, Arc<World>) {
-        let world = Arc::new(World { reads: Gate::new(), accounts: Gate::new(), upload: Gate::new(), made: 0.into() });
+        let world = Arc::new(World {
+            reads: Gate::new(),
+            accounts: Gate::new(),
+            upload: Gate::new(),
+            made: 0.into(),
+            att: Mutex::new(BTreeMap::new()),
+            configured: Mutex::new(Vec::new()),
+        });
         let svc = Service::new(Mock(Arc::clone(&world)));
         let config = json!({
             "network": "regtest",
@@ -1644,5 +1804,270 @@ mod tests {
         svc.oracle_tick(&mut said);
         assert_eq!(said, "");
         assert!(!svc.busy());
+    }
+
+    const A: u8 = 0x22;
+    const B: u8 = 0xb2;
+    const C: u8 = 0xc3;
+
+    fn roles(svc: &Service<Mock>) -> Value {
+        parsed(&svc.role_accounts())["result"].clone()
+    }
+
+    fn who(n: u8) -> String {
+        hex::encode([n; 32])
+    }
+
+    #[test]
+    fn a_config_with_one_account_leaves_every_role_on_it() {
+        let (svc, _world) = setup();
+        let r = roles(&svc);
+        for role in ["curator", "operator", "oracle", "user"] {
+            assert_eq!(r[role], json!({ "account": who(A), "source": "shared" }), "{role}");
+        }
+        // The stored config is what it was: no accounts of any role.
+        let c = parsed(&svc.get_config())["result"].clone();
+        assert_eq!(c["account"], who(A));
+        assert_eq!(c["accounts"], json!({ "curator": "", "operator": "", "oracle": "", "user": "" }));
+    }
+
+    #[test]
+    fn a_role_chooses_its_account_and_the_others_keep_theirs() {
+        let (svc, _world) = setup();
+        let chosen = parsed(&svc.choose_account("curator".into(), who(B)));
+        assert_eq!(chosen["ok"], true, "{chosen}");
+        assert_eq!(chosen["result"]["change"]["ok"], true);
+        assert_eq!(chosen["result"]["roles"]["curator"], json!({ "account": who(B), "source": "chosen" }));
+        let r = roles(&svc);
+        assert_eq!(r["curator"], json!({ "account": who(B), "source": "chosen" }));
+        for role in ["operator", "oracle", "user"] {
+            assert_eq!(r[role], json!({ "account": who(A), "source": "shared" }), "{role}");
+        }
+        // The user's own, and the oracle's.
+        svc.choose_account("user".into(), who(C));
+        svc.choose_account("oracle".into(), who(C));
+        let r = roles(&svc);
+        assert_eq!(
+            (r["user"]["account"].as_str(), r["oracle"]["account"].as_str()),
+            (Some(who(C).as_str()), Some(who(C).as_str()))
+        );
+        assert_eq!(r["operator"]["account"], who(A));
+        // The old account is left as it was: a market opened under it is still its.
+        assert_eq!(parsed(&svc.get_config())["result"]["account"], who(A));
+        // A config sent without `accounts` (the sidebar's old save, e2e's) leaves them.
+        let again = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "allowMutable": true });
+        assert_eq!(parsed(&svc.configure(again.to_string()))["ok"], true);
+        assert_eq!(roles(&svc)["curator"]["account"], who(B));
+        // One that names them sets them, and an empty one takes the role back to the old account.
+        let named =
+            json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "accounts": { "curator": "" } });
+        assert_eq!(parsed(&svc.configure(named.to_string()))["ok"], true);
+        assert_eq!(roles(&svc)["curator"], json!({ "account": who(A), "source": "shared" }));
+    }
+
+    #[test]
+    fn a_role_with_no_account_at_all_waits_for_a_choice() {
+        let (svc, _world) = setup();
+        let config = json!({ "network": "regtest", "programId": who(0x11), "account": "0".repeat(64) });
+        assert_eq!(parsed(&svc.configure(config.to_string()))["ok"], true);
+        let r = roles(&svc);
+        for role in ["curator", "operator", "oracle", "user"] {
+            assert_eq!(r[role], json!({ "account": "", "source": "none" }), "{role}");
+        }
+        // The first choice asks nothing; the others stay as they were.
+        let c = parsed(&svc.choose_account("oracle".into(), who(B)));
+        assert_eq!(c["ok"], true, "{c}");
+        assert_eq!(c["result"]["change"]["warnings"], json!([]));
+        assert_eq!(roles(&svc)["oracle"]["source"], "chosen");
+        assert_eq!(roles(&svc)["curator"]["source"], "none");
+        // Not an account, or an unknown role.
+        for (role, to) in
+            [("curator", ""), ("curator", "zz"), ("curator", "0".repeat(64).as_str()), ("boss", who(B).as_str())]
+        {
+            assert_eq!(parsed(&svc.choose_account(role.into(), to.into()))["ok"], false, "{role} {to}");
+        }
+        assert_eq!(roles(&svc)["curator"]["source"], "none");
+    }
+
+    #[test]
+    fn an_account_that_is_not_one_is_not_stored() {
+        let (svc, _world) = setup();
+        let bad =
+            json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "accounts": { "user": "12" } });
+        let r = parsed(&svc.configure(bad.to_string()));
+        assert_eq!(r["ok"], false);
+        assert!(r["error"].as_str().unwrap().starts_with("user account"), "{r}");
+        assert_eq!(roles(&svc)["user"]["account"], who(A));
+    }
+
+    #[test]
+    fn an_oracle_account_whose_price_is_kept_fresh_is_not_changed_by_any_route() {
+        let (svc, _world) = setup();
+        let feed = who(0x77);
+        let keep = json!({
+            "network": "regtest", "programId": who(0x11), "account": who(A),
+            "accounts": { "oracle": who(B) },
+            "oracle": { "auto": true, "prices": { feed.clone(): "5" } },
+        });
+        assert_eq!(parsed(&svc.configure(keep.to_string()))["ok"], true);
+        let c = parsed(&svc.choose_account("oracle".into(), who(C)));
+        assert_eq!(c["ok"], false);
+        let why = c["error"].as_str().unwrap();
+        assert!(why.starts_with("Your node keeps 1 price feed fresh as b2b2b2"), "{why}");
+        assert_eq!(roles(&svc)["oracle"]["account"], who(B));
+        // The settings' own save cannot swap it either.
+        let swap = json!({
+            "network": "regtest", "programId": who(0x11), "account": who(A),
+            "accounts": { "oracle": who(C) },
+            "oracle": { "auto": true, "prices": { feed.clone(): "5" } },
+        });
+        let r = parsed(&svc.configure(swap.to_string()));
+        assert_eq!(r["ok"], false);
+        assert_eq!(roles(&svc)["oracle"]["account"], who(B));
+        // The curator's account is not the oracle's business.
+        assert_eq!(parsed(&svc.choose_account("curator".into(), who(C)))["ok"], true);
+        // Once nothing is kept fresh it changes.
+        let stop = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "oracle": {} });
+        assert_eq!(parsed(&svc.configure(stop.to_string()))["ok"], true);
+        assert_eq!(parsed(&svc.choose_account("oracle".into(), who(C)))["ok"], true);
+        assert_eq!(roles(&svc)["oracle"]["account"], who(C));
+    }
+
+    #[test]
+    fn nothing_changes_while_a_transaction_is_sent_as_the_account() {
+        let (svc, world) = setup();
+        world.reads.shut();
+        let first = parsed(&svc.submit(r#"{"op":"execute","market":1,"change":1}"#.into()));
+        assert_eq!(first["ok"], true);
+        world.reads.until_reached(1);
+        let c = parsed(&svc.account_change("user".into(), who(B)));
+        assert_eq!(c["result"]["ok"], false);
+        assert!(c["result"]["refusal"].as_str().unwrap().starts_with("A transaction is being sent"), "{c}");
+        assert_eq!(parsed(&svc.choose_account("user".into(), who(B)))["ok"], false);
+        world.reads.open();
+        let start = Instant::now();
+        while svc.busy() {
+            assert!(start.elapsed() < Duration::from_secs(10), "the jobs never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(parsed(&svc.choose_account("user".into(), who(B)))["ok"], true);
+    }
+
+    fn attestation(world: &World, account: &str, extra: Value, relayer: Value, push: Value, disputes: Value) {
+        let mut config =
+            json!({ "attestation": who(0x6b), "account": account, "autoRelay": false, "autoDefend": false });
+        for (k, v) in extra.as_object().cloned().unwrap_or_default() {
+            config[k] = v;
+        }
+        let mut att = locked(&world.att);
+        att.insert("get_config".into(), config);
+        att.insert("attestation".into(), json!({ "config": { "pow": { "FraudProof": { "stake": "1" } } } }));
+        att.insert("relayer".into(), relayer);
+        att.insert("push_status".into(), push);
+        att.insert("disputes".into(), disputes);
+    }
+
+    #[test]
+    fn the_relayers_account_is_the_attestation_modules_and_is_kept_while_it_holds_a_stake() {
+        let (svc, world) = setup();
+        // The relayer's own account is not in this module's roles: it is read from the attestation module.
+        attestation(
+            &world,
+            &who(A),
+            json!({}),
+            json!({ "staked": true, "pending": 0 }),
+            json!({ "running": false }),
+            json!([]),
+        );
+        let c = parsed(&svc.account_change("relayer".into(), who(B)))["result"].clone();
+        assert_eq!(c["ok"], false, "{c}");
+        assert!(c["refusal"].as_str().unwrap().contains("has a stake on the attestation"), "{c}");
+        assert_eq!(parsed(&svc.choose_account("relayer".into(), who(B)))["ok"], false);
+        assert!(locked(&world.configured).is_empty(), "nothing was written");
+
+        // Pending headers, a running push, an open dispute, each automation.
+        for (config, relayer, push, disputes, said) in [
+            (
+                json!({}),
+                json!({ "staked": false, "pending": 2 }),
+                json!({}),
+                json!([]),
+                "2 headers pushed are still in the challenge window",
+            ),
+            (
+                json!({}),
+                json!({ "staked": false }),
+                json!({ "running": true }),
+                json!([]),
+                "A push of headers is running",
+            ),
+            (json!({}), json!({ "staked": false }), json!({}), json!([{ "outcome": "open" }]), "1 dispute of"),
+            (
+                json!({ "autoRelay": true }),
+                json!({ "staked": false }),
+                json!({}),
+                json!([]),
+                "pushes headers by itself",
+            ),
+            (
+                json!({ "autoDefend": true }),
+                json!({ "staked": false }),
+                json!({}),
+                json!([]),
+                "answers disputes by itself",
+            ),
+        ] {
+            attestation(&world, &who(A), config, relayer, push, disputes);
+            let c = parsed(&svc.account_change("relayer".into(), who(B)))["result"].clone();
+            assert_eq!(c["ok"], false, "{said}: {c}");
+            assert!(c["refusal"].as_str().unwrap().contains(said), "{said}: {c}");
+        }
+
+        // Nothing held: it changes, through the attestation module's configure, its other settings kept.
+        attestation(
+            &world,
+            &who(A),
+            json!({ "network": "regtest", "autoRelay": false, "refreshSecs": 7 }),
+            json!({ "staked": false, "pending": 0 }),
+            json!({ "running": false }),
+            json!([]),
+        );
+        let c = parsed(&svc.choose_account("relayer".into(), who(B)));
+        assert_eq!(c["ok"], true, "{c}");
+        let sent = locked(&world.configured).clone();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["account"], who(B));
+        assert_eq!(sent[0]["attestation"], who(0x6b));
+        assert_eq!(sent[0]["refreshSecs"], 7);
+        assert_eq!(sent[0]["network"], "regtest");
+        // This module's roles are untouched.
+        assert_eq!(roles(&svc)["curator"]["account"], who(A));
+    }
+
+    #[test]
+    fn what_the_relayer_holds_that_cannot_be_read_is_not_taken_for_nothing() {
+        let (svc, world) = setup();
+        // No attestation module at all.
+        let c = parsed(&svc.account_change("relayer".into(), who(B)))["result"].clone();
+        assert_eq!(c["ok"], false);
+        assert!(c["refusal"].as_str().unwrap().contains("could not be read"), "{c}");
+        // Its config reads but its stake does not.
+        attestation(&world, &who(A), json!({}), json!({}), json!({}), json!([]));
+        locked(&world.att).remove("relayer");
+        let c = parsed(&svc.account_change("relayer".into(), who(B)))["result"].clone();
+        assert_eq!(c["ok"], false, "{c}");
+        assert!(locked(&world.configured).is_empty());
+    }
+
+    #[test]
+    fn the_curator_account_is_the_one_a_curate_call_acts_as_whatever_the_client_says() {
+        let (svc, _world) = setup();
+        svc.choose_account("curator".into(), who(B));
+        svc.choose_account("operator".into(), who(C));
+        let env = |account: &str| json!({ "now": 1, "account": account, "network": "regtest" }).to_string();
+        // The environment's account is the role's, not the client's.
+        assert_eq!(svc.env_as(&env(&who(0x99)), Role::Curator).unwrap().account, who(B));
+        assert_eq!(svc.env_as(&env(&who(0x99)), Role::Operator).unwrap().account, who(C));
+        assert_eq!(svc.env_as(&env(""), Role::User).unwrap().account, who(A));
     }
 }

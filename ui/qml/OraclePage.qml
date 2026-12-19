@@ -134,7 +134,7 @@ Page {
     }
     // Why this account cannot post to the feed, or "".
     function postReason(feed) {
-        return page.client.configured ? "" : qsTr("Set up the bridge first: Settings holds the account that signs.")
+        return !page.client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.") : page.client.roleReason("oracle")
     }
 
     ListModel { id: rows }
@@ -343,7 +343,8 @@ Page {
                 if (f.mine && Z.feedQuote(f) === quote.tokenId) return qsTr("You already post a feed of XMR in %1: post its price below.").arg(quote.display)
             return ""
         }
-        readonly property string createReason: !page.client.configured ? qsTr("Set up the bridge first: Settings holds the account that signs.")
+        readonly property string createReason: !page.client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.")
+            : !page.client.hasRole("oracle") ? page.client.roleReason("oracle")
             : page.client.setup === "wallet_closed" ? qsTr("Unlock your LEZ wallet in the LEZ Wallet app first: it signs the feed.")
             : page.unread ? qsTr("Reading the feeds…")
             : page.noProgram ? qsTr("No price-feed program is deployed: deploy it on the Deploy page first.")
@@ -560,7 +561,7 @@ Page {
             .arg(page.feedName(page.postTarget))
             .arg(page.fromBase(page.postPrice, page.decimals(page.postTarget)))
             .arg(page.unitName(page.postTarget))
-            .arg(Z.short(page.client.account))
+            .arg(Z.short(page.client.oracleAccount))
             .arg(page.usedText(page.postTarget).toLowerCase())
         body: LogosText {
             visible: page.postError !== ""

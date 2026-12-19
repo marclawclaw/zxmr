@@ -276,6 +276,20 @@ private slots:
         QCOMPARE(n, 4);
     }
 
+    // The accounts of the roles: what each acts as, what a change would do, and the change.
+    void the_accounts_of_the_roles_are_allowed() {
+        const QString account = QStringLiteral("ab").repeated(32);
+        QVERIFY(read(kZxmr, QStringLiteral("role_accounts"), QStringLiteral("[]")).error.isEmpty());
+        for (const QString &m : {QStringLiteral("account_change"), QStringLiteral("choose_account")}) {
+            const Call c = read(kZxmr, m, QStringLiteral("[\"curator\", \"%1\"]").arg(account));
+            QVERIFY2(c.error.isEmpty(), qPrintable(c.error));
+            QCOMPARE(c.args.size(), 2);
+            QVERIFY(!read(kZxmr, m, QStringLiteral("[\"curator\"]")).error.isEmpty());
+            QVERIFY(!read(kAtt, m, QStringLiteral("[\"curator\", \"%1\"]").arg(account)).error.isEmpty());
+        }
+        QVERIFY(!read(kZxmr, QStringLiteral("role_accounts"), QStringLiteral("[1]")).error.isEmpty());
+    }
+
     // The operator's logic: one read, the request and the context JSON objects, and it sends nothing.
     void the_operators_logic_is_allowed() {
         const Call view = read(kZxmr, QStringLiteral("operate_view"),

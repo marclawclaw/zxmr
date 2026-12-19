@@ -158,7 +158,7 @@ Page {
     // ── Ready? ───────────────────────────────────────────────────────────
 
     // Words only: what the account can do now, or what is missing. Its own
-    // balance is under Challenging, its account in the sidebar.
+    // balance is under Challenging, its account at the top of this page.
     Card {
         objectName: "readyCard"
         visible: page.fraud !== null
@@ -167,7 +167,7 @@ Page {
         Readiness { objectPrefix: "readyChallenge"; readiness: page.client.challengeReady }
         Details {
             objectName: "accountDetails"
-            Field { label: qsTr("Account"); mono: true; copyable: true; value: page.account ? Z.hex(page.account) : qsTr("none: set one in Settings") }
+            Field { label: qsTr("Account"); mono: true; copyable: true; value: page.account ? Z.hex(page.account) : qsTr("none: select one at the top of this page") }
         }
     }
 

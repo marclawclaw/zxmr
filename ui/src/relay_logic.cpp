@@ -169,6 +169,21 @@ QList<Method> operateCalls()
     };
 }
 
+// The account each role acts as (zxmr_module's roles.rs): what each of curator, operator, oracle and user
+// acts as, what choosing another would do (account_change: refused with a reason, or what stays behind)
+// and the choice itself (choose_account). `role` is curator, operator, oracle, user or relayer (the
+// attestation module's own account, which zxmr_module sets through its configure). The account is one
+// the person picked in the LEZ wallet (zxmr_ui_backend.cpp's selectAccount), as 64 hex digits.
+QList<Method> roleCalls()
+{
+    using A = Arg;
+    return {
+        {kZxmr, QStringLiteral("role_accounts"), {}},
+        {kZxmr, QStringLiteral("account_change"), {A::Text, A::Text}},
+        {kZxmr, QStringLiteral("choose_account"), {A::Text, A::Text}},
+    };
+}
+
 // Relay · Headers' logic (zxmr_module's headers_store.rs, headers.rs). headers_view: the list of heights,
 // a row for each with what LEZ holds and the words for it, from what the module has read and keeps (its
 // worker reads, so the call itself sends nothing); a time put in words, and what a push says. Each takes
@@ -249,6 +264,7 @@ const QList<Method> &allowed()
         l += oracleCalls();
         l += curateCalls();
         l += operateCalls();
+        l += roleCalls();
         l += headersCalls();
         l += forgeCalls();
         l += deployCalls();

@@ -32,8 +32,23 @@ Item {
         }
     }
 
+    AccountSelect {
+        id: roleBar
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: implicitHeight
+        objectName: "roleAccountBar"
+        client: view.client
+        role: "user"
+        purpose: qsTr("It pays for your deposits and redemptions, and holds your zXMR.")
+    }
+
     StackLayout {
-        anchors.fill: parent
+        anchors.top: roleBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         currentIndex: view.section === 0 && view.openMarket >= 0 ? 4 : view.section
 
         MarketsPage {

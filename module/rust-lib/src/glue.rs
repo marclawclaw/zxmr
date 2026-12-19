@@ -349,6 +349,26 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// as for `curate_view`. Request and answer: `operate.rs`.
     fn operate_view(&self, request_json: String, env_json: String) -> String;
 
+    /// **The account of each role.** `role_accounts()`: what each of `curator`,
+    /// `operator`, `oracle` and `user` acts as, `{ "<role>": { account (hex,
+    /// "" for none), source ("chosen" | "shared" | "none") } }`. `shared`: the
+    /// role never chose one and acts as the config's old single `account`, so
+    /// a config from before roles had accounts keeps its signer; `none`: its
+    /// actions wait for a choice. The relayer's account is
+    /// `monero_attestation_module`'s own. `account_change(role, account)`
+    /// says what choosing `account` for `role` (or `relayer`) would do, before
+    /// it happens: `{ role, from, to, ok, refusal, warnings }`; `refusal` says
+    /// why not (an oracle account whose feeds the node keeps fresh, a relayer
+    /// with a stake, pending headers, a running push or an automation, a
+    /// transaction being sent), `warnings` what stays behind with the old
+    /// account. `choose_account(role, account)` makes the change when it is
+    /// allowed and answers `{ change, roles }`, else with `refusal` as its
+    /// error; for `relayer` it sets `monero_attestation_module`'s `account`
+    /// through its `configure`, the rest of its config kept.
+    fn role_accounts(&self) -> String;
+    fn account_change(&self, role: String, account: String) -> String;
+    fn choose_account(&self, role: String, account: String) -> String;
+
     fn on_context_ready(&self, _ctx: &RustModuleContext) {}
 }
 
@@ -388,6 +408,7 @@ impl Chain for ChainClient {
         Ok(RelaySetup {
             network: config["network"].as_str().unwrap_or("").to_owned(),
             attestation: config["attestation"].as_str().unwrap_or("").to_owned(),
+            account: config["account"].as_str().unwrap_or("").to_owned(),
             check_failed,
         })
     }
@@ -854,6 +875,10 @@ impl Backends for Real {
         attestation_call(method)
     }
 
+    fn attestation_request(&self, method: &str, args: Value) -> Result<Value> {
+        named_call("monero_attestation_module", method, args, HEADERS_TIMEOUT)
+    }
+
     fn automation_grants(&self) -> Result<Vec<wallet::Grant>> {
         automation_status()
     }
@@ -1081,11 +1106,19 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn curate_wizard(&self, request_json: String, env_json: String) -> String {
-        let run = || -> Result<Value> {
-            let request: Value = serde_json::from_str(&request_json).map_err(|e| format!("request: {e}"))?;
-            crate::curate::wizard(&request, &crate::curate::model::Env::from_json(&env_json)?)
-        };
-        reply_value(run())
+        self.svc.curate_wizard(request_json, env_json)
+    }
+
+    fn role_accounts(&self) -> String {
+        self.svc.role_accounts()
+    }
+
+    fn account_change(&self, role: String, account: String) -> String {
+        self.svc.account_change(role, account)
+    }
+
+    fn choose_account(&self, role: String, account: String) -> String {
+        self.svc.choose_account(role, account)
     }
 
     fn operate_view(&self, request_json: String, env_json: String) -> String {

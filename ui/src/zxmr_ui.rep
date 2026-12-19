@@ -27,6 +27,13 @@ class ZxmrUi
     PROP(QString addressJson="" READONLY)
     // monero.accounts.manage's answer: { state: "asking" | "ok" | "failed", error }.
     PROP(QString manageJson="" READONLY)
+    // Selecting a LEZ account for a role (selectAccount): { role, state: "asking" | "choosing" | "ok" |
+    // "cancelled" | "failed", request, accounts, account, ref, error }. The request and the answer are
+    // the draft LIP's `lez.accounts.select` (src/select_logic.h): request { schema: "lez.accounts.v1",
+    // chain, kinds: ["public"], count: "one" }, accounts [{ ref (CAIP-10), kind, label }]. `choosing`:
+    // the wallet's public accounts are listed, waiting on the person; `ok`: `account` (64 hex digits)
+    // is the one picked, from what was offered. "" until asked. Nothing is preselected.
+    PROP(QString accountSelectJson="" READONLY)
     // The reserve account the person picked in the Monero wallet app (chooseReserve):
     // { state: "asking" | "ok" | "cancelled" | "failed", wallet, address (its primary one), network, error }.
     // "" until asked. Nothing is preselected: no wallet is the reserve until this says ok.
@@ -84,6 +91,14 @@ class ZxmrUi
     // monero.wallet.receive_address { label, primary: true }: the person picks the reserve account in the
     // Monero wallet app, which answers its primary address (reservePickJson).
     SLOT(void chooseReserve(QString network))
+    // The person picks the LEZ account `role` (curator, operator, oracle, user or relayer) acts as. No LEZ
+    // wallet app answers the select intent yet (and its deposit one does not fit), so the backend lists
+    // lez_core's public accounts in the intent's shape (accountSelectJson); `network` names the chain.
+    SLOT(void selectAccount(QString role, QString network))
+    // The person picked `ref`, one of those listed; answers ok with its account, or failed.
+    SLOT(void pickAccount(QString ref))
+    // Forget a selection (cancelled).
+    SLOT(void cancelAccountSelect())
     // monero.accounts.manage: the wallet app, to open a wallet or grant or revoke automation.
     SLOT(void manageWallets())
 

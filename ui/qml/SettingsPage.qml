@@ -13,8 +13,8 @@ import "Zxmr.js" as Z
 // only someone running a test network needs (the bridge's state account, a
 // devnet's own build ids, Deploy). Save is enabled when something changed (and
 // on first run, until the app is set up); first run is a short numbered
-// path. The account is not here: each role picks its own, in the sidebar
-// ("Your account"). Stored by the modules, so every app that uses them shares it.
+// path. The account is not here: each role selects its own, at the top of its pages
+// ("Select account in LEZ wallet"). Stored by the modules, so every app that uses them shares it.
 Page {
     id: page
     objectName: "settingsPage"
@@ -103,8 +103,8 @@ Page {
             network: page.networks[page.networkIndex],
             programId: Z.hex(programId.text.trim()),
             stateAccount: Z.hex(stateAccount.text.trim()),
-            // The account the sidebar picked, kept; none yet is the all-zero account.
-            account: page.client.hasAccount ? page.client.account : page.client.noAccount,
+            // The old single account, kept (a role with none of its own acts as it); none is the all-zero account.
+            account: Z.hex(page.client.config.account || "") || page.client.noAccount,
             expectedImageId: Z.hex(zxmrImage.text.trim())
         }, Z.hex(attestation.text.trim()), function (err) {
             page.saving = false
@@ -125,7 +125,7 @@ Page {
             lineHeight: 1.2
             text: qsTr("1. Open the LEZ Wallet app and open (or create) your wallet, with a public account.\n"
                        + "2. Below, choose the Monero network and enter the bridge's program id: whoever runs the bridge gives it to you. Running your own test network? See Advanced.\n"
-                       + "3. Save, then choose your account in the sidebar.")
+                       + "3. Save, then select the account each role acts as, at the top of its pages (Use, Operate, Curate, Relay).")
         }
     }
 
@@ -285,7 +285,7 @@ Page {
         objectName: "lezWalletCard"
         Layout.maximumWidth: 760
         title: qsTr("Your LEZ wallet")
-        subtitle: qsTr("zXMR signs your deposits and redemptions with the wallet unlocked in the LEZ Wallet app, for the account chosen in the sidebar. Unlock it there (\"I already have a wallet\", then its config and storage files). This app never holds its keys.")
+        subtitle: qsTr("zXMR signs your deposits and redemptions with the wallet unlocked in the LEZ Wallet app, for the account each role selects on its page. Unlock it there (\"I already have a wallet\", then its config and storage files). This app never holds its keys.")
     }
 
     LogosNotice {

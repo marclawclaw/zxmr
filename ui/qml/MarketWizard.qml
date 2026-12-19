@@ -266,12 +266,12 @@ LogosDialog {
         const id = Number(r.kind) === 0 ? Z.NATIVE_TOKEN : Z.hex(String(r.address).trim())
         if (id === Z.NATIVE_TOKEN) {
             for (const a of client.walletAccounts)
-                if (a.id === Z.hex(client.account) && a.balance !== "") return a.balance
+                if (a.id === client.curatorAccount && a.balance !== "") return a.balance
             return null
         }
         for (const m of client.markets)
             for (let i = 0; i < m.collaterals.length; ++i) {
-                const c = client.collaterals[Z.num(m.id) + "/" + i]
+                const c = client.curatorCollaterals[Z.num(m.id) + "/" + i]
                 if (c && !m.collaterals[i].retired && Z.hex(m.collaterals[i].spec.token) === id) return String(c.balance)
             }
         return null

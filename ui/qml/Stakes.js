@@ -82,11 +82,11 @@ function statusText(status) {
 //   balance      the account's native balance (units), or null (not read)
 //   autoRelay    whether the node pushes on its own
 // Each readiness is `{ ok, text, action }`: `action` is what to do about a
-// "no": "settings" (set the account), "stakes" (the Stakes page) or "".
+// "no": "stakes" (the Stakes page) or "" (none; with no account, the page's account bar selects it).
 
 function pushReadiness(ctx) {
     if (!ctx.account)
-        return { ok: false, action: "settings", text: qsNoAccount(ctx) }
+        return { ok: false, action: "", text: qsNoAccount(ctx) }
     if (!ctx.fraud)
         return { ok: true, action: "", text: "Ready to push headers: this test attestation asks for no stake." }
     var st = ctx.standing
@@ -106,7 +106,7 @@ function pushReadiness(ctx) {
 
 function challengeReadiness(ctx) {
     if (!ctx.account)
-        return { ok: false, action: "settings", text: qsNoAccount(ctx) }
+        return { ok: false, action: "", text: qsNoAccount(ctx) }
     if (!ctx.fraud)
         return { ok: false, action: "", text: "This test attestation does not check proof of work, so there is nothing to challenge." }
     var bond = lgo(ctx.fraud.challenger_bond)
@@ -181,5 +181,5 @@ function stakeReason(ctx, st) {
 }
 
 function qsNoAccount(ctx) {
-    return ctx.account ? "" : "Your node has no account to act as: set one in Settings."
+    return ctx.account ? "" : "No account is chosen for the relayer: select one in the LEZ wallet, at the top of this page."
 }

@@ -25,6 +25,8 @@ use monero_attestation_types::loader::program_header;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::Role;
+
 use crate::{hash, verify, AccountId, Config, Lez, Result};
 
 /// The data each segment account holds at most: the loader's
@@ -228,13 +230,15 @@ pub struct Readiness {
     pub reason: String,
 }
 
-/// The wallet, the account and its balance, as far as LEZ says.
+/// The wallet, the account that deploys and starts the bridge (the curator's:
+/// it becomes the bridge's admin) and its balance, as far as LEZ says.
 pub fn readiness(config: &Config, lez: &impl Lez) -> Readiness {
     let no = |reason: &str| Readiness { ok: false, reason: reason.into() };
-    if config.account.is_empty() || config.account.chars().all(|c| c == '0') {
-        return no("no LEZ account is configured: the account that signs and pays (choose it in the sidebar)");
+    let account = config.account_hex(Role::Curator);
+    if account.is_empty() {
+        return no("no LEZ account is chosen for the curator, which deploys and starts the bridge: select it in the LEZ wallet");
     }
-    match lez.native_balance(&config.account) {
+    match lez.native_balance(&account) {
         Ok(0) => no("the account holds no LEZ to pay fees with"),
         Ok(_) => Readiness { ok: true, reason: String::new() },
         Err(e) => no(&format!("LEZ does not answer: {e}; is the LEZ wallet unlocked and its sequencer running?")),
@@ -567,6 +571,9 @@ mod tests {
         assert!(!readiness(&config, &lez).ok);
         config.account = hex::encode([3; 32]);
         assert!(readiness(&config, &lez).ok);
+        // The curator's own account is the one that pays, not the old shared one.
+        config.accounts.curator = hex::encode([4; 32]);
+        assert!(readiness(&config, &Chain { balance: 0, ..Chain::default() }).reason.contains("holds no LEZ"));
         assert!(readiness(&config, &Chain::default()).reason.contains("holds no LEZ"));
     }
 }

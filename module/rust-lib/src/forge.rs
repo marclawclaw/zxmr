@@ -57,6 +57,8 @@ pub struct RelaySetup {
     pub network: String,
     /// The attestation it relays to and reads, hex; empty if none.
     pub attestation: String,
+    /// The LEZ account it signs with (the relayer's), hex; "" if none.
+    pub account: String,
     /// Why the attestation module will not send to that attestation (its
     /// program check failed), if it will not.
     pub check_failed: Option<String>,
@@ -155,11 +157,15 @@ fn plan_with(
         reason: format!("The attestation is not a program account: {e}"),
         action: "settings",
     })?;
-    let account = hex::decode(config.account.trim()).ok().and_then(|a| <AccountId>::try_from(a).ok());
-    let Some(funder) = account else {
-        return refuse("no_account", "Choose your account first: it pays for the false header.");
+    // The relayer's account pays: the one Relay · Headers shows, the attestation module's.
+    let account = hex::decode(relay.account.trim()).ok().and_then(|a| <AccountId>::try_from(a).ok());
+    let Some(funder) = account.filter(|a| *a != [0; 32]) else {
+        return refuse(
+            "no_account",
+            "Select the relayer account in the LEZ wallet first (Relay · Stakes): it pays for the false header.",
+        );
     };
-    let head = match attestation_head(lez, &program, &config.account) {
+    let head = match attestation_head(lez, &program, &relay.account) {
         Ok(h) => h,
         Err(e) => {
             return match crate::absent_code(&e) {
@@ -450,7 +456,7 @@ pub fn forge(chain: &impl Chain, lez: &impl Lez, config: &Config, step: &dyn Fn(
     send(lez, &program, &forger, &m, false).map_err(|e| stage("the header claim failed", e))?;
 
     step("Reading the claim back");
-    let head = attestation_head(lez, &program, &config.account)?;
+    let head = attestation_head(lez, &program, &hex::encode(p.funder))?;
     let (height, _) = dry(lez, &program, &head, |a| a.fraud().pending_block(&forged.hash).map(|b| b.entry.height))?;
     let height = height.unwrap_or(p.block.height);
     Ok(outcome(
@@ -654,7 +660,12 @@ mod tests {
 
     fn world(network: &str) -> World {
         World {
-            relay: RelaySetup { network: network.into(), attestation: hex::encode(ATT), check_failed: None },
+            relay: RelaySetup {
+                network: network.into(),
+                attestation: hex::encode(ATT),
+                account: hex::encode(ME),
+                check_failed: None,
+            },
             blocks: TIP + 5,
         }
     }
@@ -715,9 +726,16 @@ mod tests {
         w.relay.attestation.clear();
         assert_eq!(code(&w, &ledger(fraud(), rich), &config("regtest")), "no_attestation");
         // No account.
+        let mut w = world("regtest");
+        w.relay.account.clear();
+        assert_eq!(code(&w, &ledger(fraud(), rich), &config("regtest")), "no_account");
+        w.relay.account = hex::encode([0; 32]);
+        assert_eq!(code(&w, &ledger(fraud(), rich), &config("regtest")), "no_account");
+        // Another role's account is not the relayer's.
         let mut c = config("regtest");
-        c.account.clear();
-        assert_eq!(code(&world("regtest"), &ledger(fraud(), rich), &c), "no_account");
+        c.accounts.curator = hex::encode([9; 32]);
+        c.accounts.oracle = hex::encode([8; 32]);
+        assert_eq!(status(&world("regtest"), &ledger(fraud(), rich), &c)["funder"], hex::encode(ME));
         // A locked wallet: LEZ answers nothing at all.
         let s = status(&world("regtest"), &Ledger::default(), &config("regtest"));
         assert_eq!(s["code"], "wallet_closed");
@@ -777,7 +795,12 @@ mod tests {
             Err("no evidence".into())
         }
         fn relay_setup(&self) -> Result<RelaySetup> {
-            Ok(RelaySetup { network: "regtest".into(), attestation: hex::encode(ATT), check_failed: None })
+            Ok(RelaySetup {
+                network: "regtest".into(),
+                attestation: hex::encode(ATT),
+                account: hex::encode(ME),
+                check_failed: None,
+            })
         }
         fn node_height(&self) -> Result<u64> {
             Ok(self.relay.borrow().chain.tip().height + 1)
@@ -1032,7 +1055,12 @@ mod tests {
             l
         };
         let world = |network: &str, blocks: u64| World {
-            relay: RelaySetup { network: network.into(), attestation: hex::encode(ATT), check_failed: None },
+            relay: RelaySetup {
+                network: network.into(),
+                attestation: hex::encode(ATT),
+                account: DEMO_ACCOUNT.into(),
+                check_failed: None,
+            },
             blocks,
         };
         let config = Config { network: "regtest".into(), account: DEMO_ACCOUNT.into(), ..Config::default() };

@@ -35,7 +35,7 @@ Item {
     // The markets this account curates first, then the others: a market it
     // does not curate shows as the program holds it, with every action greyed
     // out and why.
-    readonly property var choices: curatesNone ? [] : mine.concat(client.markets.filter(m => !Z.sameAccount(m.curator, client.account)))
+    readonly property var choices: curatesNone ? [] : mine.concat(client.markets.filter(m => !Z.sameAccount(m.curator, client.curatorAccount)))
     readonly property var market: choices.length > 0 ? choices[Math.min(picked, choices.length - 1)] : null
     // What the module says of the market (curate_view), for every page: null until its answer
     // is in, and while it is another market's. Declared after the pages, so it goes last.
@@ -45,8 +45,23 @@ Item {
     readonly property alias parametersPage: parametersPage
     readonly property alias balancesPage: balancesPage
 
+    AccountSelect {
+        id: roleBar
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: implicitHeight
+        objectName: "roleAccountBar"
+        client: root.client
+        role: "curator"
+        purpose: qsTr("It opens markets, locks their stake and approves their operators.")
+    }
+
     StackLayout {
-        anchors.fill: parent
+        anchors.top: roleBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         currentIndex: root.section
 
         CurateDashboardPage {

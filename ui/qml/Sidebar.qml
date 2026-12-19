@@ -138,7 +138,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.margins: Theme.spacing.small
             visible: !bar.app.navEnabled && bar.client.refreshedAt > 0
-            text: qsTr("Set up the bridge first: these open once Settings is saved and an account is chosen below.")
+            text: qsTr("Set up the bridge first: these open once Settings is saved.")
             color: Theme.palette.warning
             font.pixelSize: Theme.typography.secondaryText
             wrapMode: Text.Wrap
@@ -146,12 +146,29 @@ Rectangle {
 
         Item { Layout.fillHeight: true }
 
-        // Whose account, on which network: the account is chosen here.
-        AccountPicker {
-            objectName: "accountPicker"
+        // Which network. The accounts are not chosen here: each role selects its own at the top of
+        // its pages (AccountSelect), so there is one choice per role and none that competes with it.
+        ColumnLayout {
+            objectName: "accountsNote"
             Layout.fillWidth: true
             Layout.margins: Theme.spacing.small
-            client: bar.client
+            spacing: 2
+            LogosText {
+                objectName: "accountNetwork"
+                visible: bar.client.configured
+                text: qsTr("Monero %1").arg(bar.client.config.network || "")
+                color: Theme.palette.textTertiary
+                font.pixelSize: Theme.typography.secondaryText
+            }
+            LogosText {
+                objectName: "accountsHint"
+                Layout.fillWidth: true
+                visible: bar.client.configured
+                text: qsTr("Each role acts as its own LEZ account, selected at the top of its pages.")
+                color: Theme.palette.textTertiary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
         }
 
         NavButton {

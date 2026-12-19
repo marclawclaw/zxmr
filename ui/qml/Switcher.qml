@@ -38,9 +38,6 @@ Rectangle {
         anchors.topMargin: Theme.spacing.medium
         spacing: Theme.spacing.small
 
-        // The account picker's dialog, opened from the button below.
-        AccountPicker { id: topPicker; objectName: "topAccountPicker"; visible: false; client: bar.client }
-
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.spacing.small
@@ -54,17 +51,11 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.leftMargin: Theme.spacing.small
                 visible: bar.client.configured
-                text: Z.short(bar.client.account) + " · " + (bar.client.config.network || "")
+                text: qsTr("Monero %1").arg(bar.client.config.network || "")
                 color: Theme.palette.textTertiary
                 font.family: Theme.typography.mono
                 font.pixelSize: Theme.typography.secondaryText
                 elide: Text.ElideRight
-            }
-            LogosButton {
-                objectName: "topAccountChoose"
-                compact: true
-                text: bar.client.hasAccount ? qsTr("Account") : qsTr("Choose account")
-                onClicked: topPicker.open()
             }
             Item { Layout.fillWidth: true; visible: !bar.client.configured }
             LogosText {

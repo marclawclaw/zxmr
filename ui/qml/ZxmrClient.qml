@@ -129,13 +129,59 @@ QtObject {
     // The program's clock is milliseconds, as Date.now(). A fixture fixes it.
     property real now: fixtureMode && fixture.now ? fixture.now : Date.now()
 
-    readonly property string account: Z.hex(config.account || "")
     readonly property string attestationProgram: Z.hex(attestationConfig.attestation || "")
-    // An account is chosen when the config's is a real one: the all-zero account
-    // stands for "none yet" (the module needs one to save the rest of the
-    // settings; the account picker replaces it).
-    readonly property bool hasAccount: account !== "" && !/^0+$/.test(account)
-    readonly property bool configured: !!config.programId && hasAccount
+    // The bridge is set up when its program is known. Each role acts as an account of its own,
+    // chosen in the LEZ wallet on its page (zxmr_module's roles.rs); none is needed to read the bridge.
+    readonly property bool configured: !!config.programId
+
+    // ── The account of each role ────────────────────────────────────────
+
+    // zxmr_module's `role_accounts()`: `{ curator, operator, oracle, user }`, each `{ account (hex,
+    // "" for none), source ("chosen" | "shared" | "none") }`. `shared`: the role never chose one and
+    // acts as the config's old single account; `none`: its actions wait for a choice. The relayer's
+    // account is monero_attestation_module's own (`attestationConfig.account`).
+    property var roles: ({})
+    // Whether `role_accounts` has been read (a role's account is not "none" before it is).
+    property bool rolesRead: false
+    readonly property string curatorAccount: roleAccount("curator")
+    readonly property string operatorAccount: roleAccount("operator")
+    readonly property string oracleAccount: roleAccount("oracle")
+    readonly property string userAccount: roleAccount("user")
+    readonly property string relayerAccount: roleAccount("relayer")
+
+    function isRealAccount(a) { return a !== "" && !/^0+$/.test(a) }
+    function roleAccount(role) {
+        if (role === "relayer") {
+            const a = Z.hex(attestationConfig.account || "")
+            return isRealAccount(a) ? a : ""
+        }
+        const r = roles[role]
+        return r && r.account ? Z.hex(r.account) : ""
+    }
+    // "chosen", "shared" or "none".
+    function roleSource(role) {
+        if (role === "relayer") return roleAccount(role) !== "" ? "chosen" : "none"
+        const r = roles[role]
+        return r && r.source ? r.source : "none"
+    }
+    function hasRole(role) { return roleAccount(role) !== "" }
+    // Whose page it is, in words, for the reasons a greyed action carries.
+    function roleName(role) {
+        return role === "curator" ? qsTr("curator") : role === "operator" ? qsTr("operator") : role === "oracle" ? qsTr("oracle")
+             : role === "relayer" ? qsTr("relayer") : qsTr("depositor")
+    }
+    // Why `role`'s actions are greyed for want of an account, or "".
+    function roleReason(role) {
+        return hasRole(role) ? "" : qsTr("Select the %1's account in the LEZ wallet first: at the top of this page.").arg(roleName(role))
+    }
+    function readRoles(then) {
+        call("role_accounts", [], function (err, r) {
+            client.roles = err || !r ? ({}) : r
+            client.rolesRead = true
+            then()
+        })
+    }
+
     readonly property bool ready: configured && head !== null
 
     // Replies that come back after the view closed are dropped.
@@ -204,6 +250,11 @@ QtObject {
                                          ? JSON.stringify(client.fixture.walletApp.reservePick) : ""
         property string readingJson: client.fixtureMode && client.fixture.reading ? JSON.stringify(client.fixture.reading) : ""
         property string openLezJson: ""
+        property string accountSelectJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.accountSelect
+                                           ? JSON.stringify(client.fixture.walletApp.accountSelect) : ""
+        function selectAccount(role, network) { client.calling("zxmr_ui.selectAccount", [role, network]); accountSelectJson = JSON.stringify({ role: role, state: "asking" }) }
+        function pickAccount(ref) { client.calling("zxmr_ui.pickAccount", [ref]) }
+        function cancelAccountSelect() { client.calling("zxmr_ui.cancelAccountSelect", []); accountSelectJson = "" }
         property bool lezWalletOpen: client.fixtureMode && client.fixture.lezWalletOpen === true
         function openLezWallet() { client.calling("zxmr_ui.openLezWallet", []); openLezJson = JSON.stringify({ state: "asking", error: "" }) }
         function watchLezWallet(on) { client.calling("zxmr_ui.watchLezWallet", [on]) }
@@ -549,6 +600,7 @@ QtObject {
             if (v === undefined) return [qsTr("Fixture mode: %1.%2 is not called.").arg(module).arg(method), null]
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
+        if (method === "role_accounts" || method === "account_change" || method === "choose_account") return roleFixtureReply(method, args)
         if (method.indexOf("curate_") === 0 || method === "operate_view") return curateFixtureReply(method, args)
         if (method.indexOf("headers_") === 0) return headersFixtureReply(method, args)
         const calls = fixture.calls || {}
@@ -571,8 +623,9 @@ QtObject {
         }
         // The feeds are the chain's; which one this account posts (`mine`, and what it keeps fresh) is its own.
         if (method === "oracle_status" && calls.oracle_status && calls.oracle_status.feeds) {
-            const st = Object.assign({}, calls.oracle_status, { account: account })
-            st.feeds = calls.oracle_status.feeds.map(f => Z.hex(f.source) === account ? Object.assign({}, f, { mine: true })
+            const poster = Z.hex((roleFixtureReply("role_accounts", [])[1].oracle || {}).account || "")
+            const st = Object.assign({}, calls.oracle_status, { account: poster })
+            st.feeds = calls.oracle_status.feeds.map(f => Z.hex(f.source) === poster ? Object.assign({}, f, { mine: true })
                 : Object.assign({}, f, { mine: false, keepFresh: false, configuredPrice: null }))
             return [null, st]
         }
@@ -589,6 +642,34 @@ QtObject {
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
         return [qsTr("Fixture mode: zxmr_module.%1 is not called.").arg(method), null]
+    }
+
+    // The roles' accounts in a fixture: `calls.role_accounts` if it has them, else every role acts as
+    // `get_config`'s account (as a module whose config holds only `account` does). A change is
+    // allowed unless `calls.account_change` says otherwise (by role), and `choose_account` keeps it.
+    property var fixtureRoles: ({})
+    function roleFixtureReply(method, args) {
+        const calls = fixture.calls || {}
+        const base = calls.get_config || {}
+        const real = a => a && !/^0*$/.test(a)
+        const rolesNow = function () {
+            if (calls.role_accounts) return Object.assign({}, calls.role_accounts, fixtureRoles)
+            const out = ({})
+            for (const r of ["curator", "operator", "oracle", "user"]) {
+                const own = (base.accounts || {})[r]
+                out[r] = fixtureRoles[r] ? fixtureRoles[r]
+                       : real(own) ? { account: own, source: "chosen" }
+                       : real(base.account) ? { account: base.account, source: "shared" } : { account: "", source: "none" }
+            }
+            return out
+        }
+        if (method === "role_accounts") return [null, rolesNow()]
+        const change = Object.assign({ role: args[0], from: (rolesNow()[args[0]] || {}).account || "", to: args[1], ok: true, refusal: "", warnings: [] },
+                                     (calls.account_change || {})[args[0]] || {})
+        if (method === "account_change") return [null, change]
+        if (!change.ok) return [change.refusal, null]
+        if (args[0] !== "relayer") fixtureRoles[args[0]] = { account: args[1], source: "chosen" }
+        return [null, { change: change, roles: rolesNow() }]
     }
 
     // A fixture's jobs. A call listed in `fixture.calls.jobs` (by method) answers with a job
@@ -637,7 +718,7 @@ QtObject {
         if (had) readCurateMeta()
     }
     // The context every one of those calls takes with its question.
-    readonly property var curateEnv: ({ now: now, names: names, meta: tokenMeta, oracle: oracle, account: account, network: config.network || "" })
+    readonly property var curateEnv: ({ now: now, names: names, meta: tokenMeta, oracle: oracle, account: curatorAccount, network: config.network || "" })
 
     // A fixture's answers to curate_*: `fixture.curateCalls` holds them, made by
     // the module's own code from the fixture's records (module/rust-lib's
@@ -698,12 +779,14 @@ QtObject {
             if (err) { finish(err); return }
             client.config = cfg || {}
             if (!configured) { client.head = null; finish(""); return }
-            call("state", [], function (err2, st) {
-                // Not set up: the attestation is still read, for Relay.
-                if (err2 && Z.setupCode(err2) !== "") { readAttestation(function () { finish(err2) }); return }
-                if (err2) { finish(err2); return }
-                client.head = st
-                readAttestation(readRecords)
+            readRoles(function () {
+                call("state", [], function (err2, st) {
+                    // Not set up: the attestation is still read, for Relay.
+                    if (err2 && Z.setupCode(err2) !== "") { readAttestation(function () { finish(err2) }); return }
+                    if (err2) { finish(err2); return }
+                    client.head = st
+                    readAttestation(readRecords)
+                })
             })
         })
     }
@@ -1027,6 +1110,7 @@ QtObject {
         client.tokens = ({})
         client.tokensError = ""
         client.collaterals = ({})
+        client.curatorCollaterals = ({})
         client.oracle = null
         client.oracleError = ""
         client.automation = null
@@ -1085,27 +1169,37 @@ QtObject {
         }
     }
 
-    // Each listed collateral of each market: this account's balance of it
-    // and the market's escrow. A collateral that cannot be read is left out.
+    // Each listed collateral of each market: the operator's balance of it (`collaterals`, for the
+    // Operate pages), the curator's (`curatorCollaterals`, for the wizard's stake) and the market's
+    // escrow. A collateral that cannot be read is left out; a role with no account reads none.
+    property var curatorCollaterals: ({})
     function readCollaterals() {
-        const found = ({})
+        const found = ({}), foundCurator = ({})
         const wanted = []
         for (const m of markets)
             (m.collaterals || []).forEach((c, i) => { if (!c.retired) wanted.push([Z.num(m.id), i]) })
-        let left = wanted.length
-        if (left === 0) { client.collaterals = found; readOperatorWallet(); return }
+        const op = operatorAccount, cur = curatorAccount
+        const askOperator = op !== "", askCurator = cur !== "" && cur !== op
+        let left = wanted.length * ((askOperator ? 1 : 0) + (askCurator ? 1 : 0))
+        const done = function () {
+            client.collaterals = found
+            client.curatorCollaterals = op === cur ? found : foundCurator
+            readOperatorWallet()
+        }
+        if (left === 0) { done(); return }
         for (const w of wanted) {
-            call("collateral", [w[0], w[1], ""], function (err, c) {
+            if (askOperator) call("collateral", [w[0], w[1], op], function (err, c) {
                 if (!err && c) found[w[0] + "/" + w[1]] = c
-                if (--left === 0) {
-                    client.collaterals = found
-                    readOperatorWallet()
-                }
+                if (--left === 0) done()
+            })
+            if (askCurator) call("collateral", [w[0], w[1], cur], function (err, c) {
+                if (!err && c) foundCurator[w[0] + "/" + w[1]] = c
+                if (--left === 0) done()
             })
         }
     }
 
-    // This account's balance of collateral `index` of `market`, for reading
+    // The operator's balance of collateral `index` of `market`, for reading
     // ("" if not read).
     function balanceOf(market, index) {
         const c = market ? collaterals[Z.num(market.id) + "/" + Z.num(index)] : null
@@ -1362,8 +1456,11 @@ QtObject {
         return Z.vaultsOf(id, vaults)
     }
 
+    // The records `field` names the account of the role that field belongs to (curator, operator or
+    // the depositor, `user`): the ones that are this app's, as the role it is acting as.
     function mine(records, field) {
-        return records.filter(r => Z.sameAccount(r[field], account))
+        const me = field === "curator" ? curatorAccount : field === "operator" ? operatorAccount : userAccount
+        return records.filter(r => Z.sameAccount(r[field], me))
     }
 
     function nameOf(acct) {
@@ -1409,7 +1506,8 @@ QtObject {
     // `cfg` is zxmr_module's config; `attestation` (hex, or empty) the
     // attestation program monero_attestation_module relays to and reads,
     // stored in that module's config with the same network. Its relaying
-    // account is kept, or is yours if it has none. `attestationImageId`, if
+    // account is kept, or none (the all-zero account) if it has none: the relayer
+    // selects it on Relay. `attestationImageId`, if
     // given, is the devnet build that module checks the attestation
     // against (empty: the reviewed build it ships).
     function configure(cfg, attestation, done, attestationImageId) {
@@ -1420,7 +1518,7 @@ QtObject {
             // are kept.
             const att = Object.assign({}, attestationConfig, {
                 network: cfg.network,
-                account: attestationConfig.account || cfg.account,
+                account: attestationConfig.account || noAccount,
                 attestation: attestation
             })
             if (attestationImageId !== undefined) att.expectedImageId = attestationImageId
@@ -1521,12 +1619,77 @@ QtObject {
         })
     }
 
-    // Act as `id` from now on: zxmr_module's config with the account changed
-    // and everything else kept.
-    function chooseAccount(id, done) {
-        call("configure", [JSON.stringify(Object.assign({}, config, { account: Z.hex(id), network: config.network || "regtest" }))], function (err) {
-            if (!err) refresh()
-            done(err || "")
+    // ── Selecting an account for a role ─────────────────────────────────
+
+    // The backend's selection (zxmr_ui.rep: accountSelectJson), in the shape of the draft LIP's
+    // `lez.accounts.select`: `{ role, state: "asking" | "choosing" | "ok" | "cancelled" | "failed",
+    // request, accounts: [{ ref, kind, label }], account (hex, once picked), ref, error }`.
+    readonly property var accountSelect: Z.parseOr(backend && backendReady ? backend.accountSelectJson : "", null)
+    // The role being chosen for ("" when none): its page's dialog is open meanwhile.
+    property string selectingRole: ""
+    // What choosing the account picked would do (zxmr_module's account_change): `{ role, from, to,
+    // ok, refusal, warnings }`. `ok` with warnings waits for the person's "Change anyway"; without
+    // them the change is made at once. A refusal says why not and nothing is changed.
+    property var roleChange: null
+    property string roleChangeError: ""
+    property bool roleChanging: false
+
+    // Start choosing the account `role` (curator, operator, oracle, user or relayer) acts as: the
+    // LEZ wallet's public accounts are listed, nothing preselected.
+    function selectAccount(role) {
+        selectingRole = role
+        roleChange = null
+        roleChangeError = ""
+        roleChanging = false
+        calling("select_account", [role])
+        if (backend && backendReady) backend.selectAccount(role, config.network || "")
+        else roleChangeError = bridged ? qsTr("The app is not connected to your node yet: try again in a moment.")
+                                       : qsTr("This view is not running in Basecamp: there is no wallet to ask.")
+    }
+    // The person picked one of the accounts listed (`ref`); what it would do is asked next.
+    function pickAccount(ref) {
+        roleChange = null
+        roleChangeError = ""
+        if (backend && backendReady) backend.pickAccount(ref)
+    }
+    function cancelSelect() {
+        selectingRole = ""
+        roleChange = null
+        roleChangeError = ""
+        roleChanging = false
+        if (backend && backendReady) backend.cancelAccountSelect()
+    }
+    onAccountSelectChanged: {
+        const s = accountSelect
+        if (selectingRole === "" || !s || s.role !== selectingRole || s.state !== "ok" || !s.account || roleChanging || roleChange !== null) return
+        previewChange(s.account)
+    }
+    function previewChange(account) {
+        const role = selectingRole
+        roleChanging = true
+        const life = client.life
+        call("account_change", [role, account], function (err, c) {
+            if (!life.alive || selectingRole !== role) return
+            roleChanging = false
+            if (err) { roleChangeError = err; return }
+            roleChange = c
+            if (c && c.ok && (c.warnings || []).length === 0) applyChange()
+        })
+    }
+    // Make the change `roleChange` describes (it was allowed; its warnings were seen).
+    function applyChange() {
+        if (!roleChange || !roleChange.ok || roleChanging && roleChangeError !== "") return
+        const role = roleChange.role, to = roleChange.to
+        roleChanging = true
+        const life = client.life
+        call("choose_account", [role, to], function (err) {
+            if (!life.alive) return
+            roleChanging = false
+            if (err) { roleChangeError = err; return }
+            selectingRole = ""
+            roleChange = null
+            if (backend && backendReady) backend.cancelAccountSelect()
+            refresh()
         })
     }
 
