@@ -3,6 +3,7 @@
 #include <functional>
 #include <map>
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QElapsedTimer>
 #include <QString>
