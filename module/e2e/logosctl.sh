@@ -562,6 +562,7 @@ EOF
   check "the native vault waits for the curator's approval" "$waiting" \
     "r['vaults']['$VAULT2']['stage'] == 'waiting' and r['vaults']['$VAULT2']['close']['reason'] == ''"
   zxmr submit "str:{\"op\":\"close_vault\",\"vault\":$VAULT2}" > /dev/null
+  CLOSED2=$VAULT2 # its record stays, closed
   check "closed at once: its collateral is out of the native escrow" "$(zxmr collateral 2 0 str:)" "int(r['escrowBalance']) == $before"
   vault2=$(zxmr register_vault 2 0 "$RESERVE2" "str:$NATIVE_COLLATERAL" 'str:{"bond_bps":100,"operator_fee_bps":0}' "$PW")
   check "the same reserve registers again after closing" "$vault2" '"id" in r'
@@ -680,8 +681,8 @@ if [ "$LEZ" = 1 ]; then
 
   log "zxmr_module: lists and the token"
   records=$(zxmr records)
-  check "records list the markets and the vaults" "$records" "[m['id'] for m in r['market']] == [1, 2] and [v['id'] for v in r['vault']] == [$VAULT, $VAULT2]"
-  check "list vault" "$(zxmr list vault)" "[v['id'] for v in r] == [$VAULT, $VAULT2] and r[0]['reserve_address'] == '$RESERVE' and r[0]['operator'] == '$ME' and r[1]['reserve_address'] == '$RESERVE2'"
+  check "records list the markets and the vaults" "$records" "[m['id'] for m in r['market']] == [1, 2] and [v['id'] for v in r['vault']] == [$VAULT, $CLOSED2, $VAULT2]"
+  check "list vault" "$(zxmr list vault)" "[v['id'] for v in r] == [$VAULT, $CLOSED2, $VAULT2] and r[0]['reserve_address'] == '$RESERVE' and r[0]['operator'] == '$ME' and r[1]['status'] == 'Closed' and int(r[1]['collateral']) == 0 and r[2]['reserve_address'] == '$RESERVE2'"
   check "the depositor holds 1 zXMR-2" "$(zxmr token 2 str:)" "r['holdingExists'] and r['balance'] == '1000000000000' and r['name'] == 'zXMR market 2'"
   check "market 1's token collateral: the payer's holding and the escrow's" "$(zxmr collateral 1 0 str:)" \
     "r['asset'] == {'kind': 'token', 'definition': '$(get "$setup" 'r["collateral"]')'} and r['holding'] == '$(get "$setup" 'r["collateralHolding"]')' and int(r['escrowBalance']) > 0"
