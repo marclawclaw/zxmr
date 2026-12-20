@@ -254,6 +254,9 @@ pub enum Instruction {
     SweepLiquidated {
         vault: VaultId,
     },
+    AnnounceSettlement {
+        vault: VaultId,
+    },
 }
 
 /// What an instruction returned, besides its effects.
@@ -534,6 +537,7 @@ impl Program {
             }
             I::LiquidateUndercollateralized { vault } => out(b.liquidate_undercollateralized(ctx, vault)?),
             I::LiquidateExited { vault } => out(b.liquidate_exited(ctx, vault)?),
+            I::AnnounceSettlement { vault } => out(b.announce_settlement(ctx, vault)?),
             I::SettleExit { vault } => out(b.settle_exit(ctx, vault)?),
             I::RedeemLiquidated { vault, amount } => out(b.redeem_liquidated(ctx, vault, amount)?),
             I::SweepLiquidated { vault } => out(b.sweep_liquidated(ctx, vault)?),
@@ -604,6 +608,7 @@ impl Bridge {
             | I::FlagUndercollateralized { vault, .. }
             | I::LiquidateUndercollateralized { vault, .. }
             | I::LiquidateExited { vault, .. }
+            | I::AnnounceSettlement { vault, .. }
             | I::SettleExit { vault, .. }
             | I::RedeemLiquidated { vault, .. }
             | I::SweepLiquidated { vault, .. } => of_vault(*vault)?,

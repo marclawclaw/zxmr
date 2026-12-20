@@ -43,8 +43,9 @@
 //!   ([`Bridge::slash`], [`Bridge::slash_handover`]), under-collateralised
 //!   (flagged with [`Bridge::flag_undercollateralized`], then
 //!   [`Bridge::liquidate_undercollateralized`]), winding down and late
-//!   ([`Bridge::liquidate_exited`]) or settled by its leaving or removed
-//!   operator ([`Bridge::settle_exit`]), topped up from its share of the
+//!   ([`Bridge::liquidate_exited`]) or settled because its leaving or
+//!   removed operator announced it ([`Bridge::announce_settlement`],
+//!   [`Bridge::settle_exit`]), topped up from its share of the
 //!   market's stake if it falls short, is shared pro rata among its obligations
 //!   ([`Bridge::redeem_liquidated`] and the default claims), and the rest is
 //!   swept ([`Bridge::sweep_liquidated`]).

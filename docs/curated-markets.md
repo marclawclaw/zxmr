@@ -395,7 +395,7 @@ stateDiagram-v2
     Waiting --> Closed: close_vault, at once, all the collateral back
     Active --> Exiting: leave, or remove_operator
     Exiting --> Closed: close_vault, once it owes nothing
-    Exiting --> Liquidated: liquidate_exited after the deadline,<br/>or settle_exit before it
+    Exiting --> Liquidated: liquidate_exited after the deadline,<br/>or settle_exit once announced
     Active --> Liquidated: slash, slash_handover, or under-collateralised
     Exiting --> Liquidated: slash, slash_handover, or under-collateralised
     Liquidated --> Finished: sweep_liquidated, once all is settled
@@ -508,14 +508,16 @@ handovers in progress, no open spend report), its operator closes it:
 
 ### When the deadline passes
 
-Until its deadline, a leaving or removed operator may call `settle_exit`:
-everything it owes is paid in collateral at the price, with no penalty, and it
+A leaving or removed operator may announce that it settles
+(`announce_settlement`), and anyone then calls `settle_exit`: everything it owes is paid in collateral at the price, with no penalty, and it
 keeps its reserve's XMR. This makes an exit neutral for an operator that
 accepts it, which matters when the other routes are blocked: a curator could
 otherwise lower every other cap, so nobody can accept a handover, and wait to
 collect the removal penalty on zXMR it holds.
 
-Settling needs a price set after the vault started to wind down. Spends of the
+The price is one observed more than an hour after the announcement, so the
+operator does not know it when it commits, and any holder may settle at the
+first such price rather than let the operator wait for a better one. Spends of the
 reserve can still be reported for `max_chain_lag` plus `payment_grace` after a
 settlement, or any other liquidation at a capped rate, and nothing is paid out
 before that: an operator cannot steal the reserve and settle before the spend
@@ -562,7 +564,7 @@ liquidation into a theft liquidation, with no cap.
   and allows one open vault per market; it needs no approval, but the vault
   takes deposits only once its operator is approved, and until then
   `close_vault` returns all its collateral at once;
-  `leave`, `close_vault`, `settle_exit`; `request_handover`, `accept_handover`,
+  `leave`, `close_vault`, `announce_settlement`; `settle_exit` (anyone); `request_handover`, `accept_handover`,
   `cancel_handover`, `register_handover_key_image`, with
   `OutputUse::Handover(id)` in `justify_spend` (or
   `SpendOutputUse::Handover(id)` in `claim_spend_output`, when the

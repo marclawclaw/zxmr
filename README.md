@@ -206,8 +206,9 @@ operator, before or after:
   later does not apply to its vault. Holders redeem against it, it buys zXMR
   back and redeems it, or it hands its obligations over to another vault of
   the market. Once it owes nothing, it closes the vault and takes its
-  collateral back. It may instead settle with `settle_exit` once the
-  price has been set again:
+  collateral back. It may instead announce that it settles
+  (`announce_settlement`), and anyone then settles it with `settle_exit` at a
+  price set more than an hour later, so it does not pick the price:
   holders are paid in collateral at the price, with no penalty, and it keeps
   its reserve's XMR, which it leaves alone for a few hours more: spends can
   still be reported for a while after any settlement or liquidation, and
@@ -391,7 +392,7 @@ flowchart TD
     S["slash or slash_handover:<br/>an unjustified spend or an unregistered handover"] --> LT["Liquidated for theft<br/>rate: collateral left / obligations"]
     F["flag_undercollateralized, then after liquidation_delay<br/>liquidate_undercollateralized: still below the liquidation ratio"] --> LU["Liquidated, under-collateralised<br/>rate capped at price + penalty"]
     RM["liquidate_exited:<br/>exit deadline passed"] --> LR["Liquidated after its exit deadline<br/>rate capped at price + penalty + removal penalty"]
-    SR["settle_exit:<br/>the leaving or removed operator settles"] --> LS["Settled<br/>rate capped at price"]
+    SR["announce_settlement, then settle_exit:<br/>the leaving or removed operator settles at a later price"] --> LS["Settled<br/>rate capped at price"]
     LU -.->|an open report ends in a slash| LT
     LR -.->|an open report ends in a slash| LT
     LS -.->|an open report ends in a slash| LT

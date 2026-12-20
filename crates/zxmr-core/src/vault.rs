@@ -221,8 +221,8 @@ impl Bridge {
     /// for it as they are now, so a curator's change executed later, even
     /// one already proposed, does not reach it. Like a removed vault it must
     /// owe nothing within `removal_notice`: holders redeem, the operator
-    /// hands its obligations over, or settles them at the price with
-    /// [`Bridge::settle_exit`]; otherwise anyone may liquidate it with
+    /// hands its obligations over, or announces that it settles them with
+    /// [`Bridge::announce_settlement`]; otherwise anyone may liquidate it with
     /// [`Bridge::liquidate_exited`]. Its operator closes it with
     /// [`Bridge::close_vault`] once it owes nothing.
     pub fn leave(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
@@ -233,7 +233,7 @@ impl Bridge {
         let params = self.market_ref(v.market)?.params.clone();
         let deadline = ctx.now.saturating_add(params.removal_notice);
         let v = self.vaults.get_mut(&vault).expect("checked");
-        v.exit = Some(Exit { kind: ExitKind::Leaving, deadline, params });
+        v.exit = Some(Exit { kind: ExitKind::Leaving, deadline, params, settling: None });
         v.accepting_deposits = false;
         Ok(done(()))
     }

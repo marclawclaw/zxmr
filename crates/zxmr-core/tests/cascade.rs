@@ -221,7 +221,7 @@ fn leaving_freezes_the_rules_against_a_timelocked_change() {
     assert_eq!(w.run(CURATOR, |b, ctx, _| b.claim_redemption_default(ctx, rid)), Ok(132_000_000));
 
     // The operator settles the rest at the price, with no penalty.
-    w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
+    w.settle_exit(vault);
     w.await_payouts();
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)), Ok(3_000_000_000));
     w.check_books();

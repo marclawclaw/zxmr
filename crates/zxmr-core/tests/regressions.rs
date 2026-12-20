@@ -164,7 +164,7 @@ fn an_open_theft_report_turns_a_capped_liquidation_into_a_slash() {
     w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &theft.evidence, &proof)).unwrap();
     w.advance(DAY / 2 + 1);
     w.set_price(PRICE);
-    w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
+    w.settle_exit(vault);
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)), Err(Error::OpenChallenge));
     assert_eq!(w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)), Err(Error::ObligationsOutstanding));
     w.advance(DAY);
@@ -338,12 +338,8 @@ fn a_removed_operator_settles_without_penalty() {
     let (vault, market) = (w.vault, w.market);
     w.deposit(CURATOR, 10 * XMR);
     w.run(CURATOR, |b, ctx, _| b.remove_operator(ctx, market, acct(OPERATOR))).unwrap();
-    assert_eq!(w.run(WATCHER, |b, ctx, _| b.settle_exit(ctx, vault)), Err(Error::Unauthorized));
-    // Not at a price known before the vault started to wind down.
-    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)), Err(Error::StalePrice));
-    w.advance(1);
-    w.set_price(PRICE);
-    w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.announce_settlement(ctx, vault)), Err(Error::Unauthorized));
+    w.settle_exit(vault);
     assert_eq!(w.bridge.vault(vault).unwrap().liquidation().unwrap().reason, LiquidationReason::Settled);
     w.await_payouts();
     // 10 XMR worth 3,000 units are paid 3,000.
@@ -351,6 +347,54 @@ fn a_removed_operator_settles_without_penalty() {
     let operator = w.balance(OPERATOR);
     w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();
     assert_eq!(w.balance(OPERATOR) - operator, COLLATERAL - 3_000_000_000);
+    w.check_books();
+}
+
+/// An operator commits to settling before the price is known, cannot take it
+/// back, and cannot hold out for a better one: anyone settles at the first
+/// price that counts.
+#[test]
+fn an_operator_does_not_pick_the_price_it_settles_at() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let hour = 30 * 120;
+    w.deposit(ALICE, 2 * XMR);
+    let announce = |w: &mut World| w.run(OPERATOR, |b, ctx, _| b.announce_settlement(ctx, vault));
+    let settle = |w: &mut World, who| w.run(who, |b, ctx, _| b.settle_exit(ctx, vault));
+    assert_eq!(announce(&mut w), Err(Error::WrongStatus));
+    w.run(OPERATOR, |b, ctx, _| b.leave(ctx, vault)).unwrap();
+    assert_eq!(settle(&mut w, OPERATOR), Err(Error::WrongStatus), "not announced");
+    announce(&mut w).unwrap();
+    assert_eq!(announce(&mut w), Err(Error::WrongStatus));
+    // A price the operator could have known, its clock trailing an hour.
+    w.advance(hour);
+    w.set_price(PRICE / 2);
+    assert_eq!(settle(&mut w, OPERATOR), Err(Error::StalePrice));
+    w.advance(1);
+    assert_eq!(settle(&mut w, OPERATOR), Err(Error::StalePrice));
+    // XMR rallied: the operator would wait, Alice does not.
+    w.set_price(2 * PRICE);
+    settle(&mut w, ALICE).unwrap();
+    assert_eq!(w.bridge.vault(vault).unwrap().liquidation().unwrap().cap_per_xmr, Some(2 * PRICE));
+    w.await_payouts();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)), Ok(4 * PRICE));
+    w.check_books();
+}
+
+/// An announced settlement outlasts the exit's deadline: a feed that is
+/// late does not cost the operator the removal penalty.
+#[test]
+fn an_announced_settlement_is_not_liquidated_at_the_deadline() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 2 * XMR);
+    w.run(OPERATOR, |b, ctx, _| b.leave(ctx, vault)).unwrap();
+    w.advance(w.params().removal_notice);
+    w.run(OPERATOR, |b, ctx, _| b.announce_settlement(ctx, vault)).unwrap();
+    w.advance(30 * 120 + 1);
+    w.set_price(PRICE);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.liquidate_exited(ctx, vault)), Err(Error::WrongStatus));
+    w.run(WATCHER, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
     w.check_books();
 }
 
@@ -362,9 +406,7 @@ fn steal_and_settle(w: &mut World) -> SimTx {
     let thief = SimWallet::random(&mut w.rng);
     let theft = SimTxBuilder::new().spend(ki).pay(thief.address(), 2 * XMR - FEE).fee(FEE).build(&mut w.rng);
     w.run(OPERATOR, |b, ctx, _| b.leave(ctx, vault)).unwrap();
-    w.advance(1);
-    w.set_price(PRICE);
-    w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
+    w.settle_exit(vault);
     theft
 }
 

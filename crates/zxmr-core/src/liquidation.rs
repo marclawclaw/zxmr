@@ -9,6 +9,11 @@ use crate::{
     Piconero, Time, Vault, VaultId, VaultStatus,
 };
 
+/// How much later than the announcement of a settlement its price must have
+/// been observed, in Monero blocks' time: an hour, as far as the time a
+/// sender states may trail the clock.
+pub const SETTLEMENT_DELAY_BLOCKS: u64 = 30;
+
 impl Bridge {
     /// The stake to draw from the vault's market if `collateral` is worth
     /// less than what the vault owes, at the current prices: the shortfall,
@@ -236,11 +241,17 @@ impl Bridge {
     /// the removal penalty per XMR, under the rules frozen when it started to
     /// wind down. Refused while a handover paid to it is past its key image
     /// deadline.
+    ///
+    /// A vault whose operator announced its settlement is settled instead, by
+    /// anyone ([`Bridge::settle_exit`]): both wait for a fresh price.
     pub fn liquidate_exited(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
         self.check_no_slash_pending(vault, ctx.now)?;
         let v = self.active_vault(vault)?;
-        let deadline = v.exit.as_ref().ok_or(Error::WrongStatus)?.deadline;
-        self.check_deadline(ctx, v, deadline)?;
+        let exit = v.exit.as_ref().ok_or(Error::WrongStatus)?;
+        if exit.settling.is_some() {
+            return Err(Error::WrongStatus);
+        }
+        self.check_deadline(ctx, v, exit.deadline)?;
         if v.liable() == 0 {
             return Err(Error::WrongStatus);
         }
@@ -252,10 +263,10 @@ impl Bridge {
         Ok(Outcome { value: (), effects: vec![] })
     }
 
-    /// Settle a vault winding down before its deadline (its operator only):
-    /// what it owes is paid in collateral at the current price, with no
-    /// penalty, and the operator keeps its reserve's XMR and gets the rest of
-    /// its collateral back once everything is settled.
+    /// Announce that a vault winding down settles what it owes at the price
+    /// (its operator only), as [`Bridge::settle_exit`] then does: in
+    /// collateral, with no penalty. It cannot be taken back or repeated, and
+    /// the price is one not known yet, so the operator does not pick it.
     ///
     /// This is how an operator leaves a market whose holders keep their
     /// zXMR, or whose curator is about to change its rules: [`Bridge::leave`]
@@ -265,20 +276,42 @@ impl Bridge {
     /// every handover by lowering the other caps, and collect the penalty
     /// itself.
     ///
-    /// The price must have been set after the vault started to wind down
-    /// (`StalePrice` otherwise), so nobody leaves to settle at a price it
-    /// already knows. Spends of the reserve may be reported for a while after
-    /// this ([`Bridge::reports_open`]): the operator leaves it alone until
-    /// then, or it is slashed.
-    pub fn settle_exit(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
-        self.check_no_slash_pending(vault, ctx.now)?;
+    /// Until it is settled the vault operates as before: holders may redeem,
+    /// and it answers for its reserve.
+    pub fn announce_settlement(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
         let v = self.operated(ctx, vault)?;
         let exit = v.exit.as_ref().ok_or(Error::WrongStatus)?;
+        if exit.settling.is_some() || v.liable() == 0 {
+            return Err(Error::WrongStatus);
+        }
+        self.vaults.get_mut(&vault).expect("checked").exit.as_mut().expect("checked").settling = Some(ctx.now);
+        Ok(Outcome { value: (), effects: vec![] })
+    }
+
+    /// Settle a vault whose operator announced it
+    /// ([`Bridge::announce_settlement`]; anyone may call): what it owes is
+    /// paid in collateral at the current price, with no penalty, and the
+    /// operator keeps its reserve's XMR and gets the rest of its collateral
+    /// back once everything is settled.
+    ///
+    /// The price must have been observed more than [`SETTLEMENT_DELAY_BLOCKS`]
+    /// after the announcement (`StalePrice` otherwise): a sender's clock may trail by as
+    /// much, so an earlier one could have been known. Anyone may call, so
+    /// that the operator cannot wait for a price it likes while holders would
+    /// take the one there is.
+    ///
+    /// Spends of the reserve may be reported for a while after this
+    /// ([`Bridge::reports_open`]): the operator leaves it alone until then,
+    /// or it is slashed.
+    pub fn settle_exit(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
+        self.check_no_slash_pending(vault, ctx.now)?;
+        let v = self.active_vault(vault)?;
+        let announced = v.exit.as_ref().and_then(|e| e.settling).ok_or(Error::WrongStatus)?;
         if v.liable() == 0 {
             return Err(Error::WrongStatus);
         }
-        let started = exit.deadline.saturating_sub(exit.params.removal_notice);
-        if self.last_vault_price(v)?.1 <= started {
+        let delay = SETTLEMENT_DELAY_BLOCKS.saturating_mul(self.market_ref(v.market)?.source.block_time);
+        if self.last_vault_price(v)?.1 <= announced.saturating_add(delay) {
             return Err(Error::StalePrice);
         }
         let cap = self.vault_price(v, ctx.now)?;

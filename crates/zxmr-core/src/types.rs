@@ -442,6 +442,9 @@ pub struct Exit {
     /// applied to the vault reads these: a curator's change executed later
     /// does not reach it.
     pub params: crate::MarketParams,
+    /// When its operator announced that it settles what the vault owes at a
+    /// later price ([`crate::Bridge::announce_settlement`]).
+    pub settling: Option<Time>,
 }
 
 /// Why a vault was liquidated.

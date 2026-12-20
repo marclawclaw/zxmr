@@ -256,6 +256,15 @@ impl World {
         self.now += dt;
     }
 
+    /// Have `OPERATOR` announce that its vault, winding down, settles, and
+    /// settle it at the first price that counts: `PRICE` again.
+    pub fn settle_exit(&mut self, vault: VaultId) {
+        self.run(OPERATOR, |b, ctx, _| b.announce_settlement(ctx, vault)).unwrap();
+        self.advance(30 * 120 + 1);
+        self.set_price(PRICE);
+        self.run(WATCHER, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
+    }
+
     /// Wait until a vault just liquidated at a capped rate pays out: no more
     /// spends of its reserve can be reported. Prices are not refreshed.
     pub fn await_payouts(&mut self) {

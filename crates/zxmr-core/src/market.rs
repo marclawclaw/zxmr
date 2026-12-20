@@ -238,6 +238,7 @@ impl Bridge {
             kind: ExitKind::Removed,
             deadline: ctx.now.saturating_add(m.params.removal_notice),
             params: m.params.clone(),
+            settling: None,
         };
         let vault = self.operator_vault(market, &operator);
         if !m.approvals.contains_key(&operator) && vault.is_none() {

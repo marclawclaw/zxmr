@@ -248,7 +248,7 @@ The numbered steps are the normal lifecycle. Each names the messages it uses (de
 7. **Liquidation and settlement.** After a slash, an under-collateralisation, a missed exit deadline or an operator's `SettleExit`, the vault's collateral
    (topped up by its share of the stake if short) pays every obligation at one fixed rate through `RedeemLiquidated` and the default claims; `SweepLiquidated` pays the rest out.
 8. **Exit.** The operator (`Leave`) or the curator (`RemoveOperator`) starts the wind-down; the vault takes no deposits; it redeems, hands over (`RequestHandover`, `AcceptHandover`),
-   settles (`SettleExit`) or is liquidated (`LiquidateExited`); when it owes nothing the operator sends `CloseVault`.
+   settles (`AnnounceSettlement`, then `SettleExit`) or is liquidated (`LiquidateExited`); when it owes nothing the operator sends `CloseVault`.
 
 ```mermaid
 sequenceDiagram
@@ -674,6 +674,7 @@ stateDiagram-v2
     Active --> Exiting: Leave or RemoveOperator
     Active --> Liquidated: Slash, SlashHandover, LiquidateUndercollateralized
     Exiting --> Liquidated: Slash, SlashHandover, LiquidateUndercollateralized, LiquidateExited, SettleExit
+    Exiting --> Exiting: AnnounceSettlement
     Active --> Closed: CloseVault, owing nothing
     Exiting --> Closed: CloseVault, owing nothing
     Liquidated --> Finished: SweepLiquidated, all settled
@@ -697,13 +698,21 @@ There is no delay: a vault that waits for approval has issued nothing, so its op
 A handover that was requested but not accepted sets nothing aside and does not block closing; its bond is returned to the old operator when anyone cancels it.
 Value flow: all collateral from escrow to the operator.
 
+#### `AnnounceSettlement { vault }`
+Operator of an Active exiting vault that owes something and has not announced it yet (`WrongStatus` otherwise). Records `settling = now` in the vault's `Exit`. No value flow.
+It is the way out when holders keep their zXMR and no vault can accept a handover.
+It cannot be taken back. Until it is settled the vault operates as any exiting vault, and it can no longer be liquidated for its exit deadline (`LiquidateExited`): anyone settles it instead.
+It has no deadline in the implementation: it may be sent after the exit deadline until someone liquidates (see Appendix A).
+
 #### `SettleExit { vault }`
-Operator of an Active exiting vault that owes something (`WrongStatus` otherwise); refused while a paid handover to it is past its key image deadline (`SlashPending`).
-It requires a fresh price, set after the vault started to wind down (`StalePrice`): the operator commits to leaving before it knows the price. The vault is liquidated with reason `Settled` and a rate capped at the price with **no penalty**: see [Liquidation](#liquidation).
+Anyone, on an Active vault whose operator announced its settlement and that still owes something (`WrongStatus` otherwise); refused while a paid handover to it is past its key image deadline (`SlashPending`).
+It requires a fresh price, observed more than `SETTLEMENT_DELAY_BLOCKS` (30) blocks' time, an hour, after `settling` (`StalePrice`).
+The vault is liquidated with reason `Settled` and a rate capped at the price with **no penalty**: see [Liquidation](#liquidation).
 The operator keeps the reserve's XMR and receives the rest of its collateral at the sweep.
 Until [reports end](#reports-after-a-liquidation) it MUST NOT spend its registered outputs, except to pay what the vault owes: such a spend is reported and slashed like any other.
-It is the way out when holders keep their zXMR and no vault can accept a handover.
-It has no deadline in the implementation: it may be sent after the exit deadline until someone liquidates (see Appendix A).
+
+The two steps keep the operator from choosing its price: it commits before the price is known (a sender's `now` may trail by up to an hour, hence the delay),
+and from the first price that counts on, any holder may settle if the operator waits for a better one. A holder that wants this protection, or a watcher for it, MUST act: if nobody does, the operator settles when it likes.
 
 ## Deposit (mint)
 
@@ -1021,7 +1030,7 @@ There is no auction. The collateral is seized and paid to claimants pro rata at 
 | Unregistered handover | `SlashHandover` | `UnregisteredHandover` | none | the caller of `SlashHandover`, after all claims |
 | Below the liquidation ratio | `LiquidateUndercollateralized` | `Undercollateralized` | `pen(p, penalty_bps)` | the operator, at the sweep |
 | Exit deadline passed | `LiquidateExited` | `Expired` | `pen(p, penalty_bps + removal_penalty_bps)` | the operator |
-| Operator settles | `SettleExit` | `Settled` | `p` | the operator |
+| Announced by the operator, settled by anyone | `SettleExit` | `Settled` | `p` | the operator |
 
 The liquidation record freezes `collateral` (`L_C`), `obligations` (`L_O` = `liable` at that moment), the cap, and `stake_drawn` (`L_S`).
 In a theft the reporter's reward is paid first and `L_C` is the collateral after it.
@@ -1158,7 +1167,8 @@ One table for every transition of every state machine, with who triggers it and 
 | Vault | Active → Liquidated (UnregisteredHandover) | `SlashHandover` | anyone | paid handover past its key image deadline (L) |
 | Vault | Active → Liquidated (Undercollateralized) | `LiquidateUndercollateralized` | anyone | flagged, in the window, breach confirmed by a later price; no paid handover overdue |
 | Vault | exiting → Liquidated (Expired) | `LiquidateExited` | anyone | exit deadline passed (L); owes something; no paid handover overdue |
-| Vault | exiting → Liquidated (Settled) | `SettleExit` | operator | owes something; fresh price; no paid handover overdue |
+| Vault | exiting → settling | `AnnounceSettlement` | operator | owes something; not announced yet |
+| Vault | settling → Liquidated (Settled) | `SettleExit` | anyone | owes something; fresh price observed over an hour after the announcement; no paid handover overdue |
 | Vault | Liquidated → Liquidated (Theft) | `Slash` | anyone | a report open on a capped liquidation, past its deadline (L) |
 | Vault | Liquidated → Finished | `SweepLiquidated` | anyone | `obligations = 0`, `to_be_received = 0`, no open report |
 | Flag | not flagged → flagged | `FlagUndercollateralized` | anyone | below the liquidation ratio at a fresh price |
@@ -1209,7 +1219,7 @@ This section is the part of the program a participant observes; the account layo
 | `CreateToken { market, holding }` | anyone; once per market; `holding`, an empty account, signs | Creates the market's zXMR token (name `zXMR market <id>`, no supply, the program's own definition as mint authority), before the market's first deposit is minted. |
 | `Apply { key, expect, write }` | the root only | Writes one record after checking it holds what the root claimed. |
 
-`Execute` and `ExecuteChecked` are the carriers of the 45 instructions of this specification.
+`Execute` and `ExecuteChecked` are the carriers of the 46 instructions of this specification.
 A checked result binds everything it covers (a payment proof: transaction, output, address, message, amount; a key image proof: one-time key and key image) and replaces only that check;
 the bridge still checks inclusion, that the address is the vault's, that the message is this deposit's, and that the key image is free. Results are made only by this program's own code.
 
@@ -1492,7 +1502,7 @@ For each attack: what it costs the attacker, and what bounds the loss.
 9. **A curator.** A curator controls admissions, parameters and feeds and so can harm its holders, but only after the timelock, and not an exiting vault's rules. It cannot touch reserves or collateral.
    A curator that is also an operator and a large holder could raise `penalty_bps`, shorten periods and redeem to claim a vault: `Leave` freezes the rules for that vault and `SettleExit` pays holders at the price with no penalty, so an operator can always leave first;
    the curator cannot use the removal path to extract penalties, because `SettleExit` is available to the operator. `reporter_reward_bps = 10,000`, `penalty_bps` very large, or a feed under its control are all allowed by `validate`: a holder MUST read a market's rules.
-10. **Front-running a liquidation or a settlement.** The operator may call `SettleExit` after its exit deadline until someone liquidates, and at a moment of its choosing within the price's freshness; the first caller wins.
+10. **Front-running a liquidation or a settlement.** The operator may announce its settlement after its exit deadline until someone liquidates; the first caller wins. It does not know the price it will settle at, and anyone may settle at the first one that counts, but nothing pays them to: if holders and watchers are idle, the operator picks among later prices.
     The removal penalty is therefore paid only if a liquidator acts before the operator settles (Appendix A).
 11. **Deposits into a failing market.** After a draw on the stake the market is typically below `min_stake_bps` and takes no deposits; liquidated vaults' zXMR remains in `supply` until redeemed, which delays the market's recovery. A new depositor into a market whose operators are failing is exposed to those operators only through the shared fungible token.
 12. **Time.** `now` is supplied by the sender within a two-minute validity window. Every period in this document is hours or more; a sender can pick a slightly stale `now` (up to two minutes, or an hour for privately proven messages) and so enforces or defends a deadline that much early or late.
@@ -1511,7 +1521,7 @@ Behaviour that is undecided or not implemented; none of it is specified here.
 - **A price sanity bound** and a bound on one feed update's change.
 - **Operator revenue.** The operator earns only a fee on deposit and none on redemption or on holding. Whether that pays for collateral is an open question; the design asks whether redemptions need a fee, as in interBTC.
 - **A liquidator incentive.** Nothing pays `FlagUndercollateralized`, `LiquidateUndercollateralized` or `LiquidateExited`; in practice the curator does them.
-- **A deadline on `SettleExit`** (or a penalty that survives an operator settling after its deadline): see Appendix A.
+- **A deadline on `AnnounceSettlement`** (or a penalty that survives an operator settling after its deadline): see Appendix A.
 - **Changing a market's attestation.** There is no `SetAttestation`. A safe switch would need: the timelock; every deposit, output, justification and report keeping the attestation it started under;
   the new attestation's checkpoint proven to sit on the old one's main chain; and a way to rescue items whose evidence the new attestation cannot place. Items do not record their attestation today. Markets move by being replaced.
 - **On-chain check of the attestation's image id.** The bridge records the declared image id; LEZ v0.4.1's program loader has no assertion the bridge could send to check `image_id` and immutability.
@@ -1532,7 +1542,7 @@ Where the design documents and the code disagree, this specification follows the
 
 | # | Design document | Code | Effect |
 | --- | --- | --- | --- |
-| A1 | `docs/curated-markets.md:502`: "Until its deadline, a leaving or removed operator may call `settle_exit`". The README (`README.md:203`) says "at any time". | `crates/zxmr-core/src/liquidation.rs:265` (`settle_exit`): no deadline check. It requires an exiting vault that owes something, the operator, and no slash pending | An operator may settle at the price without the removal penalty after its deadline, until someone calls `liquidate_exited`. The removal penalty is paid only if a liquidator is first |
+| A1 | `docs/curated-markets.md` (When the deadline passes): a removal penalty is for operators that let their deadline pass | `crates/zxmr-core/src/liquidation.rs` (`announce_settlement`): no deadline check. It requires an exiting vault that owes something, and its operator | An operator may announce its settlement, and so avoid the removal penalty, after its deadline, until someone calls `liquidate_exited`. The removal penalty is paid only if a liquidator is first |
 | A2 | `crates/zxmr-core/src/params.rs:28`: the comment on `removal_penalty_bps` says "paid by a removed vault liquidated at its removal deadline" | `crates/zxmr-core/src/liquidation.rs:247` (`liquidate_exited`) applies `penalty_bps + removal_penalty_bps` to **any** exiting vault, leaving or removed | A leaving operator that misses its deadline pays the removal penalty too (this specification, as `README.md` and `docs/curated-markets.md`, say so) |
 | A3 | `docs/oracle-feeds.md:168`: "zXMR may refuse to liquidate when a non-zero [confidence interval] exceeds a market parameter" | `crates/zxmr-core/src/state.rs:713-720` (`feed_price`) reads `price` and `timestamp` only; no market parameter bounds the band | `confidence_interval` is ignored |
 | A4 | `README.md:23` and `docs/curated-markets.md:16`: "The protocol has no admin" | `program/methods/guest/src/bin/zxmr.rs:60` (`Initialize`) records an `admin` in the root and requires its signature once | The admin only names the token programs at start; no operation checks it afterwards |
@@ -1540,7 +1550,7 @@ Where the design documents and the code disagree, this specification follows the
 
 ## Appendix B: Message Index
 
-The 45 instructions of `zxmr_core::Instruction`, with their sender and where they are specified. "Operator" means the operator of the vault named; "anyone" includes the party that benefits.
+The 46 instructions of `zxmr_core::Instruction`, with their sender and where they are specified. "Operator" means the operator of the vault named; "anyone" includes the party that benefits.
 
 | Message | Sender | Section |
 | --- | --- | --- |
@@ -1586,7 +1596,8 @@ The 45 instructions of `zxmr_core::Instruction`, with their sender and where the
 | `FlagUndercollateralized` | anyone | Liquidation |
 | `LiquidateUndercollateralized` | anyone | Liquidation |
 | `LiquidateExited` | anyone | Liquidation |
-| `SettleExit` | operator | Exit and closing |
+| `AnnounceSettlement` | operator | Exit and closing |
+| `SettleExit` | anyone, once announced | Exit and closing |
 | `RedeemLiquidated` | any holder | Liquidation |
 | `SweepLiquidated` | anyone | Liquidation |
 
