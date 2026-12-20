@@ -756,7 +756,7 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     lez.0.borrow_mut().clock += 4_000;
     assert_eq!(oracle.oracle_status().unwrap().feeds[0].state, FeedState::Stale);
     let stale = alice.submit(&Instruction::RequestDeposit { vault, amount: XMR, terms, curator_fee_bps: 0 });
-    assert!(stale.unwrap_err().contains("StalePrice"));
+    assert!(stale.unwrap_err().contains("The price is too old"));
     assert_eq!(oracle.oracle_refresh().unwrap().len(), 1);
     assert_eq!(oracle.oracle_status().unwrap().feeds[0].state, FeedState::Fresh);
     // Turning it off: no more posts, and the last feed off turns auto off.
