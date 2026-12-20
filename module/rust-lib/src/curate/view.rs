@@ -71,11 +71,12 @@ use super::params;
 ///   // for each ACTIVE vault of the market, by vault id:
 ///   "vaults": { "4": { "next": { "text": "Nothing due", "tone": "bad" | "wait" | "info" | "ok",
 ///                                "due": ms | null },
-///                      "actions": { "flag": "", "liquidate": "", "liquidateExited": "" },
+///                      "actions": { "flag": "", "liquidate": "", "liquidateExited": "", "settleExit": "" },
 ///                      // "" = can be done now; otherwise why not (and when)
 ///                      "ratio": "176%" | "—",
 ///                      "ratioTone": "bad" (below liquidation) | "wait" (below secure) | "",
 ///                      "owed": "410200000000000",                          // piconero
+///                      "settlement": false,   // its operator announced its settlement: Settle is offered
 ///                      "duties": "Leaving, 9 days of notice left" | "2 redemptions pending"
 ///                                | "1 spends challenged" | "All on time" } },
 ///   // newest first:
@@ -183,10 +184,11 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
             v.id.to_string(),
             json!({
                 "next": { "text": next.text, "tone": next.tone, "due": next.due },
-                "actions": { "flag": a.flag, "liquidate": a.liquidate, "liquidateExited": a.liquidate_exited },
+                "actions": { "flag": a.flag, "liquidate": a.liquidate, "liquidateExited": a.liquidate_exited, "settleExit": a.settle_exit },
                 "ratio": v.ratio(price.as_ref()).text(),
                 "ratioTone": ratio_tone,
                 "owed": v.owed().to_string(),
+                "settlement": v.exit.as_ref().is_some_and(|e| e.settling.is_some()),
                 "duties": duties,
             }),
         );

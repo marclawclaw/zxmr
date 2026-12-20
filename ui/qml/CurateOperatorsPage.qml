@@ -68,8 +68,8 @@ CuratePage {
 
     // A vault's duty: flag it, liquidate it, liquidate it at its exit deadline.
     function duty(v, which) {
-        const titles = { flag: qsTr("Flag %1"), liquidate: qsTr("Liquidate %1"), liquidateExited: qsTr("Liquidate %1 at its exit deadline") }
-        const actions = { flag: "flag", liquidate: "liquidate", liquidateExited: "liquidate_exited" }
+        const titles = { flag: qsTr("Flag %1"), liquidate: qsTr("Liquidate %1"), liquidateExited: qsTr("Liquidate %1 at its exit deadline"), settleExit: qsTr("Settle %1") }
+        const actions = { flag: "flag", liquidate: "liquidate", liquidateExited: "liquidate_exited", settleExit: "settle_exit" }
         ask({
             title: titles[which].arg(client.nameOf(v.operator) + ", vault " + v.id),
             fields: [],
@@ -153,6 +153,7 @@ CuratePage {
                 readonly property alias flagButton: flagBtn
                 readonly property alias liquidateButton: liqBtn
                 readonly property alias exitButton: exitBtn
+                readonly property alias settleButton: settleBtn
                 readonly property alias editButton: capBtn
                 readonly property alias alsoButton: removeBtn
                 objectName: modelData.first ? "operator_" + op.operator : "operator_" + op.operator + "_vault" + (v ? v.id : "")
@@ -242,6 +243,15 @@ CuratePage {
                         primary: visible && !flagBtn.visible && !liqBtn.visible
                         visible: orow.acts !== null && orow.acts.liquidateExited === ""
                         onClicked: page.duty(orow.v, "liquidateExited")
+                    }
+                    ActionButton {
+                        id: settleBtn
+                        objectName: "dutySettle"
+                        text: qsTr("Settle")
+                        primary: visible && enabled && !flagBtn.visible && !liqBtn.visible && !exitBtn.visible
+                        visible: orow.info !== null && orow.info.settlement
+                        reason: orow.acts !== null ? orow.acts.settleExit : ""
+                        onClicked: page.duty(orow.v, "settleExit")
                     }
                     ActionButton {
                         id: capBtn

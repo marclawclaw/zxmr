@@ -215,7 +215,7 @@ Page {
                     busy: page.busy
                     detail: page.exitView ? page.exitView.settle.detail : ""
                     reason: page.exitView ? page.exitView.settle.reason : qsTr("Not read yet.")
-                    onConfirmed: page.send("settle_exit", { op: "settle_exit", vault: Z.num(page.vault.id) })
+                    onConfirmed: page.send("settle_exit", { op: "settle_exit", vault: Z.num(page.vault.id), as: "operator" })
                 }
                 ConfirmButton {
                     objectName: "closeVault"

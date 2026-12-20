@@ -679,9 +679,15 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// theirs. No account needs admission evidence: the programs grant the
     /// seeds of the records and token accounts they create.
     pub fn submit(&self, instruction: &Instruction) -> Result<Returned> {
+        self.submit_as(instruction, None)
+    }
+
+    /// [`submit`](Self::submit), as the role `role` names when the instruction may be sent as it
+    /// ([`roles::roles_of`]: only a settlement may), else as its own.
+    pub fn submit_as(&self, instruction: &Instruction, role: Option<roles::Role>) -> Result<Returned> {
         let c = &self.config;
         let program = c.program()?;
-        let caller = self.caller_of(instruction)?;
+        let caller = self.caller_as(instruction, role)?;
         let now = self.lez.now_ms()?;
         let root = self.root()?;
         // Which attestation the instruction may read, then its state.
@@ -722,7 +728,12 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// ([`roles::role_of`]), the one its page shows. An error that starts with
     /// `no_account` when that role has none.
     pub fn caller_of(&self, instruction: &Instruction) -> Result<AccountId> {
-        self.config.account_of(roles::role_of(instruction))
+        self.caller_as(instruction, None)
+    }
+
+    /// The account `instruction` is sent as when the caller names `role` ([`roles::role_for`]).
+    pub fn caller_as(&self, instruction: &Instruction, role: Option<roles::Role>) -> Result<AccountId> {
+        self.config.account_of(roles::role_for(instruction, role)?)
     }
 
     /// Send each instruction in turn, stopping at the first refusal.

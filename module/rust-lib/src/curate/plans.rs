@@ -66,12 +66,13 @@ fn build_plan(records: &Records, action: &str, market: u64, args: &Value, env: &
         "feed" => set_feed(m, arg_number(args, "index"), &text("feed"), env),
         "cancel" => cancel(m, arg_number(args, "id"), env),
         "execute" => execute(m, arg_number(args, "id"), env),
-        "flag" | "liquidate" | "liquidate_exited" => {
+        "flag" | "liquidate" | "liquidate_exited" | "settle_exit" => {
             let v = arg_number(args, "vault").and_then(|id| records.vault(id)).filter(|v| v.market == m.id);
             let Some(v) = v else { return Err(refuse("No such vault in this market.")) };
             match action {
                 "flag" => flag(v, m, env),
                 "liquidate" => liquidate(v, m, env),
+                "settle_exit" => settle_exit(v, m, env),
                 _ => liquidate_exited(v, m, env),
             }
         }
@@ -679,6 +680,29 @@ fn liquidate(v: &Vault, m: &Market, env: &Env) -> Planned {
             "If the collateral is worth less than what it owes, the first-loss stake makes up the difference, up to this vault's share of it.".to_owned(),
         ],
     )
+}
+
+/// Settle a vault whose operator announced its settlement, as the curator's account (`"as":"curator"`: anyone may
+/// settle it, and `submit` signs it as the role named).
+fn settle_exit(v: &Vault, m: &Market, env: &Env) -> Planned {
+    let mut plan = duty(
+        v,
+        m,
+        env,
+        |a| &a.settle_exit,
+        Instruction::SettleExit { vault: v.id },
+        ("Settle a vault", "Settle", "settled"),
+        vec![
+            "No penalty: what the vault owes is paid in collateral at the price at that moment, and its operator keeps the XMR in its reserve.".to_owned(),
+            "Anyone may do it once a price posted after the announcement plus the delay exists: waiting lets the operator pick the price, so it is a curator's duty in practice.".to_owned(),
+            "It costs a LEZ fee, paid from your account.".to_owned(),
+        ],
+    )?;
+    let mut json: Value = serde_json::from_str(&plan.instruction).expect("an instruction is JSON");
+    json["as"] = Value::from("curator");
+    plan.instruction = json.to_string();
+    plan.pretty = serde_json::to_string_pretty(&json).expect("JSON");
+    Ok(plan)
 }
 
 fn liquidate_exited(v: &Vault, m: &Market, env: &Env) -> Planned {
@@ -1622,6 +1646,19 @@ mod tests {
         assert_eq!(p.title, "Liquidate a leaving vault");
         assert!(p.summary.starts_with("Liquidate the exited "));
         assert!(p.caveats[0].contains("removal penalty of 5% on top of the default penalty"));
+        // Settling an announced vault is sent as the curator's account ("as"), which `submit` reads.
+        let mut h = fixture();
+        vault_mut(&mut h, 12)["exit"]["settling"] = (now - 86_400_000).into();
+        let mut priced = late.clone();
+        priced.oracle.as_mut().unwrap().feeds.iter_mut().for_each(|f| f.timestamp = Some(priced.now));
+        let p = plan_in(&h, &priced, "settle_exit", json!({ "vault": 12 })).unwrap();
+        let sent: serde_json::Value = serde_json::from_str(&p.instruction).unwrap();
+        assert_eq!(sent, json!({ "op": "settle_exit", "vault": 12, "as": "curator" }));
+        assert_eq!(p.title, "Settle a vault");
+        assert!(p.caveats.iter().any(|c| c.contains("LEZ fee")));
+        let early = plan_in(&h, &late, "settle_exit", json!({ "vault": 12 })).unwrap_err().error;
+        assert!(early.starts_with("Not yet") || early.contains("older"), "{early}");
+        assert!(plan_in(&fixture(), &late, "settle_exit", json!({ "vault": 12 })).is_err());
     }
 
     fn draft() -> OpenDraft {

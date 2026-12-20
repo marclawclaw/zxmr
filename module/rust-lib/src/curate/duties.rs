@@ -13,6 +13,8 @@ pub struct Actions {
     pub flag: String,
     pub liquidate: String,
     pub liquidate_exited: String,
+    /// Settling a vault whose operator announced it (anyone may; the curator's duty in practice).
+    pub settle_exit: String,
 }
 
 /// Why a vault's price cannot be used now, or "". `what` is the duty ("flagging").
@@ -40,11 +42,21 @@ pub fn vault_actions(v: &Vault, market: &Market, env: &Env) -> Actions {
     let t = env.now;
     if !v.is_active() {
         let gone = format!("The vault is {}: nothing is left to do for it.", v.status.name().to_lowercase());
-        return Actions { flag: gone.clone(), liquidate: gone.clone(), liquidate_exited: gone };
+        return Actions {
+            flag: gone.clone(),
+            liquidate: gone.clone(),
+            liquidate_exited: gone.clone(),
+            settle_exit: gone,
+        };
     }
     let Some(collateral) = market.collaterals.get(v.collateral_index) else {
         let none = "The vault's collateral is not listed in this market.".to_owned();
-        return Actions { flag: none.clone(), liquidate: none.clone(), liquidate_exited: none };
+        return Actions {
+            flag: none.clone(),
+            liquidate: none.clone(),
+            liquidate_exited: none.clone(),
+            settle_exit: none,
+        };
     };
     let liquidation_bps = collateral.spec.liquidation_ratio_bps;
     let delay = v.rules(market).liquidation_delay;
@@ -117,6 +129,7 @@ pub fn vault_actions(v: &Vault, market: &Market, env: &Env) -> Actions {
         }
         Some(_) => {}
     }
+    out.settle_exit = crate::exits::settle_state(market, v, env).0;
     out
 }
 
@@ -248,6 +261,18 @@ mod tests {
         assert!(a.liquidate_exited.starts_with("Its operator announced its settlement"), "{}", a.liquidate_exited);
         let next = next_action_text(&r, id, &late);
         assert!(next.starts_with("Settle the vault") || next.starts_with("Settlement announced"), "{next}");
+        // The curator may settle it, once a price posted after the delay exists.
+        assert!(a.settle_exit.starts_with("Not yet"), "{}", a.settle_exit);
+        let mut priced = late.clone();
+        let now = priced.now;
+        priced.oracle.as_mut().unwrap().feeds.iter_mut().for_each(|f| f.timestamp = Some(now));
+        let a = vault_actions(r.vault(id).unwrap(), r.market(1).unwrap(), &priced);
+        assert_eq!(a.settle_exit, "");
+        // A vault not announced has nothing to settle.
+        let f = fixture();
+        let (r, env) = (records_of(&f), env_of(&f));
+        let a = vault_actions(r.vault(12).unwrap(), r.market(1).unwrap(), &env);
+        assert_eq!(a.settle_exit, "The operator has not announced the settlement yet.");
     }
 
     #[test]

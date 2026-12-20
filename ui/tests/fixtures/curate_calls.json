@@ -634,11 +634,13 @@
           "actions": {
             "flag": "Not under-collateralised: its ratio is 176%, above the liquidation ratio of 120%.",
             "liquidate": "Not under-collateralised: its ratio is 176%, above the liquidation ratio of 120%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
+            "settleExit": "The vault is not winding down: there is no settlement."
           },
           "ratio": "176%",
           "ratioTone": "",
           "owed": "412200000000000",
+          "settlement": false,
           "duties": "1 redemption pending"
         },
         "7": {
@@ -650,11 +652,13 @@
           "actions": {
             "flag": "Not under-collateralised: its ratio is 210%, above the liquidation ratio of 120%.",
             "liquidate": "Not under-collateralised: its ratio is 210%, above the liquidation ratio of 120%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
+            "settleExit": "The vault is not winding down: there is no settlement."
           },
           "ratio": "210%",
           "ratioTone": "",
           "owed": "284000000000000",
+          "settlement": false,
           "duties": "All on time"
         },
         "9": {
@@ -666,11 +670,13 @@
           "actions": {
             "flag": "Not under-collateralised: its ratio is 158%, above the liquidation ratio of 120%.",
             "liquidate": "Not under-collateralised: its ratio is 158%, above the liquidation ratio of 120%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
+            "settleExit": "The vault is not winding down: there is no settlement."
           },
           "ratio": "158%",
           "ratioTone": "",
           "owed": "338400000000000",
+          "settlement": false,
           "duties": "1 redemption pending"
         },
         "11": {
@@ -682,11 +688,13 @@
           "actions": {
             "flag": "",
             "liquidate": "Not flagged yet: flag it first. Liquidation opens 1 h after the flag.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
+            "settleExit": "The vault is not winding down: there is no settlement."
           },
           "ratio": "126%",
           "ratioTone": "bad",
           "owed": "128000000000000",
+          "settlement": false,
           "duties": "All on time"
         },
         "12": {
@@ -698,11 +706,13 @@
           "actions": {
             "flag": "Not under-collateralised: its ratio is 148%, above the liquidation ratio of 120%.",
             "liquidate": "Not under-collateralised: its ratio is 148%, above the liquidation ratio of 120%.",
-            "liquidateExited": "Its exit deadline has not passed: it opens in 9 days (2026-12-21 10:00 UTC)."
+            "liquidateExited": "Its exit deadline has not passed: it opens in 9 days (2026-12-21 10:00 UTC).",
+            "settleExit": "The operator has not announced the settlement yet."
           },
           "ratio": "148%",
           "ratioTone": "wait",
           "owed": "41500000000000",
+          "settlement": false,
           "duties": "Leaving, 9 days of notice left"
         },
         "27": {
@@ -714,11 +724,13 @@
           "actions": {
             "flag": "It owes nothing, so it cannot be under-collateralised.",
             "liquidate": "It owes nothing, so it cannot be under-collateralised.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
+            "settleExit": "The vault is not winding down: there is no settlement."
           },
           "ratio": "—",
           "ratioTone": "",
           "owed": "0",
+          "settlement": false,
           "duties": "All on time"
         },
         "28": {
@@ -730,11 +742,13 @@
           "actions": {
             "flag": "It owes nothing, so it cannot be under-collateralised.",
             "liquidate": "It owes nothing, so it cannot be under-collateralised.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
+            "settleExit": "The vault is not winding down: there is no settlement."
           },
           "ratio": "—",
           "ratioTone": "",
           "owed": "0",
+          "settlement": false,
           "duties": "All on time"
         }
       },
@@ -1126,11 +1140,13 @@
           "actions": {
             "flag": "Not under-collateralised: its ratio is 165%, above the liquidation ratio of 120%.",
             "liquidate": "Not under-collateralised: its ratio is 165%, above the liquidation ratio of 120%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
+            "settleExit": "The vault is not winding down: there is no settlement."
           },
           "ratio": "165%",
           "ratioTone": "",
           "owed": "401250000000000",
+          "settlement": false,
           "duties": "1 redemption pending"
         },
         "3": {
@@ -1142,11 +1158,13 @@
           "actions": {
             "flag": "Not under-collateralised: its ratio is 164%, above the liquidation ratio of 120%.",
             "liquidate": "Not under-collateralised: its ratio is 164%, above the liquidation ratio of 120%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
+            "settleExit": "The vault is not winding down: there is no settlement."
           },
           "ratio": "164%",
           "ratioTone": "",
           "owed": "242000000000000",
+          "settlement": false,
           "duties": "All on time"
         }
       },
@@ -1441,11 +1459,13 @@
           "actions": {
             "flag": "Not under-collateralised: its ratio is 181%, above the liquidation ratio of 130%.",
             "liquidate": "Not under-collateralised: its ratio is 181%, above the liquidation ratio of 130%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
+            "settleExit": "The vault is not winding down: there is no settlement."
           },
           "ratio": "181%",
           "ratioTone": "",
           "owed": "96300000000000",
+          "settlement": false,
           "duties": "All on time"
         }
       },
@@ -1718,11 +1738,13 @@
           "actions": {
             "flag": "The vault's collateral has no price yet: flagging needs a fresh one.",
             "liquidate": "The vault's collateral has no price yet: liquidating needs a fresh one.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline."
+            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
+            "settleExit": "The vault is not winding down: there is no settlement."
           },
           "ratio": "—",
           "ratioTone": "",
           "owed": "18000000000000",
+          "settlement": false,
           "duties": "All on time"
         }
       },
@@ -10733,7 +10755,8 @@
             "settle": {
               "text": "Settle the vault",
               "detail": "Settles the vault: what it owes is paid to the holders in collateral at the current price, with no penalty. Anyone may do it once the announced time has passed. If the market's price feed has no price observed after it yet, the program refuses until it does. Afterwards payouts start when the reports window ends (the vault shows when).",
-              "reason": "The operator has not announced the settlement yet."
+              "reason": "The operator has not announced the settlement yet.",
+              "price": ""
             },
             "next": [
               "Holders may keep redeeming from the vault until 2026-12-21 10:00 UTC; hand its obligations over, or announce its settlement.",
@@ -10828,7 +10851,8 @@
             "settle": {
               "text": "Settle the vault",
               "detail": "Settles the vault: what it owes is paid to the holders in collateral at the current price, with no penalty. Anyone may do it once the announced time has passed. If the market's price feed has no price observed after it yet, the program refuses until it does. Afterwards payouts start when the reports window ends (the vault shows when).",
-              "reason": "The operator has not announced the settlement yet."
+              "reason": "The operator has not announced the settlement yet.",
+              "price": ""
             },
             "next": [
               "Holders may keep redeeming from the vault until 2026-12-21 10:00 UTC; hand its obligations over, or announce its settlement.",

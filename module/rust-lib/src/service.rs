@@ -386,6 +386,16 @@ pub fn reply_value(r: Result<Value>) -> String {
     }
 }
 
+/// The instruction's JSON without its `as` key, and the role that names (none when absent).
+fn split_role(json: &str) -> Result<(String, Option<crate::roles::Role>)> {
+    let Ok(mut v) = serde_json::from_str::<Value>(json) else { return Ok((json.to_owned(), None)) };
+    let Some(obj) = v.as_object_mut() else { return Ok((json.to_owned(), None)) };
+    let Some(asked) = obj.remove("as") else { return Ok((json.to_owned(), None)) };
+    let name = asked.as_str().ok_or("as: a role name (curator, operator, oracle or user)")?;
+    let role = crate::roles::Role::parse(name)?;
+    Ok((v.to_string(), Some(role)))
+}
+
 fn opt(s: &str) -> Option<&str> {
     (!s.is_empty()).then_some(s)
 }
@@ -994,7 +1004,10 @@ impl<B: Backends> Service<B> {
             }
             let env = self.env_as(&env_json, Role::User)?;
             let records = self.curate_records()?;
-            Ok(json!({ "liquidations": crate::exits::liquidations(&records, &env) }))
+            Ok(json!({
+                "liquidations": crate::exits::liquidations(&records, &env),
+                "settlements": crate::exits::settlements(&records, &env),
+            }))
         };
         reply_value(run())
     }
@@ -1497,15 +1510,29 @@ impl<B: Backends> Service<B> {
     }
 
     pub fn submit(&self, instruction_json: String) -> String {
+        // `"as": "user"` names the role the instruction is sent as, for the one that may be sent as
+        // more than one (a settlement: `roles::roles_of`); the program never sees it.
+        let (instruction_json, role) = match split_role(&instruction_json) {
+            Ok(x) => x,
+            Err(e) => return err(e),
+        };
         let ix = match self.instruction(&instruction_json) {
             Ok(ix) => ix,
             Err(e) => return err(e),
         };
+        // Refused before it is queued: a role the instruction is not sent as.
+        if let Err(e) = crate::roles::role_for(&ix, role) {
+            return err(e);
+        }
         let op = serde_json::from_str::<Value>(&instruction_json)
             .ok()
             .and_then(|v| v["op"].as_str().map(|o| o.replace('_', " ")));
         let label = op.map_or_else(|| "Sending an instruction to LEZ".to_owned(), |o| format!("Sending {o} to LEZ"));
-        self.send_job("submit", &label, "", move |_| Ok(ix))
+        let password = None::<String>;
+        self.job("submit", &label, move |s, p| {
+            let z = s.zxmr(password, p);
+            to_value(z.submit_as(&ix, role))
+        })
     }
 
     pub fn register_vault(
@@ -1938,6 +1965,33 @@ mod tests {
         world.reads.open();
         let c = checking.join().unwrap().expect("a check");
         assert_eq!(c.code, "unreadable");
+    }
+
+    #[test]
+    fn a_settlement_names_the_role_it_is_sent_as_and_no_other_instruction_may() {
+        let (svc, world) = setup();
+        world.reads.open();
+        // A role that may not send it, an unknown one and a role that is not a name make no job.
+        for (json, why) in [
+            (r#"{"op":"settle_exit","vault":1,"as":"oracle"}"#, "this cannot be sent as the oracle role"),
+            (r#"{"op":"announce_settlement","vault":1,"as":"user"}"#, "this cannot be sent as the user role"),
+            (r#"{"op":"settle_exit","vault":1,"as":"boss"}"#, "unknown role"),
+            (r#"{"op":"settle_exit","vault":1,"as":7}"#, "as: a role name"),
+        ] {
+            let r = parsed(&svc.submit(json.into()));
+            assert_eq!(r["ok"], false, "{json}");
+            assert!(r["error"].as_str().unwrap().starts_with(why), "{r}");
+        }
+        // The roles that may are queued, and the key is not part of the instruction.
+        for role in ["user", "curator", "operator"] {
+            let r = parsed(&svc.submit(format!(r#"{{"op":"settle_exit","vault":1,"as":"{role}"}}"#)));
+            assert_eq!(r["ok"], true, "{r}");
+            assert_eq!(r["result"]["label"], "Sending settle exit to LEZ");
+        }
+        let (json, role) = split_role(r#"{"op":"settle_exit","vault":1,"as":"user"}"#).unwrap();
+        assert_eq!(role, Some(crate::roles::Role::User));
+        assert!(!json.contains("\"as\""), "{json}");
+        assert_eq!(split_role(r#"{"op":"settle_exit","vault":1}"#).unwrap().1, None);
     }
 
     #[test]

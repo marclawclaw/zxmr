@@ -4466,7 +4466,7 @@ Item {
             const calls = record(view)
             confirm(view, "settleExit")
             tryVerify(() => calls.some(c => c.m === "submit"), 1000)
-            compare(JSON.parse(calls.pop().a[0]), { op: "settle_exit", vault: 12 })
+            compare(JSON.parse(calls.pop().a[0]), { op: "settle_exit", vault: 12, as: "operator" })
         }
 
         // A liquidated vault: when payouts start, and not to move the reserve until reports end (the module's answer, injected).
@@ -5616,6 +5616,87 @@ Item {
             verify(!leaving.exitButton.visible)
             // The reasons are the rules' (the module's), as it says them of the vault.
             verify(page.view.vaults["12"].actions.liquidateExited.indexOf("Its exit deadline has not passed: it opens in 9 days (2026-12-21 10:00 UTC)") === 0)
+        }
+
+        // A vault whose operator announced its settlement: the curator may settle it from its duties, greyed with
+        // the reason until a price posted after the delay exists. It is sent as the curator's account.
+        function test_vault_duties_offer_settling_an_announced_vault() {
+            const f = fixtureFor("curate")
+            const vault = f.curateCalls.curate_view["[1]"].vaults["12"]
+            vault.settlement = true
+            vault.actions.settleExit = "Not yet: settling needs a price posted after 2026-12-11 12:00 UTC (1 h after the announcement), and the one there was posted before."
+            const view = loaded(f)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            settled(page)
+            const row = findChild(page, "operator_" + view.client.vault(12).operator)
+            verify(row.settleButton.visible)
+            compare(row.settleButton.possible, false)
+            verify(/^Not yet: settling needs a price posted after /.test(row.settleButton.reason), row.settleButton.reason)
+            // A vault not announced offers none.
+            verify(!findChild(page, "operator_" + view.client.vault(7).operator).settleButton.visible)
+            // Open: the plan is the program's instruction plus the role it is sent as.
+            const g = fixtureFor("curate")
+            const open = g.curateCalls.curate_view["[1]"].vaults["12"]
+            open.settlement = true
+            open.actions.settleExit = ""
+            const plan = JSON.parse(JSON.stringify(g.curateCalls.curate_plan[Object.keys(g.curateCalls.curate_plan)[0]]))
+            plan.instruction = '{"as":"curator","op":"settle_exit","vault":12}'
+            plan.title = "Settle a vault"
+            plan.summary = "Settle north-1, vault 12"
+            plan.sections = []
+            plan.caveats = []
+            g.curateCalls.curate_plan[Z.canonicalJson(["settle_exit", 1, { vault: 12 }])] = plan
+            const two = loaded(g)
+            two.show("curate/operators")
+            const pg = findChild(two, "curateOperatorsPage")
+            const sent = submits(two)
+            settled(pg)
+            const btn = findChild(pg, "operator_" + two.client.vault(12).operator).settleButton
+            compare(btn.possible, true)
+            btn.clicked()
+            tryVerify(() => pg.dialog.opened && pg.dialog.step === "confirm", 3000)
+            tryVerify(() => pg.dialog.sendButton.enabled, 3000)
+            mouseClick(pg.dialog.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            compare(JSON.parse(sent[0]), { as: "curator", op: "settle_exit", vault: 12 })
+            closeDialog(pg.dialog)
+        }
+
+        // A holder sees a vault whose operator announced its settlement, in Use: what it does, the price now, the fee,
+        // greyed with why until it can be; open, it is sent as the user's account.
+        function test_redeem_offers_a_holder_to_settle_an_announced_vault() {
+            const entry = open => ({ vault: 12, market: 1, operator: "73e29454", announced: 1, from: 2,
+                line: "The operator of vault 12 (market 1) announced 2 h ago that it settles what it owes (410.2 XMR) at a later price.",
+                price: "The price now is 412 LGO per XMR, posted 1 min ago.",
+                settle: { text: "Settle vault 12",
+                          detail: "This settles vault 12 of market 1 now, for everyone. It costs a LEZ fee, paid from your account. You may wait: the operator can then post a price that suits it, and that is the price the vault settles at.",
+                          reason: open ? "" : "Not yet: settling needs a price posted after 2026-12-11 12:00 UTC (1 h after the announcement), and the one there was posted before." } })
+            const f = top.loadFixture()
+            f.curateCalls.use_view[Z.canonicalJson([{}])] = { liquidations: {}, settlements: { "12": entry(false) } }
+            const view = loaded(f)
+            view.show("redeem")
+            const line = findChild(view, "settlementLine12")
+            tryVerify(() => line && line.visible, 3000)
+            verify(/^The operator of vault 12 /.test(line.text))
+            verify(/^The price now is /.test(findChild(view, "settlementPrice12").text))
+            verify(!findChild(view, "settleVault12Ask").enabled)
+            tryVerify(() => /^Not yet: settling needs a price posted after /.test(String(findChild(view, "settleVault12Reason").text)), 1000)
+            const g = top.loadFixture()
+            g.curateCalls.use_view[Z.canonicalJson([{}])] = { liquidations: {}, settlements: { "12": entry(true) } }
+            const open = loaded(g)
+            open.show("redeem")
+            const sent = []
+            open.client.calling.connect((m, a) => { if (m === "submit") sent.push(a[0]) })
+            tryVerify(() => findChild(open, "settleVault12Ask") !== null && findChild(open, "settleVault12Ask").enabled, 3000)
+            findChild(open, "settleVault12Ask").clicked()
+            wait(50)
+            compare(sent.length, 0)
+            tryVerify(() => findChild(open, "settleVault12Confirm").visible, 1000)
+            verify(/LEZ fee/.test(String(findChild(open, "settleVault12Detail").text)))
+            findChild(open, "settleVault12Confirm").clicked()
+            tryVerify(() => sent.length === 1, 2000)
+            compare(JSON.parse(sent[0]), { op: "settle_exit", vault: 12, as: "user" })
         }
 
         function test_operator_actions() {

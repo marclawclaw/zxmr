@@ -138,6 +138,31 @@ pub fn role_of(ix: &Instruction) -> Role {
     }
 }
 
+/// Every role an instruction may be sent as, the first being the one its own page sends it as ([`role_of`]).
+/// One role for each instruction but `SettleExit`: anyone may settle an announced settlement, so the
+/// operator (on its own vault), a holder (Use) or the curator (its duties) may, each signing as its own
+/// account. The caller names the role ([`role_for`]); a role not listed here is refused.
+pub fn roles_of(ix: &Instruction) -> Vec<Role> {
+    match ix {
+        Instruction::SettleExit { .. } => vec![Role::Operator, Role::User, Role::Curator],
+        other => vec![role_of(other)],
+    }
+}
+
+/// The role `ix` is sent as: `asked` if it is one of [`roles_of`], else (when none is asked) [`role_of`].
+pub fn role_for(ix: &Instruction, asked: Option<Role>) -> Result<Role> {
+    let allowed = roles_of(ix);
+    match asked {
+        None => Ok(allowed[0]),
+        Some(r) if allowed.contains(&r) => Ok(r),
+        Some(r) => Err(format!(
+            "this cannot be sent as the {} role: it is sent as {}.",
+            r.name(),
+            allowed.iter().map(|a| format!("the {} role", a.name())).collect::<Vec<_>>().join(" or ")
+        )),
+    }
+}
+
 /// The account of each role, hex; "" for one never chosen.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -880,5 +905,23 @@ mod tests {
         assert!(user_balance_warning(&from, &[(1, 5)], true)
             .unwrap()
             .contains("some of what it holds could not be read"));
+    }
+
+    #[test]
+    fn only_a_settlement_may_be_sent_as_more_than_one_role_and_the_caller_names_it() {
+        use zxmr_core::Instruction::*;
+        let settle = SettleExit { vault: 1 };
+        assert_eq!(roles_of(&settle), vec![Role::Operator, Role::User, Role::Curator]);
+        assert_eq!(role_for(&settle, None), Ok(Role::Operator));
+        assert_eq!(role_for(&settle, Some(Role::User)), Ok(Role::User));
+        assert_eq!(role_for(&settle, Some(Role::Curator)), Ok(Role::Curator));
+        let e = role_for(&settle, Some(Role::Oracle)).unwrap_err();
+        assert_eq!(e, "this cannot be sent as the oracle role: it is sent as the operator role or the user role or the curator role.");
+        // Every other instruction keeps its one role.
+        let announce = AnnounceSettlement { vault: 1 };
+        assert_eq!(roles_of(&announce), vec![Role::Operator]);
+        assert!(role_for(&announce, Some(Role::User)).unwrap_err().starts_with("this cannot be sent as the user role"));
+        assert_eq!(role_for(&RedeemLiquidated { vault: 1, amount: 1 }, Some(Role::User)), Ok(Role::User));
+        assert!(role_for(&RedeemLiquidated { vault: 1, amount: 1 }, Some(Role::Curator)).is_err());
     }
 }

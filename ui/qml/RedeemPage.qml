@@ -68,6 +68,11 @@ Page {
     readonly property var liquidations: use.result && use.result.liquidations
         ? Object.keys(use.result.liquidations).map(k => use.result.liquidations[k]).filter(l => !page.market || Z.num(l.market) === Z.num(page.market.id)) : []
 
+    // The vaults whose operator announced a settlement that nobody has settled (use_view, exits.rs): a
+    // holder may settle one itself, so that the operator cannot wait for a price it likes.
+    readonly property var settlements: use.result && use.result.settlements
+        ? Object.keys(use.result.settlements).map(k => use.result.settlements[k]).filter(l => !page.market || Z.num(l.market) === Z.num(page.market.id)) : []
+
     function balanceOf(m) {
         const t = balances ? balances[String(m.id)] : null
         return t && t.balance !== undefined ? Z.xmr(t.balance, 6) : ""
@@ -345,6 +350,63 @@ Page {
                                 liq.sending = false
                                 if (err) liq.sendError = err
                                 else liqAmount.text = ""
+                            })
+                        }
+                    }
+                }
+            }
+        }
+
+        Card {
+            objectName: "settlements"
+            Layout.alignment: Qt.AlignTop
+            visible: page.settlements.length > 0
+            title: qsTr("Settle a vault that is winding down")
+            subtitle: qsTr("The operator of these vaults announced that it settles what it owes. Anyone may settle one once a price posted after the announcement exists, so waiting only lets the operator choose the price.")
+            Repeater {
+                model: page.settlements
+                delegate: ColumnLayout {
+                    id: stl
+                    required property var modelData
+                    property bool sending: false
+                    property string sendError: ""
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.small
+                    LogosText {
+                        objectName: "settlementLine" + stl.modelData.vault
+                        Layout.fillWidth: true
+                        text: stl.modelData.line
+                        wrapMode: Text.Wrap
+                    }
+                    LogosText {
+                        objectName: "settlementPrice" + stl.modelData.vault
+                        Layout.fillWidth: true
+                        text: stl.modelData.price
+                        color: Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
+                    LogosText {
+                        objectName: "settlementError" + stl.modelData.vault
+                        Layout.fillWidth: true
+                        visible: stl.sendError !== ""
+                        text: stl.sendError
+                        color: Theme.palette.error
+                        wrapMode: Text.Wrap
+                    }
+                    ConfirmButton {
+                        objectName: "settleVault" + stl.modelData.vault
+                        text: stl.modelData.settle.text
+                        confirmText: qsTr("Settle the vault")
+                        busy: stl.sending
+                        detail: stl.modelData.settle.detail
+                        reason: stl.modelData.settle.reason
+                        onConfirmed: {
+                            stl.sending = true
+                            stl.sendError = ""
+                            page.client.submit("settle_exit", { op: "settle_exit", vault: Z.num(stl.modelData.vault), as: "user" }, [], function (err) {
+                                stl.sending = false
+                                if (err) stl.sendError = err
                             })
                         }
                     }

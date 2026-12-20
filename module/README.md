@@ -36,7 +36,12 @@ their strings on the configured network. `u64`s stay numbers.
   reserve's ownership message), **oracle** (`feed_create`, `feed_post`, the node keeping a
   price fresh), **user** (the depositor's: deposits, payment proofs, redemptions, defaults,
   the default holder of `token` and of `collateral`). `role_of(instruction)` is one table with
-  no wildcard, so a new instruction cannot be sent before it has a role. The relayer's
+  no wildcard, so a new instruction cannot be sent before it has a role. **One instruction has more
+  than one**: anyone may `SettleExit` an announced vault (that the operator cannot wait for a price it
+  likes), so `roles_of` lists operator, user and curator for it and the caller names one with `"as":
+  "user"` in the JSON `submit` takes (a name not in the list, an unknown one or no string is refused
+  before a job is queued; without `as` it is the first, the operator). It signs as that role's account.
+  Every other instruction keeps its one role and refuses any other name. The relayer's
   account is not here: it is `monero_attestation_module`'s `account`. **The fallback**: a
   config stored before roles holds only `account` (kept as it was); a role with none in
   `accounts` acts as it, so every existing market, vault, feed and stake keeps its signer,
@@ -98,7 +103,11 @@ their strings on the configured network. `u64`s stay numbers.
   payouts start (`liquidation.at + max_chain_lag + payment_grace`, later if the attestation was behind,
   at most `removal_notice` more), the warning not to move the reserve until then, and `sweep`. `use_view`
   answers a holder `liquidations[vault]` with `payouts.text` and `redeem.reason` (greyed until payouts
-  start). Program refusals are sentences (`refusal.rs`, no wildcard), e.g. `DeadlineNotPassed` while
+  start), and `settlements[vault]` for a vault whose operator announced a settlement that nobody settled: `line`,
+  `price` (the price now), and `settle` (`detail`: what it does, the LEZ fee and that waiting lets the operator
+  pick; `reason` until a price posted after the announcement plus the delay exists and is fresh). Curate's
+  `curate_view` offers it in `vaults[id].actions.settleExit` and `curate_plan("settle_exit")` plans it as the
+  curator's. Program refusals are sentences (`refusal.rs`, no wildcard), e.g. `DeadlineNotPassed` while
   reports are open, `TooManyChanges`, `WouldUnderback`, a payment proof that is the receiver's.
 * Price feeds (`rust-lib/src/oracle.rs`; [docs/oracle-feeds.md](../docs/oracle-feeds.md)):
   a market's collateral names a price feed, an account of a feed program in
