@@ -158,6 +158,19 @@ Rectangle {
                 app: root
             }
 
+            // The saved settings could not be read (zxmr_module's words): nothing is signed until they are saved again.
+            LogosText {
+                objectName: "configProblem"
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.pageMargin(width)
+                Layout.rightMargin: Theme.pageMargin(width)
+                Layout.topMargin: Theme.spacing.medium
+                visible: client.configProblem !== ""
+                text: client.configProblem
+                color: Theme.palette.error
+                wrapMode: Text.Wrap
+            }
+
             // A read that failed, on every page, when no banner says it. What is being read is not
             // shown here (it came and went with every read): hover "Reading…" by the title for it.
             ReadingLine {

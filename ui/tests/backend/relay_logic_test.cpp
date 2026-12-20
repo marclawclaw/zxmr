@@ -280,12 +280,18 @@ private slots:
     void the_accounts_of_the_roles_are_allowed() {
         const QString account = QStringLiteral("ab").repeated(32);
         QVERIFY(read(kZxmr, QStringLiteral("role_accounts"), QStringLiteral("[]")).error.isEmpty());
+        const Call c = read(kZxmr, QStringLiteral("account_change"), QStringLiteral("[\"curator\", \"%1\"]").arg(account));
+        QVERIFY2(c.error.isEmpty(), qPrintable(c.error));
+        QCOMPARE(c.args.size(), 2);
+        // choose_account takes the person's acknowledgement of what the change leaves behind: a flag, never text.
+        const Call chosen = read(kZxmr, QStringLiteral("choose_account"), QStringLiteral("[\"curator\", \"%1\", true]").arg(account));
+        QVERIFY2(chosen.error.isEmpty(), qPrintable(chosen.error));
+        QCOMPARE(chosen.args.size(), 3);
+        QVERIFY(!read(kZxmr, QStringLiteral("choose_account"), QStringLiteral("[\"curator\", \"%1\"]").arg(account)).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("choose_account"), QStringLiteral("[\"curator\", \"%1\", \"yes\"]").arg(account)).error.isEmpty());
         for (const QString &m : {QStringLiteral("account_change"), QStringLiteral("choose_account")}) {
-            const Call c = read(kZxmr, m, QStringLiteral("[\"curator\", \"%1\"]").arg(account));
-            QVERIFY2(c.error.isEmpty(), qPrintable(c.error));
-            QCOMPARE(c.args.size(), 2);
             QVERIFY(!read(kZxmr, m, QStringLiteral("[\"curator\"]")).error.isEmpty());
-            QVERIFY(!read(kAtt, m, QStringLiteral("[\"curator\", \"%1\"]").arg(account)).error.isEmpty());
+            QVERIFY(!read(kAtt, m, QStringLiteral("[\"curator\", \"%1\", true]").arg(account)).error.isEmpty());
         }
         QVERIFY(!read(kZxmr, QStringLiteral("role_accounts"), QStringLiteral("[1]")).error.isEmpty());
     }
@@ -301,6 +307,9 @@ private slots:
         QVERIFY(!read(kZxmr, QStringLiteral("operate_view"), QStringLiteral("[\"{}\", \"nope\"]")).error.isEmpty());
         QVERIFY(!read(kZxmr, QStringLiteral("operate_view"), QStringLiteral("[\"{}\"]")).error.isEmpty());
         QVERIFY(!read(kAtt, QStringLiteral("operate_view"), QStringLiteral("[\"{}\", \"{}\"]")).error.isEmpty());
+        // The holder's side is the same kind of read.
+        QVERIFY(read(kZxmr, QStringLiteral("use_view"), QStringLiteral("[\"{}\", \"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("use_view"), QStringLiteral("[\"[1]\", \"{}\"]")).error.isEmpty());
         // The minimum is an action a curator may plan.
         const Call plan = read(kZxmr, QStringLiteral("curate_plan"),
                                QStringLiteral("[\"minimum\", 1, \"{\\\"index\\\":0,\\\"amount\\\":\\\"500\\\"}\", \"{}\"]"));

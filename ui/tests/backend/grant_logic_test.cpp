@@ -92,6 +92,8 @@ private slots:
         const QJsonObject blind = outcome("reserve", false, {}, "cancelled", false, {});
         QCOMPARE(blind.value("state").toString(), QStringLiteral("declined"));
         QVERIFY(!blind.value("text").toString().contains(QStringLiteral("already had")));
+        QVERIFY(!blind.value("text").toString().contains(QStringLiteral("no access")));
+        QVERIFY(blind.value("text").toString().contains(QStringLiteral("is not known")));
     }
 
     void a_refusal_grants_nothing() {
@@ -121,6 +123,34 @@ private slots:
         // A status that says it is not ok is not read.
         const QJsonObject refused = outcome("reserve", false, {}, "failed", true, QJsonObject{{"ok", false}, {"error", "no automation"}});
         QCOMPARE(refused.value("canAsk").toBool(), false);
+    }
+
+    // A grant is tied to the wallet's address: one made for another wallet under the name, or before grants carried an
+    // address, is dropped by the wallet app, and the person is told why and asked to allow it again.
+    void a_grant_the_wallet_app_dropped_says_why_and_can_be_asked_again() {
+        const QJsonObject dropped{{"ok", true},
+                                  {"grants", QJsonArray()},
+                                  {"dropped", QJsonArray{QJsonObject{{"wallet", "reserve"}, {"module", "zxmr_module"}, {"scope", "duties"},
+                                                                     {"why", "it was made for a different address than the wallet now named reserve"}}}}};
+        const QJsonObject c = checked(QStringLiteral("reserve"), true, dropped);
+        QCOMPARE(c.value("state").toString(), QStringLiteral("failed"));
+        const QString text = c.value("text").toString();
+        QVERIFY2(text.contains("taken away by the wallet app: it was made for a different address"), qPrintable(text));
+        QVERIFY(text.contains("Allow it again here"));
+        QVERIFY(c.value("canAsk").toBool());
+        // After a declined re-ask the same is said; another wallet's drop is not.
+        const QJsonObject d = outcome(QStringLiteral("reserve"), false, {}, QStringLiteral("cancelled"), true, dropped);
+        QVERIFY(d.value("text").toString().contains("taken away by the wallet app"));
+        QVERIFY(!checked(QStringLiteral("other"), true, dropped).value("text").toString().contains("taken away"));
+    }
+
+    // A revoke the wallet app has not saved is still in force and returns with the next start.
+    void a_revoke_that_is_not_saved_is_said() {
+        const QJsonObject unsaved{{"ok", true},
+                                  {"grants", QJsonArray()},
+                                  {"unsaved", QJsonArray{QJsonObject{{"wallet", "reserve"}, {"module", "zxmr_module"}, {"hot", true}, {"open", true}}}}};
+        const QString text = checked(QStringLiteral("reserve"), true, unsaved).value("text").toString();
+        QVERIFY2(text.contains("not saved yet: the access is still in force"), qPrintable(text));
     }
 
     void a_wallet_app_that_does_not_answer_the_intent_offers_the_manual_path() {

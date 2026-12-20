@@ -187,6 +187,7 @@ Item {
             compare(Z.vaultState(Object.assign({}, v4, { accepting_deposits: false })).text, "Active, closed to deposits")
             compare(Z.vaultState(Object.assign({}, v4, { flagged_at: 5 })), { text: "Flagged", tone: "bad" })
             compare(Z.vaultState(Object.assign({}, v4, { exit: { kind: "Leaving", deadline: 9 } })), { text: "Exiting", tone: "wait" })
+            compare(Z.vaultState(Object.assign({}, v4, { exit: { kind: "Leaving", deadline: 9, settling: 5 } })), { text: "Settling", tone: "wait" })
             compare(Z.vaultState(Object.assign({}, v4, { status: "Closed" })).text, "Closed")
             compare(Z.vaultState(Object.assign({}, v4, { status: { Liquidated: { reason: "Undercollateralized" } } })).text, "Liquidated")
             const v7 = recs.vault.find(r => r.id === 7)
@@ -195,6 +196,12 @@ Item {
             compare(Z.feesEarned(v4, recs.deposit), 0)
             const h = Z.vaultHistory(v7, recs.deposit, recs.redemption, recs.handover)
             compare(h.map(e => e.kind + " " + e.id), ["Deposit 14", "Redemption 16"])
+            // A default that a late payment justified later is still a default for the redeemer, and says the payment is accounted for.
+            const late = [{ id: 30, vault: 7, status: { LateSettled: { paid: "5" } } }]
+            const lh = Z.vaultHistory(v7, [], late, [])
+            compare(lh.length, 1)
+            compare(lh[0].tone, "bad")
+            compare(lh[0].text, "Not paid in time: the redeemer was paid collateral, and the late payment is accounted for")
         }
 
         // The mock's numbers: 2.5 XMR at 165.80 USDL, bond 5%, fees 0.3% and 0.1%.
@@ -1297,7 +1304,7 @@ Item {
             view.client.backend.accountSelectJson = picked("curator", acct1)
             tryVerify(() => calls.some(c => c.m === "choose_account"), 2000)
             compare(calls.find(c => c.m === "account_change").a, ["curator", acct1])
-            compare(calls.find(c => c.m === "choose_account").a, ["curator", acct1])
+            compare(calls.find(c => c.m === "choose_account").a, ["curator", acct1, false])
             tryVerify(() => bar.account === acct1 && bar.source === "chosen", 2000)
             tryVerify(() => !bar.dialog.visible, 2000)
             compare(view.client.selectingRole, "")
@@ -1426,6 +1433,8 @@ Item {
             compare(bar.account, acct0)
             go.clicked()
             tryVerify(() => calls.some(c => c.m === "choose_account"), 2000)
+            // "Change anyway" is the acknowledgement of the warnings that were shown.
+            compare(calls.find(c => c.m === "choose_account").a[2], true)
             tryVerify(() => bar.account === acct1, 2000)
         }
 
@@ -3129,6 +3138,38 @@ Item {
             verify(dialog.message.indexOf("412 LGO") >= 0, dialog.message)
         }
 
+        // What the node's own last post of a feed failed with, in the module's words.
+        function test_oracle_says_what_a_feed_post_failed_with() {
+            const f = top.loadFixture()
+            f.calls.get_config.account = f.personas.feed
+            f.calls.oracle_status.feeds[0].error = { message: "no gas", failures: 2, at: f.now, retryInMs: 60000,
+                                                     text: "The last 2 posts of this feed failed: no gas Trying again in 1 min." }
+            const view = loaded(f)
+            view.show("oracle")
+            const err = findChild(view, "oracleFeedError0")
+            tryVerify(() => err && err.visible, 3000)
+            compare(err.text, "The last 2 posts of this feed failed: no gas Trying again in 1 min.")
+            const other = findChild(view, "oracleFeedError1")
+            verify(other && !other.visible)
+        }
+
+        // Saved settings that could not be read: said at the top of every page, in the module's words.
+        function test_unreadable_saved_settings_are_said_on_every_page() {
+            const f = top.loadFixture()
+            const problem = "The saved settings (/x/zxmr.json) could not be read: expected value. The file is kept as it is. Nothing is signed or sent until you save the settings again (Settings)."
+            f.calls.verification.config = { ok: false, problem: problem }
+            const view = loaded(f)
+            const line = findChild(view, "configProblem")
+            tryVerify(() => line.visible, 3000)
+            compare(line.text, problem)
+            view.show("markets")
+            verify(findChild(view, "configProblem").visible)
+            const g = top.loadFixture()
+            g.calls.verification.config = { ok: true, problem: "" }
+            const fine = loaded(g)
+            verify(!findChild(fine, "configProblem").visible)
+        }
+
         // Keep fresh automatically: on with a typed price, off for one that is on.
         function test_oracle_keep_fresh() {
             const view = oracleView("feed")
@@ -4146,7 +4187,7 @@ Item {
         function test_grant_answers_data() {
             const asked = { wallet: "reserve-north", module: "zxmr_module", scope: "duties", purpose: "p", error: "", checked: false, canAsk: true, fallback: false, shown: null }
             return [
-                { tag: "declined", state: Object.assign({}, asked, { state: "declined", checked: true, text: "You declined. Your node has no access to reserve-north, so it cannot sign for the reserve. Ask again whenever you want it." }),
+                { tag: "declined", state: Object.assign({}, asked, { state: "declined", checked: true, text: "You declined. The wallet app's status shows no access for your node to reserve-north, so it cannot sign for the reserve. Ask again whenever you want it." }),
                   button: "Ask again", possible: true, check: false, bad: false },
                 { tag: "refused", state: Object.assign({}, asked, { state: "refused", error: "bad_request", text: "The wallet app refused the request (bad_request). Nothing was granted." }),
                   button: "Ask again", possible: true, check: false, bad: true },
@@ -4379,6 +4420,87 @@ Item {
             tryVerify(() => /cannot reopen/.test(reason(view, "toggleAccepting")), 1000)
             verify(!findChild(view, "toggleAcceptingAsk").enabled)
             verify(/frozen for it/.test(findAll(findChild(view, "pendingCard"), i => /frozen/.test(String(i.text || "")), [])[0].text))
+        }
+
+        // A vault that left: what happens next in the module's words, announce (for good) and settle with its reason.
+        function test_parameters_of_a_leaving_vault_announces_and_settles() {
+            const view = loaded("leaving", 1280, "operate/parameters")
+            const calls = record(view)
+            const line = findChild(view, "exitLine")
+            tryVerify(() => line.visible, 3000)
+            verify(/^Winding down \(leaving\): it must owe nothing by /.test(line.text), line.text)
+            verify(findChild(view, "exitNext0").text.indexOf("Holders may keep redeeming") >= 0)
+            const next = findAll(findChild(view, "exitCard"), i => /do not move or spend the reserve/.test(String(i.text || "")), [])
+            compare(next.length, 1)
+            // Announcing is said before the second click, and cannot be taken back.
+            tryVerify(() => findChild(view, "announceSettlementAsk").enabled, 2000)
+            compare(reason(view, "announceSettlement"), "")
+            press(findChild(view, "announceSettlementAsk"))
+            tryVerify(() => findChild(view, "announceSettlementDetail").visible, 1000)
+            verify(/cannot be taken back/.test(findChild(view, "announceSettlementDetail").text))
+            verify(!calls.some(c => c.m === "submit"))
+            press(findChild(view, "announceSettlementConfirm"))
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.pop().a[0]), { op: "announce_settlement", vault: 12 })
+            // Settling waits for the announcement, with why.
+            verify(!findChild(view, "settleExitAsk").enabled)
+            compare(reason(view, "settleExit"), "The operator has not announced the settlement yet.")
+        }
+
+        function test_parameters_of_a_vault_whose_settlement_is_announced() {
+            // The module's answer for the announced vault: the one it gives for the leaving one, as announced two hours ago.
+            const view = loaded("leaving", 1280, "operate/parameters", fx => {
+                const v = fx.calls.records.vault.find(r => r.id === 12)
+                v.exit.settling = fx.now - 2 * 3600000
+                const key = Z.canonicalJson([{ account: fx.personas.leaving }])
+                const e = fx.curateCalls.operate_view[key].vaults["12"].exit
+                e.announced = v.exit.settling
+                e.line = "Settlement announced 2 h ago. Anyone can settle the vault once a price observed after 2026-12-10 10:00 UTC is posted."
+                e.announce.reason = "The settlement is announced: it cannot be taken back or repeated."
+                e.settle.reason = ""
+            })
+            tryVerify(() => /^Settlement announced /.test(findChild(view, "exitLine").text), 3000)
+            compare(reason(view, "announceSettlement"), "The settlement is announced: it cannot be taken back or repeated.")
+            // The price delay (30 blocks, an hour) has passed: settling is open.
+            tryVerify(() => findChild(view, "settleExitAsk").enabled, 2000)
+            const calls = record(view)
+            confirm(view, "settleExit")
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.pop().a[0]), { op: "settle_exit", vault: 12 })
+        }
+
+        // A liquidated vault: when payouts start, and not to move the reserve until reports end (the module's answer, injected).
+        function test_parameters_of_a_liquidated_vault_says_when_payouts_start() {
+            const answer = {
+                markets: {}, vaults: {}, register: null,
+                liquidated: { "4": {
+                    market: 1, reason: "Settled", at: 1, payouts: { state: "reports_open", earliest: 2, latest: 3,
+                        text: "Payouts start after 2026-12-15 12:00 UTC (in 1 h 30 min). Until then anyone may still report a spend." },
+                    line: "Liquidated 5 min ago: a settlement its operator announced.",
+                    warning: "Do not move or spend the reserve before 2026-12-15 14:00 UTC: a spend reported until then is slashed.",
+                    sweep: { text: "Finish the vault", detail: "Finishes the vault.", reason: "Not before payouts start: the reports window is still open." } } } }
+            const key = Z.canonicalJson([{ account: "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba" }])
+            const view = loaded("operate", 1280, "operate/parameters", fx => {
+                const v = fx.calls.records.vault.find(r => r.id === 4)
+                v.status = { Liquidated: { reason: "Settled", at: 1, collateral: "1", obligations: "1", cap_per_xmr: null, stake_drawn: "0",
+                                           stake_left: "0", reporter: null, swept: false, stake_pending: false } }
+                fx.curateCalls.operate_view[key] = answer
+            })
+            const card = findChild(view, "liquidatedCard")
+            tryVerify(() => card.visible, 3000)
+            verify(/^Payouts start after /.test(findChild(view, "payoutsText").text))
+            verify(/^Do not move or spend the reserve before /.test(findChild(view, "reserveWarning").text))
+            verify(!findChild(view, "sweepVaultAsk").enabled)
+            verify(/^Not before payouts start/.test(reason(view, "sweepVault")))
+        }
+
+        // Said before the person pays: paying less costs the bond's share for the missing part, to the operator.
+        function test_deposit_says_before_paying_that_paying_less_costs_the_bonds_share() {
+            const view = loaded(null, 1280, "deposit/17")
+            const says = () => findAll(view, i => /for each part you do not pay, your bond's share for it goes to the operator/.test(String(i.text || "")), []).length > 0
+            tryVerify(says, 3000)
+            view.show("market/1")
+            tryVerify(() => findAll(view, i => /bond's share for the missing part goes to the operator too/.test(String(i.text || "")), []).length > 0, 3000)
         }
 
         function test_parameters_closing_an_idle_vault() {
@@ -4826,6 +4948,43 @@ Item {
 
         // Redeem: the best vault is chosen for you (it can pay, the shortest queue, the best-backed),
         // the others are one click away, and Burn asks first.
+        // A holder redeeming from a liquidated vault: when payouts start, greyed with that until then.
+        function test_redeem_from_a_liquidated_vault_waits_for_the_reports() {
+            const f = top.loadFixture()
+            const line = { vault: 4, market: 1, issued: "410200000000000",
+                           line: "Vault 4 of market 1 was liquidated 5 min ago: a settlement its operator announced. It still holds 410.2 zXMR of its holders'.",
+                           payouts: { state: "reports_open", text: "Payouts start after 2026-12-15 12:00 UTC (in 1 h 30 min)." },
+                           redeem: { text: "Redeem from this vault", reason: "Payouts start after 2026-12-15 12:00 UTC (in 1 h 30 min).", open: false } }
+            f.curateCalls.use_view[Z.canonicalJson([{}])] = { liquidations: { "4": line } }
+            const view = loaded(f, 1280, "redeem")
+            const text = findChild(view, "liquidatedPayouts4")
+            tryVerify(() => text && text.visible, 3000)
+            verify(/^Payouts start after /.test(text.text))
+            findChild(view, "liquidatedAmount4").text = "1"
+            tryVerify(() => /^Payouts start after /.test(String(findChild(view, "redeemLiquidated4Reason").text)), 1000)
+            verify(!findChild(view, "redeemLiquidated4Ask").enabled)
+            // Open: the amount is burned for the vault's collateral, after the second click.
+            line.redeem = { text: "Redeem from this vault", reason: "", open: true }
+            const g = top.loadFixture()
+            g.curateCalls.use_view[Z.canonicalJson([{}])] = { liquidations: { "4": line } }
+            const open = loaded(g, 1280, "redeem")
+            const sent = []
+            open.client.calling.connect((m, a) => { if (m === "submit") sent.push(a[0]) })
+            tryVerify(() => findChild(open, "liquidatedAmount4") !== null, 3000)
+            findChild(open, "liquidatedAmount4").text = "1"
+            tryVerify(() => findChild(open, "redeemLiquidated4Ask").enabled, 2000)
+            findChild(open, "redeemLiquidated4Ask").clicked()
+            wait(50)
+            compare(sent.length, 0)
+            tryVerify(() => findChild(open, "redeemLiquidated4Confirm").visible, 1000)
+            findChild(open, "redeemLiquidated4Confirm").clicked()
+            tryVerify(() => sent.length === 1, 2000)
+            const ix = JSON.parse(sent[0].replace(/"amount":(\d+)/, '"amount":"$1"'))
+            compare(ix.op, "redeem_liquidated")
+            compare(ix.vault, 4)
+            compare(ix.amount, "1000000000000")
+        }
+
         function test_redeem_defaults_to_the_best_vault() {
             const view = loaded(top.loadFixture(), 1280, "redeem")
             const chosen = findChild(view, "chosenVault")

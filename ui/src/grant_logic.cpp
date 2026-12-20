@@ -26,6 +26,30 @@ Shown grantOf(const QJsonObject &status, const QString &wallet)
     return out;
 }
 
+// What the status says about access to `wallet` that is not in force: a grant the wallet app took away (`dropped`:
+// it is tied to the wallet's address, so one made for another wallet under this name, or before grants carried an
+// address, is gone and has to be given again), and a revoke it has not saved (`unsaved`: the access is still in
+// force and comes back at the next start unless the save goes through). "" when it says nothing of it.
+QString notInForce(const QJsonObject &status, const QString &wallet)
+{
+    QString out;
+    for (const QJsonValue &v : status.value(QStringLiteral("dropped")).toArray()) {
+        const QJsonObject d = v.toObject();
+        if (d.value(QStringLiteral("module")).toString() != module() || d.value(QStringLiteral("wallet")).toString() != wallet) continue;
+        const QString why = d.value(QStringLiteral("why")).toString();
+        out += QStringLiteral(" The access your node had to %1 was taken away by the wallet app%2. Allow it again here: the wallet app asks you once more.")
+                   .arg(wallet, why.isEmpty() ? QString() : QStringLiteral(": ") + why);
+        break;
+    }
+    for (const QJsonValue &v : status.value(QStringLiteral("unsaved")).toArray()) {
+        const QJsonObject u = v.toObject();
+        if (u.value(QStringLiteral("module")).toString() != module() || u.value(QStringLiteral("wallet")).toString() != wallet) continue;
+        out += QStringLiteral(" A revoke of your node's access to %1 is not saved yet: the access is still in force and returns when the wallet app starts again, until the wallet app saves the revoke.").arg(wallet);
+        break;
+    }
+    return out;
+}
+
 QJsonObject base(const QString &wallet, const QString &state, const QString &text)
 {
     return QJsonObject{{QStringLiteral("wallet"), wallet},
@@ -110,16 +134,18 @@ QJsonObject outcome(const QString &wallet, bool ok, const QJsonObject &data, con
         o.insert(QStringLiteral("checked"), read);
         o.insert(QStringLiteral("canAsk"), read);
         o.insert(QStringLiteral("text"),
-                 read ? QStringLiteral("The wallet app said access was allowed, but its status does not show your node's access to %1, so it is not counted. Check again in a moment.").arg(wallet)
+                 read ? QStringLiteral("The wallet app said access was allowed, but its status does not show your node's access to %1, so it is not counted.%2 Check again in a moment.").arg(wallet, notInForce(status, wallet))
                       : QStringLiteral("The wallet app said access was allowed, but its status could not be read, so it is not counted yet. Check again."));
         return o;
     }
     if (error == QStringLiteral("cancelled")) {
         QJsonObject o = base(wallet, QStringLiteral("declined"), QString());
         o.insert(QStringLiteral("checked"), read);
+        // What is known: with the status read, what it shows; unread, only that you declined.
         o.insert(QStringLiteral("text"),
-                 read && g.shown ? QStringLiteral("You declined this request. The access your node already had to %1 stays as it was.").arg(wallet)
-                                 : QStringLiteral("You declined. Your node has no access to %1, so it cannot sign for the reserve. Ask again whenever you want it.").arg(wallet));
+                 !read ? QStringLiteral("You declined this request. The wallet app's status could not be read, so whether your node already has access to %1 is not known. Check again.").arg(wallet)
+                 : g.shown ? QStringLiteral("You declined this request. The access your node already had to %1 stays as it was.").arg(wallet)
+                           : QStringLiteral("You declined. The wallet app's status shows no access for your node to %1, so it cannot sign for the reserve. Ask again whenever you want it.%2").arg(wallet, notInForce(status, wallet)));
         return o;
     }
     if (error == QStringLiteral("bad_request")) {
@@ -138,7 +164,7 @@ QJsonObject outcome(const QString &wallet, bool ok, const QJsonObject &data, con
     o.insert(QStringLiteral("canAsk"), read);
     o.insert(QStringLiteral("fallback"), error == QStringLiteral("not_declared") || error == QStringLiteral("unavailable"));
     o.insert(QStringLiteral("text"),
-             read ? QStringLiteral("The request failed: %1. The wallet app's status shows no access for your node, so nothing was granted. You can ask again.").arg(wordsOf(error))
+             read ? QStringLiteral("The request failed: %1. The wallet app's status shows no access for your node, so nothing was granted.%2 You can ask again.").arg(wordsOf(error), notInForce(status, wallet))
                   : QStringLiteral("The request failed: %1. The wallet app's status could not be read, so whether access was granted is not known. Check before asking again.").arg(wordsOf(error)));
     return o;
 }
@@ -153,7 +179,7 @@ QJsonObject checked(const QString &wallet, bool statusRead, const QJsonObject &s
     }
     const Shown g = grantOf(status, wallet);
     if (g.shown) return granted(wallet, g, QString());
-    QJsonObject o = base(wallet, QStringLiteral("failed"), QStringLiteral("The wallet app's status shows no access for your node to %1: nothing was granted. You can ask again.").arg(wallet));
+    QJsonObject o = base(wallet, QStringLiteral("failed"), QStringLiteral("The wallet app's status shows no access for your node to %1: nothing was granted.%2 You can ask again.").arg(wallet, notInForce(status, wallet)));
     o.insert(QStringLiteral("checked"), true);
     return o;
 }

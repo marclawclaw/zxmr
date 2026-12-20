@@ -61,6 +61,10 @@ QtObject {
     // What is verified: zxmr_module's verification() ({ program,
     // attestation, markets }), null until read.
     property var verification: null
+    // Why the module's saved settings could not be read, in its words ("" when they were): it signs
+    // and sends nothing until they are saved again (Settings).
+    readonly property string configProblem: verification && verification.config && verification.config.ok === false
+                                            ? String(verification.config.problem || "") : ""
     readonly property var attestationCheck: attestation && attestation.programCheck ? attestation.programCheck
                                           : (verification ? verification.attestation : null)
     property var suspicious: []
@@ -630,7 +634,7 @@ QtObject {
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
         if (method === "role_accounts" || method === "account_change" || method === "choose_account") return roleFixtureReply(method, args)
-        if (method.indexOf("curate_") === 0 || method === "operate_view") return curateFixtureReply(method, args)
+        if (method.indexOf("curate_") === 0 || method === "operate_view" || method === "use_view") return curateFixtureReply(method, args)
         if (method.indexOf("headers_") === 0) return headersFixtureReply(method, args)
         const calls = fixture.calls || {}
         // A job a fixture scripts (`calls.jobs[method]`, the replies job_status gives in turn).
@@ -1721,9 +1725,11 @@ QtObject {
     function applyChange() {
         if (!roleChange || !roleChange.ok || roleChanging && roleChangeError !== "") return
         const role = roleChange.role, to = roleChange.to
+        // The person saw the warnings, if any, and clicked "Change anyway": that is the acknowledgement zxmr_module asks for.
+        const acknowledged = (roleChange.warnings || []).length > 0
         roleChanging = true
         const life = client.life
-        call("choose_account", [role, to], function (err) {
+        call("choose_account", [role, to, acknowledged], function (err) {
             if (!life.alive) return
             roleChanging = false
             if (err) { roleChangeError = err; return }

@@ -796,9 +796,10 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         // The account of each role (relay_logic.cpp, roleCalls).
         if (method == QStringLiteral("role_accounts")) return z.role_accountsAsyncResult(done, timeout);
         if (method == QStringLiteral("account_change")) return z.account_changeAsyncResult(text(0), text(1), done, timeout);
-        if (method == QStringLiteral("choose_account")) return z.choose_accountAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("choose_account")) return z.choose_accountAsyncResult(text(0), text(1), a.at(2).toBool(), done, timeout);
         // The operator's logic (relay_logic.cpp, operateCalls).
         if (method == QStringLiteral("operate_view")) return z.operate_viewAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("use_view")) return z.use_viewAsyncResult(text(0), text(1), done, timeout);
         // Relay · Headers' logic (relay_logic.cpp, headersCalls).
         if (method == QStringLiteral("headers_view")) return z.headers_viewAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("headers_times"))

@@ -76,6 +76,19 @@ pub fn next_action(v: &Vault, market: &Market, env: &Env) -> Next {
         );
     }
     if let Some(exit) = &v.exit {
+        if let (Some(announced), true) = (exit.settling, v.liable() > 0) {
+            // Announced: it is settled, not liquidated for its deadline, by anyone once a later price is posted.
+            let from = announced.saturating_add(crate::exits::settlement_delay_ms(market));
+            return if t < from {
+                Next::new(
+                    format!("Settlement announced · a price observed after {} settles it", fmt::when_text(from)),
+                    "info",
+                    Some(from),
+                )
+            } else {
+                Next::new("Settle the vault (its settlement is announced) · due now", "bad", Some(from))
+            };
+        }
         if v.liable() > 0 {
             return if t < exit.deadline {
                 Next::new(
@@ -440,10 +453,15 @@ pub fn activity(
                 r.id,
                 who(r, mine)
             ),
+            "LateSettled" => format!(
+                "Redemption {} of {amount} XMR not paid in time: the user was paid collateral, and the late payment is accounted for ({})",
+                r.id,
+                who(r, mine)
+            ),
             _ => format!("Redemption {} {} ({})", r.id, st.to_lowercase(), who(r, mine)),
         };
         let tone = match st.as_str() {
-            "Defaulted" => "bad",
+            "Defaulted" | "LateSettled" => "bad",
             "Pending" => "wait",
             _ => "",
         };

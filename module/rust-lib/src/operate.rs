@@ -24,7 +24,9 @@
 //!                      "line": "Waiting for the curator's approval" | "Approval proposed, takes effect at …"
 //!                              | "Approved, taking deposits" | "",
 //!                      "tone": "" | "wait" | "ok",
-//!                      "close": { "text": "Withdraw and close", "detail": "…", "reason": "" | "why not" } } },
+//!                      "close": { "text": "Withdraw and close", "detail": "…", "reason": "" | "why not" },
+//!                      "exit": null | { … } } },   // a vault that winds down: `exits.rs`
+//!   "liquidated": { "4": { … } },                   // the account's liquidated vaults not finished: `exits.rs`
 //!   "register": null | { "market": 1, "index": 0, "minimum": "1000000000", "minimumText": "1,000 USDL",
 //!                        "reason": "" | "Lock at least 1,000 USDL …" } }
 //! ```
@@ -57,7 +59,12 @@ pub fn view(records: &Records, request: &Value, env: &Env) -> Result<Value, Stri
             vaults.insert(v.id.to_string(), vault(m, v, env));
         }
     }
-    Ok(json!({ "markets": markets, "vaults": vaults, "register": register(records, request, &account, env) }))
+    Ok(json!({
+        "markets": markets,
+        "vaults": vaults,
+        "liquidated": crate::exits::liquidated(records, &account, env),
+        "register": register(records, request, &account, env),
+    }))
 }
 
 /// The minimums a market asks, and where `account` stands in it.
@@ -130,6 +137,7 @@ fn vault(m: &Market, v: &Vault, env: &Env) -> Value {
         "line": line,
         "tone": tone,
         "close": { "text": "Withdraw and close", "detail": detail, "reason": reason },
+        "exit": crate::exits::exit(m, v, env),
     })
 }
 

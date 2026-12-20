@@ -51,11 +51,55 @@ their strings on the configured network. `u64`s stay numbers.
   while its account has a stake, headers in their challenge window, a push running, an open
   dispute or `autoRelay` / `autoDefend` on, or when any of that cannot be read. A change
   that leaves markets, vaults, open deposits or redemptions with the account being left is
-  allowed with a warning saying so. `choose_account(role, account)` makes it when
-  `account_change` allows it (`{ change, roles }`, else the refusal as the error); for
+  allowed with a warning saying so, and the warning says what stays behind: a
+  change of the user's account says how much zXMR (of which market) stays with the old one
+  (only the old account can redeem or send it; choose it again to act on it), or that the
+  holdings could not be read. An account is accepted only if `lez_core` lists it among the
+  wallet's own public accounts (no wallet open: refused, say so). `choose_account(role,
+  account, acknowledged)` makes it when `account_change` allows it (`{ change, roles }`, else
+  the refusal as the error); with warnings it refuses unless `acknowledged` is true (the
+  app sends true only after the person confirmed the warnings); `configure` takes no part in
+  moving an account that leaves something behind (it names the role and points to
+  `choose_account`), merges `accounts` role by role (a role not named keeps its account), and
+  checks the busy rules and writes under one lock. Jobs sign as the accounts they were asked
+  under (the config is pinned when a job is submitted). for
   `relayer` it calls `monero_attestation_module`'s `configure` with its own config and only
   `account` changed. `curate_view`, `curate_plan`, `curate_wizard` and `operate_view` take
   the account of the role whatever `env.account` says, so a page shows what its action signs.
+* **Who may call.** `gate.rs` holds one table over every method of the contract
+  (no wildcard; a method not in it is refused, and a test checks the table against the contract
+  and that every method of the glue asks it first). Reads are open. What signs, spends, posts,
+  deploys, configures or starts or stops an automation (`configure`, `submit`, `register_vault`,
+  `prove_deposit`, the key-image and spend calls, the feeds' writes, `forge_header`, `deploy`,
+  `initialize`, `create_token`, `choose_account`) is for the zXMR app's backend module
+  (`zxmr_ui_backend`, exactly), through `logos_rust_sdk::current_caller()`. **The host is
+  refused by default**: `logoscore` and `logosctl` present as the host's anchor, and so can any
+  other app's view on a Basecamp that loads plugins with the host's identity (Basecamp's current
+  `PluginLoader` gives each plugin an identity of its own, and the pinned protocol seeds it
+  with nothing, but the host that loads a plugin decides, and Logos cannot tell the two apart
+  from here). A server operator who drives the node from a shell allows the host explicitly,
+  when starting the node: `ZXMR_MODULE_ALLOW_HOST=1 logoscore …` / `ZXMR_MODULE_ALLOW_HOST=1
+  logosctl daemon start`. The module processes inherit the daemon's environment. Never set it in
+  an app's own run. The wallet engine does the same with `MONERO_WALLET_CORE_ALLOW_HOST=1`. Any other
+  module, a derived caller or one that cannot be told is refused with a sentence naming it. The calls this
+  module makes to `monero_attestation_module` (`configure`, reads) are not gated there:
+  that module has no caller check of its own yet.
+* **Saved settings.** The config is written to a temporary file and renamed. A file that
+  cannot be read or parsed is kept as it is (copied to `zxmr.json.unreadable` before the
+  first save over it), `verification().config` says `{ ok: false, problem }` in plain words, and
+  nothing is signed or sent until the settings are saved again.
+* **Oracle posts.** The last error of each feed's post is kept: `oracle_status` feeds carry
+  `error: { message, failures, at, retryInMs, text }` until a post goes through, and the node's
+  retries of a failing feed back off (30 s, doubling, at most 15 min).
+* **After a liquidation, leaving and settling** (`rust-lib/src/exits.rs`; the program: `AnnounceSettlement`,
+  `SettleExit`, the reports window after a liquidation). `operate_view`'s `vaults[id].exit` (a vault
+  that winds down) says what comes next and when, and gives `announce` and `settle` with `detail` and
+  the `reason` each cannot be used now; `liquidated[id]` (a liquidated vault not finished) says when
+  payouts start (`liquidation.at + max_chain_lag + payment_grace`, later if the attestation was behind,
+  at most `removal_notice` more), the warning not to move the reserve until then, and `sweep`. `use_view`
+  answers a holder `liquidations[vault]` with `payouts.text` and `redeem.reason` (greyed until payouts
+  start). Program refusals are sentences (`refusal.rs`, no wildcard), e.g. `DeadlineNotPassed` while
+  reports are open, `TooManyChanges`, `WouldUnderback`, a payment proof that is the receiver's.
 * Price feeds (`rust-lib/src/oracle.rs`; [docs/oracle-feeds.md](../docs/oracle-feeds.md)):
   a market's collateral names a price feed, an account of a feed program in
   RFP-019's `OraclePriceAccount` format (XMR's price in the collateral, by
@@ -372,8 +416,10 @@ The wallet password is a person's: an operator's node should not hold it.
 named module **automation** on one wallet, in the Monero wallet app
 ([marclawclaw/logos-monero-wallet-ui](https://github.com/marclawclaw/logos-monero-wallet-ui/tree/zxmr-intents),
 branch `zxmr-intents`). While that wallet is open, the granted module makes
-the duty calls without a password; the person revokes the grant there, and
-it can expire. The wallet is **hot** meanwhile: testnet only.
+the duty calls without a password; the person revokes the grant there. A grant
+made by the zXMR app's request (`monero.wallet.automate`) carries no expiry; one the wallet app
+was given an `expiresAt` for admits nothing after it, and the grant's `expiresAt` in
+`wallet_automation()` says so. The wallet is **hot** meanwhile: testnet only.
 
 | `Wallet` (the seam, `rust-lib/src/wallet.rs`) | `monero_wallet_backend` duty call | its reply |
 |---|---|---|
@@ -418,8 +464,10 @@ installable where the module is, and
   listing it would stop that core from loading this module;
 * the backend's fork needs `monero_wallet_core_module` at the fork's
   `automation` branch (`0e0664f`, version 0.0.2, which adds the
-  `…Unlocked` calls), while this module and that catalogue are on `fa82d5b`
-  (0.0.1). One core can load one of them.
+  `…Unlocked` calls), while this module and that catalogue are on `fa82d5b` (the app now pins `f40ff07`, 0.3.0)
+  (0.0.1). One core can load one of them. `metadata.json` asks the core for `>=0.0.1 <0.4.0`, so that CI (0.0.1, from
+  the catalogue) and the app (the engine `f40ff07`, 0.3.0, which only `monero_wallet_backend` may ask to build,
+  commit or dispose a transaction, or to delete a wallet) both resolve; the app's run has one engine and one backend.
 
 With both published (the backend and core 0.0.2 in a catalogue, this module
 moved to core 0.0.2), the backend becomes a dependency and the by-name

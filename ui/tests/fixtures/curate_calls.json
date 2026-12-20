@@ -10651,6 +10651,202 @@
     }
   },
   "operate_view": {
+    "[{\"account\":\"73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720\"}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "You operate vault 12 here",
+          "vault": 12
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {
+        "12": {
+          "market": 1,
+          "stage": "",
+          "line": "",
+          "tone": "",
+          "close": {
+            "text": "Withdraw and close",
+            "detail": "The vault closes now and all 10,200 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
+            "reason": "The vault is winding down: once it owes nothing, close it from Parameters."
+          },
+          "exit": {
+            "kind": "Leaving",
+            "deadline": 1797847200000,
+            "announced": null,
+            "line": "Winding down (leaving): it must owe nothing by in 9 days (2026-12-21 10:00 UTC), or anyone may liquidate it with a penalty.",
+            "tone": "wait",
+            "owes": true,
+            "announce": {
+              "text": "Announce settlement",
+              "detail": "You say now that this vault settles what it owes in collateral, with no penalty, at a price observed more than 1 h after this. It cannot be taken back. Until it is settled the vault works as before and holders may redeem, but it can no longer be liquidated for its deadline: anyone settles it, as soon as such a price is posted, so you cannot wait for a better one. Once it is settled you keep your reserve's XMR and get the rest of the collateral back after the sweep.",
+              "reason": ""
+            },
+            "settle": {
+              "text": "Settle the vault",
+              "detail": "Settles the vault: what it owes is paid to the holders in collateral at the current price, with no penalty. Anyone may do it once the announced time has passed. If the market's price feed has no price observed after it yet, the program refuses until it does. Afterwards payouts start when the reports window ends (the vault shows when).",
+              "reason": "The operator has not announced the settlement yet."
+            },
+            "next": [
+              "Holders may keep redeeming from the vault until 2026-12-21 10:00 UTC; hand its obligations over, or announce its settlement.",
+              "If it still owes something at its deadline, anyone may liquidate it with a penalty.",
+              "After the settlement, payouts to holders start when the reports window ends (two hours for the attestation to catch up plus the market's payment grace, longer if the attestation was behind). Until then do not move or spend the reserve: a spend reported in that time is slashed, whoever asks, unless it pays what the vault owes."
+            ]
+          }
+        }
+      },
+      "liquidated": {},
+      "register": null
+    },
+    "[{\"account\":\"73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "You operate vault 12 here",
+          "vault": 12
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {
+        "12": {
+          "market": 1,
+          "stage": "",
+          "line": "",
+          "tone": "",
+          "close": {
+            "text": "Withdraw and close",
+            "detail": "The vault closes now and all 10,200 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
+            "reason": "The vault is winding down: once it owes nothing, close it from Parameters."
+          },
+          "exit": {
+            "kind": "Leaving",
+            "deadline": 1797847200000,
+            "announced": null,
+            "line": "Winding down (leaving): it must owe nothing by in 9 days (2026-12-21 10:00 UTC), or anyone may liquidate it with a penalty.",
+            "tone": "wait",
+            "owes": true,
+            "announce": {
+              "text": "Announce settlement",
+              "detail": "You say now that this vault settles what it owes in collateral, with no penalty, at a price observed more than 1 h after this. It cannot be taken back. Until it is settled the vault works as before and holders may redeem, but it can no longer be liquidated for its deadline: anyone settles it, as soon as such a price is posted, so you cannot wait for a better one. Once it is settled you keep your reserve's XMR and get the rest of the collateral back after the sweep.",
+              "reason": ""
+            },
+            "settle": {
+              "text": "Settle the vault",
+              "detail": "Settles the vault: what it owes is paid to the holders in collateral at the current price, with no penalty. Anyone may do it once the announced time has passed. If the market's price feed has no price observed after it yet, the program refuses until it does. Afterwards payouts start when the reports window ends (the vault shows when).",
+              "reason": "The operator has not announced the settlement yet."
+            },
+            "next": [
+              "Holders may keep redeeming from the vault until 2026-12-21 10:00 UTC; hand its obligations over, or announce its settlement.",
+              "If it still owes something at its deadline, anyone may liquidate it with a penalty.",
+              "After the settlement, payouts to holders start when the reports window ends (two hours for the attestation to catch up plus the market's payment grace, longer if the attestation was behind). Until then do not move or spend the reserve: a spend reported in that time is slashed, whoever asks, unless it pays what the vault owes."
+            ]
+          }
+        }
+      },
+      "liquidated": {},
+      "register": {
+        "market": 1,
+        "index": 0,
+        "minimum": "1000000000",
+        "minimumText": "1,000 USDL",
+        "reason": "This account operates vault 12 in market 1: one vault for each operator in a market."
+      }
+    },
     "[{\"account\":\"2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
       "markets": {
         "1": {
@@ -10708,6 +10904,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -10773,6 +10970,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -10847,9 +11045,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 120,400 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": null
     },
     "[{\"account\":\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -10918,9 +11118,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 120,400 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -10995,9 +11197,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 88,400 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": null
     },
     "[{\"account\":\"3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -11066,9 +11270,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 88,400 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -11143,9 +11349,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 98,900 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": null
     },
     "[{\"account\":\"8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -11214,9 +11422,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 98,900 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -11282,6 +11492,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -11347,6 +11558,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -11412,6 +11624,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -11477,6 +11690,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 8,
         "index": 0,
@@ -11542,6 +11756,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 6,
         "index": 0,
@@ -11607,6 +11822,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 6,
         "index": 0,
@@ -11672,6 +11888,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 6,
         "index": 0,
@@ -11737,6 +11954,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -11802,6 +12020,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 6,
         "index": 0,
@@ -11867,6 +12086,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 1,
@@ -11941,9 +12161,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 3,000 LGO of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": ""
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": null
     },
     "[{\"account\":\"42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -12012,9 +12234,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 3,000 LGO of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": ""
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -12089,9 +12313,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 10,000 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": ""
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": null
     },
     "[{\"account\":\"33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -12160,9 +12386,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 10,000 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": ""
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -12228,6 +12456,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 8,
         "index": 0,
@@ -12293,6 +12522,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 8,
         "index": 0,
@@ -12367,9 +12597,11 @@
             "text": "Withdraw and close",
             "detail": "The vault closes now and all 120,400 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
-          }
+          },
+          "exit": null
         }
       },
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -12435,6 +12667,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 6,
         "index": 0,
@@ -12500,6 +12733,7 @@
         }
       },
       "vaults": {},
+      "liquidated": {},
       "register": {
         "market": 1,
         "index": 0,
@@ -12507,6 +12741,11 @@
         "minimumText": "1,000 USDL",
         "reason": "Lock at least 1,000 USDL: the curator's minimum for USDL in market 1."
       }
+    }
+  },
+  "use_view": {
+    "[{}]": {
+      "liquidations": {}
     }
   }
 }

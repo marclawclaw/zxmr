@@ -166,6 +166,8 @@ QList<Method> operateCalls()
     using A = Arg;
     return {
         {kZxmr, QStringLiteral("operate_view"), {A::Text, A::Text}},
+        // The holder's side (exits.rs): the liquidated vaults a holder may redeem from and when payouts start.
+        {kZxmr, QStringLiteral("use_view"), {A::Text, A::Text}},
     };
 }
 
@@ -180,7 +182,8 @@ QList<Method> roleCalls()
     return {
         {kZxmr, QStringLiteral("role_accounts"), {}},
         {kZxmr, QStringLiteral("account_change"), {A::Text, A::Text}},
-        {kZxmr, QStringLiteral("choose_account"), {A::Text, A::Text}},
+        // The third: the person saw what the change leaves behind (account_change's warnings) and chose to go on.
+        {kZxmr, QStringLiteral("choose_account"), {A::Text, A::Text, A::Flag}},
     };
 }
 
@@ -387,7 +390,7 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
             return call;
         }
     }
-    if (module == kZxmr && method == QStringLiteral("operate_view")) {
+    if (module == kZxmr && (method == QStringLiteral("operate_view") || method == QStringLiteral("use_view"))) {
         // The request is a JSON object (or nothing), and so is the context.
         auto isObject = [](const QString &text) {
             return text.trimmed().isEmpty() || QJsonDocument::fromJson(text.toUtf8()).isObject();

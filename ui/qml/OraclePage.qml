@@ -537,6 +537,16 @@ Page {
                         font.pixelSize: Theme.typography.secondaryText
                         wrapMode: Text.Wrap
                     }
+                    // What the node's own last post of this feed failed with (zxmr_module's oracle_status),
+                    // until a post goes through: it tries again after a wait that doubles.
+                    LogosText {
+                        objectName: "oracleFeedError" + entry.index
+                        Layout.fillWidth: true
+                        visible: !!entry.modelData.error
+                        text: entry.modelData.error ? entry.modelData.error.text : ""
+                        color: Theme.palette.error
+                        wrapMode: Text.Wrap
+                    }
                     LogosText {
                         Layout.fillWidth: true
                         visible: entry.keepError !== ""

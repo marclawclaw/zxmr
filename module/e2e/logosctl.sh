@@ -323,6 +323,12 @@ wait_for monerod 60 curl -fs "http://127.0.0.1:$MONEROD_PORT/get_info"
 "$C" --version | head -1
 # daemon_up: start a daemon in $LOGOSCTL_CONFIG_DIR and give it the modules.
 daemon_up() {
+  # THESE test daemons only (never the app's own run): the command line is the host, and the host is
+  # refused by default what signs, spends, posts, deploys or configures, because it is also what other
+  # apps' views can present. The daemon's module processes inherit its environment (liblogos spawns
+  # each with posix_spawn(..., environ)), so zxmr_module lets this script's calls through and the wallet engine
+  # answers its create_transaction/commit_transaction/dispose_transaction/deleteWallet (tools/demo-operator.sh).
+  export ZXMR_MODULE_ALLOW_HOST=1 MONERO_WALLET_CORE_ALLOW_HOST=1
   if [ -n "${MODULES:-}" ]; then
     log "logosctl daemon, modules from $MODULES"
     printf 'modules_dirs: [%s]\n' "$MODULES/modules" | "$C" daemon config set - > /dev/null
@@ -698,12 +704,20 @@ if [ "$LEZ" = 1 ]; then
     "all(r[k]['account'].lower() == '$ME'.lower() and r[k]['source'] == 'shared' for k in ('curator', 'operator', 'oracle', 'user'))"
   if [ -n "${WATCHER:-}" ] && [ "$WATCHER" != "$ME" ]; then
     check "a change of the depositor's account is read first: allowed" "$(zxmr account_change user "str:$WATCHER")" "r['ok'] and r['role'] == 'user'"
-    zxmr choose_account user "str:$WATCHER" > /dev/null
+    # Not acknowledged: refused, the account unchanged (the depositor's 1.5 zXMR stay with the old one, and say so).
+    nope=$("$C" --json call zxmr_module choose_account user "str:$WATCHER" false 2>&1 || true)
+    check "a change that leaves things behind is refused without the acknowledgement" "$nope" \
+      '"needs your confirmation" in json.dumps(r) and "1.5 zXMR" in json.dumps(r)'
+    # Not one of the wallet's accounts: refused, whatever the acknowledgement.
+    other=$("$C" --json call zxmr_module choose_account user "str:$(printf '%064d' 7)" true 2>&1 || true)
+    check "an account the wallet does not list is refused" "$other" '"not one of the LEZ wallet" in json.dumps(r)'
+    check "neither changed the role" "$(zxmr role_accounts)" "r['user']['source'] == 'shared'"
+    zxmr choose_account user "str:$WATCHER" true > /dev/null
     check "the depositor's role is its own account; the other roles are still the old one" "$(zxmr role_accounts)" \
       "r['user']['source'] == 'chosen' and r['user']['account'].lower() == '$WATCHER'.lower() and all(r[k]['source'] == 'shared' and r[k]['account'].lower() == '$ME'.lower() for k in ('curator', 'operator', 'oracle'))"
     check "read as the depositor's own account it holds no zXMR-1" "$(zxmr token 1 str:)" "not r['holdingExists']"
     check "the first account still holds its 1.5 zXMR-1, read by name" "$(zxmr token 1 "str:$ME")" "r['holdingExists'] and r['balance'] == '1500000000000'"
-    zxmr choose_account user "str:$ME" > /dev/null
+    zxmr choose_account user "str:$ME" true > /dev/null
     check "back to the first account" "$(zxmr token 1 str:)" "r['holdingExists'] and r['balance'] == '1500000000000'"
   fi
 

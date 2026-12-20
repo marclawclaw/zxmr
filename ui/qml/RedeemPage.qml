@@ -58,6 +58,16 @@ Page {
         if (r.address !== "") addressField.text = r.address
     }
 
+    // The liquidated vaults a holder may redeem from, with when payouts start (use_view, exits.rs): the
+    // module's words. null until read.
+    OperateQuery {
+        id: use
+        client: page.client
+        request: ({ method: "use_view", args: [{}] })
+    }
+    readonly property var liquidations: use.result && use.result.liquidations
+        ? Object.keys(use.result.liquidations).map(k => use.result.liquidations[k]).filter(l => !page.market || Z.num(l.market) === Z.num(page.market.id)) : []
+
     function balanceOf(m) {
         const t = balances ? balances[String(m.id)] : null
         return t && t.balance !== undefined ? Z.xmr(t.balance, 6) : ""
@@ -272,6 +282,77 @@ Page {
         }
 
         Card {
+            objectName: "liquidatedRedemptions"
+            Layout.alignment: Qt.AlignTop
+            visible: page.liquidations.length > 0
+            title: qsTr("Redeem from a liquidated vault")
+            subtitle: qsTr("A liquidated vault pays its holders in collateral, at its own rate, once the time shown has come. Burning %1 here is for good.").arg(page.symbol)
+            Repeater {
+                model: page.liquidations
+                delegate: ColumnLayout {
+                    id: liq
+                    required property var modelData
+                    required property int index
+                    readonly property string amountPico: Z.parseXmr(liqAmount.text) || ""
+                    property bool sending: false
+                    property string sendError: ""
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.small
+                    LogosText {
+                        objectName: "liquidatedLine" + liq.modelData.vault
+                        Layout.fillWidth: true
+                        text: liq.modelData.line
+                        wrapMode: Text.Wrap
+                    }
+                    LogosText {
+                        objectName: "liquidatedPayouts" + liq.modelData.vault
+                        Layout.fillWidth: true
+                        text: liq.modelData.payouts.text
+                        color: Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
+                    LogosTextField {
+                        id: liqAmount
+                        objectName: "liquidatedAmount" + liq.modelData.vault
+                        Layout.fillWidth: true
+                        placeholderText: qsTr("Amount of %1 to burn").arg(page.symbol)
+                    }
+                    LogosText {
+                        objectName: "liquidatedError" + liq.modelData.vault
+                        Layout.fillWidth: true
+                        visible: liq.sendError !== ""
+                        text: liq.sendError
+                        color: Theme.palette.error
+                        wrapMode: Text.Wrap
+                    }
+                    ConfirmButton {
+                        objectName: "redeemLiquidated" + liq.modelData.vault
+                        text: liq.modelData.redeem.text
+                        confirmText: qsTr("Burn and redeem")
+                        busy: liq.sending
+                        detail: qsTr("This burns %1 %2 for good and pays you its share of vault %3's collateral, at the vault's rate.")
+                                    .arg(Z.xmr(liq.amountPico, 12)).arg(page.symbol).arg(liq.modelData.vault)
+                        reason: liq.modelData.redeem.reason !== "" ? liq.modelData.redeem.reason
+                              : liq.amountPico === "" || liq.amountPico === "0" ? qsTr("Enter an amount of %1 to burn.").arg(page.symbol)
+                              : page.held !== null && Z.num(liq.amountPico) > page.held ? qsTr("You hold %1, less than that.").arg(Z.xmr(page.held, 6) + " " + page.symbol)
+                              : ""
+                        onConfirmed: {
+                            liq.sending = true
+                            liq.sendError = ""
+                            page.client.submit("redeem_liquidated", { op: "redeem_liquidated", vault: Z.num(liq.modelData.vault), amount: liq.amountPico },
+                                               ["amount"], function (err) {
+                                liq.sending = false
+                                if (err) liq.sendError = err
+                                else liqAmount.text = ""
+                            })
+                        }
+                    }
+                }
+            }
+        }
+
+        Card {
             id: reds
             objectName: "myRedemptions"
             Layout.alignment: Qt.AlignTop
@@ -315,7 +396,7 @@ Page {
                             LogosText {
                                 Layout.fillWidth: true
                                 text: red.st === "Paid" ? qsTr("Paid in tx %1, proven on LEZ").arg(Z.short(red.b.tx_hash))
-                                    : red.st === "Defaulted" ? qsTr("Not paid in time: you were paid %1 of collateral").arg(red.m && red.v ? page.client.collateral(red.m, red.v.collateral_index, red.b.paid) : "")
+                                    : (red.st === "Defaulted" || red.st === "LateSettled") ? qsTr("Not paid in time: you were paid %1 of collateral").arg(red.m && red.v ? page.client.collateral(red.m, red.v.collateral_index, red.b.paid) : "")
                                     : red.overdue ? qsTr("Deadline passed %1 ago without payment").arg(Z.duration(page.client.now - Z.num(red.b.deadline)))
                                     : qsTr("Operator has %1 left to pay").arg(Z.duration(Z.num(red.b.deadline) - page.client.now))
                                 color: Theme.palette.textSecondary
@@ -324,7 +405,7 @@ Page {
                             }
                         }
                         Tone {
-                            visible: red.overdue && red.st !== "Paid" && red.st !== "Defaulted"
+                            visible: red.overdue && red.st !== "Paid" && red.st !== "Defaulted" && red.st !== "LateSettled"
                             text: qsTr("Overdue")
                             tone: "bad"
                         }

@@ -32,6 +32,18 @@ Page {
     readonly property string inactive: vault === null ? qsTr("No vault.")
         : !active ? qsTr("The vault is %1: nothing can change.").arg(Z.tag(vault.status).toLowerCase()) : ""
 
+    // What zxmr_module says of this vault when it winds down or is liquidated (operate_view, exits.rs):
+    // the words, the times and why an action cannot be used. null until read.
+    OperateQuery {
+        id: operate
+        client: page.client
+        request: page.vault ? { method: "operate_view", args: [{ account: page.client.operatorAccount }] } : null
+    }
+    readonly property var exitView: page.vault && operate.result && operate.result.vaults && operate.result.vaults[page.vault.id]
+                                    ? operate.result.vaults[page.vault.id].exit : null
+    readonly property var liquidatedView: page.vault && operate.result && operate.result.liquidated
+                                          ? (operate.result.liquidated[page.vault.id] || null) : null
+
     function bpsText(b) { return String(Z.num(b) / 100) }
     // The form follows the vault the page shows.
     readonly property string termsKey: vault ? vault.id + ":" + vault.terms.bond_bps + ":" + vault.terms.operator_fee_bps : ""
@@ -120,10 +132,41 @@ Page {
             }
 
             Card {
+                objectName: "liquidatedCard"
+                Layout.alignment: Qt.AlignTop
+                visible: page.liquidatedView !== null
+                title: qsTr("Liquidated")
+                subtitle: page.liquidatedView ? page.liquidatedView.line : ""
+                LogosText {
+                    objectName: "payoutsText"
+                    Layout.fillWidth: true
+                    text: page.liquidatedView ? page.liquidatedView.payouts.text : ""
+                    wrapMode: Text.Wrap
+                }
+                LogosText {
+                    objectName: "reserveWarning"
+                    Layout.fillWidth: true
+                    visible: page.liquidatedView !== null && page.liquidatedView.warning !== ""
+                    text: page.liquidatedView ? page.liquidatedView.warning : ""
+                    color: Theme.palette.warning
+                    wrapMode: Text.Wrap
+                }
+                ConfirmButton {
+                    objectName: "sweepVault"
+                    text: page.liquidatedView ? page.liquidatedView.sweep.text : ""
+                    busy: page.busy
+                    detail: page.liquidatedView ? page.liquidatedView.sweep.detail : ""
+                    reason: page.liquidatedView ? page.liquidatedView.sweep.reason : ""
+                    onConfirmed: page.send("sweep_liquidated", { op: "sweep_liquidated", vault: Z.num(page.vault.id) })
+                }
+            }
+
+            Card {
                 objectName: "exitCard"
                 Layout.alignment: Qt.AlignTop
                 title: qsTr("Leave or close")
-                subtitle: page.exiting ? qsTr("Winding down: it must owe nothing by %1, or anyone may liquidate it.").arg(Qt.formatDateTime(new Date(Z.num(page.vault.exit.deadline)), "ddd d MMM hh:mm"))
+                subtitle: page.exiting && page.vault.exit.settling ? qsTr("Settlement announced: anyone may settle it at a later price, with no penalty.")
+                                       : page.exiting ? qsTr("Winding down: it must owe nothing by %1, or anyone may liquidate it.").arg(Qt.formatDateTime(new Date(Z.num(page.vault.exit.deadline)), "ddd d MMM hh:mm"))
                                        : qsTr("Leaving stops deposits and handovers, and gives holders %1 to redeem; then you close the vault and take the collateral back.").arg(page.market ? Z.duration(page.market.params.removal_notice) : "")
                 ConfirmButton {
                     objectName: "leaveVault"
@@ -132,6 +175,47 @@ Page {
                     detail: qsTr("The vault takes no more deposits and stays frozen on today's rules. It must owe nothing within %1 or it can be liquidated.").arg(page.market ? Z.duration(page.market.params.removal_notice) : "")
                     reason: page.inactive !== "" ? page.inactive : page.exiting ? qsTr("The vault is already winding down.") : ""
                     onConfirmed: page.send("leave", { op: "leave", vault: Z.num(page.vault.id) })
+                }
+                // What a vault that winds down does next, in the module's words (exits.rs).
+                LogosText {
+                    objectName: "exitLine"
+                    Layout.fillWidth: true
+                    visible: page.exitView !== null
+                    text: page.exitView ? page.exitView.line : ""
+                    color: page.exitView && page.exitView.tone === "bad" ? Theme.palette.error : Theme.palette.text
+                    wrapMode: Text.Wrap
+                }
+                Repeater {
+                    model: page.exitView ? page.exitView.next : []
+                    delegate: LogosText {
+                        required property var modelData
+                        required property int index
+                        objectName: "exitNext" + index
+                        Layout.fillWidth: true
+                        text: modelData
+                        color: Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
+                }
+                ConfirmButton {
+                    objectName: "announceSettlement"
+                    visible: page.exiting
+                    text: page.exitView ? page.exitView.announce.text : qsTr("Announce settlement")
+                    confirmText: qsTr("Announce, for good")
+                    busy: page.busy
+                    detail: page.exitView ? page.exitView.announce.detail : ""
+                    reason: page.exitView ? page.exitView.announce.reason : qsTr("Not read yet.")
+                    onConfirmed: page.send("announce_settlement", { op: "announce_settlement", vault: Z.num(page.vault.id) })
+                }
+                ConfirmButton {
+                    objectName: "settleExit"
+                    visible: page.exiting
+                    text: page.exitView ? page.exitView.settle.text : qsTr("Settle the vault")
+                    busy: page.busy
+                    detail: page.exitView ? page.exitView.settle.detail : ""
+                    reason: page.exitView ? page.exitView.settle.reason : qsTr("Not read yet.")
+                    onConfirmed: page.send("settle_exit", { op: "settle_exit", vault: Z.num(page.vault.id) })
                 }
                 ConfirmButton {
                     objectName: "closeVault"

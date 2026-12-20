@@ -54,12 +54,15 @@ use zxmr_program_types::{
 pub mod answers;
 pub mod curate;
 pub mod deploy;
+pub mod exits;
 pub mod forge;
+pub mod gate;
 pub mod headers;
 pub mod headers_store;
 pub mod jobs;
 pub mod operate;
 pub mod oracle;
+pub mod refusal;
 pub mod roles;
 pub mod service;
 pub mod verify;
@@ -146,6 +149,12 @@ pub trait Lez {
     /// `get_balance`.
     fn native_balance(&self, id: &str) -> Result<u128> {
         native_balance_of(&self.account(id)?)
+    }
+    /// The public accounts the LEZ wallet holds the keys of (`lez_core`'s `list_accounts`), hex,
+    /// lower case. Empty while no wallet is open. The accounts a role may act as: nothing else is
+    /// accepted for one.
+    fn own_accounts(&self) -> Result<Vec<String>> {
+        Err("this LEZ client lists no wallet accounts".into())
     }
     /// A new public account of the LEZ wallet, hex: the wallet holds its key.
     /// For the accounts of a program deploy and the first holding of a token.
@@ -680,7 +689,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         let head = attestation.map(|a| self.attestation_head(&a)).transpose()?;
         let given = attestation.as_ref().zip(head.as_ref());
         let run = self.run(&root, given, |s| s.execute(caller, now, instruction.clone()))?;
-        let out = run.out.map_err(|e| format!("refused: {e:?}"))?;
+        let out = run.out.map_err(|e| format!("refused: {}", refusal::plain(&e)))?;
         let plan = root.tokens.effects(&program, &out.effects);
         let mut actors: Vec<(AccountId, AccountId, bool)> =
             vec![(state_account(&program), program, false), (caller, program, true)];

@@ -169,7 +169,9 @@ pub fn absent(lez: &impl Lez, program: &AccountId, account: &str) -> &'static st
 
 /// Make the accounts of a deploy of `program` from the file `path` and keep
 /// them: a [`Record`] in `uploading`, and the binary to send. Refuses a
-/// program that is deployed, or whose upload is running.
+/// program that is deployed. Whether an upload runs is the caller's to say (it
+/// holds the reservation): a record in `uploading` with no worker is an
+/// upload the module lost in a restart, and is made again with new accounts.
 pub fn prepare(
     lez: &impl Lez,
     program: Program,
@@ -180,9 +182,6 @@ pub fn prepare(
     let binary = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let segments = segments_of(&binary).map_err(|e| format!("{path}: {e}"))?;
     if let Some(r) = records.get(program.name()) {
-        if r.phase == "uploading" {
-            return Err(format!("{} is being deployed", program.name()));
-        }
         if !r.header.is_empty() && header_on_chain(lez, &r.header)?.is_some() {
             return Err(format!("{} is deployed at {}", program.name(), r.header));
         }
@@ -452,13 +451,16 @@ mod tests {
     }
 
     #[test]
-    fn a_deployed_or_running_program_is_not_deployed_again_but_a_failed_one_is() {
+    fn a_deployed_program_is_not_deployed_again_but_a_failed_or_interrupted_one_is() {
         let lez = Chain::default();
         let path = temp("again.bin", &binary(10));
         let mut records = Records::new();
         let (r, _) = prepare(&lez, Program::Zxmr, &path, &records, 1).unwrap();
         records.insert("zxmr".into(), r.clone());
-        assert!(prepare(&lez, Program::Zxmr, &path, &records, 2).unwrap_err().contains("being deployed"));
+        // Still "uploading" and nothing on the chain: the module was restarted in the middle. (A running
+        // upload is the service's reservation, refused before this.)
+        let (again, _) = prepare(&lez, Program::Zxmr, &path, &records, 2).unwrap();
+        assert_ne!(again.header, r.header);
         // The upload failed halfway: nothing on the header, so new accounts.
         records.insert("zxmr".into(), finished(r.clone(), Err("segment 3 did not finalize".into()), 9));
         let (second, _) = prepare(&lez, Program::Zxmr, &path, &records, 10).unwrap();

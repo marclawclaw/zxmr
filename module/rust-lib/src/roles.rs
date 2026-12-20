@@ -125,6 +125,7 @@ pub fn role_of(ix: &Instruction) -> Role {
         | CancelHandover { .. }
         | RegisterHandoverKeyImage { .. }
         | SlashHandover { .. }
+        | AnnounceSettlement { .. }
         | SettleExit { .. }
         | SweepLiquidated { .. } => Role::Operator,
         RequestDeposit { .. }
@@ -310,6 +311,27 @@ pub fn holdings(records: &Value, account: &str) -> Holdings {
             .count(),
         redemptions: list("redemption").iter().filter(|d| mine(d, "user") && tag(&d["status"]) == "Pending").count(),
     }
+}
+
+/// What a change of the user's account leaves behind that `check_change` cannot see: the zXMR the
+/// account holds (`balances`: market and piconero, each non-zero; `unread`: a balance could not be
+/// read). The tokens are held by the account, in the token program: only it can send them or redeem them.
+pub fn user_balance_warning(from: &str, balances: &[(u64, u128)], unread: bool) -> Option<String> {
+    let who = short(from);
+    if balances.is_empty() {
+        return unread.then(|| {
+            format!("How much zXMR {who} holds could not be read now: whatever it holds stays with {who}, and only {who} can redeem or send it.")
+        });
+    }
+    let held: Vec<String> = balances
+        .iter()
+        .map(|(market, b)| format!("{} zXMR (market {market})", crate::curate::fmt::xmr(*b, 6)))
+        .collect();
+    Some(format!(
+        "{who} holds {}: it stays with {who}, and only {who} can redeem or send it. Choose {who} again to act on it{}.",
+        held.join(" and "),
+        if unread { " (and some of what it holds could not be read now)" } else { "" }
+    ))
 }
 
 fn short(account: &str) -> String {
@@ -641,6 +663,7 @@ mod tests {
             (RequestHandover { vault: 1, amount: 1 }, Role::Operator),
             (CancelHandover { handover: 1 }, Role::Operator),
             (SlashHandover { handover: 1 }, Role::Operator),
+            (AnnounceSettlement { vault: 1 }, Role::Operator),
             (SettleExit { vault: 1 }, Role::Operator),
             (SweepLiquidated { vault: 1 }, Role::Operator),
             (DrawStake { vault: 1 }, Role::Curator),
@@ -842,5 +865,20 @@ mod tests {
             &json!([]),
         );
         assert!(!h.fraud_proof && !h.staked);
+    }
+
+    #[test]
+    fn a_change_of_the_users_account_says_how_much_zxmr_stays_in_the_old_one() {
+        let from = "b2".repeat(32);
+        assert_eq!(user_balance_warning(&from, &[], false), None);
+        let said = user_balance_warning(&from, &[(1, 1_500_000_000_000), (3, 250_000_000_000)], false).unwrap();
+        assert!(said.contains("holds 1.5 zXMR (market 1) and 0.25 zXMR (market 3): it stays with b2b2b2"), "{said}");
+        assert!(said.contains("only b2b2b2"), "{said}");
+        // A balance that could not be read is not taken for none.
+        let unread = user_balance_warning(&from, &[], true).unwrap();
+        assert!(unread.contains("could not be read now"), "{unread}");
+        assert!(user_balance_warning(&from, &[(1, 5)], true)
+            .unwrap()
+            .contains("some of what it holds could not be read"));
     }
 }

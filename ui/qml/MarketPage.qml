@@ -194,7 +194,7 @@ Page {
             Layout.preferredWidth: page.width >= 1000 ? 400 : -1
             Layout.maximumWidth: page.width >= 1000 ? 400 : -1
             title: page.vault ? qsTr("Mint with %1").arg(page.client.nameOf(page.vault.operator)) : qsTr("Mint")
-            note: qsTr("The bond comes back, less both fees, once your payment is proven. If you never pay, the operator keeps it.")
+            note: qsTr("The bond comes back, less both fees, once your payment is proven. If you never pay, the operator keeps it. If you pay less than you asked for, the bond's share for the missing part goes to the operator too, and only what you paid is credited.")
 
             LogosText { text: qsTr("Amount of XMR"); color: Theme.palette.textSecondary }
             LogosTextField {

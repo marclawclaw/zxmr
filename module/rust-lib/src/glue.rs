@@ -37,7 +37,7 @@ use zxmr_core::monero::Hash;
 use crate::{
     forge::{NodeBlock, RelaySetup},
     headers_store::{self, Source},
-    service::{now_ms, ok, reply_value, Backends, Service},
+    service::{err, now_ms, ok, reply_value, Backends, Service},
     wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
     Chain, Evidence, Lez, ReceivedOutput, Result, Wallet,
 };
@@ -348,6 +348,11 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// close at once, and whether the amount typed may be registered. `env_json`
     /// as for `curate_view`. Request and answer: `operate.rs`.
     fn operate_view(&self, request_json: String, env_json: String) -> String;
+    /// The Use pages' logic for a holder of a market's zXMR (`exits.rs`), from the records last read:
+    /// `{ liquidations: { "<vault>": { vault, market, issued, line, payouts, redeem: { text, reason, open } } } }`,
+    /// the liquidated vaults with zXMR left to redeem from, each with when payouts start (`payouts.text`) and, when
+    /// redeeming is not open yet, why (`redeem.reason`). `request_json` is `{}`; `env_json` as for `curate_view`.
+    fn use_view(&self, request_json: String, env_json: String) -> String;
 
     /// **The account of each role.** `role_accounts()`: what each of `curator`,
     /// `operator`, `oracle` and `user` acts as, `{ "<role>": { account (hex,
@@ -361,13 +366,13 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// why not (an oracle account whose feeds the node keeps fresh, a relayer
     /// with a stake, pending headers, a running push or an automation, a
     /// transaction being sent), `warnings` what stays behind with the old
-    /// account. `choose_account(role, account)` makes the change when it is
-    /// allowed and answers `{ change, roles }`, else with `refusal` as its
+    /// account. `choose_account(role, account, acknowledged)` makes the change when it is
+    /// allowed (and, when it has `warnings`, only with `acknowledged`: the person saw them) and answers `{ change, roles }`, else with `refusal` as its
     /// error; for `relayer` it sets `monero_attestation_module`'s `account`
     /// through its `configure`, the rest of its config kept.
     fn role_accounts(&self) -> String;
     fn account_change(&self, role: String, account: String) -> String;
-    fn choose_account(&self, role: String, account: String) -> String;
+    fn choose_account(&self, role: String, account: String, acknowledged: bool) -> String;
 
     fn on_context_ready(&self, _ctx: &RustModuleContext) {}
 }
@@ -639,6 +644,18 @@ impl Lez for LezClient {
         Ok(())
     }
 
+    fn own_accounts(&self) -> Result<Vec<String>> {
+        // The public accounts the wallet holds a key of; empty while no wallet is open.
+        let rows =
+            modules().lez_core.list_accounts_with_timeout(LEZ_WALLET_TIMEOUT).map_err(|e| format!("lez_core: {e}"))?;
+        Ok(rows
+            .iter()
+            .filter(|r| r["is_public"].as_bool().unwrap_or(false))
+            .filter_map(|r| r["account_id"].as_str())
+            .map(str::to_ascii_lowercase)
+            .collect())
+    }
+
     fn new_account(&self) -> Result<String> {
         let id = modules()
             .lez_core
@@ -888,6 +905,30 @@ fn parse_json(s: &str) -> Result<Value> {
     serde_json::from_str(s).map_err(|e| format!("not JSON: {e}"))
 }
 
+/// Who is calling this dispatch. Read at the top of each method, on the dispatching thread (the SDK
+/// answers `Unknown` anywhere else).
+fn caller() -> crate::gate::Caller {
+    use crate::gate::Caller;
+    match logos_rust_sdk::current_caller() {
+        logos_rust_sdk::LogosCaller::Unknown => Caller::Unknown,
+        logos_rust_sdk::LogosCaller::HostAnchor => Caller::Host,
+        logos_rust_sdk::LogosCaller::Module { name, .. } => Caller::Module(name),
+        logos_rust_sdk::LogosCaller::Derived { parent, leaf } => Caller::Derived { parent, leaf },
+        logos_rust_sdk::LogosCaller::Operator { name } => Caller::Operator(name),
+    }
+}
+
+/// The first line of every method: it asks `gate::METHODS` whether its caller may call it, and
+/// answers the refusal (and says it in the log) when not.
+macro_rules! gate {
+    ($method:literal) => {
+        if let Err(refused) = crate::gate::admit($method, &caller(), crate::gate::host_allowed()) {
+            eprintln!("zxmr_module: {refused}");
+            return err(refused);
+        }
+    };
+}
+
 /// The module: the service, and the contract mapped onto it.
 struct ZxmrModuleImpl {
     svc: Service<Real>,
@@ -908,34 +949,42 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn configure(&self, config_json: String) -> String {
+        gate!("configure");
         self.svc.configure(config_json)
     }
 
     fn get_config(&self) -> String {
+        gate!("get_config");
         self.svc.get_config()
     }
 
     fn verification(&self) -> String {
+        gate!("verification");
         self.svc.verification()
     }
 
     fn wallet_support(&self) -> String {
+        gate!("wallet_support");
         self.svc.wallet_support()
     }
 
     fn wallet_automation(&self) -> String {
+        gate!("wallet_automation");
         self.svc.wallet_automation()
     }
 
     fn job_status(&self, job: u64) -> String {
+        gate!("job_status");
         self.svc.job_status(job)
     }
 
     fn reserve_message(&self, market: u64) -> String {
+        gate!("reserve_message");
         self.svc.reserve_message(market)
     }
 
     fn attestation_choice(&self, program: String, image_id: String, exposure_cap: String) -> String {
+        gate!("attestation_choice");
         self.svc.attestation_choice(program, image_id, exposure_cap)
     }
 
@@ -948,6 +997,7 @@ impl ZxmrModule for ZxmrModuleImpl {
         terms_json: String,
         wallet_password: String,
     ) -> String {
+        gate!("register_vault");
         self.svc.register_vault(market, collateral_index, reserve, collateral, terms_json, wallet_password)
     }
 
@@ -959,14 +1009,17 @@ impl ZxmrModule for ZxmrModuleImpl {
         tx_key: String,
         wallet_password: String,
     ) -> String {
+        gate!("prove_deposit");
         self.svc.prove_deposit(deposit, txid, reserve, tx_key, wallet_password)
     }
 
     fn register_deposit_key_image(&self, deposit: u64, wallet_password: String) -> String {
+        gate!("register_deposit_key_image");
         self.svc.register_deposit_key_image(deposit, wallet_password)
     }
 
     fn register_handover_key_image(&self, handover: u64, wallet_password: String) -> String {
+        gate!("register_handover_key_image");
         self.svc.register_handover_key_image(handover, wallet_password)
     }
 
@@ -978,66 +1031,82 @@ impl ZxmrModule for ZxmrModuleImpl {
         tx_key: String,
         wallet_password: String,
     ) -> String {
+        gate!("justify_spend");
         self.svc.justify_spend(vault, txid, payments_json, tx_key, wallet_password)
     }
 
     fn report_spend(&self, vault: u64, txid: String) -> String {
+        gate!("report_spend");
         self.svc.report_spend(vault, txid)
     }
 
     fn submit(&self, instruction_json: String) -> String {
+        gate!("submit");
         self.svc.submit(instruction_json)
     }
 
     fn encode(&self, instruction_json: String) -> String {
+        gate!("encode");
         self.svc.encode(instruction_json)
     }
 
     fn state(&self) -> String {
+        gate!("state");
         self.svc.state()
     }
 
     fn get(&self, kind: String, id: u64) -> String {
+        gate!("get");
         self.svc.get(kind, id)
     }
 
     fn list(&self, kind: String) -> String {
+        gate!("list");
         self.svc.list(kind)
     }
 
     fn records(&self) -> String {
+        gate!("records");
         self.svc.records()
     }
 
     fn token(&self, market: u64, holder: String) -> String {
+        gate!("token");
         self.svc.token(market, holder)
     }
 
     fn deploy_status(&self) -> String {
+        gate!("deploy_status");
         self.svc.deploy_status()
     }
 
     fn deploy(&self, program: String, path: String) -> String {
+        gate!("deploy");
         self.svc.deploy(program, path)
     }
 
     fn initialize(&self, token: String, ata: String) -> String {
+        gate!("initialize");
         self.svc.initialize(token, ata)
     }
 
     fn create_token(&self, market: u64) -> String {
+        gate!("create_token");
         self.svc.create_token(market)
     }
 
     fn collateral(&self, market: u64, index: u64, holder: String) -> String {
+        gate!("collateral");
         self.svc.collateral(market, index, holder)
     }
 
     fn oracle_status(&self) -> String {
+        gate!("oracle_status");
         self.svc.oracle_status()
     }
 
     fn headers_view(&self, env_json: String) -> String {
+        gate!("headers_view");
         let run = || -> Result<Value> {
             let env = parse_json(&env_json)?;
             if !self.headers_worker.swap(true, Ordering::SeqCst) {
@@ -1050,79 +1119,103 @@ impl ZxmrModule for ZxmrModuleImpl {
     }
 
     fn headers_times(&self, now: u64, items_json: String) -> String {
+        gate!("headers_times");
         reply_value(parse_json(&items_json).and_then(|i| crate::headers::times(now, &i)))
     }
 
     fn headers_push_text(&self, env_json: String) -> String {
+        gate!("headers_push_text");
         reply_value(parse_json(&env_json).and_then(|e| crate::headers::push_text(&e)))
     }
 
     fn headers_answers(&self, env_json: String) -> String {
+        gate!("headers_answers");
         reply_value(parse_json(&env_json).and_then(|e| crate::answers::view(&e)))
     }
 
     fn forge_status(&self) -> String {
+        gate!("forge_status");
         self.svc.forge_status()
     }
 
     fn forge_header(&self) -> String {
+        gate!("forge_header");
         self.svc.forge_header()
     }
 
     fn feed_create(&self, quote: String) -> String {
+        gate!("feed_create");
         self.svc.feed_create(quote)
     }
 
     fn feed_post(&self, feed: String, price: String) -> String {
+        gate!("feed_post");
         self.svc.feed_post(feed, price)
     }
 
     fn oracle_keep_fresh(&self, feed: String, price: String) -> String {
+        gate!("oracle_keep_fresh");
         self.svc.oracle_keep_fresh(feed, price)
     }
 
     fn oracle_stop_keeping(&self, feed: String) -> String {
+        gate!("oracle_stop_keeping");
         self.svc.oracle_stop_keeping(feed)
     }
 
     fn token_info(&self, token: String) -> String {
+        gate!("token_info");
         self.svc.token_info(token)
     }
 
     fn feed_check(&self, feed: String, token: String) -> String {
+        gate!("feed_check");
         self.svc.feed_check(feed, token)
     }
 
     fn curate_meta(&self) -> String {
+        gate!("curate_meta");
         self.svc.curate_meta()
     }
 
     fn curate_view(&self, market: u64, env_json: String) -> String {
+        gate!("curate_view");
         self.svc.curate_view(market, env_json)
     }
 
     fn curate_plan(&self, action: String, market: u64, args_json: String, env_json: String) -> String {
+        gate!("curate_plan");
         self.svc.curate_plan(action, market, args_json, env_json)
     }
 
     fn curate_wizard(&self, request_json: String, env_json: String) -> String {
+        gate!("curate_wizard");
         self.svc.curate_wizard(request_json, env_json)
     }
 
     fn role_accounts(&self) -> String {
+        gate!("role_accounts");
         self.svc.role_accounts()
     }
 
     fn account_change(&self, role: String, account: String) -> String {
+        gate!("account_change");
         self.svc.account_change(role, account)
     }
 
-    fn choose_account(&self, role: String, account: String) -> String {
-        self.svc.choose_account(role, account)
+    fn choose_account(&self, role: String, account: String, acknowledged: bool) -> String {
+        gate!("choose_account");
+        self.svc.choose_account(role, account, acknowledged)
     }
 
     fn operate_view(&self, request_json: String, env_json: String) -> String {
+        gate!("operate_view");
         self.svc.operate_view(request_json, env_json)
+    }
+
+    fn use_view(&self, request_json: String, env_json: String) -> String {
+        gate!("use_view");
+        self.svc.use_view(request_json, env_json)
     }
 }
 

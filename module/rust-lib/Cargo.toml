@@ -16,8 +16,8 @@ crate-type = ["staticlib", "rlib"]
 # The bridge library, pinned. The builder copies only this crate, so a path
 # dependency on ../../crates would not resolve in the Nix build. The Monero
 # light client is logos-monero-attestation's, by tag, as zxmr-core pins it.
-zxmr-core = { git = "https://github.com/marclawclaw/zxmr", rev = "cfb18c2" }
-zxmr_program_types = { git = "https://github.com/marclawclaw/zxmr", rev = "cfb18c2", features = ["devnet"] }
+zxmr-core = { git = "https://github.com/marclawclaw/zxmr", rev = "0a0671f" }
+zxmr_program_types = { git = "https://github.com/marclawclaw/zxmr", rev = "0a0671f", features = ["devnet"] }
 monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1" }
 # Its loader decoding, for the program checks (verify.rs).
 monero-attestation-types = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", features = ["loader"] }

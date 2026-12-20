@@ -31,7 +31,20 @@ use super::{refuse, refuse_field, Plan, Planned, Refusal, Section};
 /// Every argument is a string as typed; `index`, `id` and `vault` may also be
 /// numbers.
 pub fn build(records: &Records, action: &str, market: u64, args: &Value, env: &Env) -> Planned {
-    build_plan(records, action, market, args, env).map(|p| p.signed(env))
+    let plan = build_plan(records, action, market, args, env)?;
+    // A market holds at most [`zxmr_core::MAX_PENDING_CHANGES`] changes that have not expired; proposing drops
+    // the expired ones first. The program refuses the next with `TooManyChanges`: say so before it is signed.
+    if plan.mode == "timelock" {
+        if let Some(m) = records.market(market) {
+            let waiting = changes::pending(m, env.now).iter().filter(|c| c.state != State::Expired).count();
+            if waiting >= zxmr_core::MAX_PENDING_CHANGES {
+                return Err(refuse(format!(
+                    "This market already has {waiting} changes waiting on the timelock, the most it may have. Wait until one is executed or expires, or cancel one: proposing drops the expired ones."
+                )));
+            }
+        }
+    }
+    Ok(plan.signed(env))
 }
 
 fn build_plan(records: &Records, action: &str, market: u64, args: &Value, env: &Env) -> Planned {
@@ -252,19 +265,42 @@ fn cap(m: &Market, operator: &str, cap_text: &str, env: &Env) -> Planned {
     let line = format!("Cap of {} from {} XMR to {} XMR", env.name_of(&op), xmr4(approval.cap), xmr4(cap));
     if cap < approval.cap {
         let ix = Instruction::LowerCap { market: m.id, operator: operator_id, cap };
-        return Ok(Plan::now(
-            &ix,
-            "Lower a cap",
-            line,
-            vec![
-                "Its vault keeps what it owes but takes no deposits beyond the new cap. A cap of 0 stops its deposits."
-                    .to_owned(),
-            ],
-        )
-        .done(format!("the cap of {} is now {} XMR", env.name_of(&op), xmr4(cap))));
+        let mut caveats = vec![
+            "Its vault keeps what it owes but takes no deposits beyond the new cap. A cap of 0 stops its deposits."
+                .to_owned(),
+        ];
+        let waiting = waiting_approvals(m, &op, Some(cap), env.now);
+        if waiting > 0 {
+            caveats.push(format!(
+                "{} of its approvals waiting on the timelock with a cap above {} XMR {} dropped too: propose them again if you still want them.",
+                waiting,
+                xmr4(cap),
+                if waiting == 1 { "is" } else { "are" }
+            ));
+        }
+        return Ok(Plan::now(&ix, "Lower a cap", line, caveats).done(format!(
+            "the cap of {} is now {} XMR",
+            env.name_of(&op),
+            xmr4(cap)
+        )));
     }
     let ix = propose(m, CoreChange::ApproveOperator { operator: operator_id, cap });
     Ok(Plan::timelock(&ix, m, env, "Raise a cap", line, vec![]))
+}
+
+/// How many approvals of `op` wait on the timelock, unexpired: those with a cap above `above`, or all of them
+/// (the program drops them when the cap is lowered below them, and all of them when the operator is removed).
+fn waiting_approvals(m: &Market, op: &str, above: Option<u64>, now: u64) -> usize {
+    changes::pending(m, now)
+        .iter()
+        .filter(|c| c.state != State::Expired)
+        .filter(|c| match &c.change {
+            super::model::Change::ApproveOperator { operator, cap } => {
+                fmt::hex(operator) == op && above.is_none_or(|a| *cap > a)
+            }
+            _ => false,
+        })
+        .count()
 }
 
 /// Remove an operator at once; `vault` is its vault, if any (an active one
@@ -277,6 +313,14 @@ fn remove(m: &Market, operator: &str, vault: Option<&Vault>, env: &Env) -> Plann
     }
     let operator_id = account(&op)?;
     let mut caveats = vec!["Its approval is deleted. Approving it again waits out the timelock.".to_owned()];
+    let waiting = waiting_approvals(m, &op, None, env.now);
+    if waiting > 0 {
+        caveats.push(format!(
+            "{} of its approvals waiting on the timelock {} dropped too.",
+            waiting,
+            if waiting == 1 { "is" } else { "are" }
+        ));
+    }
     if let Some(v) = vault.filter(|v| v.is_active()) {
         if v.exit.is_some() {
             caveats.push("Its vault is winding down already and keeps its deadline.".to_owned());
@@ -1212,6 +1256,47 @@ mod tests {
         let zero = ok("cap", json!({ "operator": NORTH, "cap": "0" }));
         assert_eq!(zero.mode, "now");
         assert_eq!(ix(&zero), Instruction::LowerCap { market: 1, operator: acct(NORTH), cap: 0 });
+    }
+
+    #[test]
+    fn lowering_a_cap_or_removing_an_operator_says_its_waiting_approvals_are_dropped() {
+        // Operator "0ebf…" has an approval at 200 XMR waiting (change 23).
+        let applicant = "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc";
+        let mut f = fixture();
+        f["calls"]["records"]["market"][0]["approvals"][applicant] = json!({ "cap": 50_000_000_000_000u64 });
+        let env = env_of(&f);
+        let down = plan_in(&f, &env, "cap", json!({ "operator": applicant, "cap": "10" })).unwrap();
+        let text = down.caveats.join(" ");
+        assert!(
+            text.contains("1 of its approvals waiting on the timelock with a cap above 10 XMR is dropped too"),
+            "{text}"
+        );
+        // A cap not below what waits drops nothing.
+        let same = plan_in(&f, &env, "cap", json!({ "operator": applicant, "cap": "300" }));
+        assert!(same.unwrap().caveats.is_empty());
+        let removed = plan_in(&f, &env, "remove", json!({ "operator": applicant })).unwrap();
+        assert!(removed.caveats.join(" ").contains("1 of its approvals waiting on the timelock is dropped too."));
+    }
+
+    #[test]
+    fn a_market_with_sixteen_changes_waiting_refuses_a_proposal_in_words() {
+        let mut f = fixture();
+        let pending = f["calls"]["records"]["market"][0]["pending"].as_object_mut().unwrap();
+        let mut id = 100;
+        while pending.len() < 16 {
+            pending.insert(
+                id.to_string(),
+                json!({ "change": { "SetMinCollateral": { "index": 0, "amount": "5" } },
+                                                   "executable_at": 1_797_242_400_000u64 }),
+            );
+            id += 1;
+        }
+        let env = env_of(&f);
+        let e = plan_in(&f, &env, "param", json!({ "key": "curator_fee_bps", "text": "0.3" })).unwrap_err().error;
+        assert!(
+            e.starts_with("This market already has 16 changes waiting on the timelock, the most it may have."),
+            "{e}"
+        );
     }
 
     #[test]

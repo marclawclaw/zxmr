@@ -21,6 +21,7 @@
 //!   ([`Guarded`]), instead of waiting for the upload's end, and
 //!   `deploy_status` answers from the module's own record.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -176,6 +177,11 @@ impl<L: Lez> Lez for Guarded<L> {
         self.inner.native_balance(id)
     }
 
+    fn own_accounts(&self) -> Result<Vec<String>> {
+        self.free()?;
+        self.inner.own_accounts()
+    }
+
     fn new_account(&self) -> Result<String> {
         self.free()?;
         self.inner.new_account()
@@ -272,6 +278,11 @@ struct RecordsCache {
 struct Shared {
     config: Mutex<Config>,
     path: Mutex<Option<PathBuf>>,
+    /// Why the saved config could not be read, in words, until the person saves one: nothing is signed
+    /// meanwhile, and the file is kept.
+    problem: Mutex<Option<String>>,
+    /// The feeds the oracle's own posts failed for, by feed (hex), until one succeeds.
+    feed_errors: Mutex<BTreeMap<String, FeedFailure>>,
     /// The zXMR program's check, for the config it was made under.
     check: Mutex<Option<ProgramCheck>>,
     deploys: Mutex<DeployState>,
@@ -281,8 +292,51 @@ struct Shared {
     worker: AtomicBool,
 }
 
+/// A feed the oracle could not post: what it said, how many in a row, when, and the time before which it
+/// is not tried again.
+#[derive(Clone, Debug)]
+struct FeedFailure {
+    message: String,
+    failures: u32,
+    at: u64,
+    next: u64,
+}
+
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The saved config, or the default with the reason, in words, it was not read: a file that is
+/// missing is a module never configured; one that cannot be read or does not parse is kept, never
+/// taken for the default (it holds the roles' accounts).
+fn read_saved_config(path: &std::path::Path) -> (Config, Option<String>) {
+    match std::fs::read_to_string(path) {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(c) => (c, None),
+            Err(e) => (Config::default(), Some(unreadable(path, &e.to_string()))),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Config::default(), None),
+        Err(e) => (Config::default(), Some(unreadable(path, &e.to_string()))),
+    }
+}
+
+fn unreadable(path: &std::path::Path, why: &str) -> String {
+    format!(
+        "The saved settings ({}) could not be read: {why}. The file is kept as it is. Nothing is signed or sent until you save the settings again (Settings); the accounts chosen for the roles are in that file.",
+        path.display()
+    )
+}
+
+/// Write `text` to `path` whole: to a file beside it, synced, then renamed over it, so a crash leaves
+/// the old file or the new one.
+fn write_atomically(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("json.tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)
 }
 
 impl Shared {
@@ -346,11 +400,14 @@ pub type Z<B> = Zxmr<Said<<B as Backends>::C>, Said<<B as Backends>::W>, Guarded
 pub struct Service<B: Backends> {
     b: Arc<B>,
     s: Arc<Shared>,
+    /// The config a job was submitted under: it signs as the accounts it was asked for, whatever is
+    /// configured by the time it runs ([`Service::pinned`]).
+    pinned: Option<Arc<Config>>,
 }
 
 impl<B: Backends> Clone for Service<B> {
     fn clone(&self) -> Self {
-        Service { b: Arc::clone(&self.b), s: Arc::clone(&self.s) }
+        Service { b: Arc::clone(&self.b), s: Arc::clone(&self.s), pinned: self.pinned.clone() }
     }
 }
 
@@ -358,9 +415,12 @@ impl<B: Backends> Service<B> {
     pub fn new(backends: B) -> Self {
         Service {
             b: Arc::new(backends),
+            pinned: None,
             s: Arc::new(Shared {
                 config: Mutex::new(Config::default()),
                 path: Mutex::new(None),
+                problem: Mutex::new(None),
+                feed_errors: Mutex::new(BTreeMap::new()),
                 check: Mutex::new(None),
                 deploys: Mutex::new(DeployState::default()),
                 records: Mutex::new(RecordsCache::default()),
@@ -374,8 +434,11 @@ impl<B: Backends> Service<B> {
     /// (in the background, LEZ may be slow to answer) and start the oracle's worker.
     pub fn start(&self, dir: PathBuf) {
         let path = dir.join("zxmr.json");
-        let config: Config =
-            std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let (config, problem) = read_saved_config(&path);
+        if let Some(p) = &problem {
+            eprintln!("zxmr_module: {p}");
+        }
+        *locked(&self.s.problem) = problem;
         *locked(&self.s.config) = config.clone();
         *locked(&self.s.path) = Some(path);
         let deploys = dir.join("deploy.json");
@@ -412,7 +475,22 @@ impl<B: Backends> Service<B> {
     }
 
     fn config(&self) -> Config {
-        locked(&self.s.config).clone()
+        match &self.pinned {
+            Some(c) => Config::clone(c),
+            None => locked(&self.s.config).clone(),
+        }
+    }
+
+    /// This service, signing as the config it has now whatever is configured later: for a job, which
+    /// is taken under the config's lock (`job`) so that a change of an account and a job's start are
+    /// ordered.
+    fn pinned(&self, config: &Config) -> Service<B> {
+        Service { pinned: Some(Arc::new(config.clone())), ..self.clone() }
+    }
+
+    /// Why nothing is signed because of the saved config, if so.
+    pub fn config_problem(&self) -> Option<String> {
+        locked(&self.s.problem).clone()
     }
 
     /// Whether any job waits or runs.
@@ -474,6 +552,7 @@ impl<B: Backends> Service<B> {
     fn zxmr(&self, password: Option<String>, progress: &Progress) -> Z<B> {
         let mut config = self.config();
         let refuse = match (config.program_id.is_empty(), self.ensure_check(&config)) {
+            _ if self.config_problem().is_some() => self.config_problem(),
             (true, _) => None,
             (false, Some(c)) if c.ok => None,
             (false, Some(c)) => Some(c.reason),
@@ -499,17 +578,36 @@ impl<B: Backends> Service<B> {
 
     // -- config -------------------------------------------------------------------
 
-    /// Keep the config: on disk, and for the calls that follow.
-    fn keep_config(&self, config: Config) -> Result<()> {
+    /// Change the config under its lock: `f` is given the config now and whether a job waits or runs
+    /// (a job starts under the same lock, `job`, so it is either counted here or signs as what this
+    /// stores), and answers the config to keep, which is written to disk (whole, then renamed over the
+    /// old one) before anything calls it the config. A file that could not be read is kept beside it
+    /// (`zxmr.json.unreadable`) before the first write that replaces it, and saying a config again is
+    /// what ends the refusal to sign.
+    fn update_config(&self, f: impl FnOnce(&Config, bool) -> Result<Config>) -> Result<Config> {
         let mut held = locked(&self.s.config);
+        let config = f(&held, self.s.jobs.busy())?;
         if let Some(path) = locked(&self.s.path).as_ref() {
-            std::fs::write(path, serde_json::to_string_pretty(&config).expect("serializable"))
+            if locked(&self.s.problem).is_some() {
+                let kept = path.with_extension("json.unreadable");
+                if path.exists() && !kept.exists() {
+                    std::fs::copy(path, &kept)
+                        .map_err(|e| format!("cannot keep the unreadable config as {}: {e}", kept.display()))?;
+                }
+            }
+            write_atomically(path, &serde_json::to_string_pretty(&config).expect("serializable"))
                 .map_err(|e| format!("cannot save the config: {e}"))?;
         }
-        *held = config;
-        Ok(())
+        *held = config.clone();
+        *locked(&self.s.problem) = None;
+        Ok(config)
     }
 
+    /// Store the config. The roles' accounts are not replaced by it: `accounts` names the roles it
+    /// changes and the others keep theirs, and a change of the account any role acts as goes through
+    /// the checks of `choose_account` (a transaction being sent, the oracle's feeds, an account of the
+    /// LEZ wallet's own, what it leaves behind: a change that leaves something behind is made with
+    /// `choose_account`, which asks the person first).
     pub fn configure(&self, config_json: String) -> String {
         let mut config: Config = match serde_json::from_str(&config_json) {
             Ok(c) => c,
@@ -518,25 +616,68 @@ impl<B: Backends> Service<B> {
         if let Err(e) = config.address_network().and(config.check_accounts()).and(config.oracle.check()) {
             return err(e);
         }
-        let named = |key: &str| serde_json::from_str::<Value>(&config_json).is_ok_and(|v| v.get(key).is_some());
+        let named = serde_json::from_str::<Value>(&config_json).unwrap_or(Value::Null);
         let before = self.config();
-        // A config that does not mention the oracle or the roles' accounts leaves them as they are.
-        if !named("oracle") {
+        // The roles the document names are the ones it sets: the others keep their account.
+        let sets: Vec<Role> = Role::ALL.into_iter().filter(|r| named["accounts"].get(r.name()).is_some()).collect();
+        let mut merged = before.accounts.clone();
+        for role in &sets {
+            merged.set(*role, config.accounts.get(*role).to_owned());
+        }
+        config.accounts = merged;
+        // A config that does not mention the oracle leaves it as it is.
+        if named.get("oracle").is_none() {
             config.oracle = before.oracle.clone();
         }
-        if !named("accounts") {
-            config.accounts = before.accounts.clone();
-        }
-        // The oracle's account is not swapped under the feeds it keeps fresh, by any route.
-        if config.account_hex(Role::Oracle) != before.account_hex(Role::Oracle) {
-            if let Some(why) = roles::oracle_refusal(&before) {
-                return err(why);
+        // Each role whose account would change is checked as a choice of it is, before anything is stored
+        // (the reads of LEZ are made with no lock held; the busy check is made again under the lock).
+        let mut moved = Vec::new();
+        for role in Role::ALL {
+            let (from, to) = (before.account_hex(role), config.account_hex(role));
+            if from == to {
+                continue;
             }
+            if !roles::is_none(&to) {
+                match self.change_for(role.name(), &to) {
+                    Ok(c) if !c.ok => return err(c.refusal),
+                    Ok(c) if !c.warnings.is_empty() => {
+                        return err(format!(
+                            "Not saved: it would change the {} role's account, and that leaves things behind. Choose the {} role's account instead, which asks first. {}",
+                            role.name(),
+                            role.name(),
+                            c.warnings.join(" ")
+                        ))
+                    }
+                    Ok(_) => {}
+                    Err(e) => return err(e),
+                }
+            }
+            moved.push(role);
         }
-        if let Err(e) = self.keep_config(config.clone()) {
-            return err(e);
+        let stored = self.update_config(|held, busy| {
+            // What was read above may be out of date: the accounts now are what the change was checked against,
+            // and nothing is sent as the account that goes.
+            if held.account != before.account
+                || Role::ALL.iter().any(|r| held.account_hex(*r) != before.account_hex(*r))
+            {
+                return Err("The settings changed while this was being checked: save again.".to_owned());
+            }
+            if !moved.is_empty() && busy {
+                return Err(
+                    "A transaction is being sent as the account now: wait for it to end, then change it.".to_owned()
+                );
+            }
+            if moved.contains(&Role::Oracle) {
+                if let Some(why) = roles::oracle_refusal(held) {
+                    return Err(why);
+                }
+            }
+            Ok(config.clone())
+        });
+        match stored {
+            Ok(config) => reply(Ok(self.ensure_check(&config))),
+            Err(e) => err(e),
         }
-        reply(Ok(self.ensure_check(&config)))
     }
 
     pub fn get_config(&self) -> String {
@@ -572,7 +713,11 @@ impl<B: Backends> Service<B> {
                 Err(e) => (Value::Null, Some(e)),
             };
             let markets = if config.program_id.is_empty() { Vec::new() } else { self.market_checks(&attestation)? };
-            let mut v = json!({ "program": program, "attestation": attestation, "markets": markets });
+            let mut v = json!({
+                "program": program, "attestation": attestation, "markets": markets,
+                // The saved settings could be read (`ok`), or why not: nothing is signed until they are saved again.
+                "config": { "ok": self.config_problem().is_none(), "problem": self.config_problem() },
+            });
             if let Some(e) = error {
                 v["attestationError"] = Value::String(e);
             }
@@ -734,7 +879,22 @@ impl<B: Backends> Service<B> {
     }
 
     pub fn oracle_status(&self) -> String {
-        self.view_reply(&self.config(), self.reader().oracle_status())
+        let status = self.reader().oracle_status().map(|mut status| {
+            self.annotate_feeds(&mut status);
+            status
+        });
+        self.view_reply(&self.config(), status)
+    }
+
+    /// Say, on each feed, what its last post failed with, if the module's own post did.
+    fn annotate_feeds(&self, status: &mut crate::oracle::OracleStatus) {
+        let errors = locked(&self.s.feed_errors).clone();
+        let now = now_ms();
+        for f in &mut status.feeds {
+            f.error = errors.get(&hex::encode(f.account)).map(|e| {
+                crate::oracle::FeedError::new(e.message.clone(), e.failures, e.at, e.next.saturating_sub(now))
+            });
+        }
     }
 
     pub fn token_info(&self, token: String) -> String {
@@ -820,6 +980,25 @@ impl<B: Backends> Service<B> {
         reply_value(run())
     }
 
+    /// The Use pages' logic for a holder (`exits.rs`): the liquidated vaults it may redeem from, with when
+    /// payouts start. `request_json` is `{}`; `env_json` as for `curate_view`.
+    pub fn use_view(&self, request_json: String, env_json: String) -> String {
+        let run = || -> Result<Value> {
+            let request: Value = if request_json.trim().is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_str(&request_json).map_err(|e| format!("request: {e}"))?
+            };
+            if !request.is_object() && !request.is_null() {
+                return Err("the request is not a JSON object".into());
+            }
+            let env = self.env_as(&env_json, Role::User)?;
+            let records = self.curate_records()?;
+            Ok(json!({ "liquidations": crate::exits::liquidations(&records, &env) }))
+        };
+        reply_value(run())
+    }
+
     // -- the accounts of the roles --------------------------------------------------
 
     /// What each role acts as: `{ curator, operator, oracle, user }`, each
@@ -873,21 +1052,80 @@ impl<B: Backends> Service<B> {
                     })
                 }
             };
-            return Ok(roles::check_relayer_change(config["account"].as_str().unwrap_or(""), to, &holds));
+            let mut change = roles::check_relayer_change(config["account"].as_str().unwrap_or(""), to, &holds);
+            if change.ok {
+                self.must_be_the_wallets(&mut change);
+            }
+            return Ok(change);
         }
         let role = Role::parse(role)?;
         let config = self.config();
         // A transaction being sent refuses the change at once, without waiting on LEZ for the records.
         let sending = self.s.jobs.busy();
-        let held = (|| -> Option<roles::Holdings> {
-            let account = config.account_hex(role);
-            if sending || account.is_empty() {
+        let from = config.account_hex(role);
+        let records = (|| -> Option<Value> {
+            if sending || from.is_empty() {
                 return None;
             }
-            let records = self.json(&config, &self.reader().records().ok()?).ok()?;
-            Some(roles::holdings(&records, &account))
+            self.json(&config, &self.reader().records().ok()?).ok()
         })();
-        Ok(roles::check_change(&config, role, to, sending, held))
+        let held = records.as_ref().map(|r| roles::holdings(r, &from));
+        let mut change = roles::check_change(&config, role, to, sending, held);
+        if change.ok {
+            self.must_be_the_wallets(&mut change);
+        }
+        if change.ok && role == Role::User && !from.is_empty() {
+            if let Some(records) = &records {
+                let (balances, unread) = self.zxmr_held(&config, records, &from);
+                if let Some(w) = roles::user_balance_warning(&from, &balances, unread) {
+                    change.warnings.push(w);
+                }
+            }
+        }
+        Ok(change)
+    }
+
+    /// Refuse the change unless `lez_core` lists the account as one of the wallet's own (its public
+    /// accounts): the node would otherwise sign as a name nobody holds the key of, or as someone
+    /// else's account, and every send as it would fail.
+    fn must_be_the_wallets(&self, change: &mut roles::Change) {
+        let refuse = |change: &mut roles::Change, why: String| {
+            change.ok = false;
+            change.refusal = why;
+        };
+        match self.b.lez().own_accounts() {
+            Ok(list) if list.iter().any(|a| a.eq_ignore_ascii_case(&change.to)) => {}
+            Ok(list) if list.is_empty() => refuse(
+                change,
+                "The LEZ wallet lists no accounts: open and unlock it (the LEZ Wallet app), then choose one of its accounts.".to_owned(),
+            ),
+            Ok(_) => refuse(change, "That is not one of the LEZ wallet's accounts: choose one it lists.".to_owned()),
+            Err(e) => refuse(
+                change,
+                format!("The LEZ wallet's accounts could not be read, so it is not known that this one is its own: {e}"),
+            ),
+        }
+    }
+
+    /// The zXMR `account` holds in each market (market, piconero), and whether any could not be read.
+    fn zxmr_held(&self, config: &Config, records: &Value, account: &str) -> (Vec<(u64, u128)>, bool) {
+        let Ok(holder) = crate::hash(account) else { return (Vec::new(), true) };
+        let mut unread = false;
+        let mut held = Vec::new();
+        for id in records["market"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_u64()) {
+            let balance = self
+                .reader()
+                .token(id, Some(holder))
+                .and_then(|t| self.json(config, &t))
+                .ok()
+                .and_then(|t| t["balance"].as_str().and_then(|b| b.parse::<u128>().ok()));
+            match balance {
+                Some(0) => {}
+                Some(b) => held.push((id, b)),
+                None => unread = true,
+            }
+        }
+        (held, unread)
     }
 
     pub fn account_change(&self, role: String, account: String) -> String {
@@ -897,13 +1135,20 @@ impl<B: Backends> Service<B> {
     /// Act as `account` in `role` from now on, if the change is allowed
     /// (`account_change`): the role's account in this module's config, the
     /// rest kept; for the relayer, `monero_attestation_module`'s own `account`
-    /// through its `configure`, the rest of its config kept. Answers with the
-    /// change.
-    pub fn choose_account(&self, role: String, account: String) -> String {
+    /// through its `configure`, the rest of its config kept. A change that leaves
+    /// something behind (`warnings`) is made only with `acknowledged`: the person
+    /// saw them. Answers with the change.
+    pub fn choose_account(&self, role: String, account: String, acknowledged: bool) -> String {
         let run = || -> Result<Value> {
             let change = self.change_for(&role, &account)?;
             if !change.ok {
                 return Err(change.refusal);
+            }
+            if !change.warnings.is_empty() && !acknowledged {
+                return Err(format!(
+                    "Not changed: this leaves things behind with the account it acts as now, and needs your confirmation first. {}",
+                    change.warnings.join(" ")
+                ));
             }
             if role == roles::RELAYER {
                 let mut att = self.attestation_read("get_config", json!([]))?;
@@ -911,9 +1156,25 @@ impl<B: Backends> Service<B> {
                 self.attestation_read("configure", json!([att.to_string()]))?;
             } else {
                 let role = Role::parse(&role)?;
-                let mut config = self.config();
-                config.accounts.set(role, change.to.clone());
-                self.keep_config(config.clone())?;
+                let config = self.update_config(|held, busy| {
+                    if busy {
+                        return Err(
+                            "A transaction is being sent as the account now: wait for it to end, then change it."
+                                .to_owned(),
+                        );
+                    }
+                    if held.account_hex(role) != change.from {
+                        return Err("The account changed while this was being checked: choose again.".to_owned());
+                    }
+                    if role == Role::Oracle {
+                        if let Some(why) = roles::oracle_refusal(held) {
+                            return Err(why);
+                        }
+                    }
+                    let mut config = held.clone();
+                    config.accounts.set(role, change.to.clone());
+                    Ok(config)
+                })?;
                 self.ensure_check(&config);
             }
             Ok(json!({ "change": change, "roles": self.config().roles_json() }))
@@ -929,7 +1190,8 @@ impl<B: Backends> Service<B> {
         let feed = crate::hash(feed).map_err(|e| format!("feed: {e}"))?;
         let z = self.reader();
         let oracle = z.oracle_keep_fresh(&feed, keep, price)?;
-        self.keep_config(Config { oracle, feed_program: z.config.feed_program.clone(), ..self.config() })?;
+        let feed_program = z.config.feed_program.clone();
+        self.update_config(|held, _| Ok(Config { oracle, feed_program, ..held.clone() }))?;
         self.reader().oracle_status()
     }
 
@@ -955,22 +1217,27 @@ impl<B: Backends> Service<B> {
             return;
         }
         let line = match self.reader().oracle_due() {
-            Ok(due) if due.is_empty() => String::new(),
-            Ok(_) => {
-                let svc = self.clone();
-                self.s.jobs.submit_unique("oracle", "Posting the price feeds", move |p| {
-                    p.say("Reading the feeds");
-                    let posted = svc.zxmr(None, p).oracle_refresh()?;
-                    for q in &posted {
-                        match &q.error {
-                            None => eprintln!("zxmr_module: oracle posted {} to {}", q.price, hex::encode(q.feed)),
-                            Some(e) => eprintln!("zxmr_module: oracle: {}: {e}", hex::encode(q.feed)),
-                        }
-                    }
-                    svc.forget_records();
-                    Ok(Value::Null)
-                });
-                String::new()
+            Ok(due) => {
+                // A feed whose last posts failed waits its turn (`backoff_ms`), not every look.
+                let now = now_ms();
+                let due: Vec<_> = {
+                    let errors = locked(&self.s.feed_errors);
+                    due.into_iter().filter(|(f, _)| errors.get(&hex::encode(f)).is_none_or(|e| e.next <= now)).collect()
+                };
+                if due.is_empty() {
+                    String::new()
+                } else {
+                    let held = locked(&self.s.config);
+                    let svc = self.pinned(&held);
+                    self.s.jobs.submit_unique("oracle", "Posting the price feeds", move |p| {
+                        p.say("Posting the feeds");
+                        let posted = svc.zxmr(None, p).oracle_post(due);
+                        svc.record_posts(&posted);
+                        svc.forget_records();
+                        Ok(Value::Null)
+                    });
+                    String::new()
+                }
             }
             Err(e) => {
                 let line = format!("oracle: {e}");
@@ -981,6 +1248,31 @@ impl<B: Backends> Service<B> {
             }
         };
         *said = line;
+    }
+
+    /// Keep what each post of the oracle's own came to: an error stays (and is said on the feed, in
+    /// `oracle_status`) until a post of that feed succeeds, and the feed waits longer each time.
+    fn record_posts(&self, posted: &[crate::oracle::Posted]) {
+        let now = now_ms();
+        let mut errors = locked(&self.s.feed_errors);
+        for q in posted {
+            let key = hex::encode(q.feed);
+            match &q.error {
+                None => {
+                    eprintln!("zxmr_module: oracle posted {} to {key}", q.price);
+                    errors.remove(&key);
+                }
+                Some(e) => {
+                    let failures = errors.get(&key).map_or(1, |f| f.failures.saturating_add(1));
+                    let next = now.saturating_add(crate::oracle::backoff_ms(failures));
+                    eprintln!(
+                        "zxmr_module: oracle: {key}: {e} (failure {failures}, next try in {} s)",
+                        (next - now) / 1000
+                    );
+                    errors.insert(key, FeedFailure { message: e.clone(), failures, at: now, next });
+                }
+            }
+        }
     }
 
     // -- deploys ----------------------------------------------------------------------
@@ -1169,13 +1461,17 @@ impl<B: Backends> Service<B> {
         label: &str,
         work: impl FnOnce(&Service<B>, &Progress) -> Result<Value> + Send + 'static,
     ) -> String {
-        let svc = self.clone();
+        // Under the config's lock: a change of an account either sees this job (and is refused) or
+        // comes first (and this job signs as it). The job keeps the config it was asked under.
+        let held = locked(&self.s.config);
+        let svc = self.pinned(&held);
         let id = self.s.jobs.submit(kind, label, move |p| {
             p.say("Reading the program's state from LEZ");
             let done = work(&svc, p);
             svc.forget_records();
             done
         });
+        drop(held);
         reply_value(self.s.jobs.status(id))
     }
 
@@ -1341,6 +1637,8 @@ impl<B: Backends> Service<B> {
             Ok((feed, price)) => self.job("feed_post", "Posting a price", move |s, p| {
                 let config = s.config();
                 let posted = s.zxmr(None, p).feed_post(&feed, price)?;
+                // A post that went through ends what the oracle's own last one failed with.
+                locked(&s.s.feed_errors).remove(&hex::encode(feed));
                 s.json(&config, &posted)
             }),
         }
@@ -1457,6 +1755,8 @@ mod tests {
         att: Mutex<BTreeMap<String, Value>>,
         /// The configs sent to its `configure`.
         configured: Mutex<Vec<Value>>,
+        /// The LEZ wallet's own accounts (`lez_core`'s `list_accounts`).
+        own: Mutex<Vec<String>>,
     }
 
     struct SlowLez(Arc<World>);
@@ -1471,6 +1771,9 @@ mod tests {
         }
         fn native_balance(&self, _: &str) -> Result<u128> {
             Ok(1_000_000)
+        }
+        fn own_accounts(&self) -> Result<Vec<String>> {
+            Ok(locked(&self.0.own).clone())
         }
         fn new_account(&self) -> Result<String> {
             self.0.accounts.pass();
@@ -1548,6 +1851,7 @@ mod tests {
             made: 0.into(),
             att: Mutex::new(BTreeMap::new()),
             configured: Mutex::new(Vec::new()),
+            own: Mutex::new([A, B, C, 0x11, 0x77].iter().map(|n| hex::encode([*n; 32])).collect()),
         });
         let svc = Service::new(Mock(Arc::clone(&world)));
         let config = json!({
@@ -1834,7 +2138,7 @@ mod tests {
     #[test]
     fn a_role_chooses_its_account_and_the_others_keep_theirs() {
         let (svc, _world) = setup();
-        let chosen = parsed(&svc.choose_account("curator".into(), who(B)));
+        let chosen = parsed(&svc.choose_account("curator".into(), who(B), true));
         assert_eq!(chosen["ok"], true, "{chosen}");
         assert_eq!(chosen["result"]["change"]["ok"], true);
         assert_eq!(chosen["result"]["roles"]["curator"], json!({ "account": who(B), "source": "chosen" }));
@@ -1844,8 +2148,8 @@ mod tests {
             assert_eq!(r[role], json!({ "account": who(A), "source": "shared" }), "{role}");
         }
         // The user's own, and the oracle's.
-        svc.choose_account("user".into(), who(C));
-        svc.choose_account("oracle".into(), who(C));
+        svc.choose_account("user".into(), who(C), true);
+        svc.choose_account("oracle".into(), who(C), true);
         let r = roles(&svc);
         assert_eq!(
             (r["user"]["account"].as_str(), r["oracle"]["account"].as_str()),
@@ -1858,11 +2162,16 @@ mod tests {
         let again = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "allowMutable": true });
         assert_eq!(parsed(&svc.configure(again.to_string()))["ok"], true);
         assert_eq!(roles(&svc)["curator"]["account"], who(B));
-        // One that names them sets them, and an empty one takes the role back to the old account.
-        let named =
-            json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "accounts": { "curator": "" } });
-        assert_eq!(parsed(&svc.configure(named.to_string()))["ok"], true);
-        assert_eq!(roles(&svc)["curator"], json!({ "account": who(A), "source": "shared" }));
+        // One that names a role's account is checked as a choice of it is: this one leaves something behind
+        // (here: what the curator holds could not be read), so it is made with choose_account, which asks.
+        let named = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "accounts": { "curator": who(C) } });
+        let r = parsed(&svc.configure(named.to_string()));
+        assert_eq!(r["ok"], false, "{r}");
+        assert!(
+            r["error"].as_str().unwrap().starts_with("Not saved: it would change the curator role's account"),
+            "{r}"
+        );
+        assert_eq!(roles(&svc)["curator"]["account"], who(B));
     }
 
     #[test]
@@ -1875,7 +2184,7 @@ mod tests {
             assert_eq!(r[role], json!({ "account": "", "source": "none" }), "{role}");
         }
         // The first choice asks nothing; the others stay as they were.
-        let c = parsed(&svc.choose_account("oracle".into(), who(B)));
+        let c = parsed(&svc.choose_account("oracle".into(), who(B), true));
         assert_eq!(c["ok"], true, "{c}");
         assert_eq!(c["result"]["change"]["warnings"], json!([]));
         assert_eq!(roles(&svc)["oracle"]["source"], "chosen");
@@ -1884,7 +2193,7 @@ mod tests {
         for (role, to) in
             [("curator", ""), ("curator", "zz"), ("curator", "0".repeat(64).as_str()), ("boss", who(B).as_str())]
         {
-            assert_eq!(parsed(&svc.choose_account(role.into(), to.into()))["ok"], false, "{role} {to}");
+            assert_eq!(parsed(&svc.choose_account(role.into(), to.into(), true))["ok"], false, "{role} {to}");
         }
         assert_eq!(roles(&svc)["curator"]["source"], "none");
     }
@@ -1904,13 +2213,13 @@ mod tests {
     fn an_oracle_account_whose_price_is_kept_fresh_is_not_changed_by_any_route() {
         let (svc, _world) = setup();
         let feed = who(0x77);
+        assert_eq!(parsed(&svc.choose_account("oracle".into(), who(B), true))["ok"], true);
         let keep = json!({
             "network": "regtest", "programId": who(0x11), "account": who(A),
-            "accounts": { "oracle": who(B) },
             "oracle": { "auto": true, "prices": { feed.clone(): "5" } },
         });
         assert_eq!(parsed(&svc.configure(keep.to_string()))["ok"], true);
-        let c = parsed(&svc.choose_account("oracle".into(), who(C)));
+        let c = parsed(&svc.choose_account("oracle".into(), who(C), true));
         assert_eq!(c["ok"], false);
         let why = c["error"].as_str().unwrap();
         assert!(why.starts_with("Your node keeps 1 price feed fresh as b2b2b2"), "{why}");
@@ -1925,11 +2234,11 @@ mod tests {
         assert_eq!(r["ok"], false);
         assert_eq!(roles(&svc)["oracle"]["account"], who(B));
         // The curator's account is not the oracle's business.
-        assert_eq!(parsed(&svc.choose_account("curator".into(), who(C)))["ok"], true);
+        assert_eq!(parsed(&svc.choose_account("curator".into(), who(C), true))["ok"], true);
         // Once nothing is kept fresh it changes.
         let stop = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "oracle": {} });
         assert_eq!(parsed(&svc.configure(stop.to_string()))["ok"], true);
-        assert_eq!(parsed(&svc.choose_account("oracle".into(), who(C)))["ok"], true);
+        assert_eq!(parsed(&svc.choose_account("oracle".into(), who(C), true))["ok"], true);
         assert_eq!(roles(&svc)["oracle"]["account"], who(C));
     }
 
@@ -1943,14 +2252,14 @@ mod tests {
         let c = parsed(&svc.account_change("user".into(), who(B)));
         assert_eq!(c["result"]["ok"], false);
         assert!(c["result"]["refusal"].as_str().unwrap().starts_with("A transaction is being sent"), "{c}");
-        assert_eq!(parsed(&svc.choose_account("user".into(), who(B)))["ok"], false);
+        assert_eq!(parsed(&svc.choose_account("user".into(), who(B), true))["ok"], false);
         world.reads.open();
         let start = Instant::now();
         while svc.busy() {
             assert!(start.elapsed() < Duration::from_secs(10), "the jobs never ended");
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(parsed(&svc.choose_account("user".into(), who(B)))["ok"], true);
+        assert_eq!(parsed(&svc.choose_account("user".into(), who(B), true))["ok"], true);
     }
 
     fn attestation(world: &World, account: &str, extra: Value, relayer: Value, push: Value, disputes: Value) {
@@ -1982,7 +2291,7 @@ mod tests {
         let c = parsed(&svc.account_change("relayer".into(), who(B)))["result"].clone();
         assert_eq!(c["ok"], false, "{c}");
         assert!(c["refusal"].as_str().unwrap().contains("has a stake on the attestation"), "{c}");
-        assert_eq!(parsed(&svc.choose_account("relayer".into(), who(B)))["ok"], false);
+        assert_eq!(parsed(&svc.choose_account("relayer".into(), who(B), true))["ok"], false);
         assert!(locked(&world.configured).is_empty(), "nothing was written");
 
         // Pending headers, a running push, an open dispute, each automation.
@@ -2032,7 +2341,7 @@ mod tests {
             json!({ "running": false }),
             json!([]),
         );
-        let c = parsed(&svc.choose_account("relayer".into(), who(B)));
+        let c = parsed(&svc.choose_account("relayer".into(), who(B), true));
         assert_eq!(c["ok"], true, "{c}");
         let sent = locked(&world.configured).clone();
         assert_eq!(sent.len(), 1);
@@ -2062,12 +2371,219 @@ mod tests {
     #[test]
     fn the_curator_account_is_the_one_a_curate_call_acts_as_whatever_the_client_says() {
         let (svc, _world) = setup();
-        svc.choose_account("curator".into(), who(B));
-        svc.choose_account("operator".into(), who(C));
+        svc.choose_account("curator".into(), who(B), true);
+        svc.choose_account("operator".into(), who(C), true);
         let env = |account: &str| json!({ "now": 1, "account": account, "network": "regtest" }).to_string();
         // The environment's account is the role's, not the client's.
         assert_eq!(svc.env_as(&env(&who(0x99)), Role::Curator).unwrap().account, who(B));
         assert_eq!(svc.env_as(&env(&who(0x99)), Role::Operator).unwrap().account, who(C));
         assert_eq!(svc.env_as(&env(""), Role::User).unwrap().account, who(A));
+    }
+
+    // The review's demonstrations, as tests of the fixed behaviour.
+
+    #[test]
+    fn an_interrupted_deploy_is_made_again_and_only_a_running_one_is_refused() {
+        let (svc, _world) = setup();
+        locked(&svc.s.deploys).records.insert(
+            "token".into(),
+            deploy::Record { header: who(0x31), phase: "uploading".into(), ..Default::default() },
+        );
+        assert_eq!(locked(&svc.s.deploys).running, None, "no worker runs: the module was restarted");
+        // It is tried again: the only thing in the way is what the chain says about the old header (the mock
+        // LEZ cannot be read), never "is being deployed".
+        let again = parsed(&svc.deploy("token".into(), program_file("interrupted.bin")));
+        assert!(!again["error"].as_str().unwrap_or_default().contains("is being deployed"), "{again}");
+        assert!(again["error"].as_str().unwrap().contains("LEZ gave no account"), "{again}");
+        assert_eq!(locked(&svc.s.deploys).running, None, "the reservation is given back");
+    }
+
+    #[test]
+    fn configure_cannot_swap_a_roles_account_while_a_transaction_is_sent_and_a_partial_accounts_keeps_the_others() {
+        let (svc, world) = setup();
+        assert_eq!(parsed(&svc.choose_account("operator".into(), who(B), true))["ok"], true);
+        world.reads.shut();
+        let first = parsed(&svc.submit(r#"{"op":"execute","market":1,"change":1}"#.into()));
+        assert_eq!(first["ok"], true);
+        world.reads.until_reached(1);
+        assert!(svc.busy());
+        let swap = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "allowMutable": true,
+                           "accounts": { "operator": who(C) } });
+        let refused = parsed(&svc.configure(swap.to_string()));
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert!(refused["error"].as_str().unwrap().starts_with("A transaction is being sent"), "{refused}");
+        assert_eq!(roles(&svc)["operator"]["account"], who(B));
+        world.reads.open();
+        let start = Instant::now();
+        while svc.busy() {
+            assert!(start.elapsed() < Duration::from_secs(10), "the jobs never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // A document that names one role does not take back the others (the operator keeps B).
+        let partial = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "allowMutable": true,
+                              "accounts": { "user": "" } });
+        assert_eq!(parsed(&svc.configure(partial.to_string()))["ok"], true);
+        assert_eq!(roles(&svc)["operator"], json!({ "account": who(B), "source": "chosen" }));
+    }
+
+    #[test]
+    fn a_job_signs_as_the_accounts_it_was_asked_under() {
+        let (svc, _world) = setup();
+        let (hold, release) = mpsc::channel::<()>();
+        let (started, running) = mpsc::channel::<()>();
+        // One job runs; a second waits behind it, asked while the user's account is A.
+        svc.job("hold", "holding", move |_, _| {
+            started.send(()).unwrap();
+            release.recv().unwrap();
+            Ok(Value::Null)
+        });
+        running.recv_timeout(Duration::from_secs(5)).unwrap();
+        let id = parsed(&svc.job("who", "reading", |s, _| Ok(json!(s.config().account_hex(Role::User)))))["result"]
+            ["job"]
+            .as_u64()
+            .unwrap();
+        // The account is changed behind its back (what a route without the guard would do).
+        svc.update_config(|held, _| {
+            let mut c = held.clone();
+            c.accounts.set(Role::User, who(C));
+            Ok(c)
+        })
+        .unwrap();
+        hold.send(()).unwrap();
+        let start = Instant::now();
+        while svc.busy() {
+            assert!(start.elapsed() < Duration::from_secs(5), "the jobs never ended");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(parsed(&svc.job_status(id))["result"]["result"], who(A));
+        assert_eq!(roles(&svc)["user"]["account"], who(C));
+    }
+
+    #[test]
+    fn a_change_that_leaves_something_behind_needs_the_acknowledgement_and_only_the_wallets_accounts_are_accepted() {
+        let (svc, world) = setup();
+        // Holdings cannot be read in the mock, which is a warning: not changed until the person says so.
+        let c = parsed(&svc.account_change("user".into(), who(B)))["result"].clone();
+        assert_eq!(c["ok"], true, "{c}");
+        assert!(!c["warnings"].as_array().unwrap().is_empty(), "{c}");
+        let refused = parsed(&svc.choose_account("user".into(), who(B), false));
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert!(refused["error"].as_str().unwrap().starts_with("Not changed: this leaves things behind"), "{refused}");
+        assert_eq!(roles(&svc)["user"]["source"], "shared");
+        assert_eq!(parsed(&svc.choose_account("user".into(), who(B), true))["ok"], true);
+        // Any hex is not an account: only what lez_core lists as the wallet's own.
+        let stranger = parsed(&svc.choose_account("curator".into(), who(0x99), true));
+        assert_eq!(stranger["ok"], false, "{stranger}");
+        assert!(
+            stranger["error"].as_str().unwrap().starts_with("That is not one of the LEZ wallet's accounts"),
+            "{stranger}"
+        );
+        assert_eq!(roles(&svc)["curator"]["source"], "shared");
+        // Not read, or no wallet open: said, and nothing changes.
+        locked(&world.own).clear();
+        let none = parsed(&svc.account_change("curator".into(), who(B)))["result"].clone();
+        assert!(none["refusal"].as_str().unwrap().starts_with("The LEZ wallet lists no accounts"), "{none}");
+        assert_eq!(parsed(&svc.choose_account("curator".into(), who(B), true))["ok"], false);
+        // The same for a save of the settings.
+        let swap = json!({ "network": "regtest", "programId": who(0x11), "account": who(0x99), "allowMutable": true });
+        assert_eq!(parsed(&svc.configure(swap.to_string()))["ok"], false);
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_is_kept_and_nothing_is_signed_until_it_is_saved_again() {
+        let (svc, world) = setup();
+        let dir = std::env::temp_dir().join(format!("zxmr-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("zxmr.json");
+        let garbage = r#"{"network": "regtest", "accounts": {"curator": "#;
+        std::fs::write(&path, garbage).unwrap();
+        svc.start(dir.clone());
+        let problem = svc.config_problem().expect("a problem");
+        assert!(problem.starts_with("The saved settings ("), "{problem}");
+        assert!(problem.contains("Nothing is signed or sent until you save the settings again"), "{problem}");
+        // The status says it, and a send is refused with it.
+        let v = parsed(&svc.verification())["result"].clone();
+        assert_eq!(v["config"]["ok"], false);
+        assert_eq!(v["config"]["problem"], problem.as_str());
+        let z = svc.zxmr(None, &Progress::none());
+        assert!(z.lez.refuse.as_deref().is_some_and(|r| r.contains("Nothing is signed")), "{:?}", z.lez.refuse);
+        assert!(z.lez.send(vec![], 0, vec![], vec![], vec![]).unwrap_err().starts_with("refused: The saved settings"));
+        let _ = &world;
+        // The file is as it was until the person saves.
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), garbage);
+        let config = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "allowMutable": true });
+        assert_eq!(parsed(&svc.configure(config.to_string()))["ok"], true);
+        assert_eq!(svc.config_problem(), None);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("zxmr.json.unreadable")).unwrap(),
+            garbage,
+            "kept beside the new one"
+        );
+        assert!(serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).is_ok());
+        assert!(!dir.join("zxmr.json.tmp").exists(), "written whole and renamed");
+        // A missing file is a module never configured, not a problem.
+        let fresh = std::env::temp_dir().join(format!("zxmr-config-new-{}", std::process::id()));
+        std::fs::create_dir_all(&fresh).unwrap();
+        let (svc2, _w2) = setup();
+        svc2.start(fresh.clone());
+        assert_eq!(svc2.config_problem(), None);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&fresh);
+    }
+
+    #[test]
+    fn a_feed_the_oracle_cannot_post_says_so_and_waits_longer_each_time() {
+        let (svc, _world) = setup();
+        let feed = [0x77u8; 32];
+        let failed = |e: &str| vec![crate::oracle::Posted { feed, price: 5, error: Some(e.to_owned()) }];
+        svc.record_posts(&failed("no gas"));
+        svc.record_posts(&failed("no gas again"));
+        let held = locked(&svc.s.feed_errors).get(&hex::encode(feed)).cloned().unwrap();
+        assert_eq!((held.failures, held.message.as_str()), (2, "no gas again"));
+        assert!(held.next >= held.at + 60_000, "the second wait is a minute");
+        // Says so on the feed.
+        let mut status = crate::oracle::OracleStatus {
+            program: None,
+            account: [0; 32],
+            now: 0,
+            auto: true,
+            refresh_secs: 0,
+            xmr_asset_id: [0; 32],
+            feeds: vec![crate::oracle::Feed {
+                account: feed,
+                program: [0; 32],
+                base: [0; 32],
+                base_is_xmr: true,
+                quote: [0; 32],
+                asset: zxmr_core::CollateralAsset::of(&[0; 32]),
+                source: [0; 32],
+                mine: true,
+                kind: "manual",
+                price: None,
+                price_q64: 0,
+                timestamp: None,
+                age_ms: None,
+                max_price_age_ms: 0,
+                state: crate::oracle::FeedState::NoPrice,
+                used_by: vec![],
+                configured_price: Some(5),
+                keep_fresh: true,
+                refresh_after_ms: 0,
+                error: None,
+            }],
+        };
+        svc.annotate_feeds(&mut status);
+        let e = status.feeds[0].error.clone().unwrap();
+        assert_eq!((e.message.as_str(), e.failures), ("no gas again", 2));
+        assert!(e.retry_in_ms > 0 && e.retry_in_ms <= 60_000, "{e:?}");
+        assert!(
+            e.text.starts_with("The last 2 posts of this feed failed: no gas again Trying again in "),
+            "{}",
+            e.text
+        );
+        // A post that goes through ends it.
+        svc.record_posts(&[crate::oracle::Posted { feed, price: 5, error: None }]);
+        svc.annotate_feeds(&mut status);
+        assert!(status.feeds[0].error.is_none());
     }
 }

@@ -91,6 +91,13 @@ fn answers() -> Value {
         operates.insert(canonical(&q), a);
     }
     out.insert("operate_view".into(), operates.into());
+
+    // The holder's side (use_view): the liquidated vaults it may redeem from.
+    let mut uses = Map::new();
+    for q in questions("use_view") {
+        uses.insert(canonical(&q), json!({ "liquidations": zxmr_module::exits::liquidations(&records, &env) }));
+    }
+    out.insert("use_view".into(), uses.into());
     Value::Object(out)
 }
 

@@ -194,7 +194,7 @@ Window {
             f.walletApp.automate = Object.assign(asked, { state: "granted", shown: { scope: "duties", open: true },
                 text: "Your node may use reserve-north to do the reserve's duties (it sends no Monero), without your password. reserve-north is a hot wallet while this stands." })
         if (how === "declined")
-            f.walletApp.automate = Object.assign(asked, { state: "declined", text: "You declined. Your node has no access to reserve-north, so it cannot sign for the reserve. Ask again whenever you want it." })
+            f.walletApp.automate = Object.assign(asked, { state: "declined", text: "You declined. The wallet app's status shows no access for your node to reserve-north, so it cannot sign for the reserve. Ask again whenever you want it." })
     }
 
     function fixtureFor(s) {

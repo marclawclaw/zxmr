@@ -178,6 +178,10 @@ pub struct Exit {
     pub deadline: u64,
     /// The market's rules frozen for it.
     pub params: MarketParams,
+    /// When its operator announced that it settles what the vault owes at a later price
+    /// (`AnnounceSettlement`); none before.
+    #[serde(default, deserialize_with = "opt_u64")]
+    pub settling: Option<u64>,
 }
 
 /// A vault's deposit terms.

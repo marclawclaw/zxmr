@@ -106,6 +106,11 @@ pub fn vault_actions(v: &Vault, market: &Market, env: &Env) -> Actions {
     match &v.exit {
         None => out.liquidate_exited = "The vault is not leaving or removed: it has no exit deadline.".to_owned(),
         Some(_) if liable == 0 => out.liquidate_exited = "It owes nothing: its operator can close it.".to_owned(),
+        Some(e) if e.settling.is_some() => {
+            out.liquidate_exited =
+                "Its operator announced its settlement: anyone settles it at a later price, it is not liquidated for its deadline."
+                    .to_owned();
+        }
         Some(e) if t < e.deadline => {
             out.liquidate_exited =
                 format!("Its exit deadline has not passed: it opens {}.", fmt::when_within(e.deadline, t));
@@ -118,6 +123,11 @@ pub fn vault_actions(v: &Vault, market: &Market, env: &Env) -> Actions {
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
+
+    /// What the curator's next-action line says of vault `id` at `env`.
+    fn next_action_text(r: &super::super::model::Records, id: u64, env: &super::super::model::Env) -> String {
+        super::super::health::next_action(r.vault(id).unwrap(), r.market(1).unwrap(), env).text
+    }
 
     use super::*;
     use crate::curate::changes::testkit::{env_of, fixture, records_of};
@@ -225,6 +235,19 @@ mod tests {
         assert!(a.flag.starts_with("The price is"), "{}", a.flag);
         assert!(a.flag.contains("flagging waits for a new price"), "{}", a.flag);
         assert!(a.liquidate.contains("liquidating waits for a new price"), "{}", a.liquidate);
+    }
+
+    #[test]
+    fn a_vault_whose_settlement_is_announced_is_settled_not_liquidated_for_its_deadline() {
+        let (r, env, id) = with_vault(12, |v| {
+            v["exit"]["settling"] = 1_797_069_000_000u64.into();
+        });
+        let mut late = env.clone();
+        late.now += 10 * 86_400_000;
+        let a = vault_actions(r.vault(id).unwrap(), r.market(1).unwrap(), &late);
+        assert!(a.liquidate_exited.starts_with("Its operator announced its settlement"), "{}", a.liquidate_exited);
+        let next = next_action_text(&r, id, &late);
+        assert!(next.starts_with("Settle the vault") || next.starts_with("Settlement announced"), "{next}");
     }
 
     #[test]

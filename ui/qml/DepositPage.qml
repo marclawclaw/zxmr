@@ -168,7 +168,7 @@ Page {
             { state: "done", title: qsTr("Capacity reserved"),
               body: qsTr("Bond of %1 locked. It comes back, less %2 in fees, once your payment is proven.").arg(bond).arg(fees) },
             { state: mark(1, nowIdx), title: qsTr("Pay %1 XMR to the reserve").arg(Z.xmr(deposit.requested, 12)),
-              body: s === "AwaitingPayment" ? qsTr("Waiting for your payment. %1 left.").arg(Z.duration(Z.num(info.deadline) - client.now))
+              body: s === "AwaitingPayment" ? qsTr("Waiting for your payment. %1 left. Pay all of it: for each part you do not pay, your bond's share for it goes to the operator, and only what you paid is credited.").arg(Z.duration(Z.num(info.deadline) - client.now))
                                             : s === "Cancelled" ? qsTr("Cancelled before a payment was proven.") : qsTr("Paid.") },
             { state: proven ? "done" : s === "Cancelled" ? "todo" : "todo", title: qsTr("Prove the payment on LEZ"),
               body: proven ? qsTr("Proven: %1 XMR credited.").arg(Z.xmr(info.credit, 12))

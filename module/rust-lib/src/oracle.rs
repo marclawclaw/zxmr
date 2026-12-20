@@ -203,6 +203,50 @@ pub struct Feed {
     pub keep_fresh: bool,
     /// The age, in milliseconds, at which it does.
     pub refresh_after_ms: u64,
+    /// The last time the module's own post of it failed, until one succeeds; the service fills it in
+    /// ([`FeedError`]).
+    pub error: Option<FeedError>,
+}
+
+/// A feed the module could not post, and when it tries again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeedError {
+    /// What the post said.
+    pub message: String,
+    /// How many posts in a row failed.
+    pub failures: u32,
+    /// When the last failed (wall clock, milliseconds).
+    pub at: u64,
+    /// How long until the next try, in milliseconds (0: the next look).
+    pub retry_in_ms: u64,
+    /// The sentence for the person.
+    pub text: String,
+}
+
+impl FeedError {
+    /// The error with its sentence: how many posts failed, what the last said, and when it tries again.
+    pub fn new(message: String, failures: u32, at: u64, retry_in_ms: u64) -> FeedError {
+        let times = if failures == 1 {
+            "The last post of this feed failed".to_owned()
+        } else {
+            format!("The last {failures} posts of this feed failed")
+        };
+        let again = if retry_in_ms == 0 {
+            "Trying again at the next look.".to_owned()
+        } else {
+            format!("Trying again in {}.", crate::curate::fmt::duration(retry_in_ms))
+        };
+        let text = format!("{times}: {message} {again}");
+        FeedError { message, failures, at, retry_in_ms, text }
+    }
+}
+
+/// How long the module waits after `failures` failed posts of a feed before it tries it again: 30 s,
+/// doubling, at most 15 min. A feed that cannot be posted (the account has no gas, the price is refused) is
+/// not hammered every look of the worker.
+pub fn backoff_ms(failures: u32) -> u64 {
+    (30_000u64 << failures.saturating_sub(1).min(5)).min(15 * 60_000)
 }
 
 impl Feed {
@@ -276,6 +320,7 @@ pub fn feed_of(
         configured_price: config.price_of(&account),
         keep_fresh: config.keeps(&account),
         refresh_after_ms: config.refresh_ms(max),
+        error: None,
     }
 }
 
@@ -516,14 +561,17 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// came to. The service's worker looks every few seconds while `auto` is
     /// on, and queues this as a job when something is due.
     pub fn oracle_refresh(&self) -> Result<Vec<Posted>> {
-        Ok(self
-            .oracle_due()?
-            .into_iter()
+        Ok(self.oracle_post(self.oracle_due()?))
+    }
+
+    /// Post each of `due` (feed, price); what each came to.
+    pub fn oracle_post(&self, due: Vec<(AccountId, u128)>) -> Vec<Posted> {
+        due.into_iter()
             .map(|(feed, price)| match self.feed_post(&feed, price) {
                 Ok(p) => p,
                 Err(e) => Posted { feed, price, error: Some(e) },
             })
-            .collect())
+            .collect()
     }
 
     /// What the token `id` is: the native token, or a token program
@@ -673,6 +721,14 @@ mod tests {
 
     fn config(auto: bool, prices: &[(AccountId, u128)], refresh_secs: u64) -> OracleConfig {
         OracleConfig { auto, prices: prices.iter().map(|(k, v)| (hex::encode(k), *v)).collect(), refresh_secs }
+    }
+
+    #[test]
+    fn a_failing_feed_is_tried_again_later_each_time_and_never_less_than_every_15_minutes() {
+        let waits: Vec<u64> = (1..=9).map(|n| backoff_ms(n) / 1000).collect();
+        assert_eq!(waits, [30, 60, 120, 240, 480, 900, 900, 900, 900]);
+        assert_eq!(backoff_ms(0), 30_000);
+        assert_eq!(backoff_ms(u32::MAX), 900_000);
     }
 
     #[test]

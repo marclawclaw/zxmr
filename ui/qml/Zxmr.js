@@ -604,7 +604,7 @@ function vaultState(v) {
     if (t === "Liquidated") return { text: "Liquidated", tone: "bad" }
     if (t === "Closed") return { text: "Closed", tone: "info" }
     if (v.flagged_at !== undefined && v.flagged_at !== null) return { text: "Flagged", tone: "bad" }
-    if (v.exit) return { text: "Exiting", tone: "wait" }
+    if (v.exit) return { text: v.exit.settling ? "Settling" : "Exiting", tone: "wait" }
     return { text: v.accepting_deposits ? "Active" : "Active, closed to deposits", tone: "ok" }
 }
 
@@ -659,6 +659,7 @@ function vaultHistory(v, deposits, redemptions, handovers) {
         var s = tag(r.status)
         if (s === "Paid") out.push({ kind: "Redemption", id: r.id, tone: "ok", text: "Paid " + xmr(r.amount, 4) + " XMR" })
         else if (s === "Defaulted") out.push({ kind: "Redemption", id: r.id, tone: "bad", text: "Not paid in time: the redeemer was paid collateral" })
+        else if (s === "LateSettled") out.push({ kind: "Redemption", id: r.id, tone: "bad", text: "Not paid in time: the redeemer was paid collateral, and the late payment is accounted for" })
     })
     handovers.filter(function (h) { return num(h.from) === id || (body(h.status).to !== undefined && num(body(h.status).to) === id) })
              .sort(byId).forEach(function (h) {
