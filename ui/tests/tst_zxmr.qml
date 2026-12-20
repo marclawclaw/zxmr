@@ -4340,6 +4340,21 @@ Item {
             verify(!calls.some(c => c.m === "register_deposit_key_image"))
         }
 
+        // A reported spend is a duty to justify only while the vault can still be slashed for it: after a liquidation
+        // (a theft liquidation does not wait for the other reports) it is not.
+        function test_activities_a_report_on_a_liquidated_vault_is_no_duty() {
+            const open = loaded("operate", 1280, "operate/activities", fx => { fx.calls.records.vault.find(r => r.id === 4).open_challenges = 1 })
+            tryVerify(() => findChild(open, "act_justify_0") !== null, 2000)
+            const gone = loaded("operate", 1280, "operate/activities", fx => {
+                const v = fx.calls.records.vault.find(r => r.id === 4)
+                v.open_challenges = 1
+                v.status = { Liquidated: { reason: "Theft", at: 1, collateral: "1", obligations: "1", cap_per_xmr: null, stake_drawn: "0",
+                                           stake_left: "0", reporter: null, swept: false, stake_pending: false } }
+            })
+            wait(300)
+            verify(findChild(gone, "act_justify_0") === null)
+        }
+
         function test_activities_history() {
             const view = loaded("minted", 1280, "operate/activities")
             const card = findChild(view, "historyCard")

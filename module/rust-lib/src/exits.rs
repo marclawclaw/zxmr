@@ -67,9 +67,22 @@ pub fn payouts(m: &Market, v: &Vault, now: u64) -> Value {
     let Some((reason, at, capped, swept)) = liquidation(v) else {
         return json!({ "state": "none", "earliest": null, "latest": null, "text": "" });
     };
+    // The periods frozen when the vault was liquidated (`Liquidation.reports`), not the market's now: a change
+    // of them since does not move the time. A record that has none (before the program froze them) falls back
+    // to the vault's rules.
     let rules = v.rules(m);
-    let earliest = at.saturating_add(rules.max_chain_lag).saturating_add(rules.payment_grace);
-    let latest = earliest.saturating_add(rules.removal_notice);
+    let frozen = match &v.status {
+        crate::curate::model::Status::Liquidated(l) => l["reports"].clone(),
+        _ => Value::Null,
+    };
+    let period = |key: &str, rule: u64| time(&frozen[key]).unwrap_or(rule);
+    let (lag, grace, notice) = (
+        period("max_chain_lag", rules.max_chain_lag),
+        period("payment_grace", rules.payment_grace),
+        period("removal_notice", rules.removal_notice),
+    );
+    let earliest = at.saturating_add(lag).saturating_add(grace);
+    let latest = earliest.saturating_add(notice);
     let (state, text) = if swept {
         ("swept", "The vault is finished: everything it owed was paid.".to_owned())
     } else if !capped {
@@ -422,8 +435,18 @@ mod tests {
         assert_eq!(later["state"], "may_start");
         assert!(later["text"].as_str().unwrap().contains("unless the Monero attestation was behind"), "{later}");
         assert_eq!(payouts(m, v, earliest + rules.removal_notice + 1)["state"], "open");
-        // A theft pays at once.
-        let theft = liquidated_fixture("Theft", false, at);
+        // The periods frozen when it was liquidated are the ones that count, not the market's now.
+        let mut frozen = liquidated_fixture("Settled", true, at);
+        let hour = 3_600_000u64;
+        let vault = frozen.vaults.iter_mut().find(|v| v.id == 4).unwrap();
+        let crate::curate::model::Status::Liquidated(l) = &mut vault.status else { panic!("liquidated") };
+        l["reports"] = json!({ "max_chain_lag": (7 * hour).to_string(), "payment_grace": hour.to_string(), "removal_notice": hour.to_string() });
+        let (m, v) = (frozen.market(frozen.vault(4).unwrap().market).unwrap(), frozen.vault(4).unwrap());
+        let p = payouts(m, v, at + 1);
+        assert_eq!((p["earliest"].as_u64(), p["latest"].as_u64()), (Some(at + 8 * hour), Some(at + 9 * hour)), "{p}");
+        // A theft pays at once, whatever report is still open.
+        let mut theft = liquidated_fixture("Theft", false, at);
+        theft.vaults.iter_mut().find(|v| v.id == 4).unwrap().open_challenges = 1;
         let (m, v) = (theft.market(theft.vault(4).unwrap().market).unwrap(), theft.vault(4).unwrap());
         assert_eq!(payouts(m, v, at)["state"], "now");
     }

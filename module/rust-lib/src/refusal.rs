@@ -4,6 +4,19 @@
 
 use zxmr_core::Error;
 
+/// The sentence for a refusal of `instruction`: the same as [`plain`], except where one refusal means something
+/// particular to it.
+pub fn plain_for(instruction: &zxmr_core::Instruction, e: &Error) -> String {
+    match (instruction, e) {
+        (zxmr_core::Instruction::ProveDeposit { .. }, Error::Unauthorized) => {
+            "A payment of less than the deposit requested can only be proven by the depositor's own account: choose \
+             it as the account you act as in Use, or pay the whole amount."
+                .to_owned()
+        }
+        _ => plain(e),
+    }
+}
+
 /// The sentence for a refusal of the program.
 pub fn plain(e: &Error) -> String {
     use Error::*;
@@ -63,8 +76,9 @@ pub fn plain(e: &Error) -> String {
         NotUndercollateralized => "The vault is not under-collateralised.",
         ObligationsOutstanding => "The vault still owes zXMR.",
         WouldUnderback => {
-            "Not allowed: releasing this output would leave the reserve holding less XMR than the vault owes. If \
-             this is a late payment of a redemption that defaulted, the XMR it left over was already taken back."
+            "Not allowed: a late payment of a redemption that defaulted may take only the XMR that default left \
+             over, and that XMR was already released (by the operator, or by an earlier late payment). The fees of \
+             earlier payments do not count."
         }
         InvalidTerms => "The deposit terms are invalid: the fee is above the bond, or the bond is above what the market allows.",
         TermsChanged => "The vault's deposit terms, or the curator's fee, changed since you accepted them: read them again.",
@@ -128,6 +142,11 @@ mod tests {
         assert!(plain(&Error::DeadlineNotPassed).contains("nothing is paid out until"));
         assert!(plain(&Error::StalePrice).contains("30 blocks"));
         assert!(plain(&Error::TooManyChanges).contains("16"));
+        // A late payment may take only what its default left over; earlier fees do not count.
+        assert!(plain(&Error::WouldUnderback).contains("only the XMR that default left over"));
+        // Another instruction's refusal is the general one.
+        let cancel = zxmr_core::Instruction::CancelDeposit { deposit: 1 };
+        assert_eq!(plain_for(&cancel, &Error::Unauthorized), plain(&Error::Unauthorized));
         assert!(plain(&Error::Monero(monero_lightclient::Error::BadPaymentProof)).contains("must be the payer's"));
     }
 }

@@ -695,7 +695,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         let head = attestation.map(|a| self.attestation_head(&a)).transpose()?;
         let given = attestation.as_ref().zip(head.as_ref());
         let run = self.run(&root, given, |s| s.execute(caller, now, instruction.clone()))?;
-        let out = run.out.map_err(|e| format!("refused: {}", refusal::plain(&e)))?;
+        let out = run.out.map_err(|e| format!("refused: {}", refusal::plain_for(instruction, &e)))?;
         let plan = root.tokens.effects(&program, &out.effects);
         let mut actors: Vec<(AccountId, AccountId, bool)> =
             vec![(state_account(&program), program, false), (caller, program, true)];
