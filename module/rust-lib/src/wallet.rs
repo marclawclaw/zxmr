@@ -305,7 +305,7 @@ fn candidates(grants: &[Grant], expired: &[ExpiredGrant], module: &str, now: u64
 /// none ended), `no_end` (only access with no end date), `ok`, `soon` (14 days or less before the end),
 /// `urgent` (3 days or less) and `expired` (from the end on). Several wallets: the worst standing wins (a
 /// missed deadline costs collateral, so a warning is better than silence); among equals the open wallet,
-/// the one the duties run on, then the earlier end. `title` and `text` name the wallet. `canRenew` is for
+/// the one the duties run on, then the earlier end. `title` names the wallet, and `text` ends with the others that are `soon` or worse. `canRenew` is for
 /// the states that have an end; `reason` says why not otherwise.
 pub fn expiry(grants: &[Grant], expired: &[ExpiredGrant], module: &str, now: u64) -> Value {
     let mut all = candidates(grants, expired, module, now);
@@ -317,14 +317,15 @@ pub fn expiry(grants: &[Grant], expired: &[ExpiredGrant], module: &str, now: u64
             .then(a.wallet.cmp(&b.wallet))
     });
     let kicker = "The operator's reserve wallet";
-    let Some(c) = all.into_iter().next() else {
+    let mut all = all.into_iter();
+    let Some(c) = all.next() else {
         return json!({
             "state": "none", "wallet": null, "expiresAt": null, "when": "", "title": "", "text": "", "kicker": kicker,
             "canRenew": false, "reason": "Your node has no access to a reserve wallet.",
         });
     };
     let w = &c.wallet;
-    let (state, title, text) = match (c.standing, c.expires_at) {
+    let (state, title, mut text) = match (c.standing, c.expires_at) {
         (Standing::NoEnd, _) => ("no_end", format!("Your node's access to {w} has no end date"), String::new()),
         (Standing::Expired, ended) => {
             let when = ended.map(utc_text).unwrap_or_default();
@@ -352,6 +353,13 @@ pub fn expiry(grants: &[Grant], expired: &[ExpiredGrant], module: &str, now: u64
         ),
         (_, None) => ("no_end", format!("Your node's access to {w} has no end date"), String::new()),
     };
+    // The others that need the person too: the one said first must not hide them.
+    for o in all.filter(|o| o.standing >= Standing::Soon) {
+        match o.expires_at {
+            Some(e) if now < e => text += &format!(" Access to {} ends {} too.", o.wallet, in_text(e - now)),
+            _ => text += &format!(" Access to {} has ended too.", o.wallet),
+        }
+    }
     let renewable = !matches!(state, "no_end");
     json!({
         "state": state, "wallet": c.wallet, "expiresAt": c.expires_at,
@@ -948,6 +956,12 @@ mod tests {
         let e = pick(&[ended("gone", now - 1)], 4);
         assert_eq!((e["state"].as_str(), e["wallet"].as_str()), (Some("expired"), Some("gone")));
         assert!(e["title"].as_str().unwrap().contains("access to gone has ended"));
+        // The others that need the person are said after it, and only those.
+        let text = e["text"].as_str().unwrap();
+        assert!(text.ends_with(" Access to urgent ends in 2 days too. Access to soon ends in 10 days too."), "{text}");
+        let e = pick(&[ended("gone", now - 1), ended("old", now - 2)], 2);
+        assert!(e["text"].as_str().unwrap().ends_with(" Access to gone has ended too."), "{e}");
+        assert!(!pick(&[], 3)["text"].as_str().unwrap().contains("too."));
         // A wallet with no end date is not the one to say when another has an end.
         assert_eq!(at(&[grant("a", None, true), grant("b", Some(END), false)], &[], END - 60 * DAY)["wallet"], "b");
     }

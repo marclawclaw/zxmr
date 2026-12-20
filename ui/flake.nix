@@ -17,7 +17,7 @@
     # marclawclaw's fork, branch automation (automation_status and the duty
     # calls zxmr_module makes by name).
     monero_wallet_backend = {
-      url = "github:marclawclaw/logos-monero-wallet-backend/078cab0c62773a65878a742e995d8827da0a6cf6";
+      url = "github:marclawclaw/logos-monero-wallet-backend/b67f2d8b282c131ebab21d1f1d829b8241ada17b";
       inputs.logos-module-builder.follows = "logos-module-builder";
       inputs.monero_node_module.follows = "zxmr_module/monero_node_module";
     };
@@ -44,7 +44,7 @@
     # zxmr_module use the reserve wallet in one review): its source only, built below on
     # this app's monero_wallet_backend, so the run has one backend.
     monero_wallet_ui = {
-      url = "github:marclawclaw/logos-monero-wallet-ui/767db888eaecc80bf688ebba44121e7d7408ce86";
+      url = "github:marclawclaw/logos-monero-wallet-ui/d17984ba35678ffe60e0114c9eefe2c162314cd8";
       flake = false;
     };
     # contracts/intents.lidl, for the backend's modules().bind_intents(): the
@@ -129,7 +129,7 @@
         '';
       linux = lib.filterAttrs (system: _: lib.hasSuffix "-linux" system) module.packages;
 
-      # The Monero wallet app on this app's backend (078cab0, 0.3.0) and so on its wallet core, marclawclaw's
+      # The Monero wallet app on this app's backend (b67f2d8, 0.3.0) and so on its wallet core, marclawclaw's
       # fork (f40ff07, 0.3.0, which answers its spending calls to monero_wallet_backend only). The app's
       # metadata asks for the backend and the core at ~0.2.1 (logos-co's), and Basecamp refuses its backend
       # module on that range; the app never calls the core itself (only monero_wallet_backend), so both

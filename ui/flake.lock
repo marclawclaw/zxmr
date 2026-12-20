@@ -3390,17 +3390,17 @@
         "monero_wallet_core_module": "monero_wallet_core_module"
       },
       "locked": {
-        "lastModified": 1797737850,
-        "narHash": "sha256-i6R9ltx31GDDF+df5pt0bmM1XrhGg3YWLCQ511eNegU=",
+        "lastModified": 1797747939,
+        "narHash": "sha256-HN5bfgV2mnhIe6guuJMeFTOlDHCuD+ngfMGTIa41ovE=",
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-backend",
-        "rev": "078cab0c62773a65878a742e995d8827da0a6cf6",
+        "rev": "b67f2d8b282c131ebab21d1f1d829b8241ada17b",
         "type": "github"
       },
       "original": {
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-backend",
-        "rev": "078cab0c62773a65878a742e995d8827da0a6cf6",
+        "rev": "b67f2d8b282c131ebab21d1f1d829b8241ada17b",
         "type": "github"
       }
     },
@@ -3434,17 +3434,17 @@
     "monero_wallet_ui": {
       "flake": false,
       "locked": {
-        "lastModified": 1797737765,
-        "narHash": "sha256-C0c96LsYLlX2oDpzdMmp11fi7E3a6axdVpFxVtvdsYg=",
+        "lastModified": 1797749364,
+        "narHash": "sha256-n9CQ277KNhUnUPz7cSfYQpNX4PC5G0FoYE56l1kp/vY=",
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-ui",
-        "rev": "767db888eaecc80bf688ebba44121e7d7408ce86",
+        "rev": "d17984ba35678ffe60e0114c9eefe2c162314cd8",
         "type": "github"
       },
       "original": {
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-ui",
-        "rev": "767db888eaecc80bf688ebba44121e7d7408ce86",
+        "rev": "d17984ba35678ffe60e0114c9eefe2c162314cd8",
         "type": "github"
       }
     },
