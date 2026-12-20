@@ -3390,17 +3390,17 @@
         "monero_wallet_core_module": "monero_wallet_core_module"
       },
       "locked": {
-        "lastModified": 1797064285,
-        "narHash": "sha256-bLCVoSuZMcn/7UXatbWQpY2kyNGqXmzx9wrkgfy5G2o=",
+        "lastModified": 1797737850,
+        "narHash": "sha256-i6R9ltx31GDDF+df5pt0bmM1XrhGg3YWLCQ511eNegU=",
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-backend",
-        "rev": "f453deb6d119bdc31aeb2e444049f95059e26a5d",
+        "rev": "078cab0c62773a65878a742e995d8827da0a6cf6",
         "type": "github"
       },
       "original": {
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-backend",
-        "rev": "f453deb6d119bdc31aeb2e444049f95059e26a5d",
+        "rev": "078cab0c62773a65878a742e995d8827da0a6cf6",
         "type": "github"
       }
     },
@@ -3417,34 +3417,34 @@
         ]
       },
       "locked": {
-        "lastModified": 1797062950,
-        "narHash": "sha256-6n6dLPEaY1PXgBC9wCOdIgTIcly0e+COwu+pkLuNdBs=",
+        "lastModified": 1797736723,
+        "narHash": "sha256-OF6HngCl5dTExFDQxL1rWq9TYfmcCPxZr7zjpYICv7E=",
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-core-module",
-        "rev": "0e0664f8f66a11a24cd54e68cdd20b48f157e73f",
+        "rev": "f40ff07cec415c668cd11f183dd12cc7c150d4e3",
         "type": "github"
       },
       "original": {
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-core-module",
-        "rev": "0e0664f8f66a11a24cd54e68cdd20b48f157e73f",
+        "rev": "f40ff07cec415c668cd11f183dd12cc7c150d4e3",
         "type": "github"
       }
     },
     "monero_wallet_ui": {
       "flake": false,
       "locked": {
-        "lastModified": 1797677211,
-        "narHash": "sha256-W5rVBvTkENDwpCX9mbgl47LFf6AieTVqd3jvBYlAkjg=",
+        "lastModified": 1797737765,
+        "narHash": "sha256-C0c96LsYLlX2oDpzdMmp11fi7E3a6axdVpFxVtvdsYg=",
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-ui",
-        "rev": "bc436baa71a85565d466caf05d2c3cc76bd7aa6e",
+        "rev": "767db888eaecc80bf688ebba44121e7d7408ce86",
         "type": "github"
       },
       "original": {
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-ui",
-        "rev": "bc436baa71a85565d466caf05d2c3cc76bd7aa6e",
+        "rev": "767db888eaecc80bf688ebba44121e7d7408ce86",
         "type": "github"
       }
     },

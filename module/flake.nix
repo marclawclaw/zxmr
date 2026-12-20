@@ -11,7 +11,7 @@
     # marclawclaw's fork: the transaction key, received outputs, signed key
     # images and spend-key signatures (logos-co/logos-monero-wallet-core-module#25).
     monero_wallet_core_module = {
-      url = "github:marclawclaw/logos-monero-wallet-core-module/fa82d5b065f188af329ee153bc4e2acfb0222d7b";
+      url = "github:marclawclaw/logos-monero-wallet-core-module/f40ff07cec415c668cd11f183dd12cc7c150d4e3";
       inputs.logos-module-builder.follows = "logos-module-builder";
     };
     lez_core = {

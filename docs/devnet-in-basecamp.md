@@ -278,5 +278,5 @@ zxmr `e84ecaf`; logos-monerod-module `246ff75`, logos-monerod-ui `634637d`,
 logos-monero-nix `f8aa903`, logos-monero-node-module `787cff1`,
 logos-execution-zone v0.4.1 and main, logos-execution-zone-module `5abb440`
 (a fresh clone; the local ones predate it), lez_wallet_ui `1e5362e`,
-logos-monero-attestation v0.3.2, logos-monero-wallet-backend `f453deb`,
+logos-monero-attestation v0.3.2, logos-monero-wallet-backend `078cab0`,
 logos-scaffold `d4b15ff`, logos-basecamp, logos-logoscore-cli.

@@ -12,6 +12,11 @@
 #      a ClaimSpendOutput per output, RegisterChangeKeyImage for the change,
 #      SettleJustification, the payment proven with the wallet's tx key).
 #
+# The daemon is a TEST daemon: module/e2e/logosctl.sh starts it with MONERO_WALLET_CORE_ALLOW_HOST=1 (the wallet
+# engine answers create_transaction and commit_transaction to the command line only then, otherwise to
+# monero_wallet_backend alone) and ZXMR_MODULE_ALLOW_HOST=1 (zxmr_module lets the host sign and send). Never
+# set either in an app's own run.
+#
 # The payments made and not yet justified are kept in STATE (a JSON file), so
 # a round never pays a redemption twice. A duty that fails is logged and
 # tried again next round. module/e2e/logosctl.sh runs it in its redemption;
