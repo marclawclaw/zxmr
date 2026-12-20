@@ -57,6 +57,7 @@ impl Bridge {
     /// share of `stake_drawn`, which leaves the market's stake.
     pub(crate) fn liquidate(
         &mut self,
+        now: Time,
         vault: VaultId,
         reason: LiquidationReason,
         cap_per_xmr: Option<u128>,
@@ -66,6 +67,7 @@ impl Bridge {
         let v = self.vaults.get_mut(&vault).expect("vault");
         v.status = VaultStatus::Liquidated(Liquidation {
             reason,
+            at: now,
             collateral: v.collateral,
             obligations: v.liable(),
             cap_per_xmr,
@@ -129,7 +131,7 @@ impl Bridge {
         if !l.stake_pending || l.swept {
             return Err(Error::WrongStatus);
         }
-        self.check_payouts(v)?;
+        self.check_payouts(v, ctx.now)?;
         let drawn = self.shortfall_stake(v, l.obligations, l.collateral, ctx.now)?;
         let market = v.market;
         self.markets.get_mut(&market).expect("market").stake -= drawn;
@@ -205,7 +207,7 @@ impl Bridge {
         let price = self.vault_price(v, ctx.now)?;
         let cap = penalised(price, self.params_of(v)?.penalty_bps)?;
         let drawn = self.stake_to_draw(vault, v.collateral, ctx.now)?;
-        self.liquidate(vault, LiquidationReason::Undercollateralized, Some(cap), drawn, None);
+        self.liquidate(ctx.now, vault, LiquidationReason::Undercollateralized, Some(cap), drawn, None);
         Ok(Outcome { value: (), effects: vec![] })
     }
 
@@ -246,7 +248,7 @@ impl Bridge {
         let price = self.vault_price(v, ctx.now)?;
         let cap = penalised(price, params.penalty_bps + params.removal_penalty_bps)?;
         let drawn = self.stake_to_draw(vault, v.collateral, ctx.now)?;
-        self.liquidate(vault, LiquidationReason::Expired, Some(cap), drawn, None);
+        self.liquidate(ctx.now, vault, LiquidationReason::Expired, Some(cap), drawn, None);
         Ok(Outcome { value: (), effects: vec![] })
     }
 
@@ -262,15 +264,26 @@ impl Bridge {
     /// a curator holding the market's zXMR could remove an operator, block
     /// every handover by lowering the other caps, and collect the penalty
     /// itself.
+    ///
+    /// The price must have been set after the vault started to wind down
+    /// (`StalePrice` otherwise), so nobody leaves to settle at a price it
+    /// already knows. Spends of the reserve may be reported for a while after
+    /// this ([`Bridge::reports_open`]): the operator leaves it alone until
+    /// then, or it is slashed.
     pub fn settle_exit(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<()>, Error> {
         self.check_no_slash_pending(vault, ctx.now)?;
         let v = self.operated(ctx, vault)?;
-        if v.exit.is_none() || v.liable() == 0 {
+        let exit = v.exit.as_ref().ok_or(Error::WrongStatus)?;
+        if v.liable() == 0 {
             return Err(Error::WrongStatus);
+        }
+        let started = exit.deadline.saturating_sub(exit.params.removal_notice);
+        if self.last_vault_price(v)?.1 <= started {
+            return Err(Error::StalePrice);
         }
         let cap = self.vault_price(v, ctx.now)?;
         let drawn = self.stake_to_draw(vault, v.collateral, ctx.now)?;
-        self.liquidate(vault, LiquidationReason::Settled, Some(cap), drawn, None);
+        self.liquidate(ctx.now, vault, LiquidationReason::Settled, Some(cap), drawn, None);
         Ok(Outcome { value: (), effects: vec![] })
     }
 
@@ -294,7 +307,7 @@ impl Bridge {
         if amount > v.issued {
             return Err(Error::ExceedsIssued);
         }
-        self.check_payouts(v)?;
+        self.check_payouts(v, ctx.now)?;
         let paid = liquidation_share(l, amount, v.collateral)?;
         let mut effects = vec![Effect::BurnZxmr { market: v.market, from: ctx.caller, amount }];
         effects.extend(self.pay_out(v, ctx.caller, paid));
@@ -309,13 +322,13 @@ impl Bridge {
     /// needed goes back to the market's stake. The vault is then finished:
     /// its registered outputs are released, its reserve's spend key is freed,
     /// and its operator may open a new vault in the market.
-    pub fn sweep_liquidated(&mut self, _ctx: &Context, vault: VaultId) -> Result<Outcome<u128>, Error> {
+    pub fn sweep_liquidated(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<u128>, Error> {
         let v = self.vault_ref(vault)?;
         let l = *v.liquidation().ok_or(Error::VaultNotLiquidated)?;
         if v.obligations() > 0 || v.to_be_received > 0 {
             return Err(Error::ObligationsOutstanding);
         }
-        self.check_payouts(v)?;
+        self.check_payouts(v, ctx.now)?;
         let to = match l.reason {
             LiquidationReason::Undercollateralized | LiquidationReason::Expired | LiquidationReason::Settled => {
                 v.operator

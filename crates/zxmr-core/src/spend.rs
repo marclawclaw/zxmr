@@ -629,6 +629,12 @@ impl Bridge {
     /// `redemption_period` from now), so the new spend must pay them to be
     /// justified. Handovers it paid stay paid: the accepting vault answers
     /// for what it never received, up to its collateral.
+    ///
+    /// A vault liquidated at a capped rate (under-collateralised, past its
+    /// exit deadline, or settled) may still be reported for a while
+    /// ([`Bridge::reports_open`]), for a spend of a live output only: its
+    /// operator leaves the reserve alone until then, except to pay what the
+    /// vault owes.
     pub fn report_spend(
         &mut self,
         ctx: &Context,
@@ -637,7 +643,20 @@ impl Bridge {
         tx: &TxEvidence,
         inclusion: &InclusionProof,
     ) -> Result<Outcome<()>, Error> {
-        let v = self.active_vault(vault)?;
+        let v = self.vault_ref(vault)?;
+        let liquidated = match &v.status {
+            VaultStatus::Active => false,
+            // Nothing is paid out while reports are open; a caller whose time
+            // trails the one of the first payout must not report after it.
+            VaultStatus::Liquidated(l)
+                if v.collateral == l.collateral
+                    && l.stake_left == l.stake_drawn
+                    && self.reports_open(v, l, ctx.now)? =>
+            {
+                true
+            }
+            _ => return Err(Error::VaultNotActive),
+        };
         let params = self.params_of(v)?;
         let (parsed, _) = self.confirmed_tx(chain, v, tx, inclusion)?;
         let attestation = self.attestation_of(v);
@@ -654,7 +673,8 @@ impl Bridge {
         for ki in &parsed.key_images {
             match self.outputs.get(ki) {
                 Some(o) if o.vault == vault && o.status == OutputStatus::Live => live = true,
-                Some(o) if o.vault == vault => {
+                // What a liquidated vault owes is frozen: nothing is undone.
+                Some(o) if o.vault == vault && !liquidated => {
                     if let OutputStatus::Spent { tx_hash, block } = o.status {
                         if tx_hash != parsed.hash {
                             // Undone only on proof its block was orphaned;
@@ -767,7 +787,7 @@ impl Bridge {
         // A stale price must not stop a slash: the stake is then drawn later.
         let drawn = self.stake_to_draw(vault, v.collateral - reward, now);
         self.vaults.get_mut(&vault).expect("checked").collateral -= reward;
-        self.liquidate(vault, reason, None, *drawn.as_ref().unwrap_or(&0), Some(reporter));
+        self.liquidate(now, vault, reason, None, *drawn.as_ref().unwrap_or(&0), Some(reporter));
         if drawn.is_err() {
             if let VaultStatus::Liquidated(l) = &mut self.vaults.get_mut(&vault).expect("checked").status {
                 l.stake_pending = true;

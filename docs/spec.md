@@ -699,8 +699,9 @@ Value flow: all collateral from escrow to the operator.
 
 #### `SettleExit { vault }`
 Operator of an Active exiting vault that owes something (`WrongStatus` otherwise); refused while a paid handover to it is past its key image deadline (`SlashPending`).
-It requires a fresh price. The vault is liquidated with reason `Settled` and a rate capped at the price with **no penalty**: see [Liquidation](#liquidation).
+It requires a fresh price, set after the vault started to wind down (`StalePrice`): the operator commits to leaving before it knows the price. The vault is liquidated with reason `Settled` and a rate capped at the price with **no penalty**: see [Liquidation](#liquidation).
 The operator keeps the reserve's XMR and receives the rest of its collateral at the sweep.
+Until [reports end](#reports-after-a-liquidation) it MUST NOT spend its registered outputs, except to pay what the vault owes: such a spend is reported and slashed like any other.
 It is the way out when holders keep their zXMR and no vault can accept a handover.
 It has no deadline in the implementation: it may be sent after the exit deadline until someone liquidates (see Appendix A).
 
@@ -746,7 +747,8 @@ curator_fee = ⌊ worth · curator_fee_bps  / 10^4 ⌋
 
 #### `CancelDeposit { deposit }`
 - **Sender:** anyone.
-- **Checks:** the deposit is `AwaitingPayment` (`WrongStatus`); the [chain-lag rule](#the-chain-lag-rule) holds for the deadline `deadline + payment_grace`.
+- **Checks:** the deposit is `AwaitingPayment` (`WrongStatus`); the [chain-lag rule](#the-chain-lag-rule) holds for the deadline `deadline + payment_grace`;
+  if the vault is liquidated at a capped rate, payouts have started and `payment_grace` has passed since [reports ended](#reports-after-a-liquidation).
 - **Effects:** `to_be_issued -= requested`, `unpaid -= requested`; status Cancelled.
 - **Value flows:** the full `bond` from escrow to the **operator**, for the capacity it held idle.
 - A payment made but not yet proven when this is called can no longer be proven. `payment_grace` is meant to let a payment made in time gather its confirmations;
@@ -924,9 +926,10 @@ A justification in progress answers no report: a report is closed only when the 
 #### `ReportSpend`
 - **Sender:** anyone; recorded as the reporter.
 - **Fields:** `vault`, the transaction's evidence and inclusion proof.
-- **Checks, in order:** the vault is Active (`VaultNotActive`); the transaction is in a main-chain block with `min_confirmations` (no `unlock_time` condition: a spend with an `unlock_time` is still a spend);
+- **Checks, in order:** the vault is Active, or liquidated at a capped rate while [reports are open](#reports-after-a-liquidation) with nothing paid out yet (`VaultNotActive`); the transaction is in a main-chain block with `min_confirmations` (no `unlock_time` condition: a spend with an `unlock_time` is still a spend);
   not already justified (`AlreadyJustified`) and not already reported (`AlreadyReported`); and one of: it spends a Live registered output of this vault, or it spends an output of this vault that a **different** justified transaction spent
   whose recorded block the attestation reports `Orphaned` (a block it has `Unknown` is `BlockUnknown`: a forgotten block proves nothing), else `NoRegisteredInputs`.
+  On a liquidated vault only the first counts: what it owes is frozen, so no justification is undone.
 - **Effects:** for each orphaned justification, undo it: its spent outputs are Live again, `held` grows back, and its redemptions are `Pending` again with deadline `now + redemption_period` (no queueing);
   handovers it paid stay paid, and the accepting vault answers for XMR it never received, up to its collateral.
   Every key image the transaction spends is recorded as seen spent. A challenge is opened with `deadline = now + justification_period` and `open_challenges += 1`.
@@ -1009,7 +1012,7 @@ Value flow: `⌊collateral · reporter_reward_bps / 10^4⌋` to the caller.
 ## Liquidation
 
 A vault is liquidated in five ways. In each, its collateral, topped up from its share of the market's first-loss stake if it falls short,
-is frozen and settles everything it owes at **one rate**, and the vault stops operating (no deposits; no new reports).
+is frozen and settles everything it owes at **one rate**, and the vault stops operating (no deposits; new reports only [for a while](#reports-after-a-liquidation), and none after a theft).
 There is no auction. The collateral is seized and paid to claimants pro rata at the frozen rate; nobody buys it.
 
 | Trigger | Message | Reason | Rate cap per XMR | Rest of the collateral goes to |
@@ -1037,7 +1040,7 @@ stateDiagram-v2
 stateDiagram-v2
     [*] --> Capped: LiquidateUndercollateralized, LiquidateExited or SettleExit
     [*] --> Theft: Slash or SlashHandover
-    Capped --> Theft: Slash of a report that was open
+    Capped --> Theft: Slash of a report opened before, or while reports are open
     Theft --> StakeToDraw: stake price stale at the slash
     StakeToDraw --> Theft: DrawStake
     Capped --> Swept: SweepLiquidated, all settled
@@ -1056,7 +1059,28 @@ stake(a) = min( ⌊ a · L_S / L_O ⌋ ,  stake left )
 
 Shares are rounded down, so the sum of payouts never exceeds the pool. Every holder of the market's zXMR, every pending redeemer and every depositor awaiting a key image is paid at the same rate.
 Requests nobody paid do not count in `L_O`. Handovers the vault accepted do count: an accepted handover may still be paid into the reserve, and then it becomes obligations the liquidation already counted.
-Payouts wait while a report is open on the vault (`OpenChallenge`): if it ends in a slash the liquidation becomes a theft liquidation and its rate changes.
+Payouts wait while a report is open on the vault (`OpenChallenge`), or may still be opened (`DeadlineNotPassed`): if it ends in a slash the liquidation becomes a theft liquidation and its rate changes.
+
+### Reports after a liquidation
+
+A spend can be reported only once its block is attested with `min_confirmations`, about an hour after it was made.
+Without more time, an operator could spend its reserve and have its vault liquidated at a capped rate before anyone could report it, and get the rest of its collateral back at the sweep.
+So after a capped liquidation at time `at`, spends of the vault's Live outputs may still be reported until
+
+```text
+end = at + max_chain_lag + payment_grace
+```
+
+(`max_chain_lag` to attest the blocks up to the liquidation, `payment_grace` to confirm and prove the spend), and nothing is paid out of the vault until then: no `RedeemLiquidated`, default claim, late `ProveDeposit` or sweep.
+
+- If the attestation was more than `max_chain_lag` behind at `end`, reports stay open until `payment_grace` after it catches up. A stall that starts later does not open them again.
+- If it never catches up, they end at `end + removal_notice`, so a dead attestation does not lock the collateral for good.
+- Once anything has been paid out, no report is accepted, whatever the sender's `now`.
+- A report opened in that time is settled as usual: the operator has `justification_period` to justify the spend, payouts wait for it, and a slash converts the liquidation.
+- Which spends count is decided by when they are **reported**, not when they were made: until reports end the reserve still stands behind the vault. After that it is the operator's, and spending it is no theft.
+- A theft liquidation has no such wait: it pays at once.
+
+A depositor that paid before the liquidation proves its payment once payouts start, and its request cannot be cancelled until `payment_grace` after `end` (nor while payouts wait).
 
 ### Drawing the stake
 

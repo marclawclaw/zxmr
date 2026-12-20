@@ -206,9 +206,12 @@ operator, before or after:
   later does not apply to its vault. Holders redeem against it, it buys zXMR
   back and redeems it, or it hands its obligations over to another vault of
   the market. Once it owes nothing, it closes the vault and takes its
-  collateral back. It may instead settle at any time with `settle_exit`:
+  collateral back. It may instead settle with `settle_exit` once the
+  price has been set again:
   holders are paid in collateral at the price, with no penalty, and it keeps
-  its reserve's XMR. One that still owes zXMR at its deadline is liquidated
+  its reserve's XMR, which it leaves alone for a few hours more: spends can
+  still be reported for a while after any settlement or liquidation, and
+  holders are paid after that. One that still owes zXMR at its deadline is liquidated
   and pays the removal penalty to holders; it too keeps the XMR, so in effect
   it is bought out at a premium.
 * **Risk.** The operator loses collateral if it misses a deadline, spends

@@ -515,6 +515,12 @@ accepts it, which matters when the other routes are blocked: a curator could
 otherwise lower every other cap, so nobody can accept a handover, and wait to
 collect the removal penalty on zXMR it holds.
 
+Settling needs a price set after the vault started to wind down. Spends of the
+reserve can still be reported for `max_chain_lag` plus `payment_grace` after a
+settlement, or any other liquidation at a capped rate, and nothing is paid out
+before that: an operator cannot steal the reserve and settle before the spend
+can be shown. It leaves the reserve alone until then.
+
 If an exiting vault still owes something at its deadline, anyone may
 liquidate it (`liquidate_exited`), as for an under-collateralised vault:
 everything it still owes is paid in collateral at the price plus the default

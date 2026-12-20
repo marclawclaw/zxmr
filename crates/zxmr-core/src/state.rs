@@ -615,12 +615,7 @@ impl Bridge {
     /// `payment_grace` after that moment.
     pub(crate) fn check_deadline(&self, ctx: &Context, v: &Vault, deadline: Time) -> Result<(), Error> {
         let p = self.params_of(v)?;
-        let source = self.market_ref(v.market)?.source;
-        let clock = self.clock.as_ref().ok_or(Error::AttestationMissing)?;
-        if clock.config != source.config {
-            return Err(Error::WrongAttestation);
-        }
-        self.consult(&source)?;
+        let clock = self.clock_of(v)?;
         if ctx.now.saturating_sub(clock.tip) > p.max_chain_lag {
             return Err(Error::ChainBehind);
         }
@@ -633,13 +628,64 @@ impl Bridge {
     }
 
     /// Refuse to pay out of a liquidated vault while a spend report against
-    /// it is open: if the spend turns out a theft, the liquidation becomes a
-    /// slash and its rate changes.
-    pub(crate) fn check_payouts(&self, v: &Vault) -> Result<(), Error> {
-        if v.liquidation().is_some() && v.open_challenges > 0 {
+    /// it is open, or may still be opened ([`Bridge::reports_open`]): if the
+    /// spend turns out a theft, the liquidation becomes a slash and its rate
+    /// changes.
+    pub(crate) fn check_payouts(&self, v: &Vault, now: Time) -> Result<(), Error> {
+        let Some(l) = v.liquidation() else { return Ok(()) };
+        if v.open_challenges > 0 {
             return Err(Error::OpenChallenge);
         }
+        if self.reports_open(v, l, now)? {
+            return Err(Error::DeadlineNotPassed);
+        }
         Ok(())
+    }
+
+    /// Whether spends of the reserve of `v`, liquidated as `l`, may still be
+    /// reported. A spend can only be reported once its block is attested and
+    /// deep enough, so a thief could otherwise have its vault liquidated at
+    /// a capped rate first, and get the rest of its collateral back.
+    ///
+    /// They may for `max_chain_lag` (to attest the blocks up to the
+    /// liquidation) plus `payment_grace` (to confirm and prove) after a
+    /// capped liquidation, and if the attestation was behind when that ended,
+    /// until `payment_grace` after it caught up. A stall that starts later
+    /// does not open it again. An attestation that never catches up holds it
+    /// open for `removal_notice` more at most, so the collateral is not
+    /// locked for good.
+    pub fn reports_open(&self, v: &Vault, l: &crate::Liquidation, now: Time) -> Result<bool, Error> {
+        if l.swept || l.cap_per_xmr.is_none() {
+            return Ok(false);
+        }
+        let p = self.params_of(v)?;
+        let end = l.at.saturating_add(p.max_chain_lag).saturating_add(p.payment_grace);
+        if now <= end {
+            return Ok(true);
+        }
+        if now > end.saturating_add(p.removal_notice) {
+            return Ok(false);
+        }
+        let clock = self.clock_of(v)?;
+        // Behind at `end`: the tip was then more than `max_chain_lag` older.
+        let behind = |tip: Time| tip.saturating_add(p.max_chain_lag) < end;
+        let stalls = clock.stalls.stalls.iter();
+        let resumed = stalls
+            .filter(|&&(at, stalled)| stalled > p.max_chain_lag && behind(at.saturating_sub(stalled)))
+            .map(|&(at, _)| at)
+            .max();
+        Ok(behind(clock.tip) || resumed.is_some_and(|at| now <= at.saturating_add(p.payment_grace)))
+    }
+
+    /// The clock of the attestation of `v`'s market.
+    fn clock_of(&self, v: &Vault) -> Result<&crate::ChainClock, Error> {
+        let source = self.market_ref(v.market)?.source;
+        let clock = self.clock.as_ref().ok_or(Error::AttestationMissing)?;
+        if clock.config != source.config {
+            return Err(Error::WrongAttestation);
+        }
+        self.consult(&source)?;
+        Ok(clock)
     }
 
     pub(crate) fn collateral_of(&self, v: &Vault) -> Result<&MarketCollateral, Error> {
@@ -794,7 +840,7 @@ impl Bridge {
     ) -> Result<(Collateral, Collateral), Error> {
         match &vault.status {
             VaultStatus::Liquidated(l) => {
-                self.check_payouts(vault)?;
+                self.check_payouts(vault, now)?;
                 liquidation_share(l, amount, vault.collateral)
             }
             _ => {

@@ -222,6 +222,7 @@ fn leaving_freezes_the_rules_against_a_timelocked_change() {
 
     // The operator settles the rest at the price, with no penalty.
     w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
+    w.await_payouts();
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)), Ok(3_000_000_000));
     w.check_books();
 }
@@ -261,6 +262,7 @@ fn an_open_report_does_not_block_a_liquidation() {
     w.liquidate(vault, 450_000_000).unwrap();
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)), Err(Error::OpenChallenge));
     justify_self_spend(&mut w, &t1, &p1);
+    w.await_payouts();
     // The price then plus 10%: 495 per XMR.
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)), Ok(4_950_000_000));
     w.check_books();
@@ -406,6 +408,7 @@ fn fungibility_shares_one_vaults_shortfall_among_all_holders() {
     let (_, alice_addr) = w.user_address();
     assert_eq!(w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, a, 10 * XMR, alice_addr)), Err(Error::ExceedsIssued));
     let (al2, al1) = (bal(&w, TOKEN2, ALICE), bal(&w, TOKEN, ALICE));
+    w.await_payouts();
     w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, b2, 10 * XMR)).unwrap();
     // 5,000 TOKEN2 (5 XMR at 1,000) and a third of the stake (1.11 XMR).
     assert_eq!(bal(&w, TOKEN2, ALICE) - al2, 5_000_000_000);

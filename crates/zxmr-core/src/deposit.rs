@@ -162,7 +162,7 @@ impl Bridge {
         let requested = d.requested;
         let late = match v.liquidation() {
             Some(l) => {
-                self.check_payouts(v)?;
+                self.check_payouts(v, ctx.now)?;
                 let reserved = liquidation_share(l, saturating_u64(v.liable()), v.collateral)?.0;
                 let share = liquidation_share(l, credit, v.collateral)?.0;
                 Some((share.min(v.collateral - reserved), d.bond))
@@ -280,7 +280,16 @@ impl Bridge {
             return Err(Error::WrongStatus);
         };
         let v = self.vault_ref(d.vault)?;
-        self.check_deadline(ctx, v, deadline.saturating_add(self.params_of(v)?.payment_grace))?;
+        let p = self.params_of(v)?;
+        let mut deadline = deadline.saturating_add(p.payment_grace);
+        if let Some(l) = v.liquidation().filter(|l| l.cap_per_xmr.is_some() && !l.swept) {
+            // A payment cannot be proven to a liquidated vault before its
+            // payouts start: leave `payment_grace` after that to do it.
+            self.check_payouts(v, ctx.now)?;
+            let wait = p.max_chain_lag.saturating_add(p.payment_grace.saturating_mul(2));
+            deadline = deadline.max(l.at.saturating_add(wait));
+        }
+        self.check_deadline(ctx, v, deadline)?;
         let (vault, requested, bond) = (d.vault, d.requested, d.bond);
         let (market, operator, token) = (v.market, v.operator, self.token_of(v).expect("vault's token"));
         self.take_bond(token, bond);

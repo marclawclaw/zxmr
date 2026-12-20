@@ -256,6 +256,13 @@ impl World {
         self.now += dt;
     }
 
+    /// Wait until a vault just liquidated at a capped rate pays out: no more
+    /// spends of its reserve can be reported. Prices are not refreshed.
+    pub fn await_payouts(&mut self) {
+        let p = self.params();
+        self.advance(p.max_chain_lag + p.payment_grace + 1);
+    }
+
     /// Liquidate an under-collateralised vault: flag it, wait out the
     /// market's `liquidation_delay`, confirm the price (both tokens, as
     /// `set_price` sets them, at `price`) and liquidate.

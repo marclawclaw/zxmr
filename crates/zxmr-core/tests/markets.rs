@@ -145,11 +145,13 @@ fn the_stake_covers_a_liquidation_shortfall() {
     assert_eq!((l.collateral, l.stake_drawn), (COLLATERAL, STAKE));
     assert_eq!(w.bridge.market(w.market).unwrap().stake, 0);
     w.check_books();
+    w.await_payouts();
     let alice = w.balance(ALICE);
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 20 * XMR)), Ok(COLLATERAL));
     assert_eq!(w.balance(ALICE) - alice, COLLATERAL + STAKE);
     w.check_books();
     // With its stake gone, the market takes no more deposits.
+    w.set_price(2 * PRICE);
     let (v2, _) = w.second_vault();
     assert_eq!(w.run(BOB, |b, ctx, _| b.request_deposit(ctx, v2, XMR, TERMS, 0)), Err(Error::InsufficientStake));
 }
@@ -162,6 +164,7 @@ fn stake_not_needed_goes_back_to_the_market() {
     w.deposit(BOB, 10 * XMR);
     w.set_price(2 * PRICE);
     w.liquidate(vault, 2 * PRICE).unwrap();
+    w.await_payouts();
     // Bob takes his share; Alice's comes at the same rate however late.
     w.run(BOB, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)).unwrap();
     w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)).unwrap();
@@ -284,6 +287,7 @@ fn a_removed_operator_that_does_not_wind_down_is_liquidated_at_a_premium() {
     assert_eq!(l.reason, LiquidationReason::Expired);
     // Price plus the 10% penalty plus the 5% removal penalty.
     assert_eq!(l.cap_per_xmr, Some(345_000_000));
+    w.await_payouts();
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)), Ok(690_000_000));
     let operator = w.balance(OPERATOR);
     w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();

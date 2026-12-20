@@ -471,6 +471,10 @@ pub enum LiquidationReason {
 pub struct Liquidation {
     /// Why.
     pub reason: LiquidationReason,
+    /// When. While its rate is capped, spends of the reserve may be reported
+    /// for a while after this, and nothing is paid out until then
+    /// ([`crate::Bridge::reports_open`]).
+    pub at: Time,
     /// Collateral left at liquidation.
     pub collateral: Collateral,
     /// What the vault owed at liquidation ([`Vault::liable`]): issued, paid

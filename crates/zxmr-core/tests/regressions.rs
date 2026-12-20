@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use monero_lightclient::{
-    sim::{SimTxBuilder, SimWallet},
+    sim::{SimTx, SimTxBuilder, SimWallet},
     Error as MoneroError,
 };
 use zxmr_core::{Change, DepositTerms, Error, HandoverStatus, LiquidationReason, MarketParams, OutputClaim, OutputUse};
@@ -39,6 +39,7 @@ fn a_handover_paid_to_a_vault_liquidated_since_is_still_justified() {
     assert_eq!(w.bridge.vault(old).unwrap().issued, 0);
     assert_eq!(w.bridge.vault(new).unwrap().issued, 22 * XMR);
     w.check_books();
+    w.await_payouts();
     // Alice's zXMR is settled from the new vault's collateral like Bob's.
     let alice = w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, new, 2 * XMR)).unwrap();
     let bob = w.run(BOB, |b, ctx, _| b.redeem_liquidated(ctx, new, 20 * XMR)).unwrap();
@@ -85,6 +86,7 @@ fn unpaid_deposit_requests_do_not_count_in_a_liquidation() {
     w.liquidate(vault, 900_000_000).unwrap();
     let l = *w.bridge.vault(vault).unwrap().liquidation().unwrap();
     assert_eq!(l.obligations, u128::from(10 * XMR));
+    w.await_payouts();
     // At the cap, 990 units per XMR; the rest goes back to the operator.
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)), Ok(9_900_000_000));
     w.advance(DAY + w.params().payment_grace + 1);
@@ -187,6 +189,7 @@ fn a_swept_vault_is_finished() {
     w.deposit(ALICE, 20 * XMR);
     w.set_price(450_000_000);
     w.liquidate(vault, 450_000_000).unwrap();
+    w.await_payouts();
     w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 20 * XMR)).unwrap();
     w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();
     assert_eq!(w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)), Err(Error::WrongStatus));
@@ -336,13 +339,184 @@ fn a_removed_operator_settles_without_penalty() {
     w.deposit(CURATOR, 10 * XMR);
     w.run(CURATOR, |b, ctx, _| b.remove_operator(ctx, market, acct(OPERATOR))).unwrap();
     assert_eq!(w.run(WATCHER, |b, ctx, _| b.settle_exit(ctx, vault)), Err(Error::Unauthorized));
+    // Not at a price known before the vault started to wind down.
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)), Err(Error::StalePrice));
+    w.advance(1);
+    w.set_price(PRICE);
     w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
     assert_eq!(w.bridge.vault(vault).unwrap().liquidation().unwrap().reason, LiquidationReason::Settled);
+    w.await_payouts();
     // 10 XMR worth 3,000 units are paid 3,000.
     assert_eq!(w.run(CURATOR, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)), Ok(3_000_000_000));
     let operator = w.balance(OPERATOR);
     w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();
     assert_eq!(w.balance(OPERATOR) - operator, COLLATERAL - 3_000_000_000);
+    w.check_books();
+}
+
+/// Have the operator leave and settle at once, and return what it stole: a
+/// spend of Alice's 2 XMR that was not yet on the attested chain.
+fn steal_and_settle(w: &mut World) -> SimTx {
+    let vault = w.vault;
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    let thief = SimWallet::random(&mut w.rng);
+    let theft = SimTxBuilder::new().spend(ki).pay(thief.address(), 2 * XMR - FEE).fee(FEE).build(&mut w.rng);
+    w.run(OPERATOR, |b, ctx, _| b.leave(ctx, vault)).unwrap();
+    w.advance(1);
+    w.set_price(PRICE);
+    w.run(OPERATOR, |b, ctx, _| b.settle_exit(ctx, vault)).unwrap();
+    theft
+}
+
+/// Issue #4: an operator that steals its reserve and settles its exit before
+/// the spend has its confirmations is reported all the same, and slashed.
+#[test]
+fn a_theft_settled_before_it_can_be_reported_is_still_slashed() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let theft = steal_and_settle(&mut w);
+    // Nothing is paid out while the spend may still turn up.
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, XMR)), Err(Error::DeadlineNotPassed));
+    w.advance(w.params().max_chain_lag + w.params().payment_grace);
+    let proof = w.confirm(&theft);
+    w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &theft.evidence, &proof)).unwrap();
+    w.advance(1);
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, XMR)), Err(Error::OpenChallenge));
+    w.advance(DAY);
+    w.set_price(PRICE);
+    let watcher = w.balance(WATCHER);
+    w.run(WATCHER, |b, ctx, _| b.slash(ctx, vault, &theft.hash)).unwrap();
+    assert_eq!(w.balance(WATCHER) - watcher, COLLATERAL / 20);
+    // A theft liquidation pays at once, with all the collateral.
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)), Ok(COLLATERAL - COLLATERAL / 20));
+    let operator = w.balance(OPERATOR);
+    w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();
+    assert_eq!(w.balance(OPERATOR), operator, "the thief gets nothing back");
+    w.check_books();
+}
+
+/// The other capped liquidations are no way out either.
+#[test]
+fn a_theft_before_any_capped_liquidation_is_still_slashed() {
+    for expired in [false, true] {
+        let mut w = World::new();
+        let vault = w.vault;
+        let (_, _, ki) = w.deposit(ALICE, 20 * XMR);
+        let thief = SimWallet::random(&mut w.rng);
+        let theft = SimTxBuilder::new().spend(ki).pay(thief.address(), 20 * XMR - FEE).fee(FEE).build(&mut w.rng);
+        if expired {
+            w.run(OPERATOR, |b, ctx, _| b.leave(ctx, vault)).unwrap();
+            w.advance(w.params().removal_notice + 1);
+            w.set_price(PRICE);
+            w.run(OPERATOR, |b, ctx, _| b.liquidate_exited(ctx, vault)).unwrap();
+        } else {
+            w.set_price(450_000_000);
+            w.liquidate(vault, 450_000_000).unwrap();
+        }
+        let proof = w.confirm(&theft);
+        w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &theft.evidence, &proof)).unwrap();
+        w.advance(DAY + 1);
+        w.run(WATCHER, |b, ctx, _| b.slash(ctx, vault, &theft.hash)).unwrap();
+        let l = *w.bridge.vault(vault).unwrap().liquidation().unwrap();
+        assert!(matches!(l.reason, LiquidationReason::Theft { .. }));
+        assert_eq!(l.cap_per_xmr, None);
+        w.check_books();
+    }
+}
+
+/// Once the reports are over, the reserve is the operator's: spending it is
+/// no theft, and nothing reopens them, be it a stall or a caller's old clock.
+#[test]
+fn a_settled_operator_may_spend_its_reserve_once_reports_are_over() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let spend = steal_and_settle(&mut w);
+    let settled = w.now;
+    w.await_payouts();
+    let proof = w.confirm(&spend);
+    let report =
+        |w: &mut World| w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &spend.evidence, &proof));
+    assert_eq!(report(&mut w), Err(Error::VaultNotActive));
+    // The attestation stalls for a day after that, then catches up.
+    let before = w.now;
+    w.advance(DAY);
+    w.monero_tip = Some(before);
+    assert_eq!(report(&mut w), Err(Error::VaultNotActive));
+    w.stalls.advance(w.now, before, w.now);
+    w.monero_tip = None;
+    assert_eq!(report(&mut w), Err(Error::VaultNotActive));
+    w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, XMR)).unwrap();
+    // A reporter whose time trails cannot report after a payout.
+    w.now = settled + 1;
+    assert_eq!(report(&mut w), Err(Error::VaultNotActive));
+    w.check_books();
+}
+
+/// An attestation behind when the reports should end keeps them open until
+/// it has caught up, and payouts closed; a dead one does not for good.
+#[test]
+fn a_stalled_attestation_keeps_reports_open() {
+    let redeem = |w: &mut World, vault| w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, XMR));
+    for dead in [false, true] {
+        let mut w = World::new();
+        let vault = w.vault;
+        let theft = steal_and_settle(&mut w);
+        let stalled = w.now;
+        w.monero_tip = Some(stalled);
+        w.await_payouts();
+        assert_eq!(redeem(&mut w, vault), Err(Error::DeadlineNotPassed));
+        if dead {
+            w.advance(w.params().removal_notice - 1);
+            assert_eq!(redeem(&mut w, vault), Err(Error::DeadlineNotPassed));
+            w.advance(1);
+            redeem(&mut w, vault).unwrap();
+            w.check_books();
+            continue;
+        }
+        w.stalls.advance(w.now, stalled, w.now);
+        w.monero_tip = None;
+        w.advance(w.params().payment_grace);
+        assert_eq!(redeem(&mut w, vault), Err(Error::DeadlineNotPassed));
+        let proof = w.confirm(&theft);
+        w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &theft.evidence, &proof)).unwrap();
+    }
+}
+
+/// Headers that come every hour are no stall: they do not delay payouts.
+#[test]
+fn ordinary_gaps_between_headers_do_not_delay_payouts() {
+    let mut w = World::new();
+    let vault = w.vault;
+    steal_and_settle(&mut w);
+    w.advance(w.params().max_chain_lag + w.params().payment_grace);
+    w.stalls.advance(w.now, w.now - w.params().max_chain_lag, w.now);
+    w.advance(1);
+    w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, XMR)).unwrap();
+}
+
+/// A depositor that paid a vault liquidated since is not cancelled while
+/// it cannot prove its payment yet.
+#[test]
+fn a_paid_deposit_outlives_the_wait_for_payouts() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 20 * XMR);
+    let id = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
+    let pay = w.pay_vault(XMR);
+    // Liquidated just before the request may be cancelled.
+    w.advance(DAY + w.params().payment_grace - w.params().liquidation_delay);
+    w.set_price(450_000_000);
+    w.liquidate(vault, 450_000_000).unwrap();
+    let proof = w.confirm(&pay);
+    let out = w.deposit_proof(&pay, 0, id);
+    w.advance(1);
+    let prove =
+        |w: &mut World| w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &pay.evidence, &proof, &out));
+    assert_eq!(prove(&mut w), Err(Error::DeadlineNotPassed));
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.cancel_deposit(ctx, id)), Err(Error::DeadlineNotPassed));
+    w.await_payouts();
+    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.cancel_deposit(ctx, id)), Err(Error::DeadlineNotPassed));
+    prove(&mut w).unwrap();
     w.check_books();
 }
 
