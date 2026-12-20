@@ -4340,19 +4340,27 @@ Item {
             verify(!calls.some(c => c.m === "register_deposit_key_image"))
         }
 
-        // A reported spend is a duty to justify only while the vault can still be slashed for it: after a liquidation
-        // (a theft liquidation does not wait for the other reports) it is not.
-        function test_activities_a_report_on_a_liquidated_vault_is_no_duty() {
-            const open = loaded("operate", 1280, "operate/activities", fx => { fx.calls.records.vault.find(r => r.id === 4).open_challenges = 1 })
-            tryVerify(() => findChild(open, "act_justify_0") !== null, 2000)
-            const gone = loaded("operate", 1280, "operate/activities", fx => {
+        // A reported spend is a duty to justify while the vault can still be slashed for it: active, or liquidated at a
+        // capped rate and not swept. A theft liquidation is final.
+        function test_activities_a_report_is_a_duty_while_the_vault_can_be_slashed() {
+            const reported = liquidated => loaded("operate", 1280, "operate/activities", fx => {
                 const v = fx.calls.records.vault.find(r => r.id === 4)
                 v.open_challenges = 1
-                v.status = { Liquidated: { reason: "Theft", at: 1, collateral: "1", obligations: "1", cap_per_xmr: null, stake_drawn: "0",
-                                           stake_left: "0", reporter: null, swept: false, stake_pending: false } }
+                if (liquidated)
+                    v.status = { Liquidated: Object.assign({ at: 1, collateral: "1", obligations: "1", stake_drawn: "0", stake_left: "0",
+                                                             reporter: null, swept: false, stake_pending: false }, liquidated) }
             })
-            wait(300)
-            verify(findChild(gone, "act_justify_0") === null)
+            const open = reported(null)
+            tryVerify(() => findChild(open, "act_justify_0") !== null, 2000)
+            for (const reason of ["Undercollateralized", "Expired", "Settled"]) {
+                const capped = reported({ reason: reason, cap_per_xmr: "500000000" })
+                tryVerify(() => findChild(capped, "act_justify_0") !== null, 2000, reason)
+            }
+            for (const over of [{ reason: "Theft", cap_per_xmr: null }, { reason: "Settled", cap_per_xmr: "500000000", swept: true }]) {
+                const view = reported(over)
+                wait(300)
+                verify(findChild(view, "act_justify_0") === null, over.reason)
+            }
         }
 
         function test_activities_history() {

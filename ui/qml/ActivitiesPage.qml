@@ -68,8 +68,11 @@ Page {
             out.push({ tag: qsTr("Handover"), tone: "wait", title: qsTr("Handover #%1 · %2 XMR").arg(h.id).arg(Z.xmr(h.amount, 4)),
                        detail: Z.tag(h.status), deadline: null, act: "none", id: h.id })
         }
-        // Only while the vault is active: a liquidated vault cannot be slashed, whatever report is still open.
-        if (Z.tag(vault.status) === "Active" && Z.num(vault.open_challenges) > 0)
+        // While the vault can still be slashed for it: active, or liquidated at a capped rate with collateral left.
+        // A theft liquidation is final, whatever report is still open.
+        const gone = vault.status ? vault.status.Liquidated : undefined
+        const slashable = Z.tag(vault.status) === "Active" || (gone && gone.cap_per_xmr != null && !gone.swept)
+        if (slashable && Z.num(vault.open_challenges) > 0)
             out.push({ tag: qsTr("Challenged"), tone: "bad", title: qsTr("%1 reported spends to justify").arg(vault.open_challenges),
                        detail: qsTr("Justify each spend before its deadline or the vault is slashed."), deadline: null, act: "justify", id: 0 })
         return out
