@@ -242,17 +242,9 @@ Item {
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
                 }
-                // When the access ends, in zxmr_module's words (the banner above says the same): shown while it has an end or has ended.
+                // When it ends is the Grant line's, and what that costs the banner's, above: Renew is here too.
                 readonly property var expiry: view.client.expiry
                 readonly property bool dated: expiry !== null && ["ok", "soon", "urgent", "expired"].indexOf(expiry.state) >= 0
-                Tone {
-                    objectName: "automationExpiry"
-                    Layout.fillWidth: true
-                    visible: auto.dated
-                    wrapMode: Text.Wrap
-                    text: auto.dated ? auto.expiry.title + ". " + auto.expiry.text : ""
-                    tone: !auto.dated ? "info" : auto.expiry.state === "ok" ? "info" : auto.expiry.state === "soon" ? "wait" : "bad"
-                }
                 // What the wallet app answered when asked to let the node use the reserve wallet: only what its status shows is granted.
                 Tone {
                     objectName: "automateText"

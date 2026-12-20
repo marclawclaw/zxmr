@@ -319,12 +319,12 @@ title, text, kicker, canRenew, reason }`, with the clock passed in); the banner 
 | `expired` | from the end on | red | yes |
 | `no_end`, `none` | no end date, or no access | none | no (the Dashboard card says "no end date") |
 
-"Your node's access to <wallet> ends in 10 days", then "It ends on <date> UTC. After that your node stops
+"Your node's access to <wallet> ends in 60 days", then "It ends on <date> UTC."; from 14 days, also "After that your node stops
 signing for the reserve, so you would have to do the duties yourself, before their deadlines: a missed one costs
 collateral."; expired: "… has ended", "It ended on <date> UTC. Your node no longer signs for the reserve, so you
 have to do the duties yourself, … Renew it to let your node do them again." Relay and Curate add the line "The
 operator's reserve wallet" (only the operator's duties use this wallet; a relayer and a curator sign with a LEZ
-account). Of several wallets the module says the one in the worst state, naming it. **Renew** raises
+account). Of several wallets the module says the one in the worst state, then names the others that ended or end within 14 days. **Renew** raises
 `monero.wallet.automate` for that wallet again (the same request as Grant: the wallet app shows its review, with
 the end date to choose), and then reads `automation_status`: only what that shows is called granted, with
 "It lasts until <date> UTC" or "It has no end date". It is greyed, with the reason written, while the wallet

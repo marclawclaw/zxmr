@@ -5514,20 +5514,17 @@ Item {
             }
         }
 
-        // The Dashboard's Reserve wallet card says it in the same words, with Renew beside Revoke.
+        // The Dashboard's Reserve wallet card says until when, with Renew beside Revoke; what it costs is the banner's, once.
         function test_dashboard_card_says_it_and_renews_data() { return [{ tag: "desktop", width: 1280 }, { tag: "tablet", width: 700 }, { tag: "phone", width: 390 }] }
         function test_dashboard_card_says_it_and_renews(row) {
             const view = loaded(Object.assign({ role: "operate", persona: "operate" }, row), "soon", fx => {
                 Object.assign(fx.calls.wallet_automation.grants[0], { expiresAt: expiryOf("soon").expiresAt, until: "until 22 Dec 2026, 10:00 UTC (in 10 days)" })
             })
             const calls = record(view)
-            const e = expiryOf("soon")
-            const line = findChild(view, "automationExpiry")
-            tryVerify(() => line.visible, 2000)
-            compare(line.text, e.title + ". " + e.text)
-            verify(!/zxmr_module|monero_wallet_backend/.test(line.text))
             const renew = findChild(view, "renewAccessButton"), revoke = findChild(view, "manageWalletButton")
-            verify(renew.visible && renew.possible)
+            tryVerify(() => renew.visible && renew.possible, 2000)
+            compare(findChild(view, "operateExpiryText").text, expiryOf("soon").text)
+            compare(findChild(view, "automationExpiry"), null)
             compare(revoke.text, "Revoke in the Monero wallet app")
             verify(renew.parent === revoke.parent, "next to Revoke")
             press(renew)
@@ -5543,13 +5540,12 @@ Item {
         function test_dashboard_card_without_an_end_has_no_renew() {
             const view = loaded({ role: "operate", persona: "operate", width: 1280 }, "no_end")
             tryVerify(() => findChild(view, "automationLead").visible, 2000)
-            verify(!findChild(view, "automationExpiry").visible)
             verify(!findChild(view, "renewAccessButton").visible)
             const fields = gridField(view, "Grant")
             verify(fields[0].value.indexOf("no end date") > 0, fields[0].value)
         }
 
-        // Ended: the card says so, in red, and what that costs.
+        // Ended: the banner says so, in red, and what that costs; the card says the duties need the person.
         function test_dashboard_card_when_it_has_ended() {
             const view = loaded({ role: "operate", persona: "operate", width: 1280 }, "expired", fx => {
                 fx.calls.wallet_automation.grants = []
@@ -5557,10 +5553,10 @@ Item {
                 fx.calls.wallet_automation.error = "no grant"
                 fx.calls.wallet_automation.expired = [{ wallet: "reserve-north", module: "zxmr_module", scope: "duties", grantedAt: 1, expiresAt: expiryOf("expired").expiresAt }]
             })
-            const line = findChild(view, "automationExpiry")
-            tryVerify(() => line.visible, 2000)
-            verify(line.text.indexOf("Your node's access to reserve-north has ended. It ended on 11 Dec 2026, 10:00 UTC.") === 0, line.text)
-            compare(line.color.toString(), Theme.palette.error.toString())
+            const title = findChild(view, "operateExpiryTitle")
+            tryVerify(() => title.visible, 2000)
+            compare(title.text, "Your node's access to reserve-north has ended")
+            compare(title.color.toString(), Theme.palette.error.toString())
             compare(findChild(view, "automationLead").text, "Not automated: duties need you.")
             verify(findChild(view, "manageWalletButton").primary)
             verify(!findChild(view, "renewAccessButton").visible)

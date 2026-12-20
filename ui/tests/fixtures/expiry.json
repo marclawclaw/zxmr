@@ -5,7 +5,7 @@
   "expiresAt": 1802253600,
   "when": "10 Feb 2027, 10:00 UTC",
   "title": "Your node's access to reserve-north ends in 60 days",
-  "text": "It ends on 10 Feb 2027, 10:00 UTC. After that your node stops signing for the reserve, so you would have to do the duties yourself, before their deadlines: a missed one costs collateral.",
+  "text": "It ends on 10 Feb 2027, 10:00 UTC.",
   "kicker": "The operator's reserve wallet",
   "canRenew": true,
   "reason": ""

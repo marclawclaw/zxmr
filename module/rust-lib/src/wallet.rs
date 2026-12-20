@@ -345,11 +345,16 @@ pub fn expiry(grants: &[Grant], expired: &[ExpiredGrant], module: &str, now: u64
                 _ => "ok",
             },
             format!("Your node's access to {w} ends {}", in_text(e - now)),
-            format!(
-                "It ends on {}. After that your node stops signing for the reserve, so you would have to do the duties \
-                 yourself, before their deadlines: a missed one costs collateral.",
-                utc_text(e)
-            ),
+            // Far from the end, the date is enough.
+            if standing == Standing::Ok {
+                format!("It ends on {}.", utc_text(e))
+            } else {
+                format!(
+                    "It ends on {}. After that your node stops signing for the reserve, so you would have to do the \
+                     duties yourself, before their deadlines: a missed one costs collateral.",
+                    utc_text(e)
+                )
+            },
         ),
         (_, None) => ("no_end", format!("Your node's access to {w} has no end date"), String::new()),
     };
@@ -826,6 +831,10 @@ mod tests {
         assert_eq!(e["kicker"], "The operator's reserve wallet");
         assert_eq!(e["canRenew"], true);
         assert_eq!(e["reason"], "");
+        // More than 14 days before, only the date.
+        let far = at(&[grant("reserve-north", Some(END), true)], &[], END - 60 * DAY);
+        assert_eq!(far["state"], "ok");
+        assert_eq!(far["text"], "It ends on 12 Jan 2027, 14:05 UTC.");
 
         let e = at(&[grant("reserve-north", Some(END), true)], &[], END + 5);
         assert_eq!(e["state"], "expired");
