@@ -343,7 +343,8 @@ impl Bridge {
             && self.markets.get(&v.market).is_some_and(|m| !m.approvals.contains_key(&v.operator))
     }
 
-    /// [`Bridge::is_waiting`] for the vault `vault`; false for an unknown one.
+    /// Whether the vault `vault` waits for its operator's approval; false for an
+    /// unknown one.
     pub fn waiting_for_approval(&self, vault: VaultId) -> bool {
         self.vaults.get(&vault).is_some_and(|v| self.is_waiting(v))
     }
