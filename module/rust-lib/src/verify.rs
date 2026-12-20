@@ -27,7 +27,7 @@ use crate::{AccountId, Config, Hash, Lez, Result};
 /// reproducible (risc0 Docker) build of `program/methods/guest` at this
 /// commit, as hex of its eight little-endian words. CI's `guest-docker` job
 /// rebuilds it and fails if it differs.
-pub const ZXMR_IMAGE_ID: &str = "8b085148748f243f950c7a3597dd7228988d2af171d3440e501d94fc4f8419e2";
+pub const ZXMR_IMAGE_ID: &str = "7a95f88fdc5f5435222186a4b8399ab3faf9e71ebbbbd8f07371cdbb54db0952";
 
 /// The image id of the manual price-feed guest this module ships with
 /// (`program/methods/guest/src/bin/feed.rs`), built as [`ZXMR_IMAGE_ID`]
