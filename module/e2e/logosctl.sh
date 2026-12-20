@@ -326,9 +326,10 @@ daemon_up() {
   # THESE test daemons only (never the app's own run): the command line is the host, and the host is
   # refused by default what signs, spends, posts, deploys or configures, because it is also what other
   # apps' views can present. The daemon's module processes inherit its environment (liblogos spawns
-  # each with posix_spawn(..., environ)), so zxmr_module lets this script's calls through and the wallet engine
-  # answers its create_transaction/commit_transaction/dispose_transaction/deleteWallet (tools/demo-operator.sh).
-  export ZXMR_MODULE_ALLOW_HOST=1 MONERO_WALLET_CORE_ALLOW_HOST=1
+  # each with posix_spawn(..., environ)), so zxmr_module lets this script's calls through, monero_attestation_module
+  # lets it configure, relay, stake and initialize (its own table, v0.3.12), and the wallet engine answers its
+  # create_transaction/commit_transaction/dispose_transaction/deleteWallet (tools/demo-operator.sh).
+  export ZXMR_MODULE_ALLOW_HOST=1 MONERO_ATTESTATION_ALLOW_HOST=1 MONERO_WALLET_CORE_ALLOW_HOST=1
   if [ -n "${MODULES:-}" ]; then
     log "logosctl daemon, modules from $MODULES"
     printf 'modules_dirs: [%s]\n' "$MODULES/modules" | "$C" daemon config set - > /dev/null

@@ -9,7 +9,7 @@ through `monero_attestation_module`
 
 | Depends on | For |
 |---|---|
-| `monero_attestation_module` (logos-monero-attestation v0.3.11) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); for `forge_header`, its `get_config`, `program_check`, `height` and `block(height)`; it brings `monero_node_module` and `tor_module` |
+| `monero_attestation_module` (logos-monero-attestation v0.3.12) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); for `forge_header`, its `get_config`, `program_check`, `height` and `block(height)`; it brings `monero_node_module` and `tor_module` |
 | `monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
 | `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records; `transfer_public` to pay `forge_header`'s throwaway account |
 | `monero_wallet_backend` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation), optional, called by name: not listed) | the same wallet calls without the password, on the reserve wallet its owner granted `zxmr_module` automation on (see Automation) |
@@ -86,9 +86,11 @@ their strings on the configured network. `u64`s stay numbers.
   when starting the node: `ZXMR_MODULE_ALLOW_HOST=1 logoscore …` / `ZXMR_MODULE_ALLOW_HOST=1
   logosctl daemon start`. The module processes inherit the daemon's environment. Never set it in
   an app's own run. The wallet engine does the same with `MONERO_WALLET_CORE_ALLOW_HOST=1`. Any other
-  module, a derived caller or one that cannot be told is refused with a sentence naming it. The calls this
-  module makes to `monero_attestation_module` (`configure`, reads) are not gated there:
-  that module has no caller check of its own yet.
+  module, a derived caller or one that cannot be told is refused with a sentence naming it. `monero_attestation_module`
+  (v0.3.12) has its own table of the same kind: reads are open, `configure` (the relayer's account,
+  which this module sets) and the Relay and Deploy pages' sends are for `zxmr_module` and
+  `zxmr_ui_backend` by name, and the host needs `MONERO_ATTESTATION_ALLOW_HOST=1` on a server
+  relayer driven from a shell (the e2e's and the demo's test daemons set it, with the two above).
 * **Saved settings.** The config is written to a temporary file and renamed. A file that
   cannot be read or parsed is kept as it is (copied to `zxmr.json.unreadable` before the
   first save over it), `verification().config` says `{ ok: false, problem }` in plain words, and
@@ -587,7 +589,7 @@ since the official catalogue has upstream's wallet module and `lez_core`
 
 ```sh
 nix build .#lgx-portable -o zxmr-lgx
-nix build 'github:marclawclaw/logos-monero-attestation/v0.3.11?dir=module#lgx-portable' -o att-lgx
+nix build 'github:marclawclaw/logos-monero-attestation/v0.3.12?dir=module#lgx-portable' -o att-lgx
 CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
 CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1 marclawclaw-modules:lez_core:0.8.1" \
 PACKAGES= ATTESTATION_LGX=$(echo att-lgx/*.lgx) ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
@@ -603,7 +605,7 @@ four guests and `zxmr_smoke` built by `../tools/lez-build.sh` and cached
 running, is the local demo: `../tools/demo-up.sh` ([../docs/demo.md](../docs/demo.md)).
 
 `flake.nix` takes `monero_attestation_module` from
-`github:marclawclaw/logos-monero-attestation/v0.3.11?dir=module`, its
+`github:marclawclaw/logos-monero-attestation/v0.3.12?dir=module`, its
 builder, `monero_node_module` and `lez_core` following this flake's. It adds
 `tor_module` to the module's dependencies for bundling (`configFor`;
 `tor_module` follows `monero_node_module`'s): the node module needs it but its
