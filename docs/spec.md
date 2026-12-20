@@ -946,6 +946,7 @@ A justification in progress answers no report: a report is closed only when the 
   On a liquidated vault only the first counts: what it owes is frozen, so no justification is undone.
 - **Effects:** for each orphaned justification, undo it: its spent outputs are Live again, `held` grows back, and its redemptions are `Pending` again with deadline `now + redemption_period` (no queueing);
   handovers it paid stay paid, and the accepting vault answers for XMR it never received, up to its collateral.
+  Its change outputs stay registered and counted in `held`, though they no longer exist: after a reorganisation deeper than `min_confirmations`, `held` may overstate the reserve by that much, and `ReleaseOutput` with it.
   Every key image the transaction spends is recorded as seen spent. A challenge is opened with `deadline = now + justification_period` and `open_challenges += 1`.
 - **Value flows:** none.
 - A transaction that spends several vaults' reserve outputs is reported once per vault.
@@ -1089,6 +1090,7 @@ end = at + max_chain_lag + payment_grace
 (`max_chain_lag` to attest the blocks up to the liquidation, `payment_grace` to confirm and prove the spend; both, and `removal_notice` below, as they were at the liquidation, recorded in it), and nothing is paid out of the vault until then: no `RedeemLiquidated`, default claim, late `ProveDeposit` or sweep.
 
 - If the attestation was more than `max_chain_lag` behind at `end`, reports stay open until `payment_grace` after it catches up. A stall that starts later does not open them again.
+  This extension is best effort: the attestation remembers a stall only until a longer one, so a second, longer stall within that `payment_grace` ends it when it catches up.
 - If it never catches up, they end at `end + removal_notice`, so a dead attestation does not lock the collateral for good.
 - Once anything has been paid out, no report is accepted, whatever the sender's `now`.
 - A report opened in that time is settled as usual: the operator has `justification_period` to justify the spend, payouts wait for it, and a slash converts the liquidation.
