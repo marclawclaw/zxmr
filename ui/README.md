@@ -304,13 +304,50 @@ the wallet's own sheet, and `register_vault` taking that signature (or `submit`
 with the `RegisterVault` instruction's `ownership`). `register_vault` is not
 in the relay's allow-list: only the backend's `openVault` makes it.
 
+**When the node's access ends** (`qml/ExpiryBanner.qml`, one component, used at the top of Operate, Relay
+and Curate, on every page of each; no page of one role depends on another's). The access a person gives the
+node on the reserve wallet lasts 90 days unless they chose "no end date" in the Monero wallet app, and when it
+ends the node stops doing the operator's duties, so a missed deadline costs collateral. The module decides and
+words it (`wallet_automation().expiry`, `module/rust-lib/src/wallet.rs`: `{ state, wallet, expiresAt, when,
+title, text, kicker, canRenew, reason }`, with the clock passed in); the banner is layout only:
+
+| state | when | tone | shown |
+|---|---|---|---|
+| `ok` | more than 14 days before the end | quiet | yes |
+| `soon` | 14 days or less | warning | yes |
+| `urgent` | 3 days or less | red | yes |
+| `expired` | from the end on | red | yes |
+| `no_end`, `none` | no end date, or no access | none | no (the Dashboard card says "no end date") |
+
+"Your node's access to <wallet> ends in 10 days", then "It ends on <date> UTC. After that your node stops
+signing for the reserve, so you would have to do the duties yourself, before their deadlines: a missed one costs
+collateral."; expired: "… has ended", "It ended on <date> UTC. Your node no longer signs for the reserve, so you
+have to do the duties yourself, … Renew it to let your node do them again." Relay and Curate add the line "The
+operator's reserve wallet" (only the operator's duties use this wallet; a relayer and a curator sign with a LEZ
+account). Of several wallets the module says the one in the worst state, naming it. **Renew** raises
+`monero.wallet.automate` for that wallet again (the same request as Grant: the wallet app shows its review, with
+the end date to choose), and then reads `automation_status`: only what that shows is called granted, with
+"It lasts until <date> UTC" or "It has no end date". It is greyed, with the reason written, while the wallet
+app cannot be reached, while it is being waited on, or until a request that failed is checked
+(**Check access again**); a wallet app without the request gets "Renew in the Monero wallet app". The outcome
+shows in the banner, which stays until the role is left even when a renewal with no end date takes its reason
+away. Nothing moves when the data is read again: `ZxmrClient.expiry` is the last answer, replaced only when it
+differs, kept when a read is under way or fails (Relay and Curate show nothing new then, no error), and Relay
+and Curate read it after their own load, not before it. It is read again every 5 minutes, so "in 3 days" does
+not go stale. Open a vault says "Access: until …" for the picked wallet once it is granted, and Operate ·
+Activities says that the access has ended where it says whether the node may sign. This adds no call to the
+relay's allow-list: `wallet_automation` carries it.
+
 **Operate's reserve wallet** shows `zxmr_module.wallet_automation()` in words,
 with no badge: "Your node does the reserve's duties on <wallet>, without your
 password", then a two-sentence hot-wallet note (it can sign with the wallet's
 keys, so its funds are at risk: keep only what the reserve needs), with the
 grant's scope and whether the wallet is open (it acts only then); or "Not
 automated: duties need you", with what that means for the key image and
-redemption deadlines. Revoke (and Manage access) raises `monero.accounts.manage`; Grant
+redemption deadlines. When the access has an end, or has ended, the card also says so in the module's
+words (`wallet_automation().expiry`, below), in the tone of its state, with **Renew** beside Revoke; the Grant
+line reads `grants[].until` ("until 12 Jan 2027, 14:05 UTC (in 60 days)" or "no end date"), in UTC, the same
+on every machine. Revoke (and Manage access) raises `monero.accounts.manage`; Grant
 asks `monero.wallet.automate` for the wallet that holds a vault's reserve (the backend finds it
 by its address, else says so and offers the manual way): zXMR never grants automation itself,
 the wallet app does after the person's click on its own review. Open a vault is one column in the order it is

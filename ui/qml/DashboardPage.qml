@@ -228,7 +228,7 @@ Item {
                     visible: auto.hot
                     label: qsTr("Grant"); labelWidth: 120
                     value: !auto.hot ? "" : [auto.grant.open ? qsTr("open now, so it acts") : qsTr("closed: open it in the Monero wallet app, or your node cannot act"),
-                                             auto.grant.expiresAt ? qsTr("ends %1").arg(Qt.formatDateTime(new Date(Z.num(auto.grant.expiresAt) * 1000), "ddd d MMM hh:mm")) : qsTr("no end set")].join(" · ")
+                                             auto.grant.until || qsTr("no end date")].join(" · ")
                     valueColor: auto.hot && !auto.grant.open ? Theme.palette.warning : Theme.palette.text
                 }
                 LogosText {
@@ -241,6 +241,17 @@ Item {
                     color: Theme.palette.textTertiary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
+                }
+                // When the access ends, in zxmr_module's words (the banner above says the same): shown while it has an end or has ended.
+                readonly property var expiry: view.client.expiry
+                readonly property bool dated: expiry !== null && ["ok", "soon", "urgent", "expired"].indexOf(expiry.state) >= 0
+                Tone {
+                    objectName: "automationExpiry"
+                    Layout.fillWidth: true
+                    visible: auto.dated
+                    wrapMode: Text.Wrap
+                    text: auto.dated ? auto.expiry.title + ". " + auto.expiry.text : ""
+                    tone: !auto.dated ? "info" : auto.expiry.state === "ok" ? "info" : auto.expiry.state === "soon" ? "wait" : "bad"
                 }
                 // What the wallet app answered when asked to let the node use the reserve wallet: only what its status shows is granted.
                 Tone {
@@ -264,6 +275,15 @@ Item {
                         reason: auto.hot ? "" : auto.asked !== null && auto.asked.state === "asking" ? qsTr("Waiting for you in the Monero wallet app.")
                               : auto.asked !== null && auto.asked.canAsk === false ? qsTr("Check first whether the last request went through.") : ""
                         onClicked: auto.hot || (auto.asked !== null && auto.asked.fallback === true) ? view.client.manageWallets() : view.client.automateReserve(auto.reserve)
+                    }
+                    // Renewing is asking again for the same wallet: the wallet app shows its review, with the end date to choose.
+                    ActionButton {
+                        objectName: "renewAccessButton"
+                        visible: auto.hot && auto.dated && auto.expiry.canRenew
+                        text: qsTr("Renew")
+                        reason: auto.asked !== null && auto.asked.state === "asking" ? qsTr("Waiting for you in the Monero wallet app.")
+                              : auto.asked !== null && auto.asked.canAsk === false ? qsTr("Check first whether the last request went through.") : ""
+                        onClicked: view.client.automateWallet(auto.expiry.wallet)
                     }
                     ActionButton {
                         objectName: "reserveCheckGrantButton"

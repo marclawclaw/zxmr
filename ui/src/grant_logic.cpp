@@ -1,15 +1,34 @@
 #include "grant_logic.h"
 
+#include <QDateTime>
 #include <QJsonArray>
+#include <QTimeZone>
 
 namespace zxmrgrant {
 
 namespace {
 
+// A moment as the person reads it, in UTC and in English whatever the locale or the machine's time zone:
+// "12 Jan 2027, 14:05 UTC".
+QString whenText(qint64 secs)
+{
+    static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const QDateTime t = QDateTime::fromSecsSinceEpoch(secs, QTimeZone::UTC);
+    return QStringLiteral("%1 %2 %3, %4:%5 UTC")
+        .arg(t.date().day())
+        .arg(QLatin1String(months[t.date().month() - 1]))
+        .arg(t.date().year())
+        .arg(t.time().hour(), 2, 10, QLatin1Char('0'))
+        .arg(t.time().minute(), 2, 10, QLatin1Char('0'));
+}
+
 struct Shown {
     bool shown = false;
     bool open = false;
     QString scope;
+    // When the status says it ends (Unix seconds); not hasEnd: no end date.
+    bool hasEnd = false;
+    qint64 expiresAt = 0;
 };
 
 Shown grantOf(const QJsonObject &status, const QString &wallet)
@@ -21,6 +40,9 @@ Shown grantOf(const QJsonObject &status, const QString &wallet)
         out.shown = true;
         out.open = g.value(QStringLiteral("open")).toBool();
         out.scope = g.value(QStringLiteral("scope")).toString();
+        const QJsonValue end = g.value(QStringLiteral("expiresAt"));
+        out.hasEnd = end.isDouble();
+        out.expiresAt = out.hasEnd ? static_cast<qint64>(end.toDouble()) : 0;
         break;
     }
     return out;
@@ -39,6 +61,14 @@ QString notInForce(const QJsonObject &status, const QString &wallet)
         const QString why = d.value(QStringLiteral("why")).toString();
         out += QStringLiteral(" The access your node had to %1 was taken away by the wallet app%2. Allow it again here: the wallet app asks you once more.")
                    .arg(wallet, why.isEmpty() ? QString() : QStringLiteral(": ") + why);
+        break;
+    }
+    // Access that ended (`expired`, from a wallet app that lists it; the status of an older one has none).
+    for (const QJsonValue &v : status.value(QStringLiteral("expired")).toArray()) {
+        const QJsonObject e = v.toObject();
+        if (e.value(QStringLiteral("module")).toString() != module() || e.value(QStringLiteral("wallet")).toString() != wallet) continue;
+        out += QStringLiteral(" The access your node had to %1 ended on %2: it gives no access now. Renew it here: the wallet app asks you once more.")
+                   .arg(wallet, whenText(static_cast<qint64>(e.value(QStringLiteral("expiresAt")).toDouble())));
         break;
     }
     for (const QJsonValue &v : status.value(QStringLiteral("unsaved")).toArray()) {
@@ -69,12 +99,17 @@ QJsonObject granted(const QString &wallet, const Shown &g, const QString &lead)
 {
     QJsonObject o = base(wallet, QStringLiteral("granted"), QString());
     o.insert(QStringLiteral("checked"), true);
-    o.insert(QStringLiteral("shown"), QJsonObject{{QStringLiteral("scope"), g.scope}, {QStringLiteral("open"), g.open}});
+    o.insert(QStringLiteral("shown"),
+             QJsonObject{{QStringLiteral("scope"), g.scope},
+                         {QStringLiteral("open"), g.open},
+                         {QStringLiteral("expiresAt"), g.hasEnd ? QJsonValue(static_cast<double>(g.expiresAt)) : QJsonValue()}});
     const QString what = g.scope == QStringLiteral("duties+payouts")
         ? QStringLiteral("to do the reserve's duties and to send the payouts it builds")
         : QStringLiteral("to do the reserve's duties (it sends no Monero)");
     // What the status shows, in its words: not what was asked.
     QString text = lead + QStringLiteral("Your node may use %1 %2, without your password. %1 is a hot wallet while this stands.").arg(wallet, what);
+    // Until when, as the status shows it: the end the person chose in the wallet app, or none.
+    text += g.hasEnd ? QStringLiteral(" It lasts until %1.").arg(whenText(g.expiresAt)) : QStringLiteral(" It has no end date.");
     if (g.scope != scope())
         text += QStringLiteral(" The wallet app shows the scope %1, not the %2 asked for.").arg(g.scope, scope());
     if (!g.open)

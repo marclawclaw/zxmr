@@ -57,8 +57,19 @@ Item {
         purpose: qsTr("It opens markets, locks their stake and approves their operators.")
     }
 
-    StackLayout {
+    // When the node's access to the reserve wallet ends, on every page, named as the operator's.
+    ExpiryBanner {
+        id: expiry
+        objectName: "curateExpiry"
         anchors.top: roleBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        client: root.client
+        named: true
+    }
+
+    StackLayout {
+        anchors.top: expiry.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

@@ -61,8 +61,9 @@ pub trait Backends: Send + Sync + 'static {
     fn attestation_request(&self, _method: &str, _args: Value) -> Result<Value> {
         Err("this module has no attestation module to ask".into())
     }
-    /// The grants this module has in `monero_wallet_backend`, if it has automation.
-    fn automation_grants(&self) -> Result<Vec<wallet::Grant>>;
+    /// The grants this module has in `monero_wallet_backend` (and those that ended, if it lists them), if
+    /// it has automation.
+    fn automation_grants(&self) -> Result<wallet::Automation>;
 }
 
 // ---------------------------------------------------------------------------
@@ -786,20 +787,39 @@ impl<B: Backends> Service<B> {
     }
 
     pub fn wallet_automation(&self) -> String {
+        self.wallet_automation_at(now_ms() / 1000)
+    }
+
+    /// `wallet_automation` with the clock passed in (Unix seconds).
+    pub fn wallet_automation_at(&self, now: u64) -> String {
         let status = match self.b.automation_grants() {
-            Ok(grants) => grants,
+            Ok(status) => status,
             Err(e) => {
                 return ok(json!({
-                    "available": false, "module": THIS_MODULE, "grants": [], "wallet": null, "error": e,
+                    "available": false, "module": THIS_MODULE, "grants": [], "expired": [], "wallet": null,
+                    "error": e, "expiry": wallet::expiry(&[], &[], THIS_MODULE, now),
                 }))
             }
         };
-        let mine: Vec<&wallet::Grant> = wallet::grants_for(&status, THIS_MODULE);
-        let (chosen, error) = match wallet::duty_wallet(&status, THIS_MODULE) {
+        let mine: Vec<&wallet::Grant> = wallet::grants_for(&status.grants, THIS_MODULE);
+        // Each grant with how its end reads.
+        let grants: Vec<Value> = mine
+            .iter()
+            .map(|g| {
+                let mut v = serde_json::to_value(g).unwrap_or(Value::Null);
+                v["until"] = Value::String(wallet::until_text(g.expires_at, now));
+                v
+            })
+            .collect();
+        let expired: Vec<&wallet::ExpiredGrant> = status.expired.iter().filter(|e| e.module == THIS_MODULE).collect();
+        let (chosen, error) = match wallet::duty_wallet(&status.grants, THIS_MODULE) {
             Ok(w) => (Value::String(w), Value::Null),
             Err(e) => (Value::Null, Value::String(e)),
         };
-        ok(json!({ "available": true, "module": THIS_MODULE, "grants": mine, "wallet": chosen, "error": error }))
+        ok(json!({
+            "available": true, "module": THIS_MODULE, "grants": grants, "expired": expired, "wallet": chosen,
+            "error": error, "expiry": wallet::expiry(&status.grants, &status.expired, THIS_MODULE, now),
+        }))
     }
 
     pub fn reserve_message(&self, market: u64) -> String {
@@ -1852,6 +1872,8 @@ mod tests {
         configured: Mutex<Vec<Value>>,
         /// The LEZ wallet's own accounts (`lez_core`'s `list_accounts`).
         own: Mutex<Vec<String>>,
+        /// What `monero_wallet_backend`'s `automation_status` says; none: no backend.
+        automation: Mutex<Option<wallet::Automation>>,
     }
 
     struct SlowLez(Arc<World>);
@@ -1933,8 +1955,8 @@ mod tests {
             }
             locked(&self.0.att).get(method).cloned().ok_or_else(|| format!("mock: {method} fails"))
         }
-        fn automation_grants(&self) -> Result<Vec<wallet::Grant>> {
-            Err("mock: no backend".into())
+        fn automation_grants(&self) -> Result<wallet::Automation> {
+            locked(&self.0.automation).clone().ok_or_else(|| "mock: no backend".to_owned())
         }
     }
 
@@ -1947,6 +1969,7 @@ mod tests {
             att: Mutex::new(BTreeMap::new()),
             configured: Mutex::new(Vec::new()),
             own: Mutex::new([A, B, C, 0x11, 0x77].iter().map(|n| hex::encode([*n; 32])).collect()),
+            automation: Mutex::new(None),
         });
         let svc = Service::new(Mock(Arc::clone(&world)));
         let config = json!({
@@ -2812,5 +2835,88 @@ mod tests {
         svc.record_posts(&[crate::oracle::Posted { feed, price: 5, error: None }]);
         svc.annotate_feeds(&mut status);
         assert!(status.feeds[0].error.is_none());
+    }
+    /// `wallet_automation` with the clock passed in: each grant with its end in words, the ended grants of this
+    /// module only, and the banner's decision. Without a backend it is unavailable, and says nothing to renew.
+    #[test]
+    fn wallet_automation_says_when_the_access_ends() {
+        let (svc, world) = setup();
+        let end = 1_799_762_700u64;
+        let read = |now: u64| -> Value {
+            let r: Value = serde_json::from_str(&svc.wallet_automation_at(now)).unwrap();
+            assert_eq!(r["ok"], true, "{r}");
+            r["result"].clone()
+        };
+        let none = read(end);
+        assert_eq!(none["available"], false);
+        assert_eq!(none["expired"], json!([]));
+        assert_eq!(none["expiry"]["state"], "none");
+
+        let grant = |wallet: &str, module: &str, expires_at: Option<u64>| wallet::Grant {
+            wallet: wallet.into(),
+            module: module.into(),
+            scope: "duties".into(),
+            granted_at: 1,
+            expires_at,
+            hot: true,
+            open: wallet == "reserve",
+        };
+        let ended = |wallet: &str, module: &str| wallet::ExpiredGrant {
+            wallet: wallet.into(),
+            module: module.into(),
+            scope: "duties".into(),
+            granted_at: 1,
+            expires_at: end - 1,
+        };
+        *locked(&world.automation) = Some(wallet::Automation {
+            grants: vec![
+                grant("reserve", THIS_MODULE, Some(end)),
+                grant("x", "other_module", Some(end)),
+                grant("cold", THIS_MODULE, None),
+            ],
+            expired: vec![ended("old", THIS_MODULE), ended("old", "other_module")],
+        });
+        let r = read(end - 10 * 86_400);
+        assert_eq!(r["available"], true);
+        assert_eq!(r["wallet"], "reserve");
+        let grants = r["grants"].as_array().unwrap();
+        assert_eq!(grants.len(), 2);
+        assert_eq!(grants[0]["until"], "until 12 Jan 2027, 14:05 UTC (in 10 days)");
+        assert_eq!(grants[0]["expiresAt"], end);
+        assert_eq!(grants[1]["until"], "no end date");
+        // The ended grants are this module's own, in the backend's words.
+        assert_eq!(r["expired"].as_array().unwrap().len(), 1);
+        assert_eq!(r["expired"][0]["wallet"], "old");
+        assert_eq!(r["expired"][0]["expiresAt"], end - 1);
+        // The wallet that matters most is the one that has ended.
+        assert_eq!(r["expiry"]["state"], "expired");
+        assert_eq!(r["expiry"]["wallet"], "old");
+        assert_eq!(r["expiry"]["canRenew"], true);
+
+        // Renewed since: the live grant of the same wallet says it.
+        *locked(&world.automation) = Some(wallet::Automation {
+            grants: vec![grant("reserve", THIS_MODULE, Some(end))],
+            expired: vec![ended("reserve", THIS_MODULE)],
+        });
+        let r = read(end - 20 * 86_400);
+        assert_eq!(r["expiry"]["state"], "ok");
+        assert_eq!(r["expiry"]["title"], "Your node's access to reserve ends in 20 days");
+        let r = read(end - 14 * 86_400);
+        assert_eq!(r["expiry"]["state"], "soon");
+        // The call without a clock reads the machine's: an end a hundred days off is ok, a day ago is ended.
+        let real = now_ms() / 1000;
+        for (end, state) in [(real + 100 * 86_400, "ok"), (real - 86_400, "expired")] {
+            *locked(&world.automation) =
+                Some(wallet::Automation { grants: vec![grant("reserve", THIS_MODULE, Some(end))], expired: vec![] });
+            let r: Value = serde_json::from_str(&svc.wallet_automation()).unwrap();
+            assert_eq!(r["result"]["expiry"]["state"], state);
+        }
+
+        // An older backend lists no `expired`.
+        *locked(&world.automation) =
+            Some(wallet::Automation { grants: vec![grant("reserve", THIS_MODULE, Some(end))], expired: vec![] });
+        let r = read(end + 1);
+        assert_eq!(r["expired"], json!([]));
+        assert_eq!(r["expiry"]["state"], "expired");
     }
 }

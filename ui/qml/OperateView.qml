@@ -40,8 +40,18 @@ Item {
         purpose: qsTr("It opens vaults, locks their collateral and does their duties.")
     }
 
-    StackLayout {
+    // When the node's access to the reserve wallet ends, on every page.
+    ExpiryBanner {
+        id: expiry
+        objectName: "operateExpiry"
         anchors.top: roleBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        client: view.client
+    }
+
+    StackLayout {
+        anchors.top: expiry.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

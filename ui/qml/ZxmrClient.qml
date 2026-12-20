@@ -245,9 +245,21 @@ QtObject {
     readonly property var vaultFlow: Z.parseOr(backend && backendReady ? backend.vaultJson : "", null)
 
     // zxmr_module's wallet_automation(): the reserve wallet's grant in
-    // monero_wallet_backend, read for operators only. null until read.
+    // monero_wallet_backend. null until read.
     property var automation: null
     property string automationError: ""
+    // What the banner says of when this node's access to the reserve wallet ends (wallet_automation's
+    // `expiry`, worded in Rust): `{ state, wallet, expiresAt, when, title, text, kicker, canRenew, reason }`.
+    // The last one read: a read that is under way, one that fails and the bridge being forgotten leave it
+    // as it was, so the banner neither flickers nor moves; it is set only when it differs. null until read.
+    property var expiry: null
+    // Read again from time to time, so "in 3 days" does not go stale in an app left open.
+    readonly property Timer expiryClock: Timer {
+        interval: 5 * 60 * 1000
+        repeat: true
+        running: !client.fixtureMode && client.configured
+        onTriggered: client.readAutomation()
+    }
 
     readonly property QtObject fakeBackend: QtObject {
         property string payJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.pay
@@ -471,6 +483,11 @@ QtObject {
         call("wallet_automation", [], function (err, a) {
             client.automation = err ? null : a
             client.automationError = err || ""
+            // A failed read says nothing new about the end of the access: it stays as it was.
+            if (!err) {
+                const e = a && a.expiry ? a.expiry : null
+                if (JSON.stringify(e) !== JSON.stringify(client.expiry)) client.expiry = e
+            }
             if (then) then()
         })
     }
@@ -1160,6 +1177,7 @@ QtObject {
         client.oracleError = ""
         client.automation = null
         client.automationError = ""
+        // Not `expiry`: the wallet's grant is the Monero wallet app's, not the bridge's.
     }
 
     function finish(err) {
@@ -1251,13 +1269,14 @@ QtObject {
         return c ? collateral(market, index, c.balance) : ""
     }
 
-    // An operator's reserve wallet: is it automated (wallet_automation)? Read
-    // only for an account that operates a vault; an error leaves the rest.
+    // The reserve wallet: is it automated, and until when (wallet_automation)? An account that operates a
+    // vault waits for it (its Dashboard says it); for any other the read goes on after the read is done, so
+    // no screen waits on it (Relay and Curate show only its banner). An error leaves the rest, and what
+    // was known stays until a read replaces it.
     function readOperatorWallet() {
         if (mine(vaults, "operator").length === 0) {
-            client.automation = null
-            client.automationError = ""
             finish("")
+            readAutomation()
             return
         }
         readAutomation(function () { finish("") })

@@ -166,10 +166,12 @@
    "available": true,
    "module": "zxmr_module",
    "grants": [
-    { "wallet": "reserve-north", "module": "zxmr_module", "scope": "duties", "grantedAt": 1797040000, "expiresAt": 1797644800, "hot": true, "open": true }
+    { "wallet": "reserve-north", "module": "zxmr_module", "scope": "duties", "grantedAt": 1797040000, "expiresAt": null, "hot": true, "open": true, "until": "no end date" }
    ],
+   "expired": [],
    "wallet": "reserve-north",
-   "error": null
+   "error": null,
+   "expiry": { "state": "no_end", "wallet": "reserve-north", "expiresAt": null, "when": "", "title": "Your node's access to reserve-north has no end date", "text": "", "kicker": "The operator's reserve wallet", "canRenew": false, "reason": "The access has no end date: there is nothing to renew." }
   },
   "get_config": {
    "network": "regtest",

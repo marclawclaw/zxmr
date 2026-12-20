@@ -76,9 +76,12 @@ pub trait ZxmrModule: Send + Sync + 'static {
     fn wallet_support(&self) -> String;
     /// The reserve wallet's automation in `monero_wallet_backend`
     /// (marclawclaw's fork, branch `automation`; testnet only):
-    /// `{ available, module, grants, wallet, error }`. `available`: the
+    /// `{ available, module, grants, expired, wallet, error, expiry }`. `available`: the
     /// backend answers `automation_status`; `grants`: this module's, each
-    /// `{ wallet, module, scope, grantedAt, expiresAt, hot, open }`;
+    /// `{ wallet, module, scope, grantedAt, expiresAt, hot, open, until }` (`until`: its end in words, in
+    /// UTC); `expired`: this module's grants that ended, `{ wallet, module, scope, grantedAt, expiresAt }`
+    /// (none from a backend that does not list them); `expiry`: what the app's banner says
+    /// (`wallet::expiry`: `{ state, wallet, expiresAt, when, title, text, kicker, canRenew, reason }`);
     /// `wallet`: the one its duties use now (the granted wallet that is
     /// open), or null with `error` saying why. Without automation, the
     /// duties need the wallet password. Grants are made and revoked in the
@@ -475,10 +478,10 @@ impl Backend for BackendClient {
     }
 }
 
-/// `monero_wallet_backend.automation_status()`'s grants, if it has automation.
-fn automation_status() -> Result<Vec<wallet::Grant>> {
+/// `monero_wallet_backend.automation_status()`, if it has automation.
+fn automation_status() -> Result<wallet::Automation> {
     let r = BackendClient { timeout: BACKEND_PROBE_TIMEOUT }.call("automation_status", &[])?;
-    wallet::parse_automation_status(&wallet::backend_reply("automation_status", r)?)
+    wallet::parse_automation(&wallet::backend_reply("automation_status", r)?)
 }
 
 /// Where the wallet calls go, chosen at the first one.
@@ -517,7 +520,7 @@ impl WalletClient {
         match automation_status() {
             Ok(grants) => Ok(Chosen::Backend(BackendWallet {
                 backend: BackendClient { timeout: BACKEND_TIMEOUT },
-                wallet: wallet::duty_wallet(&grants, THIS_MODULE)?,
+                wallet: wallet::duty_wallet(&grants.grants, THIS_MODULE)?,
             })),
             // No backend loaded, or one without automation.
             Err(_) => Ok(Chosen::Core),
@@ -896,7 +899,7 @@ impl Backends for Real {
         named_call("monero_attestation_module", method, args, HEADERS_TIMEOUT)
     }
 
-    fn automation_grants(&self) -> Result<Vec<wallet::Grant>> {
+    fn automation_grants(&self) -> Result<wallet::Automation> {
         automation_status()
     }
 }

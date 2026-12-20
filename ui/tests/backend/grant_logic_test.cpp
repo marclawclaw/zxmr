@@ -1,7 +1,11 @@
 // What zxmr_ui asks the Monero wallet app when the operator grants its node access to the reserve
 // wallet (monero.wallet.automate), and what each answer is taken to mean (src/grant_logic.*).
 #include <QJsonArray>
+#include <QLocale>
 #include <QtTest>
+
+#include <stdlib.h>
+#include <time.h>
 
 #include "grant_logic.h"
 
@@ -12,6 +16,18 @@ QJsonObject statusWith(const QString &wallet, const QString &scope, bool open = 
 {
     return QJsonObject{{"ok", true},
                        {"grants", QJsonArray{QJsonObject{{"wallet", wallet}, {"module", module}, {"scope", scope}, {"open", open}, {"hot", true}}}}};
+}
+// 2027-01-12 14:05:00 UTC.
+constexpr double kEnd = 1799762700;
+QJsonObject statusEnding(const QString &wallet, const QJsonValue &end)
+{
+    QJsonObject g{{"wallet", wallet}, {"module", "zxmr_module"}, {"scope", "duties"}, {"open", true}, {"hot", true}};
+    if (!end.isUndefined()) g.insert("expiresAt", end);
+    return QJsonObject{{"ok", true}, {"grants", QJsonArray{g}}};
+}
+QJsonObject endedGrant(const QString &wallet, double end, const QString &module = QStringLiteral("zxmr_module"))
+{
+    return QJsonObject{{"wallet", wallet}, {"module", module}, {"scope", "duties"}, {"grantedAt", 1}, {"expiresAt", end}};
 }
 const QJsonObject kNone{{"ok", true}, {"grants", QJsonArray()}};
 QJsonObject answered(const QString &wallet, const QString &scope = QStringLiteral("duties"))
@@ -169,6 +185,82 @@ private slots:
         QCOMPARE(none.value("state").toString(), QStringLiteral("failed"));
         QCOMPARE(none.value("canAsk").toBool(), true);
         QCOMPARE(checked("reserve", false, {}).value("canAsk").toBool(), false);
+    }
+
+    // The wallet app's answer to a renewal adds `expiresAt` (a number, or null); what is said is the status's.
+    void a_grant_says_until_when_as_the_status_shows_it() {
+        const QJsonObject answer = [] { QJsonObject a = answered("reserve"); a.insert("expiresAt", kEnd); return a; }();
+        const QJsonObject o = outcome("reserve", true, answer, {}, true, statusEnding("reserve", kEnd));
+        QCOMPARE(o.value("state").toString(), QStringLiteral("granted"));
+        const QString text = o.value("text").toString();
+        QVERIFY2(text.contains("It lasts until 12 Jan 2027, 14:05 UTC."), qPrintable(text));
+        QVERIFY(!text.contains("no end date"));
+        QCOMPARE(o.value("shown").toObject().value("expiresAt").toDouble(), kEnd);
+
+        // No end: the answer says null, or nothing (an older wallet app), and the status has none.
+        for (const QJsonValue &end : {QJsonValue(QJsonValue::Null), QJsonValue(QJsonValue::Undefined)}) {
+            QJsonObject a = answered("reserve");
+            if (!end.isUndefined()) a.insert("expiresAt", end);
+            const QJsonObject n = outcome("reserve", true, a, {}, true, statusEnding("reserve", end));
+            QCOMPARE(n.value("state").toString(), QStringLiteral("granted"));
+            QVERIFY(n.value("text").toString().contains("It has no end date."));
+            QVERIFY(!n.value("text").toString().contains("lasts until"));
+            QVERIFY(n.value("shown").toObject().value("expiresAt").isNull());
+        }
+
+        // The status decides: an answer that names another end is not what is said.
+        QJsonObject other = answered("reserve");
+        other.insert("expiresAt", kEnd + 86400);
+        QVERIFY(outcome("reserve", true, other, {}, true, statusEnding("reserve", kEnd)).value("text").toString().contains("until 12 Jan 2027, 14:05 UTC"));
+        // After a failure the status shows the access, with its end.
+        QVERIFY(outcome("reserve", false, {}, "failed", true, statusEnding("reserve", kEnd)).value("text").toString().contains("until 12 Jan 2027, 14:05 UTC"));
+        QVERIFY(checked("reserve", true, statusEnding("reserve", kEnd)).value("text").toString().contains("until 12 Jan 2027, 14:05 UTC"));
+    }
+
+    // The date is UTC and English, whatever the machine's time zone and language.
+    void the_date_does_not_depend_on_the_time_zone_or_the_locale() {
+        const QByteArray was = qgetenv("TZ");
+        QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
+        for (const char *zone : {"Pacific/Auckland", "America/Los_Angeles", "UTC"}) {
+            qputenv("TZ", zone);
+            tzset();
+            const QJsonObject o = checked("reserve", true, statusEnding("reserve", kEnd));
+            QVERIFY2(o.value("text").toString().contains("until 12 Jan 2027, 14:05 UTC."), zone);
+        }
+        // Midnight and a single-digit hour keep their zeros.
+        QVERIFY(checked("reserve", true, statusEnding("reserve", 1799712000.0)).value("text").toString().contains("until 12 Jan 2027, 00:00 UTC."));
+        QVERIFY(checked("reserve", true, statusEnding("reserve", 1799712000.0 + 5 * 3600 + 7 * 60)).value("text").toString().contains("until 12 Jan 2027, 05:07 UTC."));
+        if (was.isEmpty()) qunsetenv("TZ"); else qputenv("TZ", was);
+        tzset();
+        QLocale::setDefault(QLocale(QLocale::C));
+    }
+
+    // A grant that ended gives no access: the status's `expired` is not a grant, and is said when nothing live is shown.
+    void an_ended_grant_is_not_access_and_says_so() {
+        const QJsonObject ended{{"ok", true}, {"grants", QJsonArray()}, {"expired", QJsonArray{endedGrant("reserve", kEnd)}}};
+        const QJsonObject o = outcome("reserve", true, answered("reserve"), {}, true, ended);
+        QCOMPARE(o.value("state").toString(), QStringLiteral("unconfirmed"));
+        QVERIFY2(o.value("text").toString().contains("ended on 12 Jan 2027, 14:05 UTC: it gives no access now. Renew it here"), qPrintable(o.value("text").toString()));
+        const QJsonObject c = checked("reserve", true, ended);
+        QCOMPARE(c.value("state").toString(), QStringLiteral("failed"));
+        QCOMPARE(c.value("canAsk").toBool(), true);
+        QVERIFY(c.value("text").toString().contains("ended on 12 Jan 2027, 14:05 UTC"));
+        QVERIFY(outcome("reserve", false, {}, "cancelled", true, ended).value("text").toString().contains("ended on 12 Jan 2027, 14:05 UTC"));
+        QVERIFY(outcome("reserve", false, {}, "failed", true, ended).value("text").toString().contains("ended on 12 Jan 2027, 14:05 UTC"));
+        // Another wallet's, or another module's, is not this wallet's.
+        QVERIFY(!checked("other", true, ended).value("text").toString().contains("ended on"));
+        const QJsonObject foreign{{"ok", true}, {"grants", QJsonArray()}, {"expired", QJsonArray{endedGrant("reserve", kEnd, "other_module")}}};
+        QVERIFY(!checked("reserve", true, foreign).value("text").toString().contains("ended on"));
+        // Renewed: the live grant is what is shown, and the ended one is not mentioned.
+        const QJsonObject renewed{{"ok", true},
+                                  {"grants", statusEnding("reserve", kEnd + 86400).value("grants")},
+                                  {"expired", QJsonArray{endedGrant("reserve", kEnd)}}};
+        const QJsonObject r = outcome("reserve", true, answered("reserve"), {}, true, renewed);
+        QCOMPARE(r.value("state").toString(), QStringLiteral("granted"));
+        QVERIFY(r.value("text").toString().contains("until 13 Jan 2027, 14:05 UTC"));
+        QVERIFY(!r.value("text").toString().contains("ended on"));
+        // A status without `expired` (an older wallet app) says nothing of it.
+        QVERIFY(!checked("reserve", true, kNone).value("text").toString().contains("ended on"));
     }
 
     void the_reserves_wallet_is_found_by_its_address() {

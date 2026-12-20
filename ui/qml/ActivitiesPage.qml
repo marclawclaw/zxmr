@@ -91,7 +91,13 @@ Page {
             if (!client.backendReady) return qsTr("The app cannot reach the Monero wallet app right now.")
             if (busyDeposit !== "") return qsTr("A key image is being registered.")
             if (client.automation === null) return qsTr("Checking whether your node may sign for the reserve wallet…")
-            if (!signs) return qsTr("Your node signs it with the reserve wallet: allow that in the Monero wallet app and open the wallet (see the Dashboard). The app never asks for the password.")
+            if (!signs) {
+                // Access that has ended says so (zxmr_module's words), and where to renew it.
+                const e = client.expiry
+                if (e && e.state === "expired")
+                    return qsTr("%1: renew it with the button at the top of this page, then open the wallet. The app never asks for the password.").arg(e.title)
+                return qsTr("Your node signs it with the reserve wallet: allow that in the Monero wallet app and open the wallet (see the Dashboard). The app never asks for the password.")
+            }
             return ""
         }
         if (it.act === "pay") return qsTr("Your node pays this from the reserve wallet and justifies the spend; this page shows when it is due.")

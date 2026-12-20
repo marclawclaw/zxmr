@@ -1,0 +1,68 @@
+{
+ "ok": {
+  "state": "ok",
+  "wallet": "reserve-north",
+  "expiresAt": 1802253600,
+  "when": "10 Feb 2027, 10:00 UTC",
+  "title": "Your node's access to reserve-north ends in 60 days",
+  "text": "It ends on 10 Feb 2027, 10:00 UTC. After that your node stops signing for the reserve, so you would have to do the duties yourself, before their deadlines: a missed one costs collateral.",
+  "kicker": "The operator's reserve wallet",
+  "canRenew": true,
+  "reason": ""
+ },
+ "soon": {
+  "state": "soon",
+  "wallet": "reserve-north",
+  "expiresAt": 1797933600,
+  "when": "22 Dec 2026, 10:00 UTC",
+  "title": "Your node's access to reserve-north ends in 10 days",
+  "text": "It ends on 22 Dec 2026, 10:00 UTC. After that your node stops signing for the reserve, so you would have to do the duties yourself, before their deadlines: a missed one costs collateral.",
+  "kicker": "The operator's reserve wallet",
+  "canRenew": true,
+  "reason": ""
+ },
+ "urgent": {
+  "state": "urgent",
+  "wallet": "reserve-north",
+  "expiresAt": 1797238800,
+  "when": "14 Dec 2026, 09:00 UTC",
+  "title": "Your node's access to reserve-north ends in 2 days",
+  "text": "It ends on 14 Dec 2026, 09:00 UTC. After that your node stops signing for the reserve, so you would have to do the duties yourself, before their deadlines: a missed one costs collateral.",
+  "kicker": "The operator's reserve wallet",
+  "canRenew": true,
+  "reason": ""
+ },
+ "expired": {
+  "state": "expired",
+  "wallet": "reserve-north",
+  "expiresAt": 1796983200,
+  "when": "11 Dec 2026, 10:00 UTC",
+  "title": "Your node's access to reserve-north has ended",
+  "text": "It ended on 11 Dec 2026, 10:00 UTC. Your node no longer signs for the reserve, so you have to do the duties yourself, before their deadlines: a missed one costs collateral. Renew it to let your node do them again.",
+  "kicker": "The operator's reserve wallet",
+  "canRenew": true,
+  "reason": ""
+ },
+ "no_end": {
+  "state": "no_end",
+  "wallet": "reserve-north",
+  "expiresAt": null,
+  "when": "",
+  "title": "Your node's access to reserve-north has no end date",
+  "text": "",
+  "kicker": "The operator's reserve wallet",
+  "canRenew": false,
+  "reason": "The access has no end date: there is nothing to renew."
+ },
+ "none": {
+  "state": "none",
+  "wallet": null,
+  "expiresAt": null,
+  "when": "",
+  "title": "",
+  "text": "",
+  "kicker": "The operator's reserve wallet",
+  "canRenew": false,
+  "reason": "Your node has no access to a reserve wallet."
+ }
+}

@@ -438,9 +438,9 @@ named module **automation** on one wallet, in the Monero wallet app
 ([marclawclaw/logos-monero-wallet-ui](https://github.com/marclawclaw/logos-monero-wallet-ui/tree/zxmr-intents),
 branch `zxmr-intents`). While that wallet is open, the granted module makes
 the duty calls without a password; the person revokes the grant there. A grant
-made by the zXMR app's request (`monero.wallet.automate`) carries no expiry; one the wallet app
-was given an `expiresAt` for admits nothing after it, and the grant's `expiresAt` in
-`wallet_automation()` says so. The wallet is **hot** meanwhile: testnet only.
+made through the wallet app lasts 90 days by default, with "no end date" as the person's choice there; a grant
+with an `expiresAt` admits nothing after it, and the backend lists it in `automation_status`'s `expired` once it
+has ended (an older backend lists none). The wallet is **hot** meanwhile: testnet only.
 
 | `Wallet` (the seam, `rust-lib/src/wallet.rs`) | `monero_wallet_backend` duty call | its reply |
 |---|---|---|
@@ -465,8 +465,20 @@ method uses is chosen at its first wallet call:
    refuses the secrets without the password.
 
 `wallet_automation()` reports it for the app: `{ available, module,
-grants, wallet, error }`, `grants` being `zxmr_module`'s, each `{ wallet,
-module, scope, grantedAt, expiresAt, hot, open }`. This module never grants
+grants, expired, wallet, error, expiry }`, `grants` being `zxmr_module`'s, each `{ wallet,
+module, scope, grantedAt, expiresAt, hot, open, until }` (`until`: its end in words and in UTC, "until 12 Jan 2027,
+14:05 UTC (in 60 days)", "no end date" or "ended …"), `expired` its grants that ended (`{ wallet, module, scope,
+grantedAt, expiresAt }`, as the backend lists them; none from an older one), and `expiry` the decision for the
+app's banner (`wallet::expiry`, with the clock passed in, `wallet_automation_at(now)` in tests):
+`{ state, wallet, expiresAt, when, title, text, kicker, canRenew, reason }`. `state` is `none` (no access),
+`no_end`, `ok`, `soon` (14 days or less before the end), `urgent` (3 days or less) or `expired` (from the end
+on; the end itself is expired, and so is a grant the backend still lists live after its end by this clock).
+`title` and `text` say, in plain words, which wallet, when, "in N days" and what it costs to let it lapse
+(the node stops signing for the reserve, so the operator must do the duties before their deadlines, and a missed
+deadline costs collateral). A wallet with a live grant is never expired, so a renewed one is not
+reported ended; of several wallets, the one in the worst state is said (then the open one, which the duties run
+on, then the earlier end), named in the words. It is one call: no method was added (the gate table and the app's
+allow-list are as they were). This module never grants
 or revokes: only the wallet app (the backend's custodian) can, and the zXMR
 app asks it with `monero.wallet.automate { wallet, module: "zxmr_module", scope: "duties", purpose }`
 (one review, one click; `monero.accounts.manage` for revoking). The scope is `duties`: nothing in

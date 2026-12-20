@@ -109,6 +109,13 @@ Page {
     readonly property bool grantedClosed: wallet !== null && !granted && client.automation !== null && client.automation.grants !== undefined
                                           && client.automation.grants.some(g => g.wallet === wallet.name)
 
+    // How the end of this wallet's access reads, in zxmr_module's words ("until 12 Jan 2027, 14:05 UTC (in 60 days)", "no end date").
+    readonly property string grantUntil: {
+        if (wallet === null || client.automation === null || client.automation.grants === undefined) return ""
+        const g = client.automation.grants.find(x => x.wallet === wallet.name)
+        return g && g.until ? g.until : ""
+    }
+
     // Letting zxmr_module use this wallet (monero.wallet.automate): what the wallet app and the status said.
     readonly property var automate: client.automate
     readonly property bool automating: automate !== null && automate.state === "asking"
@@ -380,6 +387,17 @@ Page {
                     : page.grantedClosed ? qsTr("Your node has access to this account, but the wallet is locked: unlock it in the Monero wallet app.")
                     : qsTr("Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only). The Monero wallet app opens the account itself and asks you once.")
                 tone: page.granted ? "info" : "wait"
+            }
+            // Until when the access stands, once there is one; the wallet app's answer below says it too right after a grant.
+            LogosText {
+                objectName: "grantUntil"
+                Layout.fillWidth: true
+                visible: page.picked && page.shownGranted && page.grantUntil !== ""
+                         && !(page.automate !== null && page.automate.state === "granted" && page.automate.wallet === page.wallet.name)
+                wrapMode: Text.Wrap
+                text: qsTr("Access: %1.").arg(page.grantUntil)
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
             }
             // What the wallet app answered, in words: allowed, declined, refused, failed. Only what its status shows is
             // called granted.

@@ -244,9 +244,10 @@ Item {
                                         "monero_attestation_module.attestation ", "verification", "records"])
             // The feeds (each collateral's price), then each market's token.
             compare(calls.slice(7, 12).sort(), ["oracle_status", "token 1 ", "token 5 ", "token 6 ", "token 8 "])
-            // Then each listed collateral as the operator's account holds it (named, not left to the default).
+            // Then each listed collateral as the operator's account holds it (named, not left to the default), and
+            // the reserve wallet's access, which an account without a vault reads after its load.
             compare(calls.slice(12).sort(), ["collateral 1 0 %1", "collateral 1 1 %1", "collateral 5 0 %1",
-                                             "collateral 6 0 %1", "collateral 8 0 %1"].map(s => s.replace("%1", "%2")).map(s => s.replace("%2", "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")))
+                                             "collateral 6 0 %1", "collateral 8 0 %1", "wallet_automation"].map(s => s.replace("%1", "%2")).map(s => s.replace("%2", "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")))
             compare(c.attestationProgram, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
             compare(c.attestation.chain.tip.height, 3412086)
             compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
@@ -5170,8 +5171,8 @@ Item {
             tryVerify(() => field.text === "http://127.0.0.1:18081", 2000)
         }
 
-        // wallet_automation is read for an operator only.
-        function test_automation_read_for_operators_only() {
+        // wallet_automation is read for every account: Relay and Curate show the banner too (the Expiry tests).
+        function test_automation_is_read_for_every_account() {
             for (const persona of [null, "operate"]) {
                 const f = top.loadFixture()
                 if (persona) f.calls.get_config.account = f.personas[persona]
@@ -5179,9 +5180,8 @@ Item {
                 const calls = []
                 c.calling.connect(m => calls.push(m))
                 c.refresh()
-                tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
-                compare(calls.indexOf("wallet_automation") >= 0, persona === "operate")
-                compare(c.automation !== null, persona === "operate")
+                tryVerify(() => !c.loading && c.refreshedAt > 0 && c.automation !== null, 5000)
+                verify(calls.indexOf("wallet_automation") >= 0, String(persona))
             }
         }
 
@@ -5190,6 +5190,437 @@ Item {
         }
     }
 
+
+    // When the node's access to the operator's reserve wallet ends: the banner at the top of Operate, Relay and
+    // Curate, its Renew, and the cards that say the same. What it says is zxmr_module's (fixtures/expiry.json holds
+    // its answers for a wallet 60, 10 and 2 days from the end, and 1 day after it; module/rust-lib/src/wallet.rs pins
+    // the same words); here is the layout and what Renew does.
+    TestCase {
+        name: "Expiry"
+        when: windowShown
+
+        function findChild(item, name) {
+            if (item.objectName === name) return item
+            for (let i = 0; i < item.children.length; ++i) {
+                const r = findChild(item.children[i], name)
+                if (r) return r
+            }
+            return null
+        }
+
+        function expiryOf(state) {
+            return JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/expiry.json")))[state]
+        }
+
+        // Each role's banner, its screen and the account that shows it.
+        readonly property var roles: [
+            { role: "operate", banner: "operateExpiry", persona: "operate", named: false },
+            { role: "relay", banner: "relayExpiry", persona: null, named: true },
+            { role: "curate", banner: "curateExpiry", persona: "curate", named: true }
+        ]
+        readonly property var widths: [1280, 700, 390]
+
+        function rowsOf(states) {
+            const out = []
+            for (const r of roles)
+                for (const w of widths)
+                    for (const st of states) out.push(Object.assign({ tag: r.role + " · " + st + " · " + w, width: w, state: st }, r))
+            return out
+        }
+
+        function oneWide(width) {
+            return roles.map(r => Object.assign({ tag: r.role, width: width }, r))
+        }
+
+        function loaded(row, state, tweak) {
+            const fx = top.loadFixture()
+            if (row.persona) fx.calls.get_config.account = fx.personas[row.persona]
+            if (state !== null) fx.calls.wallet_automation.expiry = expiryOf(state)
+            if (tweak) tweak(fx)
+            const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: row.width || 1280, height: 1600 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            view.show(row.role)
+            return view
+        }
+
+        function press(item) {
+            waitForItemPolished(item.parent)
+            wait(50)
+            item.clicked()
+        }
+
+        function record(view) {
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            return calls
+        }
+
+        function gridField(view, label) {
+            const found = []
+            const collect = it => { if (it.label === label) found.push(it); for (const ch of it.children) collect(ch) }
+            collect(findChild(view, "automationCard"))
+            return found
+        }
+
+        // The banner in each state: the words are the module's, the tone the state's, nothing leaves its width.
+        function test_banner_in_each_state_data() { return rowsOf(["ok", "soon", "urgent", "expired"]) }
+        function test_banner_in_each_state(row) {
+            const view = loaded(row, row.state)
+            const banner = findChild(view, row.banner)
+            tryVerify(() => banner.visible, 2000)
+            const e = expiryOf(row.state)
+            const title = findChild(view, row.banner + "Title")
+            compare(title.text, e.title)
+            compare(findChild(view, row.banner + "Text").text, e.text)
+            verify(!/zxmr_module|monero_wallet_backend/.test(e.title + e.text))
+            // Relay and Curate say whose wallet it is; Operate is the operator's own.
+            const kicker = findChild(view, row.banner + "Kicker")
+            compare(kicker.visible, row.named)
+            if (row.named) compare(kicker.text, "The operator's reserve wallet")
+            const tone = { ok: Theme.palette.text, soon: Theme.palette.warning, urgent: Theme.palette.error, expired: Theme.palette.error }[row.state]
+            compare(title.color.toString(), tone.toString())
+            const renew = findChild(view, row.banner + "Renew")
+            compare(renew.text, "Renew")
+            verify(renew.visible && renew.possible)
+            compare(renew.primary, row.state !== "ok")
+            // Inside its width, whatever the window's, and above the page it belongs to.
+            waitForItemPolished(banner)
+            verify(banner.width > 0 && banner.width <= view.width, "width " + banner.width)
+            const at = renew.mapToItem(banner, 0, 0)
+            verify(at.x >= 0 && at.x + renew.width <= banner.width + 1, "Renew at " + at.x + " + " + renew.width + " of " + banner.width)
+            verify(title.contentWidth <= title.width + 1)
+            verify(banner.height > 0)
+            const stack = banner.parent.children.find(c => c.currentIndex !== undefined && c.count !== undefined)
+            verify(stack.y >= banner.y + banner.height - 1, "the page starts under the banner")
+        }
+
+        function findAll(view, role) {
+            const out = []
+            const collect = it => { if (it.objectName === "roleAccountBar" && it.role === role) out.push(it); for (const ch of it.children) collect(ch) }
+            collect(view)
+            return out
+        }
+
+        // Not shown when there is no access or it has no end date, or the module says nothing of it (an older one).
+        function test_no_banner_without_an_end_data() { return rowsOf(["none", "no_end", "absent"]) }
+        function test_no_banner_without_an_end(row) {
+            const view = loaded(row, row.state === "absent" ? null : row.state, row.state === "absent" ? fx => { delete fx.calls.wallet_automation.expiry } : null)
+            const banner = findChild(view, row.banner)
+            wait(100)
+            verify(!banner.visible)
+            compare(banner.height, 0)
+            compare(view.client.error, "")
+        }
+
+        // Renew asks the Monero wallet app for the same wallet; while it waits it is greyed, with why.
+        function test_renew_asks_for_the_wallet_data() { return oneWide(1280) }
+        function test_renew_asks_for_the_wallet(row) {
+            const view = loaded(row, "soon")
+            const calls = record(view)
+            const banner = findChild(view, row.banner)
+            const renew = findChild(view, row.banner + "Renew")
+            tryVerify(() => banner.visible, 2000)
+            verify(renew.possible)
+            press(renew)
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north"]])
+            // Waiting on the person: greyed, the reason written, and a second press asks nothing.
+            tryVerify(() => !renew.possible, 1000)
+            compare(renew.reason, "Waiting for you in the Monero wallet app.")
+            verify(renew.reasonText.visible)
+            verify(!renew.button.enabled)
+            // The wallet app's answer shows in the banner: declined, and the access stands as it was.
+            view.client.backend.automateJson = JSON.stringify({ wallet: "reserve-north", state: "declined", checked: true, canAsk: true, fallback: false,
+                text: "You declined this request. The access your node already had to reserve-north stays as it was." })
+            const outcome = findChild(view, row.banner + "Outcome")
+            tryVerify(() => outcome.visible, 1000)
+            compare(outcome.text, "You declined this request. The access your node already had to reserve-north stays as it was.")
+            tryVerify(() => renew.possible, 1000)
+            verify(!findChild(view, row.banner + "Check").visible)
+        }
+
+        // A request that failed has to be checked before it is asked again.
+        function test_renew_failed_must_be_checked() {
+            const row = roles[1]
+            const view = loaded(row, "urgent")
+            const calls = record(view)
+            const renew = findChild(view, row.banner + "Renew")
+            tryVerify(() => renew.visible, 2000)
+            press(renew)
+            view.client.backend.automateJson = JSON.stringify({ wallet: "reserve-north", state: "failed", checked: false, canAsk: false, fallback: false,
+                text: "The request failed: it gave no reason. The wallet app's status could not be read, so whether access was granted is not known. Check before asking again." })
+            const outcome = findChild(view, row.banner + "Outcome")
+            tryVerify(() => outcome.visible, 1000)
+            verify(outcome.text.indexOf("The request failed") === 0)
+            tryVerify(() => !renew.possible, 1000)
+            compare(renew.reason, "Check first whether the last request went through.")
+            const check = findChild(view, row.banner + "Check")
+            verify(check.visible && check.possible)
+            press(check)
+            compare(calls.filter(c => c.m === "zxmr_ui.checkAutomation").map(c => c.a), [["reserve-north"]])
+        }
+
+        // A wallet app that does not answer the request: the renewal is made by hand there.
+        function test_renew_by_hand_when_the_wallet_app_has_no_such_request() {
+            const row = roles[2]
+            const view = loaded(row, "expired")
+            const calls = record(view)
+            const renew = findChild(view, row.banner + "Renew")
+            tryVerify(() => renew.visible, 2000)
+            press(renew)
+            view.client.backend.automateJson = JSON.stringify({ wallet: "reserve-north", state: "failed", checked: true, canAsk: true, fallback: true,
+                text: "The request failed: this Monero wallet app does not offer monero.wallet.automate (it needs the zxmr-intents-automate build). Nothing was granted." })
+            tryVerify(() => renew.text === "Renew in the Monero wallet app", 1000)
+            verify(renew.possible)
+            press(renew)
+            compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 1)
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").length, 1)
+        }
+
+        // The wallet app out of reach: greyed with the reason written, and nothing is asked.
+        function test_renew_greyed_when_the_wallet_app_cannot_be_reached_data() { return oneWide(390) }
+        function test_renew_greyed_when_the_wallet_app_cannot_be_reached(row) {
+            const view = loaded(row, "soon")
+            const calls = record(view)
+            const renew = findChild(view, row.banner + "Renew")
+            tryVerify(() => renew.visible, 2000)
+            view.client.backendReady = false
+            tryVerify(() => !renew.possible, 1000)
+            verify(!renew.button.enabled)
+            const why = findChild(view, row.banner + "RowReason")
+            verify(why.visible)
+            compare(why.label.text, "The app cannot reach the Monero wallet app right now.")
+            const banner = findChild(view, row.banner)
+            const at = why.label.mapToItem(banner, 0, 0)
+            verify(at.x >= 0 && at.x + why.label.width <= banner.width + 1)
+            wait(50)
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").length, 0)
+            view.client.backendReady = true
+            tryVerify(() => renew.possible, 1000)
+        }
+
+        // A renewal with no end date takes the reason for the banner away; its outcome stays until the role is left.
+        function test_the_outcome_outlives_the_end_it_removed() {
+            const row = roles[0]
+            const view = loaded(row, "urgent")
+            const banner = findChild(view, row.banner)
+            const renew = findChild(view, row.banner + "Renew")
+            tryVerify(() => banner.visible, 2000)
+            press(renew)
+            view.client.fixture.calls.wallet_automation.expiry = expiryOf("no_end")
+            view.client.backend.automateJson = JSON.stringify({ wallet: "reserve-north", state: "granted", checked: true, canAsk: true,
+                text: "Your node may use reserve-north to do the reserve's duties (it sends no Monero), without your password. reserve-north is a hot wallet while this stands. It has no end date." })
+            tryVerify(() => view.client.expiry.state === "no_end", 2000)
+            verify(banner.visible)
+            compare(findChild(view, row.banner + "Title").text, "reserve-north")
+            verify(findChild(view, row.banner + "Outcome").text.indexOf("Your node may use reserve-north") === 0)
+            verify(!findChild(view, row.banner + "Renew").visible)
+            // Leaving the role clears it.
+            view.show("use")
+            tryVerify(() => !banner.visible, 1000)
+            view.show("operate")
+            wait(50)
+            verify(!banner.visible)
+        }
+
+        // A re-read changes nothing on screen: the last answer stands while the next is awaited, and a read that
+        // fails leaves it. Where the words differ ("in 10 days", "in 9") the box holds its size.
+        function test_a_refresh_does_not_move_the_page_data() { return oneWide(1280) }
+        function test_a_refresh_does_not_move_the_page(row) {
+            const view = loaded(row, "soon")
+            const banner = findChild(view, row.banner)
+            tryVerify(() => banner.visible, 2000)
+            const bar = findAll(view, row.role === "operate" ? "operator" : row.role === "relay" ? "relayer" : "curator")[0]
+            const lay = () => {
+                const at = banner.mapToItem(view, 0, 0)
+                const top0 = bar.mapToItem(view, 0, 0)
+                return [at.x, at.y, banner.width, banner.height, top0.y, banner.visible].join("/")
+            }
+            // Laid out: the first read shows the banner, which is what the page then keeps.
+            wait(200)
+            const before = lay()
+            let changed = 0
+            view.client.expiryChanged.connect(() => ++changed)
+            const seen = new Set()
+            const sample = () => {
+                seen.add(lay())
+                verify(banner.visible)
+                compare(findChild(view, row.banner + "Title").text, expiryOf("soon").title)
+            }
+            // Several reads, sampled all the way.
+            for (let n = 0; n < 3; ++n) {
+                view.client.refresh()
+                for (let i = 0; i < 25; ++i) { sample(); wait(4) }
+            }
+            tryVerify(() => !view.client.loading, 3000)
+            compare(Array.from(seen), [before])
+            compare(changed, 0, "the same answer does not replace the last")
+            // A read that fails leaves it, and shows no error.
+            const good = view.client.fixture.calls.wallet_automation
+            view.client.fixture.calls.wallet_automation = { error: "monero_wallet_backend did not answer" }
+            let done = false
+            view.client.readAutomation(() => done = true)
+            tryVerify(() => done, 1000)
+            compare(view.client.automationError, "monero_wallet_backend did not answer")
+            compare(changed, 0)
+            sample()
+            compare(view.client.error, "")
+            verify(!findChild(view, "errorNotice").visible)
+            // The same state in other words: the box keeps its size.
+            const soon = expiryOf("soon")
+            const later = Object.assign({}, soon, { title: soon.title.replace("in 10 days", "in 9 days") })
+            view.client.fixture.calls.wallet_automation = Object.assign({}, good, { expiry: later })
+            done = false
+            view.client.readAutomation(() => done = true)
+            tryVerify(() => done, 1000)
+            compare(changed, 1)
+            compare(findChild(view, row.banner + "Title").text, later.title)
+            compare(lay(), before)
+        }
+
+        // Relay and Curate read it without holding their screens: the load is over before the read is asked, and a
+        // failing read is no error there. An operator's load waits for it, as its Dashboard needs.
+        function test_the_read_does_not_hold_the_screens_data() {
+            return [{ tag: "relay", persona: null }, { tag: "curate", persona: "curate" }, { tag: "operate", persona: "operate" }]
+        }
+        function test_the_read_does_not_hold_the_screens(row) {
+            const fx = top.loadFixture()
+            if (row.persona) fx.calls.get_config.account = fx.personas[row.persona]
+            fx.calls.wallet_automation = { error: "monero_wallet_backend is not loaded" }
+            const c = createTemporaryObject(clientComponent, top, { fixture: fx })
+            const loadingWhenAsked = []
+            c.calling.connect(m => { if (m === "wallet_automation") loadingWhenAsked.push(c.loading) })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            tryVerify(() => loadingWhenAsked.length > 0, 2000)
+            compare(loadingWhenAsked[0], row.tag === "operate")
+            // Failing: nothing new, no error, no banner.
+            compare(c.error, "")
+            compare(c.expiry, null)
+        }
+
+        // An account that is not an operator reads it too: Relay's and Curate's banner has the answer.
+        function test_the_access_is_read_for_every_account() {
+            for (const persona of [null, "curate", "operate"]) {
+                const f = top.loadFixture()
+                if (persona) f.calls.get_config.account = f.personas[persona]
+                f.calls.wallet_automation.expiry = expiryOf("ok")
+                const c = createTemporaryObject(clientComponent, top, { fixture: f })
+                const calls = []
+                c.calling.connect(m => calls.push(m))
+                c.refresh()
+                tryVerify(() => !c.loading && c.refreshedAt > 0 && c.expiry !== null, 5000)
+                verify(calls.indexOf("wallet_automation") >= 0, String(persona))
+                compare(c.expiry.state, "ok")
+            }
+        }
+
+        // The Dashboard's Reserve wallet card says it in the same words, with Renew beside Revoke.
+        function test_dashboard_card_says_it_and_renews_data() { return [{ tag: "desktop", width: 1280 }, { tag: "tablet", width: 700 }, { tag: "phone", width: 390 }] }
+        function test_dashboard_card_says_it_and_renews(row) {
+            const view = loaded(Object.assign({ role: "operate", persona: "operate" }, row), "soon", fx => {
+                Object.assign(fx.calls.wallet_automation.grants[0], { expiresAt: expiryOf("soon").expiresAt, until: "until 22 Dec 2026, 10:00 UTC (in 10 days)" })
+            })
+            const calls = record(view)
+            const e = expiryOf("soon")
+            const line = findChild(view, "automationExpiry")
+            tryVerify(() => line.visible, 2000)
+            compare(line.text, e.title + ". " + e.text)
+            verify(!/zxmr_module|monero_wallet_backend/.test(line.text))
+            const renew = findChild(view, "renewAccessButton"), revoke = findChild(view, "manageWalletButton")
+            verify(renew.visible && renew.possible)
+            compare(revoke.text, "Revoke in the Monero wallet app")
+            verify(renew.parent === revoke.parent, "next to Revoke")
+            press(renew)
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north"]])
+            tryVerify(() => !renew.possible, 1000)
+            compare(renew.reason, "Waiting for you in the Monero wallet app.")
+            // The grant's end reads as zxmr_module says it, the same on every machine.
+            const fields = gridField(view, "Grant")
+            compare(fields.length, 1)
+            verify(fields[0].value.indexOf("until 22 Dec 2026, 10:00 UTC (in 10 days)") > 0, fields[0].value)
+        }
+
+        function test_dashboard_card_without_an_end_has_no_renew() {
+            const view = loaded({ role: "operate", persona: "operate", width: 1280 }, "no_end")
+            tryVerify(() => findChild(view, "automationLead").visible, 2000)
+            verify(!findChild(view, "automationExpiry").visible)
+            verify(!findChild(view, "renewAccessButton").visible)
+            const fields = gridField(view, "Grant")
+            verify(fields[0].value.indexOf("no end date") > 0, fields[0].value)
+        }
+
+        // Ended: the card says so, in red, and what that costs.
+        function test_dashboard_card_when_it_has_ended() {
+            const view = loaded({ role: "operate", persona: "operate", width: 1280 }, "expired", fx => {
+                fx.calls.wallet_automation.grants = []
+                fx.calls.wallet_automation.wallet = null
+                fx.calls.wallet_automation.error = "no grant"
+                fx.calls.wallet_automation.expired = [{ wallet: "reserve-north", module: "zxmr_module", scope: "duties", grantedAt: 1, expiresAt: expiryOf("expired").expiresAt }]
+            })
+            const line = findChild(view, "automationExpiry")
+            tryVerify(() => line.visible, 2000)
+            verify(line.text.indexOf("Your node's access to reserve-north has ended. It ended on 11 Dec 2026, 10:00 UTC.") === 0, line.text)
+            compare(line.color.toString(), Theme.palette.error.toString())
+            compare(findChild(view, "automationLead").text, "Not automated: duties need you.")
+            verify(findChild(view, "manageWalletButton").primary)
+            verify(!findChild(view, "renewAccessButton").visible)
+        }
+
+        // Open a vault: once access is granted, until when.
+        function test_open_a_vault_says_until_when() {
+            const fx = top.loadFixture()
+            fx.calls.get_config.account = fx.personas.approved
+            const w = fx.walletApp.reserve.wallets.find(x => x.name === "reserve-north")
+            fx.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
+            fx.calls.wallet_automation.grants[0].until = "until 10 Feb 2027, 10:00 UTC (in 60 days)"
+            const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: 1280, height: 1600 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            view.show("operate/open")
+            const until = findChild(view, "grantUntil")
+            tryVerify(() => until.visible, 2000)
+            compare(until.text, "Access: until 10 Feb 2027, 10:00 UTC (in 60 days).")
+            // The wallet app's answer after a grant says it itself: not said twice.
+            view.client.backend.automateJson = JSON.stringify({ wallet: "reserve-north", state: "granted", checked: true, canAsk: true,
+                text: "Your node may use reserve-north to do the reserve's duties (it sends no Monero), without your password. reserve-north is a hot wallet while this stands. It lasts until 10 Feb 2027, 10:00 UTC." })
+            tryVerify(() => !until.visible, 1000)
+            verify(findChild(view, "grantText").text.indexOf("It lasts until 10 Feb 2027, 10:00 UTC.") > 0)
+        }
+
+        // A vault's duties: access that has ended says so where it says whether the node may sign.
+        function test_activities_say_access_has_ended() {
+            const fx = top.loadFixture()
+            fx.calls.get_config.account = fx.personas.keyimage
+            fx.calls.wallet_automation.grants = []
+            fx.calls.wallet_automation.expiry = expiryOf("expired")
+            const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: 1280, height: 1600 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            view.show("operate/activities")
+            const ask = findChild(view, "act_keyimage_15Ask")
+            tryVerify(() => ask !== null, 2000)
+            const why = findChild(view, "act_keyimage_15Reason")
+            tryVerify(() => why.visible && why.text.indexOf("Your node's access to reserve-north has ended: renew it with the button at the top of this page") === 0, 2000)
+            verify(!ask.enabled)
+        }
+
+        // Each role's banner is its own: the component names no role, and no view names another's.
+        function test_the_banner_keeps_the_roles_separable() {
+            const strip = f => top.readFile(Qt.resolvedUrl("../qml/" + f)).replace(/^\s*\/\/.*$/gm, "")
+            const banner = strip("ExpiryBanner.qml")
+            verify(banner.length > 1000)
+            verify(!/\b(UseView|OperateView|CurateView|RelayView|DashboardPage|ActivitiesPage|StakesPage|HeadersPage|CurateDashboardPage)\b/.test(banner))
+            const others = { "OperateView.qml": /\b(CurateView|RelayView|UseView)\b/, "RelayView.qml": /\b(CurateView|OperateView|UseView)\b/,
+                             "CurateView.qml": /\b(RelayView|OperateView|UseView)\b/ }
+            for (const f in others) {
+                const code = strip(f)
+                verify(/\bExpiryBanner\b/.test(code), f)
+                verify(!others[f].test(code), f)
+            }
+        }
+
+        function init() {
+            failOnWarning(/.*/)
+        }
+    }
 
     // Curate: the four pages and the curator's forms.
     TestCase {
