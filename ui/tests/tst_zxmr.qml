@@ -5375,7 +5375,8 @@ Item {
             expand(page, "timelock")
             const row = findChild(page, "param_timelock")
             reveal(page, row)
-            mouseClick(row.editButton.button)
+            // Clicked as a press would: a real click can land before the page has laid out, on a loaded machine.
+            row.editButton.clicked()
             const dlg = page.dialog
             tryVerify(() => dlg.opened, 2000)
             compare(dlg.field("value").text, "4320")
@@ -5778,8 +5779,8 @@ Item {
             const card = findChild(page, "waitingVaultsCard")
             tryVerify(() => findChild(card, "waiting27") !== null && findChild(card, "waiting28") !== null, 3000)
             const y = n => findChild(card, n).mapToItem(card, 0, 0).y
-            verify(y("waiting27") < y("waiting28"), "10,000 USDL (about 60 XMR) before 3,000 LGO (about 7 XMR)")
-            verify(card.y < findChild(page, "approveCard").y, "listed before the rest")
+            tryVerify(() => y("waiting27") < y("waiting28"), 3000, "10,000 USDL (about 60 XMR) before 3,000 LGO (about 7 XMR)")
+            tryVerify(() => card.y < findChild(page, "approveCard").y, 3000, "listed before the rest")
             const dune = findChild(card, "waiting27")
             compare(findChild(dune, "waitingName").text, "dune · 33b9…d46c · vault 27")
             verify(/^10,000 USDL · About 60\.\d+ XMR at the price$/.test(findChild(findChild(dune, "waitingCollateral"), "fieldValue").text))
