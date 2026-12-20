@@ -117,7 +117,8 @@ impl Bridge {
         Ok(Outcome { value: id, effects: lock(market, token, ctx.caller, bond) })
     }
 
-    /// Step 2: prove the payment to the vault's reserve (anyone may submit it).
+    /// Step 2: prove the payment to the vault's reserve (anyone may submit it,
+    /// but only the depositor one of less than it requested).
     ///
     /// The transaction must be confirmed, carry no `unlock_time` and spend no
     /// registered output (so a reserve's own change is not a deposit); the output
@@ -154,6 +155,11 @@ impl Bridge {
         let (parsed, _) = self.confirmed_tx(chain, v, tx, inclusion)?;
         let paid = self.check_incoming(v, &parsed, output, &deposit_message(&self.domain_of(v), deposit))?;
         let attestation = self.attestation_of(v);
+        // Anyone may prove a payment made in full. Less is the depositor's to
+        // settle for: somebody else's dust must not use up its request.
+        if paid.amount < d.requested && ctx.caller != d.user {
+            return Err(Error::Unauthorized);
+        }
         let credit = paid.amount.min(d.requested);
         let release = d.requested - credit;
         let prorate = |f: u128| mul_div(f, u128::from(credit), u128::from(d.requested), false).ok_or(Error::Overflow);
@@ -292,12 +298,12 @@ impl Bridge {
         let v = self.vault_ref(d.vault)?;
         let p = self.params_of(v)?;
         let mut deadline = deadline.saturating_add(p.payment_grace);
-        if let Some(l) = v.liquidation().filter(|l| l.cap_per_xmr.is_some() && !l.swept) {
-            // A payment cannot be proven to a liquidated vault before its
-            // payouts start: leave `payment_grace` after that to do it.
+        if let Some(l) = v.liquidation() {
+            // A payment cannot be proven to a liquidated vault while its
+            // payouts wait: leave `payment_grace` after that to do it.
             self.check_payouts(v, ctx.now)?;
-            let wait = p.max_chain_lag.saturating_add(p.payment_grace.saturating_mul(2));
-            deadline = deadline.max(l.at.saturating_add(wait));
+            let provable = self.reports_end(v, l, ctx.now)?.max(l.quiet_since);
+            deadline = deadline.max(provable.saturating_add(l.reports.payment_grace));
         }
         self.check_deadline(ctx, v, deadline)?;
         let (vault, requested, bond) = (d.vault, d.requested, d.bond);

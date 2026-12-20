@@ -6,7 +6,7 @@ use crate::{
     market::pay,
     state::{liquidation_share, penalised, required_collateral, value},
     AccountId, Bridge, Collateral, Context, Effect, Error, HandoverStatus, Liquidation, LiquidationReason, Outcome,
-    Piconero, Time, Vault, VaultId, VaultStatus,
+    Piconero, ReportPeriod, Time, Vault, VaultId, VaultStatus,
 };
 
 /// How much later than the announcement of a settlement its price must have
@@ -69,10 +69,18 @@ impl Bridge {
         stake_drawn: Collateral,
         reporter: Option<AccountId>,
     ) {
+        let p = self.params_of(&self.vaults[&vault]).expect("market");
+        let reports = ReportPeriod {
+            max_chain_lag: p.max_chain_lag,
+            payment_grace: p.payment_grace,
+            removal_notice: p.removal_notice,
+        };
         let v = self.vaults.get_mut(&vault).expect("vault");
         v.status = VaultStatus::Liquidated(Liquidation {
             reason,
             at: now,
+            reports,
+            quiet_since: now,
             collateral: v.collateral,
             obligations: v.liable(),
             cap_per_xmr,
@@ -121,6 +129,7 @@ impl Bridge {
             l.stake_left = stake;
             l.stake_pending = drawn.is_err();
             l.reporter = Some(reporter);
+            l.quiet_since = now;
         }
         (reward, pay(market, token, reporter, reward))
     }

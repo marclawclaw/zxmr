@@ -75,7 +75,9 @@ impl Bridge {
         let (vault, user, amount) = (r.vault, r.user, r.amount);
         let effects = self.pay_out(v, user, paid);
         self.settle(vault, paid);
-        self.vaults.get_mut(&vault).expect("checked").to_be_redeemed -= amount;
+        let v = self.vaults.get_mut(&vault).expect("checked");
+        v.to_be_redeemed -= amount;
+        v.left_over = v.left_over.saturating_add(amount);
         self.redemptions.get_mut(&redemption).expect("checked").status = RedemptionStatus::Defaulted { paid: paid.0 };
         Ok(Outcome { value: paid.0, effects })
     }

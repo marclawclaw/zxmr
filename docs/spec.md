@@ -294,7 +294,7 @@ The records are the following. Field lists name the semantics; layouts are in `c
 | Record | Key | Holds |
 | --- | --- | --- |
 | Market | market id | `source` (the attestation it trusts and the Monero network, fixed), `domain`, `curator`, `params`, `collaterals[]` (token, feed, feed program, secure and liquidation ratio, retired flag), `stake_index`, `stake`, `approvals` (operator to cap), `pending` changes, `supply`, `operating_liable` |
-| Vault | vault id | `market`, `operator`, `collateral_index`, `reserve_address`, `collateral`, `issued`, `to_be_issued`, `unpaid`, `to_be_redeemed`, `to_be_received`, `handing_over`, `held`, `accepting_deposits`, `terms`, `exit`, `flagged_at`, `last_redemption_deadline`, `open_challenges`, `status` |
+| Vault | vault id | `market`, `operator`, `collateral_index`, `reserve_address`, `collateral`, `issued`, `to_be_issued`, `unpaid`, `to_be_redeemed`, `to_be_received`, `handing_over`, `held`, `left_over`, `accepting_deposits`, `terms`, `exit`, `flagged_at`, `last_redemption_deadline`, `open_challenges`, `status` |
 | Deposit | request id | `user`, `vault`, `requested`, `bond`, `fee`, `curator_fee`, `status` |
 | Redemption | request id | `user`, `vault`, `amount`, `address`, `status` |
 | Handover | handover id | `from`, `amount`, `bond`, `status` |
@@ -325,6 +325,7 @@ For a vault, with all quantities in piconero (zXMR and XMR are 1:1):
 | `to_be_received` | handovers the vault accepted that are not paid yet: capacity held, not owed to anyone yet |
 | `handing_over` | part of `issued` that the vault asked to hand over and a vault accepted; redemptions cannot take it |
 | `held` | total of the vault's Live registered outputs |
+| `left_over` | the XMR in the reserve that redemptions paid in collateral left over, not released nor paid late since: what late payments may take |
 
 ```text
 obligations = issued + to_be_issued + to_be_redeemed       everything the vault may come to owe
@@ -664,7 +665,7 @@ Operator. Opens or closes the vault to new deposits. A vault that is winding dow
 #### `ReleaseOutput { key_image }`
 Operator of the output's vault (`UnknownOutput`, `WrongStatus` unless Live, `Unauthorized`). Refused while a report is open (`OpenChallenge`).
 Allowed only if the vault's other Live outputs still hold at least `issued + to_be_redeemed` (`WouldUnderback`): `held - amount ≥ issued + to_be_redeemed`.
-Marks the output Released, no longer watched. It is how the operator takes back XMR left behind by a redemption that was paid in collateral.
+Marks the output Released, no longer watched, and lowers `left_over` to what the reserve still holds beyond `issued + to_be_redeemed`, if less. It is how the operator takes back XMR left behind by a redemption that was paid in collateral.
 
 ### Exit and closing
 
@@ -757,7 +758,7 @@ curator_fee = ⌊ worth · curator_fee_bps  / 10^4 ⌋
 #### `CancelDeposit { deposit }`
 - **Sender:** anyone.
 - **Checks:** the deposit is `AwaitingPayment` (`WrongStatus`); the [chain-lag rule](#the-chain-lag-rule) holds for the deadline `deadline + payment_grace`;
-  if the vault is liquidated at a capped rate, payouts have started and `payment_grace` has passed since [reports ended](#reports-after-a-liquidation).
+  if the vault is liquidated, payouts have started and `payment_grace` has passed since [reports ended](#reports-after-a-liquidation) and the last one was settled.
 - **Effects:** `to_be_issued -= requested`, `unpaid -= requested`; status Cancelled.
 - **Value flows:** the full `bond` from escrow to the **operator**, for the capacity it held idle.
 - A payment made but not yet proven when this is called can no longer be proven. `payment_grace` is meant to let a payment made in time gather its confirmations;
@@ -770,7 +771,7 @@ curator_fee = ⌊ worth · curator_fee_bps  / 10^4 ⌋
   it has no `unlock_time` (`Timelocked`) and spends no registered output of any vault (`SpendsRegisteredOutput`), so a reserve's own change is not a deposit;
   the output pays the vault's reserve address and its amount opens its commitment, proven for `deposit_message(domain, id)` = `H("zXMR deposit", domain ‖ id)`
   by its **sender** (`BadPaymentProof`): the operator holds the reserve's view key and could make a receiver's proof of anyone's payment, for a deposit or a surplus of its own;
-  the amount is not zero (`ZeroAmount`); the output's one-time key is not already counted (`OutputAlreadyCounted`);
+  the amount is not zero (`ZeroAmount`), and if it is less than `requested` the sender is the depositor (`Unauthorized`): a stranger's dust must not use up the request; the output's one-time key is not already counted (`OutputAlreadyCounted`);
   if the vault is liquidated, no report is open on it (`OpenChallenge`).
 - **Effects, vault Active (or exiting):** `credit = min(paid, requested)`; `to_be_issued -= requested - credit`; `unpaid -= requested`;
   the output's one-time key is counted and every key image the transaction spends is recorded as seen spent; status `AwaitingKeyImage` with `deadline = now + key_image_period`.
@@ -837,7 +838,7 @@ A redemption may be requested against any vault of the market that has issued en
 #### `ClaimRedemptionDefault { redemption }`
 - **Sender:** anyone.
 - **Checks:** the redemption is `Pending`; if the vault is Active the chain-lag rule holds for its deadline; a liquidated vault has no open report.
-- **Effects:** `to_be_redeemed -= amount`; status `Defaulted`.
+- **Effects:** `to_be_redeemed -= amount`; `left_over += amount`; status `Defaulted`.
 - **Value flows:** to the redeemer: Active vault: `min(⌊amount · pen(p, penalty_bps) / 10^12⌋, collateral)` (price as for a deposit default, last price if stale; no stake);
   liquidated vault: the liquidation's rate share and stake share of `amount`.
 - A late payment, justified afterwards, does not undo the default: the redeemer keeps both. That is the operator's penalty for paying late.
@@ -910,8 +911,8 @@ stateDiagram-v2
   for each claim, the payment proof verifies for the destination and `spend_message`, a redemption belongs to the vault (`WrongVault`, `UnknownRequest`) and the output pays exactly its amount (`WrongAmount`),
   a handover is from this vault and `Accepted` (`WrongStatus`) and pays exactly its amount to the accepting vault's reserve, a change key image is free and its proof verifies;
   when the transaction spends Live registered outputs, its fee is at most `max_spend_fee` (`FeeTooHigh`);
-  a redemption is not already `Paid` or `LateSettled` (`WrongStatus`); a `Defaulted` one is allowed **once**, and if the transaction spends Live registered outputs, what is left covers the holders: `held + max_spend_fee ≥ issued + to_be_redeemed` after it (`WouldUnderback`),
-  so the XMR a default left over is either released or paid late, not both;
+  a redemption is not already `Paid` or `LateSettled` (`WrongStatus`); a `Defaulted` one is allowed **once**, and if the transaction spends Live registered outputs, it takes no more than the vault's `left_over` (`WouldUnderback`): the XMR defaults left in the reserve and the operator has not released,
+  so it is either released or paid late, not both;
   a handover is still accepted by the vault the proof paid;
   no output's one-time key was counted before (`OutputAlreadyCounted`).
 - **Effects:**
@@ -1072,7 +1073,8 @@ stake(a) = min( ⌊ a · L_S / L_O ⌋ ,  stake left )
 
 Shares are rounded down, so the sum of payouts never exceeds the pool. Every holder of the market's zXMR, every pending redeemer and every depositor awaiting a key image is paid at the same rate.
 Requests nobody paid do not count in `L_O`. Handovers the vault accepted do count: an accepted handover may still be paid into the reserve, and then it becomes obligations the liquidation already counted.
-Payouts wait while a report is open on the vault (`OpenChallenge`), or may still be opened (`DeadlineNotPassed`): if it ends in a slash the liquidation becomes a theft liquidation and its rate changes.
+Payouts of a capped liquidation wait while a report is open on the vault (`OpenChallenge`), or may still be opened (`DeadlineNotPassed`): if it ends in a slash the liquidation becomes a theft liquidation and its rate changes.
+A theft liquidation is final: other reports still open on the vault can no longer be slashed and hold nothing up.
 
 ### Reports after a liquidation
 
@@ -1084,7 +1086,7 @@ So after a capped liquidation at time `at`, spends of the vault's Live outputs m
 end = at + max_chain_lag + payment_grace
 ```
 
-(`max_chain_lag` to attest the blocks up to the liquidation, `payment_grace` to confirm and prove the spend), and nothing is paid out of the vault until then: no `RedeemLiquidated`, default claim, late `ProveDeposit` or sweep.
+(`max_chain_lag` to attest the blocks up to the liquidation, `payment_grace` to confirm and prove the spend; both, and `removal_notice` below, as they were at the liquidation, recorded in it), and nothing is paid out of the vault until then: no `RedeemLiquidated`, default claim, late `ProveDeposit` or sweep.
 
 - If the attestation was more than `max_chain_lag` behind at `end`, reports stay open until `payment_grace` after it catches up. A stall that starts later does not open them again.
 - If it never catches up, they end at `end + removal_notice`, so a dead attestation does not lock the collateral for good.
@@ -1093,7 +1095,7 @@ end = at + max_chain_lag + payment_grace
 - Which spends count is decided by when they are **reported**, not when they were made: until reports end the reserve still stands behind the vault. After that it is the operator's, and spending it is no theft.
 - A theft liquidation has no such wait: it pays at once.
 
-A depositor that paid before the liquidation proves its payment once payouts start, and its request cannot be cancelled until `payment_grace` after `end` (nor while payouts wait).
+A depositor that paid before the liquidation proves its payment once payouts start, and its request cannot be cancelled until `payment_grace` after reports ended, or after the last report was settled (`quiet_since`) if later (nor while payouts wait).
 
 ### Drawing the stake
 

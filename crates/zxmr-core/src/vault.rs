@@ -108,6 +108,7 @@ impl Bridge {
                 unpaid: 0,
                 to_be_redeemed: 0,
                 to_be_received: 0,
+                left_over: 0,
                 handing_over: 0,
                 exit: None,
                 flagged_at: None,
@@ -285,7 +286,10 @@ impl Bridge {
         if u128::from(held) < u128::from(v.issued) + u128::from(v.to_be_redeemed) {
             return Err(Error::WouldUnderback);
         }
-        self.vaults.get_mut(&out.vault).expect("checked").held = held;
+        let spare = held - v.issued - v.to_be_redeemed;
+        let v = self.vaults.get_mut(&out.vault).expect("checked");
+        v.held = held;
+        v.left_over = v.left_over.min(spare);
         self.outputs.get_mut(key_image).expect("checked").status = OutputStatus::Released;
         Ok(done(()))
     }

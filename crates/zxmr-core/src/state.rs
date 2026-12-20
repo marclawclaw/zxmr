@@ -635,7 +635,9 @@ impl Bridge {
     /// changes.
     pub(crate) fn check_payouts(&self, v: &Vault, now: Time) -> Result<(), Error> {
         let Some(l) = v.liquidation() else { return Ok(()) };
-        if v.open_challenges > 0 {
+        // A theft liquidation is final: another report changes nothing, and
+        // can no longer be slashed.
+        if v.open_challenges > 0 && l.cap_per_xmr.is_some() {
             return Err(Error::OpenChallenge);
         }
         if self.reports_open(v, l, now)? {
@@ -657,26 +659,37 @@ impl Bridge {
     /// open for `removal_notice` more at most, so the collateral is not
     /// locked for good.
     pub fn reports_open(&self, v: &Vault, l: &crate::Liquidation, now: Time) -> Result<bool, Error> {
-        if l.swept || l.cap_per_xmr.is_none() {
-            return Ok(false);
+        Ok(!l.swept && l.cap_per_xmr.is_some() && now <= self.reports_end(v, l, now)?)
+    }
+
+    /// When the reports of [`Bridge::reports_open`] end, as far as `now` can
+    /// tell: later, if the attestation turns out to be behind at the end.
+    /// After a theft, when it was liquidated.
+    pub(crate) fn reports_end(&self, v: &Vault, l: &crate::Liquidation, now: Time) -> Result<Time, Error> {
+        if l.cap_per_xmr.is_none() {
+            return Ok(l.at);
         }
-        let p = self.params_of(v)?;
+        let p = l.reports;
         let end = l.at.saturating_add(p.max_chain_lag).saturating_add(p.payment_grace);
         if now <= end {
-            return Ok(true);
+            return Ok(end);
         }
-        if now > end.saturating_add(p.removal_notice) {
-            return Ok(false);
-        }
-        let clock = self.clock_of(v)?;
+        let last = end.saturating_add(p.removal_notice);
+        let clock = match self.clock_of(v) {
+            Err(_) if now > last => return Ok(last),
+            clock => clock?,
+        };
         // Behind at `end`: the tip was then more than `max_chain_lag` older.
         let behind = |tip: Time| tip.saturating_add(p.max_chain_lag) < end;
+        if behind(clock.tip) {
+            return Ok(last);
+        }
         let stalls = clock.stalls.stalls.iter();
         let resumed = stalls
             .filter(|&&(at, stalled)| stalled > p.max_chain_lag && behind(at.saturating_sub(stalled)))
-            .map(|&(at, _)| at)
+            .map(|&(at, _)| at.saturating_add(p.payment_grace))
             .max();
-        Ok(behind(clock.tip) || resumed.is_some_and(|at| now <= at.saturating_add(p.payment_grace)))
+        Ok(resumed.map_or(end, |r| r.clamp(end, last)))
     }
 
     /// The clock of the attestation of `v`'s market.

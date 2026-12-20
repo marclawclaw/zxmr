@@ -469,6 +469,18 @@ pub enum LiquidationReason {
     },
 }
 
+/// The market's periods that say how long a liquidated vault's spends may be
+/// reported ([`crate::Bridge::reports_open`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct ReportPeriod {
+    /// [`crate::MarketParams::max_chain_lag`].
+    pub max_chain_lag: Time,
+    /// [`crate::MarketParams::payment_grace`].
+    pub payment_grace: Time,
+    /// [`crate::MarketParams::removal_notice`].
+    pub removal_notice: Time,
+}
+
 /// A liquidated vault's frozen exchange rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct Liquidation {
@@ -478,6 +490,12 @@ pub struct Liquidation {
     /// for a while after this, and nothing is paid out until then
     /// ([`crate::Bridge::reports_open`]).
     pub at: Time,
+    /// How long that is, under the vault's rules when it was liquidated: a
+    /// change of the market's rules executed since does not move it.
+    pub reports: ReportPeriod,
+    /// When the last report against it was settled, or `at`: until then a
+    /// deposit it was paid may not have been provable.
+    pub quiet_since: Time,
     /// Collateral left at liquidation.
     pub collateral: Collateral,
     /// What the vault owed at liquidation ([`Vault::liable`]): issued, paid
@@ -507,6 +525,7 @@ pub struct Liquidation {
 
 /// A vault's state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)] // Copied around as a value; there are few.
 pub enum VaultStatus {
     /// Operating.
     Active,
@@ -554,6 +573,10 @@ pub struct Vault {
     pub last_redemption_deadline: Time,
     /// XMR in the vault's reserve: its registered, unspent outputs.
     pub held: Piconero,
+    /// XMR in it that redemptions paid in collateral left over, and that the
+    /// operator has neither released nor paid late: what late payments may
+    /// take.
+    pub left_over: Piconero,
     /// Whether the vault takes new deposits.
     pub accepting_deposits: bool,
     /// The bond and operator fee new deposits pay.

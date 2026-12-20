@@ -126,6 +126,7 @@ struct SpendPlan {
     paid: Vec<(RequestId, u32)>,
     /// Defaulted redemptions it pays late.
     late: Vec<RequestId>,
+    left_over: Piconero,
     change: Vec<(Hash, RegisteredOutput)>,
     counted: Vec<Hash>,
     held: Piconero,
@@ -551,20 +552,21 @@ impl Bridge {
             counted.push(claim.one_time_key);
         }
         // A late payment is owed by nobody any more: it may take only the XMR
-        // the default left over, less a fee. Otherwise an operator could
-        // release that XMR and then take as much again out of the reserve.
-        if spends && !late.is_empty() {
-            let owed = u128::from(v.issued).saturating_sub(u128::from(handed_amount)) + u128::from(to_be_redeemed);
-            if u128::from(held) + u128::from(params.max_spend_fee) < owed {
-                return Err(Error::WouldUnderback);
-            }
-        }
+        // defaults left over. Otherwise an operator could release that XMR
+        // and then take as much again out of the reserve.
+        let late_amount = if spends {
+            late.iter().try_fold(0u64, |t, id| t.checked_add(self.redemptions[id].amount)).ok_or(Error::Overflow)?
+        } else {
+            0
+        };
+        let left_over = v.left_over.checked_sub(late_amount).ok_or(Error::WouldUnderback)?;
         Ok(SpendPlan {
             tx_hash,
             block: pending.block,
             spent,
             paid,
             late,
+            left_over,
             change,
             counted,
             held,
@@ -624,6 +626,7 @@ impl Bridge {
         }
         let v = self.vaults.get_mut(&vault).expect("planned");
         v.held = plan.held;
+        v.left_over = plan.left_over;
         v.to_be_redeemed = plan.to_be_redeemed;
         v.issued -= plan.handed_amount;
         v.handing_over -= plan.released;
@@ -634,6 +637,9 @@ impl Bridge {
             if ch.status == ChallengeStatus::Open {
                 ch.status = ChallengeStatus::Justified;
                 v.open_challenges -= 1;
+                if let VaultStatus::Liquidated(l) = &mut v.status {
+                    l.quiet_since = now;
+                }
             }
         }
         effects
@@ -786,15 +792,20 @@ impl Bridge {
                 }
             }
         }
+        let mut left_over: Piconero = 0;
         for id in &record.late {
             if let Some(r) = self.redemptions.get_mut(id) {
                 if let (true, RedemptionStatus::LateSettled { paid }) = (r.vault == vault, r.status) {
                     r.status = RedemptionStatus::Defaulted { paid };
+                    if !record.spent.is_empty() {
+                        left_over = left_over.saturating_add(r.amount);
+                    }
                 }
             }
         }
         let v = self.vaults.get_mut(&vault).expect("checked");
         v.held = v.held.saturating_add(back);
+        v.left_over = v.left_over.saturating_add(left_over);
         v.to_be_redeemed = v.to_be_redeemed.saturating_add(owed);
     }
 

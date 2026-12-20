@@ -9,8 +9,8 @@ use monero_lightclient::{
     Error as MoneroError,
 };
 use zxmr_core::{
-    deposit_message, reserve_message, surplus_message, Change, DepositTerms, Error, OutputClaim, OutputUse,
-    RedemptionStatus, MAX_PENDING_CHANGES,
+    deposit_message, reserve_message, surplus_message, Change, DepositTerms, Error, MarketParams, OutputClaim,
+    OutputUse, RedemptionStatus, MAX_PENDING_CHANGES,
 };
 
 const FEE: u64 = 40_000_000;
@@ -181,4 +181,135 @@ fn an_approval_does_not_lift_the_limits_of_another_vault() {
     w.approve(OPERATOR2, CAP);
     let deposit = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, small, 10 * XMR, TERMS, 0));
     assert_eq!(deposit, Err(Error::InsufficientCollateral));
+}
+
+/// A thief that makes two spends cannot lock the holders' payouts: once one
+/// is slashed, the other report changes nothing.
+#[test]
+fn a_second_report_does_not_block_a_theft_liquidation() {
+    for capped in [false, true] {
+        let mut w = World::new();
+        let vault = w.vault;
+        let thief = SimWallet::random(&mut w.rng);
+        let thefts: Vec<_> = [ALICE, BOB]
+            .into_iter()
+            .map(|who| {
+                let (_, _, ki) = w.deposit(who, 10 * XMR);
+                SimTxBuilder::new().spend(ki).pay(thief.address(), 10 * XMR - FEE).fee(FEE).build(&mut w.rng)
+            })
+            .collect();
+        let proofs: Vec<_> = thefts.iter().map(|t| w.confirm(t)).collect();
+        if capped {
+            w.set_price(450_000_000);
+            w.liquidate(vault, 450_000_000).unwrap();
+        }
+        for (t, p) in thefts.iter().zip(&proofs) {
+            w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &t.evidence, p)).unwrap();
+        }
+        w.advance(DAY + 1);
+        w.set_price(PRICE);
+        w.run(WATCHER, |b, ctx, _| b.slash(ctx, vault, &thefts[0].hash)).unwrap();
+        w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)).unwrap();
+        w.run(BOB, |b, ctx, _| b.redeem_liquidated(ctx, vault, 10 * XMR)).unwrap();
+        w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();
+        w.check_books();
+    }
+}
+
+/// Nobody uses up a depositor's request with a payment of its own of less.
+#[test]
+fn a_strangers_dust_does_not_prove_a_deposit() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let id = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 10 * XMR, TERMS, 0)).unwrap();
+    let prove = |w: &mut World, who, tx: &SimTx| {
+        let (proof, out) = (w.confirm(tx), w.deposit_proof(tx, 0, id));
+        w.run(who, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out))
+    };
+    let dust = w.pay_vault(1);
+    assert_eq!(prove(&mut w, OPERATOR, &dust), Err(Error::Unauthorized));
+    // Paid in full, anyone may prove it for her.
+    let paid = w.pay_vault(10 * XMR);
+    assert_eq!(prove(&mut w, WATCHER, &paid), Ok(10 * XMR));
+}
+
+/// The fees of earlier payments do not make a late one a theft.
+#[test]
+fn earlier_fees_do_not_refuse_a_late_payment() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let (_, to) = w.user_address();
+    let (_, _, bob) = w.deposit(BOB, 5 * XMR);
+    w.deposit(ALICE, XMR);
+    let mut input = (bob, 5 * XMR);
+    for late in [false, false, false, true] {
+        let rid = w.run(BOB, |b, ctx, _| b.request_redemption(ctx, vault, XMR, to)).unwrap();
+        if late {
+            // The redemptions before it push its deadline out a little.
+            w.advance(DAY + 3600);
+            w.set_price(PRICE);
+            w.run(WATCHER, |b, ctx, _| b.claim_redemption_default(ctx, rid)).unwrap();
+            assert_eq!(w.bridge.vault(vault).unwrap().left_over, XMR);
+        }
+        let (paid, _, change) = pay_late(&mut w, input.0, input.1, to, rid);
+        paid.unwrap();
+        input = (change, input.1 - XMR - FEE);
+    }
+    assert_eq!(w.bridge.vault(vault).unwrap().left_over, 0);
+}
+
+/// A depositor that could not prove its payment, while the attestation was
+/// stalled or a report open, gets the time to do it before it is cancelled.
+#[test]
+fn a_paid_deposit_is_not_cancelled_the_moment_it_can_be_proven() {
+    for reported in [false, true] {
+        let mut w = World::new();
+        let vault = w.vault;
+        let (_, _, ki) = w.deposit(ALICE, 20 * XMR);
+        let id = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
+        let pay = w.pay_vault(XMR);
+        let (proof, out) = (w.confirm(&pay), w.deposit_proof(&pay, 0, id));
+        let p = w.params();
+        w.advance(DAY + p.payment_grace - p.liquidation_delay);
+        w.set_price(450_000_000);
+        w.liquidate(vault, 450_000_000).unwrap();
+        if reported {
+            let thief = SimWallet::random(&mut w.rng);
+            let theft = SimTxBuilder::new().spend(ki).pay(thief.address(), 20 * XMR - FEE).fee(FEE).build(&mut w.rng);
+            let tp = w.confirm(&theft);
+            w.advance(p.max_chain_lag + p.payment_grace);
+            w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &theft.evidence, &tp)).unwrap();
+            w.advance(p.justification_period + 1);
+            w.run(WATCHER, |b, ctx, _| b.slash(ctx, vault, &theft.hash)).unwrap();
+        } else {
+            let stalled = w.now;
+            w.advance(p.max_chain_lag + p.payment_grace + 3600);
+            w.stalls.advance(w.now, stalled, w.now);
+            w.advance(p.payment_grace + 1);
+        }
+        let cancel = |w: &mut World| w.run(OPERATOR, |b, ctx, _| b.cancel_deposit(ctx, id));
+        assert_eq!(cancel(&mut w), Err(Error::DeadlineNotPassed));
+        w.advance(p.payment_grace - 1);
+        assert_eq!(cancel(&mut w), Err(Error::DeadlineNotPassed));
+        w.run(BOB, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &pay.evidence, &proof, &out)).unwrap();
+        w.check_books();
+    }
+}
+
+/// A change of the market's rules does not cut short the reports against a
+/// vault already liquidated.
+#[test]
+fn a_rule_change_does_not_end_reports_early() {
+    let mut w = World::new();
+    let (vault, market) = (w.vault, w.market);
+    w.deposit(ALICE, 20 * XMR);
+    let params = MarketParams { max_chain_lag: 0, payment_grace: 0, removal_notice: 0, ..w.params() };
+    let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(params))).unwrap();
+    w.advance(w.params().timelock);
+    w.set_price(450_000_000);
+    w.liquidate(vault, 450_000_000).unwrap();
+    w.run(CURATOR, |b, ctx, _| b.execute(ctx, market, id)).unwrap();
+    w.advance(3600);
+    let paid = w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, XMR));
+    assert_eq!(paid, Err(Error::DeadlineNotPassed));
 }
