@@ -106,6 +106,8 @@ pub struct Justification {
     pub spent: Vec<Hash>,
     /// The redemptions it paid.
     pub paid: Vec<RequestId>,
+    /// The defaulted redemptions it paid late.
+    pub late: Vec<RequestId>,
 }
 
 /// The bridge's small state, kept with every instruction.

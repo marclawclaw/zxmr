@@ -126,7 +126,9 @@ impl Bridge {
     /// ([`deposit_message`]). The credit is the amount paid, capped at the
     /// request: an overpayment is not minted, and the unused part of an
     /// underpayment's request is released. Accepted until the request
-    /// is cancelled, even past its deadline. The bond is returned less the
+    /// is cancelled, even past its deadline. The proof must be the payer's: a
+    /// receiver's is refused. The bond is returned less the part of it for
+    /// the XMR requested and not paid, which goes to the operator, and the
     /// fees, which an underpayment owes in proportion to its credit; the fees
     /// are held until the zXMR is minted.
     ///
@@ -156,7 +158,13 @@ impl Bridge {
         let release = d.requested - credit;
         let prorate = |f: u128| mul_div(f, u128::from(credit), u128::from(d.requested), false).ok_or(Error::Overflow);
         let (fee, curator_fee) = (prorate(d.fee)?, prorate(d.curator_fee)?);
-        let (vault, user, back) = (d.vault, d.user, d.bond - fee - curator_fee);
+        // What was requested and not paid held the vault's capacity: its part
+        // of the bond is the operator's, as when the request is cancelled.
+        let kept = mul_div(d.bond, u128::from(release), u128::from(d.requested), false).ok_or(Error::Overflow)?;
+        let (vault, user) = (d.vault, d.user);
+        let back = d.bond.saturating_sub(kept).saturating_sub(fee).saturating_sub(curator_fee);
+        let kept = d.bond - back - fee - curator_fee;
+        let operator = v.operator;
         let (market, token) = (v.market, self.token_of(v).expect("vault's token"));
         let deadline = ctx.now.saturating_add(params.key_image_period);
         let requested = d.requested;
@@ -181,7 +189,7 @@ impl Bridge {
             self.deposits.get_mut(&deposit).expect("checked").status = DepositStatus::Defaulted { paid: share };
             return Ok(Outcome { value: 0, effects: pay(market, token, user, share + bond) });
         }
-        self.take_bond(token, back);
+        self.take_bond(token, back + kept);
         let v = self.vaults.get_mut(&vault).expect("checked");
         v.to_be_issued -= release;
         v.unpaid -= requested;
@@ -197,7 +205,9 @@ impl Bridge {
             fee,
             curator_fee,
         };
-        Ok(Outcome { value: credit, effects: pay(market, token, user, back) })
+        let mut effects = pay(market, token, user, back);
+        effects.extend(pay(market, token, operator, kept));
+        Ok(Outcome { value: credit, effects })
     }
 
     /// Step 3 and 4: register the deposit output's key image, mint zXMR and
@@ -311,6 +321,11 @@ impl Bridge {
     ) -> Result<PaidOutput, Error> {
         if tx.timelocked {
             return Err(Error::Monero(monero_lightclient::Error::Timelocked));
+        }
+        // Only who paid can say what for: the operator holds the reserve's
+        // view key, and could claim anyone's payment with a receiver's proof.
+        if output.by_receiver {
+            return Err(Error::Monero(monero_lightclient::Error::BadPaymentProof));
         }
         if tx.key_images.iter().any(|ki| self.outputs.contains_key(ki)) {
             return Err(Error::SpendsRegisteredOutput);

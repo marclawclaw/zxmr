@@ -124,6 +124,8 @@ struct SpendPlan {
     spent: Vec<Hash>,
     /// `(redemption, output index)`, for redemptions still pending.
     paid: Vec<(RequestId, u32)>,
+    /// Defaulted redemptions it pays late.
+    late: Vec<RequestId>,
     change: Vec<(Hash, RegisteredOutput)>,
     counted: Vec<Hash>,
     held: Piconero,
@@ -471,6 +473,7 @@ impl Bridge {
         let mut requests = BTreeSet::new();
         let mut images = BTreeSet::new();
         let mut paid = Vec::new();
+        let mut late = Vec::new();
         let mut change = Vec::new();
         let mut counted = Vec::new();
         let mut to_be_redeemed = v.to_be_redeemed;
@@ -492,8 +495,10 @@ impl Bridge {
                             to_be_redeemed = to_be_redeemed.checked_sub(r.amount).ok_or(Error::Overflow)?;
                             paid.push((id, claim.index));
                         }
-                        RedemptionStatus::Defaulted { .. } => {}
-                        RedemptionStatus::Paid { .. } => return Err(Error::WrongStatus),
+                        RedemptionStatus::Defaulted { .. } => late.push(id),
+                        RedemptionStatus::Paid { .. } | RedemptionStatus::LateSettled { .. } => {
+                            return Err(Error::WrongStatus)
+                        }
                     }
                 }
                 ProvenUse::Handover { id, to } => {
@@ -545,11 +550,21 @@ impl Bridge {
             }
             counted.push(claim.one_time_key);
         }
+        // A late payment is owed by nobody any more: it may take only the XMR
+        // the default left over, less a fee. Otherwise an operator could
+        // release that XMR and then take as much again out of the reserve.
+        if spends && !late.is_empty() {
+            let owed = u128::from(v.issued).saturating_sub(u128::from(handed_amount)) + u128::from(to_be_redeemed);
+            if u128::from(held) + u128::from(params.max_spend_fee) < owed {
+                return Err(Error::WouldUnderback);
+            }
+        }
         Ok(SpendPlan {
             tx_hash,
             block: pending.block,
             spent,
             paid,
+            late,
             change,
             counted,
             held,
@@ -567,12 +582,19 @@ impl Bridge {
         let record = crate::state::Justification {
             spent: plan.spent.clone(),
             paid: plan.paid.iter().map(|&(id, _)| id).collect(),
+            late: plan.late.clone(),
         };
         for ki in plan.spent {
             self.outputs.get_mut(&ki).expect("planned").status = OutputStatus::Spent { tx_hash, block };
         }
         for (id, index) in plan.paid {
             self.redemptions.get_mut(&id).expect("planned").status = RedemptionStatus::Paid { tx_hash, index };
+        }
+        for id in plan.late {
+            let r = self.redemptions.get_mut(&id).expect("planned");
+            if let RedemptionStatus::Defaulted { paid } = r.status {
+                r.status = RedemptionStatus::LateSettled { paid };
+            }
         }
         self.outputs.extend(plan.change);
         let attestation = plan.attestation;
@@ -761,6 +783,13 @@ impl Bridge {
                 if r.vault == vault && matches!(r.status, RedemptionStatus::Paid { tx_hash: t, .. } if t == *tx_hash) {
                     r.status = RedemptionStatus::Pending { deadline };
                     owed = owed.saturating_add(r.amount);
+                }
+            }
+        }
+        for id in &record.late {
+            if let Some(r) = self.redemptions.get_mut(id) {
+                if let (true, RedemptionStatus::LateSettled { paid }) = (r.vault == vault, r.status) {
+                    r.status = RedemptionStatus::Defaulted { paid };
                 }
             }
         }

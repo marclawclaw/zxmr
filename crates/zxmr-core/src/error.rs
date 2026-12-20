@@ -169,6 +169,9 @@ pub enum Error {
     /// The price feed's account is not XMR priced in the collateral's
     /// token (its base or quote asset differs).
     WrongFeed,
+    /// The market has as many changes pending as it may
+    /// ([`crate::MAX_PENDING_CHANGES`]).
+    TooManyChanges,
 }
 
 impl From<monero_lightclient::Error> for Error {

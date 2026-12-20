@@ -726,10 +726,15 @@ pub enum RedemptionStatus {
         index: u32,
     },
     /// Not paid in time; the user was paid collateral. A late payment can
-    /// still be shown (so that the spend carrying it is justified), but changes
-    /// nothing.
+    /// still be shown once, so that the spend carrying it is justified.
     Defaulted {
         /// Collateral paid.
+        paid: Collateral,
+    },
+    /// Defaulted, and then paid late all the same by a justified spend: it
+    /// justifies no other.
+    LateSettled {
+        /// Collateral paid at the default.
         paid: Collateral,
     },
 }

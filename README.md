@@ -194,7 +194,8 @@ operator, before or after:
     market's curator fee, it must fit in the bond.
 
   The fees are kept from the bond: once the payment is proven, the user gets
-  the bond back less both fees, and the operator and the curator receive theirs
+  the bond back less both fees (and less the bond's share of any XMR requested
+  and not paid, which is the operator's), and the operator and the curator receive theirs
   when the zXMR is minted. An operator that never registers the key image
   earns nothing, nor does the curator, and the user gets the whole bond back
   with the default payout. A depositor states the terms and the curator fee it

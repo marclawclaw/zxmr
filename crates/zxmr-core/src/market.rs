@@ -9,6 +9,10 @@ use crate::{
     Time, VaultStatus,
 };
 
+/// The changes a market may have pending at once: every instruction on the
+/// market carries them.
+pub const MAX_PENDING_CHANGES: usize = 16;
+
 impl Bridge {
     /// Open a market (anyone may): its rules, the collateral tokens it
     /// accepts, and the curator's first-loss stake, locked from the caller in
@@ -67,7 +71,8 @@ impl Bridge {
     }
 
     /// Propose a change that waits for the market's timelock (curator only).
-    /// It is checked now and again when executed.
+    /// It is checked now and again when executed. At most
+    /// [`MAX_PENDING_CHANGES`] wait at once; expired ones are dropped.
     pub fn propose(&mut self, ctx: &Context, market: MarketId, change: Change) -> Result<Outcome<ChangeId>, Error> {
         let m = self.curated(ctx, market)?;
         match &change {
@@ -81,7 +86,13 @@ impl Bridge {
             }
             _ => {}
         }
-        let executable_at = ctx.now.saturating_add(m.params.timelock);
+        let timelock = m.params.timelock;
+        let executable_at = ctx.now.saturating_add(timelock);
+        let expired = |p: &PendingChange| ctx.now > p.executable_at.saturating_add(timelock);
+        if m.pending.values().filter(|p| !expired(p)).count() >= MAX_PENDING_CHANGES {
+            return Err(Error::TooManyChanges);
+        }
+        self.markets.get_mut(&market).expect("checked").pending.retain(|_, p| !expired(p));
         let id = self.alloc_id();
         self.markets.get_mut(&market).expect("checked").pending.insert(id, PendingChange { change, executable_at });
         Ok(done(id))
@@ -164,7 +175,12 @@ impl Bridge {
         if cap >= a.cap {
             return Err(Error::InvalidParams);
         }
-        self.markets.get_mut(&market).expect("checked").approvals.insert(operator, Approval { cap });
+        let m = self.markets.get_mut(&market).expect("checked");
+        m.approvals.insert(operator, Approval { cap });
+        // Nor does an approval proposed before undo it.
+        m.pending.retain(
+            |_, p| !matches!(p.change, Change::ApproveOperator { operator: o, cap: c } if o == operator && c > cap),
+        );
         Ok(done(()))
     }
 
@@ -244,7 +260,10 @@ impl Bridge {
         if !m.approvals.contains_key(&operator) && vault.is_none() {
             return Err(Error::NotApproved);
         }
-        self.markets.get_mut(&market).expect("checked").approvals.remove(&operator);
+        let m = self.markets.get_mut(&market).expect("checked");
+        m.approvals.remove(&operator);
+        // Nobody may execute an approval proposed before.
+        m.pending.retain(|_, p| !matches!(p.change, Change::ApproveOperator { operator: o, .. } if o == operator));
         if let Some(id) = vault {
             let v = self.vaults.get_mut(&id).expect("found");
             if v.status == VaultStatus::Active {

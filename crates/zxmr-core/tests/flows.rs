@@ -754,7 +754,7 @@ fn a_late_payment_still_justifies_its_spend() {
         },
     ];
     w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims)).unwrap();
-    assert!(matches!(w.bridge.redemption(rid).unwrap().status, RedemptionStatus::Defaulted { .. }));
+    assert!(matches!(w.bridge.redemption(rid).unwrap().status, RedemptionStatus::LateSettled { .. }));
     assert_eq!(w.bridge.challenge(vault, &spend.hash).unwrap().status, ChallengeStatus::Justified);
     w.check_books();
 }
@@ -950,8 +950,9 @@ fn an_underpayment_pays_a_proportional_fee() {
     let proof = w.confirm(&tx);
     let out = w.deposit_proof(&tx, 0, id);
     w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, id, chain, &tx.evidence, &proof, &out)).unwrap();
-    // Half the request was paid, so half the 3-unit fee is due.
-    assert_eq!(alice - w.balance(ALICE), 1_500_000);
+    // Half the request was paid, so half the 3-unit fee is due, and half
+    // the 12-unit bond is kept for the capacity held and not used.
+    assert_eq!(alice - w.balance(ALICE), 1_500_000 + 6_000_000);
     let operator = w.balance(OPERATOR);
     let (ki, kp) = w.reserve_wallet.key_image_proof(&tx, 0, &mut w.rng);
     w.run(OPERATOR, |b, ctx, _| b.register_deposit_key_image(ctx, id, &ki, &kp)).unwrap();

@@ -1,0 +1,184 @@
+//! Attacks found by a review of the whole program, each kept as a test of
+//! the behaviour that stops it.
+
+mod common;
+
+use common::*;
+use monero_lightclient::{
+    sim::{SimTx, SimTxBuilder, SimWallet},
+    Error as MoneroError,
+};
+use zxmr_core::{
+    deposit_message, reserve_message, surplus_message, Change, DepositTerms, Error, OutputClaim, OutputUse,
+    RedemptionStatus, MAX_PENDING_CHANGES,
+};
+
+const FEE: u64 = 40_000_000;
+
+/// Bob deposits 5 XMR; Alice, with the operator, deposits 1 and lets its
+/// redemption default. Returns Bob's and Alice's key images and the request.
+fn default_alice(w: &mut World, to: monero_lightclient::keys::Address) -> ([u8; 32], [u8; 32], u64) {
+    let vault = w.vault;
+    let (_, _, bob) = w.deposit(BOB, 5 * XMR);
+    let (_, _, alice) = w.deposit(ALICE, XMR);
+    let rid = w.run(ALICE, |b, ctx, _| b.request_redemption(ctx, vault, XMR, to)).unwrap();
+    w.advance(DAY + 1);
+    w.set_price(PRICE);
+    w.run(ALICE, |b, ctx, _| b.claim_redemption_default(ctx, rid)).unwrap();
+    (bob, alice, rid)
+}
+
+/// Pay `rid` from the output `input` of `amount`, the rest as change, and
+/// justify it.
+fn pay_late(
+    w: &mut World,
+    input: [u8; 32],
+    amount: u64,
+    to: monero_lightclient::keys::Address,
+    rid: u64,
+) -> (Result<(), Error>, SimTx, [u8; 32]) {
+    let (vault, reserve) = (w.vault, w.reserve_wallet.clone());
+    let spend = SimTxBuilder::new()
+        .spend(input)
+        .pay(to, XMR)
+        .pay(reserve.address(), amount - XMR - FEE)
+        .fee(FEE)
+        .build(&mut w.rng);
+    let proof = w.confirm(&spend);
+    let (key_image, kp) = reserve.key_image_proof(&spend, 1, &mut w.rng);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&spend, 0, vault), used_for: OutputUse::Redemption(rid) },
+        OutputClaim { output: w.spend_proof(&spend, 1, vault), used_for: OutputUse::Change { key_image, proof: kp } },
+    ];
+    let r = w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, vault, chain, &spend.evidence, &proof, &claims));
+    (r.map(|_| ()), spend, key_image)
+}
+
+/// A defaulted redemption justifies one late payment, not one after another
+/// until the reserve is empty.
+#[test]
+fn a_defaulted_redemption_justifies_one_spend() {
+    let mut w = World::new();
+    let (_, to) = w.user_address();
+    let (bob, _, rid) = default_alice(&mut w, to);
+    let (first, _, change) = pay_late(&mut w, bob, 5 * XMR, to, rid);
+    first.unwrap();
+    assert!(matches!(w.bridge.redemption(rid).unwrap().status, RedemptionStatus::LateSettled { .. }));
+    let (second, _, _) = pay_late(&mut w, change, 4 * XMR - FEE, to, rid);
+    assert_eq!(second, Err(Error::WrongStatus));
+    w.check_books();
+}
+
+/// Nor can the operator take back the XMR a default left over and then pay
+/// as much late out of what backs the holders.
+#[test]
+fn a_late_payment_does_not_follow_a_release() {
+    let mut w = World::new();
+    let (_, to) = w.user_address();
+    let (bob, alice, rid) = default_alice(&mut w, to);
+    w.run(OPERATOR, |b, ctx, _| b.release_output(ctx, &alice)).unwrap();
+    let (late, _, _) = pay_late(&mut w, bob, 5 * XMR, to, rid);
+    assert_eq!(late, Err(Error::WouldUnderback));
+}
+
+/// The operator holds the reserve's view key, and could prove as a receiver
+/// that anyone's payment is its own surplus, or its own deposit.
+#[test]
+fn an_operator_cannot_claim_a_depositors_payment() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let alice = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
+    let own = w.run(OPERATOR2, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)).unwrap();
+    let tx = w.pay_vault(XMR);
+    let proof = w.confirm(&tx);
+    let (wallet, domain) = (w.reserve_wallet.clone(), w.vault_domain(vault));
+    let refused = Err(Error::Monero(MoneroError::BadPaymentProof));
+    let out = tx.prove_received(0, &wallet, &surplus_message(&domain, vault), &mut w.rng);
+    let (ki, kp) = wallet.key_image_proof(&tx, 0, &mut w.rng);
+    let surplus = w.run(OPERATOR, |b, ctx, chain| {
+        b.register_surplus_output(ctx, vault, chain, &tx.evidence, &proof, &out, &ki, &kp)
+    });
+    assert_eq!(surplus, refused);
+    let out = tx.prove_received(0, &wallet, &deposit_message(&domain, own), &mut w.rng);
+    let deposit = w.run(OPERATOR2, |b, ctx, chain| b.prove_deposit(ctx, own, chain, &tx.evidence, &proof, &out));
+    assert_eq!(deposit, Err(Error::Monero(MoneroError::BadPaymentProof)));
+    let out = w.deposit_proof(&tx, 0, alice);
+    let paid = w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, alice, chain, &tx.evidence, &proof, &out));
+    assert_eq!(paid, Ok(XMR));
+}
+
+/// Holding a vault's capacity costs its part of the bond, even if a little
+/// XMR is paid at the end.
+#[test]
+fn capacity_held_and_not_used_costs_its_bond() {
+    let mut w = World::new();
+    let vault = w.vault;
+    let terms = DepositTerms { bond_bps: 100, operator_fee_bps: 50 };
+    w.run(OPERATOR, |b, ctx, _| b.set_deposit_terms(ctx, vault, terms)).unwrap();
+    let (alice, operator) = (w.balance(ALICE), w.balance(OPERATOR));
+    let hold = w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 20 * XMR, terms, 0)).unwrap();
+    let bond = alice - w.balance(ALICE);
+    let tx = w.pay_vault(5 * XMR);
+    let proof = w.confirm(&tx);
+    let out = w.deposit_proof(&tx, 0, hold);
+    w.run(ALICE, |b, ctx, chain| b.prove_deposit(ctx, hold, chain, &tx.evidence, &proof, &out)).unwrap();
+    // 15 of the 20 XMR were not paid; the fee on the 5, half their bond, is held.
+    assert_eq!(w.balance(OPERATOR) - operator, bond * 3 / 4);
+    assert_eq!(alice - w.balance(ALICE), bond * 3 / 4 + bond / 8);
+    w.check_books();
+}
+
+/// Removing an operator, or lowering its cap, is not undone by an approval
+/// proposed before.
+#[test]
+fn an_approval_proposed_before_does_not_undo_a_removal() {
+    let mut w = World::new();
+    let market = w.market;
+    let approve = |who, cap| Change::ApproveOperator { operator: acct(who), cap };
+    let more = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve(OPERATOR, 2 * CAP))).unwrap();
+    let less = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve(OPERATOR, CAP / 4))).unwrap();
+    let other = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve(OPERATOR2, 2 * CAP))).unwrap();
+    let pending = |w: &World| w.bridge.market(market).unwrap().pending.keys().copied().collect::<Vec<_>>();
+    w.run(CURATOR, |b, ctx, _| b.lower_cap(ctx, market, acct(OPERATOR), CAP / 2)).unwrap();
+    assert_eq!(pending(&w), [less, other]);
+    w.run(CURATOR, |b, ctx, _| b.remove_operator(ctx, market, acct(OPERATOR))).unwrap();
+    assert_eq!(pending(&w), [other]);
+    w.advance(w.params().timelock);
+    for id in [more, less] {
+        assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::UnknownChange));
+    }
+}
+
+/// A curator cannot grow its market's record until no instruction fits.
+#[test]
+fn pending_changes_are_bounded_and_expired_ones_dropped() {
+    let mut w = World::new();
+    let market = w.market;
+    let propose = |w: &mut World, i: usize| {
+        let change = Change::ApproveOperator { operator: acct(100 + i as u8), cap: CAP };
+        w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, change))
+    };
+    for i in 0..MAX_PENDING_CHANGES {
+        propose(&mut w, i).unwrap();
+    }
+    assert_eq!(propose(&mut w, 50), Err(Error::TooManyChanges));
+    w.advance(2 * w.params().timelock + 1);
+    propose(&mut w, 50).unwrap();
+    assert_eq!(w.bridge.market(market).unwrap().pending.len(), 1);
+}
+
+/// An approval is for the operator, whatever vault it has when it applies:
+/// what it may issue stays bound by the cap and by its collateral.
+#[test]
+fn an_approval_does_not_lift_the_limits_of_another_vault() {
+    let mut w = World::new();
+    let market = w.market;
+    let wallet = SimWallet::random(&mut w.rng);
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(OPERATOR2)).as_bytes(), &mut w.rng);
+    let small = w
+        .run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 1, wallet.address(), &sig, MIN_COLLATERAL, TERMS))
+        .unwrap();
+    w.approve(OPERATOR2, CAP);
+    let deposit = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, small, 10 * XMR, TERMS, 0));
+    assert_eq!(deposit, Err(Error::InsufficientCollateral));
+}
