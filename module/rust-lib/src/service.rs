@@ -592,15 +592,34 @@ impl<B: Backends> Service<B> {
     /// (a job starts under the same lock, `job`, so it is either counted here or signs as what this
     /// stores), and answers the config to keep, which is written to disk (whole, then renamed over the
     /// old one) before anything calls it the config. A file that could not be read is kept beside it
-    /// (`zxmr.json.unreadable`) before the first write that replaces it, and saying a config again is
-    /// what ends the refusal to sign.
-    fn update_config(&self, f: impl FnOnce(&Config, bool) -> Result<Config>) -> Result<Config> {
+    /// (`zxmr.json.unreadable`, or `.unreadable.1`, ... when that one is taken) before the write that replaces
+    /// it; only a save of the settings (`repair`: `configure`) does, and ends the refusal to sign: any other change is
+    /// refused while the file is unreadable.
+    fn update_config(&self, repair: bool, f: impl FnOnce(&Config, bool) -> Result<Config>) -> Result<Config> {
         let mut held = locked(&self.s.config);
+        // Only a save of the settings (`repair`) ends the refusal to sign: a change made on top of the
+        // default that stands in for an unreadable file would write that default over it.
+        if !repair {
+            if let Some(problem) = locked(&self.s.problem).clone() {
+                return Err(format!("Not changed. {problem}"));
+            }
+        }
         let config = f(&held, self.s.jobs.busy())?;
         if let Some(path) = locked(&self.s.path).as_ref() {
             if locked(&self.s.problem).is_some() {
-                let kept = path.with_extension("json.unreadable");
-                if path.exists() && !kept.exists() {
+                // Every unreadable file is kept, none overwrites another: `.unreadable`, `.unreadable.1`, ...
+                let kept = (0u32..)
+                    .map(|n| {
+                        let name = path.file_name().map_or_else(String::new, |f| f.to_string_lossy().into_owned());
+                        path.with_file_name(if n == 0 {
+                            format!("{name}.unreadable")
+                        } else {
+                            format!("{name}.unreadable.{n}")
+                        })
+                    })
+                    .find(|k| !k.exists())
+                    .expect("a free name");
+                if path.exists() {
                     std::fs::copy(path, &kept)
                         .map_err(|e| format!("cannot keep the unreadable config as {}: {e}", kept.display()))?;
                 }
@@ -647,12 +666,18 @@ impl<B: Backends> Service<B> {
             if from == to {
                 continue;
             }
-            if !roles::is_none(&to) {
-                match self.change_for(role.name(), &to) {
+            {
+                let checked = if roles::is_none(&to) {
+                    self.change_with(role.name(), &to, true)
+                } else {
+                    self.change_for(role.name(), &to)
+                };
+                let verb = if roles::is_none(&to) { "clear" } else { "change" };
+                match checked {
                     Ok(c) if !c.ok => return err(c.refusal),
                     Ok(c) if !c.warnings.is_empty() => {
                         return err(format!(
-                            "Not saved: it would change the {} role's account, and that leaves things behind. Choose the {} role's account instead, which asks first. {}",
+                            "Not saved: it would {verb} the {} role's account, and that leaves things behind. Choose the {} role's account instead, which asks first. {}",
                             role.name(),
                             role.name(),
                             c.warnings.join(" ")
@@ -664,7 +689,7 @@ impl<B: Backends> Service<B> {
             }
             moved.push(role);
         }
-        let stored = self.update_config(|held, busy| {
+        let stored = self.update_config(true, |held, busy| {
             // What was read above may be out of date: the accounts now are what the change was checked against,
             // and nothing is sent as the account that goes.
             if held.account != before.account
@@ -682,7 +707,18 @@ impl<B: Backends> Service<B> {
                     return Err(why);
                 }
             }
-            Ok(config.clone())
+            // What the document does not say stays as it is NOW (under the lock, not as read before: a change
+            // made meanwhile, a feed kept fresh, is not lost).
+            let mut config = config;
+            let mut accounts = held.accounts.clone();
+            for role in &sets {
+                accounts.set(*role, config.accounts.get(*role).to_owned());
+            }
+            config.accounts = accounts;
+            if named.get("oracle").is_none() {
+                config.oracle = held.oracle.clone();
+            }
+            Ok(config)
         });
         match stored {
             Ok(config) => reply(Ok(self.ensure_check(&config))),
@@ -1050,6 +1086,12 @@ impl<B: Backends> Service<B> {
     /// `{ role, from, to, ok, refusal, warnings }`. `role` is `curator`,
     /// `operator`, `oracle`, `user` or `relayer`.
     fn change_for(&self, role: &str, to: &str) -> Result<roles::Change> {
+        self.change_with(role, to, false)
+    }
+
+    /// [`change_for`](Self::change_for), or with `clearing`: what leaving the role with no account would leave
+    /// behind (a save of the settings that sets it to none), which is never offered as a choice.
+    fn change_with(&self, role: &str, to: &str, clearing: bool) -> Result<roles::Change> {
         if role == roles::RELAYER {
             // What it holds that cannot be read is not taken for nothing: the change is refused, with why.
             let (config, holds) = match self.relayer_state() {
@@ -1083,8 +1125,12 @@ impl<B: Backends> Service<B> {
             self.json(&config, &self.reader().records().ok()?).ok()
         })();
         let held = records.as_ref().map(|r| roles::holdings(r, &from));
-        let mut change = roles::check_change(&config, role, to, sending, held);
-        if change.ok {
+        let mut change = if clearing {
+            roles::check_clear(&config, role, sending, held)
+        } else {
+            roles::check_change(&config, role, to, sending, held)
+        };
+        if change.ok && !clearing {
             self.must_be_the_wallets(&mut change);
         }
         if change.ok && role == Role::User && !from.is_empty() {
@@ -1149,17 +1195,31 @@ impl<B: Backends> Service<B> {
     /// (`account_change`): the role's account in this module's config, the
     /// rest kept; for the relayer, `monero_attestation_module`'s own `account`
     /// through its `configure`, the rest of its config kept. A change that leaves
-    /// something behind (`warnings`) is made only with `acknowledged`: the person
-    /// saw them. Answers with the change.
-    pub fn choose_account(&self, role: String, account: String, acknowledged: bool) -> String {
+    /// something behind (`warnings`) is made only when `shown` says what the person saw: the same
+    /// warnings now (a JSON array of sentences), else it is refused with the new ones. Answers with the change.
+    pub fn choose_account(&self, role: String, account: String, shown: String) -> String {
         let run = || -> Result<Value> {
+            // What the person was shown: the warnings of the change (`account_change`), as a JSON array of
+            // sentences; "" or [] when it had none. Not a flag: what is read again now may be more than what
+            // was shown, and that is not agreed to.
+            let shown: Vec<String> = if shown.trim().is_empty() {
+                Vec::new()
+            } else {
+                serde_json::from_str(&shown).map_err(|e| format!("the warnings shown, as a list of sentences: {e}"))?
+            };
             let change = self.change_for(&role, &account)?;
             if !change.ok {
                 return Err(change.refusal);
             }
-            if !change.warnings.is_empty() && !acknowledged {
+            if !change.warnings.is_empty() && shown.is_empty() {
                 return Err(format!(
                     "Not changed: this leaves things behind with the account it acts as now, and needs your confirmation first. {}",
+                    change.warnings.join(" ")
+                ));
+            }
+            if !change.warnings.is_empty() && shown != change.warnings {
+                return Err(format!(
+                    "Not changed: what this leaves behind is not what you were shown, so it needs your confirmation again. {}",
                     change.warnings.join(" ")
                 ));
             }
@@ -1169,7 +1229,7 @@ impl<B: Backends> Service<B> {
                 self.attestation_read("configure", json!([att.to_string()]))?;
             } else {
                 let role = Role::parse(&role)?;
-                let config = self.update_config(|held, busy| {
+                let config = self.update_config(false, |held, busy| {
                     if busy {
                         return Err(
                             "A transaction is being sent as the account now: wait for it to end, then change it."
@@ -1202,9 +1262,17 @@ impl<B: Backends> Service<B> {
     fn oracle_keep(&self, feed: &str, keep: bool, price: Option<u128>) -> Result<crate::oracle::OracleStatus> {
         let feed = crate::hash(feed).map_err(|e| format!("feed: {e}"))?;
         let z = self.reader();
-        let oracle = z.oracle_keep_fresh(&feed, keep, price)?;
+        let price = z.oracle_keep_price(&feed, keep, price)?;
         let feed_program = z.config.feed_program.clone();
-        self.update_config(|held, _| Ok(Config { oracle, feed_program, ..held.clone() }))?;
+        // Read, changed and written under the one lock: another change at the same time stays.
+        self.update_config(false, |held, _| {
+            let mut config = held.clone();
+            config.oracle = crate::oracle::keep_in(config.oracle, &hex::encode(feed), price);
+            if config.feed_program.is_empty() {
+                config.feed_program = feed_program;
+            }
+            Ok(config)
+        })?;
         self.reader().oracle_status()
     }
 
@@ -1901,6 +1969,12 @@ mod tests {
         rx.recv_timeout(Duration::from_secs(1)).unwrap_or_else(|_| panic!("{what} waited for another call"))
     }
 
+    /// `choose_account` as the app makes it: the warnings of the change are read, shown and passed back.
+    fn choose(svc: &Service<Mock>, role: &str, to: impl AsRef<str>) -> String {
+        let shown = parsed(&svc.account_change(role.into(), to.as_ref().into()))["result"]["warnings"].to_string();
+        svc.choose_account(role.into(), to.as_ref().into(), shown)
+    }
+
     fn parsed(s: &str) -> Value {
         serde_json::from_str(s).unwrap()
     }
@@ -2192,7 +2266,7 @@ mod tests {
     #[test]
     fn a_role_chooses_its_account_and_the_others_keep_theirs() {
         let (svc, _world) = setup();
-        let chosen = parsed(&svc.choose_account("curator".into(), who(B), true));
+        let chosen = parsed(&choose(&svc, "curator", who(B)));
         assert_eq!(chosen["ok"], true, "{chosen}");
         assert_eq!(chosen["result"]["change"]["ok"], true);
         assert_eq!(chosen["result"]["roles"]["curator"], json!({ "account": who(B), "source": "chosen" }));
@@ -2202,8 +2276,8 @@ mod tests {
             assert_eq!(r[role], json!({ "account": who(A), "source": "shared" }), "{role}");
         }
         // The user's own, and the oracle's.
-        svc.choose_account("user".into(), who(C), true);
-        svc.choose_account("oracle".into(), who(C), true);
+        choose(&svc, "user", who(C));
+        choose(&svc, "oracle", who(C));
         let r = roles(&svc);
         assert_eq!(
             (r["user"]["account"].as_str(), r["oracle"]["account"].as_str()),
@@ -2230,7 +2304,9 @@ mod tests {
 
     #[test]
     fn a_role_with_no_account_at_all_waits_for_a_choice() {
-        let (svc, _world) = setup();
+        // A module never configured: no role has an account.
+        let (_set_up, world) = setup();
+        let svc = Service::new(Mock(Arc::clone(&world)));
         let config = json!({ "network": "regtest", "programId": who(0x11), "account": "0".repeat(64) });
         assert_eq!(parsed(&svc.configure(config.to_string()))["ok"], true);
         let r = roles(&svc);
@@ -2238,7 +2314,7 @@ mod tests {
             assert_eq!(r[role], json!({ "account": "", "source": "none" }), "{role}");
         }
         // The first choice asks nothing; the others stay as they were.
-        let c = parsed(&svc.choose_account("oracle".into(), who(B), true));
+        let c = parsed(&choose(&svc, "oracle", who(B)));
         assert_eq!(c["ok"], true, "{c}");
         assert_eq!(c["result"]["change"]["warnings"], json!([]));
         assert_eq!(roles(&svc)["oracle"]["source"], "chosen");
@@ -2247,7 +2323,7 @@ mod tests {
         for (role, to) in
             [("curator", ""), ("curator", "zz"), ("curator", "0".repeat(64).as_str()), ("boss", who(B).as_str())]
         {
-            assert_eq!(parsed(&svc.choose_account(role.into(), to.into(), true))["ok"], false, "{role} {to}");
+            assert_eq!(parsed(&choose(&svc, role, to))["ok"], false, "{role} {to}");
         }
         assert_eq!(roles(&svc)["curator"]["source"], "none");
     }
@@ -2267,13 +2343,13 @@ mod tests {
     fn an_oracle_account_whose_price_is_kept_fresh_is_not_changed_by_any_route() {
         let (svc, _world) = setup();
         let feed = who(0x77);
-        assert_eq!(parsed(&svc.choose_account("oracle".into(), who(B), true))["ok"], true);
+        assert_eq!(parsed(&choose(&svc, "oracle", who(B)))["ok"], true);
         let keep = json!({
             "network": "regtest", "programId": who(0x11), "account": who(A),
             "oracle": { "auto": true, "prices": { feed.clone(): "5" } },
         });
         assert_eq!(parsed(&svc.configure(keep.to_string()))["ok"], true);
-        let c = parsed(&svc.choose_account("oracle".into(), who(C), true));
+        let c = parsed(&choose(&svc, "oracle", who(C)));
         assert_eq!(c["ok"], false);
         let why = c["error"].as_str().unwrap();
         assert!(why.starts_with("Your node keeps 1 price feed fresh as b2b2b2"), "{why}");
@@ -2288,11 +2364,11 @@ mod tests {
         assert_eq!(r["ok"], false);
         assert_eq!(roles(&svc)["oracle"]["account"], who(B));
         // The curator's account is not the oracle's business.
-        assert_eq!(parsed(&svc.choose_account("curator".into(), who(C), true))["ok"], true);
+        assert_eq!(parsed(&choose(&svc, "curator", who(C)))["ok"], true);
         // Once nothing is kept fresh it changes.
         let stop = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "oracle": {} });
         assert_eq!(parsed(&svc.configure(stop.to_string()))["ok"], true);
-        assert_eq!(parsed(&svc.choose_account("oracle".into(), who(C), true))["ok"], true);
+        assert_eq!(parsed(&choose(&svc, "oracle", who(C)))["ok"], true);
         assert_eq!(roles(&svc)["oracle"]["account"], who(C));
     }
 
@@ -2306,14 +2382,14 @@ mod tests {
         let c = parsed(&svc.account_change("user".into(), who(B)));
         assert_eq!(c["result"]["ok"], false);
         assert!(c["result"]["refusal"].as_str().unwrap().starts_with("A transaction is being sent"), "{c}");
-        assert_eq!(parsed(&svc.choose_account("user".into(), who(B), true))["ok"], false);
+        assert_eq!(parsed(&choose(&svc, "user", who(B)))["ok"], false);
         world.reads.open();
         let start = Instant::now();
         while svc.busy() {
             assert!(start.elapsed() < Duration::from_secs(10), "the jobs never ended");
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(parsed(&svc.choose_account("user".into(), who(B), true))["ok"], true);
+        assert_eq!(parsed(&choose(&svc, "user", who(B)))["ok"], true);
     }
 
     fn attestation(world: &World, account: &str, extra: Value, relayer: Value, push: Value, disputes: Value) {
@@ -2345,7 +2421,7 @@ mod tests {
         let c = parsed(&svc.account_change("relayer".into(), who(B)))["result"].clone();
         assert_eq!(c["ok"], false, "{c}");
         assert!(c["refusal"].as_str().unwrap().contains("has a stake on the attestation"), "{c}");
-        assert_eq!(parsed(&svc.choose_account("relayer".into(), who(B), true))["ok"], false);
+        assert_eq!(parsed(&choose(&svc, "relayer", who(B)))["ok"], false);
         assert!(locked(&world.configured).is_empty(), "nothing was written");
 
         // Pending headers, a running push, an open dispute, each automation.
@@ -2395,7 +2471,7 @@ mod tests {
             json!({ "running": false }),
             json!([]),
         );
-        let c = parsed(&svc.choose_account("relayer".into(), who(B), true));
+        let c = parsed(&choose(&svc, "relayer", who(B)));
         assert_eq!(c["ok"], true, "{c}");
         let sent = locked(&world.configured).clone();
         assert_eq!(sent.len(), 1);
@@ -2425,8 +2501,8 @@ mod tests {
     #[test]
     fn the_curator_account_is_the_one_a_curate_call_acts_as_whatever_the_client_says() {
         let (svc, _world) = setup();
-        svc.choose_account("curator".into(), who(B), true);
-        svc.choose_account("operator".into(), who(C), true);
+        choose(&svc, "curator", who(B));
+        choose(&svc, "operator", who(C));
         let env = |account: &str| json!({ "now": 1, "account": account, "network": "regtest" }).to_string();
         // The environment's account is the role's, not the client's.
         assert_eq!(svc.env_as(&env(&who(0x99)), Role::Curator).unwrap().account, who(B));
@@ -2455,7 +2531,7 @@ mod tests {
     #[test]
     fn configure_cannot_swap_a_roles_account_while_a_transaction_is_sent_and_a_partial_accounts_keeps_the_others() {
         let (svc, world) = setup();
-        assert_eq!(parsed(&svc.choose_account("operator".into(), who(B), true))["ok"], true);
+        assert_eq!(parsed(&choose(&svc, "operator", who(B)))["ok"], true);
         world.reads.shut();
         let first = parsed(&svc.submit(r#"{"op":"execute","market":1,"change":1}"#.into()));
         assert_eq!(first["ok"], true);
@@ -2497,7 +2573,7 @@ mod tests {
             .as_u64()
             .unwrap();
         // The account is changed behind its back (what a route without the guard would do).
-        svc.update_config(|held, _| {
+        svc.update_config(false, |held, _| {
             let mut c = held.clone();
             c.accounts.set(Role::User, who(C));
             Ok(c)
@@ -2520,13 +2596,26 @@ mod tests {
         let c = parsed(&svc.account_change("user".into(), who(B)))["result"].clone();
         assert_eq!(c["ok"], true, "{c}");
         assert!(!c["warnings"].as_array().unwrap().is_empty(), "{c}");
-        let refused = parsed(&svc.choose_account("user".into(), who(B), false));
+        let refused = parsed(&svc.choose_account("user".into(), who(B), String::new()));
         assert_eq!(refused["ok"], false, "{refused}");
         assert!(refused["error"].as_str().unwrap().starts_with("Not changed: this leaves things behind"), "{refused}");
         assert_eq!(roles(&svc)["user"]["source"], "shared");
-        assert_eq!(parsed(&svc.choose_account("user".into(), who(B), true))["ok"], true);
+        // Warnings that are not the ones shown (new ones at the click, or other text) are not agreed to.
+        for shown in [r#"["something else"]"#, r#"[]"#, r#"["a", "b"]"#] {
+            let r = parsed(&svc.choose_account("user".into(), who(B), shown.into()));
+            assert_eq!(r["ok"], false, "{shown}: {r}");
+            assert!(r["error"].as_str().unwrap().starts_with("Not changed:"), "{shown}: {r}");
+        }
+        let wrong = parsed(&svc.choose_account("user".into(), who(B), r#"["something else"]"#.into()));
+        assert!(wrong["error"].as_str().unwrap().contains("not what you were shown"), "{wrong}");
+        assert!(parsed(&svc.choose_account("user".into(), who(B), "not json".into()))["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("the warnings shown"));
+        assert_eq!(roles(&svc)["user"]["source"], "shared");
+        assert_eq!(parsed(&choose(&svc, "user", who(B)))["ok"], true);
         // Any hex is not an account: only what lez_core lists as the wallet's own.
-        let stranger = parsed(&svc.choose_account("curator".into(), who(0x99), true));
+        let stranger = parsed(&choose(&svc, "curator", who(0x99)));
         assert_eq!(stranger["ok"], false, "{stranger}");
         assert!(
             stranger["error"].as_str().unwrap().starts_with("That is not one of the LEZ wallet's accounts"),
@@ -2537,7 +2626,7 @@ mod tests {
         locked(&world.own).clear();
         let none = parsed(&svc.account_change("curator".into(), who(B)))["result"].clone();
         assert!(none["refusal"].as_str().unwrap().starts_with("The LEZ wallet lists no accounts"), "{none}");
-        assert_eq!(parsed(&svc.choose_account("curator".into(), who(B), true))["ok"], false);
+        assert_eq!(parsed(&choose(&svc, "curator", who(B)))["ok"], false);
         // The same for a save of the settings.
         let swap = json!({ "network": "regtest", "programId": who(0x11), "account": who(0x99), "allowMutable": true });
         assert_eq!(parsed(&svc.configure(swap.to_string()))["ok"], false);
@@ -2583,6 +2672,90 @@ mod tests {
         assert_eq!(svc2.config_problem(), None);
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&fresh);
+    }
+
+    #[test]
+    fn each_unreadable_config_is_kept_and_only_a_save_of_the_settings_ends_the_refusal() {
+        let (svc, _world) = setup();
+        let dir = std::env::temp_dir().join(format!("zxmr-config-keep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("zxmr.json");
+        let first = r#"{"network": "regtest", "first": "#;
+        std::fs::write(&path, first).unwrap();
+        svc.start(dir.clone());
+        assert!(svc.config_problem().is_some());
+        // A change that is not a save of the settings (an account chosen, a feed kept) is refused and writes
+        // nothing: it would put the default over the file.
+        let refused = parsed(&choose(&svc, "oracle", who(B)));
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert!(refused["error"].as_str().unwrap().starts_with("Not changed. The saved settings ("), "{refused}");
+        let kept = svc.oracle_keep(&hex::encode([0x77u8; 32]), false, None).unwrap_err();
+        assert!(kept.starts_with("Not changed. The saved settings ("), "{kept}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), first);
+        assert!(svc.config_problem().is_some(), "still refusing to sign");
+        // A save of the settings keeps the file, then writes.
+        let config = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "allowMutable": true });
+        assert_eq!(parsed(&svc.configure(config.to_string()))["ok"], true);
+        assert_eq!(svc.config_problem(), None);
+        assert_eq!(std::fs::read_to_string(dir.join("zxmr.json.unreadable")).unwrap(), first);
+        // A second corrupt file, after another start, is kept as well: none overwrites a copy.
+        let second = r#"{"network": "regtest", "second": "#;
+        std::fs::write(&path, second).unwrap();
+        let (again, _w) = setup();
+        again.start(dir.clone());
+        assert!(again.config_problem().is_some());
+        assert_eq!(parsed(&again.configure(config.to_string()))["ok"], true);
+        assert_eq!(std::fs::read_to_string(dir.join("zxmr.json.unreadable")).unwrap(), first);
+        assert_eq!(std::fs::read_to_string(dir.join("zxmr.json.unreadable.1")).unwrap(), second);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_save_of_the_settings_keeps_what_was_kept_fresh_and_a_change_of_one_feed_keeps_the_others() {
+        use crate::oracle::keep_in;
+        let (svc, _world) = setup();
+        // Two feeds kept, one after the other, each on top of the other.
+        let one = keep_in(Default::default(), "aa", Some(5));
+        let two = keep_in(one, "bb", Some(6));
+        assert!(two.auto && two.prices.len() == 2);
+        let left = keep_in(two, "aa", None);
+        assert!(left.auto && left.prices.keys().collect::<Vec<_>>() == ["bb"]);
+        assert!(!keep_in(left, "bb", None).auto);
+        // The oracle as it is NOW is what a save that does not mention it keeps.
+        svc.update_config(false, |held, _| {
+            let mut c = held.clone();
+            c.oracle = keep_in(c.oracle, "cc", Some(7));
+            Ok(c)
+        })
+        .unwrap();
+        let save = json!({ "network": "regtest", "programId": who(0x11), "account": who(0x22), "allowMutable": true });
+        assert_eq!(parsed(&svc.configure(save.to_string()))["ok"], true);
+        assert_eq!(svc.config().oracle.prices.get("cc"), Some(&7));
+    }
+
+    #[test]
+    fn a_save_that_leaves_a_role_with_no_account_asks_as_a_choice_does() {
+        // No shared account: the curator acts as the one it was given.
+        let (_set_up, world) = setup();
+        let svc = Service::new(Mock(Arc::clone(&world)));
+        let none = json!({ "network": "regtest", "programId": who(0x11), "account": "0".repeat(64) });
+        assert_eq!(parsed(&svc.configure(none.to_string()))["ok"], true);
+        assert_eq!(parsed(&choose(&svc, "curator", who(B)))["ok"], true);
+        // Clearing it leaves what it holds behind, and what it holds cannot be read here: choose_account asks,
+        // a save refuses.
+        let clear = json!({ "network": "regtest", "programId": who(0x11), "account": "0".repeat(64), "accounts": { "curator": "" } });
+        let r = parsed(&svc.configure(clear.to_string()));
+        assert_eq!(r["ok"], false, "{r}");
+        assert!(
+            r["error"].as_str().unwrap().starts_with("Not saved: it would clear the curator role's account"),
+            "{r}"
+        );
+        assert_eq!(roles(&svc)["curator"]["account"], who(B));
+        // A role with nothing to leave behind is cleared by a save.
+        let c = svc.change_with("curator", "", true).unwrap();
+        assert!(c.ok && !c.warnings.is_empty(), "{c:?}");
+        assert!(svc.change_with("oracle", "", true).unwrap().refusal.starts_with("It has no account now"));
     }
 
     #[test]

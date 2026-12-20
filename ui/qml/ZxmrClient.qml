@@ -1725,11 +1725,12 @@ QtObject {
     function applyChange() {
         if (!roleChange || !roleChange.ok || roleChanging && roleChangeError !== "") return
         const role = roleChange.role, to = roleChange.to
-        // The person saw the warnings, if any, and clicked "Change anyway": that is the acknowledgement zxmr_module asks for.
-        const acknowledged = (roleChange.warnings || []).length > 0
+        // The person saw these warnings and clicked "Change anyway": zxmr_module is given them back, reads the change
+        // again, and refuses if what it leaves behind is no longer what was shown.
+        const shown = JSON.stringify(roleChange.warnings || [])
         roleChanging = true
         const life = client.life
-        call("choose_account", [role, to, acknowledged], function (err) {
+        call("choose_account", [role, to, shown], function (err) {
             if (!life.alive) return
             roleChanging = false
             if (err) { roleChangeError = err; return }

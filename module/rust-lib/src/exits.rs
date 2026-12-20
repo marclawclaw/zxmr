@@ -209,7 +209,8 @@ pub fn exit(m: &Market, v: &Vault, env: &Env) -> Value {
     let announce_detail = format!(
         "You say now that this vault settles what it owes in collateral, with no penalty, at a price observed more than {} after this. \
          It cannot be taken back. Until it is settled the vault works as before and holders may redeem, but it can no longer be \
-         liquidated for its deadline: anyone settles it, as soon as such a price is posted, so you cannot wait for a better one. \
+         liquidated for its deadline. Anyone may settle it at the first price that counts (one observed after that time), so you \
+         cannot count on waiting for a better one: it is settled at that price if anybody settles it first. \
          Once it is settled you keep your reserve's XMR and get the rest of the collateral back after the sweep.",
         fmt::duration(delay)
     );
@@ -234,10 +235,13 @@ pub fn exit(m: &Market, v: &Vault, env: &Env) -> Value {
             ));
         }
     }
-    next.push(
-        "After the settlement, payouts to holders start when the reports window ends (two hours for the attestation to catch up plus the market's payment grace, longer if the attestation was behind). Until then do not move or spend the reserve: a spend reported in that time is slashed, whoever asks, unless it pays what the vault owes."
-            .to_owned(),
-    );
+    let rules = v.rules(m);
+    next.push(format!(
+        "After the settlement, payouts to holders start when the reports window ends: {} after it ({} for the attestation to catch up plus the vault's payment grace of {}), later if the attestation was behind. Until then do not move or spend the reserve: a spend reported in that time is slashed, whoever asks, unless it pays what the vault owes.",
+        fmt::duration(rules.max_chain_lag.saturating_add(rules.payment_grace)),
+        fmt::duration(rules.max_chain_lag),
+        fmt::duration(rules.payment_grace)
+    ));
     json!({
         "kind": e.kind,
         "deadline": e.deadline,
@@ -462,6 +466,27 @@ mod tests {
         assert_eq!(e["announce"]["reason"], "");
         assert_eq!(e["settle"]["reason"], "The operator has not announced the settlement yet.");
         assert!(e["announce"]["detail"].as_str().unwrap().contains("cannot be taken back"), "{e}");
+        // It does not promise a better price: anyone settles at the first that counts, if anybody does.
+        let detail = e["announce"]["detail"].as_str().unwrap();
+        assert!(
+            detail.contains("first price that counts") && !detail.contains("so you cannot wait for a better one"),
+            "{detail}"
+        );
+        // The window after a settlement is the vault's own, in words, not a fixed one.
+        let rules = v.rules(&m);
+        let window = e["next"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|n| n.as_str())
+            .find(|n| n.contains("reports window"))
+            .unwrap();
+        assert!(
+            window.contains(&format!("{} after it", fmt::duration(rules.max_chain_lag + rules.payment_grace)))
+                && window.contains(&format!("payment grace of {}", fmt::duration(rules.payment_grace)))
+                && !window.contains("two hours"),
+            "{window}"
+        );
         assert!(e["next"]
             .as_array()
             .unwrap()

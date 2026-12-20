@@ -526,26 +526,26 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// caller saves it. Turning one on turns `auto` on; turning the last off
     /// turns it off.
     pub fn oracle_keep_fresh(&self, feed: &AccountId, keep: bool, price: Option<u128>) -> Result<OracleConfig> {
-        let mut config = self.config.oracle.clone();
-        let key = hex::encode(feed);
-        if keep {
-            let f = self.feed(feed)?;
-            if !f.mine {
-                return Err("only the feed's poster keeps it fresh; this account is not".into());
-            }
-            let price = price.or(f.configured_price).or(f.price).ok_or("give the price to keep fresh")?;
-            if price == 0 {
-                return Err("a price is more than zero".into());
-            }
-            config.prices.insert(key, price);
-            config.auto = true;
-        } else {
-            config.prices.remove(&key);
-            if config.prices.is_empty() {
-                config.auto = false;
-            }
+        let price = self.oracle_keep_price(feed, keep, price)?;
+        Ok(keep_in(self.config.oracle.clone(), &hex::encode(feed), price))
+    }
+
+    /// What keeping `feed` fresh (`keep`) or not asks of the feed, read from LEZ: the price to keep it at
+    /// (`Some`), or none when it is no longer kept. The config is changed apart, under its lock
+    /// ([`keep_in`]), so that two changes at once both stay.
+    pub fn oracle_keep_price(&self, feed: &AccountId, keep: bool, price: Option<u128>) -> Result<Option<u128>> {
+        if !keep {
+            return Ok(None);
         }
-        Ok(config)
+        let f = self.feed(feed)?;
+        if !f.mine {
+            return Err("only the feed's poster keeps it fresh; this account is not".into());
+        }
+        let price = price.or(f.configured_price).or(f.price).ok_or("give the price to keep fresh")?;
+        if price == 0 {
+            return Err("a price is more than zero".into());
+        }
+        Ok(Some(price))
     }
 
     /// The feeds that are due to be posted again ([`Feed::due`]) and the price
@@ -654,6 +654,24 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
 fn short(a: &AccountId) -> String {
     let h = hex::encode(a);
     format!("{}…{}", &h[..8], &h[56..])
+}
+
+/// `config` with the feed `key` (hex) kept at `price`, or not kept (`None`). Turning one on turns `auto` on;
+/// turning the last off turns it off.
+pub fn keep_in(mut config: OracleConfig, key: &str, price: Option<u128>) -> OracleConfig {
+    match price {
+        Some(price) => {
+            config.prices.insert(key.to_owned(), price);
+            config.auto = true;
+        }
+        None => {
+            config.prices.remove(key);
+            if config.prices.is_empty() {
+                config.auto = false;
+            }
+        }
+    }
+    config
 }
 
 #[cfg(test)]

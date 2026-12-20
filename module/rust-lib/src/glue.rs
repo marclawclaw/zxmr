@@ -366,13 +366,13 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// why not (an oracle account whose feeds the node keeps fresh, a relayer
     /// with a stake, pending headers, a running push or an automation, a
     /// transaction being sent), `warnings` what stays behind with the old
-    /// account. `choose_account(role, account, acknowledged)` makes the change when it is
-    /// allowed (and, when it has `warnings`, only with `acknowledged`: the person saw them) and answers `{ change, roles }`, else with `refusal` as its
+    /// account. `choose_account(role, account, shown)` makes the change when it is
+    /// allowed (and, when it has `warnings`, only when `shown`, the warnings the person saw as a JSON array of sentences, is the same as now: else it is refused with the new ones) and answers `{ change, roles }`, else with `refusal` as its
     /// error; for `relayer` it sets `monero_attestation_module`'s `account`
     /// through its `configure`, the rest of its config kept.
     fn role_accounts(&self) -> String;
     fn account_change(&self, role: String, account: String) -> String;
-    fn choose_account(&self, role: String, account: String, acknowledged: bool) -> String;
+    fn choose_account(&self, role: String, account: String, shown: String) -> String;
 
     fn on_context_ready(&self, _ctx: &RustModuleContext) {}
 }
@@ -1203,9 +1203,9 @@ impl ZxmrModule for ZxmrModuleImpl {
         self.svc.account_change(role, account)
     }
 
-    fn choose_account(&self, role: String, account: String, acknowledged: bool) -> String {
+    fn choose_account(&self, role: String, account: String, shown: String) -> String {
         gate!("choose_account");
-        self.svc.choose_account(role, account, acknowledged)
+        self.svc.choose_account(role, account, shown)
     }
 
     fn operate_view(&self, request_json: String, env_json: String) -> String {

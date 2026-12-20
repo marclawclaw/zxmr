@@ -1304,7 +1304,7 @@ Item {
             view.client.backend.accountSelectJson = picked("curator", acct1)
             tryVerify(() => calls.some(c => c.m === "choose_account"), 2000)
             compare(calls.find(c => c.m === "account_change").a, ["curator", acct1])
-            compare(calls.find(c => c.m === "choose_account").a, ["curator", acct1, false])
+            compare(calls.find(c => c.m === "choose_account").a, ["curator", acct1, "[]"])
             tryVerify(() => bar.account === acct1 && bar.source === "chosen", 2000)
             tryVerify(() => !bar.dialog.visible, 2000)
             compare(view.client.selectingRole, "")
@@ -1433,8 +1433,8 @@ Item {
             compare(bar.account, acct0)
             go.clicked()
             tryVerify(() => calls.some(c => c.m === "choose_account"), 2000)
-            // "Change anyway" is the acknowledgement of the warnings that were shown.
-            compare(calls.find(c => c.m === "choose_account").a[2], true)
+            // "Change anyway" gives back the warnings that were shown, so that zxmr_module refuses if they changed.
+            compare(JSON.parse(calls.find(c => c.m === "choose_account").a[2]), [warn])
             tryVerify(() => bar.account === acct1, 2000)
         }
 

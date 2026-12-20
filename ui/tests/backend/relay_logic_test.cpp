@@ -283,15 +283,16 @@ private slots:
         const Call c = read(kZxmr, QStringLiteral("account_change"), QStringLiteral("[\"curator\", \"%1\"]").arg(account));
         QVERIFY2(c.error.isEmpty(), qPrintable(c.error));
         QCOMPARE(c.args.size(), 2);
-        // choose_account takes the person's acknowledgement of what the change leaves behind: a flag, never text.
-        const Call chosen = read(kZxmr, QStringLiteral("choose_account"), QStringLiteral("[\"curator\", \"%1\", true]").arg(account));
+        // choose_account takes what the person was shown of what the change leaves behind (the warnings, as
+        // text), never a flag: zxmr_module refuses when it is no longer what the change leaves behind.
+        const Call chosen = read(kZxmr, QStringLiteral("choose_account"), QStringLiteral("[\"curator\", \"%1\", \"[]\"]").arg(account));
         QVERIFY2(chosen.error.isEmpty(), qPrintable(chosen.error));
         QCOMPARE(chosen.args.size(), 3);
         QVERIFY(!read(kZxmr, QStringLiteral("choose_account"), QStringLiteral("[\"curator\", \"%1\"]").arg(account)).error.isEmpty());
-        QVERIFY(!read(kZxmr, QStringLiteral("choose_account"), QStringLiteral("[\"curator\", \"%1\", \"yes\"]").arg(account)).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("choose_account"), QStringLiteral("[\"curator\", \"%1\", true]").arg(account)).error.isEmpty());
         for (const QString &m : {QStringLiteral("account_change"), QStringLiteral("choose_account")}) {
             QVERIFY(!read(kZxmr, m, QStringLiteral("[\"curator\"]")).error.isEmpty());
-            QVERIFY(!read(kAtt, m, QStringLiteral("[\"curator\", \"%1\", true]").arg(account)).error.isEmpty());
+            QVERIFY(!read(kAtt, m, QStringLiteral("[\"curator\", \"%1\", \"[]\"]").arg(account)).error.isEmpty());
         }
         QVERIFY(!read(kZxmr, QStringLiteral("role_accounts"), QStringLiteral("[1]")).error.isEmpty());
     }

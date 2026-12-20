@@ -391,6 +391,58 @@ pub fn oracle_refusal(config: &Config) -> Option<String> {
     ))
 }
 
+/// What changing or clearing `role`'s account `from` (not empty) leaves behind with it, in words; `held` is what
+/// it holds, when the records could be read.
+fn left_behind(role: Role, from: &str, held: Option<Holdings>) -> Vec<String> {
+    let mut w: Vec<String> = Vec::new();
+    let who = short(from);
+    // "it" for one, "them" for several.
+    let them = |n: usize| if n == 1 { "it" } else { "them" };
+    match (role, held) {
+        (Role::Curator, Some(h)) if h.markets > 0 => w.push(format!(
+            "{} curated by {who}: {} with {who}, and only {who} can change {}. Choose {who} again to act on {}.",
+            plural(h.markets, "market is", "markets are"),
+            if h.markets == 1 { "it stays" } else { "they stay" },
+            them(h.markets),
+            them(h.markets),
+        )),
+        (Role::Operator, Some(h)) if h.vaults > 0 => w.push(format!(
+            "{} of {who} {} open: {} with {who}, and only {who} can change {}, close {} or do {} duties (your node's too). Choose {who} again to act on {}.",
+            plural(h.vaults, "vault", "vaults"),
+            if h.vaults == 1 { "is" } else { "are" },
+            if h.vaults == 1 { "it stays" } else { "they stay" },
+            them(h.vaults),
+            them(h.vaults),
+            if h.vaults == 1 { "its" } else { "their" },
+            them(h.vaults),
+        )),
+        (Role::User, Some(h)) if h.deposits + h.redemptions > 0 => {
+            let n = h.deposits + h.redemptions;
+            let mut open = Vec::new();
+            if h.deposits > 0 {
+                open.push(plural(h.deposits, "deposit request", "deposit requests"));
+            }
+            if h.redemptions > 0 {
+                open.push(plural(h.redemptions, "redemption request", "redemption requests"));
+            }
+            w.push(format!(
+                "{} of {who} {} not over: only {who} can finish {}. Choose {who} again to act on {}.",
+                open.join(" and "),
+                if n == 1 { "is" } else { "are" },
+                them(n),
+                them(n),
+            ));
+        }
+        _ => {}
+    }
+    if held.is_none() {
+        w.push(format!(
+            "What {who} holds in the bridge could not be read now: it stays with {who} and needs it to act on."
+        ));
+    }
+    w
+}
+
 /// Whether `role` may act as `to` instead of its account now, and what stays
 /// behind. `sending`: a transaction is queued or running (it signs as the
 /// account now: it is let end first). `held`: what the account now holds, when
@@ -421,51 +473,31 @@ pub fn check_change(config: &Config, role: Role, to: &str, sending: bool, held: 
         c.ok = true;
         return c;
     }
-    let who = short(&from);
-    // "it" for one, "them" for several.
-    let them = |n: usize| if n == 1 { "it" } else { "them" };
-    match (role, held) {
-        (Role::Curator, Some(h)) if h.markets > 0 => c.warnings.push(format!(
-            "{} curated by {who}: {} with {who}, and only {who} can change {}. Choose {who} again to act on {}.",
-            plural(h.markets, "market is", "markets are"),
-            if h.markets == 1 { "it stays" } else { "they stay" },
-            them(h.markets),
-            them(h.markets),
-        )),
-        (Role::Operator, Some(h)) if h.vaults > 0 => c.warnings.push(format!(
-            "{} of {who} {} open: {} with {who}, and only {who} can change {}, close {} or do {} duties (your node's too). Choose {who} again to act on {}.",
-            plural(h.vaults, "vault", "vaults"),
-            if h.vaults == 1 { "is" } else { "are" },
-            if h.vaults == 1 { "it stays" } else { "they stay" },
-            them(h.vaults),
-            them(h.vaults),
-            if h.vaults == 1 { "its" } else { "their" },
-            them(h.vaults),
-        )),
-        (Role::User, Some(h)) if h.deposits + h.redemptions > 0 => {
-            let n = h.deposits + h.redemptions;
-            let mut open = Vec::new();
-            if h.deposits > 0 {
-                open.push(plural(h.deposits, "deposit request", "deposit requests"));
-            }
-            if h.redemptions > 0 {
-                open.push(plural(h.redemptions, "redemption request", "redemption requests"));
-            }
-            c.warnings.push(format!(
-                "{} of {who} {} not over: only {who} can finish {}. Choose {who} again to act on {}.",
-                open.join(" and "),
-                if n == 1 { "is" } else { "are" },
-                them(n),
-                them(n),
-            ));
+    c.warnings = left_behind(role, &from, held);
+    c.ok = true;
+    c
+}
+
+/// Whether `role` may be left with no account, and what stays behind: as [`check_change`], to nothing. A role set
+/// to none by a save of the settings is checked as a choice of another account is.
+pub fn check_clear(config: &Config, role: Role, sending: bool, held: Option<Holdings>) -> Change {
+    let from = config.account_hex(role);
+    let mut c = Change { role: role.name().to_owned(), from: from.clone(), ..Change::default() };
+    if from.is_empty() {
+        c.refusal = "It has no account now.".to_owned();
+        return c;
+    }
+    if sending {
+        c.refusal = "A transaction is being sent as the account now: wait for it to end, then change it.".to_owned();
+        return c;
+    }
+    if role == Role::Oracle {
+        if let Some(why) = oracle_refusal(config) {
+            c.refusal = why;
+            return c;
         }
-        _ => {}
     }
-    if held.is_none() {
-        c.warnings.push(format!(
-            "What {who} holds in the bridge could not be read now: it stays with {who} and needs it to act on."
-        ));
-    }
+    c.warnings = left_behind(role, &from, held);
     c.ok = true;
     c
 }

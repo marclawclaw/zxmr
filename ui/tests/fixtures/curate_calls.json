@@ -10749,7 +10749,7 @@
             "owes": true,
             "announce": {
               "text": "Announce settlement",
-              "detail": "You say now that this vault settles what it owes in collateral, with no penalty, at a price observed more than 1 h after this. It cannot be taken back. Until it is settled the vault works as before and holders may redeem, but it can no longer be liquidated for its deadline: anyone settles it, as soon as such a price is posted, so you cannot wait for a better one. Once it is settled you keep your reserve's XMR and get the rest of the collateral back after the sweep.",
+              "detail": "You say now that this vault settles what it owes in collateral, with no penalty, at a price observed more than 1 h after this. It cannot be taken back. Until it is settled the vault works as before and holders may redeem, but it can no longer be liquidated for its deadline. Anyone may settle it at the first price that counts (one observed after that time), so you cannot count on waiting for a better one: it is settled at that price if anybody settles it first. Once it is settled you keep your reserve's XMR and get the rest of the collateral back after the sweep.",
               "reason": ""
             },
             "settle": {
@@ -10761,7 +10761,7 @@
             "next": [
               "Holders may keep redeeming from the vault until 2026-12-21 10:00 UTC; hand its obligations over, or announce its settlement.",
               "If it still owes something at its deadline, anyone may liquidate it with a penalty.",
-              "After the settlement, payouts to holders start when the reports window ends (two hours for the attestation to catch up plus the market's payment grace, longer if the attestation was behind). Until then do not move or spend the reserve: a spend reported in that time is slashed, whoever asks, unless it pays what the vault owes."
+              "After the settlement, payouts to holders start when the reports window ends: 8 h after it (2 h for the attestation to catch up plus the vault's payment grace of 6 h), later if the attestation was behind. Until then do not move or spend the reserve: a spend reported in that time is slashed, whoever asks, unless it pays what the vault owes."
             ]
           }
         }
@@ -10845,7 +10845,7 @@
             "owes": true,
             "announce": {
               "text": "Announce settlement",
-              "detail": "You say now that this vault settles what it owes in collateral, with no penalty, at a price observed more than 1 h after this. It cannot be taken back. Until it is settled the vault works as before and holders may redeem, but it can no longer be liquidated for its deadline: anyone settles it, as soon as such a price is posted, so you cannot wait for a better one. Once it is settled you keep your reserve's XMR and get the rest of the collateral back after the sweep.",
+              "detail": "You say now that this vault settles what it owes in collateral, with no penalty, at a price observed more than 1 h after this. It cannot be taken back. Until it is settled the vault works as before and holders may redeem, but it can no longer be liquidated for its deadline. Anyone may settle it at the first price that counts (one observed after that time), so you cannot count on waiting for a better one: it is settled at that price if anybody settles it first. Once it is settled you keep your reserve's XMR and get the rest of the collateral back after the sweep.",
               "reason": ""
             },
             "settle": {
@@ -10857,7 +10857,7 @@
             "next": [
               "Holders may keep redeeming from the vault until 2026-12-21 10:00 UTC; hand its obligations over, or announce its settlement.",
               "If it still owes something at its deadline, anyone may liquidate it with a penalty.",
-              "After the settlement, payouts to holders start when the reports window ends (two hours for the attestation to catch up plus the market's payment grace, longer if the attestation was behind). Until then do not move or spend the reserve: a spend reported in that time is slashed, whoever asks, unless it pays what the vault owes."
+              "After the settlement, payouts to holders start when the reports window ends: 8 h after it (2 h for the attestation to catch up plus the vault's payment grace of 6 h), later if the attestation was behind. Until then do not move or spend the reserve: a spend reported in that time is slashed, whoever asks, unless it pays what the vault owes."
             ]
           }
         }

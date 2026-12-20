@@ -61,10 +61,11 @@ their strings on the configured network. `u64`s stay numbers.
   (only the old account can redeem or send it; choose it again to act on it), or that the
   holdings could not be read. An account is accepted only if `lez_core` lists it among the
   wallet's own public accounts (no wallet open: refused, say so). `choose_account(role,
-  account, acknowledged)` makes it when `account_change` allows it (`{ change, roles }`, else
-  the refusal as the error); with warnings it refuses unless `acknowledged` is true (the
-  app sends true only after the person confirmed the warnings); `configure` takes no part in
-  moving an account that leaves something behind (it names the role and points to
+  account, shown)` makes it when `account_change` allows it (`{ change, roles }`, else
+  the refusal as the error); with warnings it refuses unless `shown` is those same warnings, a JSON
+  array of sentences (the app sends what the person was shown and confirmed; warnings that are new
+  at the click are refused with the new ones, "not what you were shown"); `configure` takes no part in
+  moving or clearing an account that leaves something behind (it names the role and points to
   `choose_account`), merges `accounts` role by role (a role not named keeps its account), and
   checks the busy rules and writes under one lock. Jobs sign as the accounts they were asked
   under (the config is pinned when a job is submitted). for
@@ -86,7 +87,16 @@ their strings on the configured network. `u64`s stay numbers.
   when starting the node: `ZXMR_MODULE_ALLOW_HOST=1 logoscore …` / `ZXMR_MODULE_ALLOW_HOST=1
   logosctl daemon start`. The module processes inherit the daemon's environment. Never set it in
   an app's own run. The wallet engine does the same with `MONERO_WALLET_CORE_ALLOW_HOST=1`. Any other
-  module, a derived caller or one that cannot be told is refused with a sentence naming it. `monero_attestation_module`
+  module, a derived caller or one that cannot be told is refused with a sentence naming it.
+  **Can another module use `zxmr_ui_backend` to pass this gate?** Not in Basecamp (read at logos-basecamp
+  `ab3e98b`, logos-capability-module `0edae0e`, and this checkout's own Basecamp log): before it lets the core
+  start an app's backend, `PluginLoader::restrictBackendToView` registers with `capability_module` that
+  `zxmr_ui_backend` may be called by `zxmr_ui` (its view) and `core` only, and the app does not open if that
+  fails. `capability_module.requestModule`, the one way a module gets a token to call another, then refuses
+  every other module (`access policy denies`), and the view reaches the backend's `callModule` over a private
+  socket whose one-time secret `view_endpoint` hands out, behind the same rule. The caveats are Logos's: a
+  module with no rule registered is open to every caller (there is none under `logoscore`/`logosctl`, where
+  the backend is not loaded), and `core` is the host's own name. `monero_attestation_module`
   (v0.3.12) has its own table of the same kind: reads are open, `configure` (the relayer's account,
   which this module sets) and the Relay and Deploy pages' sends are for `zxmr_module` and
   `zxmr_ui_backend` by name, and the host needs `MONERO_ATTESTATION_ALLOW_HOST=1` on a server
