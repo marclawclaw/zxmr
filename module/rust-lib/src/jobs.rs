@@ -407,13 +407,17 @@ mod tests {
     use super::*;
 
     fn wait_for(jobs: &Jobs, id: JobId, state: &str) -> Value {
+        wait_until(jobs, id, state, |s| s["state"] == state)
+    }
+
+    fn wait_until(jobs: &Jobs, id: JobId, what: &str, done: impl Fn(&Value) -> bool) -> Value {
         let start = Instant::now();
         loop {
             let s = jobs.status(id).unwrap();
-            if s["state"] == state {
+            if done(&s) {
                 return s;
             }
-            assert!(start.elapsed() < Duration::from_secs(10), "job {id} never became {state}: {s}");
+            assert!(start.elapsed() < Duration::from_secs(10), "job {id} never became {what}: {s}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -427,8 +431,9 @@ mod tests {
             gate.recv().map_err(|e| e.to_string())?;
             Ok(json!({ "answer": 42 }))
         });
-        let s = wait_for(&jobs, id, "running");
-        assert_eq!(s["step"], "Waiting for the gate");
+        // The job is running before it says its first step, so wait for the step itself.
+        let s = wait_until(&jobs, id, "running at its first step", |s| s["step"] == "Waiting for the gate");
+        assert_eq!(s["state"], "running");
         assert!(s["text"].as_str().unwrap().starts_with("Doing a thing: Waiting for the gate ("), "{s}");
         assert_eq!((s["result"].clone(), s["error"].clone()), (Value::Null, Value::Null));
         release.send(()).unwrap();
