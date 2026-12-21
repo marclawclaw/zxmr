@@ -374,7 +374,7 @@ program's root and a `Check` per record it read):
 | `Execute` `WithdrawCollateral` (collateral out) | 2 | — | 2 | 917 | 282,830 | 272,379 | — |
 
 `ProveDeposit` and `RegisterDepositKeyImage` are from the later build with
-private proof checks (`eee7c1b`), sent publicly, as measured for
+private proof checks (`eeb9313`), sent publicly, as measured for
 [docs/gas.md](../docs/gas.md) (3,649,408 and 3,641,060 before it). That
 document also puts `RegisterVault` at 3.04M in that build. The other rows
 are from the earlier run and were not measured again.
@@ -451,8 +451,8 @@ token in both markets.
 
 Measured with zXMR's copy of the attestation, before it moved to
 logos-monero-attestation: [the table, the run and what it
-shows](https://github.com/marclawclaw/zxmr/blob/4e20f9e/program/README.md#fraud-proof-messages), with the native-token stakes, slashing
-and burning [as they work](https://github.com/marclawclaw/zxmr/blob/4e20f9e/program/README.md#fraud-proofs-stakes-bonds-and-disputes).
+shows](https://github.com/marclawclaw/zxmr/blob/912de61/program/README.md#fraud-proof-messages), with the native-token stakes, slashing
+and burning [as they work](https://github.com/marclawclaw/zxmr/blob/912de61/program/README.md#fraud-proofs-stakes-bonds-and-disputes).
 logos-monero-attestation's `attestation_smoke fraud` runs the same messages.
 
 ### Cycles of the Monero checks (`cycles/`)

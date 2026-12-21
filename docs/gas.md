@@ -127,7 +127,7 @@ challengers bisect it to a loop end and to the convicting hash chunk, and L,
 the claimant, answers each privately: it wins the first and is slashed by
 its own verdict in the second), and the main smoke run with
 `ZXMR_PRIVATE` set (the deposit's two proofs sent privately, the zXMR
-minted), both at zXMR 4e20f9e. The attestation program and its private-step
+minted), both at zXMR 912de61. The attestation program and its private-step
 run have since moved to [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation)
 (`attestation_smoke private-step`), unchanged but for the config hash's
 domain tag.
