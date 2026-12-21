@@ -123,7 +123,7 @@ Page {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             lineHeight: 1.2
-            text: qsTr("1. Open the LEZ Wallet app and open (or create) your wallet, with a public account.\n"
+            text: qsTr("1. Open the LEZ App and open (or create) your wallet, with a public account.\n"
                        + "2. Below, choose the Monero network and enter the bridge's program id: whoever runs the bridge gives it to you. Running your own test network? See Advanced.\n"
                        + "3. Save, then select the account each role acts as, at the top of its pages (Use, Operate, Curate, Relay).")
         }
@@ -285,7 +285,7 @@ Page {
         objectName: "lezWalletCard"
         Layout.maximumWidth: 760
         title: qsTr("Your LEZ wallet")
-        subtitle: qsTr("zXMR signs your deposits and redemptions with the wallet unlocked in the LEZ Wallet app, for the account each role selects on its page. Unlock it there (\"I already have a wallet\", then its config and storage files). This app never holds its keys.")
+        subtitle: qsTr("zXMR signs your deposits and redemptions with the wallet unlocked in the LEZ App, for the account each role selects on its page. Unlock it there (\"I already have a wallet\", then its config and storage files). This app never holds its keys.")
     }
 
     LogosNotice {

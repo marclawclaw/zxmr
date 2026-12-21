@@ -4,9 +4,9 @@
 #include <QString>
 #include <QVariantList>
 
-// Opening the LEZ Wallet app from zXMR, and noticing that the wallet in it was unlocked. zXMR
+// Opening the LEZ App from zXMR, and noticing that the wallet in it was unlocked. zXMR
 // never opens the LEZ wallet itself and never holds its password: the person unlocks it in the
-// LEZ Wallet app, which Basecamp brings forward on zXMR's request (the shell's
+// LEZ App, which Basecamp brings forward on zXMR's request (the shell's
 // `basecamp.apps.launch` intent, `{ "app": <name> }`, which zXMR's metadata declares in `uses`).
 // Qt Core alone: tests/backend/open_logic_test.cpp.
 namespace zxmropen {

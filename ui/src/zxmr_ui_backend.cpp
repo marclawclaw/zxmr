@@ -944,7 +944,7 @@ void ZxmrUiBackend::askSync()
         Timeout(kLezProbeMs));
 }
 
-// ── The LEZ Wallet app ───────────────────────────────────────────────────
+// ── The LEZ App ───────────────────────────────────────────────────
 
 void ZxmrUiBackend::openLezWallet()
 {

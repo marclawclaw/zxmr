@@ -577,7 +577,7 @@ fn cancel_line(auto_job: bool) -> &'static str {
 
 /// What `autoRelay` says it is doing (`push_status.autoRelay`, monero_attestation_module v0.3.11), in words.
 /// Never that the node pushes when it does not: each waiting `why` says what it waits for and where to
-/// go about it (`action`: `stakes`, `settings`, `account` for the account bar above, `wallet` for the LEZ Wallet app).
+/// go about it (`action`: `stakes`, `settings`, `account` for the account bar above, `wallet` for the LEZ App).
 fn auto_text(env: &Value) -> Value {
     let a = &env["autoRelay"];
     let enabled = a["enabled"].as_bool().or_else(|| env["enabled"].as_bool()).unwrap_or(false);
@@ -630,7 +630,7 @@ fn auto_text(env: &Value) -> Value {
                 "stakes",
             ),
             "wallet_closed" => say(
-                "Your LEZ wallet is closed, so your node cannot sign. Unlock it in the LEZ Wallet app; your node goes on by itself.".into(),
+                "Your LEZ wallet is closed, so your node cannot sign. Unlock it in the LEZ App; your node goes on by itself.".into(),
                 "wait",
                 "wallet",
             ),

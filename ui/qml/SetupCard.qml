@@ -12,7 +12,7 @@ import "Zxmr.js" as Z
 // `wallet_closed`; ZxmrClient `setup` and `attestationNeeds`). No LEZ wallet
 // open is its own state: nothing on LEZ can be read until the person opens it.
 // With the LEZ wallet locked, the card does not ask for its password: zXMR never holds it. It
-// opens the LEZ Wallet app (Basecamp brings it forward), where the person unlocks the wallet, and
+// opens the LEZ App (Basecamp brings it forward), where the person unlocks the wallet, and
 // notices by itself (the backend reads whether the wallet is unlocked while the card shows);
 // Check again is the fallback. A read in progress is said under the buttons (ReadingLine).
 // "Initialized" is said "started" here and on the Deploy page.
@@ -50,7 +50,7 @@ Card {
         wrapMode: Text.Wrap
         color: Theme.palette.textSecondary
         text: card.walletClosed
-              ? qsTr("Your LEZ wallet is locked. Unlock it in the LEZ Wallet app: zXMR reads LEZ through it.")
+              ? qsTr("Your LEZ wallet is locked. Unlock it in the LEZ App: zXMR reads LEZ through it.")
               : card.code === "not_initialized"
               ? qsTr("The %1 chosen in Settings is deployed on this network, but not started. Start it from Settings, under Advanced, or choose one that is.").arg(card.what)
               : qsTr("The %1 chosen in Settings isn't deployed on this network (a fresh network, or a program of an older one). Deploy and start it from Settings, under Advanced, or choose the right one.").arg(card.what)
@@ -72,7 +72,7 @@ Card {
             visible: card.walletClosed
             variant: LogosButton.Variant.Primary
             compact: true
-            text: card.client && card.client.openLez && card.client.openLez.state === "asking" ? qsTr("Opening…") : qsTr("Open LEZ Wallet")
+            text: card.client && card.client.openLez && card.client.openLez.state === "asking" ? qsTr("Opening…") : qsTr("Open LEZ App")
             enabled: !(card.client && card.client.openLez && card.client.openLez.state === "asking")
             onClicked: card.client.openLezWallet()
         }

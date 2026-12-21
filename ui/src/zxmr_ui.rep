@@ -6,7 +6,7 @@
 // reach itself.
 //
 // No wallet password crosses here: the wallet apps ask for it, in their own sheets (zXMR never
-// opens the LEZ wallet: the LEZ Wallet app does). The transaction
+// opens the LEZ wallet: the LEZ App does). The transaction
 // key monero.wallet.tx_key answers stays in this backend, which hands it to zxmr_module's
 // prove_deposit; it is never a PROP. Everything crosses as a JSON string; "" is "nothing yet".
 class ZxmrUi
@@ -69,7 +69,7 @@ class ZxmrUi
     // "Waiting for LEZ to answer (12 s)", or what failed and why); "" while idle.
     PROP(QString readingJson="" READONLY)
 
-    // Opening the LEZ Wallet app, where the person unlocks the wallet (zXMR never does, and never
+    // Opening the LEZ App, where the person unlocks the wallet (zXMR never does, and never
     // sees its password): { state: "asking" | "ok" | "failed", error }.
     PROP(QString openLezJson="" READONLY)
     // Whether the LEZ wallet is unlocked, read every few seconds while watchLezWallet(true).
@@ -90,7 +90,7 @@ class ZxmrUi
     // Forget a flow that has ended (not one waiting on the person or a call).
     SLOT(void dismissPay())
 
-    // Ask Basecamp to bring the LEZ Wallet app forward (the shell's basecamp.apps.launch intent).
+    // Ask Basecamp to bring the LEZ App forward (the shell's basecamp.apps.launch intent).
     SLOT(void openLezWallet())
     // Read whether the LEZ wallet is unlocked every few seconds (lezWalletOpen) while `on`.
     SLOT(void watchLezWallet(bool on))

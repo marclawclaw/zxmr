@@ -227,7 +227,7 @@ QtObject {
     readonly property string readingText: reading && reading.text ? reading.text : ""
     readonly property string readingState: reading && reading.state ? reading.state : "idle"
 
-    // The LEZ Wallet app, where the person unlocks the wallet (open_logic.h): the request's answer
+    // The LEZ App, where the person unlocks the wallet (open_logic.h): the request's answer
     // { state: "asking" | "ok" | "failed", error }, and whether the wallet is unlocked now, which
     // the backend reads every few seconds while the setup card watches (watchLezWallet).
     readonly property var openLez: Z.parseOr(backend && backendReady ? backend.openLezJson : "", null)
@@ -464,7 +464,7 @@ QtObject {
     }
     function dismissVault() { if (backend && backendReady) backend.dismissVault() }
 
-    // The LEZ wallet is unlocked in the LEZ Wallet app, never here: zXMR asks Basecamp to bring
+    // The LEZ wallet is unlocked in the LEZ App, never here: zXMR asks Basecamp to bring
     // that app forward, and watches for the wallet to be unlocked.
     function openLezWallet() {
         if (!backend || !backendReady) return false

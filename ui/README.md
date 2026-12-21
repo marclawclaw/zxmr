@@ -29,7 +29,7 @@ pages) and the attestation program `monero_attestation_module` relays to and
 reads (its config, shared with other apps that read Monero through it; its
 relaying account is kept, or none), the Monero node of
 the chosen network (`monero_node_module`'s, shared too) and where the LEZ
-wallet that signs is opened (the LEZ Wallet app); with no `zxmr_module`
+wallet that signs is opened (the LEZ App); with no `zxmr_module`
 config stored the app opens there.
 
 ## The account of each role
@@ -203,7 +203,7 @@ The view reads the backend's state as JSON PROPs (`payJson`, `addressJson`,
 
 The sixth intent in `uses` is not the wallet's: `basecamp.apps.launch`, which the shell itself
 provides (no chooser, no consent: it is navigation), brings an app forward by its name. zXMR raises
-it for the LEZ Wallet app (`lez_wallet_ui`), where the person unlocks the
+it for the LEZ App (`lez_wallet_ui`), where the person unlocks the
 LEZ wallet: see the setup card below. It exists in Basecamp since its `basecamp://` links
 (2fabc3c, September 2026); the Basecamp `nix run` builds (a1a7fca, December 2026) has it.
 
@@ -569,7 +569,7 @@ instruction it names.
 | Relay · Disputes | A line saying the node always checks every pending header (the module's `autoWatch`, which the view switches on whenever an attestation is configured: checking costs nothing, only a challenge posts a bond, and a person starts each one); the headers the module finds forged, each with who pushed it, its window, hashes under Technical details, and Challenge (greyed out with why and a Go to Stakes link when the account's balance is short of the bond); ongoing disputes (Your move / Their move with a deadline, a captioned bar, rounds and the last move under Technical details); past outcomes in words; Answer disputes automatically (mirrored from Stakes), and on a dispute that awaits your move, with the switch off, the deadline, what the move does and a primary **Respond** (confirmation, then one transaction); "Nothing to dispute" on a test attestation | `suspicious_headers("")`, `disputes()`, `awaiting()`, `respond("", claim, challenger)`, `set_auto_defend(enabled)`, `challenge("", claim)` (v0.3.0), `configure` (autoWatch); `zxmr_module`: `headers_answers` | relayers |
 | Relay · Stakes | What this account can do ("Ready to push headers" / "Ready to challenge", or what is missing: "Stake 3.2 LGO to push headers"), its account under Technical details; the relayer stake: held (staked, leaving, lost), free to withdraw, headers pushed, the wait before withdrawing, **Answer disputes automatically** (the switch's home: off by default, turning it on asks first), Stake, Unstake, Withdraw (greyed out, each with its reason, or one reason above them when all three wait for the same); an attention line on top while a dispute awaits your move and the switch is off; challenging: the bond per challenge (posted with each challenge from the balance, never deposited beforehand), the balance, what it covers, what open disputes hold; an empty state on a test attestation | `relayer("", "")`, `stake()`, `unstake()`, `withdraw()`, `disputes()`, `awaiting()`, `set_auto_defend(enabled)`; `lez_core.get_balance`; `zxmr_module`: `headers_answers` | |
 | Relay · Oracle (**testnet only**) | a plain "Testnet only" banner (a typed-in price is not a market price; a market that holds value needs a real oracle); **every feed** of the price-feed program: pair (XMR / quote token, compared by the token's account, never its symbol; the poster's short id told apart where two feeds look alike), price per XMR, age, status (stale or no price in colour; fresh in words), the markets that use it (cards on a phone); **Create a feed** (the quote chosen with a TokenField); an editable price with **Post price** behind a confirmation and a **Keep fresh automatically** switch, for each feed this account posts (another's has none); with no feed program deployed, a card that says so and opens Settings · Deploy | `zxmr_module`: `oracle_status()`, `token_info(token)`, `feed_create(quote)`, `feed_post(feed, price)`, `oracle_keep_fresh(feed, price)`, `oracle_stop_keeping(feed)` (its own group on the allow-list, and `OraclePage.qml`, so it can become an app of its own) | any price that is not typed in |
-| The account bar (every role) | which account the role acts as, and **Select account** (**Change** once one is chosen): the LEZ wallet's public accounts are listed here (read, nothing signed; no wallet window opens, the wallet's wording is kept for when one does), none preselected; what the pick would do is asked of the module (refused with why, or allowed with what stays behind) before anything changes. With no wallet open: a notice pointing to the LEZ Wallet app | backend `selectAccount`, `pickAccount`, `cancelAccountSelect`; `zxmr_module`: `role_accounts`, `account_change`, `choose_account` | — |
+| The account bar (every role) | which account the role acts as, and **Select account** (**Change** once one is chosen): the LEZ wallet's public accounts are listed here (read, nothing signed; no wallet window opens, the wallet's wording is kept for when one does), none preselected; what the pick would do is asked of the module (refused with why, or allowed with what stays behind) before anything changes. With no wallet open: a notice pointing to the LEZ App | backend `selectAccount`, `pickAccount`, `cancelAccountSelect`; `zxmr_module`: `role_accounts`, `account_change`, `choose_account` | — |
 | Settings | what every role shares, in titled groups: **Monero** (the network as a list of choices, the Monero node), **Bridge** (its program, the attestation program), **Advanced** (folded: the bridge's state account, a devnet's own build ids, Deploy). Save is greyed out, with "Nothing has changed.", until something changes (first run: a short numbered path and "Save and continue"). Not the account | `get_config`, `configure`; `monero_attestation_module`'s `get_config`, `configure` | — |
 | Settings · Deploy | the five programs (zxmr, attestation, token, ata, feed) on the LEZ network the wallet is connected to: state in words (a coloured word only when it failed), the id under Technical details, whether it is the reviewed build, Deploy, Use in Settings, Start (the bridge, the attestation from a checkpoint with a proof-of-work mode; `initialize` in the module); one primary per row (the next step), each button greyed out with its reason | `deploy_status` (read every 2.5 s while an upload runs), `deploy(program, folder/<program>.bin)`, `initialize("", "")`, `configure` (the ids of what was deployed, and a devnet's own image id); `monero_attestation_module.initialize(checkpoint, pow)` | per-segment progress (`lez_core` uploads in one call: the segments and the elapsed time are shown) |
 
@@ -579,16 +579,16 @@ A program that is not there yet is a state to set up, not an error. When
 attestation; the codes are zxmr_module's, `absent_code`), the app shows a
 neutral card (`SetupCard.qml`) in place of the red banner: the program Settings
 names (short), *Deploy and start* (primary) and *Open Settings*, or, with the LEZ wallet
-locked, "Your LEZ wallet is locked. Unlock it in the LEZ Wallet app: zXMR reads LEZ through it.",
-*Open LEZ Wallet* (primary) and *Check again*. **zXMR never opens the LEZ wallet and never asks for
+locked, "Your LEZ wallet is locked. Unlock it in the LEZ App: zXMR reads LEZ through it.",
+*Open LEZ App* (primary) and *Check again*. **zXMR never opens the LEZ wallet and never asks for
 its password**: no code path of the app reaches `lez_core`'s `open` or `create_new` (not on
 `callModule`'s allow-list, and the backend makes no such call), so there is no password field.
-*Open LEZ Wallet* asks Basecamp to bring the app forward with the shell's `basecamp.apps.launch`
+*Open LEZ App* asks Basecamp to bring the app forward with the shell's `basecamp.apps.launch`
 intent (`{ "app": "lez_wallet_ui" }`; declared in `metadata.json`'s `uses`, raised by the backend
 like the Monero wallet's intents: `openLezWallet`, `src/open_logic.*`, answer in `openLezJson`).
 Basecamp answers `ok` whether or not the app exists (by design, so an app cannot probe what is
 installed), so a refusal (`not_declared`, `unavailable`, `timeout`) is the only failure the card
-can say: "…Open LEZ Wallet in the sidebar." While the card shows, the backend reads
+can say: "…Open LEZ App in the sidebar." While the card shows, the backend reads
 `lez_core.list_accounts` every 3 s (`watchLezWallet`, `lezWalletOpen`: an empty list is a locked
 wallet), and the client reads LEZ again by itself once the wallet is unlocked; *Check again* is the
 fallback. The
@@ -697,7 +697,7 @@ and never says the node pushes when it does not:
 | `relaying` | a batch at a time, N still to go (and that a cancelled catch-up goes a batch every ~20 s until the switch is cycled) | none |
 | `catching_up` | Catching up on its own, with the push's progress and time left below | Cancel |
 | `waiting` · `not_staked` / `stake_not_active` | Waiting for your stake / your stake is not active | Go to Stakes |
-| `waiting` · `wallet_closed` | your LEZ wallet is closed, so the node cannot sign | Open the LEZ Wallet app |
+| `waiting` · `wallet_closed` | your LEZ wallet is closed, so the node cannot sign | Open the LEZ App |
 | `waiting` · `node_unreachable` / `no_attestation` / `program_refused` | the Monero node cannot be reached / no attestation / the program failed its check | Open Settings |
 | `waiting` · `no_account` | no account to push as | the account bar at the top of the page |
 | `waiting` · `attestation_unreadable` / `manual_push` | the attestation cannot be read now / a push you started runs | none: it goes on by itself |
@@ -788,7 +788,7 @@ needs: `monero_attestation_module` (logos-monero-attestation v0.3.7, a
 `monero_node_module`, whose flake does not publish its dependencies). It also
 opens two wallet apps beside it:
 
-- the **LEZ Wallet** app (logos-execution-zone-wallet-ui 1.4.1, built on
+- the **LEZ App** (logos-execution-zone-wallet-ui 1.5.0, built on
   `zxmr_module`'s `lez_core`): `zxmr_module` signs through `lez_core`, which
   signs with the wallet that app opens;
 - the **Monero Wallet** app (marclawclaw/logos-monero-wallet-ui, branch
@@ -809,7 +809,7 @@ With a LEZ sequencer, the bridge deployed and a regtest monerod (as
 `tools/demo-up.sh` runs them; its `run/demo.json` has every value below), in
 `nix run ./ui`:
 
-1. **LEZ Wallet** tab: *Set up your wallet*, *I already have a wallet*, then
+1. **LEZ App** tab: *Set up your wallet*, *I already have a wallet*, then
    the devnet wallet's storage file (`run/lez-wallet/storage.json`) and
    config file (`run/lez-wallet/wallet_config.json`, which names the
    sequencer), password empty; *Open Wallet*. Use a copy: the app saves to
@@ -843,7 +843,7 @@ With a LEZ sequencer, the bridge deployed and a regtest monerod (as
    address* for a redemption (the address lands in zXMR's field).
 
 A second Basecamp beside one on the display: offscreen, with its own data
-dir, inspector port and config dir (the LEZ Wallet app keeps its last wallet
+dir, inspector port and config dir (the LEZ App keeps its last wallet
 in QSettings, `~/.config/Logos/ExecutionZoneWalletUI.conf`, shared by every
 instance otherwise):
 

@@ -196,7 +196,7 @@ Item {
         rightActions: [
             LogosButton {
                 objectName: "selectOpenWallet"
-                text: qsTr("Open the LEZ Wallet app")
+                text: qsTr("Open the LEZ App")
                 visible: root.pick !== null && root.pick.state === "failed"
                 onClicked: root.client.openLezWallet()
             },

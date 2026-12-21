@@ -144,10 +144,10 @@ QJsonObject choosing(const QString &role, const QString &network, const QVariant
     } else if (rows.isEmpty()) {
         // lez_core answers an empty list while no wallet is unlocked.
         out.insert(QStringLiteral("state"), QStringLiteral("failed"));
-        out.insert(QStringLiteral("error"), QStringLiteral("The LEZ wallet is locked or has no account: unlock it in the LEZ Wallet app, then select again."));
+        out.insert(QStringLiteral("error"), QStringLiteral("The LEZ wallet is locked or has no account: unlock it in the LEZ App, then select again."));
     } else if (a.value(QStringLiteral("accounts")).toArray().isEmpty()) {
         out.insert(QStringLiteral("state"), QStringLiteral("failed"));
-        out.insert(QStringLiteral("error"), QStringLiteral("The LEZ wallet has no public account: make one in the LEZ Wallet app, then select again."));
+        out.insert(QStringLiteral("error"), QStringLiteral("The LEZ wallet has no public account: make one in the LEZ App, then select again."));
     } else {
         out.insert(QStringLiteral("state"), QStringLiteral("choosing"));
         out.insert(QStringLiteral("error"), QString());

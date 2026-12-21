@@ -75,7 +75,7 @@ private slots:
     void an_empty_or_unreadable_wallet_says_what_to_do() {
         const QJsonObject locked = choosing(QStringLiteral("curator"), QStringLiteral("regtest"), {}, false, QString());
         QCOMPARE(locked.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
-        QVERIFY(locked.value(QStringLiteral("error")).toString().contains(QStringLiteral("unlock it in the LEZ Wallet app")));
+        QVERIFY(locked.value(QStringLiteral("error")).toString().contains(QStringLiteral("unlock it in the LEZ App")));
         const QJsonObject onlyPrivate = choosing(QStringLiteral("curator"), QStringLiteral("regtest"), {row(kA, false)}, false, QString());
         QCOMPARE(onlyPrivate.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
         QVERIFY(onlyPrivate.value(QStringLiteral("error")).toString().contains(QStringLiteral("no public account")));

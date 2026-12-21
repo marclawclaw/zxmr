@@ -22,7 +22,7 @@ Basecamp loads the modules the app already needs, with four additions:
 | `monerod --regtest --offline --fixed-difficulty 1` | `monerod_module`, network `regtest` |
 | `demo-mine.sh`, the mining `curl` | `zxmr_devnet_module` timer over `monero_node_module.generateblocks` |
 | `sequencer_service` (standalone) process | `lez_core.setup_sequencer` / `start_sequencer` |
-| the `wallet` CLI, wallet config edited in Python | the `lez_core` wallet the LEZ Wallet app opens; the devnet module writes the config |
+| the `wallet` CLI, wallet config edited in Python | the `lez_core` wallet the LEZ App opens; the devnet module writes the config |
 | `zxmr_smoke setup`: deploy, `Initialize`, `CreateToken` | `lez_core` deploy; `initialize` and `create_token` calls on the modules |
 | `lez-build.sh`: LEZ, four guests, smoke, 35 min | CI builds the binaries once, reproducibly; the devnet module carries them |
 | logosctl daemon, `demo.json` | Basecamp; the devnet module's `status()` |
@@ -94,7 +94,7 @@ with `standalone`, from a `core_ffi` that forwards it.
   one write-once segment per 96 KiB, immutable: `deploy()` of
   `program/smoke/src/main.rs`. The caller first makes the header and segment
   accounts with `create_account_public`; the payer must be funded.
-- The LEZ Wallet app (`lez_wallet_ui` 1.4.1) has no deploy and no sequencer
+- The LEZ App (`lez_wallet_ui` 1.5.0) has no deploy and no sequencer
   control. It offers a "Local sequencer" network, which the devnet wallet
   picks, and a shared devnet the same bring-up could target later.
 - Sizes: the bridge is 18 segments, the attestation 14 (`program/README.md`),

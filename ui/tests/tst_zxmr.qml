@@ -980,7 +980,7 @@ Item {
             tryVerify(() => !card.visible, 2000)
         }
 
-        // The wallet is locked: the card points to the LEZ Wallet app, where the person unlocks it.
+        // The wallet is locked: the card points to the LEZ App, where the person unlocks it.
         // zXMR never asks for the wallet's password.
         function locked(fixtureChanges) {
             const f = top.loadFixture()
@@ -999,7 +999,7 @@ Item {
             const { view, card } = locked()
             verify(!findChild(view, "errorNotice").visible)
             compare(card.title, "Your LEZ wallet is locked")
-            compare(findChild(card, "setupMessage").text, "Your LEZ wallet is locked. Unlock it in the LEZ Wallet app: zXMR reads LEZ through it.")
+            compare(findChild(card, "setupMessage").text, "Your LEZ wallet is locked. Unlock it in the LEZ App: zXMR reads LEZ through it.")
             verify(!findChild(card, "setupSettings").visible)
             verify(!findChild(card, "setupDeploy").visible)
             // Check again reads once more, with the wallet open now.
@@ -1019,7 +1019,7 @@ Item {
             verify(findChild(card, "setupUnlock") === null)
             const open = findChild(card, "setupOpenLez")
             verify(open.visible)
-            compare(open.text, "Open LEZ Wallet")
+            compare(open.text, "Open LEZ App")
             verify(open.enabled)
             verify(findChild(card, "setupOpenError") !== null && !findChild(card, "setupOpenError").visible)
             mouseClick(open)
@@ -1028,16 +1028,16 @@ Item {
             compare(open.text, "Opening…")
             verify(!open.enabled)
             view.client.backend.openLezJson = JSON.stringify({ state: "ok", error: "" })
-            compare(open.text, "Open LEZ Wallet")
+            compare(open.text, "Open LEZ App")
             verify(!findChild(card, "setupOpenError").visible)
         }
 
         function test_locked_card_says_when_basecamp_did_not_open_the_app() {
             const { view, card } = locked()
-            view.client.backend.openLezJson = JSON.stringify({ state: "failed", error: "Basecamp did not answer in time. Open LEZ Wallet in the sidebar." })
+            view.client.backend.openLezJson = JSON.stringify({ state: "failed", error: "Basecamp did not answer in time. Open LEZ App in the sidebar." })
             const why = findChild(card, "setupOpenError")
             verify(why.visible)
-            compare(why.text, "Basecamp did not answer in time. Open LEZ Wallet in the sidebar.")
+            compare(why.text, "Basecamp did not answer in time. Open LEZ App in the sidebar.")
             // Try again is possible.
             verify(findChild(card, "setupOpenLez").enabled)
         }
@@ -1449,10 +1449,10 @@ Item {
             bar.selectButton.clicked()
             tryVerify(() => bar.dialog.opened, 2000)
             view.client.backend.accountSelectJson = JSON.stringify({ role: "operator", state: "failed", accounts: [],
-                error: "The LEZ wallet is locked or has no account: unlock it in the LEZ Wallet app, then select again." })
+                error: "The LEZ wallet is locked or has no account: unlock it in the LEZ App, then select again." })
             const notice = inOverlay("selectFailed")
             tryVerify(() => notice.visible, 2000)
-            verify(notice.message.indexOf("unlock it in the LEZ Wallet app") >= 0)
+            verify(notice.message.indexOf("unlock it in the LEZ App") >= 0)
             compare(bar.dialog.list.count, 0)
             inOverlay("selectOpenWallet").clicked()
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.openLezWallet"), 2000)
@@ -2301,7 +2301,7 @@ Item {
         // Each thing automatic pushing can wait for, or fail on, in plain words with the way out where there is one.
         function test_automatic_pushing_data() {
             return [
-                { tag: "wallet", why: "wallet_closed", starts: "Your LEZ wallet is closed", link: "Open the LEZ Wallet app ›" },
+                { tag: "wallet", why: "wallet_closed", starts: "Your LEZ wallet is closed", link: "Open the LEZ App ›" },
                 { tag: "node", why: "node_unreachable", starts: "Your node cannot reach the Monero node", link: "Open Settings ›" },
                 { tag: "account", why: "no_account", starts: "No account to push as: select one at the top of this page.", link: "" },
                 { tag: "program", why: "program_refused", starts: "The attestation program failed its check", link: "Open Settings ›" },

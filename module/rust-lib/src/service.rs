@@ -1176,12 +1176,15 @@ impl<B: Backends> Service<B> {
             Ok(list) if list.iter().any(|a| a.eq_ignore_ascii_case(&change.to)) => {}
             Ok(list) if list.is_empty() => refuse(
                 change,
-                "The LEZ wallet lists no accounts: open and unlock it (the LEZ Wallet app), then choose one of its accounts.".to_owned(),
+                "The LEZ wallet lists no accounts: open and unlock it (the LEZ App), then choose one of its accounts."
+                    .to_owned(),
             ),
             Ok(_) => refuse(change, "That is not one of the LEZ wallet's accounts: choose one it lists.".to_owned()),
             Err(e) => refuse(
                 change,
-                format!("The LEZ wallet's accounts could not be read, so it is not known that this one is its own: {e}"),
+                format!(
+                    "The LEZ wallet's accounts could not be read, so it is not known that this one is its own: {e}"
+                ),
             ),
         }
     }

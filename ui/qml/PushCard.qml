@@ -354,7 +354,7 @@ Card {
                 objectName: "autoRelayLink"
                 visible: card.client.autoRelay && card.autoText !== null && ["stakes", "settings", "wallet"].indexOf(card.autoText.action) >= 0
                 text: !card.autoText ? "" : card.autoText.action === "stakes" ? qsTr("Go to Stakes ›")
-                      : card.autoText.action === "settings" ? qsTr("Open Settings ›") : qsTr("Open the LEZ Wallet app ›")
+                      : card.autoText.action === "settings" ? qsTr("Open Settings ›") : qsTr("Open the LEZ App ›")
                 onActivated: card.autoText.action === "stakes" ? card.stakesRequested()
                            : card.autoText.action === "settings" ? card.settingsRequested() : card.client.openLezWallet()
             }

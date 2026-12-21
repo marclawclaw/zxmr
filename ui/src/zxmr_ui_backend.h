@@ -121,7 +121,7 @@ private:
     qint64 m_syncAt = 0;
     quint64 m_readingSeq = 0;
 
-    // Whether the LEZ wallet is unlocked (the person does that in the LEZ Wallet app).
+    // Whether the LEZ wallet is unlocked (the person does that in the LEZ App).
     QTimer *m_watch = nullptr;
     void probeLezWallet();
 

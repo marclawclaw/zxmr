@@ -1,4 +1,4 @@
-// Opening the LEZ Wallet app from zXMR (src/open_logic.h): the request, its answers in words, and
+// Opening the LEZ App from zXMR (src/open_logic.h): the request, its answers in words, and
 // whether the wallet was unlocked.
 #include <QtTest>
 
@@ -26,10 +26,10 @@ private slots:
                                     QStringLiteral("cancelled"), QStringLiteral("failed"), QString()}) {
             const QJsonObject r = answered(false, code);
             QCOMPARE(r.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
-            QVERIFY2(r.value(QStringLiteral("error")).toString().contains(QStringLiteral("LEZ Wallet")), qPrintable(code));
+            QVERIFY2(r.value(QStringLiteral("error")).toString().contains(QStringLiteral("LEZ App")), qPrintable(code));
         }
         QVERIFY(answered(false, QStringLiteral("unavailable")).value(QStringLiteral("error")).toString().endsWith(
-            QStringLiteral("Open LEZ Wallet in the sidebar.")));
+            QStringLiteral("Open LEZ App in the sidebar.")));
         // An unknown code is named, so a report says what happened.
         QVERIFY(answered(false, QStringLiteral("bad_request")).value(QStringLiteral("error")).toString().contains(QStringLiteral("bad_request")));
     }

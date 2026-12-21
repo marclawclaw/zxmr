@@ -345,7 +345,7 @@ Page {
         }
         readonly property string createReason: !page.client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.")
             : !page.client.hasRole("oracle") ? page.client.roleReason("oracle")
-            : page.client.setup === "wallet_closed" ? qsTr("Unlock your LEZ wallet in the LEZ Wallet app first: it signs the feed.")
+            : page.client.setup === "wallet_closed" ? qsTr("Unlock your LEZ wallet in the LEZ App first: it signs the feed.")
             : page.unread ? qsTr("Reading the feeds…")
             : page.noProgram ? qsTr("No price-feed program is deployed: deploy it on the Deploy page first.")
             : quote.problem !== "" ? quote.problem

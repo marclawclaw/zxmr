@@ -2093,7 +2093,7 @@
       "answer": {
         "action": "wallet",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
-        "line": "Your LEZ wallet is closed, so your node cannot sign. Unlock it in the LEZ Wallet app; your node goes on by itself.",
+        "line": "Your LEZ wallet is closed, so your node cannot sign. Unlock it in the LEZ App; your node goes on by itself.",
         "tone": "wait"
       },
       "args": [
