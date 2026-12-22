@@ -18,7 +18,8 @@
 //!
 //! The program has no "rejected" or "pending registration" state, and a proposal cannot be refused by the
 //! operator; the curator's own `cancel_change` drops a proposal (an expired one too), `remove_operator`
-//! removes at once, and `lower_cap` lowers a cap at once. An approval may be proposed before the operator
+//! removes at once. An approval is yes or no: what its vault may owe is the market's `max_per_operator`, the
+//! same for each, and the curator lowers that at once (`lower_max_per_operator`). An approval may be proposed before the operator
 //! registers a vault (`execute` inserts it whatever the vaults are), so a row may have no vault yet.
 //!
 //! A proposal is executable from `executable_at` and until `executable_at + timelock`, both included
@@ -171,26 +172,11 @@ fn vault_info(records: &Records, v: &Vault, market: &Market, env: &Env) -> Vault
     }
 }
 
-/// What approving an operator sends as its cap, and how a row says it. Until the program's approval has no cap
-/// of its own, the curator types none: it is what the vault's collateral covers at the secure ratio, in XMR
-/// without a group separator, or the cap of the proposal that expired. `None` without either (no price).
-struct Cover {
-    cap: String,
-    /// "Its collateral covers up to 8.89 XMR".
-    text: String,
-}
-
-fn approval_cap(vault: Option<&Vault>, market: &Market, env: &Env, earlier: Option<u64>) -> Option<Cover> {
-    if let Some(s) = vault.and_then(|v| waiting::secured(v, market, env)).filter(|s| *s > 0) {
-        return Some(Cover {
-            cap: fmt::xmr(s, 4).replace(',', ""),
-            text: format!("Its collateral covers up to {} XMR", fmt::xmr(s, 2)),
-        });
-    }
-    earlier.map(|c| Cover {
-        cap: fmt::xmr(u128::from(c), 12).replace(',', ""),
-        text: format!("It was proposed with a limit of {} XMR", fmt::xmr(u128::from(c), 4)),
-    })
+/// What the vault's collateral covers, as a row says it of a vault waiting for approval: "Its collateral covers
+/// up to 8.89 XMR"; `None` without a price. Approving sends no cap: this is for the curator to see.
+fn covers_text(vault: Option<&Vault>, market: &Market, env: &Env) -> Option<String> {
+    let s = vault.and_then(|v| waiting::secured(v, market, env)).filter(|s| *s > 0)?;
+    Some(format!("Its collateral covers up to {} XMR", fmt::xmr(s, 2)))
 }
 
 /// "in 7 min" for a time ahead, rounded up to the second so that a time not yet come never reads "in 0 s".
@@ -202,11 +188,15 @@ fn ahead(when: u64, now: u64) -> String {
 }
 
 /// The most an approved operator's vault may owe, as a row says it: what its collateral covers at the secure
-/// ratio, held to the approval's cap. When the program's approval has no cap of its own, this is what the
-/// collateral covers, held to the market's own limit; this is the one place to change then.
-fn effective_limit(vault: Option<&Vault>, approved_cap: u64, market: &Market, env: &Env) -> u64 {
+/// ratio, held to the market's cap per operator (`max_per_operator`, the same for each).
+fn effective_limit(vault: Option<&Vault>, market: &Market, env: &Env) -> u64 {
+    let cap = market.params.max_per_operator;
     let covers = vault.and_then(|v| waiting::secured(v, market, env)).and_then(|c| u64::try_from(c).ok());
-    covers.map_or(approved_cap, |c| c.min(approved_cap))
+    covers.map_or(cap, |c| c.min(cap))
+}
+
+fn xmr_text(piconero: u64) -> String {
+    format!("{} XMR", fmt::xmr(u128::from(piconero), 4))
 }
 
 /// The list: `{ groups: [{ key, title, help, compact, shown, count, rows }], count, empty, emptyHelp }`, every
@@ -300,11 +290,6 @@ fn row(
     };
 
     let name = env.display_name(op);
-    let proposed_cap = |p: &Pend| match p.change {
-        Change::ApproveOperator { cap, .. } => Some(*cap),
-        _ => None,
-    };
-    let cap_xmr = |cap: u64| format!("{} XMR", fmt::xmr(u128::from(cap), 4));
     let meta =
         last.and_then(|v| market.collaterals.get(v.collateral_index)).and_then(|c| env.token_meta(&c.spec.token));
     let info = active.map(|v| vault_info(records, v, market, env));
@@ -328,7 +313,7 @@ fn row(
         }
         Kind::Approved => match (live, &info) {
             (Some(p), _) => {
-                format!("Approved · limit change to {} proposed: {}", cap_xmr(proposed_cap(p).unwrap_or(0)), timing(p))
+                format!("Approved · another approval is proposed, it changes nothing: {}", timing(p))
             }
             (None, Some(i)) if i.next.tone == "bad" || i.next.tone == "wait" => format!("Approved · {}", i.next.text),
             (None, None) if last.is_some() => {
@@ -356,11 +341,6 @@ fn row(
     if kind == Kind::Waiting && live.is_none() && expired.is_none() {
         status_text = "Waiting for your approval".to_owned();
     }
-    if kind == Kind::Waiting && approval_cap(active, market, env, None).is_none() {
-        status_text.push_str(
-            " · no price yet for its collateral: how much it covers is not known, so it cannot be approved yet",
-        );
-    }
     let tone = match (kind, &info) {
         (Kind::Approved, Some(i)) if i.ratio_tone == "bad" || i.next.tone == "bad" => "bad",
         (Kind::Approved, Some(i)) if i.ratio_tone == "wait" || i.next.tone == "wait" => "wait",
@@ -379,18 +359,14 @@ fn row(
             parts.push(format!("{c} collateral"));
         }
     }
-    match (approval, live) {
-        (Some(a), _) => parts.push(format!("Limit {}", cap_xmr(effective_limit(active, a.cap, market, env)))),
-        (None, Some(p)) => parts.push(format!("Proposed limit {}", cap_xmr(proposed_cap(p).unwrap_or(0)))),
-        _ => {}
+    if approval.is_some() {
+        parts.push(format!("Limit {}", xmr_text(effective_limit(active, market, env))));
     }
     if let (Some(_), Some(v)) = (approval, active) {
         parts.push(format!("Owes {} XMR", fmt::xmr(v.owed(), 2)));
     }
-    if let (Kind::Waiting | Kind::Expired, Some(c)) =
-        (kind, approval_cap(active, market, env, expired.and_then(proposed_cap)))
-    {
-        parts.push(c.text);
+    if matches!(kind, Kind::Waiting | Kind::Expired) {
+        parts.extend(covers_text(active, market, env));
     }
 
     // ── The facts and the help of its panel ──
@@ -411,9 +387,9 @@ fn row(
             facts.push(json!({ "label": "Deposit terms", "value": waiting::terms_text(v) }));
         }
     }
-    if let Some(a) = approval {
-        let limit = effective_limit(active, a.cap, market, env);
-        facts.push(json!({ "label": "Limit", "value": format!("{} (what its collateral covers, up to what the market allows)", cap_xmr(limit)) }));
+    if approval.is_some() {
+        let limit = effective_limit(active, market, env);
+        facts.push(json!({ "label": "Limit", "value": format!("{} (what its collateral covers, up to the market's cap per operator)", xmr_text(limit)) }));
     }
     if let Some(v) = active.filter(|_| approval.is_some() || kind == Kind::Leaving) {
         facts.push(json!({ "label": "Owes", "value": format!("{} XMR", fmt::xmr(v.owed(), 4)) }));
@@ -430,7 +406,7 @@ fn row(
     }
     for (what, p) in [("Proposal", live), ("Last proposal", expired.filter(|_| live.is_none()))] {
         if let Some(p) = p {
-            facts.push(json!({ "label": what, "value": format!("change #{}, limit {}", p.id, cap_xmr(proposed_cap(p).unwrap_or(0))) }));
+            facts.push(json!({ "label": what, "value": format!("change #{}", p.id) }));
             facts.push(json!({ "label": "Executable from", "value": fmt::when_within(p.executable_at, now) }));
             facts.push(json!({ "label": "Expires", "value": fmt::when_within(p.expires_at, now) }));
         }
@@ -452,12 +428,6 @@ fn row(
         Kind::Expired => "An approval proposed for it was not executed before it expired. Propose it again to approve it.".to_owned(),
     };
 
-    // What approving it would send, for a row that is approved from here.
-    let covers = match kind {
-        Kind::Waiting | Kind::Expired => approval_cap(active, market, env, expired.and_then(proposed_cap)),
-        _ => None,
-    };
-
     // ── Its actions: only those it can take now ──
     let mut actions: Vec<Value> = vec![];
     let act = |key: &str, label: &str, title: String, intro: String, action: &str, args: Value| {
@@ -466,28 +436,21 @@ fn row(
     };
     let operator_arg = json!({ "operator": op });
 
-    // Approving an operator whose vault waits (or whose proposal expired): one button, no input; the cap is
-    // [`approval_cap`]'s. Nothing is offered while there is none.
+    // Approving an operator whose vault waits (or whose proposal expired): one button, no input. It sends no
+    // cap: an approval is yes or no, and the market's cap per operator is the limit.
     if matches!(kind, Kind::Waiting | Kind::Expired) {
-        if let Some(c) = &covers {
-            let mut args = operator_arg.clone();
-            args["cap"] = json!(c.cap);
-            actions.push(act(
-                "approve",
-                if kind == Kind::Waiting { "Approve" } else { "Approve again" },
-                format!("Approve {name}"),
-                format!("The approval waits out the market's timelock ({timelock}); then you press Execute (anyone may, nothing does it by itself), and the vault takes deposits up to the limit. If you do not before it expires, it is proposed again. {}", c.text),
-                "approve",
-                args,
-            ));
-        }
+        let covers = covers_text(active, market, env).map(|c| format!(" {c}.")).unwrap_or_default();
+        actions.push(act(
+            "approve",
+            if kind == Kind::Waiting { "Approve" } else { "Approve again" },
+            format!("Approve {name}"),
+            format!("The approval waits out the market's timelock ({timelock}); then you press Execute (anyone may, nothing does it by itself), and the vault takes deposits up to the limit. If you do not before it expires, it is proposed again.{covers}"),
+            "approve",
+            operator_arg.clone(),
+        ));
     }
     // Its proposal on the timelock: execute it once it can be, or cancel it.
-    let (execute_label, cancel_label, what) = if approval.is_some() {
-        ("Execute the limit change", "Cancel the limit change", "limit change")
-    } else {
-        ("Execute the approval", "Cancel the proposal", "approval")
-    };
+    let (execute_label, cancel_label, what) = ("Execute the approval", "Cancel the proposal", "approval");
     if let Some(p) = live {
         if p.state == State::Due {
             actions.push(act(
@@ -563,7 +526,7 @@ fn row(
             let p = live.expect("proposal");
             (i128::from(p.executable_at), i128::from(p.id), 0)
         }
-        Kind::Approved => (-approval.map_or(0, |a| i128::from(a.cap)), last.map_or(0, |v| i128::from(v.id)), 0),
+        Kind::Approved => (-i128::from(effective_limit(active, market, env)), last.map_or(0, |v| i128::from(v.id)), 0),
         // Still winding down first, the soonest deadline first; then what ended, the newest vault first.
         Kind::Leaving | Kind::Removed => {
             (0, active.and_then(|v| v.exit.as_ref()).map_or(0, |e| i128::from(e.deadline)), 0)
@@ -696,12 +659,12 @@ mod tests {
         assert_eq!(dune["status"], "ready");
         // Executable since 10 min; it expires a timelock (3 days) after that.
         assert_eq!(dune["statusText"], "Ready to execute · executable now · expires in 2 days 23 h");
-        assert_eq!(dune["summary"], "Vault 27 · 10,000 USDL collateral · Proposed limit 150 XMR");
+        assert_eq!(dune["summary"], "Vault 27 · 10,000 USDL collateral");
         // An account with no vault yet: the change is executable in 2 days (the fixture: 2026-12-14 10:00).
         let quarry = row_of(&l, QUARRY);
         assert_eq!(quarry["vault"], Value::Null);
         assert_eq!(quarry["statusText"], "Approval proposed · executable in 2 days · expires in 5 days");
-        assert_eq!(quarry["summary"], "No vault yet · Proposed limit 200 XMR");
+        assert_eq!(quarry["summary"], "No vault yet");
         let reed = row_of(&l, REED);
         assert_eq!(reed["statusText"], "Waiting for your approval");
         assert!(reed["summary"]
@@ -749,10 +712,8 @@ mod tests {
         let approve = action(dune, "approve");
         assert_eq!(approve["action"], "approve");
         assert!(approve.get("field").is_none(), "nothing is typed");
-        // The cap it sends is what its collateral covers, said in the row.
-        let cap = approve["args"]["cap"].as_str().unwrap();
-        assert!(cap.parse::<f64>().unwrap() > 0.0 && !cap.contains(','), "{cap}");
-        assert_eq!(approve["args"]["operator"], DUNE);
+        // An approval is yes or no: it sends no cap. What the collateral covers is said in the row.
+        assert_eq!(approve["args"], json!({ "operator": DUNE }));
         let text = dune["summary"].as_str().unwrap();
         assert!(text.contains("Its collateral covers up to "), "{text}");
         assert!(approve["intro"].as_str().unwrap().contains("Its collateral covers up to "));
@@ -760,7 +721,7 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_vault_with_no_price_cannot_be_approved_yet_and_says_so() {
+    fn a_waiting_vault_with_no_price_is_approved_all_the_same() {
         let mut f = fixture();
         f["calls"]["oracle_status"]["feeds"][1]["price"] = Value::Null;
         let r = records_of(&f);
@@ -768,8 +729,11 @@ mod tests {
         env.oracle.as_mut().unwrap().feeds.retain(|x| x.quote != fmt::NATIVE_TOKEN);
         let l = build(&r, r.market(1).unwrap(), &env);
         let reed = row_of(&l, REED);
-        assert!(keys(reed).is_empty());
-        assert!(reed["statusText"].as_str().unwrap().contains("no price yet for its collateral"));
+        // Approval is yes or no: no price is needed to say yes. Only what the collateral covers is not known.
+        assert_eq!(keys(reed), ["approve"]);
+        assert_eq!(action(reed, "approve")["args"], json!({ "operator": REED }));
+        assert_eq!(reed["statusText"], "Waiting for your approval");
+        assert!(!reed["summary"].as_str().unwrap().contains("covers"));
     }
 
     #[test]
@@ -844,10 +808,10 @@ mod tests {
         assert_eq!(quarry["status"], "expired");
         assert!(ops(group(&l, "ended")).contains(&QUARRY));
         assert!(quarry["statusText"].as_str().unwrap().starts_with("The proposal expired 1 min ago"));
-        // Approving it again is offered, with the cap it had, as text.
+        // Approving it again is offered, with nothing to send but the operator.
         assert_eq!(keys(quarry), ["approve"]);
-        assert_eq!(action(quarry, "approve")["args"]["cap"], "200");
-        assert!(quarry["summary"].as_str().unwrap().ends_with("It was proposed with a limit of 200 XMR"));
+        assert_eq!(action(quarry, "approve")["args"], json!({ "operator": QUARRY }));
+        assert_eq!(quarry["summary"], "No vault yet");
     }
 
     #[test]
@@ -880,10 +844,10 @@ mod tests {
     }
 
     #[test]
-    fn a_limit_change_on_the_timelock_is_said_on_the_approved_row() {
+    fn a_second_approval_on_the_timelock_is_said_on_the_approved_row() {
         let mut f = fixture();
         f["calls"]["records"]["market"][0]["pending"]["29"] = json!({
-            "change": { "ApproveOperator": { "operator": NORTH, "cap": 700_000_000_000_000u64 } },
+            "change": { "ApproveOperator": { "operator": NORTH } },
             "executable_at": NOW + 7 * 60_000
         });
         let l = list_of(&f);
@@ -892,10 +856,10 @@ mod tests {
         assert!(north["statusText"]
             .as_str()
             .unwrap()
-            .starts_with("Approved · limit change to 700 XMR proposed: executable in 7 min"));
+            .starts_with("Approved · another approval is proposed, it changes nothing: executable in 7 min"));
         // Not executable yet: only its cancelling is offered.
         assert_eq!(keys(north), ["cancel", "remove"]);
-        assert_eq!(action(north, "cancel")["label"], "Cancel the limit change");
+        assert_eq!(action(north, "cancel")["label"], "Cancel the proposal");
     }
 
     #[test]
@@ -911,7 +875,7 @@ mod tests {
     fn a_removed_operator_has_nothing_to_remove_or_limit() {
         let mut f = fixture();
         let m = &mut f["calls"]["records"]["market"][0];
-        m["approvals"].as_object_mut().unwrap().remove(MESA);
+        m["approvals"].as_array_mut().unwrap().retain(|a| a != MESA);
         for v in f["calls"]["records"]["vault"].as_array_mut().unwrap() {
             if v["id"] == 12 {
                 v["exit"]["kind"] = "Removed".into();

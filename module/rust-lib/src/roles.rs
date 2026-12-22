@@ -93,7 +93,6 @@ pub fn role_of(ix: &Instruction) -> Role {
         | Propose { .. }
         | CancelChange { .. }
         | Execute { .. }
-        | LowerCap { .. }
         | RaiseMinStake { .. }
         | AddStake { .. }
         | RetireCollateral { .. }
@@ -741,13 +740,9 @@ mod tests {
     fn every_instruction_has_the_role_of_the_page_that_sends_it() {
         use Instruction::*;
         let ix: Vec<(Instruction, Role)> = vec![
-            (
-                Propose { market: 1, change: zxmr_core::Change::ApproveOperator { operator: [1; 32], cap: 1 } },
-                Role::Curator,
-            ),
+            (Propose { market: 1, change: zxmr_core::Change::ApproveOperator { operator: [1; 32] } }, Role::Curator),
             (CancelChange { market: 1, change: 2 }, Role::Curator),
             (Execute { market: 1, change: 2 }, Role::Curator),
-            (LowerCap { market: 1, operator: [1; 32], cap: 1 }, Role::Curator),
             (RaiseMinStake { market: 1, min_stake_bps: 1 }, Role::Curator),
             (AddStake { market: 1, amount: 1 }, Role::Curator),
             (RetireCollateral { market: 1, index: 0 }, Role::Curator),

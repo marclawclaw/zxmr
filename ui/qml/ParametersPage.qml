@@ -124,7 +124,7 @@ Page {
                     confirmText: qsTr("Confirm")
                     busy: page.busy
                     detail: page.vault && page.vault.accepting_deposits ? qsTr("New deposits are refused until you open it again. What is in progress continues.")
-                                                                          : qsTr("New deposits are taken at your terms, up to the cap.")
+                                                                          : qsTr("New deposits are taken at your terms, up to the market's limit per operator.")
                     reason: page.inactive !== "" ? page.inactive
                           : page.exiting && !page.vault.accepting_deposits ? qsTr("A vault that is winding down cannot reopen.") : ""
                     onConfirmed: page.send("set_accepting_deposits", { op: "set_accepting_deposits", vault: Z.num(page.vault.id), accepting: !page.vault.accepting_deposits })
@@ -288,16 +288,15 @@ Page {
                 }
                 Field {
                     objectName: "capField2"
-                    label: qsTr("Cap"); labelWidth: 150
-                    value: {
-                        const a = page.market && page.vault ? page.market.approvals[Z.hex(page.vault.operator)] : null
-                        return a ? qsTr("%1 XMR, set by the curator").arg(Z.xmr(a.cap, 2)) : qsTr("Not approved")
-                    }
+                    label: qsTr("Most it may back"); labelWidth: 150
+                    value: page.market && page.vault && Z.approved(page.market, page.vault.operator)
+                           ? qsTr("%1 XMR, the market's limit for every operator").arg(Z.xmr(page.market.params.max_per_operator, 2))
+                           : qsTr("Not approved")
                 }
                 LogosText {
                     objectName: "capReason"
                     Layout.fillWidth: true
-                    text: qsTr("Only the curator changes a cap: lowering it takes effect at once, raising it waits on the timelock. Ask them: there is no request to send from the app.")
+                    text: qsTr("The most one operator may back is a parameter of the market: only the curator changes it, on the timelock. Ask them: there is no request to send from the app.")
                     color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText; wrapMode: Text.Wrap
                 }
             }

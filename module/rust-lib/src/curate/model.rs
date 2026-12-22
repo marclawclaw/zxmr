@@ -92,10 +92,20 @@ pub struct Collateral {
     pub retired: bool,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-pub struct Approval {
-    #[serde(deserialize_with = "u64_any")]
-    pub cap: u64,
+/// An operator's approval: yes or no. What its vault may owe is the market's
+/// `max_per_operator`, the same for every operator.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Approval {}
+
+/// The approved operators, as the program holds them (a set of accounts, said
+/// in hex), by account.
+fn approved<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, Approval>, D::Error> {
+    let accounts = match Value::deserialize(d)? {
+        Value::Array(list) => list.iter().filter_map(|a| a.as_str().map(fmt::hex)).collect::<Vec<_>>(),
+        Value::Object(map) => map.keys().map(|a| fmt::hex(a)).collect(),
+        _ => Vec::new(),
+    };
+    Ok(accounts.into_iter().map(|a| (a, Approval {})).collect())
 }
 
 /// A change on the timelock, as the program holds it.
@@ -104,8 +114,6 @@ pub enum Change {
     ApproveOperator {
         #[serde(deserialize_with = "hex_lower")]
         operator: String,
-        #[serde(deserialize_with = "u64_any")]
-        cap: u64,
     },
     SetParams(MarketParams),
     ListCollateral(Spec),
@@ -159,7 +167,7 @@ pub struct Market {
     #[serde(deserialize_with = "u128_any")]
     pub stake: u128,
     /// Approved operators by account (hex).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "approved")]
     pub approvals: BTreeMap<String, Approval>,
     /// Changes waiting, by id.
     #[serde(default)]

@@ -92,7 +92,7 @@ Item {
                     readonly property var st: Z.vaultState(modelData)
                     readonly property real ratio: market ? (Z.vaultRatio(modelData, market) ?? NaN) : NaN
                     readonly property var spec: market ? market.collaterals[modelData.collateral_index].spec : null
-                    readonly property var approval: market ? market.approvals[Z.hex(modelData.operator)] : null
+                    readonly property bool approved: market ? Z.approved(market, modelData.operator) : false
                     objectName: "vaultCard" + modelData.id
                     title: qsTr("Vault %1 · market %2").arg(modelData.id).arg(modelData.market)
                     // Only a state that needs a look is coloured: "Active" is just said.
@@ -114,8 +114,8 @@ Item {
                                       : ratio * 10000 < Z.num(spec.secure_ratio_bps) ? Theme.palette.warning : Theme.palette.text
                         }
                         LogosStatCard {
-                            label: qsTr("Issued / cap")
-                            value: Z.xmr(modelData.issued, 2) + " / " + (approval ? Z.xmr(approval.cap, 0) : "—") + " XMR"
+                            label: qsTr("Issued / most per operator")
+                            value: Z.xmr(modelData.issued, 2) + " / " + (approved ? Z.xmr(market.params.max_per_operator, 0) : "—") + " XMR"
                             caption: qsTr("%1 XMR still free").arg(Z.xmr(Z.vaultCapacity(modelData, market), 2))
                             valueFontSizeMode: Text.HorizontalFit
                         }

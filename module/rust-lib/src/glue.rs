@@ -336,7 +336,7 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// `{ instruction (exactly what `submit` takes), pretty, mode (now |
     /// timelock), title, summary, effect, caveats, createToken? }` or `{
     /// error, field? }`. `action`: `param` `{key,text}`, `approve`
-    /// `{operator,cap}`, `cap` `{operator,cap}`, `remove` `{operator}`,
+    /// `{operator}`, `remove` `{operator}`,
     /// `add_stake` `{amount}`, `unstake` `{amount}`, `retire` `{index}`,
     /// `list` `{token,feed,secure,liquidation}`, `feed` `{index,feed}`,
     /// `cancel` `{id}`, `execute` `{id}`, `flag` `{vault}`, `liquidate`

@@ -108,19 +108,15 @@ pub fn pending_param(market: &Market, key: &str, now: u64) -> Option<PendingPara
     found
 }
 
-/// A change's words, for the lists: "Approve North · abcd…wxyz with a cap of 20 XMR".
+/// A change's words, for the lists: "Approve North · abcd…wxyz".
 pub fn change_line(market: &Market, p: &Pend, env: &Env) -> String {
     match p.change {
-        Change::ApproveOperator { operator, cap } => {
-            let current = market.approvals.get(&fmt::hex(operator));
+        Change::ApproveOperator { operator } => {
             let who = env.name_of(operator);
-            match current {
-                Some(c) => format!(
-                    "Raise the cap of {who} from {} to {} XMR",
-                    fmt::xmr(u128::from(c.cap), 2),
-                    fmt::xmr(u128::from(*cap), 2)
-                ),
-                None => format!("Approve {who} with a cap of {} XMR", fmt::xmr(u128::from(*cap), 2)),
+            if market.approvals.contains_key(&fmt::hex(operator)) {
+                format!("Approve {who} (approved already: nothing changes)")
+            } else {
+                format!("Approve {who}")
             }
         }
         Change::SetParams(next) => {
@@ -230,7 +226,7 @@ mod tests {
         assert!(change_line(m, by(22), &env).ends_with("no value differs from today's"));
         assert!(change_line(m, by(24), &env).contains("price feed 9e1a"));
         assert!(change_line(m, by(25), &env).starts_with("Withdraw 5,000 USDL"));
-        assert_eq!(change_line(m, by(23), &env), "Approve quarry-2 · zZeMcY…vYio with a cap of 200 XMR");
+        assert_eq!(change_line(m, by(23), &env), "Approve quarry-2 · zZeMcY…vYio");
         assert_eq!(change_line(m, by(24), &env), "Point LGO (native) at the price feed 9e1a…5413");
 
         // A pending SetParams that differs: the last to execute wins.
@@ -258,16 +254,16 @@ mod tests {
     }
 
     #[test]
-    fn says_what_a_cap_raise_and_a_listing_are() {
+    fn says_what_an_approval_and_a_listing_are() {
         let f = fixture();
         let (r, env) = (records_of(&f), env_of(&f));
         let m = r.market(1).unwrap();
         let north = f["personas"]["operate"].as_str().unwrap();
         let mut m2 = m.clone();
-        let change = Change::ApproveOperator { operator: north.to_owned(), cap: 700_000_000_000_000 };
+        let change = Change::ApproveOperator { operator: north.to_owned() };
         m2.pending.clear();
         let p = Pend { id: 1, change: &change, executable_at: 0, expires_at: 0, state: State::Waiting };
-        assert_eq!(change_line(&m2, &p, &env), "Raise the cap of north-1 · 8xsY6Y…u1Bf from 600 to 700 XMR");
+        assert_eq!(change_line(&m2, &p, &env), "Approve north-1 · 8xsY6Y…u1Bf (approved already: nothing changes)");
         let spec = m.collaterals[1].spec.clone();
         let listed = Change::ListCollateral(spec);
         let p = Pend { id: 1, change: &listed, executable_at: 0, expires_at: 0, state: State::Waiting };

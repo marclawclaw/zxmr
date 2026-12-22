@@ -22,8 +22,8 @@ use super::model::{Env, Market, Records, TokenMeta, Vault};
 use super::params;
 use super::{refuse, refuse_field, Plan, Planned, Refusal, Section};
 
-/// `action` is one of `param { key, text }`, `approve { operator, cap }`,
-/// `cap { operator, cap }`, `remove { operator }`, `add_stake { amount }`,
+/// `action` is one of `param { key, text }`, `approve { operator }`,
+/// `remove { operator }`, `add_stake { amount }`,
 /// `unstake { amount }`, `retire { index }`, `list { token, feed, secure,
 /// liquidation, minimum }`, `minimum { index, amount }`, `feed { index, feed }`,
 /// `cancel { id }`, `execute { id }`,
@@ -52,8 +52,7 @@ fn build_plan(records: &Records, action: &str, market: u64, args: &Value, env: &
     let text = |key: &str| arg_text(args, key);
     match action {
         "param" => param(m, &text("key"), &text("text"), env),
-        "approve" => approve(m, &text("operator"), &text("cap"), env),
-        "cap" => cap(m, &text("operator"), &text("cap"), env),
+        "approve" => approve(m, &text("operator"), env),
         "remove" => {
             let op = operator_hex(&text("operator"));
             let vault = records.vault_of(m.id, &op);
@@ -237,82 +236,40 @@ fn param(m: &Market, key: &str, text: &str, env: &Env) -> Planned {
 
 // ── Operators ───────────────────────────────────────────────────────────
 
-/// Approve an operator that is not approved yet, with a cap.
-fn approve(m: &Market, operator: &str, cap_text: &str, env: &Env) -> Planned {
+/// Approve an operator that is not approved yet: yes or no. What its vault may owe is the market's cap per
+/// operator, the same for each.
+fn approve(m: &Market, operator: &str, env: &Env) -> Planned {
     let operator_id = operator_account(operator)?;
     let op = hex::encode(operator_id);
-    let Some(cap) = fmt::parse_xmr(cap_text).filter(|&c| c > 0) else {
-        return Err(refuse("The cap is an amount of XMR above zero."));
-    };
     if m.approvals.contains_key(&op) {
-        return Err(refuse(format!("{} is approved already: change its cap instead.", env.name_of(&op))));
+        return Err(refuse(format!("{} is approved already.", env.name_of(&op))));
     }
     let mut caveats = vec![
         "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral. If it has registered already, its vault takes deposits as soon as the approval executes.".to_owned(),
+        format!(
+            "Every approved operator may back up to {} XMR in this market: that is the market's \"Most one operator may back\", changed on the timelock like the other parameters. To stop an operator later, remove it.",
+            xmr4(m.params.max_per_operator)
+        ),
     ];
     for c in changes::pending(m, env.now) {
-        if let super::model::Change::ApproveOperator { operator: o, .. } = c.change {
+        if let super::model::Change::ApproveOperator { operator: o } = c.change {
             if fmt::hex(o) == op && c.state != State::Expired {
                 caveats.push("An approval of this operator is already waiting on the timelock.".to_owned());
             }
         }
     }
-    let ix = propose(m, CoreChange::ApproveOperator { operator: operator_id, cap });
-    Ok(Plan::timelock(
-        &ix,
-        m,
-        env,
-        "Approve an operator",
-        format!("Approve {} with a cap of {} XMR", env.name_of(&op), xmr4(cap)),
-        caveats,
-    ))
+    let ix = propose(m, CoreChange::ApproveOperator { operator: operator_id });
+    Ok(Plan::timelock(&ix, m, env, "Approve an operator", format!("Approve {}", env.name_of(&op)), caveats))
 }
 
-/// Change an approved operator's cap: lower at once, or raise on the timelock.
-fn cap(m: &Market, operator: &str, cap_text: &str, env: &Env) -> Planned {
-    let op = operator_hex(operator);
-    let Some(approval) = m.approvals.get(&op) else { return Err(refuse("That operator is not approved.")) };
-    let Some(cap) = fmt::parse_xmr(cap_text) else { return Err(refuse("The cap is an amount of XMR.")) };
-    if cap == approval.cap {
-        return Err(refuse("That is the cap now."));
-    }
-    let operator_id = operator_account(&op)?;
-    let line = format!("Cap of {} from {} XMR to {} XMR", env.name_of(&op), xmr4(approval.cap), xmr4(cap));
-    if cap < approval.cap {
-        let ix = Instruction::LowerCap { market: m.id, operator: operator_id, cap };
-        let mut caveats = vec![
-            "Its vault keeps what it owes but takes no deposits beyond the new cap. A cap of 0 stops its deposits."
-                .to_owned(),
-        ];
-        let waiting = waiting_approvals(m, &op, Some(cap), env.now);
-        if waiting > 0 {
-            caveats.push(format!(
-                "{} of its approvals waiting on the timelock with a cap above {} XMR {} dropped too: propose them again if you still want them.",
-                waiting,
-                xmr4(cap),
-                if waiting == 1 { "is" } else { "are" }
-            ));
-        }
-        return Ok(Plan::now(&ix, "Lower a cap", line, caveats).done(format!(
-            "the cap of {} is now {} XMR",
-            env.name_of(&op),
-            xmr4(cap)
-        )));
-    }
-    let ix = propose(m, CoreChange::ApproveOperator { operator: operator_id, cap });
-    Ok(Plan::timelock(&ix, m, env, "Raise a cap", line, vec![]))
-}
-
-/// How many approvals of `op` wait on the timelock, unexpired: those with a cap above `above`, or all of them
-/// (the program drops them when the cap is lowered below them, and all of them when the operator is removed).
-fn waiting_approvals(m: &Market, op: &str, above: Option<u64>, now: u64) -> usize {
+/// How many approvals of `op` wait on the timelock, unexpired (the program drops them all when the operator is
+/// removed).
+fn waiting_approvals(m: &Market, op: &str, now: u64) -> usize {
     changes::pending(m, now)
         .iter()
         .filter(|c| c.state != State::Expired)
         .filter(|c| match &c.change {
-            super::model::Change::ApproveOperator { operator, cap } => {
-                fmt::hex(operator) == op && above.is_none_or(|a| *cap > a)
-            }
+            super::model::Change::ApproveOperator { operator } => fmt::hex(operator) == op,
             _ => false,
         })
         .count()
@@ -328,7 +285,7 @@ fn remove(m: &Market, operator: &str, vault: Option<&Vault>, env: &Env) -> Plann
     }
     let operator_id = operator_account(&op)?;
     let mut caveats = vec!["Its approval is deleted. Approving it again waits out the timelock.".to_owned()];
-    let waiting = waiting_approvals(m, &op, None, env.now);
+    let waiting = waiting_approvals(m, &op, env.now);
     if waiting > 0 {
         caveats.push(format!(
             "{} of its approvals waiting on the timelock {} dropped too.",
@@ -1190,7 +1147,7 @@ mod tests {
         assert!(r.error.starts_with("It expired at "), "{}", r.error);
         let c = ok("cancel", json!({ "id": 23 }));
         assert_eq!(c.instruction, r#"{"op":"cancel_change","market":1,"change":23}"#);
-        assert_eq!(c.summary, "Cancel change #23: Approve quarry-2 · zZeMcY…vYio with a cap of 200 XMR");
+        assert_eq!(c.summary, "Cancel change #23: Approve quarry-2 · zZeMcY…vYio");
         // An expired change may still be cancelled.
         assert!(plan_in(&f, &late, "cancel", json!({ "id": 24 })).is_ok());
         assert_eq!(err("cancel", json!({ "id": 99 })), "No such change.");
@@ -1205,107 +1162,52 @@ mod tests {
     }
 
     #[test]
-    fn approving_an_operator_and_changing_its_cap() {
+    fn approving_an_operator_is_yes_or_no() {
         let acct_hex = "ab".repeat(32);
-        // 10,000 XMR is above 2^53 piconero: exact.
-        let a = ok("approve", json!({ "operator": acct_hex, "cap": "10000" }));
+        // The market's cap per operator, not an amount typed for the operator, bounds the vault.
+        let a = ok("approve", json!({ "operator": acct_hex }));
         assert_eq!(a.mode, "timelock");
         assert_eq!(
             a.instruction,
-            format!(
-                r#"{{"op":"propose","market":1,"change":{{"ApproveOperator":{{"operator":"{acct_hex}","cap":10000000000000000}}}}}}"#
-            )
+            format!(r#"{{"op":"propose","market":1,"change":{{"ApproveOperator":{{"operator":"{acct_hex}"}}}}}}"#)
         );
         assert_eq!(
             ix(&a),
-            Instruction::Propose {
-                market: 1,
-                change: CoreChange::ApproveOperator { operator: acct(&acct_hex), cap: 10_000_000_000_000_000 }
-            }
+            Instruction::Propose { market: 1, change: CoreChange::ApproveOperator { operator: acct(&acct_hex) } }
         );
         let base58 = crate::address::account_address(&acct_hex);
-        assert_eq!(a.summary, format!("Approve {} with a cap of 10,000 XMR", crate::address::account_short(&acct_hex)));
+        assert_eq!(a.summary, format!("Approve {}", crate::address::account_short(&acct_hex)));
         // The account may be typed as its base58 address, as the wallet shows it: the same instruction.
-        let b = ok("approve", json!({ "operator": base58, "cap": "10000" }));
+        let b = ok("approve", json!({ "operator": base58 }));
         assert_eq!(b.instruction, a.instruction);
         // Not an address: said in words that mark the field, with no hexadecimal in them.
-        let bad = plan("approve", json!({ "operator": "abc", "cap": "1" })).unwrap_err();
+        let bad = plan("approve", json!({ "operator": "abc" })).unwrap_err();
         assert_eq!(bad.field.as_deref(), Some("operator"));
         assert!(bad.error.starts_with("That is not an account address"), "{}", bad.error);
         assert!(!bad.error.to_lowercase().contains("hexadecimal"), "{}", bad.error);
-        assert_eq!(err("approve", json!({ "operator": "", "cap": "1" })), "Enter the operator's account address.");
-        assert_eq!(
-            err("approve", json!({ "operator": acct_hex, "cap": "0" })),
-            "The cap is an amount of XMR above zero."
-        );
-        assert_eq!(
-            err("approve", json!({ "operator": acct_hex, "cap": "0.0" })),
-            "The cap is an amount of XMR above zero."
-        );
-        assert_eq!(
-            err("approve", json!({ "operator": acct_hex, "cap": "x" })),
-            "The cap is an amount of XMR above zero."
-        );
-        assert!(err("approve", json!({ "operator": NORTH, "cap": "1" })).contains("is approved already"));
-        // The largest cap a u64 holds, and one more.
-        let top = ok("approve", json!({ "operator": acct_hex, "cap": "18446744.073709551615" }));
-        let Instruction::Propose { change: CoreChange::ApproveOperator { cap, .. }, .. } = ix(&top) else { panic!() };
-        assert_eq!(cap, u64::MAX);
-        assert_eq!(
-            err("approve", json!({ "operator": acct_hex, "cap": "18446744.073709551616" })),
-            "The cap is an amount of XMR above zero."
-        );
+        assert_eq!(err("approve", json!({ "operator": "" })), "Enter the operator's account address.");
+        // A typed amount is not read.
+        assert_eq!(ok("approve", json!({ "operator": acct_hex, "cap": "5" })).instruction, a.instruction);
+        assert!(a.caveats.iter().any(|c| c.contains("may back up to ") && c.contains("Most one operator may back")));
+        assert!(err("approve", json!({ "operator": NORTH })).contains("is approved already"));
         // An approval already waiting is said.
         let quarry = "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc";
-        let waiting = ok("approve", json!({ "operator": quarry, "cap": "5" }));
+        let waiting = ok("approve", json!({ "operator": quarry }));
         assert!(waiting
             .caveats
             .iter()
             .any(|c| c == "An approval of this operator is already waiting on the timelock."));
-
-        // Lower at once, raise on the timelock.
-        let low = ok("cap", json!({ "operator": NORTH, "cap": "100" }));
-        assert_eq!(low.mode, "now");
-        assert_eq!(
-            low.instruction,
-            format!(r#"{{"op":"lower_cap","market":1,"operator":"{NORTH}","cap":100000000000000}}"#)
-        );
-        assert_eq!(low.summary, "Cap of north-1 · 8xsY6Y…u1Bf from 600 XMR to 100 XMR");
-        let high = ok("cap", json!({ "operator": NORTH, "cap": "700" }));
-        assert_eq!(high.mode, "timelock");
-        assert_eq!(
-            ix(&high),
-            Instruction::Propose {
-                market: 1,
-                change: CoreChange::ApproveOperator { operator: acct(NORTH), cap: 700_000_000_000_000 }
-            }
-        );
-        assert_eq!(high.title, "Raise a cap");
-        assert_eq!(err("cap", json!({ "operator": NORTH, "cap": "600" })), "That is the cap now.");
-        assert_eq!(err("cap", json!({ "operator": "cd".repeat(32), "cap": "5" })), "That operator is not approved.");
-        assert_eq!(err("cap", json!({ "operator": NORTH, "cap": "x" })), "The cap is an amount of XMR.");
-        // A cap of zero stops its deposits.
-        let zero = ok("cap", json!({ "operator": NORTH, "cap": "0" }));
-        assert_eq!(zero.mode, "now");
-        assert_eq!(ix(&zero), Instruction::LowerCap { market: 1, operator: acct(NORTH), cap: 0 });
+        // There is no per-operator cap to change: the market's is a parameter, on the timelock.
+        assert_eq!(err("cap", json!({ "operator": NORTH, "cap": "100" })), "Unknown action: cap.");
     }
 
     #[test]
-    fn lowering_a_cap_or_removing_an_operator_says_its_waiting_approvals_are_dropped() {
-        // Operator "0ebf…" has an approval at 200 XMR waiting (change 23).
+    fn removing_an_operator_says_its_waiting_approvals_are_dropped() {
+        // Operator "0ebf…" has an approval waiting (change 23).
         let applicant = "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc";
         let mut f = fixture();
-        f["calls"]["records"]["market"][0]["approvals"][applicant] = json!({ "cap": 50_000_000_000_000u64 });
+        f["calls"]["records"]["market"][0]["approvals"].as_array_mut().unwrap().push(json!(applicant));
         let env = env_of(&f);
-        let down = plan_in(&f, &env, "cap", json!({ "operator": applicant, "cap": "10" })).unwrap();
-        let text = down.caveats.join(" ");
-        assert!(
-            text.contains("1 of its approvals waiting on the timelock with a cap above 10 XMR is dropped too"),
-            "{text}"
-        );
-        // A cap not below what waits drops nothing.
-        let same = plan_in(&f, &env, "cap", json!({ "operator": applicant, "cap": "300" }));
-        assert!(same.unwrap().caveats.is_empty());
         let removed = plan_in(&f, &env, "remove", json!({ "operator": applicant })).unwrap();
         assert!(removed.caveats.join(" ").contains("1 of its approvals waiting on the timelock is dropped too."));
     }

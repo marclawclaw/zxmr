@@ -654,10 +654,7 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     assert!(alice.submit(&early).is_err(), "no deposit before the curator approves");
     // The curator approves it after.
     let change = id(curator
-        .submit(&Instruction::Propose {
-            market,
-            change: Change::ApproveOperator { operator: account(OPERATOR), cap: 1_000 * XMR },
-        })
+        .submit(&Instruction::Propose { market, change: Change::ApproveOperator { operator: account(OPERATOR) } })
         .unwrap());
     curator.submit(&Instruction::Execute { market, change }).unwrap();
     assert!(!lez.with(|p| p.bridge.waiting_for_approval(vault)));
@@ -686,7 +683,8 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     assert_eq!(v["vault"][0]["reserve_address"], reserve.address.as_str());
     assert_eq!(v["vault"][0]["operator"], hex_account(OPERATOR));
     assert!(v["vault"][0]["collateral"].is_string());
-    assert_eq!(v["market"][0]["approvals"][hex_account(OPERATOR)]["cap"], 1_000 * XMR);
+    assert_eq!(v["market"][0]["approvals"], serde_json::json!([hex_account(OPERATOR)]));
+    assert_eq!(v["market"][0]["params"]["max_per_operator"], 1_000 * XMR);
     // The market's token: its id and Alice's holding, and her balance once
     // the token program holds it.
     let token = alice.token(market, None).unwrap();

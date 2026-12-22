@@ -810,7 +810,8 @@
       "redemptions_per_period": 500,
       "timelock": 259200000,
       "max_spend_fee": 10000000000,
-      "min_amount": 1000000000
+      "min_amount": 1000000000,
+      "max_per_operator": 1000000000000000
      },
      "collaterals": [
       {
@@ -840,23 +841,13 @@
      ],
      "stake_index": 0,
      "stake": "40000000000",
-     "approvals": {
-      "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba": {
-       "cap": 600000000000000
-      },
-      "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3": {
-       "cap": 400000000000000
-      },
-      "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c": {
-       "cap": 400000000000000
-      },
-      "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d": {
-       "cap": 160000000000000
-      },
-      "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720": {
-       "cap": 300000000000000
-      }
-     },
+     "approvals": [
+      "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+      "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+      "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+      "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+      "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720"
+     ],
      "pending": {
       "22": {
        "change": {
@@ -882,7 +873,8 @@
          "redemptions_per_period": 500,
          "timelock": 259200000,
          "max_spend_fee": 10000000000,
-         "min_amount": 1000000000
+         "min_amount": 1000000000,
+         "max_per_operator": 1000000000000000
         }
        },
        "executable_at": 1797328800000
@@ -890,8 +882,7 @@
       "23": {
        "change": {
         "ApproveOperator": {
-         "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
-         "cap": 200000000000000
+         "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc"
         }
        },
        "executable_at": 1797242400000
@@ -917,8 +908,7 @@
       "26": {
        "change": {
         "ApproveOperator": {
-         "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
-         "cap": 150000000000000
+         "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c"
         }
        },
        "executable_at": 1797069000000
@@ -964,7 +954,8 @@
       "redemptions_per_period": 500,
       "timelock": 259200000,
       "max_spend_fee": 10000000000,
-      "min_amount": 1000000000
+      "min_amount": 1000000000,
+      "max_per_operator": 1000000000000000
      },
      "collaterals": [
       {
@@ -982,14 +973,10 @@
      ],
      "stake_index": 0,
      "stake": "22000000000",
-     "approvals": {
-      "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577": {
-       "cap": 500000000000000
-      },
-      "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab": {
-       "cap": 300000000000000
-      }
-     },
+     "approvals": [
+      "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+      "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab"
+     ],
      "pending": {},
      "supply": "642000000000000",
      "operating_liable": "642000000000000"
@@ -1031,7 +1018,8 @@
       "redemptions_per_period": 500,
       "timelock": 259200000,
       "max_spend_fee": 10000000000,
-      "min_amount": 1000000000
+      "min_amount": 1000000000,
+      "max_per_operator": 1000000000000000
      },
      "collaterals": [
       {
@@ -1049,14 +1037,10 @@
      ],
      "stake_index": 0,
      "stake": "5000000000000",
-     "approvals": {
-      "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50": {
-       "cap": 150000000000000
-      },
-      "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c": {
-       "cap": 50000000000000
-      }
-     },
+     "approvals": [
+      "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+      "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c"
+     ],
      "pending": {},
      "supply": "96300000000000",
      "operating_liable": "96300000000000"
@@ -1098,7 +1082,8 @@
       "redemptions_per_period": 500,
       "timelock": 259200000,
       "max_spend_fee": 10000000000,
-      "min_amount": 1000000000
+      "min_amount": 1000000000,
+      "max_per_operator": 1000000000000000
      },
      "collaterals": [
       {
@@ -1117,11 +1102,9 @@
      ],
      "stake_index": 0,
      "stake": "2000000000",
-     "approvals": {
-      "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc": {
-       "cap": 50000000000000
-      }
-     },
+     "approvals": [
+      "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc"
+     ],
      "pending": {},
      "supply": "18000000000000",
      "operating_liable": "18000000000000"
@@ -1383,7 +1366,8 @@
        "redemptions_per_period": 500,
        "timelock": 259200000,
        "max_spend_fee": 10000000000,
-       "min_amount": 1000000000
+       "min_amount": 1000000000,
+       "max_per_operator": 1000000000000000
       }
      },
      "flagged_at": null,

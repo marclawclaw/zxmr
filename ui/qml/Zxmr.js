@@ -530,12 +530,18 @@ function vaultRatio(v, market) {
     return owed > 0 ? num(v.collateral) / owed : Infinity
 }
 
-// How much more a vault can take, in piconero: under its operator's cap and
-// under what its collateral secures at the market's price. The market's stake
-// and exposure cap bound it further; the program checks those.
+// Whether the curator approved `operator` in `market`: its approvals are a list of accounts.
+function approved(market, operator) {
+    var list = market && market.approvals ? market.approvals : []
+    return list.indexOf(hex(operator)) >= 0
+}
+
+// How much more a vault can take, in piconero: under the market's cap per
+// operator (an operator not approved takes nothing) and under what its
+// collateral secures at the market's price. The market's stake and exposure
+// cap bound it further; the program checks those.
 function vaultCapacity(v, market) {
-    var approval = market && market.approvals ? market.approvals[hex(v.operator)] : null
-    var cap = approval ? num(approval.cap) : 0
+    var cap = market && approved(market, v.operator) ? num(market.params.max_per_operator) : 0
     var byCap = cap - vaultCommitted(v)
     var c = market && market.collaterals ? market.collaterals[v.collateral_index] : null
     var price = c ? c.price : null
@@ -585,15 +591,6 @@ function termsProblem(bondBps, feeBps, market) {
     if (feeBps + num(p.curator_fee_bps) > bondBps)
         return "The bond must cover your fee and the curator's " + bps(p.curator_fee_bps) + ": at least " + bps(feeBps + num(p.curator_fee_bps)) + "."
     return ""
-}
-
-// The XMR (piconero) `collateral` (raw units) secures in `market`'s
-// collateral `index` at the secure ratio and the market's price; null
-// without a price.
-function securedXmr(collateral, market, index) {
-    var c = market && market.collaterals ? market.collaterals[index] : null
-    if (!c || !c.price || num(c.price.collateral_per_xmr) === 0) return null
-    return num(collateral) * PICONERO * 10000 / (num(c.spec.secure_ratio_bps) * num(c.price.collateral_per_xmr))
 }
 
 // ── An operator's vault: status, limits, fees, history ──────────────────
@@ -920,7 +917,7 @@ function changeText(change, names, market, metas) {
     var stake = market && market.collaterals ? market.collaterals[market.stake_index] : null
     var stakeMeta = stake ? tokenMeta(stake.spec.token, metas) : null
     switch (t) {
-    case "ApproveOperator": return "Approve operator " + nameOf(b.operator, names) + " with a " + xmr(b.cap, 2) + " XMR cap"
+    case "ApproveOperator": return "Approve operator " + nameOf(b.operator, names)
     case "SetParams": return "New market parameters: curator fee " + bps(b.curator_fee_bps) + ", bond at most " + bps(b.max_bond_bps)
     case "ListCollateral": return "List " + (metas ? tokenLabel(b.token, metas) : "collateral token " + short(b.token)) + " as collateral, secure ratio " + bps(b.secure_ratio_bps)
     case "SetFeed": {

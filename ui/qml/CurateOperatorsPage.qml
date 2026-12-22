@@ -24,17 +24,16 @@ CuratePage {
                              : qsTr("%1: its operators and their vaults, as the market holds them.").arg(marketName))
                      : qsTr("The operators of the markets on this bridge.")
 
-    // An account that has no vault yet: its address is typed, and the cap too, as no collateral gives one.
+    // An account that has no vault yet: its address is typed. An approval is yes or no: it carries no cap.
     function approveAccount() {
         ask({
             title: qsTr("Approve an account that has no vault yet"),
             intro: qsTr("The account registers a vault itself, later, with its own reserve and collateral; the vault takes deposits once the approval is executed. The approval waits out the market's timelock (%1), and you press Execute after it.").arg(Z.duration(market.params.timelock)),
             fields: [
                 { key: "operator", label: qsTr("Account"), placeholder: qsTr("The operator's address"),
-                  hint: qsTr("About 44 letters and digits, as the LEZ wallet shows it.") },
-                { key: "cap", label: qsTr("Limit"), suffix: "XMR", hint: qsTr("The most its vault may owe, deposits in progress and handovers accepted included. With no collateral to go by, you give it.") }
+                  hint: qsTr("About 44 letters and digits, as the LEZ wallet shows it.") }
             ],
-            request: v => page.planRequest("approve", { operator: v.operator, cap: v.cap })
+            request: v => page.planRequest("approve", { operator: v.operator })
         })
     }
 

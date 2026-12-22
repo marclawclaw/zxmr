@@ -155,11 +155,11 @@ static PERIODS: [Field; 11] = [
         "timelock",
         "Market timelock",
         true,
-        "The delay before a change you make to the market takes effect, such as approving an operator, changing these parameters, listing a collateral, changing a collateral's least amount or price feed, or withdrawing stake, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. Removing an operator, lowering its cap and raising the stake minimum do not wait.",
+        "The delay before a change you make to the market takes effect, such as approving an operator, changing these parameters, listing a collateral, changing a collateral's least amount or price feed, or withdrawing stake, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. Removing an operator and raising the stake minimum do not wait.",
     ),
 ];
 
-static SIZES: [Field; 4] = [
+static SIZES: [Field; 5] = [
     count("min_confirmations", "Monero confirmations", "Confirmations a Monero transaction needs."),
     count(
         "redemptions_per_period",
@@ -168,6 +168,11 @@ static SIZES: [Field; 4] = [
     ),
     xmr("max_spend_fee", "Highest Monero fee on a spend", "The highest Monero fee a spend of reserve outputs may pay."),
     xmr("min_amount", "Smallest amount", "The smallest deposit, redemption or handover."),
+    xmr(
+        "max_per_operator",
+        "Most one operator may back",
+        "The most any one operator's vault may owe in this market: the same for every operator you approve. A vault can take up to the least of this and what its collateral covers.",
+    ),
 ];
 
 static GROUPS: [(&str, &[Field]); 5] = [
@@ -217,6 +222,7 @@ pub fn get(p: &MarketParams, key: &str) -> u128 {
         "timelock" => p.timelock.into(),
         "max_spend_fee" => p.max_spend_fee.into(),
         "min_amount" => p.min_amount.into(),
+        "max_per_operator" => p.max_per_operator.into(),
         _ => 0,
     }
 }
@@ -270,6 +276,7 @@ pub fn set(p: &mut MarketParams, key: &str, v: u128) -> Result<(), String> {
         "timelock" => p.timelock = big,
         "max_spend_fee" => p.max_spend_fee = big,
         "min_amount" => p.min_amount = big,
+        "max_per_operator" => p.max_per_operator = big,
         _ => return Err("Not a parameter of the market.".to_owned()),
     }
     Ok(())
@@ -559,6 +566,12 @@ pub fn validate_keyed(
     if p.min_amount < 1 {
         return Err((vec!["min_amount"], "The smallest amount is at least 1 piconero.".to_owned()));
     }
+    if p.max_per_operator < p.min_amount {
+        return Err((
+            vec!["max_per_operator", "min_amount"],
+            "The most one operator may back is at least the smallest amount: a deposit must fit under it.".to_owned(),
+        ));
+    }
     if p.redemptions_per_period < 1 {
         return Err((
             vec!["redemptions_per_period"],
@@ -705,8 +718,8 @@ pub static STEPS: [Step; 6] = [
     Step {
         id: "amounts",
         name: "Amounts (XMR)",
-        intro: "The smallest deposit, redemption or handover, and the highest Monero fee a spend of the reserve may pay.",
-        keys: &["min_amount", "max_spend_fee"],
+        intro: "The smallest deposit, redemption or handover, the most one operator may back, and the highest Monero fee a spend of the reserve may pay.",
+        keys: &["min_amount", "max_per_operator", "max_spend_fee"],
     },
     Step {
         id: "periods",
@@ -804,7 +817,7 @@ mod tests {
     #[test]
     fn every_parameter_has_a_label_and_reads_back() {
         let d = defaults(Net::Mainnet);
-        assert_eq!(fields().count(), 22);
+        assert_eq!(fields().count(), 23);
         let mut p = d.clone();
         for field in fields() {
             assert!(!field.label.is_empty() && !field.help.is_empty());
@@ -923,6 +936,14 @@ mod tests {
             validate(&with("min_amount", 0), None),
             Err("The smallest amount is at least 1 piconero.".to_owned())
         );
+        // The market's cap per operator is required and a deposit must fit under it.
+        let min_amount = main().min_amount;
+        assert_eq!(
+            validate(&with("max_per_operator", u128::from(min_amount) - 1), None),
+            Err("The most one operator may back is at least the smallest amount: a deposit must fit under it."
+                .to_owned())
+        );
+        assert!(validate(&with("max_per_operator", u128::from(min_amount)), None).is_ok());
         assert_eq!(
             validate(&with("redemptions_per_period", 0), None),
             Err("A vault must pay at least one redemption per period.".to_owned())
@@ -949,7 +970,7 @@ mod tests {
         let names: Vec<_> = groups.iter().map(|g| g["group"].as_str().unwrap()).collect();
         assert_eq!(names, ["Fees and bonds", "First-loss stake", "Penalties", "Periods", "Confirmations and sizes"]);
         let items: Vec<&Value> = groups.iter().flat_map(|g| g["items"].as_array().unwrap()).collect();
-        assert_eq!(items.len(), 22);
+        assert_eq!(items.len(), 23);
         let find = |key: &str| items.iter().find(|i| i["key"] == key).copied().unwrap();
         assert_eq!(find("deposit_period")["unit"], "days");
         assert_eq!(find("deposit_period")["default"], "1");
@@ -961,6 +982,10 @@ mod tests {
         assert_eq!(find("curator_fee_bps")["default"], "0");
         assert_eq!(find("min_amount")["kind"], "xmr");
         assert_eq!(find("min_amount")["default"], "0.001");
+        assert_eq!(find("max_per_operator")["kind"], "xmr");
+        assert_eq!(find("max_per_operator")["label"], "Most one operator may back");
+        assert_eq!(find("max_per_operator")["default"], "1,000");
+        assert_eq!(find("max_per_operator")["doc"], format!("{DOC_PAGE}#max_per_operator"));
         assert_eq!(find("min_confirmations")["kind"], "count");
         assert_eq!(find("timelock")["label"], "Market timelock");
         assert_eq!(find("timelock")["default"], "3");
@@ -1204,7 +1229,7 @@ mod tests {
             ]
         );
         assert_eq!(seen[0], "curator_fee_bps");
-        assert_eq!(STEPS[3].keys, ["min_amount", "max_spend_fee"]);
+        assert_eq!(STEPS[3].keys, ["min_amount", "max_per_operator", "max_spend_fee"]);
         assert_eq!(STEPS[5].keys, ["min_confirmations"]);
         // The XMR amounts are together, and the times: every time field is in the periods' step.
         for field in fields() {
@@ -1227,7 +1252,7 @@ mod tests {
             assert_eq!(items, step.keys);
             keys.extend(items.iter().map(|k| (*k).to_owned()));
         }
-        assert_eq!(keys.len(), 22);
+        assert_eq!(keys.len(), 23);
         let confirmations = &steps[5]["items"][0];
         assert_eq!((confirmations["default"].as_str(), confirmations["suffix"].as_str()), (Some("3"), Some("")));
         let grace = steps[4]["items"].as_array().unwrap().iter().find(|i| i["key"] == "payment_grace").unwrap();
@@ -1248,7 +1273,7 @@ mod tests {
                     n += 1;
                 }
             }
-            assert_eq!(n, 22);
+            assert_eq!(n, 23);
             for s in steps_meta(net) {
                 for i in s["items"].as_array().unwrap() {
                     assert_eq!(i["doc"], doc_url(i["key"].as_str().unwrap()));
@@ -1267,6 +1292,7 @@ mod tests {
         };
         assert_eq!(keys("curator_fee_bps", 1_100, None), ["curator_fee_bps", "max_bond_bps"]);
         assert_eq!(keys("min_amount", 0, None), ["min_amount"]);
+        assert_eq!(keys("max_per_operator", 1, None), ["max_per_operator", "min_amount"]);
         assert_eq!(keys("min_confirmations", 60, Some(&fork())), ["min_confirmations"]);
         assert!(keys("removal_notice", 100_000 * 3_600_000, Some(&fork())).contains(&"removal_notice"));
         assert_eq!(validate_keyed(&ok, Some(&fork()), Network::Mainnet), Ok(()));

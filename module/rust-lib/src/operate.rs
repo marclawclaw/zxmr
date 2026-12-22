@@ -17,7 +17,7 @@
 //! answer:
 //! { "markets": { "1": { "minimums": [ { "index": 0, "raw": "1000000000", "text": "1,000 USDL" } ],
 //!                       "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
-//!                       "line": "" | "You operate vault 4 here" | "Approved, cap 600 XMR" | "Approval proposed, takes effect at …",
+//!                       "line": "" | "You operate vault 4 here" | "Approved, up to 1,000 XMR each" | "Approval proposed, takes effect at …",
 //!                       "vault": null | 4 } },
 //!   "vaults": { "4": { "market": 1,
 //!                      "stage": "" | "waiting" | "proposed" | "due" | "approved",
@@ -28,7 +28,10 @@
 //!                      "exit": null | { … } } },   // a vault that winds down: `exits.rs`
 //!   "liquidated": { "4": { … } },                   // the account's liquidated vaults not finished: `exits.rs`
 //!   "register": null | { "market": 1, "index": 0, "minimum": "1000000000", "minimumText": "1,000 USDL",
-//!                        "reason": "" | "Lock at least 1,000 USDL …" } }
+//!                        "reason": "" | "Lock at least 1,000 USDL …",
+//!                        "limit": { "text": "Your vault can take up to 600 XMR: the least of …",
+//!                                   "warning": "" | "Your collateral covers 900 XMR but this market lets …",
+//!                                   "backs": "600000000000000", "cap": "1000000000000000", "covers": null | "900000000000000" } } }
 //! ```
 //!
 //! `vaults` are the account's active vaults. `reason` is "" when nothing in
@@ -91,7 +94,7 @@ fn market(records: &Records, m: &Market, account: &str, env: &Env) -> Value {
     let line = match mine {
         Some(v) => format!("You operate vault {} here", v.id),
         None => match m.approval_of(account) {
-            Some(a) => format!("Approved, cap {} XMR", fmt::xmr(u128::from(a.cap), 2)),
+            Some(_) => format!("Approved, up to {} XMR each", fmt::xmr(u128::from(m.params.max_per_operator), 2)),
             None => String::new(),
         },
     };
@@ -149,7 +152,8 @@ fn register(records: &Records, request: &Value, account: &str, env: &Env) -> Val
         return Value::Null;
     };
     let Some(m) = records.market(id) else { return Value::Null };
-    let Some(c) = usize::try_from(index).ok().and_then(|i| m.collaterals.get(i)) else { return Value::Null };
+    let Ok(c_index) = usize::try_from(index) else { return Value::Null };
+    let Some(c) = m.collaterals.get(c_index) else { return Value::Null };
     let meta = env.token_meta(&c.spec.token);
     let min = c.spec.min_collateral;
     let min_text = fmt::minimum(min, meta.as_ref());
@@ -168,7 +172,52 @@ fn register(records: &Records, request: &Value, account: &str, env: &Env) -> Val
                 _ => String::new(),
             }
         };
-    json!({ "market": id, "index": index, "minimum": min.to_string(), "minimumText": min_text, "reason": reason })
+    let limit = limit(env, m, c_index, request["amount"].as_str().and_then(|t| parse_units(t, meta.as_ref())));
+    json!({
+        "market": id, "index": index, "minimum": min.to_string(), "minimumText": min_text, "reason": reason,
+        "limit": limit,
+    })
+}
+
+/// What a vault with `collateral` (raw units, if an amount was typed) of the
+/// market's collateral `index` may owe, and how it is said: the least of the
+/// market's cap per operator and what the collateral covers at the secure
+/// ratio and the market's price. Collateral beyond the cap is no more capacity
+/// (a soft warning, not a refusal: it keeps the vault further from
+/// liquidation).
+fn limit(env: &Env, m: &Market, index: usize, collateral: Option<u128>) -> Value {
+    let cap = u128::from(m.params.max_per_operator);
+    let cap_text = fmt::xmr(cap, 4);
+    let covers = collateral.zip(m.collaterals.get(index)).and_then(|(c, spec)| {
+        let price = env.price_of(m, index)?.collateral_per_xmr;
+        let ratio = u128::from(spec.spec.secure_ratio_bps);
+        // The XMR the collateral secures: as the program's `required_collateral`, backwards.
+        c.checked_mul(fmt::PICONERO)?.checked_mul(10_000)?.checked_div(ratio.checked_mul(price)?)
+    });
+    let Some(covers) = covers else {
+        let text = match collateral {
+            Some(_) => format!(
+                "This market lets one operator back at most {cap_text} XMR. This collateral has no price yet: what it covers is not known."
+            ),
+            None => format!("This market lets one operator back at most {cap_text} XMR."),
+        };
+        return json!({ "text": text, "warning": "", "backs": Value::Null, "cap": cap.to_string(), "covers": Value::Null });
+    };
+    let backs = covers.min(cap);
+    let text = format!(
+        "Your vault can take up to {} XMR: the least of the market's limit per operator ({cap_text}) and what your collateral covers ({}).",
+        fmt::xmr(backs, 4),
+        fmt::xmr(covers, 4)
+    );
+    let warning = if covers > cap {
+        format!(
+            "Your collateral covers {} XMR but this market lets one operator back at most {cap_text} XMR. The extra won't let you take more deposits; it only keeps you further from liquidation if the price drops.",
+            fmt::xmr(covers, 4)
+        )
+    } else {
+        String::new()
+    };
+    json!({ "text": text, "warning": warning, "backs": backs.to_string(), "cap": cap.to_string(), "covers": covers.to_string() })
 }
 
 #[cfg(test)]
@@ -251,7 +300,7 @@ mod tests {
             ["markets"]["6"]["line"]
             .as_str()
             .unwrap()
-            .starts_with("Approved, cap "));
+            .starts_with("Approved, up to "));
     }
 
     #[test]
@@ -267,6 +316,62 @@ mod tests {
         // Nothing typed, or not an amount: the view says that; this does not say the minimum.
         assert_eq!(ask("")["reason"], "");
         assert_eq!(ask("lots")["reason"], "");
+    }
+
+    #[test]
+    fn a_vault_may_back_the_least_of_the_markets_cap_and_what_its_collateral_covers() {
+        let limit = |market: u64, amount: &str, cap: Option<u64>| {
+            let mut f = fixture();
+            if let Some(cap) = cap {
+                f["calls"]["records"]["market"][0]["params"]["max_per_operator"] = json!(cap);
+            }
+            let r = view(
+                &records_of(&f),
+                &json!({ "account": APPLICANT, "market": market, "collateral": 0, "amount": amount }),
+                &env_of(&f),
+            )
+            .unwrap();
+            r["register"]["limit"].clone()
+        };
+        // Nothing typed: the market's cap alone.
+        let none = limit(1, "", Some(100_000_000_000_000));
+        assert_eq!(none["text"], "This market lets one operator back at most 100 XMR.");
+        assert_eq!((none["warning"].as_str(), none["backs"].clone()), (Some(""), Value::Null));
+        // What 5,000 USDL covers, and a cap far above it: the collateral limits the vault, no warning.
+        let low = limit(1, "5,000", None);
+        let covers: u128 = low["covers"].as_str().unwrap().parse().unwrap();
+        assert!(covers > 0 && covers < 1_000_000_000_000_000, "{low}");
+        assert_eq!(low["backs"], low["covers"]);
+        assert_eq!(low["warning"], "");
+        let covers_text = fmt::xmr(covers, 4);
+        assert_eq!(
+            low["text"],
+            format!(
+                "Your vault can take up to {covers_text} XMR: the least of the market's limit per operator (1,000) and what your collateral covers ({covers_text})."
+            )
+        );
+        // A cap below what it covers: the cap is the limit, and a soft warning says the rest only helps its safety.
+        let cap = u64::try_from(covers / 2).unwrap();
+        let high = limit(1, "5,000", Some(cap));
+        assert_eq!(high["backs"], cap.to_string());
+        assert_eq!(high["cap"], cap.to_string());
+        assert_eq!(high["covers"], covers.to_string());
+        let warning = high["warning"].as_str().unwrap();
+        assert!(
+            warning.starts_with(&format!(
+                "Your collateral covers {covers_text} XMR but this market lets one operator back at most "
+            )),
+            "{warning}"
+        );
+        assert!(warning.ends_with("The extra won't let you take more deposits; it only keeps you further from liquidation if the price drops."));
+        assert!(high["text"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("Your vault can take up to {} XMR: the least of", fmt::xmr(u128::from(cap), 4))));
+        // Exactly the cap: no warning.
+        assert_eq!(limit(1, "5,000", Some(u64::try_from(covers).unwrap()))["warning"], "");
+        // Not an amount: the cap alone.
+        assert_eq!(limit(1, "lots", None)["backs"], Value::Null);
     }
 
     #[test]

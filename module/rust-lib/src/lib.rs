@@ -1292,21 +1292,15 @@ mod tests {
             assert_eq!(instruction_from_json(&json, Network::Mainnet).unwrap(), ix);
         }
         // Accounts in hex; amounts as decimal strings.
-        let op = Instruction::Propose {
-            market: 1,
-            change: zxmr_core::Change::ApproveOperator { operator: [0xab; 32], cap: 1 << 60 },
-        };
+        let op =
+            Instruction::Propose { market: 1, change: zxmr_core::Change::ApproveOperator { operator: [0xab; 32] } };
         let json = format!(
-            r#"{{"op":"propose","market":1,"change":{{"ApproveOperator":{{"operator":"{}","cap":"{}"}}}}}}"#,
-            "ab".repeat(32),
-            1u64 << 60
+            r#"{{"op":"propose","market":1,"change":{{"ApproveOperator":{{"operator":"{}"}}}}}}"#,
+            "ab".repeat(32)
         );
         assert_eq!(instruction_from_json(&json, Network::Mainnet).unwrap(), op);
         // An account of digits only is still an account.
-        let zero = Instruction::Propose {
-            market: 1,
-            change: zxmr_core::Change::ApproveOperator { operator: [0; 32], cap: 1 },
-        };
+        let zero = Instruction::Propose { market: 1, change: zxmr_core::Change::ApproveOperator { operator: [0; 32] } };
         let json = view::to_json(&zero, None).unwrap().to_string();
         assert_eq!(instruction_from_json(&json, Network::Mainnet).unwrap(), zero);
         assert_eq!(view::to_json(&op, None).unwrap()["change"]["ApproveOperator"]["operator"], "ab".repeat(32));

@@ -28,14 +28,14 @@ use super::params;
 ///                                   | "SetFeed" | "SetMinCollateral" | "Unstake",
 ///                  "state": "waiting" | "due" | "expired",
 ///                  "executableAt": ms, "expiresAt": ms,
-///                  "line": "Approve North · abcd…wxyz with a cap of 20 XMR",
+///                  "line": "Approve North · abcd…wxyz",
 ///                  "timing": "Effective in 3 days (<when>); expires <when> if nobody executes it."
 ///                          | "Due now: anyone may execute it until <when>."
 ///                          | "Expired 2 h ago: it can no longer be executed; cancelling clears it.",
 ///                  "executeReason": "" (executable) | "Not due yet: it can be executed from …"
 ///                                   | "It expired …: it can no longer be executed.",
 ///                  // ApproveOperator only:
-///                  "operator": hex, "rowText": "Pending: cap 20 XMR, due now." | "…, effective in 3 days (<when>).",
+///                  "operator": hex, "rowText": "Pending: due now." | "Pending: effective in 3 days (<when>).",
 ///                  // SetFeed only:
 ///                  "feedIndex": 1, "feedText": "Pending: price feed 9e1a…5413, due now." | "…, effective …." } ],
 ///   // the last non-expired SetFeed's text, by collateral index (a collateral row's pending text):
@@ -225,9 +225,9 @@ fn pending_json(market: &Market, p: &Pend, env: &Env) -> Value {
         "timing": timing, "executeReason": execute_reason,
     });
     match p.change {
-        Change::ApproveOperator { operator, cap } => {
+        Change::ApproveOperator { operator } => {
             o["operator"] = json!(operator);
-            o["rowText"] = json!(approval_text(*cap, p, now));
+            o["rowText"] = json!(approval_text(p, now));
         }
         Change::SetFeed { index, feed, .. } => {
             o["feedIndex"] = json!(index);
@@ -238,8 +238,8 @@ fn pending_json(market: &Market, p: &Pend, env: &Env) -> Value {
     o
 }
 
-fn approval_text(cap: u64, p: &Pend, now: u64) -> String {
-    format!("Pending: cap {} XMR, {}.", fmt::xmr(u128::from(cap), 4), due_or_effective(p, now))
+fn approval_text(p: &Pend, now: u64) -> String {
+    format!("Pending: {}.", due_or_effective(p, now))
 }
 
 #[cfg(test)]
@@ -283,7 +283,7 @@ mod tests {
         assert_eq!(p23["state"], "waiting");
         assert!(p23["timing"].as_str().unwrap().starts_with("Effective in "));
         assert!(p23["executeReason"].as_str().unwrap().starts_with("Not due yet: it can be executed from in "));
-        assert_eq!(p23["rowText"].as_str().unwrap().split(',').next(), Some("Pending: cap 200 XMR"));
+        assert!(p23["rowText"].as_str().unwrap().starts_with("Pending: effective in "), "{p23}");
         // The proposed parameter value is on its row, the others are not.
         assert!(v["params"]["curator_fee_bps"]["pending"]
             .as_str()

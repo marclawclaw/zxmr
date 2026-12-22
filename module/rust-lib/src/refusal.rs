@@ -93,7 +93,7 @@ pub fn plain(e: &Error) -> String {
         NotApproved => "The operator is not approved in this market.",
         BelowMinimumCollateral => "The collateral is below the market's minimum for this token.",
         AlreadyHasVault => "This account already has a vault in the market that is not finished.",
-        OverCap => "This would take the vault past the cap its operator was approved for.",
+        OverCap => "This would take the vault past the most one operator may back in this market.",
         InsufficientStake => "The market's first-loss stake would not cover what it has issued.",
         VaultExiting => "The vault is winding down: this is not allowed any more.",
         UnknownHandover => "There is no such handover.",

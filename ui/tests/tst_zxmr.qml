@@ -4529,7 +4529,8 @@ Item {
             findChild(view, "vaultAmountField").text = "100"
             tryVerify(() => review.possible, 1000)
             compare(blocker(view), "")
-            verify(/secures up to/.test(findChild(view, "securedText").text))
+            tryVerify(() => /^Your vault can take up to .* XMR: the least of the market's limit per operator \(1,000\) and what your collateral covers/.test(findChild(view, "limitText").text), 2000)
+            verify(!findChild(view, "limitWarning").visible)
             verify(findChild(view, "reserveMessage") !== null)
             tryVerify(() => /zXMR reserve of operator/.test(findChild(findChild(view, "reserveMessage"), "fieldValue").text), 2000)
             verify(!findChild(view, "confirmCard").visible)
@@ -4627,7 +4628,7 @@ Item {
             const view = loaded("operate", 1280, "operate/open")
             tryVerify(() => findChild(view, "marketRow1").statusItem.text === "You operate vault 4 here", 2000)
             const approved = loaded("approved", 1280, "operate/open")
-            tryVerify(() => findChild(approved, "marketRow6").statusItem.text === "Approved, cap 50 XMR", 2000)
+            tryVerify(() => findChild(approved, "marketRow6").statusItem.text === "Approved, up to 1,000 XMR each", 2000)
         }
 
         // An operator registers first and is approved after: nothing on the page asks the curator.
@@ -4667,7 +4668,24 @@ Item {
             verify(/LGO \(native\)/.test(findChild(view, "collateralOption1").text))
             mouseClick(findChild(view, "collateralOption1"))
             findChild(view, "vaultAmountField").text = "1"
-            tryVerify(() => /secures up to/.test(findChild(view, "securedText").text), 1000)
+            tryVerify(() => /^Your vault can take up to /.test(findChild(view, "limitText").text), 1000)
+        }
+
+        // The market limits what one operator may back: collateral that covers more says so, softly, and is no refusal.
+        function test_collateral_beyond_the_markets_limit_is_a_soft_warning() {
+            const view = loaded("approved", 1280, "operate/open")
+            tryVerify(() => findChild(view, "marketRow1").visible, 1000)
+            press(findChild(view, "marketRow1"))
+            tryVerify(() => findChild(view, "marketRow1").selected, 1000)
+            // Before an amount: only the market's limit.
+            tryVerify(() => /^This market lets one operator back at most 1,000 XMR\.$/.test(findChild(view, "limitText").text), 2000)
+            verify(!findChild(view, "limitWarning").visible)
+            findChild(view, "vaultAmountField").text = "100000000"
+            tryVerify(() => findChild(view, "limitWarning").visible, 2000)
+            verify(/^Your collateral covers .* XMR but this market lets one operator back at most 1,000 XMR\. The extra won't let you take more deposits; it only keeps you further from liquidation if the price drops\.$/.test(findChild(view, "limitWarning").text))
+            verify(/^Your vault can take up to 1,000 XMR: the least of/.test(findChild(view, "limitText").text))
+            // A warning, not a blocker: what stops the opening is not the limit.
+            verify(!/limit/.test(blocker(view)))
         }
 
         // The backend's flow, state by state.
@@ -5045,7 +5063,7 @@ Item {
             press(findChild(view, "closeVaultAsk"))
             verify(!findChild(view, "closeVaultConfirm").visible)
             // Fixed at opening, or the curator's.
-            verify(/Only the curator changes a cap/.test(findChild(view, "capReason").text))
+            verify(/only the curator changes it/.test(findChild(view, "capReason").text))
             compare(findChild(view, "reserveField").copyValue, view.client.vault(4).reserve_address)
             compare(findChild(findChild(view, "reserveField"), "fieldValue").text, Z.short(view.client.vault(4).reserve_address, 8))
             // The curator's unstake names its amount with the symbol.
@@ -6485,7 +6503,7 @@ Item {
             tryVerify(() => !mesa.panel.visible, 2000)
         }
 
-        // Approve is one press: the module's plan with the cap the collateral covers; Send sends it.
+        // Approve is one press: the module's plan, with no cap (an approval is yes or no); Send sends it.
         function test_a_waiting_operator_is_approved_with_one_button() {
             const f = fixtureFor("curate")
             const view = loaded(f)
@@ -6501,8 +6519,7 @@ Item {
             compare(dlg.title, "Approve reed")
             tryVerify(() => dlg.sendButton.enabled, 3000)
             const change = JSON.parse(dlg.instruction).change.ApproveOperator
-            compare(change.operator, f.personas.waiting)
-            compare(change.cap, 4160900000000)
+            compare(change, { operator: f.personas.waiting })
             verify(dlg.effectItem.text.indexOf("not applied yet") > 0)
             compare(sent.length, 0, "nothing is sent until the curator presses Send")
             mouseClick(dlg.sendButton)
@@ -6571,11 +6588,11 @@ Item {
             verify(dlg.contentItem.visible)
             const typed = "CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t"
             dlg.field("operator").text = typed
-            dlg.field("cap").text = "250"
+            // An approval takes no cap: the account is all the form asks.
+            verify(dlg.field("cap") === null || dlg.field("cap") === undefined)
             review(dlg)
             const change = JSON.parse(dlg.instruction).change.ApproveOperator
-            compare(change.operator, "ab".repeat(32))
-            compare(change.cap, 250000000000000)
+            compare(change, { operator: "ab".repeat(32) })
             verify(dlg.shown.summary.indexOf("CZ8YUV\u2026ky9t") > 0, dlg.shown.summary)
             verify(allText(dlg.contentItem).indexOf("hexadecimal") < 0, "no hexadecimal wording")
             mouseClick(dlg.sendButton)
@@ -6609,7 +6626,7 @@ Item {
             verify(!page.canAct)
             tryVerify(() => opRow(page, view.client.vault(7).operator) !== null, 3000)
             verify(!findChild(page, "approveAccount").enabled)
-            const north = opened(page, Object.keys(view.client.market(1).approvals)[0])
+            const north = opened(page, view.client.market(1).approvals[0])
             const remove = findChild(north, "action_remove")
             compare(remove.possible, false)
             compare(remove.why, page.curatorReason)
@@ -7882,7 +7899,7 @@ Item {
                 compare(field.doc, f.doc)
                 verify(field.doc !== "", f.key)
             }
-            compare(seen.length, 22)
+            compare(seen.length, 23)
             for (const g of w.meta.params) for (const f of g.items) verify(seen.indexOf(f.key) >= 0, f.key)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)

@@ -1459,7 +1459,7 @@ mod tests {
         };
         assert_eq!(keys(1), ["curator_fee_bps"]);
         assert_eq!(keys(3), ["max_bond_bps", "handover_bond_bps", "min_stake_bps"]);
-        assert_eq!(keys(5), ["min_amount", "max_spend_fee"]);
+        assert_eq!(keys(5), ["min_amount", "max_per_operator", "max_spend_fee"]);
         assert_eq!(keys(7), ["min_confirmations"]);
         assert_eq!((defs[0]["kind"].as_str(), defs[2]["kind"].as_str()), (Some("collaterals"), Some("ratios")));
         assert_eq!(defs[3]["extra"], "stake");

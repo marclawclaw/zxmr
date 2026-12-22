@@ -578,7 +578,7 @@ EOF
     "int(r['escrowBalance']) == $before + $NATIVE_COLLATERAL"
   wallet_close
   # Accounts may go as hex and amounts as decimal strings, as records come.
-  approve="{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"$ME\",\"cap\":\"1000000000000000\"}}}"
+  approve="{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"$ME\"}}}"
   change=$(zxmr submit "str:$approve")
   check "approval proposed" "$change" '"id" in r'
   change2=$(zxmr submit "str:${approve/\"market\":1/\"market\":2}")

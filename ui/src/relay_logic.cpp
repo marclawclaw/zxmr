@@ -366,7 +366,7 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
     if (module == kZxmr && method.startsWith(QStringLiteral("curate_"))) {
         // What the module builds an instruction from is a JSON object (or nothing, for the context), and
         // a plan is of an action it knows.
-        static const QStringList actions{QStringLiteral("param"), QStringLiteral("approve"), QStringLiteral("cap"),
+        static const QStringList actions{QStringLiteral("param"), QStringLiteral("approve"),
                                          QStringLiteral("remove"), QStringLiteral("add_stake"), QStringLiteral("unstake"),
                                          QStringLiteral("retire"), QStringLiteral("list"), QStringLiteral("minimum"),
                                          QStringLiteral("feed"),

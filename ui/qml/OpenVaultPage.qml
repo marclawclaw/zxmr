@@ -83,7 +83,9 @@ Page {
     readonly property string symbol: meta && meta.symbol ? meta.symbol : qsTr("units")
     readonly property var held: option && market ? client.collaterals[Z.num(market.id) + "/" + option.index] : undefined
     readonly property string amountRaw: Z.parseUnits(amountField.text, decimals) || ""
-    readonly property var secured: option && amountRaw !== "" ? Z.securedXmr(amountRaw, market, option.index) : null
+    // What the vault may owe, from zxmr_module (operate_view): the least of the market's limit per
+    // operator and what the collateral typed covers; with a soft warning when the collateral covers more.
+    readonly property var limit: register ? register.limit : null
 
     readonly property var feeBps: Z.percentToBps(feeField.text)
     readonly property var bondBps: Z.percentToBps(bondField.text)
@@ -245,7 +247,7 @@ Page {
         Card {
             objectName: "marketCard"
             title: qsTr("1 · Market")
-            subtitle: qsTr("Each market's curator sets the least collateral a vault registers with, for each token. You register the vault first; the curator approves you after, with a cap on what the vault may owe, and the vault then takes deposits.")
+            subtitle: qsTr("Each market's curator sets the least collateral a vault registers with, for each token. You register the vault first; the curator approves you after (yes or no), and the vault then takes deposits, up to what the market lets one operator back.")
             Repeater {
                 model: page.markets
                 // Chosen: an accent border and a filled mark. A market that has not approved this
@@ -308,12 +310,21 @@ Page {
                 wrapMode: Text.Wrap
             }
             LogosText {
-                objectName: "securedText"
+                objectName: "limitText"
                 Layout.fillWidth: true
-                visible: page.amountRaw !== ""
-                text: page.secured !== null ? qsTr("At the market's price and secure ratio, that secures up to %1 XMR.").arg(Z.xmr(page.secured, 2))
-                                            : qsTr("This collateral has no price yet: what it secures is not known.")
+                visible: page.limit !== null
+                text: page.limit ? page.limit.text : ""
                 color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
+            // Not a refusal: the extra collateral only keeps the vault further from liquidation.
+            LogosText {
+                objectName: "limitWarning"
+                Layout.fillWidth: true
+                visible: page.limit !== null && page.limit.warning !== ""
+                text: page.limit ? page.limit.warning : ""
+                color: Theme.palette.warning
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
             }
