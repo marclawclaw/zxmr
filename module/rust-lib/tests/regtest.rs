@@ -36,6 +36,7 @@ use zxmr_core::{
     AccountId, Change, CollateralSpec, DepositTerms, Instruction, MarketParams, Program, RedemptionStatus, Returned,
 };
 use zxmr_module::oracle::{FeedState, OracleConfig};
+use zxmr_module::roles::RoleAccounts;
 use zxmr_module::{Chain, Config, Evidence, Kind, Lez, Payment, ReceivedOutput, Result, TokenState, Wallet, Zxmr};
 use zxmr_program_types::feed::{self, FeedMessage, FeedRoot, PriceAccount, XMR_ASSET_ID};
 use zxmr_program_types::{
@@ -318,7 +319,7 @@ impl MemoryLez {
         let att = checkpoint.start(PowMode::Unchecked, a.clock).unwrap();
         a.attestation.root = borsh::to_vec(&att.head()).unwrap();
         a.attestation.records = att.records().into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
-        let root = Root { head: State::new().program.head(), admin: [0; 32], tokens: TOKENS };
+        let root = Root { head: State::new().program.head(), admin: [0; 32], tokens: TOKENS, reads: vec![] };
         a.bridge.root = borsh::to_vec(&root).unwrap();
         drop(a);
         lez
@@ -354,8 +355,8 @@ impl MemoryLez {
         assert_eq!(declared[1], (hex::encode(caller), hex::encode(PROGRAM)));
         assert!(signers[1], "the caller signs");
         a.bridge.check(&PROGRAM, &claims, declared)?;
-        // Each price feed read, declared under its program and checked as
-        // the feed program's Expect does.
+        // Each price feed read, declared under its program and holding what
+        // the feed's account does (the standard `OracleState::Price`).
         for (program, account, data) in zxmr_program_types::feed_reads(&claims) {
             if !declared.contains(&(hex::encode(account), hex::encode(program))) {
                 return Err("a feed read is not declared under its program".into());
@@ -428,19 +429,19 @@ impl MemoryLez {
                 }
                 a.feed_root.feeds.push(account);
                 let data = PriceAccount { base_asset: base, ..PriceAccount::new_xmr(quote, creator) };
-                a.feeds.insert(account, borsh::to_vec(&data).unwrap());
+                a.feeds.insert(account, data.to_state());
             }
             FeedMessage::Post { poster, now, price, confidence } => {
                 let account: AccountId = hex::decode(&declared[0].0).unwrap().try_into().unwrap();
                 assert_eq!(declared[1], (hex::encode(poster), hex::encode(FEEDS)));
                 assert!(signers[1], "the poster signs");
-                let mut data: PriceAccount =
-                    borsh::from_slice(a.feeds.get(&account).ok_or("feed: no such feed")?).unwrap();
+                let mut data = PriceAccount::from_state(a.feeds.get(&account).ok_or("feed: no such feed")?)
+                    .ok_or("feed: not a price account")?;
                 if data.source_id != poster || price == 0 || now < data.timestamp {
                     return Err("feed: refused".into());
                 }
                 (data.price, data.timestamp, data.confidence_interval) = (price, now, confidence);
-                a.feeds.insert(account, borsh::to_vec(&data).unwrap());
+                a.feeds.insert(account, data.to_state());
             }
             _ => return Err("the module sends only Create and Post to the feed program".into()),
         }
@@ -538,6 +539,13 @@ fn module(node: &Rc<Regtest>, wallet: Box<dyn Wallet>, lez: &MemoryLez, who: u8)
             program_id: hex::encode(PROGRAM),
             state_account: String::new(),
             account: hex_account(who),
+            // Each test module acts as one account in every role.
+            accounts: RoleAccounts {
+                curator: hex_account(who),
+                operator: hex_account(who),
+                oracle: hex_account(who),
+                user: hex_account(who),
+            },
             feed_program: hex::encode(FEEDS),
             ..Config::default()
         },
@@ -729,7 +737,7 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     let key = hex::encode(made.account);
     oracle.config.oracle = OracleConfig { auto: true, prices: [(key.clone(), 310_000_000)].into(), refresh_secs: 0 };
     let on_lez = || {
-        let d: PriceAccount = borsh::from_slice(&lez.0.borrow().feeds[&made.account]).unwrap();
+        let d = PriceAccount::from_state(&lez.0.borrow().feeds[&made.account]).unwrap();
         zxmr_core::feed::collateral_per_xmr(d.price).unwrap()
     };
     // Everyone sees the feed; only its poster posts.
