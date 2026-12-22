@@ -55,7 +55,8 @@ fn build_plan(records: &Records, action: &str, market: u64, args: &Value, env: &
         "approve" => approve(m, &text("operator"), &text("cap"), env),
         "cap" => cap(m, &text("operator"), &text("cap"), env),
         "remove" => {
-            let vault = records.vault_of(m.id, &fmt::hex(&text("operator")));
+            let op = operator_hex(&text("operator"));
+            let vault = records.vault_of(m.id, &op);
             remove(m, &text("operator"), vault, env)
         }
         "add_stake" => add_stake(m, &text("amount"), env),
@@ -108,6 +109,26 @@ fn account(text: &str) -> Result<[u8; 32], Refusal> {
 }
 
 const ACCOUNT_ERROR: &str = "An account is 64 hexadecimal digits.";
+
+/// An operator's account as a person types or pastes it: its base58 address (hexadecimal digits are taken
+/// too), as bytes; or why not, in words that mark the "operator" field.
+fn operator_account(text: &str) -> Result<[u8; 32], Refusal> {
+    crate::address::parse(text).map_err(|_| {
+        refuse_field(
+            "operator",
+            if text.trim().is_empty() {
+                "Enter the operator's account address."
+            } else {
+                "That is not an account address: it is about 44 letters and digits, as the LEZ wallet shows it."
+            },
+        )
+    })
+}
+
+/// The account `text` names as hexadecimal (what the records key by), or the text as it is when it names none.
+fn operator_hex(text: &str) -> String {
+    operator_account(text).map_or_else(|_| fmt::hex(text), hex::encode)
+}
 
 /// Text typed as an amount of a token (decimal, with the token's decimals if
 /// the view knows them; else raw units) as units; `None` if it is not one, or
@@ -218,8 +239,8 @@ fn param(m: &Market, key: &str, text: &str, env: &Env) -> Planned {
 
 /// Approve an operator that is not approved yet, with a cap.
 fn approve(m: &Market, operator: &str, cap_text: &str, env: &Env) -> Planned {
-    let operator_id = account(operator)?;
-    let op = fmt::hex(operator);
+    let operator_id = operator_account(operator)?;
+    let op = hex::encode(operator_id);
     let Some(cap) = fmt::parse_xmr(cap_text).filter(|&c| c > 0) else {
         return Err(refuse("The cap is an amount of XMR above zero."));
     };
@@ -249,13 +270,13 @@ fn approve(m: &Market, operator: &str, cap_text: &str, env: &Env) -> Planned {
 
 /// Change an approved operator's cap: lower at once, or raise on the timelock.
 fn cap(m: &Market, operator: &str, cap_text: &str, env: &Env) -> Planned {
-    let op = fmt::hex(operator);
+    let op = operator_hex(operator);
     let Some(approval) = m.approvals.get(&op) else { return Err(refuse("That operator is not approved.")) };
     let Some(cap) = fmt::parse_xmr(cap_text) else { return Err(refuse("The cap is an amount of XMR.")) };
     if cap == approval.cap {
         return Err(refuse("That is the cap now."));
     }
-    let operator_id = account(&op)?;
+    let operator_id = operator_account(&op)?;
     let line = format!("Cap of {} from {} XMR to {} XMR", env.name_of(&op), xmr4(approval.cap), xmr4(cap));
     if cap < approval.cap {
         let ix = Instruction::LowerCap { market: m.id, operator: operator_id, cap };
@@ -300,12 +321,12 @@ fn waiting_approvals(m: &Market, op: &str, above: Option<u64>, now: u64) -> usiz
 /// Remove an operator at once; `vault` is its vault, if any (an active one
 /// winds down).
 fn remove(m: &Market, operator: &str, vault: Option<&Vault>, env: &Env) -> Planned {
-    let op = fmt::hex(operator);
+    let op = operator_hex(operator);
     let approved = m.approvals.contains_key(&op);
     if !approved && vault.is_none() {
         return Err(refuse("That operator is not approved and has no vault."));
     }
-    let operator_id = account(&op)?;
+    let operator_id = operator_account(&op)?;
     let mut caveats = vec!["Its approval is deleted. Approving it again waits out the timelock.".to_owned()];
     let waiting = waiting_approvals(m, &op, None, env.now);
     if waiting > 0 {
@@ -1169,7 +1190,7 @@ mod tests {
         assert!(r.error.starts_with("It expired at "), "{}", r.error);
         let c = ok("cancel", json!({ "id": 23 }));
         assert_eq!(c.instruction, r#"{"op":"cancel_change","market":1,"change":23}"#);
-        assert_eq!(c.summary, "Cancel change #23: Approve quarry-2 · 0ebf…badc with a cap of 200 XMR");
+        assert_eq!(c.summary, "Cancel change #23: Approve quarry-2 · zZeMcY…vYio with a cap of 200 XMR");
         // An expired change may still be cancelled.
         assert!(plan_in(&f, &late, "cancel", json!({ "id": 24 })).is_ok());
         assert_eq!(err("cancel", json!({ "id": 99 })), "No such change.");
@@ -1202,8 +1223,17 @@ mod tests {
                 change: CoreChange::ApproveOperator { operator: acct(&acct_hex), cap: 10_000_000_000_000_000 }
             }
         );
-        assert_eq!(a.summary, format!("Approve {} with a cap of 10,000 XMR", "abab…abab"));
-        assert_eq!(err("approve", json!({ "operator": "abc", "cap": "1" })), "An account is 64 hexadecimal digits.");
+        let base58 = crate::address::account_address(&acct_hex);
+        assert_eq!(a.summary, format!("Approve {} with a cap of 10,000 XMR", crate::address::account_short(&acct_hex)));
+        // The account may be typed as its base58 address, as the wallet shows it: the same instruction.
+        let b = ok("approve", json!({ "operator": base58, "cap": "10000" }));
+        assert_eq!(b.instruction, a.instruction);
+        // Not an address: said in words that mark the field, with no hexadecimal in them.
+        let bad = plan("approve", json!({ "operator": "abc", "cap": "1" })).unwrap_err();
+        assert_eq!(bad.field.as_deref(), Some("operator"));
+        assert!(bad.error.starts_with("That is not an account address"), "{}", bad.error);
+        assert!(!bad.error.to_lowercase().contains("hexadecimal"), "{}", bad.error);
+        assert_eq!(err("approve", json!({ "operator": "", "cap": "1" })), "Enter the operator's account address.");
         assert_eq!(
             err("approve", json!({ "operator": acct_hex, "cap": "0" })),
             "The cap is an amount of XMR above zero."
@@ -1240,7 +1270,7 @@ mod tests {
             low.instruction,
             format!(r#"{{"op":"lower_cap","market":1,"operator":"{NORTH}","cap":100000000000000}}"#)
         );
-        assert_eq!(low.summary, "Cap of north-1 · 7651…72ba from 600 XMR to 100 XMR");
+        assert_eq!(low.summary, "Cap of north-1 · 8xsY6Y…u1Bf from 600 XMR to 100 XMR");
         let high = ok("cap", json!({ "operator": NORTH, "cap": "700" }));
         assert_eq!(high.mode, "timelock");
         assert_eq!(
@@ -1598,7 +1628,7 @@ mod tests {
         assert_eq!(ix(&p), Instruction::FlagUndercollateralized { vault: 4 });
         assert_eq!(p.mode, "now");
         assert_eq!(p.title, "Flag an under-collateralised vault");
-        assert_eq!(p.summary, "Flag north-1 · 7651…72ba, vault 4");
+        assert_eq!(p.summary, "Flag north-1 · 8xsY6Y…u1Bf, vault 4");
         assert!(p.caveats[0].starts_with("A flag lets anyone liquidate the vault from 1 h after it until twice that"));
         assert!(plan_in(&f, &env, "liquidate", json!({ "vault": 4 }))
             .unwrap_err()
@@ -1608,7 +1638,7 @@ mod tests {
         let p = plan_in(&f, &env, "liquidate", json!({ "vault": 4 })).unwrap();
         assert_eq!(ix(&p), Instruction::LiquidateUndercollateralized { vault: 4 });
         assert_eq!(p.title, "Liquidate an under-collateralised vault");
-        assert_eq!(p.summary, "Liquidate north-1 · 7651…72ba, vault 4");
+        assert_eq!(p.summary, "Liquidate north-1 · 8xsY6Y…u1Bf, vault 4");
         assert!(p.caveats[0].contains("the default penalty of 10%"));
         // A price an old as it is stale is the reason, as vault_actions words it.
         let mut stale = env.clone();
@@ -1756,7 +1786,7 @@ mod tests {
             signs.items,
             vec![format!(
                 "Your node sends both transactions, signed by your account ({}).",
-                fmt::short(&env.account, 6)
+                crate::address::account_short(&env.account)
             )]
         );
         assert_eq!(p.outcome, "the market is open");

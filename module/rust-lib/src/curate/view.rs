@@ -3,9 +3,8 @@
 use serde_json::{json, Map, Value};
 
 use super::changes::{self, Pend, State};
-use super::duties;
 use super::fmt;
-use super::health::{self, Applicant, OperatorRow};
+use super::health;
 use super::model::{Change, Env, Market, Records};
 use super::params;
 
@@ -53,32 +52,14 @@ use super::params;
 ///                   "age": ms | null } ],               // one per collateral, retired too
 ///     "vaults": { "active", "winding", "liquidated", "other",
 ///                 "belowSecure", "belowLiquidation", "flagged", "due" } },  // numbers
-///   // each operator approved or running an active vault:
-///   "operators": [ { "operator": hex,
-///                    "approval": null | { "cap": "20000000000000" },     // piconero
-///                    "vault": id | null,                                  // its last active one
-///                    "winding": null | { "kind": "Leaving" | "Removed", "deadline": ms },
-///                    "windingText": "" | "Leaving, 2 days 4 h of notice left" | "Removed, …",
-///                    "pending": "" | "Pending: cap 20 XMR, due now." } ],  // its approval on the timelock
-///   // operators of any market that could be approved here (not approved, not proposed):
-///   "applicants": [ { "operator": hex, "vaults": [market ids] } ],
-///   // the market's vaults waiting for their operator's approval, the largest collateral
-///   // (by its worth in XMR) first (see `waiting::list`): the operator, its collateral,
-///   // reserve and terms, and the approval where one is proposed
-///   "waiting": [ { "vault": 12, "name": "north-1 · 7651…72ba", "collateralText": "10,000 USDL",
-///                  "reserve": "<address>", "termsText": "…", "approval": "none" | "waiting" | "due",
-///                  "approvalText": "Approval proposed, takes effect at 2026-12-15 10:00 UTC", … } ],
-///   // for each ACTIVE vault of the market, by vault id:
-///   "vaults": { "4": { "next": { "text": "Nothing due", "tone": "bad" | "wait" | "info" | "ok",
-///                                "due": ms | null },
-///                      "actions": { "flag": "", "liquidate": "", "liquidateExited": "", "settleExit": "" },
-///                      // "" = can be done now; otherwise why not (and when)
-///                      "ratio": "176%" | "—",
-///                      "ratioTone": "bad" (below liquidation) | "wait" (below secure) | "",
-///                      "owed": "410200000000000",                          // piconero
-///                      "settlement": false,   // its operator announced its settlement: Settle is offered
-///                      "duties": "Leaving, 9 days of notice left" | "2 redemptions pending"
-///                                | "1 spends challenged" | "All on time" } },
+///   // the market's operators, by where each stands, each with what can be done with it now
+///   // (operators.rs: groups waiting, proposed, ready, approved, ended; every vault's ratio and
+///   // duties are in its row):
+///   "operatorList": { "groups": [ { "key": "waiting", "title": "Waiting for your approval", "help": "…",
+///                                   "compact": false, "shown": null, "count": 1, "rows": [ { "name": "dune",
+///                                   "short": "7VDm7Y…oain", "status": "ready", "statusText": "…",
+///                                   "summary": "…", "facts": […], "actions": […], … } ] }, … ],
+///                     "count": 7, "empty": "No operator has registered a vault …", "emptyHelp": "…" },
 ///   // newest first:
 ///   "activity": [ { "id": 25, "kind": "vault" | "deposit" | "redemption" | "change",
 ///                   "text": "…", "tone": "bad" | "wait" | "" } ],
@@ -148,50 +129,8 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
     hj["stake"]["haveText"] = json!(fmt::units(h.stake.have, meta.as_ref()));
     hj["stake"]["neededText"] = json!(fmt::units(h.stake.needed, meta.as_ref()));
 
-    // Operators and their approvals on the timelock.
-    let operators: Vec<Value> =
-        health::operators(market, &vaults).iter().map(|row| operator_json(row, &list, now)).collect();
-    let applicants: Vec<Value> = health::applicants(market, &records.vaults, env)
-        .iter()
-        .map(|Applicant { operator, vaults }| json!({ "operator": operator, "vaults": vaults }))
-        .collect();
-
-    // Each active vault's next duty and what it can do now.
-    let mut vaults_json = Map::new();
-    for v in vaults.iter().filter(|v| v.is_active()) {
-        let next = health::next_action(v, market, env);
-        let a = duties::vault_actions(v, market, env);
-        let price = env.price_of(market, v.collateral_index);
-        let ratio_tone = match market.collaterals.get(v.collateral_index) {
-            Some(c) if v.below(c.spec.liquidation_ratio_bps, price.as_ref()) => "bad",
-            Some(c) if v.below(c.spec.secure_ratio_bps, price.as_ref()) => "wait",
-            _ => "",
-        };
-        let pend = records.redemptions.iter().filter(|r| r.vault == v.id && r.tag() == "Pending").count();
-        let duties = if let Some(exit) = &v.exit {
-            format!("Leaving, {} of notice left", fmt::duration(exit.deadline.saturating_sub(now)))
-        } else if pend == 1 {
-            "1 redemption pending".to_owned()
-        } else if pend > 1 {
-            format!("{pend} redemptions pending")
-        } else if v.open_challenges > 0 {
-            format!("{} spends challenged", v.open_challenges)
-        } else {
-            "All on time".to_owned()
-        };
-        vaults_json.insert(
-            v.id.to_string(),
-            json!({
-                "next": { "text": next.text, "tone": next.tone, "due": next.due },
-                "actions": { "flag": a.flag, "liquidate": a.liquidate, "liquidateExited": a.liquidate_exited, "settleExit": a.settle_exit },
-                "ratio": v.ratio(price.as_ref()).text(),
-                "ratioTone": ratio_tone,
-                "owed": v.owed().to_string(),
-                "settlement": v.exit.as_ref().is_some_and(|e| e.settling.is_some()),
-                "duties": duties,
-            }),
-        );
-    }
+    // The operators, by where each stands.
+    let operator_list = super::operators::build(records, market, env);
 
     let activity: Vec<Value> = health::activity(market, &vaults, &records.deposits, &records.redemptions, env)
         .iter()
@@ -212,12 +151,9 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
         "pending": pending,
         "feedPending": feed_pending,
         "health": hj,
-        "operators": operators,
-        "applicants": applicants,
-        "waiting": super::waiting::list(market, &vaults, env),
+        "operatorList": operator_list,
         "minimum": minimum,
         "collateralPending": collateral_pending,
-        "vaults": vaults_json,
         "activity": activity,
         "fees": fees,
     }))
@@ -306,33 +242,6 @@ fn approval_text(cap: u64, p: &Pend, now: u64) -> String {
     format!("Pending: cap {} XMR, {}.", fmt::xmr(u128::from(cap), 4), due_or_effective(p, now))
 }
 
-fn operator_json(row: &OperatorRow, list: &[Pend], now: u64) -> Value {
-    // The last (to execute) approval of it that is still on the timelock.
-    let mut pending = String::new();
-    for p in list.iter().filter(|p| p.state != State::Expired) {
-        if let Change::ApproveOperator { operator, cap } = p.change {
-            if fmt::hex(operator) == row.operator {
-                pending = approval_text(*cap, p, now);
-            }
-        }
-    }
-    let winding_text = row.winding.map_or(String::new(), |e| {
-        format!(
-            "{}, {} of notice left",
-            if e.kind == "Removed" { "Removed" } else { "Leaving" },
-            fmt::duration(e.deadline.saturating_sub(now))
-        )
-    });
-    json!({
-        "operator": row.operator,
-        "approval": row.approval.map(|a| json!({ "cap": a.cap.to_string() })),
-        "vault": row.vault.map(|v| v.id),
-        "winding": row.winding.map(|e| json!({ "kind": e.kind, "deadline": e.deadline })),
-        "windingText": winding_text,
-        "pending": pending,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::Value;
@@ -375,13 +284,6 @@ mod tests {
         assert!(p23["timing"].as_str().unwrap().starts_with("Effective in "));
         assert!(p23["executeReason"].as_str().unwrap().starts_with("Not due yet: it can be executed from in "));
         assert_eq!(p23["rowText"].as_str().unwrap().split(',').next(), Some("Pending: cap 200 XMR"));
-        // The approval shows on its operator's row, if it has one.
-        let row = v["operators"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|o| o["operator"] == "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc");
-        assert!(row.is_none_or(|o| o["pending"].as_str().unwrap().starts_with("Pending: cap 200 XMR")));
         // The proposed parameter value is on its row, the others are not.
         assert!(v["params"]["curator_fee_bps"]["pending"]
             .as_str()
@@ -389,38 +291,40 @@ mod tests {
             .starts_with("Pending: 0.25%, effective in "));
         assert_eq!(v["params"]["min_confirmations"]["pending"], "");
         assert_eq!(v["params"]["penalty_bps"]["text"], "10%");
-        // Vaults: only the active ones, each with its duty.
-        let vs = v["vaults"].as_object().unwrap();
-        assert!(vs.contains_key("4") && vs.contains_key("12"));
-        assert!(!vs.contains_key("10"), "another market's vault");
-        assert_eq!(vs["4"]["next"]["text"], "Nothing due");
-        assert_eq!(vs["4"]["ratio"], "176%");
-        assert_eq!(vs["4"]["ratioTone"], "");
-        assert_eq!(vs["12"]["duties"].as_str().unwrap().split(',').next(), Some("Leaving"));
+        // The operators: each vault's ratio and duty are in its operator's row; another market's vault is not here.
+        let rows: Vec<&Value> = v["operatorList"]["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["rows"].as_array().unwrap())
+            .collect();
+        let vault = |id: u64| rows.iter().find(|r| r["vault"] == id);
+        assert!(vault(4).is_some() && vault(12).is_some());
+        assert!(vault(10).is_none(), "another market's vault");
+        assert!(vault(4).unwrap()["facts"].to_string().contains("176%"));
+        assert_eq!(vault(12).unwrap()["status"], "leaving");
         assert_eq!(v["health"]["stake"]["state"], "ok");
         assert_eq!(v["health"]["stake"]["haveText"], "40,000 USDL");
         assert_eq!(v["fees"][0]["text"], "0.78 USDL");
         assert_eq!(v["activity"][0]["id"], 28);
-        assert!(v["applicants"].is_array());
-        // The vaults waiting for approval, the larger collateral first; the minimum of each token.
-        let waiting: Vec<u64> = v["waiting"].as_array().unwrap().iter().map(|w| w["vault"].as_u64().unwrap()).collect();
-        assert_eq!(waiting, [27, 28]);
-        assert_eq!(
-            v["waiting"][0]["approvalText"].as_str().unwrap().split(" (").next(),
-            Some("Approval proposed, due: it takes effect once it is executed")
-        );
+        // The vaults waiting for approval, and the approval proposed for dune's (due), are in their groups.
+        let group = |key: &str| -> Vec<u64> {
+            v["operatorList"]["groups"].as_array().unwrap().iter().find(|g| g["key"] == key).unwrap()["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|r| r["vault"].as_u64())
+                .collect()
+        };
+        assert_eq!(group("waiting"), [28]);
+        assert_eq!(group("ready"), [27]);
         assert_eq!(v["minimum"]["0"], json!({ "text": "1,000 USDL", "pending": "" }));
         assert_eq!(v["minimum"]["1"]["text"], "10.00 LGO");
         assert_eq!(v["health"]["vaults"]["waiting"], 2);
-        // Their operators are not in the operators' list, nor among those that could be approved.
-        let operators: Vec<&str> =
-            v["operators"].as_array().unwrap().iter().map(|o| o["operator"].as_str().unwrap()).collect();
-        assert!(!operators.contains(&"33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c"));
-        assert!(v["applicants"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|a| a["operator"] != "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c"));
+        // The old keys are gone: the list is the one place.
+        for key in ["operators", "applicants", "waiting", "vaults"] {
+            assert!(v.get(key).is_none(), "{key}");
+        }
     }
 
     #[test]

@@ -719,7 +719,7 @@
           "state": "due",
           "executableAt": 1797069000000,
           "expiresAt": 1797328200000,
-          "line": "Approve dune · 33b9…d46c with a cap of 150 XMR",
+          "line": "Approve dune · 4UuYR5…EgXD with a cap of 150 XMR",
           "timing": "Due now: anyone may execute it until 2026-12-15 09:50 UTC.",
           "executeReason": "",
           "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
@@ -731,7 +731,7 @@
           "state": "waiting",
           "executableAt": 1797242400000,
           "expiresAt": 1797501600000,
-          "line": "Approve quarry-2 · 0ebf…badc with a cap of 200 XMR",
+          "line": "Approve quarry-2 · zZeMcY…vYio with a cap of 200 XMR",
           "timing": "Effective in 2 days (2026-12-14 10:00 UTC); expires 2026-12-17 10:00 UTC if nobody executes it.",
           "executeReason": "Not due yet: it can be executed from in 2 days (2026-12-14 10:00 UTC).",
           "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
@@ -793,135 +793,625 @@
           "due": 1
         }
       },
-      "operators": [
-        {
-          "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
-          "approval": {
-            "cap": "160000000000000"
+      "operatorList": {
+        "groups": [
+          {
+            "key": "waiting",
+            "title": "Waiting for your approval",
+            "help": "These operators registered a vault and locked its collateral. A vault takes no deposit until you approve its operator.",
+            "compact": false,
+            "shown": null,
+            "count": 1,
+            "rows": [
+              {
+                "key": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
+                "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
+                "name": "reed",
+                "known": true,
+                "address": "5VUoRn8Mzqq2uN1BP45oASNq89CepjywSABh9zDcfjvj",
+                "short": "5VUoRn…fjvj",
+                "status": "waiting",
+                "statusLabel": "Waiting for approval",
+                "statusText": "Waiting for your approval",
+                "tone": "wait",
+                "vault": 28,
+                "summary": "Vault 28 · 3,000 LGO collateral · Its collateral covers up to 4.16 XMR",
+                "change": null,
+                "help": "It registered a vault and locked its collateral. The vault takes no deposit until you approve it. Approving waits out the market's timelock (3 days); the operator may still close its vault and take its collateral back until then.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "5VUoRn8Mzqq2uN1BP45oASNq89CepjywSABh9zDcfjvj",
+                    "copy": "5VUoRn8Mzqq2uN1BP45oASNq89CepjywSABh9zDcfjvj"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "28 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "3,000 LGO · about 7.28 XMR at the price"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "42LkV2Gf…QEtqxsBs",
+                    "copy": "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 4% of each deposit, operator fee 0%"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "—"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "All on time"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "approve",
+                    "label": "Approve",
+                    "primary": true,
+                    "title": "Approve reed",
+                    "intro": "The approval waits out the market's timelock (3 days); then you press Execute (anyone may, nothing does it by itself), and the vault takes deposits up to the limit. If you do not before it expires, it is proposed again. Its collateral covers up to 4.16 XMR",
+                    "action": "approve",
+                    "args": {
+                      "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
+                      "cap": "4.1609"
+                    }
+                  }
+                ]
+              }
+            ]
           },
-          "vault": 11,
-          "winding": null,
-          "windingText": "",
-          "pending": ""
-        },
-        {
-          "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
-          "approval": {
-            "cap": "400000000000000"
+          {
+            "key": "proposed",
+            "title": "Approval proposed",
+            "help": "Waiting out the timelock (3 days). Once it has passed, the approval can be executed.",
+            "compact": false,
+            "shown": null,
+            "count": 1,
+            "rows": [
+              {
+                "key": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+                "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+                "name": "quarry-2",
+                "known": true,
+                "address": "zZeMcYygLHH19r9YY6u3s1CZtng2wM5UN7XU6JPvYio",
+                "short": "zZeMcY…vYio",
+                "status": "proposed",
+                "statusLabel": "Approval proposed",
+                "statusText": "Approval proposed · executable in 2 days · expires in 5 days",
+                "tone": "wait",
+                "vault": null,
+                "summary": "No vault yet · Proposed limit 200 XMR",
+                "change": 23,
+                "help": "You proposed this approval. It waits out the timelock (3 days). Nothing executes it by itself: come back and press Execute from 2026-12-14 10:00 UTC, and before 2026-12-17 10:00 UTC. An approval that expires has to be proposed again. You may cancel it until then.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "zZeMcYygLHH19r9YY6u3s1CZtng2wM5UN7XU6JPvYio",
+                    "copy": "zZeMcYygLHH19r9YY6u3s1CZtng2wM5UN7XU6JPvYio"
+                  },
+                  {
+                    "label": "Proposal",
+                    "value": "change #23, limit 200 XMR"
+                  },
+                  {
+                    "label": "Executable from",
+                    "value": "in 2 days (2026-12-14 10:00 UTC)"
+                  },
+                  {
+                    "label": "Expires",
+                    "value": "in 5 days (2026-12-17 10:00 UTC)"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "cancel",
+                    "label": "Cancel the proposal",
+                    "primary": false,
+                    "title": "Cancel the approval of quarry-2",
+                    "intro": "It is dropped and never takes effect. You may propose it again.",
+                    "action": "cancel",
+                    "args": {
+                      "id": 23
+                    }
+                  }
+                ]
+              }
+            ]
           },
-          "vault": 9,
-          "winding": null,
-          "windingText": "",
-          "pending": ""
-        },
-        {
-          "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
-          "approval": {
-            "cap": "300000000000000"
+          {
+            "key": "ready",
+            "title": "Ready to execute",
+            "help": "The timelock has passed. Nothing executes these by itself: press Execute on each before it expires, or it has to be proposed again.",
+            "compact": false,
+            "shown": null,
+            "count": 1,
+            "rows": [
+              {
+                "key": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
+                "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
+                "name": "dune",
+                "known": true,
+                "address": "4UuYR5sL35faXqdmo8XDk7At5h3pzh6pBiwakoeYEgXD",
+                "short": "4UuYR5…EgXD",
+                "status": "ready",
+                "statusLabel": "Ready to execute",
+                "statusText": "Ready to execute · executable now · expires in 2 days 23 h",
+                "tone": "ok",
+                "vault": 27,
+                "summary": "Vault 27 · 10,000 USDL collateral · Proposed limit 150 XMR",
+                "change": 26,
+                "help": "The timelock has passed. Nothing executes the approval by itself: press Execute before it expires (below), then the vault takes deposits up to the limit. If it expires, propose the approval again.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "4UuYR5sL35faXqdmo8XDk7At5h3pzh6pBiwakoeYEgXD",
+                    "copy": "4UuYR5sL35faXqdmo8XDk7At5h3pzh6pBiwakoeYEgXD"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "27 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "10,000 USDL · about 60.31 XMR at the price"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "42LkV2Gf…QEtqxsBs",
+                    "copy": "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 5% of each deposit, operator fee 0.25%"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "—"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "All on time"
+                  },
+                  {
+                    "label": "Proposal",
+                    "value": "change #26, limit 150 XMR"
+                  },
+                  {
+                    "label": "Executable from",
+                    "value": "10 min ago (2026-12-12 09:50 UTC)"
+                  },
+                  {
+                    "label": "Expires",
+                    "value": "in 2 days 23 h (2026-12-15 09:50 UTC)"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "execute",
+                    "label": "Execute the approval",
+                    "primary": true,
+                    "title": "Execute the approval of dune",
+                    "intro": "Anyone may execute it, until 2026-12-15 09:50 UTC. Nothing does it by itself: after that it has to be proposed again.",
+                    "action": "execute",
+                    "args": {
+                      "id": 26
+                    }
+                  },
+                  {
+                    "key": "cancel",
+                    "label": "Cancel the proposal",
+                    "primary": false,
+                    "title": "Cancel the approval of dune",
+                    "intro": "It is dropped and never takes effect. You may propose it again.",
+                    "action": "cancel",
+                    "args": {
+                      "id": 26
+                    }
+                  }
+                ]
+              }
+            ]
           },
-          "vault": 12,
-          "winding": {
-            "kind": "Leaving",
-            "deadline": 1797847200000
+          {
+            "key": "approved",
+            "title": "Approved",
+            "help": "Their vaults take deposits, each up to its limit.",
+            "compact": false,
+            "shown": null,
+            "count": 4,
+            "rows": [
+              {
+                "key": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+                "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+                "name": "north-1",
+                "known": true,
+                "address": "8xsY6YvTLmpw56iFUmDRD4eMAj1N5rH8FPxDzsXxu1Bf",
+                "short": "8xsY6Y…u1Bf",
+                "status": "approved",
+                "statusLabel": "Approved",
+                "statusText": "Approved",
+                "tone": "",
+                "vault": 4,
+                "summary": "Vault 4 · 120,400 USDL collateral · Limit 484.1174 XMR · Owes 412.2 XMR",
+                "change": null,
+                "help": "Its vault takes deposits up to its limit. Lowering the limit, and removing the operator, apply at once.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "8xsY6YvTLmpw56iFUmDRD4eMAj1N5rH8FPxDzsXxu1Bf",
+                    "copy": "8xsY6YvTLmpw56iFUmDRD4eMAj1N5rH8FPxDzsXxu1Bf"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "4 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "120,400 USDL · about 726.18 XMR at the price"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "4AMJ1NPJ…m2zLTSPX",
+                    "copy": "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 5% of each deposit, operator fee 0.3%"
+                  },
+                  {
+                    "label": "Limit",
+                    "value": "484.1174 XMR (what its collateral covers, up to what the market allows)"
+                  },
+                  {
+                    "label": "Owes",
+                    "value": "412.2 XMR"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "176%"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "1 redemption pending"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "remove",
+                    "label": "Remove",
+                    "primary": false,
+                    "title": "Remove north-1",
+                    "intro": "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.",
+                    "action": "remove",
+                    "args": {
+                      "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+                "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+                "name": "basalt",
+                "known": true,
+                "address": "9qygPjugx5XW5o3TowFQbgMU9KLnPyjLoDfJhPHzi4vE",
+                "short": "9qygPj…i4vE",
+                "status": "approved",
+                "statusLabel": "Approved",
+                "statusText": "Approved",
+                "tone": "",
+                "vault": 7,
+                "summary": "Vault 7 · 98,900 USDL collateral · Limit 397.6679 XMR · Owes 284 XMR",
+                "change": null,
+                "help": "Its vault takes deposits up to its limit. Lowering the limit, and removing the operator, apply at once.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "9qygPjugx5XW5o3TowFQbgMU9KLnPyjLoDfJhPHzi4vE",
+                    "copy": "9qygPjugx5XW5o3TowFQbgMU9KLnPyjLoDfJhPHzi4vE"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "7 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "98,900 USDL · about 596.5 XMR at the price"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "4AxY73xj…H4qGkW49",
+                    "copy": "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 8% of each deposit, operator fee 0.2%"
+                  },
+                  {
+                    "label": "Limit",
+                    "value": "397.6679 XMR (what its collateral covers, up to what the market allows)"
+                  },
+                  {
+                    "label": "Owes",
+                    "value": "284 XMR"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "210%"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "All on time"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "remove",
+                    "label": "Remove",
+                    "primary": false,
+                    "title": "Remove basalt",
+                    "intro": "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.",
+                    "action": "remove",
+                    "args": {
+                      "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+                "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+                "name": "fjord",
+                "known": true,
+                "address": "4XHM8xNU64y5Z4PPDJUWbP53ceavrFwdCVELYvUYQdwR",
+                "short": "4XHM8x…QdwR",
+                "status": "approved",
+                "statusLabel": "Approved",
+                "statusText": "Approved",
+                "tone": "",
+                "vault": 9,
+                "summary": "Vault 9 · 88,400 USDL collateral · Limit 355.4483 XMR · Owes 338.4 XMR",
+                "change": null,
+                "help": "Its vault takes deposits up to its limit. Lowering the limit, and removing the operator, apply at once.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "4XHM8xNU64y5Z4PPDJUWbP53ceavrFwdCVELYvUYQdwR",
+                    "copy": "4XHM8xNU64y5Z4PPDJUWbP53ceavrFwdCVELYvUYQdwR"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "9 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "88,400 USDL · about 533.17 XMR at the price"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "49HfKxPq…g5ACfKEb",
+                    "copy": "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 4% of each deposit, operator fee 0.25%"
+                  },
+                  {
+                    "label": "Limit",
+                    "value": "355.4483 XMR (what its collateral covers, up to what the market allows)"
+                  },
+                  {
+                    "label": "Owes",
+                    "value": "338.4 XMR"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "158%"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "1 redemption pending"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "remove",
+                    "label": "Remove",
+                    "primary": false,
+                    "title": "Remove fjord",
+                    "intro": "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.",
+                    "action": "remove",
+                    "args": {
+                      "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+                "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+                "name": "cinder",
+                "known": true,
+                "address": "nuSV9X33tSLqEVfTLGqo8sCattaXq2ujKSTDmESN4je",
+                "short": "nuSV9X…N4je",
+                "status": "approved",
+                "statusLabel": "Approved",
+                "statusText": "Approved · Flag under-collateralised · due now",
+                "tone": "bad",
+                "vault": 11,
+                "summary": "Vault 11 · 66,447 LGO collateral · Limit 92.1595 XMR · Owes 128 XMR",
+                "change": null,
+                "help": "Its vault takes deposits up to its limit. Lowering the limit, and removing the operator, apply at once.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "nuSV9X33tSLqEVfTLGqo8sCattaXq2ujKSTDmESN4je",
+                    "copy": "nuSV9X33tSLqEVfTLGqo8sCattaXq2ujKSTDmESN4je"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "11 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "66,447 LGO · about 161.28 XMR at the price"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "48RTviB1…VHvRm5C5",
+                    "copy": "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 3% of each deposit, operator fee 0.4%"
+                  },
+                  {
+                    "label": "Limit",
+                    "value": "92.1595 XMR (what its collateral covers, up to what the market allows)"
+                  },
+                  {
+                    "label": "Owes",
+                    "value": "128 XMR"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "126%"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "All on time"
+                  },
+                  {
+                    "label": "Next duty",
+                    "value": "Flag under-collateralised · due now"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "remove",
+                    "label": "Remove",
+                    "primary": false,
+                    "title": "Remove cinder",
+                    "intro": "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.",
+                    "action": "remove",
+                    "args": {
+                      "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d"
+                    }
+                  },
+                  {
+                    "key": "flag",
+                    "label": "Flag",
+                    "primary": true,
+                    "title": "Flag cinder, vault 11",
+                    "intro": "",
+                    "action": "flag",
+                    "args": {
+                      "vault": 11
+                    }
+                  }
+                ]
+              }
+            ]
           },
-          "windingText": "Leaving, 9 days of notice left",
-          "pending": ""
-        },
-        {
-          "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
-          "approval": {
-            "cap": "600000000000000"
-          },
-          "vault": 4,
-          "winding": null,
-          "windingText": "",
-          "pending": ""
-        },
-        {
-          "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
-          "approval": {
-            "cap": "400000000000000"
-          },
-          "vault": 7,
-          "winding": null,
-          "windingText": "",
-          "pending": ""
-        }
-      ],
-      "applicants": [
-        {
-          "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
-          "vaults": [
-            5
-          ]
-        },
-        {
-          "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
-          "vaults": [
-            5
-          ]
-        },
-        {
-          "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
-          "vaults": [
-            6
-          ]
-        },
-        {
-          "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
-          "vaults": [
-            8
-          ]
-        }
-      ],
-      "waiting": [
-        {
-          "vault": 27,
-          "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
-          "name": "dune · 33b9…d46c",
-          "collateral": "10000000000",
-          "collateralText": "10,000 USDL",
-          "token": "USDL",
-          "worth": "60313630880579",
-          "worthText": "About 60.31 XMR at the price",
-          "reserve": "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs",
-          "terms": {
-            "bondBps": 500,
-            "feeBps": 25
-          },
-          "termsText": "Bond 5% of each deposit, operator fee 0.25%",
-          "suggestedCap": "40.2091",
-          "capHint": "Its collateral secures up to 40.21 XMR at the secure ratio.",
-          "approval": "due",
-          "approvalText": "Approval proposed, due: it takes effect once it is executed (cap 150 XMR)",
-          "change": 26,
-          "executeReason": "",
-          "proposeReason": "An approval is proposed already. Cancel it first to propose another."
-        },
-        {
-          "vault": 28,
-          "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
-          "name": "reed · 42ba…52f4",
-          "collateral": "3000000000000",
-          "collateralText": "3,000 LGO",
-          "token": "LGO",
-          "worth": "7281553398058",
-          "worthText": "About 7.28 XMR at the price",
-          "reserve": "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs",
-          "terms": {
-            "bondBps": 400,
-            "feeBps": 0
-          },
-          "termsText": "Bond 4% of each deposit, operator fee 0%",
-          "suggestedCap": "4.1609",
-          "capHint": "Its collateral secures up to 4.16 XMR at the secure ratio.",
-          "approval": "none",
-          "approvalText": "Waiting for the curator's approval",
-          "change": null,
-          "executeReason": "Nothing is proposed yet: propose the approval first.",
-          "proposeReason": ""
-        }
-      ],
+          {
+            "key": "ended",
+            "title": "Leaving, removed, liquidated or expired",
+            "help": "Kept short: open one to see what can still be done.",
+            "compact": true,
+            "shown": 6,
+            "count": 1,
+            "rows": [
+              {
+                "key": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+                "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+                "name": "mesa",
+                "known": true,
+                "address": "8oNGr99vfaK969FknDcfbQYSyU7Jh5kPmgaEkv97VK5q",
+                "short": "8oNGr9…VK5q",
+                "status": "leaving",
+                "statusLabel": "Leaving",
+                "statusText": "Leaving: 9 days of notice left",
+                "tone": "wait",
+                "vault": 12,
+                "summary": "Vault 12 · 10,200 USDL collateral · Limit 41.0133 XMR · Owes 41.5 XMR",
+                "change": null,
+                "help": "The operator announced it is leaving: its vault takes no new deposits and must owe nothing by its deadline, or it is liquidated.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "8oNGr99vfaK969FknDcfbQYSyU7Jh5kPmgaEkv97VK5q",
+                    "copy": "8oNGr99vfaK969FknDcfbQYSyU7Jh5kPmgaEkv97VK5q"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "12 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "10,200 USDL · about 61.52 XMR at the price"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "46DRp9A2…UFCfXFKu",
+                    "copy": "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 5% of each deposit, operator fee 0.3%"
+                  },
+                  {
+                    "label": "Limit",
+                    "value": "41.0133 XMR (what its collateral covers, up to what the market allows)"
+                  },
+                  {
+                    "label": "Owes",
+                    "value": "41.5 XMR"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "148%"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "Leaving, 9 days of notice left"
+                  },
+                  {
+                    "label": "Next duty",
+                    "value": "Liquidate at its exit deadline · due in 9 days"
+                  },
+                  {
+                    "label": "Deadline",
+                    "value": "in 9 days (2026-12-21 10:00 UTC)"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "remove",
+                    "label": "Remove",
+                    "primary": false,
+                    "title": "Remove mesa",
+                    "intro": "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.",
+                    "action": "remove",
+                    "args": {
+                      "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "count": 8,
+        "empty": "No operator has registered a vault in this market yet. Operators register from Operate; they appear here to approve.",
+        "emptyHelp": "You can also approve an account that has no vault yet: it then registers a vault when it wants to take deposits."
+      },
       "minimum": {
         "0": {
           "text": "1,000 USDL",
@@ -936,151 +1426,23 @@
         "0": "",
         "1": "Pending: price feed 9e1a…5413, due now."
       },
-      "vaults": {
-        "4": {
-          "next": {
-            "text": "Nothing due",
-            "tone": "ok",
-            "due": null
-          },
-          "actions": {
-            "flag": "Not under-collateralised: its ratio is 176%, above the liquidation ratio of 120%.",
-            "liquidate": "Not under-collateralised: its ratio is 176%, above the liquidation ratio of 120%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
-            "settleExit": "The vault is not winding down: there is no settlement."
-          },
-          "ratio": "176%",
-          "ratioTone": "",
-          "owed": "412200000000000",
-          "settlement": false,
-          "duties": "1 redemption pending"
-        },
-        "7": {
-          "next": {
-            "text": "Nothing due",
-            "tone": "ok",
-            "due": null
-          },
-          "actions": {
-            "flag": "Not under-collateralised: its ratio is 210%, above the liquidation ratio of 120%.",
-            "liquidate": "Not under-collateralised: its ratio is 210%, above the liquidation ratio of 120%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
-            "settleExit": "The vault is not winding down: there is no settlement."
-          },
-          "ratio": "210%",
-          "ratioTone": "",
-          "owed": "284000000000000",
-          "settlement": false,
-          "duties": "All on time"
-        },
-        "9": {
-          "next": {
-            "text": "Nothing due",
-            "tone": "ok",
-            "due": null
-          },
-          "actions": {
-            "flag": "Not under-collateralised: its ratio is 158%, above the liquidation ratio of 120%.",
-            "liquidate": "Not under-collateralised: its ratio is 158%, above the liquidation ratio of 120%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
-            "settleExit": "The vault is not winding down: there is no settlement."
-          },
-          "ratio": "158%",
-          "ratioTone": "",
-          "owed": "338400000000000",
-          "settlement": false,
-          "duties": "1 redemption pending"
-        },
-        "11": {
-          "next": {
-            "text": "Flag under-collateralised · due now",
-            "tone": "bad",
-            "due": 1797069600000
-          },
-          "actions": {
-            "flag": "",
-            "liquidate": "Not flagged yet: flag it first. Liquidation opens 1 h after the flag.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
-            "settleExit": "The vault is not winding down: there is no settlement."
-          },
-          "ratio": "126%",
-          "ratioTone": "bad",
-          "owed": "128000000000000",
-          "settlement": false,
-          "duties": "All on time"
-        },
-        "12": {
-          "next": {
-            "text": "Liquidate at its exit deadline · due in 9 days",
-            "tone": "info",
-            "due": 1797847200000
-          },
-          "actions": {
-            "flag": "Not under-collateralised: its ratio is 148%, above the liquidation ratio of 120%.",
-            "liquidate": "Not under-collateralised: its ratio is 148%, above the liquidation ratio of 120%.",
-            "liquidateExited": "Its exit deadline has not passed: it opens in 9 days (2026-12-21 10:00 UTC).",
-            "settleExit": "The operator has not announced the settlement yet."
-          },
-          "ratio": "148%",
-          "ratioTone": "wait",
-          "owed": "41500000000000",
-          "settlement": false,
-          "duties": "Leaving, 9 days of notice left"
-        },
-        "27": {
-          "next": {
-            "text": "Nothing due",
-            "tone": "ok",
-            "due": null
-          },
-          "actions": {
-            "flag": "It owes nothing, so it cannot be under-collateralised.",
-            "liquidate": "It owes nothing, so it cannot be under-collateralised.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
-            "settleExit": "The vault is not winding down: there is no settlement."
-          },
-          "ratio": "—",
-          "ratioTone": "",
-          "owed": "0",
-          "settlement": false,
-          "duties": "All on time"
-        },
-        "28": {
-          "next": {
-            "text": "Nothing due",
-            "tone": "ok",
-            "due": null
-          },
-          "actions": {
-            "flag": "It owes nothing, so it cannot be under-collateralised.",
-            "liquidate": "It owes nothing, so it cannot be under-collateralised.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
-            "settleExit": "The vault is not winding down: there is no settlement."
-          },
-          "ratio": "—",
-          "ratioTone": "",
-          "owed": "0",
-          "settlement": false,
-          "duties": "All on time"
-        }
-      },
       "activity": [
         {
           "id": 28,
           "kind": "vault",
-          "text": "Vault 28 of reed · 42ba…52f4 opened",
+          "text": "Vault 28 of reed · 5VUoRn…fjvj opened",
           "tone": ""
         },
         {
           "id": 27,
           "kind": "vault",
-          "text": "Vault 27 of dune · 33b9…d46c opened",
+          "text": "Vault 27 of dune · 4UuYR5…EgXD opened",
           "tone": ""
         },
         {
           "id": 26,
           "kind": "change",
-          "text": "Change proposed: Approve dune · 33b9…d46c with a cap of 150 XMR, due now",
+          "text": "Change proposed: Approve dune · 4UuYR5…EgXD with a cap of 150 XMR, due now",
           "tone": "wait"
         },
         {
@@ -1098,7 +1460,7 @@
         {
           "id": 23,
           "kind": "change",
-          "text": "Change proposed: Approve quarry-2 · 0ebf…badc with a cap of 200 XMR, effective 2026-12-14 10:00 UTC",
+          "text": "Change proposed: Approve quarry-2 · zZeMcY…vYio with a cap of 200 XMR, effective 2026-12-14 10:00 UTC",
           "tone": "wait"
         },
         {
@@ -1110,73 +1472,73 @@
         {
           "id": 21,
           "kind": "redemption",
-          "text": "Redemption 21 of 3 XMR waiting to be paid, due 2026-12-13 16:00 UTC (fjord · 3454…598c · vault 9)",
+          "text": "Redemption 21 of 3 XMR waiting to be paid, due 2026-12-13 16:00 UTC (fjord · 4XHM8x…QdwR · vault 9)",
           "tone": "wait"
         },
         {
           "id": 19,
           "kind": "redemption",
-          "text": "Redemption 19 of 2 XMR waiting to be paid, due 2026-12-13 03:40 UTC (north-1 · 7651…72ba · vault 4)",
+          "text": "Redemption 19 of 2 XMR waiting to be paid, due 2026-12-13 03:40 UTC (north-1 · 8xsY6Y…u1Bf · vault 4)",
           "tone": "wait"
         },
         {
           "id": 18,
           "kind": "deposit",
-          "text": "Deposit 18 of 1 XMR requested, waiting for the payment (north-1 · 7651…72ba · vault 4)",
+          "text": "Deposit 18 of 1 XMR requested, waiting for the payment (north-1 · 8xsY6Y…u1Bf · vault 4)",
           "tone": ""
         },
         {
           "id": 17,
           "kind": "deposit",
-          "text": "Deposit 17 of 2.5 XMR requested, waiting for the payment (north-1 · 7651…72ba · vault 4)",
+          "text": "Deposit 17 of 2.5 XMR requested, waiting for the payment (north-1 · 8xsY6Y…u1Bf · vault 4)",
           "tone": ""
         },
         {
           "id": 16,
           "kind": "redemption",
-          "text": "Redemption 16 of 0.8 XMR paid (basalt · 8369…30f3 · vault 7)",
+          "text": "Redemption 16 of 0.8 XMR paid (basalt · 9qygPj…i4vE · vault 7)",
           "tone": ""
         },
         {
           "id": 15,
           "kind": "deposit",
-          "text": "Deposit 15: payment proven, waiting for the operator's key image (fjord · 3454…598c · vault 9)",
+          "text": "Deposit 15: payment proven, waiting for the operator's key image (fjord · 4XHM8x…QdwR · vault 9)",
           "tone": "wait"
         },
         {
           "id": 14,
           "kind": "deposit",
-          "text": "Deposit 14 minted 4.75 zXMR (basalt · 8369…30f3 · vault 7)",
+          "text": "Deposit 14 minted 4.75 zXMR (basalt · 9qygPj…i4vE · vault 7)",
           "tone": ""
         },
         {
           "id": 12,
           "kind": "vault",
-          "text": "Vault 12 of mesa · 73e2…9720 opened",
+          "text": "Vault 12 of mesa · 8oNGr9…VK5q opened",
           "tone": ""
         },
         {
           "id": 11,
           "kind": "vault",
-          "text": "Vault 11 of cinder · 0bc2…230d opened",
+          "text": "Vault 11 of cinder · nuSV9X…N4je opened",
           "tone": ""
         },
         {
           "id": 9,
           "kind": "vault",
-          "text": "Vault 9 of fjord · 3454…598c opened",
+          "text": "Vault 9 of fjord · 4XHM8x…QdwR opened",
           "tone": ""
         },
         {
           "id": 7,
           "kind": "vault",
-          "text": "Vault 7 of basalt · 8369…30f3 opened",
+          "text": "Vault 7 of basalt · 9qygPj…i4vE opened",
           "tone": ""
         },
         {
           "id": 4,
           "kind": "vault",
-          "text": "Vault 4 of north-1 · 7651…72ba opened",
+          "text": "Vault 4 of north-1 · 8xsY6Y…u1Bf opened",
           "tone": ""
         }
       ],
@@ -1354,85 +1716,197 @@
           "due": 0
         }
       },
-      "operators": [
-        {
-          "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
-          "approval": {
-            "cap": "500000000000000"
+      "operatorList": {
+        "groups": [
+          {
+            "key": "waiting",
+            "title": "Waiting for your approval",
+            "help": "These operators registered a vault and locked its collateral. A vault takes no deposit until you approve its operator.",
+            "compact": false,
+            "shown": null,
+            "count": 0,
+            "rows": []
           },
-          "vault": 2,
-          "winding": null,
-          "windingText": "",
-          "pending": ""
-        },
-        {
-          "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
-          "approval": {
-            "cap": "300000000000000"
+          {
+            "key": "proposed",
+            "title": "Approval proposed",
+            "help": "Waiting out the timelock (3 days). Once it has passed, the approval can be executed.",
+            "compact": false,
+            "shown": null,
+            "count": 0,
+            "rows": []
           },
-          "vault": 3,
-          "winding": null,
-          "windingText": "",
-          "pending": ""
-        }
-      ],
-      "applicants": [
-        {
-          "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
-          "vaults": [
-            6
-          ]
-        },
-        {
-          "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
-          "vaults": [
-            8
-          ]
-        },
-        {
-          "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
-          "vaults": [
-            1
-          ]
-        }
-      ],
-      "waiting": [],
+          {
+            "key": "ready",
+            "title": "Ready to execute",
+            "help": "The timelock has passed. Nothing executes these by itself: press Execute on each before it expires, or it has to be proposed again.",
+            "compact": false,
+            "shown": null,
+            "count": 0,
+            "rows": []
+          },
+          {
+            "key": "approved",
+            "title": "Approved",
+            "help": "Their vaults take deposits, each up to its limit.",
+            "compact": false,
+            "shown": null,
+            "count": 2,
+            "rows": [
+              {
+                "key": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+                "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+                "name": "tide",
+                "known": true,
+                "address": "AJK9QgMpAg8RSnxBhTWRqzyCYA4iWaeZ2jouarc2q72v",
+                "short": "AJK9Qg…q72v",
+                "status": "approved",
+                "statusLabel": "Approved",
+                "statusText": "Approved",
+                "tone": "",
+                "vault": 2,
+                "summary": "Vault 2 · 110,000 USDL collateral · Limit 442.3 XMR · Owes 401.25 XMR",
+                "change": null,
+                "help": "Its vault takes deposits up to its limit. Lowering the limit, and removing the operator, apply at once.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "AJK9QgMpAg8RSnxBhTWRqzyCYA4iWaeZ2jouarc2q72v",
+                    "copy": "AJK9QgMpAg8RSnxBhTWRqzyCYA4iWaeZ2jouarc2q72v"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "2 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "110,000 USDL · about 663.45 XMR at the price"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "48XAmgwy…FCg81Bz4",
+                    "copy": "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 5% of each deposit, operator fee 0.25%"
+                  },
+                  {
+                    "label": "Limit",
+                    "value": "442.3 XMR (what its collateral covers, up to what the market allows)"
+                  },
+                  {
+                    "label": "Owes",
+                    "value": "401.25 XMR"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "165%"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "1 redemption pending"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "remove",
+                    "label": "Remove",
+                    "primary": false,
+                    "title": "Remove tide",
+                    "intro": "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.",
+                    "action": "remove",
+                    "args": {
+                      "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
+                "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
+                "name": "keel",
+                "known": true,
+                "address": "FTiWhjB8u8wqJe3KBi85SHTEn9rxBpzapzMQFKjMHRSa",
+                "short": "FTiWhj…HRSa",
+                "status": "approved",
+                "statusLabel": "Approved",
+                "statusText": "Approved",
+                "tone": "",
+                "vault": 3,
+                "summary": "Vault 3 · 66,000 USDL collateral · Limit 265.38 XMR · Owes 242 XMR",
+                "change": null,
+                "help": "Its vault takes deposits up to its limit. Lowering the limit, and removing the operator, apply at once.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "FTiWhjB8u8wqJe3KBi85SHTEn9rxBpzapzMQFKjMHRSa",
+                    "copy": "FTiWhjB8u8wqJe3KBi85SHTEn9rxBpzapzMQFKjMHRSa"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "3 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "66,000 USDL · about 398.07 XMR at the price"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "48PE1Dm3…XRmhZ6wz",
+                    "copy": "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 5% of each deposit, operator fee 0.25%"
+                  },
+                  {
+                    "label": "Limit",
+                    "value": "265.38 XMR (what its collateral covers, up to what the market allows)"
+                  },
+                  {
+                    "label": "Owes",
+                    "value": "242 XMR"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "164%"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "All on time"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "remove",
+                    "label": "Remove",
+                    "primary": false,
+                    "title": "Remove keel",
+                    "intro": "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.",
+                    "action": "remove",
+                    "args": {
+                      "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "key": "ended",
+            "title": "Leaving, removed, liquidated or expired",
+            "help": "Kept short: open one to see what can still be done.",
+            "compact": true,
+            "shown": 6,
+            "count": 0,
+            "rows": []
+          }
+        ],
+        "count": 2,
+        "empty": "No operator has registered a vault in this market yet. Operators register from Operate; they appear here to approve.",
+        "emptyHelp": "You can also approve an account that has no vault yet: it then registers a vault when it wants to take deposits."
+      },
       "minimum": {
         "0": {
           "text": "1,000 USDL",
@@ -1442,61 +1916,23 @@
       "collateralPending": {
         "0": ""
       },
-      "vaults": {
-        "2": {
-          "next": {
-            "text": "Nothing due",
-            "tone": "ok",
-            "due": null
-          },
-          "actions": {
-            "flag": "Not under-collateralised: its ratio is 165%, above the liquidation ratio of 120%.",
-            "liquidate": "Not under-collateralised: its ratio is 165%, above the liquidation ratio of 120%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
-            "settleExit": "The vault is not winding down: there is no settlement."
-          },
-          "ratio": "165%",
-          "ratioTone": "",
-          "owed": "401250000000000",
-          "settlement": false,
-          "duties": "1 redemption pending"
-        },
-        "3": {
-          "next": {
-            "text": "Nothing due",
-            "tone": "ok",
-            "due": null
-          },
-          "actions": {
-            "flag": "Not under-collateralised: its ratio is 164%, above the liquidation ratio of 120%.",
-            "liquidate": "Not under-collateralised: its ratio is 164%, above the liquidation ratio of 120%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
-            "settleExit": "The vault is not winding down: there is no settlement."
-          },
-          "ratio": "164%",
-          "ratioTone": "",
-          "owed": "242000000000000",
-          "settlement": false,
-          "duties": "All on time"
-        }
-      },
       "activity": [
         {
           "id": 20,
           "kind": "redemption",
-          "text": "Redemption 20 of 1.25 XMR waiting to be paid, due 2026-12-12 07:00 UTC (tide · 8a28…1577 · vault 2)",
+          "text": "Redemption 20 of 1.25 XMR waiting to be paid, due 2026-12-12 07:00 UTC (tide · AJK9Qg…q72v · vault 2)",
           "tone": "wait"
         },
         {
           "id": 3,
           "kind": "vault",
-          "text": "Vault 3 of keel · d6db…83ab opened",
+          "text": "Vault 3 of keel · FTiWhj…HRSa opened",
           "tone": ""
         },
         {
           "id": 2,
           "kind": "vault",
-          "text": "Vault 2 of tide · 8a28…1577 opened",
+          "text": "Vault 2 of tide · AJK9Qg…q72v opened",
           "tone": ""
         }
       ],
@@ -1667,91 +2103,168 @@
           "due": 0
         }
       },
-      "operators": [
-        {
-          "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
-          "approval": {
-            "cap": "150000000000000"
+      "operatorList": {
+        "groups": [
+          {
+            "key": "waiting",
+            "title": "Waiting for your approval",
+            "help": "These operators registered a vault and locked its collateral. A vault takes no deposit until you approve its operator.",
+            "compact": false,
+            "shown": null,
+            "count": 0,
+            "rows": []
           },
-          "vault": 10,
-          "winding": null,
-          "windingText": "",
-          "pending": ""
-        },
-        {
-          "operator": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
-          "approval": {
-            "cap": "50000000000000"
+          {
+            "key": "proposed",
+            "title": "Approval proposed",
+            "help": "Waiting out the timelock (3 days). Once it has passed, the approval can be executed.",
+            "compact": false,
+            "shown": null,
+            "count": 0,
+            "rows": []
           },
-          "vault": null,
-          "winding": null,
-          "windingText": "",
-          "pending": ""
-        }
-      ],
-      "applicants": [
-        {
-          "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
-          "vaults": [
-            5
-          ]
-        },
-        {
-          "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
-          "vaults": [
-            5
-          ]
-        },
-        {
-          "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
-          "vaults": [
-            8
-          ]
-        },
-        {
-          "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
-          "vaults": [
-            1
-          ]
-        }
-      ],
-      "waiting": [],
+          {
+            "key": "ready",
+            "title": "Ready to execute",
+            "help": "The timelock has passed. Nothing executes these by itself: press Execute on each before it expires, or it has to be proposed again.",
+            "compact": false,
+            "shown": null,
+            "count": 0,
+            "rows": []
+          },
+          {
+            "key": "approved",
+            "title": "Approved",
+            "help": "Their vaults take deposits, each up to its limit.",
+            "compact": false,
+            "shown": null,
+            "count": 2,
+            "rows": [
+              {
+                "key": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+                "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+                "name": "lumen",
+                "known": true,
+                "address": "5g3YRyvTA1jqWbSZ64L2K27oENeUQe6hC3Kdp1xcMJyD",
+                "short": "5g3YRy…MJyD",
+                "status": "approved",
+                "statusLabel": "Approved",
+                "statusText": "Approved",
+                "tone": "",
+                "vault": 10,
+                "summary": "Vault 10 · 72,000 LGO collateral · Limit 99.8613 XMR · Owes 96.3 XMR",
+                "change": null,
+                "help": "Its vault takes deposits up to its limit. Lowering the limit, and removing the operator, apply at once.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "5g3YRyvTA1jqWbSZ64L2K27oENeUQe6hC3Kdp1xcMJyD",
+                    "copy": "5g3YRyvTA1jqWbSZ64L2K27oENeUQe6hC3Kdp1xcMJyD"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "10 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "72,000 LGO · about 174.76 XMR at the price"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "42TzsHPA…1L1s949h",
+                    "copy": "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 6% of each deposit, operator fee 0.5%"
+                  },
+                  {
+                    "label": "Limit",
+                    "value": "99.8613 XMR (what its collateral covers, up to what the market allows)"
+                  },
+                  {
+                    "label": "Owes",
+                    "value": "96.3 XMR"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "181%"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "All on time"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "remove",
+                    "label": "Remove",
+                    "primary": false,
+                    "title": "Remove lumen",
+                    "intro": "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.",
+                    "action": "remove",
+                    "args": {
+                      "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+                "operator": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+                "name": "newcomer",
+                "known": true,
+                "address": "7AcB9cktYQ5BtS1LNhrZ9S7hpPp4mDfHeMSkrEyZymCX",
+                "short": "7AcB9c…ymCX",
+                "status": "approved",
+                "statusLabel": "Approved",
+                "statusText": "Approved · no vault yet: it registers one itself",
+                "tone": "",
+                "vault": null,
+                "summary": "No vault yet · Limit 50 XMR",
+                "change": null,
+                "help": "Its vault takes deposits up to its limit. Lowering the limit, and removing the operator, apply at once.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "7AcB9cktYQ5BtS1LNhrZ9S7hpPp4mDfHeMSkrEyZymCX",
+                    "copy": "7AcB9cktYQ5BtS1LNhrZ9S7hpPp4mDfHeMSkrEyZymCX"
+                  },
+                  {
+                    "label": "Limit",
+                    "value": "50 XMR (what its collateral covers, up to what the market allows)"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "remove",
+                    "label": "Remove",
+                    "primary": false,
+                    "title": "Remove newcomer",
+                    "intro": "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.",
+                    "action": "remove",
+                    "args": {
+                      "operator": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "key": "ended",
+            "title": "Leaving, removed, liquidated or expired",
+            "help": "Kept short: open one to see what can still be done.",
+            "compact": true,
+            "shown": 6,
+            "count": 0,
+            "rows": []
+          }
+        ],
+        "count": 2,
+        "empty": "No operator has registered a vault in this market yet. Operators register from Operate; they appear here to approve.",
+        "emptyHelp": "You can also approve an account that has no vault yet: it then registers a vault when it wants to take deposits."
+      },
       "minimum": {
         "0": {
           "text": "10.00 LGO",
@@ -1761,31 +2274,11 @@
       "collateralPending": {
         "0": ""
       },
-      "vaults": {
-        "10": {
-          "next": {
-            "text": "Nothing due",
-            "tone": "ok",
-            "due": null
-          },
-          "actions": {
-            "flag": "Not under-collateralised: its ratio is 181%, above the liquidation ratio of 130%.",
-            "liquidate": "Not under-collateralised: its ratio is 181%, above the liquidation ratio of 130%.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
-            "settleExit": "The vault is not winding down: there is no settlement."
-          },
-          "ratio": "181%",
-          "ratioTone": "",
-          "owed": "96300000000000",
-          "settlement": false,
-          "duties": "All on time"
-        }
-      },
       "activity": [
         {
           "id": 10,
           "kind": "vault",
-          "text": "Vault 10 of lumen · 456f…8b50 opened",
+          "text": "Vault 10 of lumen · 5g3YRy…MJyD opened",
           "tone": ""
         }
       ],
@@ -1956,81 +2449,132 @@
           "due": 0
         }
       },
-      "operators": [
-        {
-          "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
-          "approval": {
-            "cap": "50000000000000"
+      "operatorList": {
+        "groups": [
+          {
+            "key": "waiting",
+            "title": "Waiting for your approval",
+            "help": "These operators registered a vault and locked its collateral. A vault takes no deposit until you approve its operator.",
+            "compact": false,
+            "shown": null,
+            "count": 0,
+            "rows": []
           },
-          "vault": 13,
-          "winding": null,
-          "windingText": "",
-          "pending": ""
-        }
-      ],
-      "applicants": [
-        {
-          "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
-          "vaults": [
-            5
-          ]
-        },
-        {
-          "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
-          "vaults": [
-            5
-          ]
-        },
-        {
-          "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
-          "vaults": [
-            6
-          ]
-        },
-        {
-          "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
-          "vaults": [
-            1
-          ]
-        },
-        {
-          "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
-          "vaults": [
-            1
-          ]
-        }
-      ],
-      "waiting": [],
+          {
+            "key": "proposed",
+            "title": "Approval proposed",
+            "help": "Waiting out the timelock (3 days). Once it has passed, the approval can be executed.",
+            "compact": false,
+            "shown": null,
+            "count": 0,
+            "rows": []
+          },
+          {
+            "key": "ready",
+            "title": "Ready to execute",
+            "help": "The timelock has passed. Nothing executes these by itself: press Execute on each before it expires, or it has to be proposed again.",
+            "compact": false,
+            "shown": null,
+            "count": 0,
+            "rows": []
+          },
+          {
+            "key": "approved",
+            "title": "Approved",
+            "help": "Their vaults take deposits, each up to its limit.",
+            "compact": false,
+            "shown": null,
+            "count": 1,
+            "rows": [
+              {
+                "key": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
+                "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
+                "name": "slate",
+                "known": true,
+                "address": "DGAyR1tk6ETNAR5dcuDHkSW1msTeto6t3yFVevp5nmiT",
+                "short": "DGAyR1…nmiT",
+                "status": "approved",
+                "statusLabel": "Approved",
+                "statusText": "Approved · Nothing until a price is set",
+                "tone": "wait",
+                "vault": 13,
+                "summary": "Vault 13 · 5,000 USDL collateral · Limit 50 XMR · Owes 18 XMR",
+                "change": null,
+                "help": "Its vault takes deposits up to its limit. Lowering the limit, and removing the operator, apply at once.",
+                "facts": [
+                  {
+                    "label": "Account",
+                    "value": "DGAyR1tk6ETNAR5dcuDHkSW1msTeto6t3yFVevp5nmiT",
+                    "copy": "DGAyR1tk6ETNAR5dcuDHkSW1msTeto6t3yFVevp5nmiT"
+                  },
+                  {
+                    "label": "Vault",
+                    "value": "13 (active)"
+                  },
+                  {
+                    "label": "Collateral",
+                    "value": "5,000 USDL · no price yet: its worth is not known"
+                  },
+                  {
+                    "label": "Reserve",
+                    "value": "42LkV2Gf…QEtqxsBs",
+                    "copy": "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs"
+                  },
+                  {
+                    "label": "Deposit terms",
+                    "value": "Bond 5% of each deposit, operator fee 0.3%"
+                  },
+                  {
+                    "label": "Limit",
+                    "value": "50 XMR (what its collateral covers, up to what the market allows)"
+                  },
+                  {
+                    "label": "Owes",
+                    "value": "18 XMR"
+                  },
+                  {
+                    "label": "Ratio",
+                    "value": "—"
+                  },
+                  {
+                    "label": "Duties",
+                    "value": "All on time"
+                  },
+                  {
+                    "label": "Next duty",
+                    "value": "Nothing until a price is set"
+                  }
+                ],
+                "actions": [
+                  {
+                    "key": "remove",
+                    "label": "Remove",
+                    "primary": false,
+                    "title": "Remove slate",
+                    "intro": "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.",
+                    "action": "remove",
+                    "args": {
+                      "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "key": "ended",
+            "title": "Leaving, removed, liquidated or expired",
+            "help": "Kept short: open one to see what can still be done.",
+            "compact": true,
+            "shown": 6,
+            "count": 0,
+            "rows": []
+          }
+        ],
+        "count": 1,
+        "empty": "No operator has registered a vault in this market yet. Operators register from Operate; they appear here to approve.",
+        "emptyHelp": "You can also approve an account that has no vault yet: it then registers a vault when it wants to take deposits."
+      },
       "minimum": {
         "0": {
           "text": "1,000 USDL",
@@ -2040,31 +2584,11 @@
       "collateralPending": {
         "0": ""
       },
-      "vaults": {
-        "13": {
-          "next": {
-            "text": "Nothing until a price is set",
-            "tone": "wait",
-            "due": null
-          },
-          "actions": {
-            "flag": "The vault's collateral has no price yet: flagging needs a fresh one.",
-            "liquidate": "The vault's collateral has no price yet: liquidating needs a fresh one.",
-            "liquidateExited": "The vault is not leaving or removed: it has no exit deadline.",
-            "settleExit": "The vault is not winding down: there is no settlement."
-          },
-          "ratio": "—",
-          "ratioTone": "",
-          "owed": "18000000000000",
-          "settlement": false,
-          "duties": "All on time"
-        }
-      },
       "activity": [
         {
           "id": 13,
           "kind": "vault",
-          "text": "Vault 13 of slate · b62f…28fc opened",
+          "text": "Vault 13 of slate · DGAyR1…nmiT opened",
           "tone": ""
         }
       ],
@@ -2093,7 +2617,7 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
@@ -2129,7 +2653,7 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
@@ -2160,7 +2684,7 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
@@ -2172,7 +2696,7 @@
       "pretty": "{\n  \"op\": \"lower_cap\",\n  \"market\": 1,\n  \"operator\": \"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\",\n  \"cap\": 500000000000000\n}",
       "mode": "now",
       "title": "Lower a cap",
-      "summary": "Cap of north-1 · 7651…72ba from 600 XMR to 500 XMR",
+      "summary": "Cap of north-1 · 8xsY6Y…u1Bf from 600 XMR to 500 XMR",
       "effect": "Takes effect at once, when the transaction is on LEZ.",
       "caveats": [
         "Its vault keeps what it owes but takes no deposits beyond the new cap. A cap of 0 stops its deposits."
@@ -2188,12 +2712,12 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
       ],
-      "outcome": "the cap of north-1 · 7651…72ba is now 500 XMR"
+      "outcome": "the cap of north-1 · 8xsY6Y…u1Bf is now 500 XMR"
     },
     "[\"param\",1,{\"key\":\"min_stake_bps\",\"text\":\"12\"}]": {
       "instruction": "{\"op\":\"raise_min_stake\",\"market\":1,\"min_stake_bps\":1200}",
@@ -2218,7 +2742,7 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
@@ -2246,7 +2770,7 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
@@ -2259,7 +2783,7 @@
       "pretty": "{\n  \"op\": \"flag_undercollateralized\",\n  \"vault\": 11\n}",
       "mode": "now",
       "title": "Flag an under-collateralised vault",
-      "summary": "Flag cinder · 0bc2…230d, vault 11",
+      "summary": "Flag cinder · nuSV9X…N4je, vault 11",
       "effect": "Takes effect at once, when the transaction is on LEZ.",
       "caveats": [
         "A flag lets anyone liquidate the vault from 1 h after it until twice that, if a price set since still shows the breach.",
@@ -2277,12 +2801,12 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
       ],
-      "outcome": "cinder · 0bc2…230d, vault 11 is flagged"
+      "outcome": "cinder · nuSV9X…N4je, vault 11 is flagged"
     },
     "[\"param\",1,{\"key\":\"curator_fee_bps\",\"text\":\"0.25\"}]": {
       "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"SetParams\":{\"min_confirmations\":30,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":25,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":108000000,\"payment_grace\":21600000,\"key_image_period\":43200000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000}}}",
@@ -2305,7 +2829,7 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
@@ -2325,7 +2849,7 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
@@ -2337,7 +2861,7 @@
       "pretty": "{\n  \"op\": \"remove_operator\",\n  \"market\": 1,\n  \"operator\": \"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\"\n}",
       "mode": "now",
       "title": "Remove an operator",
-      "summary": "Remove north-1 · 7651…72ba from the market",
+      "summary": "Remove north-1 · 8xsY6Y…u1Bf from the market",
       "effect": "Takes effect at once, when the transaction is on LEZ.",
       "caveats": [
         "Its approval is deleted. Approving it again waits out the timelock.",
@@ -2357,19 +2881,19 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
       ],
-      "outcome": "north-1 · 7651…72ba is removed from the market"
+      "outcome": "north-1 · 8xsY6Y…u1Bf is removed from the market"
     },
     "[\"approve\",1,{\"cap\":\"250\",\"operator\":\"abababababababababababababababababababababababababababababababab\"}]": {
       "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"abababababababababababababababababababababababababababababababab\",\"cap\":250000000000000}}}",
       "pretty": "{\n  \"op\": \"propose\",\n  \"market\": 1,\n  \"change\": {\n    \"ApproveOperator\": {\n      \"operator\": \"abababababababababababababababababababababababababababababababab\",\n      \"cap\": 250000000000000\n    }\n  }\n}",
       "mode": "timelock",
       "title": "Approve an operator",
-      "summary": "Approve abab…abab with a cap of 250 XMR",
+      "summary": "Approve CZ8YUV…ky9t with a cap of 250 XMR",
       "effect": "Proposed now, not applied yet. It waits out the market's timelock of 3 days: anyone may execute it from about 2026-12-15 10:00 UTC, and it expires, unexecuted, after about 2026-12-18 10:00 UTC. Until then holders and operators can still leave under today's rules.",
       "caveats": [
         "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral. If it has registered already, its vault takes deposits as soon as the approval executes."
@@ -2385,7 +2909,7 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
@@ -2398,7 +2922,7 @@
       "pretty": "{\n  \"op\": \"propose\",\n  \"market\": 1,\n  \"change\": {\n    \"ApproveOperator\": {\n      \"operator\": \"42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4\",\n      \"cap\": 100000000000000\n    }\n  }\n}",
       "mode": "timelock",
       "title": "Approve an operator",
-      "summary": "Approve reed · 42ba…52f4 with a cap of 100 XMR",
+      "summary": "Approve reed · 5VUoRn…fjvj with a cap of 100 XMR",
       "effect": "Proposed now, not applied yet. It waits out the market's timelock of 3 days: anyone may execute it from about 2026-12-15 10:00 UTC, and it expires, unexecuted, after about 2026-12-18 10:00 UTC. Until then holders and operators can still leave under today's rules.",
       "caveats": [
         "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral. If it has registered already, its vault takes deposits as soon as the approval executes."
@@ -2414,7 +2938,7 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
@@ -2427,19 +2951,96 @@
       "pretty": "{\n  \"op\": \"execute\",\n  \"market\": 1,\n  \"change\": 26\n}",
       "mode": "now",
       "title": "Execute a change",
-      "summary": "Execute change #26: Approve dune · 33b9…d46c with a cap of 150 XMR",
+      "summary": "Execute change #26: Approve dune · 4UuYR5…EgXD with a cap of 150 XMR",
       "effect": "Takes effect at once, when the transaction is on LEZ.",
       "caveats": [],
       "sections": [
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
       ],
       "outcome": "change #26 is executed"
+    },
+    "[\"approve\",1,{\"cap\":\"4.1609\",\"operator\":\"42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4\"}]": {
+      "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4\",\"cap\":4160900000000}}}",
+      "pretty": "{\n  \"op\": \"propose\",\n  \"market\": 1,\n  \"change\": {\n    \"ApproveOperator\": {\n      \"operator\": \"42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4\",\n      \"cap\": 4160900000000\n    }\n  }\n}",
+      "mode": "timelock",
+      "title": "Approve an operator",
+      "summary": "Approve reed · 5VUoRn…fjvj with a cap of 4.1609 XMR",
+      "effect": "Proposed now, not applied yet. It waits out the market's timelock of 3 days: anyone may execute it from about 2026-12-15 10:00 UTC, and it expires, unexecuted, after about 2026-12-18 10:00 UTC. Until then holders and operators can still leave under today's rules.",
+      "caveats": [
+        "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral. If it has registered already, its vault takes deposits as soon as the approval executes."
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral. If it has registered already, its vault takes deposits as soon as the approval executes."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "the change is waiting on the timelock",
+      "outcomeWithId": "change #{id} is waiting on the timelock"
+    },
+    "[\"approve\",1,{\"cap\":\"250\",\"operator\":\"CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t\"}]": {
+      "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"ApproveOperator\":{\"operator\":\"abababababababababababababababababababababababababababababababab\",\"cap\":250000000000000}}}",
+      "pretty": "{\n  \"op\": \"propose\",\n  \"market\": 1,\n  \"change\": {\n    \"ApproveOperator\": {\n      \"operator\": \"abababababababababababababababababababababababababababababababab\",\n      \"cap\": 250000000000000\n    }\n  }\n}",
+      "mode": "timelock",
+      "title": "Approve an operator",
+      "summary": "Approve CZ8YUV…ky9t with a cap of 250 XMR",
+      "effect": "Proposed now, not applied yet. It waits out the market's timelock of 3 days: anyone may execute it from about 2026-12-15 10:00 UTC, and it expires, unexecuted, after about 2026-12-18 10:00 UTC. Until then holders and operators can still leave under today's rules.",
+      "caveats": [
+        "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral. If it has registered already, its vault takes deposits as soon as the approval executes."
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Approving the operator does not open its vault: the operator registers one itself, with its own reserve and collateral. If it has registered already, its vault takes deposits as soon as the approval executes."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "the change is waiting on the timelock",
+      "outcomeWithId": "change #{id} is waiting on the timelock"
+    },
+    "[\"cancel\",1,{\"id\":23}]": {
+      "instruction": "{\"op\":\"cancel_change\",\"market\":1,\"change\":23}",
+      "pretty": "{\n  \"op\": \"cancel_change\",\n  \"market\": 1,\n  \"change\": 23\n}",
+      "mode": "now",
+      "title": "Cancel a change",
+      "summary": "Cancel change #23: Approve quarry-2 · zZeMcY…vYio with a cap of 200 XMR",
+      "effect": "Takes effect at once, when the transaction is on LEZ.",
+      "caveats": [],
+      "sections": [
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "change #23 is cancelled"
     },
     "[\"minimum\",1,{\"amount\":\"2,000\",\"index\":0}]": {
       "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"SetMinCollateral\":{\"index\":0,\"amount\":\"2000000000\"}}}",
@@ -2462,7 +3063,7 @@
         {
           "title": "Who signs",
           "items": [
-            "Your node sends it, signed by your account (97dfd4…4fa77f)."
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
           ],
           "numbered": false
         }
@@ -11518,7 +12119,7 @@
           {
             "title": "Who signs",
             "items": [
-              "Your node sends both transactions, signed by your account (97dfd4…4fa77f)."
+              "Your node sends both transactions, signed by your account (BDrX4t…HKUz)."
             ],
             "numbered": false
           }
@@ -13763,7 +14364,7 @@
           {
             "title": "Who signs",
             "items": [
-              "Your node sends both transactions, signed by your account (97dfd4…4fa77f)."
+              "Your node sends both transactions, signed by your account (BDrX4t…HKUz)."
             ],
             "numbered": false
           }

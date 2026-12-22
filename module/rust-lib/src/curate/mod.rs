@@ -41,6 +41,7 @@ pub mod duties;
 pub mod fmt;
 pub mod health;
 pub mod model;
+pub mod operators;
 pub mod params;
 pub mod plans;
 pub mod view;
@@ -171,7 +172,7 @@ impl Plan {
         let by = if env.account.is_empty() {
             "your account".to_owned()
         } else {
-            format!("your account ({})", fmt::short(&env.account, 6))
+            format!("your account ({})", crate::address::account_short(&env.account))
         };
         let line = if self.create_token {
             format!("Your node sends both transactions, signed by {by}.")

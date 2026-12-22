@@ -1,6 +1,6 @@
 //! What a curator watches: the stake against its minimum, each price against
 //! the oldest the market accepts, the vaults by state, each vault's next duty,
-//! the operators, the market's activity and the fees earned.
+//! the market's activity and the fees earned.
 //!
 //! The ratio tests are the program's own, on integers ([`Vault::below`]); the
 //! amounts are `u128`, so none passes through a double.
@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::changes::{self, State};
 use super::fmt;
-use super::model::{self, Approval, Env, Exit, Market, Request, Status, Vault};
+use super::model::{Env, Market, Request, Status, Vault};
 
 /// The next thing the rules give the curator to do for a vault, and when it
 /// is due: `tone` is `bad`, `wait`, `info` or `ok`; `due` the time from which
@@ -233,106 +233,6 @@ impl Health {
             },
         })
     }
-}
-
-// ── Operators ───────────────────────────────────────────────────────────
-
-/// An operator of the market: approved, or running a vault that is active
-/// (not one that waits for approval: those are [`super::waiting`]'s).
-#[derive(Clone, Debug)]
-pub struct OperatorRow<'a> {
-    pub operator: String,
-    pub approval: Option<&'a Approval>,
-    pub vault: Option<&'a Vault>,
-    /// The vault's exit, if it is leaving or was removed.
-    pub winding: Option<&'a Exit>,
-}
-
-/// The vault an operator runs: the last active one, else the first it has.
-fn vault_of<'a>(vaults: &[&'a Vault], operator: &str) -> Option<&'a Vault> {
-    let mut found = None;
-    for v in vaults.iter().filter(|v| v.operator == operator) {
-        if v.is_active() || found.is_none() {
-            found = Some(*v);
-        }
-    }
-    found
-}
-
-/// Every operator of the market that is approved (by account), or has a vault
-/// that is still active (by the order of the vaults). `vaults` are the
-/// market's.
-pub fn operators<'a>(market: &'a Market, vaults: &[&'a Vault]) -> Vec<OperatorRow<'a>> {
-    let mut rows: Vec<OperatorRow<'a>> = vec![];
-    let mut at: Vec<String> = vec![];
-    for (k, approval) in &market.approvals {
-        let op = fmt::hex(k);
-        let v = vault_of(vaults, &op);
-        rows.push(OperatorRow {
-            operator: op.clone(),
-            approval: Some(approval),
-            vault: v,
-            winding: v.and_then(|v| v.exit.as_ref()),
-        });
-        at.push(op);
-    }
-    for v in vaults {
-        if at.contains(&v.operator) || !v.is_active() || v.is_waiting(market) {
-            continue;
-        }
-        at.push(v.operator.clone());
-        rows.push(OperatorRow {
-            operator: v.operator.clone(),
-            approval: None,
-            vault: Some(v),
-            winding: v.exit.as_ref(),
-        });
-    }
-    rows
-}
-
-/// An operator that could be approved in the market, and where it runs a vault.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Applicant {
-    pub operator: String,
-    pub vaults: Vec<u64>,
-}
-
-/// The operators that could be approved in `market`: those that run an active
-/// vault anywhere on the bridge (`vaults`, every market's) and are not
-/// approved here, nor already proposed for approval on the timelock (an
-/// expired proposal does not count). An operator whose vault waits for
-/// approval here is not one: it is on the curator's waiting list
-/// ([`super::waiting`]). In the order their first vault was opened.
-pub fn applicants(market: &Market, vaults: &[Vault], env: &Env) -> Vec<Applicant> {
-    let approved: Vec<String> = market.approvals.keys().map(|k| fmt::hex(k)).collect();
-    let proposed: Vec<String> = changes::pending(market, env.now)
-        .iter()
-        .filter(|c| c.state != State::Expired)
-        .filter_map(|c| match c.change {
-            model::Change::ApproveOperator { operator, .. } => Some(fmt::hex(operator)),
-            _ => None,
-        })
-        .collect();
-    let here: Vec<&str> =
-        vaults.iter().filter(|v| v.market == market.id && v.is_waiting(market)).map(|v| v.operator.as_str()).collect();
-    let mut out: Vec<Applicant> = vec![];
-    for v in vaults.iter().filter(|v| v.is_active()) {
-        if approved.contains(&v.operator) || proposed.contains(&v.operator) || here.contains(&v.operator.as_str()) {
-            continue;
-        }
-        let i = match out.iter().position(|a| a.operator == v.operator) {
-            Some(i) => i,
-            None => {
-                out.push(Applicant { operator: v.operator.clone(), vaults: vec![] });
-                out.len() - 1
-            }
-        };
-        if !out[i].vaults.contains(&v.market) {
-            out[i].vaults.push(v.market);
-        }
-    }
-    out
 }
 
 // ── Money made, and the market's activity ───────────────────────────────
@@ -609,41 +509,6 @@ mod tests {
         assert_eq!(h.stake.state, "noprice");
         assert_eq!(h.prices[0].state, "none");
         assert_eq!(h.prices[0].age, None);
-    }
-
-    #[test]
-    fn operators_and_applicants() {
-        let f = fixture();
-        let (r, env) = setup(&f);
-        let m = r.market(1).unwrap();
-        let rows = operators(m, &r.vaults_of(1));
-        // Five approved, plus the operators with an active vault that are not approved.
-        assert!(rows.len() >= 5);
-        for a in m.approvals.keys() {
-            assert!(rows.iter().any(|row| &row.operator == a && row.approval.is_some()));
-        }
-        // An operator row's vault is its last active one.
-        for row in &rows {
-            if let Some(v) = row.vault {
-                assert_eq!(v.operator, row.operator);
-            }
-        }
-        // The leaving vault is shown as winding.
-        let leaving = r.vault(12).unwrap();
-        let row = rows.iter().find(|row| row.operator == leaving.operator).unwrap();
-        assert_eq!(row.winding.map(|e| e.kind.as_str()), Some("Leaving"));
-        // Applicants are not approved here nor proposed (an approval is pending for 0ebf…).
-        let people = applicants(m, &r.vaults, &env);
-        for a in &people {
-            assert!(!m.approvals.contains_key(&a.operator));
-            assert_ne!(a.operator, "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc");
-            assert!(!a.vaults.is_empty());
-        }
-        // No operator is listed twice.
-        let mut names: Vec<_> = people.iter().map(|a| &a.operator).collect();
-        names.sort();
-        names.dedup();
-        assert_eq!(names.len(), people.len());
     }
 
     #[test]

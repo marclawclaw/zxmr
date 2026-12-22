@@ -594,6 +594,16 @@ impl Env {
         fmt::name_of(account, &self.names)
     }
 
+    /// The account's name, or "Account 3eHk": what a list calls it.
+    pub fn display_name(&self, account: &str) -> String {
+        fmt::display_name(account, &self.names)
+    }
+
+    /// Whether the view knows a name for the account.
+    pub fn knows(&self, account: &str) -> bool {
+        self.names.get(&fmt::hex(account)).is_some_and(|n| !n.is_empty())
+    }
+
     /// The stake token's metadata in `market`.
     pub fn stake_meta(&self, market: &Market) -> Option<TokenMeta> {
         market.collaterals.get(market.stake_index).and_then(|c| self.token_meta(&c.spec.token))

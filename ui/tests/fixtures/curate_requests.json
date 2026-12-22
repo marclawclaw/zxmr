@@ -22,6 +22,9 @@
     ["approve",1,{"cap":"250","operator":"abababababababababababababababababababababababababababababababab"}],
     ["approve",1,{"cap":"100","operator":"42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4"}],
     ["execute",1,{"id":26}],
+    ["approve",1,{"cap":"4.1609","operator":"42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4"}],
+    ["approve",1,{"cap":"250","operator":"CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t"}],
+    ["cancel",1,{"id":23}],
     ["minimum",1,{"amount":"2,000","index":0}]
   ],
   "curate_wizard": [

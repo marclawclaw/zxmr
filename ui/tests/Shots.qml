@@ -76,9 +76,13 @@ Window {
         { name: "curate", screen: "curate", persona: "curate", height: 1500 },
         { name: "curate-parameters", screen: "curate/parameters", persona: "curate", height: 3600 },
         { name: "curate-balances", screen: "curate/balances", persona: "curate", height: 1500 },
-        { name: "curate-operators", screen: "curate/operators", persona: "curate", height: 2200 },
+        { name: "curate-operators", screen: "curate/operators", persona: "curate", height: 1700 },
+        // A row opened: a waiting operator (Approve), an approval ready to execute (Execute, Cancel), one on the timelock (Cancel).
+        { name: "curate-operators-open-waiting", screen: "curate/operators", persona: "curate", open: "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4", height: 1900 },
+        { name: "curate-operators-open-ready", screen: "curate/operators", persona: "curate", open: "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c", height: 1900 },
+        { name: "curate-operators-open-proposed", screen: "curate/operators", persona: "curate", open: "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc", height: 1900 },
         { name: "curate-none", screen: "curate", height: 900 },
-        { name: "curate-not-curator", screen: "curate/operators", browse: true, height: 2200 },
+        { name: "curate-not-curator", screen: "curate/operators", browse: true, height: 1700 },
         { name: "curate-wizard-1", screen: "curate", persona: "curate", wizard: 0, height: 1300 },
         { name: "curate-wizard-2-fees", screen: "curate", persona: "curate", wizard: 1, height: 1000 },
         { name: "curate-wizard-3-ratios", screen: "curate", persona: "curate", wizard: 2, height: 1000 },
@@ -119,7 +123,8 @@ Window {
         { name: "curate-phone", screen: "curate", persona: "curate", height: 4200, width: 390 },
         { name: "curate-parameters-phone", screen: "curate/parameters", persona: "curate", height: 6200, width: 390 },
         { name: "curate-balances-phone", screen: "curate/balances", persona: "curate", height: 2600, width: 390 },
-        { name: "curate-operators-phone", screen: "curate/operators", persona: "curate", height: 4200, width: 390 },
+        { name: "curate-operators-phone", screen: "curate/operators", persona: "curate", height: 3600, width: 390 },
+        { name: "curate-operators-open-phone", screen: "curate/operators", persona: "curate", open: "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c", height: 4200, width: 390 },
         { name: "relay-phone", screen: "headers", height: 3900, width: 390 },
         { name: "relay-headers-fraud-phone", screen: "headers", fraud: true, height: 3900, width: 390 },
         { name: "relay-disputes-phone", screen: "disputes", fraud: true, height: 3300, width: 390 },
@@ -292,6 +297,8 @@ Window {
             if (win.view.client.loading) { restart(); return }
             win.view.show(s.screen)
             if (s.browse) win.child(win.view, "curateView").browse = true
+            // (an account, in hex: a row is keyed by it, and none shows it)
+            if (s.open !== undefined) win.child(win.view, "curateOperatorsPage").list.openKey = s.open
             if (s.wizard !== undefined) wizardPoll.begin()
             else grab.restart()
         }

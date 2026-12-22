@@ -7,8 +7,8 @@ import Logos.Controls
 
 // The market's changes on the timelock of some kinds: what each does, when it
 // is due and when it expires. The curator's account may cancel one, and
-// execute one that is due (anyone may; the node does when it is). `act(spec)`
-// asks the page's dialog to confirm it.
+// execute one that is due (anyone may; nothing executes it by itself, and it
+// expires a timelock after it is due). `act(spec)` asks the page's dialog to confirm it.
 Card {
     id: card
 

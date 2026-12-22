@@ -291,12 +291,25 @@ pub fn short(v: &str, n: usize) -> String {
     }
 }
 
-/// An account with its name, if the view knows one.
+/// An account with its name, if the view knows one, as the LEZ App shows it: the name, then the base58
+/// address cut to its first 6 and last 4 characters (`North · 7VDm7Y…oain`), or the address alone. The
+/// hex of an account is never in a sentence a person reads.
 pub fn name_of(account: &str, names: &BTreeMap<String, String>) -> String {
     let h = hex(account);
+    let at = crate::address::account_short(&h);
     match names.get(&h).filter(|n| !n.is_empty()) {
-        Some(n) => format!("{n} · {}", short(&h, 4)),
-        None => short(&h, 4),
+        Some(n) => format!("{n} · {at}"),
+        None => at,
+    }
+}
+
+/// An account's name where the view knows one, else "Account 3eHk" (the first 4 characters of its base58
+/// address): what a list of accounts calls each, with the address cut short beside it.
+pub fn display_name(account: &str, names: &BTreeMap<String, String>) -> String {
+    let h = hex(account);
+    match names.get(&h).filter(|n| !n.is_empty()) {
+        Some(n) => n.clone(),
+        None => format!("Account {}", crate::address::account_address(&h).chars().take(4).collect::<String>()),
     }
 }
 
@@ -434,8 +447,15 @@ mod tests {
         assert_eq!(short(&id, 4), "abab…abab");
         let mut names = BTreeMap::new();
         names.insert(id.clone(), "North".to_owned());
-        assert_eq!(name_of(&id, &names), "North · abab…abab");
-        assert_eq!(name_of(&id, &BTreeMap::new()), "abab…abab");
+        let at = crate::address::account_short(&id);
+        assert_eq!(name_of(&id, &names), format!("North · {at}"));
+        assert_eq!(name_of(&id, &BTreeMap::new()), at);
+        assert!(!at.contains("abab"), "base58, not hex: {at}");
+        assert_eq!(display_name(&id, &names), "North");
+        assert_eq!(
+            display_name(&id, &BTreeMap::new()),
+            format!("Account {}", crate::address::account_address(&id).chars().take(4).collect::<String>())
+        );
         assert_eq!(token_label(NATIVE_TOKEN, &BTreeMap::new()), "LGO (native)");
         assert_eq!(token_label(&id, &BTreeMap::new()), "token abab…abab");
         assert_eq!(token_id("native"), NATIVE_TOKEN);

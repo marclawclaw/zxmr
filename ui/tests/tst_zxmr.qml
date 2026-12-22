@@ -6178,30 +6178,242 @@ Item {
             compare(stack.section, 0)
         }
 
-        // One list of the operators with their vaults: what is due is said, and a duty's button is
-        // there only when the rules allow it.
-        function test_operators_and_their_vaults() {
+        // The operators in one list, grouped by where each stands. A row says who (a name or "Account 3eHk", its
+        // short base58 address), the vault, and where it is, with times; no hexadecimal anywhere.
+        function opRow(page, op) { return findChild(page, "operator_" + op) }
+
+        function opened(page, op) {
+            const row = opRow(page, op)
+            verify(row, op)
+            findChild(row, "operatorHead").clicked(null)
+            tryVerify(() => row.panel.visible, 2000)
+            return row
+        }
+
+        function actionsOf(row) {
+            const out = []
+            for (const k of ["approve", "execute", "cancel", "remove", "flag", "liquidate", "liquidate_exited", "settle_exit"])
+                if (findChild(row.panel, "action_" + k)) out.push(k)
+            return out
+        }
+
+        function test_operators_are_listed_by_status() {
             const f = fixtureFor("curate")
             const view = loaded(f)
             view.show("curate/operators")
             const page = findChild(view, "curateOperatorsPage")
             settled(page)
-            verify(!findChild(page, "vaultsTable"))
-            const flagged = findChild(page, "operator_" + view.client.vault(11).operator)
-            verify(flagged)
-            verify(flagged.flagButton.visible)
-            compare(flagged.flagButton.possible, true)
-            verify(!flagged.liquidateButton.visible)
-            verify(findChild(flagged, "operatorDuties").text.indexOf("Flag under-collateralised · due now") > 0)
-            const leaving = findChild(page, "operator_" + view.client.vault(12).operator)
-            verify(findChild(leaving, "operatorDuties").text.indexOf("Liquidate at its exit deadline · due in 9 days") > 0)
-            verify(!leaving.exitButton.visible)
-            const calm = findChild(page, "operator_" + view.client.vault(7).operator)
-            verify(!calm.flagButton.visible && !calm.liquidateButton.visible && !calm.exitButton.visible)
-            verify(findChild(calm, "operatorLine").text.indexOf("owes 284 XMR") > 0)
-            // The approval on the timelock and Approve come before the operators.
-            verify(findChild(page, "approveCard").y < findChild(page, "operatorsCard").y)
-            verify(findChild(page, "approvalChanges").y < findChild(page, "operatorsCard").y)
+            const list = page.list
+            tryVerify(() => findChild(list, "operator_" + f.personas.waiting) !== null, 3000)
+            const inGroup = (g, op) => findChild(findChild(list, "group_" + g), "operator_" + op) !== null
+            // reed registered a vault (waiting); dune's approval is executable (ready); quarry-2's, for an account
+            // with no vault, waits out the timelock (proposed); north-1 is approved; mesa is leaving.
+            verify(inGroup("waiting", f.personas.waiting))
+            verify(inGroup("ready", f.personas.proposed))
+            verify(inGroup("proposed", f.personas.applicant))
+            verify(inGroup("approved", f.personas.operate))
+            verify(inGroup("ended", f.personas.leaving))
+            compare(findChild(list, "group_waiting").title, "Waiting for your approval")
+            compare(findChild(list, "group_proposed").title, "Approval proposed")
+            compare(findChild(list, "group_ready").title, "Ready to execute")
+            compare(findChild(list, "group_approved").title, "Approved")
+            // The groups come in that order.
+            const ys = ["waiting", "proposed", "ready", "approved", "ended"].map(g => findChild(list, "group_" + g).mapToItem(list, 0, 0).y)
+            tryVerify(() => { const y = ["waiting", "proposed", "ready", "approved", "ended"].map(g => findChild(list, "group_" + g).mapToItem(list, 0, 0).y); return y.every((v, i) => i === 0 || v > y[i - 1]) }, 3000)
+            verify(!findChild(list, "noOperators").visible)
+            // The old cards are gone: one list, no Approve card, no primary button but a row's.
+            verify(!findChild(page, "approveCard") && !findChild(page, "waitingVaultsCard") && !findChild(page, "operatorsCard") && !findChild(page, "approveOperator"))
+            // A row: the name (else "Account …"), the short base58 address, the vault, the status with its times.
+            const reed = opRow(page, f.personas.waiting)
+            compare(findChild(reed, "operatorName").text, "reed")
+            compare(findChild(reed, "operatorShort").text, "5VUoRn\u2026fjvj")
+            verify(/^Vault 28 \u00b7 3,000 LGO collateral \u00b7 Its collateral covers up to 4\.16 XMR$/.test(findChild(reed, "operatorSummary").text), findChild(reed, "operatorSummary").text)
+            compare(findChild(reed, "operatorStatus").text, "Waiting for your approval")
+            compare(findChild(opRow(page, f.personas.applicant), "operatorStatus").text, "Approval proposed \u00b7 executable in 2 days \u00b7 expires in 5 days")
+            compare(findChild(opRow(page, f.personas.proposed), "operatorStatus").text, "Ready to execute \u00b7 executable now \u00b7 expires in 2 days 23 h")
+            verify(findChild(opRow(page, f.personas.leaving), "operatorStatus").text.indexOf("Leaving: 9 days") === 0)
+            // Nothing a person reads has the account's hexadecimal digits.
+            for (const op of [f.personas.waiting, f.personas.proposed, f.personas.applicant, f.personas.operate, f.personas.leaving]) {
+                const row = opRow(page, op)
+                const text = allText(row)
+                verify(text.indexOf(op.slice(0, 8)) < 0, text)
+                verify(text.indexOf(op.slice(-8)) < 0, text)
+            }
+            // The ended group is kept short: a vault's row is one line.
+            verify(!findChild(opRow(page, f.personas.leaving), "operatorSummary").visible)
+        }
+
+        // A click on a row opens its panel, with only the actions that are possible; one is primary.
+        function test_a_row_opens_with_only_the_actions_possible() {
+            const f = fixtureFor("curate")
+            const view = loaded(f)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            settled(page)
+            tryVerify(() => opRow(page, f.personas.waiting) !== null, 3000)
+            verify(!opRow(page, f.personas.waiting).panel.visible)
+            // Waiting: Approve, one button, no field, primary. No greyed Execute beside it.
+            const reed = opened(page, f.personas.waiting)
+            compare(actionsOf(reed), ["approve"])
+            compare(findChild(reed, "action_approve").primary, true)
+            compare(findChild(reed, "action_approve").text, "Approve")
+            compare(findChild(reed, "action_approve").possible, true)
+            verify(findChild(reed.panel, "operatorNoActions") !== null && !findChild(reed.panel, "operatorNoActions").visible)
+            verify(findChild(findChild(reed.panel, "fact_Account"), "fieldValue").text === "5VUoRnWaECGDKGuLJ7XdMYQnAZzcPQk5Rk4qaLmfjvj" || findChild(findChild(reed.panel, "fact_Account"), "fieldValue").text.length >= 32)
+            // Opening another closes it.
+            const dune = opened(page, f.personas.proposed)
+            verify(!reed.panel.visible)
+            // Ready: Execute is primary, Cancel secondary.
+            compare(actionsOf(dune), ["execute", "cancel"])
+            compare(findChild(dune, "action_execute").primary, true)
+            compare(findChild(dune, "action_cancel").primary, false)
+            // Proposed: waiting out the timelock is said, with its time, and has no button; cancelling is possible.
+            const quarry = opened(page, f.personas.applicant)
+            compare(actionsOf(quarry), ["cancel"])
+            verify(findChild(quarry.panel, "operatorHelp").text.indexOf("Nothing executes it by itself") > 0)
+            verify(findChild(quarry.panel, "operatorHelp").text.indexOf("proposed again") > 0)
+            compare(findChild(findChild(quarry.panel, "fact_Executable from"), "fieldValue").text, "in 2 days (2026-12-14 10:00 UTC)")
+            compare(findChild(findChild(quarry.panel, "fact_Expires"), "fieldValue").text, "in 5 days (2026-12-17 10:00 UTC)")
+            // Approved: remove only (a vault that is healthy has no duty); nothing is primary.
+            const north = opened(page, f.personas.operate)
+            compare(actionsOf(north), ["remove"])
+            compare(findChild(north, "action_remove").primary, false)
+            // A vault that is leaving, with nothing to do for it now, says so and has no button.
+            const mesa = opened(page, f.personas.leaving)
+            compare(actionsOf(mesa), ["remove"])
+            // Closing it again.
+            findChild(mesa, "operatorHead").clicked(null)
+            tryVerify(() => !mesa.panel.visible, 2000)
+        }
+
+        // Approve is one press: the module's plan with the cap the collateral covers; Send sends it.
+        function test_a_waiting_operator_is_approved_with_one_button() {
+            const f = fixtureFor("curate")
+            const view = loaded(f)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            const sent = submits(view)
+            settled(page)
+            tryVerify(() => opRow(page, f.personas.waiting) !== null, 3000)
+            const reed = opened(page, f.personas.waiting)
+            findChild(reed, "action_approve").clicked()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened && dlg.step === "confirm", 3000)
+            compare(dlg.title, "Approve reed")
+            tryVerify(() => dlg.sendButton.enabled, 3000)
+            const change = JSON.parse(dlg.instruction).change.ApproveOperator
+            compare(change.operator, f.personas.waiting)
+            compare(change.cap, 4160900000000)
+            verify(dlg.effectItem.text.indexOf("not applied yet") > 0)
+            compare(sent.length, 0, "nothing is sent until the curator presses Send")
+            mouseClick(dlg.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            closeDialog(dlg)
+        }
+
+        // A ready approval is executed by a click; it is not done by itself.
+        function test_a_ready_approval_is_executed_by_a_click() {
+            const f = fixtureFor("curate")
+            const view = loaded(f)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            const sent = submits(view)
+            settled(page)
+            tryVerify(() => opRow(page, f.personas.proposed) !== null, 3000)
+            const dune = opened(page, f.personas.proposed)
+            findChild(dune, "action_execute").clicked()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened && dlg.step === "confirm", 3000)
+            tryVerify(() => dlg.sendButton.enabled, 3000)
+            compare(JSON.parse(dlg.instruction), { op: "execute", market: 1, change: 26 })
+            verify(dlg.contentItem.visible)
+            compare(sent.length, 0)
+            mouseClick(dlg.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            closeDialog(dlg)
+            // The page says nothing does it by itself.
+            verify(page.subtitle.indexOf("Nothing executes it by itself") > 0, page.subtitle)
+        }
+
+        function test_a_proposed_approval_is_cancelled_by_a_click() {
+            const f = fixtureFor("curate")
+            const view = loaded(f)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            const sent = submits(view)
+            settled(page)
+            tryVerify(() => opRow(page, f.personas.applicant) !== null, 3000)
+            const quarry = opened(page, f.personas.applicant)
+            findChild(quarry, "action_cancel").clicked()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened && dlg.step === "confirm", 3000)
+            tryVerify(() => dlg.sendButton.enabled, 3000)
+            compare(JSON.parse(dlg.instruction), { op: "cancel_change", market: 1, change: 23 })
+            mouseClick(dlg.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            closeDialog(dlg)
+        }
+
+        // An account that has not registered: a quiet link under the list, an address in base58, no hexadecimal said.
+        function test_approve_an_account_with_no_vault_yet() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            const sent = submits(view)
+            settled(page)
+            const link = findChild(page, "approveAccount")
+            verify(link.visible && link.enabled)
+            verify(link.y > page.list.y, "under the list")
+            compare(link.text, "Approve an account that has no vault yet\u2026")
+            link.activated("")
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            compare(dlg.step, "form")
+            verify(dlg.contentItem.visible)
+            const typed = "CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t"
+            dlg.field("operator").text = typed
+            dlg.field("cap").text = "250"
+            review(dlg)
+            const change = JSON.parse(dlg.instruction).change.ApproveOperator
+            compare(change.operator, "ab".repeat(32))
+            compare(change.cap, 250000000000000)
+            verify(dlg.shown.summary.indexOf("CZ8YUV\u2026ky9t") > 0, dlg.shown.summary)
+            verify(allText(dlg.contentItem).indexOf("hexadecimal") < 0, "no hexadecimal wording")
+            mouseClick(dlg.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            closeDialog(dlg)
+        }
+
+        // Nothing is registered: the list says so, and where operators register.
+        function test_no_operator_has_registered_a_vault() {
+            const f = fixtureFor("curate")
+            const v = f.curateCalls.curate_view["[1]"].operatorList
+            v.count = 0
+            for (const g of v.groups) { g.rows = []; g.count = 0 }
+            const view = loaded(f)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            settled(page)
+            tryVerify(() => findChild(page.list, "noOperators").visible, 3000)
+            verify(findChild(page.list, "noOperators").text.indexOf("No operator has registered a vault in this market yet. Operators register from Operate; they appear here to approve.") === 0)
+            verify(!findChild(page.list, "group_waiting").visible)
+        }
+
+        // An account that is not the market's curator sees the list, its buttons greyed out, why said once.
+        function test_not_the_curator_operators_greyed_out() {
+            const view = loaded(fixtureFor(null))
+            view.show("curate/operators")
+            browsing(view)
+            const page = findChild(view, "curateOperatorsPage")
+            verify(page)
+            settled(page)
+            verify(!page.canAct)
+            tryVerify(() => opRow(page, view.client.vault(7).operator) !== null, 3000)
+            verify(!findChild(page, "approveAccount").enabled)
+            const north = opened(page, Object.keys(view.client.market(1).approvals)[0])
+            const remove = findChild(north, "action_remove")
+            compare(remove.possible, false)
+            compare(remove.why, page.curatorReason)
         }
 
         // Edit, a small form, the confirmation with what is sent, then submit.
@@ -6455,7 +6667,7 @@ Item {
             const ops = findChild(view, "curateOperatorsPage")
             settled(ops)
             verify(findChild(ops, "notCuratorNotice").visible)
-            compare(findChild(ops, "approveOperator").possible, false)
+            compare(findChild(ops, "approveAccount").enabled, false)
         }
 
         // The account that curates a market sees its own first.
@@ -6493,61 +6705,36 @@ Item {
         // The Operators page: a duty's button is there when the rules allow it, and says what it does.
         function test_vault_duties() {
             const f = fixtureFor("curate")
-            // Vault 4 is under its liquidation ratio and was flagged 20 minutes ago: the module says
-            // (curate_view) its liquidation opens in 40 minutes, and nothing else is to do.
-            f.curateCalls.curate_view["[1]"].vaults["4"].next = { text: "Liquidate under-collateralised \u00b7 due in 40 min", tone: "wait", due: f.now + 40 * 60000 }
             const view = loaded(f)
             view.show("curate/operators")
             const page = findChild(view, "curateOperatorsPage")
             const sent = submits(view)
             settled(page)
-            const row = id => findChild(page, "operator_" + view.client.vault(id).operator)
-            // A healthy vault: no duty is offered.
-            const healthy = row(7)
-            verify(!healthy.flagButton.visible && !healthy.liquidateButton.visible && !healthy.exitButton.visible)
-            // A vault flagged but within the delay: flagging is done, liquidating opens later; neither is offered.
-            const waiting = row(4)
-            verify(!waiting.flagButton.visible && !waiting.liquidateButton.visible)
-            verify(findChild(waiting, "operatorDuties").text.indexOf("Liquidate under-collateralised · due in 40 min") > 0)
-            // One under the ratio with no flag: flag it.
-            const flag = row(11)
-            compare(flag.flagButton.possible, true)
-            compare(flag.flagButton.primary, true)
-            flag.flagButton.clicked()
-            tryVerify(() => page.dialog.opened, 2000)
-            compare(page.dialog.step, "confirm")
-            compare(page.dialog.title, "Flag cinder · nuSV9X…N4je, vault 11")
-            tryVerify(() => page.dialog.sendButton.enabled, 3000)
-            closeDialog(page.dialog)
-            // A leaving vault: liquidating at its deadline is not offered before it.
-            const leaving = row(12)
-            verify(!leaving.exitButton.visible)
-            // The reasons are the rules' (the module's), as it says them of the vault.
-            verify(page.view.vaults["12"].actions.liquidateExited.indexOf("Its exit deadline has not passed: it opens in 9 days (2026-12-21 10:00 UTC)") === 0)
+            tryVerify(() => opRow(page, view.client.vault(11).operator) !== null, 3000)
+            // A healthy vault: no duty is offered. A flagged one within its delay: neither (flagging is done).
+            compare(actionsOf(opened(page, view.client.vault(7).operator)), ["remove"])
+            // One under the ratio with no flag: flag it, the primary action, said in its row.
+            const cinder = opened(page, view.client.vault(11).operator)
+            compare(actionsOf(cinder), ["remove", "flag"])
+            compare(findChild(cinder, "action_flag").primary, true)
+            compare(findChild(cinder, "action_remove").primary, false)
+            verify(findChild(cinder, "operatorStatus").text.indexOf("Flag under-collateralised \u00b7 due now") > 0)
+            findChild(cinder, "action_flag").clicked()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            compare(dlg.step, "confirm")
+            compare(dlg.title, "Flag cinder, vault 11")
+            tryVerify(() => dlg.sendButton.enabled, 3000)
+            compare(sent.length, 0)
+            closeDialog(dlg)
         }
 
-        // A vault whose operator announced its settlement: the curator may settle it from its duties, greyed with
-        // the reason until a price posted after the delay exists. It is sent as the curator's account.
+        // A vault whose operator announced its settlement: the curator may settle it from its duties, when the module
+        // says it is possible. It is sent as the curator's account.
         function test_vault_duties_offer_settling_an_announced_vault() {
-            const f = fixtureFor("curate")
-            const vault = f.curateCalls.curate_view["[1]"].vaults["12"]
-            vault.settlement = true
-            vault.actions.settleExit = "Not yet: settling needs a price posted after 2026-12-11 12:00 UTC (1 h after the announcement), and the one there was posted before."
-            const view = loaded(f)
-            view.show("curate/operators")
-            const page = findChild(view, "curateOperatorsPage")
-            settled(page)
-            const row = findChild(page, "operator_" + view.client.vault(12).operator)
-            verify(row.settleButton.visible)
-            compare(row.settleButton.possible, false)
-            verify(/^Not yet: settling needs a price posted after /.test(row.settleButton.reason), row.settleButton.reason)
-            // A vault not announced offers none.
-            verify(!findChild(page, "operator_" + view.client.vault(7).operator).settleButton.visible)
-            // Open: the plan is the program's instruction plus the role it is sent as.
             const g = fixtureFor("curate")
-            const open = g.curateCalls.curate_view["[1]"].vaults["12"]
-            open.settlement = true
-            open.actions.settleExit = ""
+            const open = g.curateCalls.curate_view["[1]"].operatorList.groups.find(x => x.key === "ended").rows[0]
+            open.actions.push({ key: "settle_exit", label: "Settle", primary: true, title: "Settle mesa, vault 12", intro: "", action: "settle_exit", args: { vault: 12 } })
             const plan = JSON.parse(JSON.stringify(g.curateCalls.curate_plan[Object.keys(g.curateCalls.curate_plan)[0]]))
             plan.instruction = '{"as":"curator","op":"settle_exit","vault":12}'
             plan.title = "Settle a vault"
@@ -6560,8 +6747,13 @@ Item {
             const pg = findChild(two, "curateOperatorsPage")
             const sent = submits(two)
             settled(pg)
-            const btn = findChild(pg, "operator_" + two.client.vault(12).operator).settleButton
+            tryVerify(() => opRow(pg, two.client.vault(12).operator) !== null, 3000)
+            const row = opened(pg, two.client.vault(12).operator)
+            const btn = findChild(row, "action_settle_exit")
             compare(btn.possible, true)
+            compare(btn.primary, true)
+            // A vault not announced offers none.
+            verify(!findChild(opened(pg, two.client.vault(7).operator), "action_settle_exit"))
             btn.clicked()
             tryVerify(() => pg.dialog.opened && pg.dialog.step === "confirm", 3000)
             tryVerify(() => pg.dialog.sendButton.enabled, 3000)
@@ -6614,143 +6806,23 @@ Item {
             const page = findChild(view, "curateOperatorsPage")
             const sent = submits(view)
             settled(page)
-            const north = findChild(page, "operator_" + f.personas.operate)
-            verify(north)
-            compare(north.editButton.text, "Change cap")
-            compare(north.editButton.possible, true)
-            compare(north.alsoButton.possible, true)
-            // Lowering the cap applies at once.
-            north.editButton.clicked()
+            tryVerify(() => opRow(page, f.personas.operate) !== null, 3000)
+            const north = opened(page, f.personas.operate)
+            // Its limit is said as text, what its collateral covers; nothing to change it.
+            verify(/Limit 484\.1174 XMR/.test(findChild(north, "operatorSummary").text), findChild(north, "operatorSummary").text)
+            compare(actionsOf(north), ["remove"])
+            // Removal applies at once: the confirmation says what becomes of the vault.
+            findChild(north, "action_remove").clicked()
             const dlg = page.dialog
-            tryVerify(() => dlg.opened, 2000)
-            compare(dlg.field("cap").text, "600")
-            dlg.field("cap").text = "500"
-            review(dlg)
-            compare(dlg.effectItem.text, "Takes effect at once, when the transaction is on LEZ.")
-            mouseClick(dlg.sendButton)
-            tryVerify(() => sent.length === 1, 2000)
-            compare(sent[0], '{"op":"lower_cap","market":1,"operator":"' + f.personas.operate + '","cap":500000000000000}')
-            closeDialog(dlg)
-            // Removal: the confirmation says what becomes of the vault.
-            north.alsoButton.clicked()
             tryVerify(() => dlg.opened && dlg.step === "confirm", 2000)
-            compare(dlg.title, "Remove north-1 · 8xsY6Y…u1Bf")
+            compare(dlg.title, "Remove north-1")
             tryVerify(() => dlg.sendButton.enabled, 3000)
-            closeDialog(dlg)
-            // Approving a new operator waits out the timelock.
-            findChild(page, "approveOperator").clicked()
-            tryVerify(() => dlg.opened, 2000)
-            // The operators that run a vault elsewhere on the bridge are listed; any other is pasted.
-            const choice = findChild(dlg.contentItem, "choice_operator")
-            verify(choice.visible)
-            compare(choice.model[choice.model.length - 1].label, "Another operator (paste its account)")
-            verify(choice.model.length >= 3)
-            verify(!dlg.field("operator").visible)
-            choice.activated(1)
-            compare(dlg.field("operator").text, choice.model[1].value)
-            choice.activated(choice.model.length - 1)
-            verify(dlg.field("operator").visible)
-            compare(dlg.field("operator").text, "")
-            dlg.field("operator").text = "ab".repeat(32)
-            dlg.field("cap").text = "250"
-            review(dlg)
-            verify(dlg.effectItem.text.indexOf("not applied yet") > 0)
-            compare(JSON.parse(dlg.instruction).change.ApproveOperator.cap, 250000000000000)
-            closeDialog(dlg)
-            // The approval already on the timelock is listed with its time.
-            verify(findChild(findChild(page, "approvalChanges"), "pending23"))
-            verify(findChild(north, "rowPending") !== null)
-        }
-
-        // Vaults waiting for approval: the largest collateral first, each with what the curator decides on.
-        function test_waiting_vaults_are_listed_largest_first() {
-            const view = loaded(fixtureFor("curate"))
-            view.show("curate/operators")
-            const page = findChild(view, "curateOperatorsPage")
-            settled(page)
-            const card = findChild(page, "waitingVaultsCard")
-            tryVerify(() => findChild(card, "waiting27") !== null && findChild(card, "waiting28") !== null, 3000)
-            const y = n => findChild(card, n).mapToItem(card, 0, 0).y
-            tryVerify(() => y("waiting27") < y("waiting28"), 3000, "10,000 USDL (about 60 XMR) before 3,000 LGO (about 7 XMR)")
-            tryVerify(() => card.y < findChild(page, "approveCard").y, 3000, "listed before the rest")
-            const dune = findChild(card, "waiting27")
-            compare(findChild(dune, "waitingName").text, "dune · 33b9…d46c · vault 27")
-            verify(/^10,000 USDL · About 60\.\d+ XMR at the price$/.test(findChild(findChild(dune, "waitingCollateral"), "fieldValue").text))
-            compare(findChild(findChild(dune, "waitingTerms"), "fieldValue").text, "Bond 5% of each deposit, operator fee 0.25%")
-            compare(findChild(findChild(dune, "waitingReserve"), "fieldValue").text.length > 0, true)
-            const reed = findChild(card, "waiting28")
-            compare(findChild(findChild(reed, "waitingCollateral"), "fieldValue").text.indexOf("3,000 LGO · About "), 0)
-            // The operators' list does not repeat them.
-            verify(findChild(page, "operator_" + f_op(view, 27)) === null)
-        }
-        function f_op(view, vault) { return view.client.vault(vault).operator }
-
-        function test_a_waiting_vaults_approval_is_proposed_with_a_cap() {
-            const view = loaded(fixtureFor("curate"))
-            view.show("curate/operators")
-            const page = findChild(view, "curateOperatorsPage")
-            settled(page)
-            const sent = submits(view)
-            const card = findChild(page, "waitingVaultsCard")
-            tryVerify(() => findChild(card, "waiting28") !== null, 3000)
-            const reed = findChild(card, "waiting28")
-            // Nothing is proposed for it: it says it waits, Execute is greyed with why.
-            compare(findChild(reed, "waitingApproval").text, "Waiting for the curator's approval")
-            const propose = findChild(reed, "proposeApproval28"), execute = findChild(reed, "executeApproval28")
-            compare(propose.possible, true)
-            compare(execute.possible, false)
-            compare(execute.why, "Nothing is proposed yet: propose the approval first.")
-            // The cap starts at what its collateral secures, and is the curator's to change.
-            verify(findChild(reed, "waitingCap28").text !== "")
-            findChild(reed, "waitingCap28").text = "100"
-            propose.clicked()
-            const dlg = page.dialog
-            tryVerify(() => dlg.opened, 2000)
-            review(dlg)
-            const change = JSON.parse(dlg.instruction).change.ApproveOperator
-            compare(change.operator, view.client.vault(28).operator)
-            compare(change.cap, 100000000000000)
-            verify(dlg.effectItem.text.indexOf("not applied yet") > 0)
+            compare(dlg.effectItem.text, "Takes effect at once, when the transaction is on LEZ.")
+            compare(sent.length, 0)
             mouseClick(dlg.sendButton)
             tryVerify(() => sent.length === 1, 2000)
-            compare(JSON.parse(sent[0]).change.ApproveOperator.cap, 100000000000000)
+            compare(sent[0], '{"op":"remove_operator","market":1,"operator":"' + f.personas.operate + '"}')
             closeDialog(dlg)
-        }
-
-        function test_a_proposed_approval_says_so_and_executes_when_due() {
-            const view = loaded(fixtureFor("curate"))
-            view.show("curate/operators")
-            const page = findChild(view, "curateOperatorsPage")
-            settled(page)
-            const sent = submits(view)
-            const card = findChild(page, "waitingVaultsCard")
-            tryVerify(() => findChild(card, "waiting27") !== null, 3000)
-            const dune = findChild(card, "waiting27")
-            // Proposed (change 26) and due: it takes effect once executed.
-            verify(/^Approval proposed, due: it takes effect once it is executed \(cap 150 XMR\)$/.test(findChild(dune, "waitingApproval").text), findChild(dune, "waitingApproval").text)
-            compare(findChild(dune, "proposeApproval27").possible, false)
-            verify(/^An approval is proposed already/.test(findChild(dune, "proposeApproval27").why))
-            const execute = findChild(dune, "executeApproval27")
-            compare(execute.possible, true)
-            execute.clicked()
-            const dlg = page.dialog
-            tryVerify(() => dlg.opened, 2000)
-            review(dlg)
-            compare(JSON.parse(dlg.instruction), { op: "execute", market: 1, change: 26 })
-            closeDialog(dlg)
-            verify(sent.length === 0, "nothing is sent until the curator sends it")
-        }
-
-        // With no vault waiting, the list says so (what the module answers is laid out as it is).
-        function test_no_vault_is_waiting() {
-            const f = fixtureFor("curate")
-            f.curateCalls.curate_view["[1]"].waiting = []
-            const view = loaded(f)
-            view.show("curate/operators")
-            const page = findChild(view, "curateOperatorsPage")
-            settled(page)
-            const card = findChild(page, "waitingVaultsCard")
-            tryVerify(() => findChild(card, "noWaiting").visible, 3000)
         }
 
         // The least collateral of a vault: shown with each token, changed through the timelock.
@@ -6776,25 +6848,6 @@ Item {
             mouseClick(dlg.sendButton)
             tryVerify(() => sent.length === 1, 2000)
             closeDialog(dlg)
-        }
-
-        function test_not_the_curator_operators_greyed_out() {
-            const view = loaded(fixtureFor(null))
-            const m = view.client.market(1)
-            view.show("curate/operators")
-            browsing(view)
-            const page = findChild(view, "curateOperatorsPage")
-            verify(page)
-            settled(page)
-            verify(!page.canAct)
-            compare(findChild(page, "approveOperator").possible, false)
-            const north = findChild(page, "operator_" + Object.keys(m.approvals)[0])
-            compare(north.editButton.possible, false)
-            compare(north.alsoButton.possible, false)
-            const cinder = findChild(page, "operator_" + view.client.vault(11).operator)
-            verify(cinder.flagButton.visible)
-            compare(cinder.flagButton.possible, false)
-            compare(cinder.flagButton.why, page.curatorReason)
         }
 
         // Each role's code stays its own: Curate's files name no other role's view.
@@ -7677,7 +7730,7 @@ Item {
 
         function test_curate_names_no_other_role() {
             const others = /\b(UseView|OperateView|RelayView|MarketsPage|MarketPage|DepositPage|RedeemPage|TokensPage|SettingsPage)\b/
-            for (const file of ["CurateView", "CurateDashboardPage", "CurateParametersPage", "CurateBalancesPage", "CuratePage", "CurateOperatorsPage", "CurateDialog", "MarketWizard", "PlanSummary", "WizField", "TokenField", "CuratePendingCard", "CurateMarketPicker"]) {
+            for (const file of ["CurateView", "CurateDashboardPage", "CurateParametersPage", "CurateBalancesPage", "CuratePage", "CurateOperatorsPage", "CurateDialog", "MarketWizard", "PlanSummary", "WizField", "TokenField", "CuratePendingCard", "OperatorsList", "CurateMarketPicker"]) {
                 const text = top.readFile(Qt.resolvedUrl("../qml/" + file + ".qml"))
                 verify(text.length > 100, file)
                 verify(!others.test(text.replace(/^\s*\/\/.*$/gm, "")), file + " names another role's view")

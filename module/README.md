@@ -246,8 +246,10 @@ their strings on the configured network. `u64`s stay numbers.
   deposits"), and whether it may be closed at once (a vault that waits has issued
   nothing: all its collateral comes back in one transaction). It also says
   whether the amount typed may be registered. Operators register first and the
-  curator approves after: the curator's `curate_view` lists the vaults that wait,
-  largest collateral first (`waiting`).
+  curator approves after: the curator's `curate_view` lists the operators by status
+  (`operatorList`, `src/curate/operators.rs`: waiting, approval proposed, ready
+  to execute, approved, ended), each with only the actions possible now. Nothing
+  executes an approval by itself: the curator presses Execute.
 * Trying the fraud-proof protocol on a devnet or testnet (`src/forge.rs`;
   Relay · Headers' "Try the protocol"): `forge_status()` and `forge_header()`
   take no arguments; the funder is the relayer's account (`monero_attestation_module`'s `account`).

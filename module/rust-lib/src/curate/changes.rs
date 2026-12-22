@@ -230,7 +230,7 @@ mod tests {
         assert!(change_line(m, by(22), &env).ends_with("no value differs from today's"));
         assert!(change_line(m, by(24), &env).contains("price feed 9e1a"));
         assert!(change_line(m, by(25), &env).starts_with("Withdraw 5,000 USDL"));
-        assert_eq!(change_line(m, by(23), &env), "Approve quarry-2 · 0ebf…badc with a cap of 200 XMR");
+        assert_eq!(change_line(m, by(23), &env), "Approve quarry-2 · zZeMcY…vYio with a cap of 200 XMR");
         assert_eq!(change_line(m, by(24), &env), "Point LGO (native) at the price feed 9e1a…5413");
 
         // A pending SetParams that differs: the last to execute wins.
@@ -267,7 +267,7 @@ mod tests {
         let change = Change::ApproveOperator { operator: north.to_owned(), cap: 700_000_000_000_000 };
         m2.pending.clear();
         let p = Pend { id: 1, change: &change, executable_at: 0, expires_at: 0, state: State::Waiting };
-        assert_eq!(change_line(&m2, &p, &env), "Raise the cap of north-1 · 7651…72ba from 600 to 700 XMR");
+        assert_eq!(change_line(&m2, &p, &env), "Raise the cap of north-1 · 8xsY6Y…u1Bf from 600 to 700 XMR");
         let spec = m.collaterals[1].spec.clone();
         let listed = Change::ListCollateral(spec);
         let p = Pend { id: 1, change: &listed, executable_at: 0, expires_at: 0, state: State::Waiting };

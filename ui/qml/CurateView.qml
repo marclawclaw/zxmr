@@ -8,10 +8,11 @@ import "Zxmr.js" as Z
 
 // Curate: for the account that curates a market. Its pages (Dashboard,
 // Operators, Parameters, Balances) are chosen in the sidebar; `section` is the one shown. The
-// curator's node watches the vaults, executes due changes and liquidates; what
-// the curator's account signs (a change of the rules, an operator's cap or
-// removal) is offered here, for that account only, with a confirmation that
-// shows what is sent.
+// curator's account signs what it does here (a change of the rules, an
+// approval, an operator's removal, executing a change that is due, a duty on a
+// vault), for that account only, each with a confirmation that shows what is
+// sent. Nothing is sent by itself: a change on the timelock is executed by a
+// click, from when it is due and before it expires.
 Item {
     id: root
 
