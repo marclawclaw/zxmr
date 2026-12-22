@@ -94,6 +94,7 @@ pub fn role_of(ix: &Instruction) -> Role {
         | CancelChange { .. }
         | Execute { .. }
         | RaiseMinStake { .. }
+        | LowerMaxPerOperator { .. }
         | AddStake { .. }
         | RetireCollateral { .. }
         | RemoveOperator { .. }
@@ -744,6 +745,7 @@ mod tests {
             (CancelChange { market: 1, change: 2 }, Role::Curator),
             (Execute { market: 1, change: 2 }, Role::Curator),
             (RaiseMinStake { market: 1, min_stake_bps: 1 }, Role::Curator),
+            (LowerMaxPerOperator { market: 1, max_per_operator: 1 }, Role::Curator),
             (AddStake { market: 1, amount: 1 }, Role::Curator),
             (RetireCollateral { market: 1, index: 0 }, Role::Curator),
             (RemoveOperator { market: 1, operator: [1; 32] }, Role::Curator),

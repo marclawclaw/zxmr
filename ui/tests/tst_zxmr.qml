@@ -6728,6 +6728,38 @@ Item {
             compare(sent[0], '{"op":"raise_min_stake","market":1,"min_stake_bps":1200}')
         }
 
+        // The cap per operator can also be lowered at once: a quiet button next to it, the module's plan, at once.
+        function test_the_cap_per_operator_is_lowered_now() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            const sent = submits(view)
+            settled(page)
+            expand(page, "max_per_operator")
+            const row = findChild(page, "param_max_per_operator")
+            reveal(page, row)
+            verify(row.showAlso)
+            compare(row.alsoText, "Lower it now")
+            compare(row.alsoReason, "")
+            // Only that parameter has it.
+            verify(!findChild(page, "param_penalty_bps").showAlso)
+            row.alsoButton.clicked()
+            const dlg = page.dialog
+            tryVerify(() => dlg.opened, 2000)
+            compare(dlg.field("value").text, "1,000")
+            // A rise is refused in words, as a form error.
+            dlg.field("value").text = "2000"
+            answered(dlg)
+            verify(findChild(dlg.contentItem, "formError").text.indexOf("Not lower than now") === 0)
+            dlg.field("value").text = "500"
+            review(dlg)
+            compare(dlg.effectItem.text, "Takes effect at once, when the transaction is on LEZ.")
+            compare(JSON.parse(dlg.instruction).max_per_operator, 500000000000000)
+            mouseClick(dlg.sendButton)
+            tryVerify(() => sent.length === 1, 2000)
+            compare(sent[0], '{"op":"lower_max_per_operator","market":1,"max_per_operator":500000000000000}')
+        }
+
         // What the module refuses is shown, and nothing says it is done.
         function test_refusal_is_shown() {
             const f = fixtureFor("curate")

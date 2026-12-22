@@ -722,7 +722,12 @@
           "text": "1,000 XMR",
           "input": "1,000",
           "suffix": "XMR",
-          "pending": ""
+          "pending": "",
+          "lowerNow": {
+            "action": "lower_max",
+            "label": "Lower it now",
+            "reason": ""
+          }
         }
       },
       "pending": [
@@ -1714,7 +1719,12 @@
           "text": "1,000 XMR",
           "input": "1,000",
           "suffix": "XMR",
-          "pending": ""
+          "pending": "",
+          "lowerNow": {
+            "action": "lower_max",
+            "label": "Lower it now",
+            "reason": ""
+          }
         }
       },
       "pending": [],
@@ -2107,7 +2117,12 @@
           "text": "1,000 XMR",
           "input": "1,000",
           "suffix": "XMR",
-          "pending": ""
+          "pending": "",
+          "lowerNow": {
+            "action": "lower_max",
+            "label": "Lower it now",
+            "reason": ""
+          }
         }
       },
       "pending": [],
@@ -2459,7 +2474,12 @@
           "text": "1,000 XMR",
           "input": "1,000",
           "suffix": "XMR",
-          "pending": ""
+          "pending": "",
+          "lowerNow": {
+            "action": "lower_max",
+            "label": "Lower it now",
+            "reason": ""
+          }
         }
       },
       "pending": [],
@@ -2762,6 +2782,44 @@
         }
       ],
       "outcome": "the stake minimum is now 12%"
+    },
+    "[\"lower_max\",1,{\"text\":\"1,000\"}]": {
+      "error": "Not lower than now (1,000 XMR). Raising it, or lowering it the slow way, is a change of the parameter.",
+      "field": "value"
+    },
+    "[\"lower_max\",1,{\"text\":\"500\"}]": {
+      "instruction": "{\"op\":\"lower_max_per_operator\",\"market\":1,\"max_per_operator\":500000000000000}",
+      "pretty": "{\n  \"op\": \"lower_max_per_operator\",\n  \"market\": 1,\n  \"max_per_operator\": 500000000000000\n}",
+      "mode": "now",
+      "title": "Lower the most one operator may back",
+      "summary": "Most one operator may back from 1,000 XMR to 500 XMR",
+      "effect": "Takes effect at once, when the transaction is on LEZ.",
+      "caveats": [
+        "Lowering the cap is a fall in risk, so it needs no timelock. A vault that owes more than the new cap keeps what it owes, but takes no deposit or handover until it owes less.",
+        "A pending change of the parameters has its cap cut to match, so it cannot undo this. Raising the cap again waits out the timelock."
+      ],
+      "sections": [
+        {
+          "title": "Good to know",
+          "items": [
+            "Lowering the cap is a fall in risk, so it needs no timelock. A vault that owes more than the new cap keeps what it owes, but takes no deposit or handover until it owes less.",
+            "A pending change of the parameters has its cap cut to match, so it cannot undo this. Raising the cap again waits out the timelock."
+          ],
+          "numbered": false
+        },
+        {
+          "title": "Who signs",
+          "items": [
+            "Your node sends it, signed by your account (BDrX4t…HKUz)."
+          ],
+          "numbered": false
+        }
+      ],
+      "outcome": "one operator may now back up to 500 XMR XMR"
+    },
+    "[\"lower_max\",1,{\"text\":\"2000\"}]": {
+      "error": "Not lower than now (1,000 XMR). Raising it, or lowering it the slow way, is a change of the parameter.",
+      "field": "value"
     },
     "[\"param\",1,{\"key\":\"penalty_bps\",\"text\":\"12\"}]": {
       "instruction": "{\"op\":\"propose\",\"market\":1,\"change\":{\"SetParams\":{\"min_confirmations\":30,\"penalty_bps\":1200,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":10,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":108000000,\"payment_grace\":21600000,\"key_image_period\":43200000,\"redemption_period\":86400000,\"justification_period\":86400000,\"handover_period\":86400000,\"removal_notice\":345600000,\"max_price_age\":3600000,\"max_chain_lag\":7200000,\"liquidation_delay\":3600000,\"redemptions_per_period\":500,\"timelock\":259200000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000,\"max_per_operator\":1000000000000000}}}",

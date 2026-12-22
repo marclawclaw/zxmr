@@ -35,6 +35,19 @@ CuratePage {
         })
     }
 
+    // The cap per operator can also be lowered at once (it only lowers risk): the module says whether
+    // and offers the action; the plan it builds names the instruction.
+    function lowerNow(f) {
+        const p = view.params[f.key]
+        ask({
+            title: qsTr("Lower %1 now").arg(f.label.toLowerCase()),
+            intro: qsTr("Now: %1. Lowering it applies at once, with no timelock, since it only lowers risk. A vault that owes more than the new limit keeps what it owes, but takes no deposits until it owes less. Raising it again waits out the timelock (%2).")
+                       .arg(p.text).arg(Z.duration(market.params.timelock)),
+            fields: [{ key: "value", label: f.label, suffix: p.suffix, value: p.input }],
+            request: v => page.planRequest(p.lowerNow.action, { text: v.value })
+        })
+    }
+
     function listToken() {
         ask({
             title: qsTr("List a collateral token"),
@@ -126,7 +139,12 @@ CuratePage {
                             pendingText: page.view ? page.view.params[modelData.key].pending : ""
                             showEdit: true
                             sharedReason: page.curatorReason
+                            // Offered by the module, for the parameters that can also be lowered at once.
+                            showAlso: page.view !== null && page.view.params[modelData.key].lowerNow !== undefined
+                            alsoText: showAlso ? page.view.params[modelData.key].lowerNow.label : ""
+                            alsoReason: showAlso ? page.view.params[modelData.key].lowerNow.reason : ""
                             onEdit: page.editParam(modelData)
+                            onAlso: page.lowerNow(modelData)
                         }
                     }
                 }

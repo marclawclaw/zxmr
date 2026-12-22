@@ -18,6 +18,9 @@ use super::params;
 ///   // every parameter, by key (params::groups order is the page's own):
 ///   "params": { "<key>": { "text": "10%",            // as a row reads
 ///                          "input": "10",             // as a field starts
+///                          // max_per_operator only: the immediate lowering (action "lower_max", { text }):
+///                          "lowerNow": { "action": "lower_max", "label": "Lower it now",
+///                                        "reason": "" | "It is at the least it may be, …" },
 ///                          "pending": "" } },         // or the row's pending line:
 ///                         //  "Pending: 1%, due now. Anyone may execute it until <when>."
 ///                         //  "Pending: 1%, effective in 3 days (<when>)."
@@ -76,12 +79,22 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
     let mut params_json = Map::new();
     for (_, fields) in params::groups() {
         for f in *fields {
-            params_json.insert(
-                f.key.to_owned(),
-                json!({ "text": params::text(f, &market.params), "input": params::input(f, &market.params),
+            let mut row = json!({ "text": params::text(f, &market.params), "input": params::input(f, &market.params),
                         "suffix": params::suffix(f, &market.params),
-                        "pending": pending_param(market, &list, f, env) }),
-            );
+                        "pending": pending_param(market, &list, f, env) });
+            // The one parameter the curator may also lower at once, and why not now.
+            if f.key == "max_per_operator" {
+                let reason = if market.params.max_per_operator <= market.params.min_amount {
+                    format!(
+                        "It is at the least it may be, the market's least deposit ({} XMR).",
+                        fmt::xmr_amount(u128::from(market.params.min_amount), 6)
+                    )
+                } else {
+                    String::new()
+                };
+                row["lowerNow"] = json!({ "action": "lower_max", "label": "Lower it now", "reason": reason });
+            }
+            params_json.insert(f.key.to_owned(), row);
         }
     }
 
@@ -291,6 +304,12 @@ mod tests {
             .starts_with("Pending: 0.25%, effective in "));
         assert_eq!(v["params"]["min_confirmations"]["pending"], "");
         assert_eq!(v["params"]["penalty_bps"]["text"], "10%");
+        // Only the cap per operator may also be lowered at once: the view says how, and whether it can.
+        assert_eq!(
+            v["params"]["max_per_operator"]["lowerNow"],
+            json!({ "action": "lower_max", "label": "Lower it now", "reason": "" })
+        );
+        assert!(v["params"]["penalty_bps"].get("lowerNow").is_none());
         // The operators: each vault's ratio and duty are in its operator's row; another market's vault is not here.
         let rows: Vec<&Value> = v["operatorList"]["groups"]
             .as_array()

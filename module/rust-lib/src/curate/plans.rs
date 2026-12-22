@@ -52,6 +52,7 @@ fn build_plan(records: &Records, action: &str, market: u64, args: &Value, env: &
     let text = |key: &str| arg_text(args, key);
     match action {
         "param" => param(m, &text("key"), &text("text"), env),
+        "lower_max" => lower_max(m, &text("text")),
         "approve" => approve(m, &text("operator"), env),
         "remove" => {
             let op = operator_hex(&text("operator"));
@@ -230,8 +231,49 @@ fn param(m: &Market, key: &str, text: &str, env: &Env) -> Planned {
         caveats
             .push("Lowering the stake minimum goes through the timelock; only raising it applies at once.".to_owned());
     }
+    if key == "max_per_operator" && value < current {
+        caveats.push("Lowering the cap this way waits out the timelock. \"Lower it now\" applies at once, since it only lowers risk.".to_owned());
+    }
     let ix = propose(m, CoreChange::SetParams(next));
     Ok(Plan::timelock(&ix, m, env, &format!("Change {}", f.label.to_lowercase()), line, caveats))
+}
+
+/// Lower the market's cap per operator at once, to the amount typed (XMR). Raising it, or lowering it
+/// on the timelock, is the parameter's own change.
+fn lower_max(m: &Market, text: &str) -> Planned {
+    let key = "max_per_operator";
+    let f = params::field(key).expect("a parameter");
+    let value = params::parse(f, text, &m.params).map_err(|e| refuse_field("value", e))?;
+    let current = params::get(&m.params, key);
+    if value >= current {
+        return Err(refuse_field(
+            "value",
+            format!(
+                "Not lower than now ({} XMR). Raising it, or lowering it the slow way, is a change of the parameter.",
+                xmr4(m.params.max_per_operator)
+            ),
+        ));
+    }
+    let least = params::get(&m.params, "min_amount");
+    if value < least {
+        return Err(refuse_field(
+            "value",
+            format!("Under the market's least deposit ({} XMR): no vault could take one.", xmr4(m.params.min_amount)),
+        ));
+    }
+    let mut next = m.params.clone();
+    params::set(&mut next, key, value).map_err(refuse)?;
+    let ix = Instruction::LowerMaxPerOperator { market: m.id, max_per_operator: next.max_per_operator };
+    Ok(Plan::now(
+        &ix,
+        "Lower the most one operator may back",
+        format!("{} from {} to {}", f.label, params::text(f, &m.params), params::text(f, &next)),
+        vec![
+            "Lowering the cap is a fall in risk, so it needs no timelock. A vault that owes more than the new cap keeps what it owes, but takes no deposit or handover until it owes less.".to_owned(),
+            "A pending change of the parameters has its cap cut to match, so it cannot undo this. Raising the cap again waits out the timelock.".to_owned(),
+        ],
+    )
+    .done(format!("one operator may now back up to {} XMR", params::text(f, &next))))
 }
 
 // ── Operators ───────────────────────────────────────────────────────────
@@ -1098,6 +1140,36 @@ mod tests {
     }
 
     #[test]
+    fn the_cap_per_operator_may_be_lowered_now() {
+        let now = ok("lower_max", json!({ "text": "500" }));
+        assert_eq!(now.mode, "now");
+        assert_eq!(now.instruction, r#"{"op":"lower_max_per_operator","market":1,"max_per_operator":500000000000000}"#);
+        assert_eq!(now.title, "Lower the most one operator may back");
+        assert_eq!(now.summary, "Most one operator may back from 1,000 XMR to 500 XMR");
+        assert_eq!(now.effect, super::super::EFFECT_NOW);
+        assert!(matches!(
+            ix(&now),
+            Instruction::LowerMaxPerOperator { market: 1, max_per_operator: 500_000_000_000_000 }
+        ));
+        // The least it may be is the least deposit.
+        assert!(ok("lower_max", json!({ "text": "0.001" })).instruction.contains(r#""max_per_operator":1000000000"#));
+        // Not a rise, not the same, not under the least deposit, not an amount: each says why, on the field.
+        let refused = |text: &str| plan("lower_max", json!({ "text": text })).unwrap_err();
+        assert!(refused("1000").error.starts_with("Not lower than now (1,000 XMR)."));
+        assert!(refused("2000").error.starts_with("Not lower than now"));
+        assert_eq!(refused("0.0009").error, "Under the market's least deposit (0.001 XMR): no vault could take one.");
+        assert_eq!(refused("0.0009").field.as_deref(), Some("value"));
+        assert_eq!(refused("x").error, "Not an amount of XMR (up to 12 decimals).");
+        // A lowering the slow way says there is the quick one.
+        let slow = ok("param", json!({ "key": "max_per_operator", "text": "500" }));
+        assert_eq!(slow.mode, "timelock");
+        assert!(slow.caveats.iter().any(|c| c.contains("Lower it now")));
+        // A rise has no such note.
+        let up = ok("param", json!({ "key": "max_per_operator", "text": "2000" }));
+        assert!(!up.caveats.iter().any(|c| c.contains("Lower it now")));
+    }
+
+    #[test]
     fn a_param_is_refused_in_words() {
         let param = |key: &str, text: &str| err("param", json!({ "key": key, "text": text }));
         assert_eq!(param("curator_fee_bps", "0.1"), "That is the value now.");
@@ -1187,7 +1259,7 @@ mod tests {
         assert!(!bad.error.to_lowercase().contains("hexadecimal"), "{}", bad.error);
         assert_eq!(err("approve", json!({ "operator": "" })), "Enter the operator's account address.");
         // A typed amount is not read.
-        assert_eq!(ok("approve", json!({ "operator": acct_hex, "cap": "5" })).instruction, a.instruction);
+        assert_eq!(ok("approve", json!({ "operator": acct_hex })).instruction, a.instruction);
         assert!(a.caveats.iter().any(|c| c.contains("may back up to ") && c.contains("Most one operator may back")));
         assert!(err("approve", json!({ "operator": NORTH })).contains("is approved already"));
         // An approval already waiting is said.

@@ -15,7 +15,7 @@
 //! The program's curator operations (`crates/zxmr-core/src/market.rs`):
 //!
 //! ```text
-//! at once          raise_min_stake, retire_collateral,
+//! at once          raise_min_stake, lower_max_per_operator, retire_collateral,
 //!                  remove_operator; add_stake (anyone)
 //! on the timelock  propose { ApproveOperator | SetParams | ListCollateral |
 //!                  SetFeed | SetMinCollateral | Unstake }, then anyone's execute once it is due
