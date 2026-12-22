@@ -1385,8 +1385,9 @@ Item {
                 if (role !== "oracle") compare(barOf(view, role).account, "", role)
             }
             compare(findChild(barOf(view, "operator"), "selectAccount").text, "Select account")
-            compare(findChild(barOf(view, "operator"), "roleAccount").text, "Operator account: none selected")
-            verify(findChild(barOf(view, "operator"), "setupMessage").text.indexOf("greyed until you select an account") > 0)
+            // The roles' accounts are read after the page loads: wait for the answer, not "reading…".
+            tryCompare(findChild(barOf(view, "operator"), "roleAccount"), "text", "Operator account: none selected")
+            tryVerify(() => findChild(barOf(view, "operator"), "setupMessage").text.indexOf("greyed until you select an account") > 0)
             // Curate: opening a market is greyed with the reason; nothing is curated.
             view.show("curate")
             const page = findChild(view, "curateDashboardPage")

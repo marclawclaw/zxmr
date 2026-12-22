@@ -330,6 +330,8 @@ Page {
         readonly property real heightWidth: heightProbe.implicitWidth
         readonly property real hash: hashProbe.implicitWidth
         readonly property real another: anotherProbe.implicitWidth
+        // A relayer is its account in base58, cut to 6…4. W is the widest base58 letter where the font is not monospace.
+        readonly property real account: accountProbe.implicitWidth
         // The longest a time can be said in: minutes, hours, then days.
         readonly property real mined: Math.max(minProbe.implicitWidth, hourProbe.implicitWidth, dayProbe.implicitWidth)
         // The longest status a row can have: its words, and what stands beside them (a link, or the Respond button).
@@ -342,6 +344,7 @@ Page {
         Probe { id: heightProbe; text: "99,999,999" }
         MonoProbe { id: hashProbe; text: "0000…0000" }
         MonoProbe { id: anotherProbe; text: "another block" }
+        MonoProbe { id: accountProbe; text: "WWWWWW…WWWW" }
         Probe { id: minProbe; text: "59 min ago" }
         Probe { id: hourProbe; text: "47 h ago" }
         Probe { id: dayProbe; text: "99 days ago" }
@@ -588,7 +591,7 @@ Page {
                         },
                         // Who pushed it: "you", or the other relayer's address, cut, with its copy button.
                         LogosTableColumn {
-                            id: colRelayer; title: qsTr("Relayer"); role: "relayerShort"; minWidth: page.fit(headRelayer.implicitWidth, measure.hash + Theme.spacing.tiny + 24); priority: 1
+                            id: colRelayer; title: qsTr("Relayer"); role: "relayerShort"; minWidth: page.fit(headRelayer.implicitWidth, measure.account + Theme.spacing.tiny + 24); priority: 1
                             cellDelegate: RowLayout {
                                 spacing: Theme.spacing.tiny
                                 HoverText {
