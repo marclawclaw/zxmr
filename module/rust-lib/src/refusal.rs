@@ -89,7 +89,7 @@ pub fn plain(e: &Error) -> String {
         StakeCollateral => "The market's stake token cannot be retired.",
         UnknownChange => "There is no such pending change.",
         TimelockNotPassed => "The change's waiting time has not passed.",
-        ChangeExpired => "The change was not executed in time and has expired: propose it again.",
+        StaleParams => "The market's parameters changed after this change was proposed, so it would undo the newer value. Cancel it and propose it again if you still want it.",
         NotApproved => "The operator is not approved in this market.",
         BelowMinimumCollateral => "The collateral is below the market's minimum for this token.",
         AlreadyHasVault => "This account already has a vault in the market that is not finished.",
@@ -123,8 +123,8 @@ pub fn plain(e: &Error) -> String {
         OverExposure => "The zXMR this attestation backs would pass the market's exposure cap.",
         WrongFeed => "The price feed's account is not XMR priced in the collateral's token.",
         TooManyChanges => {
-            "The market already has as many changes waiting as it may (16 that have not expired). Wait for one to \
-             be executed or to expire: proposing a change drops the expired ones."
+            "The market already has as many changes waiting as it may (16, and none expires). Wait for one to \
+             be executed, or cancel one."
         }
     };
     s.to_owned()

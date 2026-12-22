@@ -6446,8 +6446,8 @@ Item {
             compare(findChild(reed, "operatorShort").text, "5VUoRn\u2026fjvj")
             verify(/^Vault 28 \u00b7 3,000 LGO collateral \u00b7 Its collateral covers up to 4\.16 XMR$/.test(findChild(reed, "operatorSummary").text), findChild(reed, "operatorSummary").text)
             compare(findChild(reed, "operatorStatus").text, "Waiting for your approval")
-            compare(findChild(opRow(page, f.personas.applicant), "operatorStatus").text, "Approval proposed \u00b7 executable in 2 days \u00b7 expires in 5 days")
-            compare(findChild(opRow(page, f.personas.proposed), "operatorStatus").text, "Ready to execute \u00b7 executable now \u00b7 expires in 2 days 23 h")
+            compare(findChild(opRow(page, f.personas.applicant), "operatorStatus").text, "Approval proposed \u00b7 executable in 2 days")
+            compare(findChild(opRow(page, f.personas.proposed), "operatorStatus").text, "Ready to execute \u00b7 executable now")
             verify(findChild(opRow(page, f.personas.leaving), "operatorStatus").text.indexOf("Leaving: 9 days") === 0)
             // Nothing a person reads has the account's hexadecimal digits.
             for (const op of [f.personas.waiting, f.personas.proposed, f.personas.applicant, f.personas.operate, f.personas.leaving]) {
@@ -6488,9 +6488,10 @@ Item {
             const quarry = opened(page, f.personas.applicant)
             compare(actionsOf(quarry), ["cancel"])
             verify(findChild(quarry.panel, "operatorHelp").text.indexOf("Nothing executes it by itself") > 0)
-            verify(findChild(quarry.panel, "operatorHelp").text.indexOf("proposed again") > 0)
+            verify(findChild(quarry.panel, "operatorHelp").text.indexOf("whenever you like") > 0)
+            verify(findChild(quarry.panel, "operatorHelp").text.indexOf("expire") < 0)
             compare(findChild(findChild(quarry.panel, "fact_Executable from"), "fieldValue").text, "in 2 days (2026-12-14 10:00 UTC)")
-            compare(findChild(findChild(quarry.panel, "fact_Expires"), "fieldValue").text, "in 5 days (2026-12-17 10:00 UTC)")
+            compare(findChild(quarry.panel, "fact_Expires"), null)
             // Approved: remove only (a vault that is healthy has no duty); nothing is primary.
             const north = opened(page, f.personas.operate)
             compare(actionsOf(north), ["remove"])
@@ -6801,7 +6802,7 @@ Item {
             compare(findChild(findChild(view, "curateBalancesPage"), "cancelChange25").possible, true)
             // The pending parameter change shows on its row, with when it takes effect.
             const timing = findChild(findChild(page, "pending22"), "pendingTiming").text
-            compare(timing.indexOf("Effective in 3 days (2026-12-15 10:00 UTC); expires 2026-12-18 10:00 UTC"), 0)
+            compare(timing.indexOf("Effective in 3 days (2026-12-15 10:00 UTC)."), 0)
             // What is waiting comes before the rules.
             // (The layout settles a frame after the cards are made.)
             tryVerify(() => findChild(page, "marketChanges").y < findChild(page, "rulesCard").y, 2000)
@@ -7255,10 +7256,10 @@ Item {
             compare(ix.attestation.config, "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc")
             compare(ix.params.timelock, 600000)
             compare(ix.params.min_amount, 1000000000)
-            // The regtest app's own starting values: 3 confirmations, 30 minutes to pay a deposit.
+            // The regtest app's own starting values: 3 confirmations, 10 minutes to pay a deposit.
             compare(ix.params.min_confirmations, 3)
-            compare(ix.params.deposit_period, 1800000)
-            compare(ix.params.payment_grace, 600000)
+            compare(ix.params.deposit_period, 600000)
+            compare(ix.params.payment_grace, 1440000)
             verify(ix.attestation.exposure_cap === null || ix.attestation.exposure_cap === undefined)
             verify(w.summaryItem.effectItem.text.indexOf("at once") > 0)
             // The token is named by the id the market takes: made first.
@@ -7543,15 +7544,15 @@ Item {
             advanceTo(view, w, stepAt(w, "periods"))
             compare(wz(view, "wiz_p_timelock").field.text, "10")
             compare(wz(view, "wiz_p_timelock").suffix, "minutes")
-            compare(wz(view, "wiz_p_max_price_age").suffix, "hours")
+            compare(wz(view, "wiz_p_max_price_age").suffix, "minutes")
             // The other times follow their value: under an hour in minutes.
-            compare(wz(view, "wiz_p_deposit_period").field.text, "30")
+            compare(wz(view, "wiz_p_deposit_period").field.text, "10")
             compare(wz(view, "wiz_p_deposit_period").suffix, "minutes")
-            compare(wz(view, "wiz_p_payment_grace").field.text, "10")
+            compare(wz(view, "wiz_p_payment_grace").field.text, "24")
             compare(wz(view, "wiz_p_liquidation_delay").field.text, "5")
-            compare(wz(view, "wiz_p_max_chain_lag").field.text, "15")
-            compare(wz(view, "wiz_p_removal_notice").field.text, "15")
-            const note = "A later change to these rules waits out the timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that."
+            compare(wz(view, "wiz_p_max_chain_lag").field.text, "12")
+            compare(wz(view, "wiz_p_removal_notice").field.text, "58")
+            const note = "A later change to these rules waits out the timelock (10 min), and can then be executed at any time until it is cancelled."
             tryVerify(() => wz(view, "wizStepText").text.indexOf(note) > 0, 2000)
             closeDialog(w)
         }
@@ -7970,7 +7971,7 @@ Item {
             }
             compare(titles.length, 6)
             verify(titles[1].indexOf("Fees and bonds") >= 0 && titles[1].indexOf("Curator fee") >= 0)
-            verify(titles[4].indexOf("Periods") >= 0 && titles[4].indexOf("Time to pay a deposit 30 min") >= 0, titles[4])
+            verify(titles[4].indexOf("Periods") >= 0 && titles[4].indexOf("Time to pay a deposit 10 min") >= 0, titles[4])
             verify(titles[5].indexOf("Confirmations and sizes") >= 0 && titles[5].indexOf("Monero confirmations 3") >= 0, titles[5])
             compare(w.sendButton.text, "Open a market")
             closeDialog(w)

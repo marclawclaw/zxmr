@@ -660,29 +660,108 @@ fn a_slash_with_a_stale_stake_price_draws_the_stake_later() {
     w.check_books();
 }
 
-/// A change not executed within a second timelock expires.
+/// A pending change does not expire: it executes however long after it is due, and until then
+/// the curator may still cancel it.
 #[test]
-fn a_pending_change_expires() {
+fn a_pending_change_does_not_expire() {
     let mut w = World::new();
     let market = w.market;
-    let id =
-        w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::ApproveOperator { operator: acct(BOB) })).unwrap();
-    w.advance(2 * w.params().timelock + 1);
-    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::ChangeExpired));
+    let propose = |w: &mut World, who: u8| {
+        w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::ApproveOperator { operator: acct(who) })).unwrap()
+    };
+    let (late, cancelled) = (propose(&mut w, BOB), propose(&mut w, ALICE));
+    let timelock = w.params().timelock;
+    // Not before it is due ...
+    w.advance(timelock - 1);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, late)), Err(Error::TimelockNotPassed));
+    // ... and a year, and many timelocks, past it (the old rule refused it after one more timelock).
+    w.advance(1 + 1000 * timelock);
+    assert!(w.bridge.market(market).unwrap().pending.contains_key(&late));
+    w.run(CURATOR, |b, ctx, _| b.cancel_change(ctx, market, cancelled)).unwrap();
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, cancelled)), Err(Error::UnknownChange));
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, late)).unwrap();
+    assert!(w.bridge.market(market).unwrap().approvals.contains(&acct(BOB)));
+    // Nothing else is left of them.
+    assert!(w.bridge.market(market).unwrap().pending.is_empty());
 }
 
-/// A pending replacement of the parameters cannot undo an immediate
-/// `raise_min_stake`.
+/// A pending replacement of the parameters carries the whole parameters as they were: it cannot
+/// undo an immediate `raise_min_stake`, so it is refused as stale (and may be cancelled).
 #[test]
-fn raising_the_minimum_stake_carries_into_pending_parameters() {
+fn raising_the_minimum_stake_makes_a_pending_replacement_stale() {
     let mut w = World::new();
     let market = w.market;
     let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(w_params()))).unwrap();
     w.run(CURATOR, |b, ctx, _| b.raise_min_stake(ctx, market, 2_000)).unwrap();
     w.advance(w.params().timelock);
     w.set_price(PRICE);
-    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)).unwrap();
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::StaleParams));
     assert_eq!(w.params().min_stake_bps, 2_000);
+    // Still there, long after: stale does not mean gone. The curator cancels it and proposes again.
+    w.advance(1000 * w.params().timelock);
+    w.set_price(PRICE);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::StaleParams));
+    w.run(CURATOR, |b, ctx, _| b.cancel_change(ctx, market, id)).unwrap();
+    w.timelocked(Change::SetParams(MarketParams { min_stake_bps: 2_500, ..w.params() }));
+    assert_eq!(w.params().min_stake_bps, 2_500);
+}
+
+/// Another replacement executed first makes the rest stale: the first to execute wins, and nothing
+/// older is applied over it later. A proposal made after it is made on its parameters, and is good.
+#[test]
+fn a_replacement_executed_makes_the_other_pending_ones_stale() {
+    let mut w = World::new();
+    let market = w.market;
+    let old = MarketParams { curator_fee_bps: 10, ..w.params() };
+    let newer = MarketParams { curator_fee_bps: 20, ..w.params() };
+    let first = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(old))).unwrap();
+    let second = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(newer))).unwrap();
+    w.advance(w.params().timelock);
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, second)).unwrap();
+    assert_eq!(w.params().curator_fee_bps, 20);
+    // The older proposal cannot come back over it, now or later.
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, first)), Err(Error::StaleParams));
+    w.advance(1000 * w.params().timelock);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, first)), Err(Error::StaleParams));
+    assert_eq!(w.params().curator_fee_bps, 20);
+    // Cancelling the stale one still works.
+    w.run(CURATOR, |b, ctx, _| b.cancel_change(ctx, market, first)).unwrap();
+    // A proposal made on the new parameters executes.
+    w.timelocked(Change::SetParams(MarketParams { curator_fee_bps: 30, ..w.params() }));
+    assert_eq!(w.params().curator_fee_bps, 30);
+}
+
+/// An older proposal for a token's feed or minimum cannot come back over a newer one executed.
+#[test]
+fn an_older_feed_or_minimum_does_not_overwrite_a_newer_one() {
+    let mut w = World::new();
+    let market = w.market;
+    let feed = |f: u8| Change::SetFeed { index: 0, feed: acct(f), feed_program: acct(FEED_PROGRAM) };
+    let min = |amount| Change::SetMinCollateral { index: 0, amount };
+    let (feed1, min1) = (feed(70), min(MIN_COLLATERAL + 1));
+    let p = |w: &mut World, c: Change| w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, c)).unwrap();
+    let (old_feed, old_min) = (p(&mut w, feed1), p(&mut w, min1));
+    let (new_feed, new_min) = (p(&mut w, feed(71)), p(&mut w, min(MIN_COLLATERAL + 2)));
+    // Another token's change does not touch these.
+    let other = p(&mut w, Change::SetMinCollateral { index: 1, amount: 5 });
+    w.advance(w.params().timelock);
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, new_feed)).unwrap();
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, new_min)).unwrap();
+    let m = w.bridge.market(market).unwrap();
+    assert_eq!(m.collaterals[0].spec.feed, acct(71));
+    assert_eq!(m.collaterals[0].spec.min_collateral, MIN_COLLATERAL + 2);
+    // The older ones went with the newer ones' execution: nothing of them can be executed.
+    assert!(!m.pending.contains_key(&old_feed) && !m.pending.contains_key(&old_min));
+    assert!(m.pending.contains_key(&other));
+    w.advance(1000 * w.params().timelock);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, old_feed)), Err(Error::UnknownChange));
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, old_min)), Err(Error::UnknownChange));
+    // In their own order, newer last, both apply as they used to.
+    let (a, b2) = (p(&mut w, feed(72)), p(&mut w, feed(73)));
+    w.advance(w.params().timelock);
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, a)).unwrap();
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, b2)).unwrap();
+    assert_eq!(w.bridge.market(market).unwrap().collaterals[0].spec.feed, acct(73));
 }
 
 fn w_params() -> MarketParams {

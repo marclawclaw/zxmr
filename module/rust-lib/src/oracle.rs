@@ -775,6 +775,7 @@ mod tests {
             domain: [4; 32],
             curator: [5; 32],
             params,
+            params_version: 0,
             collaterals: feeds
                 .into_iter()
                 .enumerate()

@@ -129,7 +129,8 @@ and someone would have to set one policy for all. Markets split both:
   stake. Holders and operators have that long to leave. An operator that
   leaves freezes the market's rules for its vault as they are, so a change
   proposed before it left never reaches it, and it can settle what it owes at
-  the price. A change not executed within a second timelock expires.
+  the price. A change does not expire: it stays until executed or cancelled, and a
+  replacement of the parameters made before they last changed is refused (`StaleParams`).
   Changes that only lower risk apply at once: raising the
   stake minimum, retiring a collateral token, removing an operator.
 
@@ -984,7 +985,7 @@ logic it runs.
   | `max_price_age` | 1 h | stale prices |
   | `liquidation_delay` | 1 h | one price print liquidating a vault |
   | `max_chain_lag` | 52 h | an attestation's tip trails by its challenge window (48 h), a relay and the timestamps' median |
-  | `timelock` (the form's "Market timelock") | 240 h (the program's default; the zxmr_module wizard starts from the network's own values, below; the field is editable and a market keeps what it was opened with) | curator changes; one that is due expires, unexecuted, one further timelock later |
+  | `timelock` (the form's "Market timelock") | 240 h (the program's default; the zxmr_module wizard starts from the network's own values, below; the field is editable and a market keeps what it was opened with) | curator changes; one that is due does not expire: it stays until executed or cancelled |
   | `max_spend_fee`, `min_amount` | 0.01 XMR, 0.001 XMR | reserve spends, dust |
 
   What the zxmr_module wizard starts each field with depends on the app's network: the columns of

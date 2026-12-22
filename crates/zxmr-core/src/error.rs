@@ -104,8 +104,6 @@ pub enum Error {
     UnknownChange,
     /// The change's timelock has not passed.
     TimelockNotPassed,
-    /// The change was not executed in time and has expired.
-    ChangeExpired,
     /// The operator is not approved in the market.
     NotApproved,
     /// The collateral is below the market's minimum for its token: a vault
@@ -184,6 +182,11 @@ pub enum Error {
     TimelockUnderExit,
     /// `removal_notice` is shorter than a redemption and its justification.
     RemovalNoticeUnderExit,
+    /// A proposed replacement of the parameters was made before they last
+    /// changed (another replacement was executed, or the curator raised the
+    /// stake minimum or lowered the cap per operator at once): it would undo
+    /// a newer value. Cancel it and propose again.
+    StaleParams,
 }
 
 impl From<monero_lightclient::Error> for Error {

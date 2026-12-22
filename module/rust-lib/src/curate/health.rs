@@ -371,12 +371,12 @@ pub fn activity(
         let when = match c.state {
             State::Waiting => format!("effective {}", fmt::when_text(c.executable_at)),
             State::Due => "due now".to_owned(),
-            State::Expired => "expired".to_owned(),
+            State::Stale => "out of date".to_owned(),
         };
         out.push(Activity {
             id: c.id,
             kind: "change",
-            tone: if c.state == State::Expired { "bad" } else { "wait" },
+            tone: if c.state == State::Stale { "bad" } else { "wait" },
             text: format!("Change proposed: {}, {when}", changes::change_line(market, &c, env)),
         });
     }

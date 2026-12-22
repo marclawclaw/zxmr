@@ -65,7 +65,8 @@ Market {
     stake_index,      // which listed token the stake is in
     stake,                 // the curator's first-loss collateral
     approvals: { operator },   // approved: yes or no, no amount
-    pending: { id -> (change, executable_at) },  // expires a timelock later
+    params_version,        // how many times the parameters changed; a SetParams executes only at the one it was proposed at
+    pending: { id -> (change, executable_at, params_version) },  // stays until executed or cancelled
     supply,                // its zXMR issued or being issued, over its vaults
     operating_liable,      // what its active vaults owe: the base of stake shares
 }
@@ -181,17 +182,18 @@ Changes that raise holders' risk wait `timelock` before anyone may execute
 them: approving an operator, raising the cap per operator, lowering the penalty, changing a
 period, raising the curator fee, listing a collateral token, withdrawing
 stake. In the library every change except `raise_min_stake` and `lower_max_per_operator` goes through it,
-whether it raises risk or not. A change not executed within a second
-`timelock` after it became executable expires, so a curator cannot keep one
-in reserve and spring it at a moment of its choosing. A timelock longer than a redemption takes
+whether it raises risk or not. A change does not expire: it stays until it
+is executed or cancelled, and a replacement of the parameters proposed before
+they last changed is refused (`StaleParams`), so an old one cannot undo a
+newer value. A timelock longer than a redemption takes
 (`redemption_period` plus the confirmations) lets a holder who disagrees redeem
 first; the curator chooses it, and holders judge it.
 
 Changes that only lower risk take effect at once: starting a removal (it
 stops the operator's deposits),  retiring a collateral
 token, adding stake (anyone may), raising the stake minimum. Raising the
-minimum also raises it in any pending `SetParams`, which would otherwise undo
-it.
+minimum (and lowering the cap per operator) makes every pending `SetParams`
+stale, which would otherwise undo it.
 
 The timelock also protects operators. Changes that cost them are timelocked even
 when they lower holders' risk, so an operator can leave before they apply:
@@ -557,7 +559,7 @@ liquidation into a theft liquidation, with no cap.
   for LEZ's native token; `CollateralSpec::asset` and `CollateralAsset` give it
   as `Native` or `Token { definition }` for clients.
 * Curator: `open_market` (anyone), `propose` and `cancel_change` (the curator
-  only) and `execute` (anyone, after the timelock, until it expires) for a
+  only) and `execute` (anyone, after the timelock, whenever after that: a change does not expire) for a
   `Change`: `ApproveOperator` (yes or no),
   `SetParams` (the cap per operator included), `ListCollateral`, `SetFeed`, `SetMinCollateral` and `Unstake`. Immediate:
   `raise_min_stake`, `lower_max_per_operator`, `retire_collateral` and `remove_operator`. Anyone:

@@ -137,7 +137,7 @@ pub async fn run(args: &[String]) -> Result<()> {
     // Market 1, for the module to open: the payer is curator, poster of
     // the price feeds and operator. The parameters are docs/timing.md's regtest column, for an
     // attestation with a 5-minute challenge window (what `MarketParams::validate_for` checks
-    // against the window set above): a change executes between one and two timelocks (10
+    // against the window set above): a change executes from one timelock (10
     // minutes) after it is proposed.
     let me = *payer.value();
     let params = MarketParams::with_regtest_defaults(1000);

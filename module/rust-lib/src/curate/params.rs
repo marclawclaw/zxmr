@@ -160,7 +160,7 @@ static PERIODS: [Field; 11] = [
         "timelock",
         "Market timelock",
         true,
-        "The delay before a change you make to the market takes effect, such as approving an operator, changing these parameters, listing a collateral, changing a collateral's least amount or price feed, or withdrawing stake, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. Removing an operator and raising the stake minimum do not wait.",
+        "The delay before a change you make to the market takes effect, such as approving an operator, changing these parameters, listing a collateral, changing a collateral's least amount or price feed, or withdrawing stake, so holders and operators who disagree can leave first. A change can be executed once it is due, whenever after that: it does not expire, and stays until it is executed or cancelled. A change of the parameters is refused if the parameters changed after it was proposed. Removing an operator and raising the stake minimum do not wait.",
     ),
 ];
 
@@ -1271,7 +1271,8 @@ mod tests {
         let count = |net: Net| item(&meta(net), "min_confirmations")["default"].clone();
         assert_eq!((count(Net::Mainnet), count(Net::Test), count(Net::Regtest)), (json!("60"), json!("3"), json!("3")));
         let help = item(&meta(Net::Test), "timelock")["help"].as_str().unwrap().to_owned();
-        assert!(help.contains("expires, unexecuted, one more timelock"), "{help}");
+        assert!(help.contains("it does not expire"), "{help}");
+        assert!(!help.contains("expires, unexecuted"), "{help}");
         assert!(help.contains("approving an operator") && help.contains("Removing an operator"), "{help}");
     }
 

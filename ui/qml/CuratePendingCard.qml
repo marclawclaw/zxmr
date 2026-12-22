@@ -6,9 +6,10 @@ import Logos.Controls
 
 
 // The market's changes on the timelock of some kinds: what each does, when it
-// is due and when it expires. The curator's account may cancel one, and
-// execute one that is due (anyone may; nothing executes it by itself, and it
-// expires a timelock after it is due). `act(spec)` asks the page's dialog to confirm it.
+// is due. The curator's account may cancel one, and execute one that is due
+// (anyone may; nothing executes it by itself, and it does not expire: it stays until it is
+// executed or cancelled; a replacement of the parameters made before they changed is out of
+// date, and only cancelling clears it). `act(spec)` asks the page's dialog to confirm it.
 Card {
     id: card
 
@@ -62,7 +63,8 @@ Card {
                     objectName: "pendingTiming"
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    color: item.modelData.state === "due" ? Theme.palette.warning : Theme.palette.textSecondary
+                    color: item.modelData.state === "due" ? Theme.palette.warning
+                         : item.modelData.state === "stale" ? Theme.palette.error : Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     text: item.modelData.timing
                 }

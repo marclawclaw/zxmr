@@ -19,7 +19,8 @@
 //!                  remove_operator; add_stake (anyone)
 //! on the timelock  propose { ApproveOperator | SetParams | ListCollateral |
 //!                  SetFeed | SetMinCollateral | Unstake }, then anyone's execute once it is due
-//!                  and before it expires (a second timelock later);
+//!                  (whenever after that: a change does not expire; a SetParams made before
+//!                  the parameters last changed is refused, `StaleParams`);
 //!                  cancel_change (curator) drops a proposal
 //! the feed's own   a collateral's price is a feed account of its own (the
 //!                  price-feed program's, Relay · Oracle), read by the bridge

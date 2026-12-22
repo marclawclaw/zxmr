@@ -62,6 +62,7 @@ impl Bridge {
                 domain: market_domain(&self.globals.bridge_id, &source, id),
                 curator: ctx.caller,
                 params,
+                params_version: 0,
                 collaterals: collaterals.into_iter().map(|spec| MarketCollateral { spec, retired: false }).collect(),
                 stake_index,
                 stake,
@@ -76,7 +77,9 @@ impl Bridge {
 
     /// Propose a change that waits for the market's timelock (curator only).
     /// It is checked now and again when executed. At most
-    /// [`MAX_PENDING_CHANGES`] wait at once; expired ones are dropped.
+    /// [`MAX_PENDING_CHANGES`] wait at once. A change does not expire: it
+    /// stays until it is executed or cancelled (a stuck one, that can no
+    /// longer be executed, is the curator's to cancel).
     pub fn propose(&mut self, ctx: &Context, market: MarketId, change: Change) -> Result<Outcome<ChangeId>, Error> {
         let m = self.curated(ctx, market)?;
         match &change {
@@ -89,15 +92,17 @@ impl Bridge {
             }
             _ => {}
         }
-        let timelock = m.params.timelock;
-        let executable_at = ctx.now.saturating_add(timelock);
-        let expired = |p: &PendingChange| ctx.now > p.executable_at.saturating_add(timelock);
-        if m.pending.values().filter(|p| !expired(p)).count() >= MAX_PENDING_CHANGES {
+        let executable_at = ctx.now.saturating_add(m.params.timelock);
+        if m.pending.len() >= MAX_PENDING_CHANGES {
             return Err(Error::TooManyChanges);
         }
-        self.markets.get_mut(&market).expect("checked").pending.retain(|_, p| !expired(p));
+        let params_version = m.params_version;
         let id = self.alloc_id();
-        self.markets.get_mut(&market).expect("checked").pending.insert(id, PendingChange { change, executable_at });
+        self.markets
+            .get_mut(&market)
+            .expect("checked")
+            .pending
+            .insert(id, PendingChange { change, executable_at, params_version });
         Ok(done(id))
     }
 
@@ -108,17 +113,28 @@ impl Bridge {
         Ok(done(()))
     }
 
-    /// Apply a proposed change once its timelock has passed (anyone may). A
-    /// change not executed within one more timelock expires, so a stale
-    /// proposal cannot be sprung at a chosen moment.
+    /// Apply a proposed change once its timelock has passed (anyone may), at
+    /// any time after: a pending change does not expire. So that nothing old
+    /// overwrites something newer:
+    ///
+    /// * a [`Change::SetParams`] carries the whole parameters as they were
+    ///   when it was proposed, so it is refused ([`Error::StaleParams`]) if
+    ///   they have changed since, by another replacement executed or by an
+    ///   immediate change (`raise_min_stake`, `lower_max_per_operator`);
+    /// * a [`Change::SetFeed`] or [`Change::SetMinCollateral`] executed drops
+    ///   the changes of the same token proposed before it that still wait;
+    /// * an operator's pending approvals go when it is removed or slashed for
+    ///   theft (`remove_operator`, `withdraw_approval`);
+    /// * the others are checked against the state when executed
+    ///   ([`Change::ListCollateral`], [`Change::Unstake`]).
     pub fn execute(&mut self, ctx: &Context, market: MarketId, change: ChangeId) -> Result<Outcome<()>, Error> {
         let m = self.market_ref(market)?;
         let p = m.pending.get(&change).ok_or(Error::UnknownChange)?;
         if ctx.now < p.executable_at {
             return Err(Error::TimelockNotPassed);
         }
-        if ctx.now > p.executable_at.saturating_add(m.params.timelock) {
-            return Err(Error::ChangeExpired);
+        if matches!(p.change, Change::SetParams(_)) && p.params_version != m.params_version {
+            return Err(Error::StaleParams);
         }
         let mut effects = Vec::new();
         let mut next = m.clone();
@@ -130,6 +146,7 @@ impl Bridge {
             Change::SetParams(params) => {
                 params.validate_for(&next.source)?;
                 next.params = params;
+                next.params_version += 1;
             }
             Change::ListCollateral(spec) => {
                 spec.validate()?;
@@ -146,6 +163,10 @@ impl Bridge {
                 // The price is read from the new feed from now on.
                 c.spec.feed = feed;
                 c.spec.feed_program = feed_program;
+                // An older proposal for this token's feed must not come back over it.
+                next.pending.retain(|id, q| {
+                    *id > change || !matches!(q.change, Change::SetFeed { index: i, .. } if i == index)
+                });
             }
             Change::SetMinCollateral { index, amount } => {
                 let c = next.collaterals.get_mut(usize::from(index)).ok_or(Error::UnknownCollateral)?;
@@ -153,6 +174,10 @@ impl Bridge {
                 // registration, and a withdrawal by an operator that is not
                 // approved yet, are held to the new minimum.
                 c.spec.min_collateral = amount;
+                // An older proposal for this token's minimum must not come back over it.
+                next.pending.retain(|id, q| {
+                    *id > change || !matches!(q.change, Change::SetMinCollateral { index: i, .. } if i == index)
+                });
             }
             Change::Unstake { amount } => {
                 next.stake = next.stake.checked_sub(amount).ok_or(Error::InsufficientStake)?;
@@ -166,7 +191,9 @@ impl Bridge {
     }
 
     /// Raise the market's first-loss minimum at once (curator only); lowering
-    /// it goes through [`Change::SetParams`].
+    /// it goes through [`Change::SetParams`]. Every replacement of the
+    /// parameters proposed before becomes stale ([`Error::StaleParams`]): it
+    /// carries the old minimum, which it must not bring back.
     pub fn raise_min_stake(
         &mut self,
         ctx: &Context,
@@ -182,12 +209,7 @@ impl Bridge {
         params.validate_for(&m.source)?;
         let m = self.markets.get_mut(&market).expect("checked");
         m.params = params;
-        // A pending replacement of the parameters must not quietly undo it.
-        for p in m.pending.values_mut() {
-            if let Change::SetParams(p) = &mut p.change {
-                p.min_stake_bps = p.min_stake_bps.max(min_stake_bps);
-            }
-        }
+        m.params_version += 1;
         Ok(done(()))
     }
 
@@ -196,7 +218,9 @@ impl Bridge {
     /// deposit or handover until it is under it. Raising it, or any other
     /// change of the parameters, goes through [`Change::SetParams`]. The value
     /// must be below the current one and at least `min_amount`
-    /// (`InvalidParams`).
+    /// (`InvalidParams`). Every replacement of the parameters proposed before
+    /// becomes stale ([`Error::StaleParams`]): it carries the old cap, which it
+    /// must not bring back.
     pub fn lower_max_per_operator(
         &mut self,
         ctx: &Context,
@@ -212,12 +236,7 @@ impl Bridge {
         params.validate_for(&m.source)?;
         let m = self.markets.get_mut(&market).expect("checked");
         m.params = params;
-        // A pending replacement of the parameters must not quietly undo it.
-        for p in m.pending.values_mut() {
-            if let Change::SetParams(p) = &mut p.change {
-                p.max_per_operator = p.max_per_operator.min(max_per_operator);
-            }
-        }
+        m.params_version += 1;
         Ok(done(()))
     }
 

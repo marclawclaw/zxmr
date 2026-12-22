@@ -737,8 +737,8 @@ fn minimum_text(r: &Row, t: &TokenState) -> String {
 }
 
 /// What waiting out the timelock comes to for the market the draft opens, in
-/// words: the delay, the time a change then has to be executed, and that it
-/// expires after that. "" while the draft's timelock is not a time.
+/// words: the delay, after which a change may be executed whenever (it does not expire).
+/// "" while the draft's timelock is not a time.
 fn timelock_note(d: &Draft, net: params::Net) -> String {
     let typed = d.params.get("timelock").map_or("", String::as_str);
     let Some(ms) = params::field("timelock").and_then(|f| params::parse(f, typed, &params::defaults(net)).ok()) else {
@@ -746,7 +746,7 @@ fn timelock_note(d: &Draft, net: params::Net) -> String {
     };
     let t = fmt::duration(u64::try_from(ms).unwrap_or(u64::MAX));
     format!(
-        "A later change to these rules waits out the timelock ({t}), can then be executed for {t} more, and expires, unexecuted, after that."
+        "A later change to these rules waits out the timelock ({t}), and can then be executed at any time until it is cancelled."
     )
 }
 
@@ -907,7 +907,7 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///   "stakeCovers": "" | "At the minimum stake of 10% of the supply, it covers up to 10 XMR of zXMR.",
 ///   "stakeBalanceText": "" | "Your balance: 0.00004 LGO." [+ " That is more than you hold."],
 ///   "stakeOverBalance": false,
-///   "timelockNote": "" | "A later change to these rules waits out the timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that.",
+///   "timelockNote": "" | "A later change to these rules waits out the timelock (10 min), and can then be executed at any time until it is cancelled.",
 ///   "rulesSummary": [ "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%",
 ///                     "Fees and bonds: Curator fee 0%, …" ],
 ///   "rulesGroups": [ { "title": "Collateral 1 · LGO (native)",
@@ -1553,10 +1553,10 @@ mod tests {
             assert!(summary.contains(&format!("Market timelock {shown}")), "{network}: {summary}");
             assert_eq!(
                 a["timelockNote"],
-                format!("A later change to these rules waits out the timelock ({shown}), can then be executed for {shown} more, and expires, unexecuted, after that."),
+                format!("A later change to these rules waits out the timelock ({shown}), and can then be executed at any time until it is cancelled."),
                 "{network}"
             );
-            // The open plan says what the approvals wait, and that they expire.
+            // The open plan says what the approvals wait, and that they then stay until executed or cancelled.
             let caveats = a["plan"]["caveats"]
                 .as_array()
                 .unwrap()
@@ -1564,7 +1564,8 @@ mod tests {
                 .map(|c| c.as_str().unwrap())
                 .collect::<Vec<_>>()
                 .join(" ");
-            assert!(caveats.contains(&format!("an approval waits out the market's timelock ({shown}), can then be executed for {shown} more, and expires, unexecuted, after that")), "{caveats}");
+            assert!(caveats.contains(&format!("an approval waits out the market's timelock ({shown}), and can then be executed at any time until it is cancelled")), "{caveats}");
+            assert!(!caveats.contains("expire"), "{caveats}");
         }
     }
 

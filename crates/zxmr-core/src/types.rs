@@ -206,8 +206,15 @@ pub enum Change {
 pub struct PendingChange {
     /// The change.
     pub change: Change,
-    /// Anyone may execute it from then on.
+    /// Anyone may execute it from then on, however long after: a pending
+    /// change stays until it is executed or cancelled.
     pub executable_at: Time,
+    /// The market's [`Market::params_version`] when it was proposed. Only a
+    /// [`Change::SetParams`] looks at it: it carries the whole parameters as
+    /// they were then, so it executes only while they have not changed since
+    /// ([`crate::Error::StaleParams`]).
+    #[serde(default)]
+    pub params_version: u64,
 }
 
 /// The attestation a curator names when opening a market (see
@@ -357,6 +364,12 @@ pub struct Market {
     pub curator: AccountId,
     /// Its rules.
     pub params: crate::MarketParams,
+    /// How many times its rules have changed since it opened: by a
+    /// [`Change::SetParams`] executed or by an immediate change
+    /// (`raise_min_stake`, `lower_max_per_operator`). A proposal of the whole
+    /// parameters made at another version is stale and cannot be executed.
+    #[serde(default)]
+    pub params_version: u64,
     /// The collateral tokens it accepts, in the order they were added.
     pub collaterals: alloc::vec::Vec<MarketCollateral>,
     /// Which of them the curator's stake is in.

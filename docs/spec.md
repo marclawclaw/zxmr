@@ -293,7 +293,7 @@ The records are the following. Field lists name the semantics; layouts are in `c
 
 | Record | Key | Holds |
 | --- | --- | --- |
-| Market | market id | `source` (the attestation it trusts and the Monero network, fixed), `domain`, `curator`, `params`, `collaterals[]` (token, feed, feed program, secure and liquidation ratio, retired flag), `stake_index`, `stake`, `approvals` (the set of approved operators), `pending` changes, `supply`, `operating_liable` |
+| Market | market id | `source` (the attestation it trusts and the Monero network, fixed), `domain`, `curator`, `params`, `params_version` (how many times the parameters changed), `collaterals[]` (token, feed, feed program, secure and liquidation ratio, retired flag), `stake_index`, `stake`, `approvals` (the set of approved operators), `pending` changes (each with the `params_version` it was proposed at), `supply`, `operating_liable` |
 | Vault | vault id | `market`, `operator`, `collateral_index`, `reserve_address`, `collateral`, `issued`, `to_be_issued`, `unpaid`, `to_be_redeemed`, `to_be_received`, `handing_over`, `held`, `left_over`, `accepting_deposits`, `terms`, `exit`, `flagged_at`, `last_redemption_deadline`, `open_challenges`, `status` |
 | Deposit | request id | `user`, `vault`, `requested`, `bond`, `fee`, `curator_fee`, `status` |
 | Redemption | request id | `user`, `vault`, `amount`, `address`, `status` |
@@ -541,7 +541,7 @@ The market declares one cap for all its operators, the parameter `max_per_operat
 It bounds `committed` of every operator's vault: deposits in progress and accepted handovers included.
 A vault's effective limit is the least of that cap and what its collateral covers at the secure ratio (the collateral check, kept as it was): collateral beyond the cap adds safety, not capacity.
 Raising the cap, or changing it any other way, goes through `SetParams` with the timelock, like every parameter. Lowering it can also be done at once with `LowerMaxPerOperator { market, max_per_operator }` (curator only), since it only lowers risk: a vault that is over the lowered cap keeps what it owes but takes no deposits or handovers until it is under it again.
-`LowerMaxPerOperator` also cuts to the new value the cap of every pending `SetParams` (the minimum of the proposed and the new), so a proposal made earlier cannot quietly undo it when executed.
+`LowerMaxPerOperator` also makes every pending `SetParams` stale (`StaleParams`), so a proposal made earlier cannot quietly undo it when executed.
 It is refused (`InvalidParams`) unless the value is below the current one and at least `min_amount`.
 A curator who distrusts one operator removes it (`RemoveOperator`, at once); it has no per-operator limit to lower.
 An operator whose vault is liquidated **for theft** (`Slash`, `SlashHandover`, including a capped liquidation converted to a theft) loses its approval, and any approval of it waiting on the timelock is dropped: a thief cannot register a new vault and take deposits unless the curator approves it again, through the timelock. A vault that closes, leaves or is liquidated for another reason (undercollateralised, expired, settled) keeps the operator's approval.
@@ -558,17 +558,20 @@ stateDiagram-v2
     Pending --> Cancelled: CancelChange (curator)
     Pending --> Executable: executable_at reached
     Executable --> Executed: Execute (anyone), checked again
-    Executable --> Expired: a second timelock passes
     Executed --> [*]
     Cancelled --> [*]
-    Expired --> [*]
 ```
 
+A pending change does not expire: it stays until it is executed or cancelled.
+
 - `Propose` (curator only) validates the change (`SetParams` against the source, `ListCollateral`'s ratios, `SetFeed`'s index) and stamps `executable_at = now + timelock` using the timelock in force.
-  It is validated again when executed. `Execute` is open to anyone from `executable_at` until `executable_at + timelock` (the timelock in force at execution; `TimelockNotPassed`, `ChangeExpired`):
-  a change not executed in time expires, so a stale proposal cannot be sprung at a chosen moment.
-- Changes that only lower risk take effect at once and bypass the timelock: `RaiseMinStake` (which also raises `min_stake_bps` in every pending `SetParams`, so one cannot quietly undo it),
-  `LowerMaxPerOperator` (which also cuts `max_per_operator` in every pending `SetParams` to the new value),
+  It is validated again when executed. `Execute` is open to anyone from `executable_at`, however long after (`TimelockNotPassed`). Nothing expires, so a change can wait for the moment it suits; what keeps an old proposal from undoing something newer is that every proposal is checked against the state when it is executed, and these rules:
+  - **`StaleParams`.** The market has a counter, `params_version`, that every change of its parameters adds one to: an executed `SetParams`, `RaiseMinStake` and `LowerMaxPerOperator`. A `Propose` records the counter in the pending change, and a `SetParams` executes only while the market's counter is still that one. A `SetParams` is the whole parameters, so one proposed before they changed would put the old values back, including a stake minimum raised or a cap lowered at once to cut risk. The first of several to execute wins; the others are refused with `StaleParams`, and the curator cancels them and proposes again if they are still wanted.
+  - A `SetFeed` or `SetMinCollateral` that executes drops the older pending change of the same kind for the same collateral (lower id), so an older value cannot come back over a newer one.
+  - An `ApproveOperator` is dropped when the operator is removed or slashed for theft; `ListCollateral` and `Unstake` are validated again against the state at execution.
+  - A change that can never execute holds one of the 16 places until the curator cancels it.
+- Changes that only lower risk take effect at once and bypass the timelock: `RaiseMinStake` (every pending `SetParams` becomes stale, `StaleParams`, so one cannot quietly undo it),
+  `LowerMaxPerOperator` (every pending `SetParams` becomes stale in the same way),
   `RetireCollateral` (the token's vaults take no more deposits and no new vault may post it; it sets no deadline; the stake's token cannot be retired, `StakeCollateral`),
   `RemoveOperator`, and `AddStake` (anyone).
 - Every other change waits, including changes that lower holders' risk but cost operators (higher penalties, a higher curator fee), so an operator can leave before they apply.
@@ -606,15 +609,15 @@ The curator's fee and its role in liquidation are in [Economics](#incentives-and
 #### `Propose`, `CancelChange`, `Execute`
 - **Sender:** `Propose` and `CancelChange`: the curator (`Unauthorized`). `Execute`: anyone.
 - **Fields:** `market`, and the `Change` (`Propose`) or its id.
-- **Checks:** as in [Changes and the timelock](#changes-and-the-timelock). `Propose`: fewer than `MAX_PENDING_CHANGES` (16) unexpired changes are pending (`TooManyChanges`), and expired ones are dropped; `SetParams` valid for the source; `ListCollateral` valid; `SetFeed` and `SetMinCollateral` name an existing index (`UnknownCollateral`).
-  `Execute` (`UnknownChange`, `TimelockNotPassed`, `ChangeExpired`) applies the change after re-validating it: `ListCollateral` is refused if the list is full or the token is already listed and not retired;
+- **Checks:** as in [Changes and the timelock](#changes-and-the-timelock). `Propose`: fewer than `MAX_PENDING_CHANGES` (16) changes are pending (`TooManyChanges`; none expires, so only an execution or a cancellation makes room); `SetParams` valid for the source; `ListCollateral` valid; `SetFeed` and `SetMinCollateral` name an existing index (`UnknownCollateral`).
+  `Execute` (`UnknownChange`, `TimelockNotPassed`, `StaleParams`) applies the change after re-validating it: `ListCollateral` is refused if the list is full or the token is already listed and not retired;
   `Unstake` is refused if `amount > stake` (`InsufficientStake`) or the stake after it is below `needed(0)` at a fresh price.
 - **Effects:** `ApproveOperator` adds the operator to `approvals`; `SetParams` replaces the market's parameters; `ListCollateral` appends; `SetFeed` replaces `feed` and `feed_program` of one entry; `SetMinCollateral` sets `min_collateral` of one entry.
 - **Value flows:** `Unstake`: `amount` of the stake token from escrow to the curator.
 
 #### `RaiseMinStake`, `LowerMaxPerOperator`, `AddStake`, `RetireCollateral`, `RemoveOperator`
-- `RaiseMinStake { market, min_stake_bps }`: curator; the new value is above the current one (`InvalidParams`) and the resulting parameters are valid; sets it and raises it in pending `SetParams` changes. No value flow.
-- `LowerMaxPerOperator { market, max_per_operator }`: curator; the new value is below the current one and at least `min_amount` (`InvalidParams`); sets it and sets `max_per_operator` of every pending `SetParams` to the lesser of its value and the new one. No value flow. It is the last variant of `Instruction`, so the tags of the others did not move.
+- `RaiseMinStake { market, min_stake_bps }`: curator; the new value is above the current one (`InvalidParams`) and the resulting parameters are valid; sets it and adds one to the market's `params_version`, so every pending `SetParams` is stale. No value flow.
+- `LowerMaxPerOperator { market, max_per_operator }`: curator; the new value is below the current one and at least `min_amount` (`InvalidParams`); sets it and adds one to the market's `params_version`, so every pending `SetParams` is stale. No value flow. It is the last variant of `Instruction`, so the tags of the others did not move.
 - `AddStake { market, amount }`: anyone; `stake += amount`. Value flow: `amount` from the caller into escrow.
 - `RetireCollateral { market, index }`: curator; the entry exists and is not the stake's (`UnknownCollateral`, `StakeCollateral`); sets `retired`. No value flow.
 - `RemoveOperator { market, operator }`: curator; the operator is approved or has a vault (`NotApproved`); removes the approval and any pending one; if the operator's vault is Active it stops accepting deposits and gets an `Exit` of kind `Removed`
@@ -1175,8 +1178,7 @@ One table for every transition of every state machine, with who triggers it and 
 | --- | --- | --- | --- | --- |
 | Change | (none) → Pending | `Propose` | curator | valid; executable at `now + timelock` |
 | Change | Pending → Cancelled | `CancelChange` | curator | any time before execution |
-| Change | Pending → Executed | `Execute` | anyone | `executable_at ≤ now ≤ executable_at + timelock`; valid again |
-| Change | Pending → Expired | none | none | `now > executable_at + timelock`: it can no longer execute |
+| Change | Pending → Executed | `Execute` | anyone | `executable_at ≤ now`, however late; valid again; a `SetParams` only at the `params_version` it was proposed at (`StaleParams`) |
 | Vault | (none) → Active | `RegisterVault` | any operator | no unfinished vault of the operator in the market; collateral at least the minimum |
 | Vault | Active → exiting | `Leave` | operator | not already exiting |
 | Vault | Active → exiting (Removed) | `RemoveOperator` | curator | at once; a leaving vault keeps its deadline |
@@ -1463,7 +1465,7 @@ The defaults are `MarketParams::with_defaults(1000)` of the reference implementa
 | `max_chain_lag` | how far the attestation's tip may trail LEZ time before the chain counts as behind (see the [chain-lag rule](#the-chain-lag-rule)). MUST exceed normal timestamp lag, and on a fraud-proof attestation its challenge window plus 2 blocks | time | 52 h | `≤ 2^48`; `≥ challenge_window + 2·block_time` on `FraudProof` | curator | `SetParams` |
 | `liquidation_delay` | time between flagging an under-collateralised vault and liquidating it (the window is this to twice this); zero liquidates at once without a flag | time | 1 h | `≤ 2^48` | curator | `SetParams` |
 | `redemptions_per_period` | redemptions a vault must pay per `redemption_period`; beyond that they queue, each due `⌊redemption_period / redemptions_per_period⌋` after the previous | count | 2,500 | `≥ 1` | curator | `SetParams` |
-| `timelock` ("Market timelock" in the form) | delay before a curator's change takes effect; it expires after another `timelock`. MUST be at least a redemption and its justification | time | 240 h (the program's default; zxmr_module's market wizard starts from the network's own values for it and other fields: see the README's table) | `≤ 2^48`; `≥ redemption_period + justification_period` | curator | `SetParams` |
+| `timelock` ("Market timelock" in the form) | delay before a curator's change takes effect; a due change does not expire. MUST be at least a redemption and its justification | time | 240 h (the program's default; zxmr_module's market wizard starts from the network's own values for it and other fields: see the README's table) | `≤ 2^48`; `≥ redemption_period + justification_period` | curator | `SetParams` |
 | `max_spend_fee` | the highest Monero fee a justified spend of reserve outputs may pay | piconero | 10^10 (0.01 XMR) | any `u64` | curator | `SetParams` |
 | `min_amount` | the smallest deposit, redemption or handover (a redemption or handover of everything that is left is exempt) | piconero | 10^9 (0.001 XMR) | `≥ 1` | curator | `SetParams` |
 | `max_per_operator` ("Most one operator may back") | the most any one operator's vault may owe in the market, handovers it accepted included. Required: the market declares a cap per operator | piconero | 10^15 (1,000 XMR) | `≥ min_amount` | curator | `SetParams` (timelock); lower: `LowerMaxPerOperator` (at once) |

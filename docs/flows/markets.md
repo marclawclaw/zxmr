@@ -109,16 +109,14 @@ stateDiagram-v2
     Pending --> Cancelled: CancelChange by the curator
     Pending --> Due: the due time is reached
     Due --> Executed: Execute by anyone, checked again
-    Due --> Expired: one more timelock passes without Execute
     Executed --> [*]
     Cancelled --> [*]
-    Expired --> [*]
 ```
 
 | Waits for the timelock (`Propose`, then `Execute`) | Takes effect at once |
 |---|---|
-| `ApproveOperator`: approve an operator | `RaiseMinStake`: raise the stake minimum (also in any pending `SetParams`) |
-| `SetParams`: replace all the parameters (the cap per operator included) | `LowerMaxPerOperator`: lower the cap per operator (also in any pending `SetParams`) |
+| `ApproveOperator`: approve an operator | `RaiseMinStake`: raise the stake minimum (any pending `SetParams` becomes stale) |
+| `SetParams`: replace all the parameters (the cap per operator included) | `LowerMaxPerOperator`: lower the cap per operator (any pending `SetParams` becomes stale) |
 | `ListCollateral`: accept another collateral token | `RetireCollateral`: stop taking a collateral token (not the stake's) |
 | `SetFeed`: point a collateral at another price feed | `RemoveOperator`: start winding an operator's vault down |
 | `SetMinCollateral`: change a token's minimum collateral | `AddStake`: anyone adds to the stake |
@@ -131,8 +129,13 @@ apply.
 
 Further rules:
 
-* A change not executed within one more timelock **expires**, so a stale
-  proposal cannot be sprung at a chosen moment.
+* A change does not expire: once due it can be executed whenever, and stays
+  until it is executed or cancelled. A `SetParams` carries all the parameters,
+  so one proposed before they changed (another `SetParams` executed, the stake
+  minimum raised or the cap per operator lowered at once) is refused as
+  **stale** (`StaleParams`) and has to be cancelled and proposed again: an old
+  proposal never undoes a newer value. Of two proposals for the same
+  collateral's feed or minimum, executing the newer drops the older.
 * A change is checked when proposed and again when executed.
 * At most 16 changes wait at once.
 * `Unstake` is refused if it would leave the stake below what the market's

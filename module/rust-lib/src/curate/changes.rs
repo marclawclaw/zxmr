@@ -8,10 +8,11 @@ use super::params;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Waiting,
-    /// Anyone may execute it.
+    /// Anyone may execute it, however long after: a change does not expire.
     Due,
-    /// Only cancelling clears it.
-    Expired,
+    /// A replacement of the parameters made before they last changed: the program refuses it
+    /// (`StaleParams`), and only cancelling clears it.
+    Stale,
 }
 
 impl State {
@@ -19,7 +20,7 @@ impl State {
         match self {
             State::Waiting => "waiting",
             State::Due => "due",
-            State::Expired => "expired",
+            State::Stale => "stale",
         }
     }
 }
@@ -30,7 +31,6 @@ pub struct Pend<'a> {
     pub id: u64,
     pub change: &'a Change,
     pub executable_at: u64,
-    pub expires_at: u64,
     pub state: State,
 }
 
@@ -46,30 +46,27 @@ pub fn pending<'a>(market: &'a Market, now: u64) -> Vec<Pend<'a>> {
         .pending
         .iter()
         .map(|(&id, p)| {
-            let expires_at = p.executable_at.saturating_add(market.params.timelock);
-            let state = if now < p.executable_at {
+            let stale = matches!(p.change, Change::SetParams(_)) && p.params_version != market.params_version;
+            let state = if stale {
+                State::Stale
+            } else if now < p.executable_at {
                 State::Waiting
-            } else if now > expires_at {
-                State::Expired
             } else {
                 State::Due
             };
-            Pend { id, change: &p.change, executable_at: p.executable_at, expires_at, state }
+            Pend { id, change: &p.change, executable_at: p.executable_at, state }
         })
         .collect();
     out.sort_by_key(|p| (p.executable_at, p.id));
     out
 }
 
-/// The approval of `operator` on the timelock that is not expired: the one
-/// that takes effect first. `None` if there is none (an expired one does not
-/// count: it can no longer be executed).
+/// The approval of `operator` on the timelock: the one that takes effect first. `None` if there is none.
 pub fn approval_proposal<'a>(market: &'a Market, operator: &str, now: u64) -> Option<Pend<'a>> {
     let who = fmt::hex(operator);
-    pending(market, now).into_iter().find(|p| {
-        p.state != State::Expired
-            && matches!(p.change, Change::ApproveOperator { operator: o, .. } if fmt::hex(o) == who)
-    })
+    pending(market, now)
+        .into_iter()
+        .find(|p| matches!(p.change, Change::ApproveOperator { operator: o, .. } if fmt::hex(o) == who))
 }
 
 /// A pending `SetParams` that would set a parameter to another value than it
@@ -80,29 +77,23 @@ pub struct PendingParam {
     /// The value it would set.
     pub value: u128,
     pub executable_at: u64,
-    pub expires_at: u64,
     pub state: State,
 }
 
 /// The pending `SetParams` that would set `key` to another value than it has,
-/// the last to execute among them (it wins); `None` if there is none, or only
-/// expired ones.
+/// the first to execute among them (the others are stale once it has: the program
+/// refuses them); `None` if there is none, or only stale ones.
 pub fn pending_param(market: &Market, key: &str, now: u64) -> Option<PendingParam> {
     let mut found = None;
     for p in pending(market, now) {
         let Change::SetParams(next) = p.change else { continue };
-        if p.state == State::Expired {
+        if p.state == State::Stale {
             continue;
         }
         let value = params::get(next, key);
         if value != params::get(&market.params, key) {
-            found = Some(PendingParam {
-                id: p.id,
-                value,
-                executable_at: p.executable_at,
-                expires_at: p.expires_at,
-                state: p.state,
-            });
+            found = Some(PendingParam { id: p.id, value, executable_at: p.executable_at, state: p.state });
+            break;
         }
     }
     found
@@ -162,15 +153,13 @@ pub fn change_line(market: &Market, p: &Pend, env: &Env) -> String {
     }
 }
 
-/// What a proposal on the timelock does: when it is due and when it expires.
+/// What a proposal on the timelock does: when it is due. It stays until it is executed or cancelled.
 pub fn timelock_effect(market: &Market, now: u64) -> String {
     let at = now.saturating_add(market.params.timelock);
-    let expires = at.saturating_add(market.params.timelock);
     format!(
-        "Proposed now, not applied yet. It waits out the market's timelock of {}: anyone may execute it from about {}, and it expires, unexecuted, after about {}. Until then holders and operators can still leave under today's rules.",
+        "Proposed now, not applied yet. It waits out the market's timelock of {}: anyone may execute it from about {}, whenever after that, until it is executed or you cancel it. Until then holders and operators can still leave under today's rules.",
         fmt::duration(market.params.timelock),
-        fmt::when_text(at),
-        fmt::when_text(expires)
+        fmt::when_text(at)
     )
 }
 
@@ -218,7 +207,6 @@ mod tests {
         let by = |id: u64| list.iter().find(|c| c.id == id).unwrap();
         assert_eq!(by(24).state, State::Due);
         assert_eq!(by(23).state, State::Waiting);
-        assert_eq!(by(24).expires_at, 1_797_066_000_000 + 259_200_000);
         assert_eq!(by(24).kind(), "SetFeed");
         assert_eq!(by(24).state.as_str(), "due");
         // Change 22 sets the same fee as now, so nothing differs for it.
@@ -238,11 +226,28 @@ mod tests {
         assert_eq!((pp.id, pp.value, pp.state), (22, 1500, State::Waiting));
         assert!(change_line(m2, &pending(m2, env.now)[3], &env)
             .starts_with("Market parameters: Default penalty 10% to 15%"));
-        // Later still, every change has expired and none counts.
-        let late = env.now + 4 * 259_200_000;
-        assert!(pending(m2, late).iter().all(|c| c.state == State::Expired));
-        assert_eq!(pending_param(m2, "penalty_bps", late), None);
-        // Another proposal executing after change 22 wins over it.
+        // Later still, every change is due and none has expired: it stays until executed or cancelled.
+        let late = env.now + 4000 * 259_200_000;
+        assert!(pending(m2, late).iter().all(|c| c.state == State::Due));
+        assert_eq!(pending_param(m2, "penalty_bps", late).map(|p| (p.id, p.state)), Some((22, State::Due)));
+        // A replacement of the parameters made before they last changed is stale: the program refuses it, so it
+        // does not count as pending for a parameter, and it is not offered for execution.
+        f2["calls"]["records"]["market"][0]["params_version"] = 4.into();
+        let r_stale = records_of(&f2);
+        let m_stale = r_stale.market(1).unwrap();
+        let listed = pending(m_stale, late);
+        assert_eq!(listed.iter().find(|c| c.id == 22).unwrap().state, State::Stale);
+        assert_eq!(listed.iter().find(|c| c.id == 22).unwrap().state.as_str(), "stale");
+        // (Only a replacement of the parameters can be stale: the others are checked against the state when executed.)
+        assert_eq!(listed.iter().find(|c| c.id == 24).unwrap().state, State::Due);
+        assert_eq!(pending_param(m_stale, "penalty_bps", late), None);
+        // One proposed on the version the market has now is good.
+        f2["calls"]["records"]["market"][0]["pending"]["22"]["params_version"] = 4.into();
+        let r_good = records_of(&f2);
+        assert_eq!(pending(r_good.market(1).unwrap(), late).iter().find(|c| c.id == 22).unwrap().state, State::Due);
+        f2["calls"]["records"]["market"][0]["params_version"] = 0.into();
+        f2["calls"]["records"]["market"][0]["pending"]["22"]["params_version"] = 0.into();
+        // Another proposal executing after change 22: the first to execute is shown (the other is stale once it has).
         f2["calls"]["records"]["market"][0]["pending"]["27"] = serde_json::json!({
             "change": { "SetParams": f2["calls"]["records"]["market"][0]["pending"]["22"]["change"]["SetParams"].clone() },
             "executable_at": 1_797_328_800_001u64
@@ -250,7 +255,7 @@ mod tests {
         f2["calls"]["records"]["market"][0]["pending"]["27"]["change"]["SetParams"]["penalty_bps"] = 1600.into();
         let r3 = records_of(&f2);
         let pp = pending_param(r3.market(1).unwrap(), "penalty_bps", env.now).unwrap();
-        assert_eq!((pp.id, pp.value), (27, 1600));
+        assert_eq!((pp.id, pp.value), (22, 1500));
     }
 
     #[test]
@@ -262,14 +267,14 @@ mod tests {
         let mut m2 = m.clone();
         let change = Change::ApproveOperator { operator: north.to_owned() };
         m2.pending.clear();
-        let p = Pend { id: 1, change: &change, executable_at: 0, expires_at: 0, state: State::Waiting };
+        let p = Pend { id: 1, change: &change, executable_at: 0, state: State::Waiting };
         assert_eq!(change_line(&m2, &p, &env), "Approve north-1 · 8xsY6Y…u1Bf (approved already: nothing changes)");
         let spec = m.collaterals[1].spec.clone();
         let listed = Change::ListCollateral(spec);
-        let p = Pend { id: 1, change: &listed, executable_at: 0, expires_at: 0, state: State::Waiting };
+        let p = Pend { id: 1, change: &listed, executable_at: 0, state: State::Waiting };
         assert_eq!(change_line(m, &p, &env), "List LGO (native) as collateral, secure at 175%, liquidated below 130%");
         let missing = Change::SetFeed { index: 9, feed: "ab".repeat(32), feed_program: "cd".repeat(32) };
-        let p = Pend { id: 1, change: &missing, executable_at: 0, expires_at: 0, state: State::Waiting };
+        let p = Pend { id: 1, change: &missing, executable_at: 0, state: State::Waiting };
         assert_eq!(change_line(m, &p, &env), "Point collateral 9 at the price feed abab…abab");
     }
 
@@ -280,6 +285,7 @@ mod tests {
         let t = timelock_effect(r.market(1).unwrap(), 1_797_069_600_000);
         assert!(t.contains("timelock of 3 days"));
         assert!(t.contains("from about 2026-12-15 10:00 UTC"));
-        assert!(t.contains("after about 2026-12-18 10:00 UTC"));
+        assert!(t.contains("until it is executed or you cancel it"), "{t}");
+        assert!(!t.contains("expire"), "{t}");
     }
 }

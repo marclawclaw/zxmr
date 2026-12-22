@@ -32,14 +32,14 @@ use super::{refuse, refuse_field, Plan, Planned, Refusal, Section};
 /// numbers.
 pub fn build(records: &Records, action: &str, market: u64, args: &Value, env: &Env) -> Planned {
     let plan = build_plan(records, action, market, args, env)?;
-    // A market holds at most [`zxmr_core::MAX_PENDING_CHANGES`] changes that have not expired; proposing drops
-    // the expired ones first. The program refuses the next with `TooManyChanges`: say so before it is signed.
+    // A market holds at most [`zxmr_core::MAX_PENDING_CHANGES`] changes, and none expires: only executing or
+    // cancelling one makes room. The program refuses the next with `TooManyChanges`: say so before it is signed.
     if plan.mode == "timelock" {
         if let Some(m) = records.market(market) {
-            let waiting = changes::pending(m, env.now).iter().filter(|c| c.state != State::Expired).count();
+            let waiting = m.pending.len();
             if waiting >= zxmr_core::MAX_PENDING_CHANGES {
                 return Err(refuse(format!(
-                    "This market already has {waiting} changes waiting on the timelock, the most it may have. Wait until one is executed or expires, or cancel one: proposing drops the expired ones."
+                    "This market already has {waiting} changes waiting on the timelock, the most it may have. Wait until one is executed, or cancel one: none expires."
                 )));
             }
         }
@@ -166,12 +166,10 @@ fn lower_first(text: &str) -> String {
 }
 
 /// What a change on a market's timelock goes through, in words: it waits the
-/// timelock, then can be executed for one more timelock, then it expires.
+/// timelock, then can be executed at any time (it does not expire) until it is cancelled.
 pub(crate) fn timelock_path(timelock: u64) -> String {
     let t = fmt::duration(timelock);
-    format!(
-        "waits out the market's timelock ({t}), can then be executed for {t} more, and expires, unexecuted, after that"
-    )
+    format!("waits out the market's timelock ({t}), and can then be executed at any time until it is cancelled")
 }
 
 fn propose(market: &Market, change: CoreChange) -> Instruction {
@@ -209,7 +207,7 @@ fn param(m: &Market, key: &str, text: &str, env: &Env) -> Planned {
             line,
             vec![
                 "Raising the minimum is a rise in your own commitment, so it needs no timelock. A market whose stake is below the new minimum takes no deposits until the stake is added to.".to_owned(),
-                "A pending change of the parameters has its stake minimum raised to match, so it cannot undo this.".to_owned(),
+                "A change of the parameters waiting on the timelock becomes out of date, so it cannot undo this: cancel it and propose it again if you still want it.".to_owned(),
             ],
         )
         .done(format!("the stake minimum is now {}", params::text(f, &next))));
@@ -217,14 +215,13 @@ fn param(m: &Market, key: &str, text: &str, env: &Env) -> Planned {
     let mut caveats = vec![];
     let others = changes::pending(m, env.now)
         .iter()
-        .any(|c| matches!(c.change, super::model::Change::SetParams(_)) && c.state != State::Expired);
+        .any(|c| matches!(c.change, super::model::Change::SetParams(_)) && c.state != State::Stale);
     if others {
-        caveats.push("Another change of the parameters is waiting on the timelock. Each carries the whole set, so whichever executes last sets them all. Cancel the other first if you want only this one.".to_owned());
+        caveats.push("Another change of the parameters is waiting on the timelock. Each carries the whole set, and the first to execute makes the others out of date (the program refuses them). Cancel the other first if you want this one instead.".to_owned());
     }
     if key == "timelock" {
         caveats.push(format!(
-            "This change itself waits out the timelock in force now, {}, and can then be executed for {} more before it expires.",
-            fmt::duration(m.params.timelock),
+            "This change itself waits out the timelock in force now, {}, and can then be executed at any time until it is cancelled.",
             fmt::duration(m.params.timelock)
         ));
     }
@@ -271,7 +268,7 @@ fn lower_max(m: &Market, text: &str) -> Planned {
         format!("{} from {} to {}", f.label, params::text(f, &m.params), params::text(f, &next)),
         vec![
             "Lowering the cap is a fall in risk, so it needs no timelock. A vault that owes more than the new cap keeps what it owes, but takes no deposit or handover until it owes less.".to_owned(),
-            "A pending change of the parameters has its cap cut to match, so it cannot undo this. Raising the cap again waits out the timelock.".to_owned(),
+            "A change of the parameters waiting on the timelock becomes out of date, so it cannot undo this: cancel it and propose it again if you still want it. Raising the cap again waits out the timelock.".to_owned(),
         ],
     )
     .done(format!("one operator may now back up to {} XMR", params::text(f, &next))))
@@ -296,7 +293,7 @@ fn approve(m: &Market, operator: &str, env: &Env) -> Planned {
     ];
     for c in changes::pending(m, env.now) {
         if let super::model::Change::ApproveOperator { operator: o } = c.change {
-            if fmt::hex(o) == op && c.state != State::Expired {
+            if fmt::hex(o) == op {
                 caveats.push("An approval of this operator is already waiting on the timelock.".to_owned());
             }
         }
@@ -305,12 +302,10 @@ fn approve(m: &Market, operator: &str, env: &Env) -> Planned {
     Ok(Plan::timelock(&ix, m, env, "Approve an operator", format!("Approve {}", env.name_of(&op)), caveats))
 }
 
-/// How many approvals of `op` wait on the timelock, unexpired (the program drops them all when the operator is
-/// removed).
+/// How many approvals of `op` wait on the timelock (the program drops them all when the operator is removed).
 fn waiting_approvals(m: &Market, op: &str, now: u64) -> usize {
     changes::pending(m, now)
         .iter()
-        .filter(|c| c.state != State::Expired)
         .filter(|c| match &c.change {
             super::model::Change::ApproveOperator { operator } => fmt::hex(operator) == op,
             _ => false,
@@ -616,7 +611,7 @@ fn execute(m: &Market, id: Option<u64>, env: &Env) -> Planned {
     };
     match c.state {
         State::Waiting => return Err(refuse(format!("Not due until {}.", fmt::when_text(c.executable_at)))),
-        State::Expired => return Err(refuse(format!("It expired at {}.", fmt::when_text(c.expires_at)))),
+        State::Stale => return Err(refuse(super::view::STALE_REASON)),
         State::Due => {}
     }
     let mut caveats = vec![];
@@ -1082,11 +1077,11 @@ mod tests {
         assert_eq!(v["change"]["SetParams"]["timelock"], 259_200_000);
         assert_eq!(p.title, "Change curator fee");
         assert_eq!(p.summary, "Curator fee from 0.1% to 0.2%");
-        // When it is due and when it expires, in the clock's own time.
+        // When it is due, in the clock's own time; nothing of an expiry.
         assert!(p.effect.contains("timelock of 3 days"));
         assert!(p.effect.contains("2026-12-15 10:00 UTC"));
-        assert!(p.effect.contains("2026-12-18 10:00 UTC"));
-        // Another SetParams is pending: said, since the last to execute sets all.
+        assert!(!p.effect.contains("expire"), "{}", p.effect);
+        // Another SetParams is pending: said, since the first to execute makes the other out of date.
         assert!(p.caveats.iter().any(|c| c.starts_with("Another change of the parameters is waiting")));
         assert!(!p.create_token);
     }
@@ -1099,7 +1094,7 @@ mod tests {
         let p = plan_in(&f, &env_of(&f), "param", json!({ "key": "timelock", "text": "4" })).unwrap();
         assert_eq!(
             p.caveats,
-            ["This change itself waits out the timelock in force now, 3 days, and can then be executed for 3 days more before it expires."]
+            ["This change itself waits out the timelock in force now, 3 days, and can then be executed at any time until it is cancelled."]
         );
         // The new timelock does not shorten this proposal's own wait.
         assert!(p.effect.contains("timelock of 3 days"));
@@ -1215,14 +1210,20 @@ mod tests {
         assert_eq!(err("execute", json!({ "id": 23 })), "Not due until 2026-12-14 10:00 UTC.");
         // Ids may be written as text.
         assert_eq!(ok("execute", json!({ "id": "24" })).instruction, p.instruction);
+        // A change does not expire: long after it is due, it is still executed (and may be cancelled).
         let mut late = env.clone();
-        late.now = f["now"].as_u64().unwrap() + 4 * 259_200_000;
-        let r = plan_in(&f, &late, "execute", json!({ "id": 24 })).unwrap_err();
-        assert!(r.error.starts_with("It expired at "), "{}", r.error);
+        late.now = f["now"].as_u64().unwrap() + 4000 * 259_200_000;
+        assert_eq!(plan_in(&f, &late, "execute", json!({ "id": 24 })).unwrap().instruction, p.instruction);
+        // One that carries the parameters as they were is out of date: refused, and cancelled instead.
+        let mut stale = fixture();
+        stale["calls"]["records"]["market"][0]["params_version"] = 3.into();
+        let r = plan_in(&stale, &env_of(&stale), "execute", json!({ "id": 22 })).unwrap_err();
+        assert!(r.error.starts_with("Out of date: "), "{}", r.error);
+        assert!(plan_in(&stale, &env_of(&stale), "cancel", json!({ "id": 22 })).is_ok());
         let c = ok("cancel", json!({ "id": 23 }));
         assert_eq!(c.instruction, r#"{"op":"cancel_change","market":1,"change":23}"#);
         assert_eq!(c.summary, "Cancel change #23: Approve quarry-2 · zZeMcY…vYio");
-        // An expired change may still be cancelled.
+        // A change due long ago may be cancelled.
         assert!(plan_in(&f, &late, "cancel", json!({ "id": 24 })).is_ok());
         assert_eq!(err("cancel", json!({ "id": 99 })), "No such change.");
         assert_eq!(err("cancel", json!({})), "No such change.");
@@ -1741,7 +1742,7 @@ mod tests {
         assert_eq!(v["network"], "Mainnet");
         // Without the attestation's bounds, the program checks them: said.
         assert_eq!(p.caveats.len(), 4);
-        assert!(p.caveats[2].ends_with("an approval waits out the market's timelock (10 days), can then be executed for 10 days more, and expires, unexecuted, after that."), "{}", p.caveats[2]);
+        assert!(p.caveats[2].ends_with("an approval waits out the market's timelock (10 days), and can then be executed at any time until it is cancelled."), "{}", p.caveats[2]);
         assert!(p.caveats[3].starts_with("The attestation's fork bound and retention are not known here"));
     }
 
@@ -2007,14 +2008,14 @@ mod tests {
     }
 
     #[test]
-    fn what_the_timelock_comes_to_is_said_with_its_expiry() {
+    fn what_the_timelock_comes_to_is_said_without_an_expiry() {
         assert_eq!(
             timelock_path(600_000),
-            "waits out the market's timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that"
+            "waits out the market's timelock (10 min), and can then be executed at any time until it is cancelled"
         );
         assert_eq!(
             timelock_path(259_200_000),
-            "waits out the market's timelock (3 days), can then be executed for 3 days more, and expires, unexecuted, after that"
+            "waits out the market's timelock (3 days), and can then be executed at any time until it is cancelled"
         );
     }
 }

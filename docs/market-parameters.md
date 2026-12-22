@@ -426,7 +426,7 @@ Key: `liquidation_delay`
 
 Key: `timelock`
 
-**What it controls.** The delay before one of the curator's changes takes effect, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. (The key is `timelock`. The app is renaming its label from "Timelock" to "Market timelock".)
+**What it controls.** The delay before one of the curator's changes takes effect, so holders and operators who disagree can leave first. A change can be executed once it is due, however long after: it does not expire, and stays until it is executed or cancelled. A change of the parameters is refused (`StaleParams`) if the parameters changed after it was proposed, so a later value is never overwritten by an older proposal. (The key is `timelock`. The app is renaming its label from "Timelock" to "Market timelock".)
 
 **Default.** 10 days (240 hours) / 3 hours / 10 minutes: a redemption, its justification and a holder's look, with a margin. Regtest's 10 minutes is below a redemption and its justification: regtest alone skips that rule, so demos stay short, and holders on regtest may not be able to exit before a change applies.
 

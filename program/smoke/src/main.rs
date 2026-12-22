@@ -232,7 +232,7 @@ async fn main() -> Result<()> {
 
     let me = *payer.value();
     // docs/timing.md's regtest column, with a deposit request that lapses after a few seconds and
-    // the payment's two confirmations. A change can be executed for one timelock after it matures.
+    // the payment's two confirmations.
     let mut params = MarketParams::with_regtest_defaults(1000);
     params.deposit_period = DEPOSIT_PERIOD;
     params.min_confirmations = 2;

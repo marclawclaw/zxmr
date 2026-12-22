@@ -13,17 +13,16 @@
 //! removed     the curator removed it: its approval is gone, its vault winds down (Exit::Removed)
 //! liquidated  its vault was liquidated (VaultStatus::Liquidated)
 //! closed      its vault was closed and the collateral taken back (VaultStatus::Closed)
-//! expired     an approval proposal passed its second timelock unexecuted and nothing else is left
 //! ```
 //!
 //! The program has no "rejected" or "pending registration" state, and a proposal cannot be refused by the
-//! operator; the curator's own `cancel_change` drops a proposal (an expired one too), `remove_operator`
+//! operator; the curator's own `cancel_change` drops a proposal, `remove_operator`
 //! removes at once. An approval is yes or no: what its vault may owe is the market's `max_per_operator`, the
 //! same for each, and the curator lowers that at once (`lower_max_per_operator`). An approval may be proposed before the operator
 //! registers a vault (`execute` inserts it whatever the vaults are), so a row may have no vault yet.
 //!
-//! A proposal is executable from `executable_at` and until `executable_at + timelock`, both included
-//! (`changes::pending`): before it, "proposed"; after it, "expired".
+//! A proposal is executable from `executable_at`, whenever after that: it does not expire, and stays until it
+//! is executed or cancelled (`changes::pending`): before it, "proposed"; from it, "ready".
 //!
 //! Every sentence is for the page to show as it is; the page decides nothing. Each row lists only the actions
 //! its operator can take now; what is not yet possible (an approval on the timelock) is said as the row's
@@ -52,7 +51,6 @@ pub enum Kind {
     Removed,
     Liquidated,
     Closed,
-    Expired,
 }
 
 impl Kind {
@@ -66,7 +64,6 @@ impl Kind {
             Kind::Removed => "removed",
             Kind::Liquidated => "liquidated",
             Kind::Closed => "closed",
-            Kind::Expired => "expired",
         }
     }
 
@@ -80,7 +77,6 @@ impl Kind {
             Kind::Removed => "Removed",
             Kind::Liquidated => "Liquidated",
             Kind::Closed => "Closed",
-            Kind::Expired => "Proposal expired",
         }
     }
 
@@ -91,7 +87,7 @@ impl Kind {
             Kind::Proposed => "proposed",
             Kind::Ready => "ready",
             Kind::Approved => "approved",
-            Kind::Leaving | Kind::Removed | Kind::Liquidated | Kind::Closed | Kind::Expired => "ended",
+            Kind::Leaving | Kind::Removed | Kind::Liquidated | Kind::Closed => "ended",
         }
     }
 
@@ -102,7 +98,7 @@ impl Kind {
             Kind::Approved => "",
             Kind::Leaving | Kind::Removed => "wait",
             Kind::Liquidated => "bad",
-            Kind::Closed | Kind::Expired => "info",
+            Kind::Closed => "info",
         }
     }
 }
@@ -122,10 +118,10 @@ const GROUPS: [(&str, &str, &str); 5] = [
     (
         "ready",
         "Ready to execute",
-        "The timelock has passed. Nothing executes these by itself: press Execute on each before it expires, or it has to be proposed again.",
+        "The timelock has passed. Nothing executes these by itself: press Execute on each. They stay until executed or cancelled.",
     ),
     ("approved", "Approved", "Their vaults take deposits, each up to its limit."),
-    ("ended", "Leaving, removed, liquidated or expired", "Kept short: open one to see what can still be done."),
+    ("ended", "Leaving, removed or liquidated", "Kept short: open one to see what can still be done."),
 ];
 
 /// How many rows of the last group show before "Show all".
@@ -218,9 +214,8 @@ pub fn build(records: &Records, market: &Market, env: &Env) -> Value {
         let mine: Vec<&Vault> = vaults.iter().copied().filter(|v| &v.operator == op).collect();
         let approves =
             |p: &&Pend| matches!(p.change, Change::ApproveOperator { operator, .. } if fmt::hex(operator) == *op);
-        let live = list.iter().filter(|p| p.state != State::Expired).find(approves);
-        let expired = list.iter().rfind(|p| p.state == State::Expired && approves(p));
-        if let Some(r) = row(records, market, env, op, &mine, live, expired) {
+        let live = list.iter().find(approves);
+        if let Some(r) = row(records, market, env, op, &mine, live) {
             rows.push(r);
         }
     }
@@ -251,8 +246,8 @@ pub fn build(records: &Records, market: &Market, env: &Env) -> Value {
 /// ```text
 /// { "key": hex, "operator": hex,                 // the account: what the instructions name, never shown
 ///   "name": "dune" | "Account 3eHk", "known": true, "address": base58, "short": "7VDm7Y…oain",
-///   "status": "waiting" | "proposed" | "ready" | "approved" | "leaving" | "removed" | "liquidated" | "closed" | "expired",
-///   "statusLabel": "Approval proposed", "statusText": "Approval proposed · executable in 7 min · expires in 3 days 7 min",
+///   "status": "waiting" | "proposed" | "ready" | "approved" | "leaving" | "removed" | "liquidated" | "closed",
+///   "statusLabel": "Approval proposed", "statusText": "Approval proposed · executable in 7 min",
 ///   "tone": "wait" | "ok" | "bad" | "info" | "",
 ///   "vault": 27 | null, "summary": "Vault 27 · 10,000 USDL collateral · Limit 150 XMR",
 ///   "change": 26 | null,                         // the approval on the timelock
@@ -267,7 +262,6 @@ fn row(
     op: &str,
     mine: &[&Vault],
     live: Option<&Pend>,
-    expired: Option<&Pend>,
 ) -> Option<(Kind, (i128, i128, i128), Value)> {
     let now = env.now;
     let active = mine.iter().copied().rev().find(|v| v.is_active());
@@ -284,7 +278,6 @@ fn row(
         (None, None, None) => match last.map(|v| &v.status) {
             Some(Status::Liquidated(_)) => Kind::Liquidated,
             Some(_) => Kind::Closed,
-            None if expired.is_some() => Kind::Expired,
             None => return None,
         },
     };
@@ -296,17 +289,14 @@ fn row(
 
     // ── Its time on the timelock, in words ──
     let timing = |p: &Pend| match p.state {
-        State::Waiting => format!("executable {} · expires {}", ahead(p.executable_at, now), ahead(p.expires_at, now)),
-        State::Due => format!("executable now · expires {}", ahead(p.expires_at, now)),
-        State::Expired => format!("expired {}", fmt::relative(p.expires_at, now)),
+        State::Waiting => format!("executable {}", ahead(p.executable_at, now)),
+        // (Only a replacement of the parameters is ever stale, never an approval.)
+        State::Due | State::Stale => "executable now".to_owned(),
     };
 
     // ── The status line ──
     let mut status_text = match kind {
-        Kind::Waiting => match expired {
-            Some(p) => format!("Waiting for approval · the last proposal {}", timing(p)),
-            None => "Waiting for approval".to_owned(),
-        },
+        Kind::Waiting => "Waiting for approval".to_owned(),
         Kind::Proposed | Kind::Ready => {
             let p = live.expect("a proposed row has its proposal");
             format!("{} · {}", if kind == Kind::Ready { "Ready to execute" } else { "Approval proposed" }, timing(p))
@@ -333,12 +323,8 @@ fn row(
         }
         Kind::Liquidated => "Its vault was liquidated".to_owned(),
         Kind::Closed => "Its vault is closed".to_owned(),
-        Kind::Expired => format!(
-            "The proposal {}: it can no longer be executed",
-            timing(expired.expect("an expired row has its proposal"))
-        ),
     };
-    if kind == Kind::Waiting && live.is_none() && expired.is_none() {
+    if kind == Kind::Waiting && live.is_none() {
         status_text = "Waiting for your approval".to_owned();
     }
     let tone = match (kind, &info) {
@@ -365,7 +351,7 @@ fn row(
     if let (Some(_), Some(v)) = (approval, active) {
         parts.push(format!("Owes {} XMR", fmt::xmr(v.owed(), 2)));
     }
-    if matches!(kind, Kind::Waiting | Kind::Expired) {
+    if kind == Kind::Waiting {
         parts.extend(covers_text(active, market, env));
     }
 
@@ -404,12 +390,9 @@ fn row(
     if let Some(e) = active.and_then(|v| v.exit.as_ref()) {
         facts.push(json!({ "label": "Deadline", "value": fmt::when_within(e.deadline, now) }));
     }
-    for (what, p) in [("Proposal", live), ("Last proposal", expired.filter(|_| live.is_none()))] {
-        if let Some(p) = p {
-            facts.push(json!({ "label": what, "value": format!("change #{}", p.id) }));
-            facts.push(json!({ "label": "Executable from", "value": fmt::when_within(p.executable_at, now) }));
-            facts.push(json!({ "label": "Expires", "value": fmt::when_within(p.expires_at, now) }));
-        }
+    if let Some(p) = live {
+        facts.push(json!({ "label": "Proposal", "value": format!("change #{}", p.id) }));
+        facts.push(json!({ "label": "Executable from", "value": fmt::when_within(p.executable_at, now) }));
     }
 
     let timelock = fmt::duration(market.params.timelock);
@@ -417,15 +400,14 @@ fn row(
         Kind::Waiting => format!("It registered a vault and locked its collateral. The vault takes no deposit until you approve it. Approving waits out the market's timelock ({timelock}); the operator may still close its vault and take its collateral back until then."),
         Kind::Proposed => {
             let p = live.expect("a proposed row has its proposal");
-            format!("You proposed this approval. It waits out the timelock ({timelock}). Nothing executes it by itself: come back and press Execute from {}, and before {}. An approval that expires has to be proposed again. You may cancel it until then.", fmt::when_text(p.executable_at), fmt::when_text(p.expires_at))
+            format!("You proposed this approval. It waits out the timelock ({timelock}). Nothing executes it by itself: come back and press Execute from {}, whenever you like after that. You may cancel it until it is executed.", fmt::when_text(p.executable_at))
         }
-        Kind::Ready => "The timelock has passed. Nothing executes the approval by itself: press Execute before it expires (below), then the vault takes deposits up to the limit. If it expires, propose the approval again.".to_owned(),
+        Kind::Ready => "The timelock has passed. Nothing executes the approval by itself: press Execute (below), then the vault takes deposits up to the limit. It stays until you execute or cancel it.".to_owned(),
         Kind::Approved => "Its vault takes deposits up to its limit. Lowering the limit, and removing the operator, apply at once.".to_owned(),
         Kind::Leaving => "The operator announced it is leaving: its vault takes no new deposits and must owe nothing by its deadline, or it is liquidated.".to_owned(),
         Kind::Removed => "You removed this operator: its approval is gone, its vault takes no new deposits and must owe nothing by its deadline, or it is liquidated.".to_owned(),
         Kind::Liquidated => "Its vault was liquidated: nothing is left to do for it. To take deposits again it needs a new approval.".to_owned(),
         Kind::Closed => "The operator closed its vault and took its collateral back. It may register another; that vault then waits here for your approval.".to_owned(),
-        Kind::Expired => "An approval proposed for it was not executed before it expired. Propose it again to approve it.".to_owned(),
     };
 
     // ── Its actions: only those it can take now ──
@@ -436,15 +418,15 @@ fn row(
     };
     let operator_arg = json!({ "operator": op });
 
-    // Approving an operator whose vault waits (or whose proposal expired): one button, no input. It sends no
+    // Approving an operator whose vault waits: one button, no input. It sends no
     // cap: an approval is yes or no, and the market's cap per operator is the limit.
-    if matches!(kind, Kind::Waiting | Kind::Expired) {
+    if kind == Kind::Waiting {
         let covers = covers_text(active, market, env).map(|c| format!(" {c}.")).unwrap_or_default();
         actions.push(act(
             "approve",
-            if kind == Kind::Waiting { "Approve" } else { "Approve again" },
+            "Approve",
             format!("Approve {name}"),
-            format!("The approval waits out the market's timelock ({timelock}); then you press Execute (anyone may, nothing does it by itself), and the vault takes deposits up to the limit. If you do not before it expires, it is proposed again.{covers}"),
+            format!("The approval waits out the market's timelock ({timelock}); then you press Execute (anyone may, nothing does it by itself), and the vault takes deposits up to the limit.{covers}"),
             "approve",
             operator_arg.clone(),
         ));
@@ -457,7 +439,7 @@ fn row(
                 "execute",
                 execute_label,
                 format!("Execute the {what} of {name}"),
-                format!("Anyone may execute it, until {}. Nothing does it by itself: after that it has to be proposed again.", fmt::when_text(p.expires_at)),
+                "Anyone may execute it, whenever you like: it does not expire. Nothing does it by itself.".to_owned(),
                 "execute",
                 json!({ "id": p.id }),
             ));
@@ -531,9 +513,7 @@ fn row(
         Kind::Leaving | Kind::Removed => {
             (0, active.and_then(|v| v.exit.as_ref()).map_or(0, |e| i128::from(e.deadline)), 0)
         }
-        Kind::Liquidated | Kind::Closed | Kind::Expired => {
-            (1, -last.map_or(0, |v| i128::from(v.id)), -expired.map_or(0, |p| i128::from(p.executable_at)))
-        }
+        Kind::Liquidated | Kind::Closed => (1, -last.map_or(0, |v| i128::from(v.id)), 0),
     };
 
     let known = env.knows(op);
@@ -630,7 +610,7 @@ mod tests {
                 "Approval proposed",
                 "Ready to execute",
                 "Approved",
-                "Leaving, removed, liquidated or expired"
+                "Leaving, removed or liquidated"
             ]
         );
         // reed registered a vault and nothing proposes its approval; dune's is executable (change 26);
@@ -657,13 +637,13 @@ mod tests {
         assert_eq!(dune["vault"], 27);
         assert_eq!(dune["change"], 26);
         assert_eq!(dune["status"], "ready");
-        // Executable since 10 min; it expires a timelock (3 days) after that.
-        assert_eq!(dune["statusText"], "Ready to execute · executable now · expires in 2 days 23 h");
+        // Executable since 10 min, and it stays so: nothing of an expiry.
+        assert_eq!(dune["statusText"], "Ready to execute · executable now");
         assert_eq!(dune["summary"], "Vault 27 · 10,000 USDL collateral");
         // An account with no vault yet: the change is executable in 2 days (the fixture: 2026-12-14 10:00).
         let quarry = row_of(&l, QUARRY);
         assert_eq!(quarry["vault"], Value::Null);
-        assert_eq!(quarry["statusText"], "Approval proposed · executable in 2 days · expires in 5 days");
+        assert_eq!(quarry["statusText"], "Approval proposed · executable in 2 days");
         assert_eq!(quarry["summary"], "No vault yet");
         let reed = row_of(&l, REED);
         assert_eq!(reed["statusText"], "Waiting for your approval");
@@ -746,7 +726,7 @@ mod tests {
         assert_eq!(action(quarry, "cancel")["action"], "cancel");
         assert_eq!(action(quarry, "cancel")["args"], json!({ "id": 23 }));
         let facts = quarry["facts"].to_string();
-        assert!(facts.contains("Executable from") && facts.contains("Expires"), "{facts}");
+        assert!(facts.contains("Executable from") && !facts.contains("Expires"), "{facts}");
         assert!(facts.contains("2026-12-14 10:00 UTC"), "{facts}");
     }
 
@@ -759,7 +739,7 @@ mod tests {
         assert_eq!(action(dune, "execute")["args"], json!({ "id": 26 }));
     }
 
-    /// The edges of the timelock: executable from `executable_at`, and until `executable_at + timelock`.
+    /// The edges of the timelock: executable from `executable_at`, and for ever after (it does not expire).
     #[test]
     fn the_timelock_edges() {
         let timelock = 259_200_000u64;
@@ -782,35 +762,26 @@ mod tests {
             assert_eq!(status(&l), "ready", "{now}");
             assert_eq!(keys(row_of(&l, DUNE)), ["execute", "cancel"]);
         }
-        // At the last moment it can be executed: still ready, and it says it expires now.
-        let l = at(executable, executable + timelock);
-        assert_eq!(status(&l), "ready");
-        assert!(row_of(&l, DUNE)["statusText"].as_str().unwrap().ends_with("expires in 0 s"));
-        assert_eq!(keys(row_of(&l, DUNE)), ["execute", "cancel"]);
-        // One millisecond later: expired. Nothing can execute it; its vault waits for a new approval.
-        let l = at(executable, executable + timelock + 1);
-        let dune = row_of(&l, DUNE);
-        assert_eq!(dune["status"], "waiting");
-        assert_eq!(dune["change"], Value::Null);
-        assert!(dune["statusText"]
-            .as_str()
-            .unwrap()
-            .starts_with("Waiting for approval · the last proposal expired 0 s ago"));
-        assert_eq!(keys(dune), ["approve"]);
+        // A timelock after it, and a thousand: still ready, with the same buttons. Nothing expires.
+        for later in [timelock, timelock + 1, 1000 * timelock] {
+            let l = at(executable, executable + later);
+            let dune = row_of(&l, DUNE);
+            assert_eq!(status(&l), "ready", "{later}");
+            assert_eq!(dune["change"], 26);
+            assert_eq!(dune["statusText"], "Ready to execute · executable now");
+            assert_eq!(keys(dune), ["execute", "cancel"]);
+        }
     }
 
     #[test]
-    fn a_proposal_that_expired_for_an_account_with_no_vault_is_in_the_last_group() {
+    fn a_proposal_for_an_account_with_no_vault_stays_proposed_however_late() {
         let mut f = fixture();
-        f["now"] = (1_797_242_400_000u64 + 259_200_000 + 60_000).into();
+        f["now"] = (1_797_242_400_000u64 + 1000 * 259_200_000).into();
         let l = list_of(&f);
         let quarry = row_of(&l, QUARRY);
-        assert_eq!(quarry["status"], "expired");
-        assert!(ops(group(&l, "ended")).contains(&QUARRY));
-        assert!(quarry["statusText"].as_str().unwrap().starts_with("The proposal expired 1 min ago"));
-        // Approving it again is offered, with nothing to send but the operator.
-        assert_eq!(keys(quarry), ["approve"]);
-        assert_eq!(action(quarry, "approve")["args"], json!({ "operator": QUARRY }));
+        assert_eq!(quarry["status"], "ready");
+        assert!(!ops(group(&l, "ended")).contains(&QUARRY));
+        assert_eq!(keys(quarry), ["execute", "cancel"]);
         assert_eq!(quarry["summary"], "No vault yet");
     }
 

@@ -146,7 +146,7 @@ fn an_approval_proposed_before_does_not_undo_a_removal() {
 
 /// A curator cannot grow its market's record until no instruction fits.
 #[test]
-fn pending_changes_are_bounded_and_expired_ones_dropped() {
+fn pending_changes_are_bounded_and_never_dropped_but_by_the_curator() {
     let mut w = World::new();
     let market = w.market;
     let propose = |w: &mut World, i: usize| {
@@ -157,9 +157,14 @@ fn pending_changes_are_bounded_and_expired_ones_dropped() {
         propose(&mut w, i).unwrap();
     }
     assert_eq!(propose(&mut w, 50), Err(Error::TooManyChanges));
-    w.advance(2 * w.params().timelock + 1);
+    // They do not expire, so time does not make room: the curator does, by cancelling one.
+    w.advance(1000 * w.params().timelock);
+    assert_eq!(propose(&mut w, 50), Err(Error::TooManyChanges));
+    assert_eq!(w.bridge.market(market).unwrap().pending.len(), MAX_PENDING_CHANGES);
+    let first = *w.bridge.market(market).unwrap().pending.keys().next().unwrap();
+    w.run(CURATOR, |b, ctx, _| b.cancel_change(ctx, market, first)).unwrap();
     propose(&mut w, 50).unwrap();
-    assert_eq!(w.bridge.market(market).unwrap().pending.len(), 1);
+    assert_eq!(w.bridge.market(market).unwrap().pending.len(), MAX_PENDING_CHANGES);
 }
 
 /// An approval is for the operator, whatever vault it has when it applies:

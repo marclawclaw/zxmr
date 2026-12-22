@@ -134,7 +134,7 @@ fn the_market_caps_what_each_operator_may_back() {
 }
 
 #[test]
-fn the_curator_lowers_the_cap_at_once_and_a_stale_proposal_does_not_raise_it() {
+fn the_curator_lowers_the_cap_at_once_and_an_older_proposal_does_not_raise_it_back() {
     let mut w = World::new();
     let (market, vault) = (w.market, w.vault);
     let lower = |w: &mut World, who, max| w.run(who, |b, ctx, _| b.lower_max_per_operator(ctx, market, max));
@@ -158,15 +158,13 @@ fn the_curator_lowers_the_cap_at_once_and_a_stale_proposal_does_not_raise_it() {
     lower(&mut w, CURATOR, 3 * XMR).unwrap();
     assert_eq!(w.params().max_per_operator, 3 * XMR);
     assert_eq!(ask(&mut w, 3 * XMR + 1), Err(Error::OverCap));
-    // The pending replacements cannot raise it: the higher is cut to the new cap, the lower stays.
-    let cap_of = |w: &World, id| match &w.bridge.market(market).unwrap().pending[&id].change {
-        Change::SetParams(p) => p.max_per_operator,
-        _ => unreachable!(),
-    };
-    assert_eq!((cap_of(&w, stale), cap_of(&w, lower_one)), (3 * XMR, XMR));
+    // The pending replacements were made before: both are stale, the lower one too, not only the one
+    // that would raise the cap. Neither is applied, now or later.
     w.advance(w.params().timelock);
-    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, stale)).unwrap();
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, stale)), Err(Error::StaleParams));
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, lower_one)), Err(Error::StaleParams));
     assert_eq!(w.params().max_per_operator, 3 * XMR);
+    w.run(CURATOR, |b, ctx, _| b.cancel_change(ctx, market, stale)).unwrap();
     // Raising it again is still the timelock's.
     w.set_max_per_operator(5 * XMR);
     assert_eq!(w.params().max_per_operator, 5 * XMR);

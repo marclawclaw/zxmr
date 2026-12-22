@@ -10,7 +10,7 @@ import "Zxmr.js" as Z
 // Curate · Operators: one list of the market's operators, grouped by where each stands (an operator
 // registers a vault first, then the curator approves it), with the actions possible for each
 // (OperatorsList). Approving waits out the market's timelock; after it, the curator presses
-// Execute, and before it expires one timelock later: nothing executes it by itself. Removing an
+// Execute, whenever after that: nothing executes it by itself, and it does not expire. Removing an
 // operator applies at once, and each action says so before it is sent. An account that has not
 // registered a vault may be approved first: a quiet link under the list.
 CuratePage {
@@ -19,7 +19,7 @@ CuratePage {
     readonly property alias list: operators
 
     title: qsTr("Operators")
-    subtitle: market ? (canAct ? qsTr("%1: operators register a vault first, then you approve them. An approval waits out the %2 timelock; then press Execute before it expires, %2 after that. Nothing executes it by itself.")
+    subtitle: market ? (canAct ? qsTr("%1: operators register a vault first, then you approve them. An approval waits out the %2 timelock; then press Execute. Nothing executes it by itself, and it does not expire.")
                                    .arg(marketName).arg(Z.duration(market.params.timelock))
                              : qsTr("%1: its operators and their vaults, as the market holds them.").arg(marketName))
                      : qsTr("The operators of the markets on this bridge.")

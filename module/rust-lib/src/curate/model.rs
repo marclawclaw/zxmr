@@ -157,6 +157,10 @@ impl Change {
 pub struct Pending {
     pub change: Change,
     pub executable_at: u64,
+    /// The market's `params_version` when it was proposed: a replacement of the parameters executes only
+    /// while it is still the market's.
+    #[serde(default, deserialize_with = "u64_any")]
+    pub params_version: u64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -166,6 +170,9 @@ pub struct Market {
     #[serde(deserialize_with = "hex_lower")]
     pub curator: String,
     pub params: MarketParams,
+    /// How many times the parameters changed since the market opened.
+    #[serde(default, deserialize_with = "u64_any")]
+    pub params_version: u64,
     pub collaterals: Vec<Collateral>,
     pub stake_index: usize,
     #[serde(deserialize_with = "u128_any")]

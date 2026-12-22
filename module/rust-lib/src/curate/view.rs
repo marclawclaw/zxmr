@@ -22,26 +22,26 @@ use super::params;
 ///                          "lowerNow": { "action": "lower_max", "label": "Lower it now",
 ///                                        "reason": "" | "It is at the least it may be, …" },
 ///                          "pending": "" } },         // or the row's pending line:
-///                         //  "Pending: 1%, due now. Anyone may execute it until <when>."
+///                         //  "Pending: 1%, due now. Anyone may execute it."
 ///                         //  "Pending: 1%, effective in 3 days (<when>)."
-///                         // (the last non-expired SetParams that would change it)
+///                         // (the first SetParams to execute that would change it, not a stale one)
 ///   // the market's changes on the timelock, soonest first (then by id), all kinds,
-///   // expired ones included (a card lists the kinds it shows):
+///   // stale ones included (a card lists the kinds it shows); a change does not expire:
 ///   "pending": [ { "id": 22, "kind": "SetParams" | "ApproveOperator" | "ListCollateral"
 ///                                   | "SetFeed" | "SetMinCollateral" | "Unstake",
-///                  "state": "waiting" | "due" | "expired",
-///                  "executableAt": ms, "expiresAt": ms,
+///                  "state": "waiting" | "due" | "stale",   // stale: a replacement of the parameters made before they changed
+///                  "executableAt": ms,
 ///                  "line": "Approve North · abcd…wxyz",
-///                  "timing": "Effective in 3 days (<when>); expires <when> if nobody executes it."
-///                          | "Due now: anyone may execute it until <when>."
-///                          | "Expired 2 h ago: it can no longer be executed; cancelling clears it.",
+///                  "timing": "Effective in 3 days (<when>)."
+///                          | "Due now: anyone may execute it."
+///                          | "Out of date: the market's parameters changed after it was proposed; cancel it.",
 ///                  "executeReason": "" (executable) | "Not due yet: it can be executed from …"
-///                                   | "It expired …: it can no longer be executed.",
+///                                   | "Out of date: …: the program refuses it.",
 ///                  // ApproveOperator only:
 ///                  "operator": hex, "rowText": "Pending: due now." | "Pending: effective in 3 days (<when>).",
 ///                  // SetFeed only:
 ///                  "feedIndex": 1, "feedText": "Pending: price feed 9e1a…5413, due now." | "…, effective …." } ],
-///   // the last non-expired SetFeed's text, by collateral index (a collateral row's pending text):
+///   // the last SetFeed's text, by collateral index (a collateral row's pending text):
 ///   "feedPending": { "1": "Pending: price feed 9e1a…5413, effective …." },
 ///   // the same for the least collateral a vault registers with (SetMinCollateral):
 ///   "minimum": { "0": { "text": "1,000 USDL", "pending": "" | "Pending: 2,000 USDL, effective …." } },
@@ -101,7 +101,7 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
     // The timelock's changes.
     let pending: Vec<Value> = list.iter().map(|p| pending_json(market, p, env)).collect();
     let mut feed_pending = Map::new();
-    for p in list.iter().filter(|p| p.state != State::Expired) {
+    for p in &list {
         if let Change::SetFeed { index, feed, .. } = p.change {
             feed_pending.insert(index.to_string(), json!(feed_text(feed, p, now)));
         }
@@ -114,7 +114,6 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
         let meta = env.token_meta(&c.spec.token);
         let pending = list
             .iter()
-            .filter(|p| p.state != State::Expired)
             .filter_map(|p| match p.change {
                 Change::SetMinCollateral { index: i, amount } if *i == index => Some((p, *amount)),
                 _ => None,
@@ -185,55 +184,52 @@ fn feed_text(feed: &str, p: &Pend, now: u64) -> String {
     format!("Pending: price feed {}, {}.", fmt::short(feed, 4), due_or_effective(p, now))
 }
 
-/// The row's pending line of a parameter: the last (to execute) non-expired
-/// SetParams that would give it another value than it has, or "".
+/// The row's pending line of a parameter: the first (to execute) SetParams, not a
+/// stale one, that would give it another value than it has, or "".
 fn pending_param(market: &Market, list: &[Pend], f: &params::Field, env: &Env) -> String {
     let mut found = None;
-    for p in list.iter().filter(|p| p.state != State::Expired) {
+    for p in list.iter().filter(|p| p.state != State::Stale) {
         if let Change::SetParams(next) = p.change {
             if params::get(next, f.key) != params::get(&market.params, f.key) {
                 found = Some((p, next));
+                break;
             }
         }
     }
     match found {
         None => String::new(),
-        Some((p, next)) if p.state == State::Due => format!(
-            "Pending: {}, due now. Anyone may execute it until {}.",
-            params::text(f, next),
-            fmt::when_text(p.expires_at)
-        ),
+        Some((p, next)) if p.state == State::Due => {
+            format!("Pending: {}, due now. Anyone may execute it.", params::text(f, next))
+        }
         Some((p, next)) => {
             format!("Pending: {}, effective {}.", params::text(f, next), fmt::when_within(p.executable_at, env.now))
         }
     }
 }
 
+/// What a stale replacement of the parameters says of itself: it was made before they last changed (another
+/// replacement was executed, or the stake minimum was raised or the cap per operator lowered at once), so the
+/// program refuses it (`StaleParams`): it would undo a newer value.
+pub const STALE_TIMING: &str = "Out of date: the market's parameters changed after it was proposed. It can no longer be executed: cancel it, and propose it again if you still want it.";
+pub const STALE_REASON: &str = "Out of date: the market's parameters changed after it was proposed, so the program refuses it. Cancel it and propose it again.";
+
 fn pending_json(market: &Market, p: &Pend, env: &Env) -> Value {
     let now = env.now;
     let timing = match p.state {
-        State::Waiting => format!(
-            "Effective {}; expires {} if nobody executes it.",
-            fmt::when_within(p.executable_at, now),
-            fmt::when_text(p.expires_at)
-        ),
-        State::Due => format!("Due now: anyone may execute it until {}.", fmt::when_text(p.expires_at)),
-        State::Expired => {
-            format!("Expired {}: it can no longer be executed; cancelling clears it.", fmt::relative(p.expires_at, now))
-        }
+        State::Waiting => format!("Effective {}.", fmt::when_within(p.executable_at, now)),
+        State::Due => "Due now: anyone may execute it.".to_owned(),
+        State::Stale => STALE_TIMING.to_owned(),
     };
     let execute_reason = match p.state {
         State::Waiting => {
             format!("Not due yet: it can be executed from {}.", fmt::when_within(p.executable_at, now))
         }
-        State::Expired => {
-            format!("It expired {}: it can no longer be executed.", fmt::relative(p.expires_at, now))
-        }
+        State::Stale => STALE_REASON.to_owned(),
         State::Due => String::new(),
     };
     let mut o = json!({
         "id": p.id, "kind": p.kind(), "state": p.state.as_str(),
-        "executableAt": p.executable_at, "expiresAt": p.expires_at,
+        "executableAt": p.executable_at,
         "line": changes::change_line(market, p, env),
         "timing": timing, "executeReason": execute_reason,
     });

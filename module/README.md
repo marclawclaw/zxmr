@@ -225,7 +225,7 @@ their strings on the configured network. `u64`s stay numbers.
   own, stagenet, testnet and regtest are shorter, see the README's table), each time typed
   in the unit of its value, minutes under an hour; only the form's start,
   `MarketParams::with_defaults` is the program's and unchanged; a change that is
-  due expires one further timelock later, which the wizard says; the wizard's
+  due stays until it is executed or cancelled (it does not expire), which the wizard says; the wizard's
   steps and which parameters each asks are the module's too, `wizardStepDefs`,
   with a link to each parameter's page, `docs/market-parameters.md#<key>`),
   `curate_view(market, env)` (a market's parameters, pending changes, health,

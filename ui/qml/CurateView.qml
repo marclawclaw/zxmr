@@ -12,7 +12,7 @@ import "Zxmr.js" as Z
 // approval, an operator's removal, executing a change that is due, a duty on a
 // vault), for that account only, each with a confirmation that shows what is
 // sent. Nothing is sent by itself: a change on the timelock is executed by a
-// click, from when it is due and before it expires.
+// click, from when it is due, however long after (it does not expire).
 Item {
     id: root
 
