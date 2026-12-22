@@ -989,12 +989,16 @@ logic it runs.
   `justification_period`, `handover_period`, `removal_notice`) plus about two
   days (`EVIDENCE_MARGIN_BLOCKS`) within the source's header retention, about
   30 days (`PeriodsOutlastEvidence`).
-* **Price:** each collateral listing names a feed, an `OraclePriceAccount`
-  (RFP-019) of XMR in that token, by account and owning program; the bridge
-  reads it, with its base, quote and age checked, at every use
-  ([docs/oracle-feeds.md](docs/oracle-feeds.md)). The
-  [`twap_oracle`](https://github.com/logos-blockchain/lez-programs) program is
-  a candidate source for the collateral leg of tokens traded on LEZ.
+* **Price:** each collateral listing names a feed of XMR in that token, by
+  account and owning program, which follows LEZ's oracle standard
+  (lez-programs' `twap_oracle_core`: `OraclePrice`, `ReadPrice`, `PriceReply`);
+  the bridge asks it with `ReadPrice` and takes the reply of that actor only,
+  with its base, quote and age checked, at every use
+  ([docs/oracle-feeds.md](docs/oracle-feeds.md)). A
+  [`twap_oracle`](https://github.com/logos-blockchain/lez-programs) price
+  account can be named, if it prices XMR itself; one over a pool of the
+  market's zXMR would be circular and is refused. It is a candidate source for
+  the collateral leg of tokens traded on LEZ.
 
 ### Tested against real wallets
 

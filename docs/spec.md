@@ -431,7 +431,7 @@ The rule does not protect against LEZ censorship ([Assumptions](#assumptions) 6)
 ## Prices
 
 A market lists each collateral token with a price feed: `feed` (an account), `feed_program` (the program that owns it), and the ratios.
-The feed account holds a price account in RFP-019's `OraclePriceAccount` format (borsh):
+A feed follows LEZ's oracle standard (lez-programs' `twap_oracle_core` at `90d121c`; [oracle-feeds.md](oracle-feeds.md)): the bridge sends the feed's actor `ReadPrice` and the actor replies with a `PriceReply` holding an `OraclePrice` (borsh). The feed's account holds it as `OracleState::Price(OraclePrice)`, a tag byte 2 and then the same bytes, which a client reads to dry-run:
 
 | Field | Type | Profile for zXMR |
 | --- | --- | --- |
@@ -442,7 +442,7 @@ The feed account holds a price account in RFP-019's `OraclePriceAccount` format 
 | `source_id` | 32 bytes | Who produced it; not interpreted by the bridge |
 | `confidence_interval` | `u128` | Half-width of the band, same unit as `price`; **not read by the bridge** |
 
-Bytes after these fields are ignored, so the format may grow at its end.
+A client's reader ignores bytes after these fields; the bridge's program decodes the reply strictly.
 
 **Units.** `price / 2^64` is collateral raw units per piconero.
 The bridge computes with collateral units per XMR:
@@ -454,13 +454,13 @@ p = ⌊ price · 10^12 / 2^64 ⌋          (256-bit intermediate; p MUST be > 0,
 The inverse used by feed writers is `price_of(p) = ⌈ p · 2^64 / 10^12 ⌉`, which rounds up so that `⌊price_of(p) · 10^12 / 2^64⌋ = p`.
 Test vector: 3 tokens of 8 decimals per XMR is `p = 300,000,000` and `price = 5,534,023,222,112,866`. One collateral unit per piconero is `p = 10^12` and `price = 2^64`.
 
-**Pinning.** The bridge reads the feed only if the copy it is given was checked by the pinned program: on LEZ the message carries a copy of the feed account,
-and the bridge's root sends the account's actor, under `feed_program`, an `Expect` of exactly those bytes in the same transaction; a forged copy, or a copy held by another program, fails the transaction.
-The curator's choice of feed (account and program) is the trust decision.
+**Pinning.** The bridge takes the price only from the reply of the actor the market pins. A message that uses a price names the feeds its run read (the client's dry run finds them);
+the bridge's root keeps the message and who it asked, sends each such actor `ReadPrice`, and sends itself `Resume`. Each `PriceReply` is accepted only from the actor asked, once, and `Resume` runs the message on the replies and fails if a feed did not reply.
+The run looks the price up by the market's `(feed_program, feed)` only, so a reply from any other actor prices nothing, and no copy of a feed that a client brings is read.
+The curator's choice of feed (account and program) is the trust decision. A market may name any program's feed that answers `ReadPrice` in this shape, a `twap_oracle` price account for one, if it prices XMR (`XMR_ASSET_ID`) in the listed token per piconero; `SetFeed` only changes the account and the program.
 
 **Checks at every read.** `base_asset` and `quote_asset` as above (`WrongFeed`); a price that is not zero (`NoPrice`);
-and the observation's age within `max_price_age` of LEZ time in **either direction**:
-`now - timestamp > max_price_age` or `timestamp - now > max_price_age` is `StalePrice`.
+and the observation's time: `now - timestamp > max_price_age` is `StalePrice`, and so is a timestamp after `now` by more than `PRICE_CLOCK_SKEW` (120 s, the program's `MAX_CLOCK_SKEW`: the sender's `now` may trail the block's by that much).
 
 **Which operations need a fresh price, and which do not.**
 
@@ -1235,7 +1235,7 @@ the bridge still checks inclusion, that the address is the vault's, that the mes
 
 - **Claims.** An actor reads only its own state, so a message carries, for each record it uses, its stored key and value. The root runs the instruction on those records, refuses if the run used a record not claimed
   or changed one not claimed, and sends each claimed record an `Apply` that checks the claim and stores the new value. A false claim fails the transaction.
-  The same holds for the attestation's state and the price feeds read (`Expect` messages): a forged copy, or a copy of another program's account, fails.
+  The same holds for the attestation's state (an `Expect` message): a forged copy, or a copy of another program's account, fails. A price is not a claim: it is the reply of the market's feed to `ReadPrice` (see [Prices](#prices)).
 - **Signers.** `caller` MUST sign, and its actor under this program MUST be declared as a signer. The effects of an instruction take tokens **only** from `caller`; the program refuses otherwise.
 - **Time.** The sender puts `now` in the message; the transaction is valid only in blocks stamped in `[now, now + 120 s)`.
 
@@ -1261,9 +1261,9 @@ The manual feed program holds price accounts whose prices their poster types in.
 | `Create { creator, base, quote }` | `creator`, who signs | Registers a feed of `base` in `quote` for `creator` (one per creator, base and quote), at the account derived from `SHA-256("zxmr/feed/v1" ‖ creator ‖ base ‖ quote)` |
 | `Init { creator, base, quote }` | the feed program's root only | Starts the feed's account with price zero and `source_id = creator` |
 | `Post { poster, now, price, confidence }` | `poster`, who is the feed's `source_id` and signs | Sets `price` (Q64.64, MUST be above zero), `timestamp = now` (MUST NOT be older than the one held), `confidence_interval`; valid in `[now, now + 120 s)` |
-| `Expect { data }` | another program, in the same transaction | Fails unless the account holds exactly `data`. Changes nothing. This is how the bridge's read is checked |
+| `ReadPrice` (the standard's 8 bytes) | any program, in the same transaction | Replies with `PriceReply { price }` to the sender, as `twap_oracle` does. Changes nothing. This is how the bridge reads it |
 
-The price is one person's word. A market that holds anything of value MUST name a real feed (a TWAP, a signed-package adaptor, or a composition of them) that writes the same account format.
+The price is one person's word. A market that holds anything of value MUST name a real feed (a TWAP, a signed-package adaptor, or a composition of them) that answers `ReadPrice` with the same price.
 
 ## Value Flows
 
@@ -1611,8 +1611,8 @@ The 46 instructions of `zxmr_core::Instruction`, with their sender and where the
 | `RedeemLiquidated` | any holder | Liquidation |
 | `SweepLiquidated` | anyone | Liquidation |
 
-Program messages (6): `Initialize`, `Execute`, `ProveChecks`, `ExecuteChecked`, `CreateToken`, `Apply` ([The LEZ binding](#the-lez-binding)).
-Price-feed program messages (4, testnet only): `Create`, `Init`, `Post`, `Expect`.
+Program messages (7): `Initialize`, `Execute`, `CreateToken`, `Apply`, `ProveChecks`, `ExecuteChecked`, `Resume` ([The LEZ binding](#the-lez-binding)), and the replies of price feeds.
+Price-feed program messages (3, testnet only): `Create`, `Init`, `Post`; it answers the standard `ReadPrice`.
 
 State machines specified (10, each in a diagram and in [State Machines](#state-machines)): the change, the vault, the flag, the liquidation, the deposit, the redemption, the handover, the challenge, the registered output and the justification in progress.
 

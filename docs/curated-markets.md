@@ -96,10 +96,10 @@ Market {
   collateral that does not fall with LEZ lists a token (a stablecoin, for
   instance) beside it, and each operator picks.
 * **Price feeds.** The curator names each token's price feed when adding it:
-  a price account in RFP-019's `OraclePriceAccount` format
-  ([oracle-feeds.md](oracle-feeds.md)), by its account and the program that
-  owns it (`CollateralSpec.feed`, `feed_program`). The bridge reads it at
-  every use of the price and checks it: base XMR (`XMR_ASSET_ID`), quote the
+  a feed that follows LEZ's oracle standard (`OraclePrice`, read with `ReadPrice`;
+  [oracle-feeds.md](oracle-feeds.md)), by its account and the program that
+  owns it (`CollateralSpec.feed`, `feed_program`). The bridge asks it at
+  every use of the price, takes the reply of that actor only, and checks it: base XMR (`XMR_ASSET_ID`), quote the
   listed token (by id: the definition account, or `[0; 32]` for the native
   token; never by symbol), a price, and a timestamp within the market's
   `max_price_age` of the clock. A feed is not part of a market: it exists
@@ -601,7 +601,7 @@ liquidation into a theft liquidation, with no cap.
 
 * **Price feeds on LEZ.** The only oracle program today derives prices from LEZ
   AMM pools; there is no feed for XMR. Each collateral token needs one, in
-  the `OraclePriceAccount` format the bridge reads (a composer of XMR/USD and
+  LEZ's standard price shape, answered to `ReadPrice` (a composer of XMR/USD and
   the token's USD price, for instance: [oracle-feeds.md](oracle-feeds.md)).
   (For a testnet, this repository's manual feed posts a typed-in price; it
   is not an answer to this.)
