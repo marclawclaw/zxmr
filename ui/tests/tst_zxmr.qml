@@ -1994,8 +1994,7 @@ Item {
                 ["right margin", { x: page.width - 4, y: 400 }],
                 ["above the first card", { x: page.width / 2, y: 6 }],
                 ["in a card", at(tips, tips.width / 2, tips.height - 4)],
-                ["in the gap between cards", at(tips, tips.width / 2, tips.height + 3)],
-                ["in the headers card, above the list", at(cards, 30, 30)]
+                ["in the gap between cards", at(tips, tips.width / 2, tips.height + 3)]
             ]
             for (const [name, p] of spots) {
                 flick.contentY = 0
@@ -2003,6 +2002,13 @@ Item {
                 mouseWheel(page, p.x, p.y, 0, -240)
                 tryVerify(() => flick.contentY > 0, 1000, name + ": the page did not scroll")
             }
+            // In the headers card, above the list (the last card: the page is scrolled to bring it into view).
+            flick.contentY = Math.max(0, Math.min(cards.mapToItem(flick.contentItem, 0, 0).y - 100, flick.contentHeight - flick.height - 150))
+            wait(20)
+            const inCard = at(cards, 30, 30)
+            const start = flick.contentY
+            mouseWheel(page, inCard.x, inCard.y, 0, -240)
+            tryVerify(() => flick.contentY > start, 1000, "in the headers card, above the list: the page did not scroll")
             // Over the list, from its top: the list scrolls first, the page stays.
             // The page a little above its end, the list well in view.
             flick.contentY = Math.max(0, Math.min(table.mapToItem(flick.contentItem, 0, 0).y - 100, flick.contentHeight - flick.height - 150))
@@ -2018,6 +2024,131 @@ Item {
             wait(20)
             mouseWheel(page, over.x, over.y, 0, -240)
             tryVerify(() => flick.contentY > before, 1000, "the page did not scroll at the list's end")
+        }
+
+        // The words a cell of the table shows, as wide as the cell sets them.
+        Component { id: probeComponent; Text { font.family: Theme.typography.publicSans; font.pixelSize: Theme.typography.primaryText } }
+        function widthOf(text, mono, size, weight) {
+            const t = createTemporaryObject(probeComponent, top, { text: text })
+            if (mono) t.font.family = Theme.typography.mono
+            if (size) t.font.pixelSize = size
+            if (weight) t.font.weight = weight
+            return t.implicitWidth
+        }
+
+        // The table is as wide as its columns (their widest words and a little padding), never wider than the
+        // page, in the middle of its card; Follow and the hints stand on its left edge. The empty sides are
+        // where the wheel scrolls the page.
+        function test_headers_table_is_as_wide_as_its_columns_and_centred() {
+            const view = loaded(top.loadFixture(), 2000)
+            view.show("headers")
+            const page = findChild(view, "relayView").headersPage
+            const table = findChild(view, "headersTable")
+            const card = findChild(view, "headersCard")
+            tryVerify(() => table.visible && table.model.count === 10, 2000)
+            let sum = 0
+            for (const c of table.columns) sum += c.minWidth
+            verify(Math.abs(table.width - sum) < 1, "the table is " + table.width + " wide, its columns " + sum)
+            verify(table.width < 1300, "a table as wide as its columns, not the page: " + table.width)
+            verify(table.width < card.width - 200, "room on both sides: " + table.width + " in " + card.width)
+            // In the middle of the card.
+            const left = table.mapToItem(card, 0, 0).x
+            const right = card.width - left - table.width
+            verify(Math.abs(left - right) < 2, "left " + left + ", right " + right)
+            // Follow, its help and the hint under the table begin where the table does.
+            for (const name of ["followRow", "followHelp", "olderNote"]) {
+                const item = findChild(view, name)
+                verify(item.visible, name)
+                compare(Math.round(item.mapToItem(card, 0, 0).x), Math.round(left), name + " is on the table's left edge")
+            }
+            // Every column fits what it shows, padding included: its title, a height, the hashes, a time and
+            // a status as the rows have them.
+            const pad = 2 * Theme.spacing.medium
+            const need = [
+                widthOf(table.columns[0].title, false, Theme.typography.secondaryText, Theme.typography.weightMedium),
+                widthOf(table.columns[1].title, false, Theme.typography.secondaryText, Theme.typography.weightMedium),
+                widthOf("59 min ago"),
+                widthOf("another block", true),
+                widthOf("0000…0000", true) + Theme.spacing.tiny + 24,
+                widthOf("Pushed, final in 1 h 59 min", false, Theme.typography.secondaryText, Theme.typography.weightMedium)
+            ]
+            verify(table.columns[0].minWidth >= need[0] + pad, "height column: " + table.columns[0].minWidth)
+            verify(table.columns[1].minWidth >= need[1] + pad, "hash column: " + table.columns[1].minWidth)
+            verify(table.columns[2].minWidth >= need[2] + pad, "mined column: " + table.columns[2].minWidth)
+            verify(table.columns[3].minWidth >= need[3] + pad, "LEZ column: " + table.columns[3].minWidth)
+            verify(table.columns[4].minWidth >= need[4] + pad, "relayer column: " + table.columns[4].minWidth)
+            verify(table.columns[5].minWidth >= need[5] + pad, "status column: " + table.columns[5].minWidth)
+            // ... and no more than that and a little room: no column is a wide empty stretch.
+            for (let i = 0; i < table.columns.length; ++i)
+                verify(table.columns[i].minWidth < 340, "column " + i + " is " + table.columns[i].minWidth)
+            // The widths stay while the rows come and go (a read of older heights, a new tip).
+            const before = table.width
+            view.client.headersFollow = "lez"
+            tryVerify(() => !view.client.headersReading, 2000)
+            compare(table.width, before)
+            // A page narrower than its columns holds the table inside it.
+            const narrow = loaded(top.loadFixture(), 900)
+            narrow.show("headers")
+            const nt = findChild(narrow, "headersTable")
+            const np = findChild(narrow, "relayView").headersPage
+            tryVerify(() => nt.visible && nt.model.count === 10, 2000)
+            verify(nt.mapToItem(np, nt.width, 0).x <= np.width, "inside the page: " + nt.width + " of " + np.width)
+        }
+
+        // The table is the last thing on the page: every card is above it, and under it is only its own hint.
+        function test_headers_table_is_the_last_thing_on_the_page() {
+            const f = fraudFixture()
+            const view = loaded(f)
+            view.show("headers")
+            const page = findChild(view, "relayView").headersPage
+            const flick = page.flickable.contentItem
+            const table = findChild(view, "headersTable")
+            const card = findChild(view, "headersCard")
+            tryVerify(() => table.visible && table.model.count === 10, 2000)
+            tryVerify(() => findChild(view, "forgeCard") !== null, 2000)
+            const top_ = item => item.mapToItem(flick.contentItem, 0, 0).y
+            let shown = 0
+            for (const name of ["tipsCard", "pushCard", "forgeCard", "programCard", "relayGapsCard"]) {
+                const item = findChild(view, name)
+                if (!item || !item.visible) continue
+                ++shown
+                verify(top_(item) + item.height <= top_(table), name + " ends at " + (top_(item) + item.height) + ", the table begins at " + top_(table))
+            }
+            verify(shown >= 3, "cards were looked at: " + shown)
+            // The program's card is one of them, whatever it was before.
+            verify(top_(findChild(view, "programCard")) < top_(card))
+            // The heights' card is the last of the page, and the table is the last in it but for its hint.
+            const older = findChild(view, "olderNote")
+            verify(older.visible)
+            verify(top_(older) >= top_(table) + table.height, "the hint is under the table")
+            verify(Math.abs(top_(card) + card.height - (top_(older) + older.height + Theme.spacing.large)) < 2, "nothing else in the card under the hint")
+            // Nothing of the page lies below the card.
+            for (const sibling of card.parent.children)
+                if (sibling.visible === true && sibling.height > 0 && sibling !== card)
+                    verify(sibling.y + sibling.height <= card.y + 1, "below the heights' card: " + sibling)
+        }
+
+        // In the empty sides of the table's card the wheel scrolls the page, and the table stays where it was.
+        function test_headers_wheel_beside_the_table_scrolls_the_page() {
+            const view = loaded(top.loadFixture(), 2000)
+            view.show("headers")
+            const page = findChild(view, "relayView").headersPage
+            const flick = page.flickable.contentItem
+            const table = findChild(view, "headersTable")
+            tryVerify(() => table.visible && table.model.count === 10, 2000)
+            const rowY = table.height / 2
+            for (const [name, x] of [["left of the table", -30], ["right of the table", table.width + 30]]) {
+                // The table in view, the page above its end.
+                flick.contentY = Math.max(0, Math.min(table.mapToItem(flick.contentItem, 0, 0).y - 100, flick.contentHeight - flick.height - 150))
+                table.view.contentY = 0
+                wait(20)
+                const before = flick.contentY
+                const p = table.mapToItem(page, x, rowY)
+                verify(p.x > 0 && p.x < page.width, name + " is on the page: " + p.x)
+                mouseWheel(page, p.x, p.y, 0, -240)
+                tryVerify(() => flick.contentY > before, 1000, name + ": the page did not scroll")
+                compare(table.view.contentY, 0, name + ": the table scrolled")
+            }
         }
 
         // The list of heights is its own scroll area, a page high; at its end it asks for the next page
