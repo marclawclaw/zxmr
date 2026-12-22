@@ -9,8 +9,9 @@ import "Zxmr.js" as Z
 // Where a token is entered, anywhere in the app: a list of the tokens the app
 // knows, by symbol (LEZ's native "LGO (native)" first, then every token a market
 // lists as collateral or the view has a symbol for; two tokens with one symbol
-// are told apart by their short id), and last "Another token (paste its
-// account)", whose definition account is typed and whose details (`token_info`:
+// are told apart by their short address), and last "Another token (paste its
+// account)", whose definition account is typed (its address, base58 as the LEZ App
+// shows it, or 64 hexadecimal digits) and whose details (`token_info`:
 // name, decimals, total supply, authority) are loaded for a look before it is
 // relied on. A known token's details are loaded as it is chosen. An address that
 // is not a token definition says so, clearly.
@@ -19,7 +20,7 @@ import "Zxmr.js" as Z
 // "create a feed". It holds what was chosen in `kind`, `address` and `info`, so a
 // form that leaves and returns can keep them (`edited()` says they changed).
 //
-// What the rest reads: `tokenId` (64 hex digits, "" while there is none), `meta`
+// What the rest reads: `tokenId` (64 hex digits as the module keeps it, "" while there is none), `meta`
 // (`{ symbol, decimals }` as the view knows the token, or null), `problem` (why
 // the token cannot be used yet, "" if it can) and `loaded` (its details are in).
 ColumnLayout {
@@ -29,6 +30,8 @@ ColumnLayout {
 
     // 0: LEZ's native token; 1: a token of the token program.
     property int kind: 0
+    // The token's definition account: 64 hex digits once what is typed names one (the module reads it, `typed`),
+    // else the text as typed.
     property string address: ""
     // What token_info said of `address` (null until asked), and why it failed.
     property var info: null
@@ -45,6 +48,28 @@ ColumnLayout {
     property bool visited: false
     // "Another token (paste its account)" was chosen.
     property bool other: false
+    // What the module says of the text typed in the address field (an address, or hex): its id and its address.
+    readonly property AddressOf typed: AddressOf {
+        client: root.client
+        text: addressField.text
+    }
+    // The address of each token a market lists, by id (hex), as the module said it beside them.
+    readonly property var addressOfId: {
+        const out = {}
+        for (const m of client.markets) for (const c of m.collaterals)
+            if (c.spec.tokenAddress) out[Z.hex(c.spec.token)] = c.spec.tokenAddress
+        return out
+    }
+    // The field's text is being replaced by the address of the id it holds: not a new address.
+    property bool showingAddress: false
+    // `{ address, short }` of the token now chosen, as far as the module has said it.
+    readonly property var tokenAddress: {
+        const id = Z.isAccountId(address) ? Z.hex(address) : ""
+        if (id === "") return null
+        if (info && info.idAddress && Z.hex(info.id || "") === id) return info.idAddress
+        if (typed.ok && typed.hex === id) return { address: typed.address, short: typed.shortAddress }
+        return addressOfId[id] || null
+    }
 
     // The tokens the app knows, `[{ id, label }]`, the native one first.
     readonly property var known: {
@@ -63,10 +88,11 @@ ColumnLayout {
         }
         for (const m of client.markets) for (const c of m.collaterals) add(c.spec.token)
         for (const k in metas) add(k)
-        const label = id => Z.tokenLabel(id, metas)
+        const label = id => Z.tokenLabel(id, metas, addressOfId[id])
         const names = {}
         for (const id of ids) { const l = label(id); names[l] = (names[l] || 0) + 1 }
-        const rest = ids.filter(id => !Z.isNative(id)).map(id => ({ id: id, label: names[label(id)] > 1 ? label(id) + " · " + Z.short(id) : label(id) }))
+        const addr = id => (addressOfId[id] || {}).short || ""
+        const rest = ids.filter(id => !Z.isNative(id)).map(id => ({ id: id, label: names[label(id)] > 1 ? label(id) + " · " + addr(id) : label(id) }))
         rest.sort((a, b) => a.label < b.label ? -1 : a.label > b.label ? 1 : 0)
         const lgo = { id: Z.NATIVE_TOKEN, label: Z.tokenLabel(Z.NATIVE_TOKEN, {}) }
         return nativeAllowed ? [lgo].concat(rest) : rest
@@ -80,7 +106,7 @@ ColumnLayout {
     readonly property bool typing: !native_ && (other || knownAt(address) < 0)
 
     readonly property bool native_: kind === 0
-    readonly property var choice: Z.tokenState(kind, address, info, infoError)
+    readonly property var choice: Z.tokenState(kind, address, info, infoError, tokenAddress)
     readonly property string tokenId: choice.id
     // The details belong to the address now typed.
     readonly property bool infoFresh: choice.fresh
@@ -89,7 +115,8 @@ ColumnLayout {
     readonly property string symbol: choice.symbol
     // The token as a person reads it: "LGO (native)", its name, or its short id.
     readonly property string display: choice.display
-    readonly property string problem: choice.problem
+    // Not an address at all: the module says why, in words.
+    readonly property string problem: !native_ && typed.error !== "" && !Z.isAccountId(address) ? typed.error : choice.problem
     // Shown once there is something to show: after the field was left, or a try to go on.
     readonly property bool shows: problem !== "" && (showErrors || (visited && address.trim() !== "") || infoError !== "" || (infoFresh && info.exists !== true))
 
@@ -104,6 +131,8 @@ ColumnLayout {
 
     function setAddress(text) {
         addressField.text = text
+        // (a text that did not change leaves the address as it was)
+        address = Z.isAccountId(text.trim()) ? Z.hex(text.trim()) : text.trim()
     }
 
     // Ask token_info for the address typed.
@@ -141,6 +170,22 @@ ColumnLayout {
                 && !(info !== null && Z.hex(info.id || "") === Z.tokenState(kind, address, null, "").id)) load()
     }
 
+    // A base58 address typed names an id: the rest of the app reads the id (hex), as it always did.
+    Connections {
+        target: root.typed
+        function onAnswerChanged() {
+            const t = root.typed
+            if (!t.ok || t.typed !== addressField.text.trim()) return
+            if (!Z.isAccountId(root.address)) root.address = t.hex
+            // A token typed as hex, or restored from the form, is shown as the address the LEZ App shows.
+            if (t.address !== addressField.text.trim() && !addressField.activeFocus) {
+                root.showingAddress = true
+                addressField.text = t.address
+                root.showingAddress = false
+            }
+        }
+    }
+
     LogosText {
         visible: root.label !== ""
         text: root.label
@@ -176,10 +221,12 @@ ColumnLayout {
             id: addressField
             objectName: root.objectName + "Address"
             Layout.fillWidth: true
-            placeholderText: qsTr("The token definition's account, 64 hexadecimal digits")
-            text: root.address
+            placeholderText: qsTr("The token definition's account (its address)")
             onTextChanged: {
-                if (text !== root.address) root.address = text.trim()
+                // What names an id is kept as the id; anything else as typed, until the module has read it. (The text
+                // replaced by the address of the id it names is the same id.)
+                if (!root.showingAddress)
+                    root.address = Z.isAccountId(text.trim()) ? Z.hex(text.trim()) : text.trim()
                 root.edited()
             }
             onActiveFocusChanged: if (!activeFocus && text !== "") root.visited = true
@@ -245,7 +292,7 @@ ColumnLayout {
             objectName: root.objectName + "Authority"
             visible: !root.native_
             Layout.fillWidth: true
-            text: root.info && root.info.authority ? Z.short(root.info.authority, 6) : qsTr("None")
+            text: root.info && root.info.authority ? (root.info.authorityAddress ? root.info.authorityAddress.short : "") : qsTr("None")
             font.family: Theme.typography.mono
             font.pixelSize: Theme.typography.secondaryText
         }

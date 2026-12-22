@@ -43,6 +43,11 @@
     "cost": "5200000000",
     "fees": "2000000000",
     "funder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+    "funderAddress": {
+      "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV",
+      "name": "Account 3eHk",
+      "short": "3eHkM3…11jV"
+    },
     "height": 3412087,
     "hidden": false,
     "network": "regtest",
@@ -59,8 +64,18 @@
     "claimedAt": 1797069600000,
     "fees": "2000000000",
     "forger": "9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d",
+    "forgerAddress": {
+      "address": "BcGQUH7bqpdZuDGgUuDFgSAmKw2bjynjj4e29g34JJdz",
+      "name": "Account BcGQ",
+      "short": "BcGQUH…JJdz"
+    },
     "funded": "5200000000",
     "funder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+    "funderAddress": {
+      "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV",
+      "name": "Account 3eHk",
+      "short": "3eHkM3…11jV"
+    },
     "height": 3412087,
     "realBlockHash": "7777777777777777777777777777777777777777777777777777777777777777",
     "responseWindowMs": 1800000,

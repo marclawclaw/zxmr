@@ -79,6 +79,17 @@ QString defaultName(const QString &hex)
     return QStringLiteral("Account %1").arg(base58(QByteArray::fromHex(hex.toLatin1())).left(4));
 }
 
+// An address as the LEZ App shortens it: the first 6 and the last 4 characters, "7VDm7Y…oain".
+QString shortened(const QString &address)
+{
+    return address.size() <= 11 ? address : address.left(6) + QChar(0x2026) + address.right(4);
+}
+
+QString shortOf(const QString &hex)
+{
+    return shortened(base58(QByteArray::fromHex(hex.toLatin1())));
+}
+
 QString refOf(const QString &network, const QString &hex)
 {
     return chain(network) + QLatin1Char(':') + base58(QByteArray::fromHex(hex.toLatin1()));
@@ -153,7 +164,8 @@ QJsonObject answer(const QString &network, const QVariantList &rows, int limit)
         if (label.isEmpty()) label = defaultName(hex);
         accounts.append(QJsonObject{{QStringLiteral("ref"), refOf(network, hex)},
                                     {QStringLiteral("kind"), QStringLiteral("public")},
-                                    {QStringLiteral("label"), label}});
+                                    {QStringLiteral("label"), label},
+                                    {QStringLiteral("short"), shortOf(hex)}});
     }
     return QJsonObject{{QStringLiteral("state"), QStringLiteral("done")}, {QStringLiteral("accounts"), accounts}};
 }
@@ -236,7 +248,8 @@ Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, b
         seen.append(hex);
         QString label = e.value(QStringLiteral("label")).toString().trimmed();
         if (label.isEmpty()) label = defaultName(hex);
-        r.accounts.append(QJsonObject{{QStringLiteral("ref"), ref}, {QStringLiteral("kind"), QStringLiteral("public")}, {QStringLiteral("label"), label.left(128)}});
+        r.accounts.append(QJsonObject{{QStringLiteral("ref"), ref}, {QStringLiteral("kind"), QStringLiteral("public")}, {QStringLiteral("label"), label.left(128)},
+                                    {QStringLiteral("short"), shortOf(hex)}});
     }
     if (privates > 0)
         r.note = QObject::tr("zXMR signs as public accounts only: %n private account(s) the wallet named were ignored.", nullptr, privates);

@@ -70,9 +70,9 @@ Page {
     // What a price is typed in: the token's units, or its base units.
     function unitName(feed) {
         const m = meta(feed)
-        return m && m.symbol ? m.symbol : Z.tokenLabel(tokenId(feed), page.client.tokenMeta)
+        return m && m.symbol ? m.symbol : Z.tokenLabel(tokenId(feed), page.client.tokenMeta, Z.feedQuoteAddress(feed))
     }
-    function quoteName(feed) { return Z.tokenLabel(tokenId(feed), page.client.tokenMeta) }
+    function quoteName(feed) { return Z.tokenLabel(tokenId(feed), page.client.tokenMeta, Z.feedQuoteAddress(feed)) }
     // "XMR / LGO (native)".
     function pairName(feed) { return Z.feedPair(feed, page.client.tokenMeta) }
 
@@ -111,7 +111,7 @@ Page {
     }
     // Who posts it: you, or the account (named when the view knows it).
     function posterText(feed) {
-        return feed.mine ? qsTr("You") : page.client.nameOf(feed.source)
+        return feed.mine ? qsTr("You") : page.client.nameOf(feed.source, feed.sourceAddress)
     }
     // Feeds of the same pair and the same poster look alike: the feed's short id then tells them apart.
     function lookalike(feed) {
@@ -121,7 +121,7 @@ Page {
     }
     // "XMR / USDL", and its short id when another feed has the same name.
     function feedName(feed) {
-        return lookalike(feed) ? qsTr("%1 · %2").arg(pairName(feed)).arg(Z.shortAddress(feed.account)) : pairName(feed)
+        return lookalike(feed) ? qsTr("%1 · %2").arg(pairName(feed)).arg(feed.accountAddress ? feed.accountAddress.short : "") : pairName(feed)
     }
     // The markets naming it.
     function usedText(feed) {
@@ -137,6 +137,18 @@ Page {
         return !page.client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.") : page.client.roleReason("oracle")
     }
 
+    // The poster, and the feed's short address where another feed of theirs looks the same.
+    function addressText(f) {
+        return lookalike(f) ? qsTr("by %1 · feed %2").arg(posterText(f)).arg(f.accountAddress ? f.accountAddress.short : "") : qsTr("by %1").arg(posterText(f))
+    }
+    // The widest of those lines, so that the Feed column holds an address whole (an address is wider than the hex it replaced).
+    readonly property string widestAddress: {
+        let best = ""
+        for (const f of page.feeds) { const t = addressText(f); if (t.length > best.length) best = t }
+        return best
+    }
+    TextMetrics { id: addressProbe; font.pixelSize: Theme.typography.secondaryText; text: page.widestAddress }
+
     ListModel { id: rows }
     function rebuild() {
         rows.clear()
@@ -144,7 +156,7 @@ Page {
             rows.append({
                 pair: pairName(f),
                 // The poster, and the feed's short id where another feed of theirs looks the same.
-                address: lookalike(f) ? qsTr("by %1 · feed %2").arg(posterText(f)).arg(Z.shortAddress(f.account)) : qsTr("by %1").arg(posterText(f)),
+                address: addressText(f),
                 price: priceText(f),
                 age: ageText(f),
                 stateText: stateText(f),
@@ -224,7 +236,7 @@ Page {
             rowHeight: 56
             columns: [
                 LogosTableColumn {
-                    title: qsTr("Feed"); role: "pair"; minWidth: 170; preferredWidth: 220
+                    title: qsTr("Feed"); role: "pair"; minWidth: Math.max(170, Math.ceil(addressProbe.advanceWidth) + 12); preferredWidth: Math.max(220, Math.ceil(addressProbe.advanceWidth) + 12)
                     cellDelegate: ColumnLayout {
                         spacing: 0
                         LogosText { text: rowItem ? rowItem.pair : ""; elide: Text.ElideRight; Layout.fillWidth: true }

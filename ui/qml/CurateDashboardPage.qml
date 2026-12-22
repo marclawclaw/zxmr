@@ -235,7 +235,7 @@ CuratePage {
         }
         Details {
             objectName: "fixedDetails"
-            Field { label: qsTr("Attestation program"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.program) : "" }
+            Field { label: qsTr("Attestation program"); mono: true; copyable: true; value: fixed.src && fixed.src.programAddress ? fixed.src.programAddress.address : "" }
             Field { label: qsTr("Attestation config hash"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.config) : "" }
             Field { label: qsTr("Attestation build id"); mono: true; copyable: true; value: fixed.src ? Z.hex(fixed.src.image_id) : "" }
         }

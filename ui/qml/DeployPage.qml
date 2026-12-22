@@ -278,8 +278,8 @@ Page {
                 visible: !!p.program
                 Field {
                     label: qsTr("Program id")
-                    value: Z.hex(p.program || "")
-                    copyValue: Z.hex(p.program || "")
+                    value: p.programAddress ? p.programAddress.address : ""
+                    copyValue: p.programAddress ? p.programAddress.address : ""
                     copyable: true
                     mono: true
                 }

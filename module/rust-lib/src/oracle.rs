@@ -435,7 +435,8 @@ pub fn parse_asset(s: &str) -> Result<AccountId> {
     if s.is_empty() || s.eq_ignore_ascii_case("native") || s.eq_ignore_ascii_case("lgo") {
         return Ok(NATIVE_TOKEN);
     }
-    hash(s).map_err(|_| format!("{s:?} is neither \"native\" nor a token definition account (64 hex digits)"))
+    crate::account_id(s)
+        .map_err(|_| format!("{s:?} is neither \"native\" nor a token definition account (a LEZ address)"))
 }
 
 impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
@@ -444,7 +445,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         if self.config.feed_program.is_empty() {
             return Err("no price-feed program: deploy it (Deploy page) or set feedProgram".into());
         }
-        hash(&self.config.feed_program).map_err(|e| format!("feedProgram: {e}"))
+        crate::account_id(&self.config.feed_program).map_err(|e| format!("feedProgram: {e}"))
     }
 
     /// The price account at `account` under `program`, if it holds one: LEZ's
@@ -454,7 +455,10 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             None => Ok(None),
             Some(data) if data.is_empty() => Ok(None),
             Some(data) => price_state(&data).map(Some).ok_or_else(|| {
-                format!("{} does not hold a price in LEZ's standard shape (OracleState::Price)", hex::encode(account))
+                format!(
+                    "{} does not hold a price in LEZ's standard shape (OracleState::Price)",
+                    crate::address::encode(account)
+                )
             }),
         }
     }
@@ -513,7 +517,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             .feeds
             .into_iter()
             .find(|f| f.account == *account)
-            .ok_or_else(|| format!("no feed {} on the price-feed program", hex::encode(account)))
+            .ok_or_else(|| format!("no feed {} on the price-feed program", crate::address::encode(account)))
     }
 
     /// Create the oracle account's feed of XMR in `quote` (a token's
@@ -530,7 +534,10 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         }
         let account = feed_types::feed_account(&program, &me, &XMR_ASSET_ID, &quote);
         if self.price_account(&program, &account)?.is_some() {
-            return Err(format!("this account's feed of XMR in that token exists: {}", hex::encode(account)));
+            return Err(format!(
+                "this account's feed of XMR in that token exists: {}",
+                crate::address::encode(&account)
+            ));
         }
         let root = state_account(&program);
         let create = FeedMessage::Create { creator: me, base: XMR_ASSET_ID, quote };
@@ -908,6 +915,9 @@ mod tests {
         assert_eq!(parse_asset(""), Ok(NATIVE_TOKEN));
         assert_eq!(parse_asset(&"00".repeat(32)), Ok(NATIVE_TOKEN));
         assert_eq!(parse_asset(&"ab".repeat(32)), Ok([0xab; 32]));
+        // The address LEZ shows names it too, and the all-zero one is the native token.
+        assert_eq!(parse_asset(&crate::address::encode(&[0xab; 32])), Ok([0xab; 32]));
+        assert_eq!(parse_asset("11111111111111111111111111111111"), Ok(NATIVE_TOKEN));
         assert!(parse_asset("LGS").is_err());
     }
 

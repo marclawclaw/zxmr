@@ -221,6 +221,7 @@ Rectangle {
                 client: client
                 code: client.setup
                 program: client.config.programId || ""
+                programAddress: client.config.programIdAddress || null
                 onSettingsRequested: root.openSettings()
                 onDeployRequested: root.openDeploy()
                 onRetryRequested: client.refresh()

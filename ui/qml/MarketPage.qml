@@ -39,7 +39,7 @@ Page {
     // A market is its zXMR's name everywhere (Markets, Balances, Burn & Redeem); its number is the small print.
     title: market ? symbol : qsTr("Market")
     // The Monero network is the sidebar's to show; here only a market on another one is said.
-    subtitle: market ? qsTr("Market %1 · curated by %2").arg(market.id).arg(client.nameOf(market.curator))
+    subtitle: market ? qsTr("Market %1 · curated by %2").arg(market.id).arg(client.nameOf(market.curator, market.curatorAddress))
                        + (Z.networksDiffer(market.source.network, client.config.network)
                           ? qsTr(" · reads Monero's %1, not the network this app is set to").arg(String(market.source.network).toLowerCase()) : "") : ""
 
@@ -154,7 +154,7 @@ Page {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 3
                             spacing: 2
-                            LogosText { text: page.client.nameOf(op.v.operator); font.weight: Theme.typography.weightMedium }
+                            LogosText { text: page.client.nameOf(op.v.operator, op.v.operatorAddress); font.weight: Theme.typography.weightMedium }
                             LogosText {
                                 text: qsTr("Vault %1 · %2").arg(op.v.id).arg(page.client.collateralName(page.market, op.v.collateral_index))
                                       + (op.v.exit ? qsTr(" · leaving") : !op.v.accepting_deposits ? qsTr(" · not taking deposits") : "")
@@ -193,7 +193,7 @@ Page {
             Layout.alignment: Qt.AlignTop
             Layout.preferredWidth: page.width >= 1000 ? 400 : -1
             Layout.maximumWidth: page.width >= 1000 ? 400 : -1
-            title: page.vault ? qsTr("Mint with %1").arg(page.client.nameOf(page.vault.operator)) : qsTr("Mint")
+            title: page.vault ? qsTr("Mint with %1").arg(page.client.nameOf(page.vault.operator, page.vault.operatorAddress)) : qsTr("Mint")
             note: qsTr("The bond comes back, less both fees, once your payment is proven. If you never pay, the operator keeps it. If you pay less than you asked for, the bond's share for the missing part goes to the operator too, and only what you paid is credited.")
 
             LogosText { text: qsTr("Amount of XMR"); color: Theme.palette.textSecondary }

@@ -113,7 +113,94 @@ pub fn short(address: &str) -> String {
     format!("{}…{}", chars[..6].iter().collect::<String>(), chars[chars.len() - 4..].iter().collect::<String>())
 }
 
-/// What `address_of` answers (`{ text, ok, hex, address, short, error }`): the id `text` names,
+/// The fields of the module's JSON that hold a LEZ account or program id (64 hexadecimal digits) a person
+/// may read: each gets a sibling `<field>Address`, `{ address, short, name }` (see [`decorate`]). Hashes and
+/// image ids (a Monero block hash, a transaction id, an image id, a config hash) are not in it: they stay hex.
+const ACCOUNT_FIELDS: &[&str] = &[
+    "id",
+    "curator",
+    "operator",
+    "oracle",
+    "user",
+    "reporter",
+    "caller",
+    "account",
+    "program",
+    "token",
+    "feed",
+    "feed_program",
+    "feedProgram",
+    "definition",
+    "holding",
+    "escrow",
+    "tokenProgram",
+    "ataProgram",
+    "authority",
+    "quote",
+    "source",
+    "forger",
+    "funder",
+    "programId",
+    "stateAccount",
+];
+
+/// `{ address, short, name }` for the 32-byte id written as `hex`: the base58 the LEZ App shows, its short form and
+/// the name the LEZ App gives an account nobody labelled (`Account 7VDm`, the address's first 4 characters).
+/// `None` when `hex` is not an id.
+pub fn tagged(hex: &str) -> Option<Value> {
+    let address = of_hex(hex)?;
+    Some(json!({ "address": address, "short": short(&address), "name": default_name(&address) }))
+}
+
+/// The LEZ App's name for an account with no label: `Account 7VDm`.
+pub fn default_name(address: &str) -> String {
+    format!("Account {}", address.chars().take(4).collect::<String>())
+}
+
+/// The name of the field that says the address of the field `key`: `curator` is `curatorAddress`,
+/// `feed_program` is `feedProgramAddress`.
+fn address_field(key: &str) -> String {
+    let mut out = String::with_capacity(key.len() + 7);
+    let mut up = false;
+    for c in key.chars() {
+        if c == '_' {
+            up = true;
+        } else if up {
+            out.extend(c.to_uppercase());
+            up = false;
+        } else {
+            out.push(c);
+        }
+    }
+    out + "Address"
+}
+
+/// Give every account or program id in `value` (the fields of [`ACCOUNT_FIELDS`] that hold 64 hexadecimal
+/// digits, at any depth) an address next to it: `{ "curator": "ab…", "curatorAddress": { "address", "short", "name" } }`.
+/// The hex stays: it is what the module's calls take and what the views compare by; the address is what a person
+/// reads, shortens and copies, so that no view works it out. A map keyed by hex keeps its keys.
+pub fn decorate(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(decorate),
+        Value::Object(map) => {
+            let mut added = Vec::new();
+            for (key, v) in map.iter_mut() {
+                match v {
+                    Value::String(s) if ACCOUNT_FIELDS.contains(&key.as_str()) => {
+                        if let Some(t) = tagged(s) {
+                            added.push((address_field(key), t));
+                        }
+                    }
+                    other => decorate(other),
+                }
+            }
+            map.extend(added);
+        }
+        _ => {}
+    }
+}
+
+/// What `address_of` answers (`{ text, ok, hex, address, short, name, error }`): the id `text` names,
 /// as hexadecimal (what the module's calls take) and as the address shown. `text` is echoed, trimmed,
 /// so an answer is told from the one for an earlier text.
 pub fn answer(text: &str) -> Value {
@@ -121,9 +208,9 @@ pub fn answer(text: &str) -> Value {
     match parse(t) {
         Ok(id) => {
             let address = encode(&id);
-            json!({ "text": t, "ok": true, "hex": hex::encode(id), "address": address, "short": short(&address), "error": "" })
+            json!({ "text": t, "ok": true, "hex": hex::encode(id), "address": address, "short": short(&address), "name": default_name(&address), "error": "" })
         }
-        Err(e) => json!({ "text": t, "ok": false, "hex": "", "address": "", "short": "", "error": e }),
+        Err(e) => json!({ "text": t, "ok": false, "hex": "", "address": "", "short": "", "name": "", "error": e }),
     }
 }
 
@@ -223,6 +310,79 @@ mod tests {
     fn the_short_form_is_the_lez_apps() {
         assert_eq!(short("EwornqWAmnEj7yDozvNjSASzFdUmsmCZ5gBxen8JTUPu"), "Ewornq…TUPu");
         assert_eq!(short("abc"), "abc");
+    }
+
+    #[test]
+    fn every_account_gets_its_address_and_a_hash_stays_hex() {
+        let acct = "ab".repeat(32);
+        let mut v = json!({
+            "curator": acct, "feed_program": acct, "tx_hash": acct, "image_id": acct,
+            "market": { "source": { "program": acct, "config": acct }, "approvals": { acct.clone(): 1 } },
+            "list": [{ "operator": acct }, { "operator": "" }],
+            "token": "native",
+        });
+        decorate(&mut v);
+        let b58 = encode(&[0xab; 32]);
+        let want = json!({ "address": b58, "short": short(&b58), "name": default_name(&b58) });
+        assert_eq!(v["curatorAddress"], want);
+        assert_eq!(v["feedProgramAddress"], want);
+        assert_eq!(v["market"]["source"]["programAddress"], want);
+        assert_eq!(v["list"][0]["operatorAddress"], want);
+        // A hash, an image id, a map's keys, an empty or non-id value get none.
+        for none in [
+            &v["tx_hashAddress"],
+            &v["image_idAddress"],
+            &v["market"]["source"]["configAddress"],
+            &v["list"][1]["operatorAddress"],
+            &v["tokenAddress"],
+        ] {
+            assert!(none.is_null(), "{none}");
+        }
+        assert_eq!(v["market"]["approvals"].as_object().unwrap().keys().next().unwrap(), &acct);
+        // Deciding it twice changes nothing.
+        let once = v.clone();
+        decorate(&mut v);
+        assert_eq!(v, once);
+        assert_eq!(tagged(&"00".repeat(32)).unwrap()["address"], "11111111111111111111111111111111");
+    }
+
+    /// What the view's fixture says the module replied (`ui/tests/fixtures/demo.json`) carries the addresses the module
+    /// gives: without them, [`decorate`] makes the same.
+    #[test]
+    fn the_views_fixture_has_the_addresses_the_module_gives() {
+        fn bare(v: &mut Value) {
+            match v {
+                Value::Array(a) => a.iter_mut().for_each(bare),
+                Value::Object(m) => {
+                    m.retain(|k, v| !(k.ends_with("Address") && v.get("address").is_some()));
+                    m.values_mut().for_each(bare);
+                }
+                _ => {}
+            }
+        }
+        let f: Value = serde_json::from_str(include_str!("../../../ui/tests/fixtures/demo.json")).unwrap();
+        let mut decorated = 0;
+        for call in [
+            "records",
+            "token",
+            "collateral",
+            "oracle_status",
+            "get_config",
+            "feed_create",
+            "token_info",
+            "feed_check",
+            "deploy_status",
+            "create_token",
+            "verification",
+        ] {
+            let have = &f["calls"][call];
+            let mut want = have.clone();
+            bare(&mut want);
+            decorate(&mut want);
+            assert_eq!(*have, want, "calls.{call} of demo.json is without or with other addresses than the module's");
+            decorated += have.to_string().matches("Address\":{\"address\"").count();
+        }
+        assert!(decorated > 100, "{decorated}");
     }
 
     #[test]

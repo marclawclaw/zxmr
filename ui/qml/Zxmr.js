@@ -180,8 +180,9 @@ function bytesOfText(s) {
     return out
 }
 
-// `abcd…wxyz`, as the mocks write accounts. Hex ids are lower-cased; any
-// other text (a Monero address) keeps its case.
+// `abcd…wxyz`, as the mocks write ids that are not LEZ's: a Monero transaction id or address. Hex is
+// lower-cased; any other text (a Monero address) keeps its case. A LEZ account or program id is never cut
+// here: zxmr_module says its address and its short form (`<field>Address`, `{ address, short, name }`).
 function short(v, n) {
     var h = typeof v === "string" && !/^(0x)?[0-9a-fA-F]*$/.test(v) ? v : hex(v)
     var k = n || 4
@@ -350,17 +351,17 @@ function xmrAmount(p, digits) {
 }
 
 // A collateral's name: the native token's symbol, marked native; a token's
-// symbol, or its short id.
-function tokenLabel(token, metas) {
+// symbol, or its short address (`address`: the `{ address, short }` the module gave beside the id).
+function tokenLabel(token, metas, address) {
     if (isNative(token)) return NATIVE.symbol + " (native)"
     var m = metas ? metas[hex(token)] : null
-    return m && m.symbol ? m.symbol : "token " + short(token)
+    return m && m.symbol ? m.symbol : address && address.short ? "token " + address.short : "token"
 }
 
 // ── Price feeds ─────────────────────────────────────────────────────────
 
 // How zxmr_module's calls name a token: `native` for LEZ's native token (nobody
-// types 64 zeros), else its definition account, 64 hexadecimal digits.
+// types 64 zeros), else its definition account (hex, as the module keeps it).
 function tokenArg(token) {
     return isNative(token) ? "native" : hex(token)
 }
@@ -371,7 +372,8 @@ function tokenId(token) {
     return t === "native" || t === "lgo" ? NATIVE_TOKEN : t
 }
 
-// An account or a token id: 64 hexadecimal digits.
+// An account or a token id as the module keeps it: 64 hexadecimal digits. (What a person types is an address, base58;
+// the module reads it, `address_of`, and says the hex.)
 function isAccountId(v) {
     return /^[0-9a-f]{64}$/.test(hex(v))
 }
@@ -382,8 +384,9 @@ function isAccountId(v) {
 // `infoError`). `{ id (64 hex digits, "" while there is none), fresh (the answer
 // is for this address), loaded (the token is known to exist), problem (why it
 // cannot be used yet, "" if it can), meta ({ symbol, decimals } as far as known,
-// or null), symbol, display }`.
-function tokenState(kind, address, info, infoError) {
+// or null), symbol, display }`. `address` is the id as hex (TokenField makes it from what is typed); `shortAddress`
+// is the module's `{ address, short }` for it, as far as it has said.
+function tokenState(kind, address, info, infoError, shortAddress) {
     var native = Number(kind) === 0
     var addr = String(address === undefined || address === null ? "" : address).trim()
     var id = native ? NATIVE_TOKEN : (isAccountId(addr) ? hex(addr) : "")
@@ -392,14 +395,14 @@ function tokenState(kind, address, info, infoError) {
     var problem = ""
     if (!native) {
         if (addr === "") problem = "Enter the token's definition account."
-        else if (!isAccountId(addr)) problem = "A token is its definition account: 64 hexadecimal digits."
+        else if (!isAccountId(addr)) problem = "A token is its definition account: an address of about 44 letters and digits."
         else if (infoError) problem = String(infoError)
         else if (fresh && info.exists !== true) problem = info.error ? String(info.error) : "That account is not a token definition."
     }
     var meta = native ? NATIVE
         : loaded ? { symbol: info.name || "", decimals: info.decimals === null || info.decimals === undefined ? undefined : Number(info.decimals) } : null
     var symbol = native ? NATIVE.symbol : (loaded && info.name ? String(info.name) : "")
-    var display = native ? tokenLabel(NATIVE_TOKEN, ({})) : (symbol !== "" ? symbol : (id !== "" ? "token " + short(id) : ""))
+    var display = native ? tokenLabel(NATIVE_TOKEN, ({})) : (symbol !== "" ? symbol : (id !== "" ? tokenLabel(id, ({}), shortAddress) : ""))
     return { id: id, fresh: fresh, loaded: loaded, problem: problem, meta: meta, symbol: symbol, display: display }
 }
 
@@ -435,12 +438,18 @@ function feedsFor(oracle, token) {
 // "XMR / LGO (native)", "XMR / USDL": a feed's pair for reading. `metas` are the
 // view's symbols; a token with none shows its short id.
 function feedPair(feed, metas) {
-    return "XMR / " + tokenLabel(feedQuote(feed), metas)
+    return "XMR / " + tokenLabel(feedQuote(feed), metas, feedQuoteAddress(feed))
+}
+
+// The module's `{ address, short }` of the token a feed prices XMR in.
+function feedQuoteAddress(feed) {
+    if (!feed) return null
+    return feed.quoteAddress || (feed.asset && feed.asset.definitionAddress) || null
 }
 
 // The pair and the feed's short address: "XMR / USDL · c8bc…5413".
 function feedLabel(feed, metas) {
-    return feedPair(feed, metas) + " · " + short(feed.account)
+    return feedPair(feed, metas) + " · " + (feed.accountAddress ? feed.accountAddress.short : "")
 }
 
 // `markets` with each collateral's price read from its feed in `oracle` (the
@@ -917,12 +926,12 @@ function changeText(change, names, market, metas) {
     var stake = market && market.collaterals ? market.collaterals[market.stake_index] : null
     var stakeMeta = stake ? tokenMeta(stake.spec.token, metas) : null
     switch (t) {
-    case "ApproveOperator": return "Approve operator " + nameOf(b.operator, names)
+    case "ApproveOperator": return "Approve operator " + nameOf(b.operator, names, b.operatorAddress)
     case "SetParams": return "New market parameters: curator fee " + bps(b.curator_fee_bps) + ", bond at most " + bps(b.max_bond_bps)
-    case "ListCollateral": return "List " + (metas ? tokenLabel(b.token, metas) : "collateral token " + short(b.token)) + " as collateral, secure ratio " + bps(b.secure_ratio_bps)
+    case "ListCollateral": return "List " + (metas ? tokenLabel(b.token, metas, b.tokenAddress) : "collateral token " + (b.tokenAddress ? b.tokenAddress.short : "")) + " as collateral, secure ratio " + bps(b.secure_ratio_bps)
     case "SetFeed": {
         var col = market && market.collaterals ? market.collaterals[b.index] : null
-        return "New price feed " + short(b.feed) + " for " + (col && metas ? tokenLabel(col.spec.token, metas) : "collateral " + b.index)
+        return "New price feed " + (b.feedAddress ? b.feedAddress.short : "") + " for " + (col && metas ? tokenLabel(col.spec.token, metas, col.spec.tokenAddress) : "collateral " + b.index)
     }
     case "Unstake": return "Withdraw " + amount(b.amount, stakeMeta) + " of the curator's stake"
     default: return t
@@ -931,59 +940,26 @@ function changeText(change, names, market, metas) {
 
 // ── Accounts, as the LEZ App shows them ────────────────────────────────
 //
-// An account is its base58 address, shortened to its first 6 and last 4 characters ("7VDm7Y…oain"),
-// and its name when it has one: the label the person gave it in the LEZ App, else "Account " and the
-// address's first 4 characters, the LEZ App's own default. The hex of an account id is internal and
-// never shown. `names` maps an account (hex) to its label.
-
-var BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-
-// The base58 of a 32-byte account id (hex), as the LEZ App shows it; "" for anything else.
-function address(account) {
-    var h = hex(account)
-    if (!/^[0-9a-f]{64}$/.test(h)) return ""
-    var digits = []  // base 58, least significant first
-    for (var i = 0; i < 64; i += 2) {
-        var carry = parseInt(h.substr(i, 2), 16)
-        for (var j = 0; j < digits.length; ++j) {
-            carry += digits[j] * 256
-            digits[j] = carry % 58
-            carry = Math.floor(carry / 58)
-        }
-        while (carry > 0) { digits.push(carry % 58); carry = Math.floor(carry / 58) }
-    }
-    var out = ""
-    for (var z = 0; z < 64 && h.substr(z, 2) === "00"; z += 2) out += "1"
-    for (var k = digits.length - 1; k >= 0; --k) out += BASE58.charAt(digits[k])
-    return out
-}
-
-// The first `head` and the last `tail` characters of a text, as the LEZ App's shortenMiddle: "7VDm7Y…oain".
-function middle(v, head, tail) {
-    var s = v || ""
-    return s.length <= head + tail + 1 ? s : s.slice(0, head) + "…" + s.slice(-tail)
-}
-
-// An account's address shortened the way the LEZ App does: 6 and 4 characters.
-function shortAddress(account) {
-    var a = address(account)
-    return a === "" ? short(account) : middle(a, 6, 4)
-}
+// An account is its name and its base58 address shortened to its first 6 and last 4 characters ("7VDm7Y…oain"):
+// the name is the label the person gave it in the LEZ App, else the LEZ App's own default, "Account 7VDm". The
+// address and its short form are made by zxmr_module (`address.rs`), never here: every record has them beside the
+// id (`curator` and `curatorAddress`), and what the client holds an id of alone it asks the module for
+// (ZxmrClient `addressOf`). `info` is that `{ address, short, name }`, or null while it is not known. The hex of an
+// account id is internal and never shown. `names` maps an account (hex) to its label.
 
 // The account's name: its label, else the LEZ App's default, "Account 7VDm".
-function accountName(account, names) {
-    var h = hex(account)
-    var label = names ? names[h] : ""
+function accountName(account, names, info) {
+    var label = names ? names[hex(account)] : ""
     if (label) return label
-    var a = address(h)
-    return a === "" ? short(h) : "Account " + a.slice(0, 4)
+    return info && info.name ? info.name : "Account"
 }
 
 // An account with its name and address, as the LEZ App's list: "Relayer · 7VDm7Y…oain".
-function nameOf(account, names) {
+function nameOf(account, names, info) {
     var h = hex(account)
     if (h === "") return ""
-    return accountName(h, names) + " · " + shortAddress(h)
+    var name = accountName(h, names, info)
+    return info && info.short ? name + " · " + info.short : name
 }
 
 // A program check (monero_attestation_module's program_check, zxmr_module's

@@ -167,7 +167,7 @@ Page {
         Readiness { objectPrefix: "readyChallenge"; readiness: page.client.challengeReady }
         Details {
             objectName: "accountDetails"
-            Field { label: qsTr("Account"); mono: true; copyable: true; value: page.account ? Z.hex(page.account) : qsTr("none: select one at the top of this page") }
+            Field { label: qsTr("Account"); mono: true; copyable: true; value: page.account ? page.client.fullAddressOf(page.account) : qsTr("none: select one at the top of this page") }
         }
     }
 

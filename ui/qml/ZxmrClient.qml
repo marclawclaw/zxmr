@@ -1498,7 +1498,7 @@ QtObject {
     onHeadersFollowChanged: askHeaders()
     onHeadersShownChanged: askHeaders()
     onAttestationChanged: askHeaders()
-    onSuspiciousChanged: askHeaders()
+    onSuspiciousChanged: { askHeaders(); resolveAddresses(suspicious.map(c => c.relayer)) }
     onPushingChanged: askHeaders()
 
     // The list reached its end: a page more, read on demand.
@@ -1665,13 +1665,42 @@ QtObject {
     }
 
     // An account as the LEZ App shows it: its name (the label the person gave it there, else "Account 7VDm")
-    // and its base58 address shortened, "Relayer · 7VDm7Y…oain". Hex is never shown.
-    function nameOf(acct) {
-        return Z.nameOf(acct, accountNames)
+    // and its base58 address shortened, "Relayer · 7VDm7Y…oain". Hex is never shown. `address` is the
+    // `{ address, short, name }` zxmr_module gave beside the id in the record the account is from
+    // (`curatorAddress` next to `curator`); an id the client holds alone (a role's account, a relayer
+    // of another module's list) is asked of the module (`addressBook`), and has only its name until it answers.
+    function nameOf(acct, address) {
+        return Z.nameOf(acct, accountNames, addressInfo(acct, address))
     }
-    // Just its name, and just its address.
-    function accountName(acct) { return Z.accountName(acct, accountNames) }
-    function addressOf(acct) { return Z.shortAddress(acct) }
+    // Just its name, and just its short address.
+    function accountName(acct, address) { return Z.accountName(acct, accountNames, addressInfo(acct, address)) }
+    function addressOf(acct, address) { const a = addressInfo(acct, address); return a ? a.short : "" }
+    // The whole address, as copied.
+    function fullAddressOf(acct, address) { const a = addressInfo(acct, address); return a ? a.address : "" }
+    function addressInfo(acct, address) { return address || addressBook[Z.hex(acct)] || null }
+
+    // zxmr_module's `address_of` for each account this client holds without its address: by account (hex),
+    // `{ address, short, name }`. The accounts of the roles and the relayer's are asked as they are read, the
+    // relayers another module names as they come (`resolveAddresses`).
+    property var addressBook: ({})
+    property var addressAsked: ({})
+    function resolveAddresses(accounts) {
+        for (const a of accounts) {
+            const h = Z.hex(a)
+            if (h === "" || /^0*$/.test(h) || addressBook[h] !== undefined || addressAsked[h] === true) continue
+            addressAsked[h] = true
+            const life = client.life
+            call("address_of", [h, "{}"], function (err, r) {
+                if (!life.alive) return
+                if (err || !r || r.ok !== true) { delete client.addressAsked[h]; return }
+                const next = Object.assign({}, client.addressBook)
+                next[h] = { address: r.address, short: r.short, name: r.name }
+                client.addressBook = next
+            })
+        }
+    }
+    readonly property var heldAccounts: [curatorAccount, operatorAccount, oracleAccount, userAccount, relayerAccount, attestationProgram]
+    onHeldAccountsChanged: resolveAddresses(heldAccounts)
     // The labels of the accounts this app acts as, read from the open wallet (lez_core's labels): by account (hex).
     // Kept while the wallet is locked, so a name that was read does not turn into the default.
     property var accountLabels: ({})
@@ -1707,7 +1736,7 @@ QtObject {
 
     function collateralName(market, index) {
         const c = market && market.collaterals ? market.collaterals[index] : null
-        return c ? Z.tokenLabel(c.spec.token, tokenMeta) : "?"
+        return c ? Z.tokenLabel(c.spec.token, tokenMeta, c.spec.tokenAddress) : "?"
     }
 
     // A market's zXMR token: `{ definition, tokenProgram, holding,

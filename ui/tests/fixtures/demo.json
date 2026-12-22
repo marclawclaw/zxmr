@@ -7,13 +7,13 @@
     "ok": true,
     "reason": ""
    },
-   "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+   "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "accountAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" },
    "programs": [
     {
      "name": "zxmr",
      "label": "zXMR bridge",
      "state": "deployed",
-     "program": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",
+     "program": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121", "programAddress": { "address": "2cUwSdGWqHMJH7pr5y8fLEoegVTsgFNJ5Efbuci2hWsA", "short": "2cUwSd…hWsA", "name": "Account 2cUw" },
      "segments": 15,
      "path": "/guests/zxmr.bin",
      "elapsedMs": null,
@@ -33,7 +33,7 @@
      "name": "attestation",
      "label": "Monero attestation",
      "state": "deployed",
-     "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+     "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "programAddress": { "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo", "short": "9hTN7U…DwXo", "name": "Account 9hTN" },
      "segments": 15,
      "path": "/guests/attestation.bin",
      "elapsedMs": null,
@@ -53,7 +53,7 @@
      "name": "token",
      "label": "Token program",
      "state": "deployed",
-     "program": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+     "program": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1", "programAddress": { "address": "CxeKLJRofna6h2GqCsjdVwc2D7EdDFX8uDy9KGw3Ey68", "short": "CxeKLJ…Ey68", "name": "Account CxeK" },
      "segments": 15,
      "path": "/guests/token.bin",
      "elapsedMs": null,
@@ -73,7 +73,7 @@
      "name": "ata",
      "label": "Associated token account program",
      "state": "deployed",
-     "program": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+     "program": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2", "programAddress": { "address": "D2ZcUbtpG5sKq7XLeB4YnpNnTGSptKCxTddoNeydzJQq", "short": "D2ZcUb…zJQq", "name": "Account D2Zc" },
      "segments": 15,
      "path": "/guests/ata.bin",
      "elapsedMs": null,
@@ -93,7 +93,7 @@
      "name": "feed",
      "label": "Price feed (manual, testnet only)",
      "state": "deployed",
-     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
      "segments": 6,
      "path": "/guests/feed.bin",
      "elapsedMs": null,
@@ -120,7 +120,7 @@
    "market": 24,
    "definition": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e",
    "holding": "f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f",
-   "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda"
+   "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda", "tokenProgramAddress": { "address": "5K5RTuZWRdMRdof6Gr2CtaEYmCtzLZwrammFFnA1tgxH", "short": "5K5RTu…tgxH", "name": "Account 5K5R" }
   },
   "initialize": {
    "market": null
@@ -133,7 +133,7 @@
   },
   "verification": {
    "program": {
-    "program": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",
+    "program": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121", "programAddress": { "address": "2cUwSdGWqHMJH7pr5y8fLEoegVTsgFNJ5Efbuci2hWsA", "short": "2cUwSd…hWsA", "name": "Account 2cUw" },
     "ok": true,
     "code": "ok",
     "reason": "",
@@ -144,7 +144,7 @@
     "allowMutable": false
    },
    "attestation": {
-    "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+    "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "programAddress": { "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo", "short": "9hTN7U…DwXo", "name": "Account 9hTN" },
     "ok": true,
     "code": "ok",
     "reason": "",
@@ -175,13 +175,13 @@
   },
   "get_config": {
    "network": "regtest",
-   "programId": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",
-   "feedProgram": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+   "programId": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121", "programIdAddress": { "address": "2cUwSdGWqHMJH7pr5y8fLEoegVTsgFNJ5Efbuci2hWsA", "short": "2cUwSd…hWsA", "name": "Account 2cUw" },
+   "feedProgram": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "feedProgramAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
    "stateAccount": "",
    "timeZone": "",
    "localTimeZone": "Europe/Paris",
-   "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
-   "accounts": { "curator": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "operator": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "oracle": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0" }
+   "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "accountAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" },
+   "accounts": { "curator": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "curatorAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" }, "operator": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "operatorAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" }, "oracle": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "oracleAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" }, "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "userAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" } }
   },
   "state": {
    "bridge": {
@@ -191,24 +191,24 @@
    "second": 1000
   },
   "oracle_status": {
-   "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
-   "account": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+   "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
+   "account": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "accountAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
    "now": 1797069600000,
    "auto": true,
    "refreshSecs": 0,
    "xmrAssetId": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
    "feeds": [
     {
-     "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef", "accountAddress": { "address": "5iWsCMaMyYv3sXqRsicsGxz6hGZoUZDwxxBtkqvRyxZL", "short": "5iWsCM…yxZL", "name": "Account 5iWs" },
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
      "baseIsXmr": true,
-     "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+     "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "quoteAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
      "asset": {
       "kind": "token",
-      "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+      "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" }
      },
-     "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+     "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "sourceAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
      "mine": true,
      "kind": "manual",
      "price": "165800000",
@@ -234,15 +234,15 @@
      "refreshAfterMs": 1800000
     },
     {
-     "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572", "accountAddress": { "address": "5iwnaCv8xurzSKdJbG3mJTBpGENfbjB1Ts7amuzPKJYy", "short": "5iwnaC…KJYy", "name": "Account 5iwn" },
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
      "baseIsXmr": true,
-     "quote": "0000000000000000000000000000000000000000000000000000000000000000",
+     "quote": "0000000000000000000000000000000000000000000000000000000000000000", "quoteAddress": { "address": "11111111111111111111111111111111", "short": "111111…1111", "name": "Account 1111" },
      "asset": {
       "kind": "native"
      },
-     "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+     "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "sourceAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
      "mine": true,
      "kind": "manual",
      "price": "412000000000",
@@ -268,16 +268,16 @@
      "refreshAfterMs": 1800000
     },
     {
-     "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93", "accountAddress": { "address": "4ytXyGDcHxt2cD53AtqkrJe4yYnykXMt3m7xL1ZjVjd4", "short": "4ytXyG…Vjd4", "name": "Account 4ytX" },
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
      "baseIsXmr": true,
-     "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+     "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "quoteAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
      "asset": {
       "kind": "token",
-      "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+      "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" }
      },
-     "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+     "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "sourceAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
      "mine": true,
      "kind": "manual",
      "price": null,
@@ -298,15 +298,15 @@
      "refreshAfterMs": 1800000
     },
     {
-     "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "accountAddress": { "address": "BeAYLyhuLoHkH9wM7xBUf9T9ckxcjFMYuNL3ChtYFJ6E", "short": "BeAYLy…FJ6E", "name": "Account BeAY" },
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
      "baseIsXmr": true,
-     "quote": "0000000000000000000000000000000000000000000000000000000000000000",
+     "quote": "0000000000000000000000000000000000000000000000000000000000000000", "quoteAddress": { "address": "11111111111111111111111111111111", "short": "111111…1111", "name": "Account 1111" },
      "asset": {
       "kind": "native"
      },
-     "source": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9",
+     "source": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9", "sourceAddress": { "address": "2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU", "short": "2AisVx…QxJU", "name": "Account 2Ais" },
      "mine": false,
      "kind": "manual",
      "price": "412300000000",
@@ -321,16 +321,16 @@
      "refreshAfterMs": 1800000
     },
     {
-     "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
-     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+     "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b", "accountAddress": { "address": "5gXXgNG4b9FHdR4y1KDtCApczowCHYDtYfMMqgggD2Cz", "short": "5gXXgN…D2Cz", "name": "Account 5gXX" },
+     "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
      "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
      "baseIsXmr": true,
-     "quote": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+     "quote": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d", "quoteAddress": { "address": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC", "short": "Hz8XVi…XLQC", "name": "Account Hz8X" },
      "asset": {
       "kind": "token",
-      "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"
+      "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d", "definitionAddress": { "address": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC", "short": "Hz8XVi…XLQC", "name": "Account Hz8X" }
      },
-     "source": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+     "source": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572", "sourceAddress": { "address": "HcaArL4MeGfyn7ATghBVwFAWKGcKbQf5w375FtAX7hWH", "short": "HcaArL…7hWH", "name": "Account HcaA" },
      "mine": false,
      "kind": "manual",
      "price": "1000000",
@@ -347,16 +347,16 @@
    ]
   },
   "feed_create": {
-   "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-   "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+   "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef", "accountAddress": { "address": "5iWsCMaMyYv3sXqRsicsGxz6hGZoUZDwxxBtkqvRyxZL", "short": "5iWsCM…yxZL", "name": "Account 5iWs" },
+   "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
    "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
    "baseIsXmr": true,
-   "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+   "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "quoteAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
    "asset": {
     "kind": "token",
-    "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+    "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" }
    },
-   "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+   "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "sourceAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
    "mine": true,
    "kind": "manual",
    "price": "165800000",
@@ -388,7 +388,7 @@
    "byArg": 0,
    "answers": {
     "native": {
-     "id": "0000000000000000000000000000000000000000000000000000000000000000",
+     "id": "0000000000000000000000000000000000000000000000000000000000000000", "idAddress": { "address": "11111111111111111111111111111111", "short": "111111…1111", "name": "Account 1111" },
      "asset": {
       "kind": "native"
      },
@@ -400,29 +400,29 @@
      "error": null
     },
     "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a": {
-     "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+     "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "idAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
      "asset": {
       "kind": "token",
-      "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+      "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" }
      },
      "exists": true,
      "name": "USDL",
      "decimals": null,
      "totalSupply": "1000000000000000",
-     "authority": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9",
+     "authority": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9", "authorityAddress": { "address": "2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU", "short": "2AisVx…QxJU", "name": "Account 2Ais" },
      "error": null
     },
     "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d": {
-     "id": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+     "id": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d", "idAddress": { "address": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC", "short": "Hz8XVi…XLQC", "name": "Account Hz8X" },
      "asset": {
       "kind": "token",
-      "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"
+      "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d", "definitionAddress": { "address": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC", "short": "Hz8XVi…XLQC", "name": "Account Hz8X" }
      },
      "exists": true,
      "name": "USDL",
      "decimals": null,
      "totalSupply": "5000000",
-     "authority": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+     "authority": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572", "authorityAddress": { "address": "HcaArL4MeGfyn7ATghBVwFAWKGcKbQf5w375FtAX7hWH", "short": "HcaArL…7hWH", "name": "Account HcaA" },
      "error": null
     },
     "*": {
@@ -446,16 +446,16 @@
      "code": "ok",
      "reason": "",
      "feed": {
-      "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef", "accountAddress": { "address": "5iWsCMaMyYv3sXqRsicsGxz6hGZoUZDwxxBtkqvRyxZL", "short": "5iWsCM…yxZL", "name": "Account 5iWs" },
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
       "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
       "baseIsXmr": true,
-      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "quoteAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
       "asset": {
        "kind": "token",
-       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" }
       },
-      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "sourceAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
       "mine": true,
       "kind": "manual",
       "price": "165800000",
@@ -486,16 +486,16 @@
      "code": "ok",
      "reason": "",
      "feed": {
-      "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93", "accountAddress": { "address": "4ytXyGDcHxt2cD53AtqkrJe4yYnykXMt3m7xL1ZjVjd4", "short": "4ytXyG…Vjd4", "name": "Account 4ytX" },
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
       "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
       "baseIsXmr": true,
-      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "quoteAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
       "asset": {
        "kind": "token",
-       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" }
       },
-      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "sourceAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
       "mine": true,
       "kind": "manual",
       "price": null,
@@ -521,15 +521,15 @@
      "code": "ok",
      "reason": "",
      "feed": {
-      "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572", "accountAddress": { "address": "5iwnaCv8xurzSKdJbG3mJTBpGENfbjB1Ts7amuzPKJYy", "short": "5iwnaC…KJYy", "name": "Account 5iwn" },
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
       "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
       "baseIsXmr": true,
-      "quote": "0000000000000000000000000000000000000000000000000000000000000000",
+      "quote": "0000000000000000000000000000000000000000000000000000000000000000", "quoteAddress": { "address": "11111111111111111111111111111111", "short": "111111…1111", "name": "Account 1111" },
       "asset": {
        "kind": "native"
       },
-      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "sourceAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
       "mine": true,
       "kind": "manual",
       "price": "412000000000",
@@ -560,15 +560,15 @@
      "code": "ok",
      "reason": "",
      "feed": {
-      "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "accountAddress": { "address": "BeAYLyhuLoHkH9wM7xBUf9T9ckxcjFMYuNL3ChtYFJ6E", "short": "BeAYLy…FJ6E", "name": "Account BeAY" },
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
       "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
       "baseIsXmr": true,
-      "quote": "0000000000000000000000000000000000000000000000000000000000000000",
+      "quote": "0000000000000000000000000000000000000000000000000000000000000000", "quoteAddress": { "address": "11111111111111111111111111111111", "short": "111111…1111", "name": "Account 1111" },
       "asset": {
        "kind": "native"
       },
-      "source": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9",
+      "source": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9", "sourceAddress": { "address": "2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU", "short": "2AisVx…QxJU", "name": "Account 2Ais" },
       "mine": false,
       "kind": "manual",
       "price": "412300000000",
@@ -588,16 +588,16 @@
      "code": "ok",
      "reason": "",
      "feed": {
-      "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
-      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b", "accountAddress": { "address": "5gXXgNG4b9FHdR4y1KDtCApczowCHYDtYfMMqgggD2Cz", "short": "5gXXgN…D2Cz", "name": "Account 5gXX" },
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
       "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
       "baseIsXmr": true,
-      "quote": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+      "quote": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d", "quoteAddress": { "address": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC", "short": "Hz8XVi…XLQC", "name": "Account Hz8X" },
       "asset": {
        "kind": "token",
-       "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"
+       "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d", "definitionAddress": { "address": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC", "short": "Hz8XVi…XLQC", "name": "Account Hz8X" }
       },
-      "source": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+      "source": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572", "sourceAddress": { "address": "HcaArL4MeGfyn7ATghBVwFAWKGcKbQf5w375FtAX7hWH", "short": "HcaArL…7hWH", "name": "Account HcaA" },
       "mine": false,
       "kind": "manual",
       "price": "1000000",
@@ -617,16 +617,16 @@
      "code": "wrong_quote",
      "reason": "that feed prices XMR in another token, not in this one",
      "feed": {
-      "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef", "accountAddress": { "address": "5iWsCMaMyYv3sXqRsicsGxz6hGZoUZDwxxBtkqvRyxZL", "short": "5iWsCM…yxZL", "name": "Account 5iWs" },
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
       "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
       "baseIsXmr": true,
-      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "quoteAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
       "asset": {
        "kind": "token",
-       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" }
       },
-      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "sourceAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
       "mine": true,
       "kind": "manual",
       "price": "165800000",
@@ -657,16 +657,16 @@
      "code": "wrong_quote",
      "reason": "that feed prices XMR in another token, not in this one",
      "feed": {
-      "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
-      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b", "accountAddress": { "address": "5gXXgNG4b9FHdR4y1KDtCApczowCHYDtYfMMqgggD2Cz", "short": "5gXXgN…D2Cz", "name": "Account 5gXX" },
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
       "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
       "baseIsXmr": true,
-      "quote": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+      "quote": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d", "quoteAddress": { "address": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC", "short": "Hz8XVi…XLQC", "name": "Account Hz8X" },
       "asset": {
        "kind": "token",
-       "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"
+       "definition": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d", "definitionAddress": { "address": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC", "short": "Hz8XVi…XLQC", "name": "Account Hz8X" }
       },
-      "source": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+      "source": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572", "sourceAddress": { "address": "HcaArL4MeGfyn7ATghBVwFAWKGcKbQf5w375FtAX7hWH", "short": "HcaArL…7hWH", "name": "Account HcaA" },
       "mine": false,
       "kind": "manual",
       "price": "1000000",
@@ -686,16 +686,16 @@
      "code": "wrong_quote",
      "reason": "that feed prices XMR in another token, not in this one",
      "feed": {
-      "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef", "accountAddress": { "address": "5iWsCMaMyYv3sXqRsicsGxz6hGZoUZDwxxBtkqvRyxZL", "short": "5iWsCM…yxZL", "name": "Account 5iWs" },
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
       "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
       "baseIsXmr": true,
-      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "quote": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "quoteAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
       "asset": {
        "kind": "token",
-       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+       "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" }
       },
-      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "sourceAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
       "mine": true,
       "kind": "manual",
       "price": "165800000",
@@ -726,15 +726,15 @@
      "code": "wrong_quote",
      "reason": "that feed prices XMR in another token, not in this one",
      "feed": {
-      "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+      "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572", "accountAddress": { "address": "5iwnaCv8xurzSKdJbG3mJTBpGENfbjB1Ts7amuzPKJYy", "short": "5iwnaC…KJYy", "name": "Account 5iwn" },
+      "program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "programAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
       "base": "6e1d9b0f843001d83880c41190cf48f042cefe0acc5d6220fb51680ec27be947",
       "baseIsXmr": true,
-      "quote": "0000000000000000000000000000000000000000000000000000000000000000",
+      "quote": "0000000000000000000000000000000000000000000000000000000000000000", "quoteAddress": { "address": "11111111111111111111111111111111", "short": "111111…1111", "name": "Account 1111" },
       "asset": {
        "kind": "native"
       },
-      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "source": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "sourceAddress": { "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY", "short": "EWawNE…HDBY", "name": "Account EWaw" },
       "mine": true,
       "kind": "manual",
       "price": "412000000000",
@@ -776,7 +776,7 @@
     {
      "id": 1,
      "source": {
-      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "programAddress": { "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo", "short": "9hTN7U…DwXo", "name": "Account 9hTN" },
       "config": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc",
       "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
       "exposure_cap": null,
@@ -787,7 +787,7 @@
       "pow": "Unchecked"
      },
      "domain": "0247bab0984e090dcfa41df00716d95312a06a36092e7ebe7e2527f02485a390",
-     "curator": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f",
+     "curator": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f", "curatorAddress": { "address": "BDrX4t5P8ugz6x3e47B67hhVhMYpqucsqZKJdMtuHKUz", "short": "BDrX4t…HKUz", "name": "Account BDrX" },
      "params": {
       "min_confirmations": 30,
       "penalty_bps": 1000,
@@ -816,10 +816,10 @@
      "collaterals": [
       {
        "spec": {
-        "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
-        "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" },
-        "feed": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+        "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "tokenAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
+        "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" } },
+        "feed": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef", "feedAddress": { "address": "5iWsCMaMyYv3sXqRsicsGxz6hGZoUZDwxxBtkqvRyxZL", "short": "5iWsCM…yxZL", "name": "Account 5iWs" },
+        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "feedProgramAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
         "secure_ratio_bps": 15000,
         "liquidation_ratio_bps": 12000,
         "min_collateral": "1000000000"
@@ -828,10 +828,10 @@
       },
       {
        "spec": {
-        "token": "0000000000000000000000000000000000000000000000000000000000000000",
+        "token": "0000000000000000000000000000000000000000000000000000000000000000", "tokenAddress": { "address": "11111111111111111111111111111111", "short": "111111…1111", "name": "Account 1111" },
         "asset": { "kind": "native" },
-        "feed": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+        "feed": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572", "feedAddress": { "address": "5iwnaCv8xurzSKdJbG3mJTBpGENfbjB1Ts7amuzPKJYy", "short": "5iwnaC…KJYy", "name": "Account 5iwn" },
+        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "feedProgramAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
         "secure_ratio_bps": 17500,
         "liquidation_ratio_bps": 13000,
         "min_collateral": "10000000000"
@@ -882,7 +882,7 @@
       "23": {
        "change": {
         "ApproveOperator": {
-         "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc"
+         "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc", "operatorAddress": { "address": "zZeMcYygLHH19r9YY6u3s1CZtng2wM5UN7XU6JPvYio", "short": "zZeMcY…vYio", "name": "Account zZeM" }
         }
        },
        "executable_at": 1797242400000
@@ -891,8 +891,8 @@
        "change": {
         "SetFeed": {
          "index": 1,
-         "feed": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-         "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1"
+         "feed": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413", "feedAddress": { "address": "BeAYLyhuLoHkH9wM7xBUf9T9ckxcjFMYuNL3ChtYFJ6E", "short": "BeAYLy…FJ6E", "name": "Account BeAY" },
+         "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "feedProgramAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" }
         }
        },
        "executable_at": 1797066000000
@@ -908,7 +908,7 @@
       "26": {
        "change": {
         "ApproveOperator": {
-         "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c"
+         "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c", "operatorAddress": { "address": "4UuYR5sL35faXqdmo8XDk7At5h3pzh6pBiwakoeYEgXD", "short": "4UuYR5…EgXD", "name": "Account 4UuY" }
         }
        },
        "executable_at": 1797069000000
@@ -920,7 +920,7 @@
     {
      "id": 5,
      "source": {
-      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "programAddress": { "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo", "short": "9hTN7U…DwXo", "name": "Account 9hTN" },
       "config": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc",
       "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
       "exposure_cap": null,
@@ -931,7 +931,7 @@
       "pow": "Unchecked"
      },
      "domain": "d3d00991464ef5a1dc311ba62e6d1251bfb130477447d3a5e7255e6a4db3a34b",
-     "curator": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+     "curator": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572", "curatorAddress": { "address": "HcaArL4MeGfyn7ATghBVwFAWKGcKbQf5w375FtAX7hWH", "short": "HcaArL…7hWH", "name": "Account HcaA" },
      "params": {
       "min_confirmations": 30,
       "penalty_bps": 1000,
@@ -960,10 +960,10 @@
      "collaterals": [
       {
        "spec": {
-        "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
-        "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" },
-        "feed": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+        "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "tokenAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
+        "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" } },
+        "feed": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef", "feedAddress": { "address": "5iWsCMaMyYv3sXqRsicsGxz6hGZoUZDwxxBtkqvRyxZL", "short": "5iWsCM…yxZL", "name": "Account 5iWs" },
+        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "feedProgramAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
         "secure_ratio_bps": 15000,
         "liquidation_ratio_bps": 12000,
         "min_collateral": "1000000000"
@@ -984,7 +984,7 @@
     {
      "id": 6,
      "source": {
-      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "programAddress": { "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo", "short": "9hTN7U…DwXo", "name": "Account 9hTN" },
       "config": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc",
       "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
       "exposure_cap": null,
@@ -995,7 +995,7 @@
       "pow": "Unchecked"
      },
      "domain": "6cfb88860a4fcba71bc4371734cafa1aa563087f0bc21219acb54a993cf27005",
-     "curator": "b7042e334f5924494fbe456f4c2f2c0170481f94f619b1da62c23bed5899e2aa",
+     "curator": "b7042e334f5924494fbe456f4c2f2c0170481f94f619b1da62c23bed5899e2aa", "curatorAddress": { "address": "DKRJk7aLE3QMHQxGxLPVY7JcjQh2KFbuRNJTSA6UzR4d", "short": "DKRJk7…zR4d", "name": "Account DKRJ" },
      "params": {
       "min_confirmations": 30,
       "penalty_bps": 1000,
@@ -1024,10 +1024,10 @@
      "collaterals": [
       {
        "spec": {
-        "token": "0000000000000000000000000000000000000000000000000000000000000000",
+        "token": "0000000000000000000000000000000000000000000000000000000000000000", "tokenAddress": { "address": "11111111111111111111111111111111", "short": "111111…1111", "name": "Account 1111" },
         "asset": { "kind": "native" },
-        "feed": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+        "feed": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572", "feedAddress": { "address": "5iwnaCv8xurzSKdJbG3mJTBpGENfbjB1Ts7amuzPKJYy", "short": "5iwnaC…KJYy", "name": "Account 5iwn" },
+        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "feedProgramAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
         "secure_ratio_bps": 17500,
         "liquidation_ratio_bps": 13000,
         "min_collateral": "10000000000"
@@ -1048,7 +1048,7 @@
     {
      "id": 8,
      "source": {
-      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+      "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "programAddress": { "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo", "short": "9hTN7U…DwXo", "name": "Account 9hTN" },
       "config": "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc",
       "image_id": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
       "exposure_cap": null,
@@ -1059,7 +1059,7 @@
       "pow": "Unchecked"
      },
      "domain": "24eb13e36789d84fd1923f110a5b323b5917681b1e5fa606c5657f3bcabd9ca6",
-     "curator": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9",
+     "curator": "115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9", "curatorAddress": { "address": "2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU", "short": "2AisVx…QxJU", "name": "Account 2Ais" },
      "params": {
       "min_confirmations": 30,
       "penalty_bps": 1000,
@@ -1088,10 +1088,10 @@
      "collaterals": [
       {
        "spec": {
-        "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
-        "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" },
-        "feed": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1",
+        "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "tokenAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" },
+        "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" } },
+        "feed": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93", "feedAddress": { "address": "4ytXyGDcHxt2cD53AtqkrJe4yYnykXMt3m7xL1ZjVjd4", "short": "4ytXyG…Vjd4", "name": "Account 4ytX" },
+        "feed_program": "32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1", "feedProgramAddress": { "address": "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS", "short": "4ResB9…bfyS", "name": "Account 4Res" },
         "secure_ratio_bps": 15000,
         "liquidation_ratio_bps": 12000,
         "min_collateral": "1000000000"
@@ -1114,7 +1114,7 @@
     {
      "id": 2,
      "market": 5,
-     "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+     "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577", "operatorAddress": { "address": "AJK9QgMpAg8RSnxBhTWRqzyCYA4iWaeZ2jouarc2q72v", "short": "AJK9Qg…q72v", "name": "Account AJK9" },
      "collateral_index": 0,
      "reserve_address": "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4",
      "collateral": "110000000000",
@@ -1145,7 +1145,7 @@
     {
      "id": 3,
      "market": 5,
-     "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
+     "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab", "operatorAddress": { "address": "FTiWhjB8u8wqJe3KBi85SHTEn9rxBpzapzMQFKjMHRSa", "short": "FTiWhj…HRSa", "name": "Account FTiW" },
      "collateral_index": 0,
      "reserve_address": "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz",
      "collateral": "66000000000",
@@ -1176,7 +1176,7 @@
     {
      "id": 4,
      "market": 1,
-     "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+     "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba", "operatorAddress": { "address": "8xsY6YvTLmpw56iFUmDRD4eMAj1N5rH8FPxDzsXxu1Bf", "short": "8xsY6Y…u1Bf", "name": "Account 8xsY" },
      "collateral_index": 0,
      "reserve_address": "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX",
      "collateral": "120400000000",
@@ -1207,7 +1207,7 @@
     {
      "id": 7,
      "market": 1,
-     "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+     "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3", "operatorAddress": { "address": "9qygPjugx5XW5o3TowFQbgMU9KLnPyjLoDfJhPHzi4vE", "short": "9qygPj…i4vE", "name": "Account 9qyg" },
      "collateral_index": 0,
      "reserve_address": "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49",
      "collateral": "98900000000",
@@ -1238,7 +1238,7 @@
     {
      "id": 9,
      "market": 1,
-     "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+     "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c", "operatorAddress": { "address": "4XHM8xNU64y5Z4PPDJUWbP53ceavrFwdCVELYvUYQdwR", "short": "4XHM8x…QdwR", "name": "Account 4XHM" },
      "collateral_index": 0,
      "reserve_address": "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb",
      "collateral": "88400000000",
@@ -1269,7 +1269,7 @@
     {
      "id": 10,
      "market": 6,
-     "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+     "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50", "operatorAddress": { "address": "5g3YRyvTA1jqWbSZ64L2K27oENeUQe6hC3Kdp1xcMJyD", "short": "5g3YRy…MJyD", "name": "Account 5g3Y" },
      "collateral_index": 0,
      "reserve_address": "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h",
      "collateral": "72000000000000",
@@ -1300,7 +1300,7 @@
     {
      "id": 11,
      "market": 1,
-     "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+     "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d", "operatorAddress": { "address": "nuSV9X33tSLqEVfTLGqo8sCattaXq2ujKSTDmESN4je", "short": "nuSV9X…N4je", "name": "Account nuSV" },
      "collateral_index": 1,
      "reserve_address": "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5",
      "collateral": "66447000000000",
@@ -1331,7 +1331,7 @@
     {
      "id": 12,
      "market": 1,
-     "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+     "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720", "operatorAddress": { "address": "8oNGr99vfaK969FknDcfbQYSyU7Jh5kPmgaEkv97VK5q", "short": "8oNGr9…VK5q", "name": "Account 8oNG" },
      "collateral_index": 0,
      "reserve_address": "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu",
      "collateral": "10200000000",
@@ -1390,7 +1390,7 @@
     {
      "id": 13,
      "market": 8,
-     "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
+     "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc", "operatorAddress": { "address": "DGAyR1tk6ETNAR5dcuDHkSW1msTeto6t3yFVevp5nmiT", "short": "DGAyR1…nmiT", "name": "Account DGAy" },
      "collateral_index": 0,
      "reserve_address": "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs",
      "collateral": "5000000000",
@@ -1421,7 +1421,7 @@
     {
      "id": 27,
      "market": 1,
-     "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
+     "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c", "operatorAddress": { "address": "4UuYR5sL35faXqdmo8XDk7At5h3pzh6pBiwakoeYEgXD", "short": "4UuYR5…EgXD", "name": "Account 4UuY" },
      "collateral_index": 0,
      "reserve_address": "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs",
      "collateral": "10000000000",
@@ -1448,7 +1448,7 @@
     {
      "id": 28,
      "market": 1,
-     "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
+     "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4", "operatorAddress": { "address": "5VUoRn8Mzqq2uN1BP45oASNq89CepjywSABh9zDcfjvj", "short": "5VUoRn…fjvj", "name": "Account 5VUo" },
      "collateral_index": 1,
      "reserve_address": "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs",
      "collateral": "3000000000000",
@@ -1476,7 +1476,7 @@
    "deposit": [
     {
      "id": 14,
-     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "userAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" },
      "vault": 7,
      "requested": 4750000000000,
      "bond": "65000000",
@@ -1493,7 +1493,7 @@
     },
     {
      "id": 15,
-     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "userAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" },
      "vault": 9,
      "requested": 1000000000000,
      "bond": "6640000",
@@ -1516,7 +1516,7 @@
     },
     {
      "id": 17,
-     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "userAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" },
      "vault": 4,
      "requested": 2500000000000,
      "bond": "20730000",
@@ -1530,7 +1530,7 @@
     },
     {
      "id": 18,
-     "user": "2a59d59e3809f827ce709d3815e3950eef4a6a93af5557a93a7fdfba71460843",
+     "user": "2a59d59e3809f827ce709d3815e3950eef4a6a93af5557a93a7fdfba71460843", "userAddress": { "address": "3rKaFjUw9FXwAojh77Ky2LsD8iu7G6tDX2CmcNJxqSie", "short": "3rKaFj…qSie", "name": "Account 3rKa" },
      "vault": 4,
      "requested": 1000000000000,
      "bond": "8290000",
@@ -1546,7 +1546,7 @@
    "redemption": [
     {
      "id": 16,
-     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "userAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" },
      "vault": 7,
      "amount": 800000000000,
      "address": "43VkrLF7ZDU9zGf5tENh7bFqKVMrkuHEmP5NLUssSdTxaYqbE2KFcchX97srfpsMpYJoA9XpD4onYYwVYSup2gv7NzwbZQP",
@@ -1559,7 +1559,7 @@
     },
     {
      "id": 19,
-     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "userAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" },
      "vault": 4,
      "amount": 2000000000000,
      "address": "4A8DHRYAvsQ3bY32qqcy7h7se9qRLrU3aRWqkMaTTxRDLjWexYB1RwFWtT41QJE2SzRYbNRKUaWdwgJWFnLi2dngSE8np4U",
@@ -1571,7 +1571,7 @@
     },
     {
      "id": 20,
-     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+     "user": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "userAddress": { "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV", "short": "3eHkM3…11jV", "name": "Account 3eHk" },
      "vault": 2,
      "amount": 1250000000000,
      "address": "45Df4krh9BAfK2hoFu1RKc1SPM6tTm4iMFYr92Q7zLkVVu2MmiU4scJdHQuW9DxTwD5xRq8iScFgJ4dQJc47RoyFC8tXgmM",
@@ -1583,7 +1583,7 @@
     },
     {
      "id": 21,
-     "user": "d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa",
+     "user": "d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa", "userAddress": { "address": "FciD4i2WPEYinnKaCzFZAPTUsRxTCpJM6FyQmezmkkoj", "short": "FciD4i…kkoj", "name": "Account FciD" },
      "vault": 9,
      "amount": 3000000000000,
      "address": "46Vos9XmWJHQcDmT4mRkuRYx1RFqZvLeegotZXArHJN7HpcS3Bi5G6EVL7MhYaWXSHWvqfc5rBnnKKS8WFu5hPitVdGZP1q",
@@ -1598,65 +1598,65 @@
   },
   "collateral": {
    "1": {
-    "0": { "market": 1, "index": 0, "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": "4f81e99abb7ee70be930b3d9af1eb9f347e146030f655214911a6b26bfd97c73", "balance": "1250000000", "escrow": "809a21989f9d6f750060d33600a2c932bc92e0dd8a1030ba624b5580b1d4121b", "escrowBalance": "23000000000000" },
-    "1": { "market": 1, "index": 1, "asset": { "kind": "native" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": null, "balance": "2400000000000", "escrow": "557458a191e8c76c41e4fb64326e89f0cb43c6f9754233c003ffb1766956c2e1", "escrowBalance": "78447000000000" }
+    "0": { "market": 1, "index": 0, "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" } }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": "4f81e99abb7ee70be930b3d9af1eb9f347e146030f655214911a6b26bfd97c73", "holdingAddress": { "address": "6MN6zsvSajXcgy1VDSHVwoPNT3XY8goJ4R4feQFJpcU2", "short": "6MN6zs…pcU2", "name": "Account 6MN6" }, "balance": "1250000000", "escrow": "809a21989f9d6f750060d33600a2c932bc92e0dd8a1030ba624b5580b1d4121b", "escrowAddress": { "address": "9f1VzBzzNat9VrXqsaQhLzGJpeanztJUDKTrr9cDnDdU", "short": "9f1VzB…nDdU", "name": "Account 9f1V" }, "escrowBalance": "23000000000000" },
+    "1": { "market": 1, "index": 1, "asset": { "kind": "native" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": null, "balance": "2400000000000", "escrow": "557458a191e8c76c41e4fb64326e89f0cb43c6f9754233c003ffb1766956c2e1", "escrowAddress": { "address": "6kaYzDnG43TLqWtvqYfnh2euM1A4PMCd4Pfi2uRrPhnG", "short": "6kaYzD…PhnG", "name": "Account 6kaY" }, "escrowBalance": "78447000000000" }
    },
    "5": {
-    "0": { "market": 5, "index": 0, "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": "0a8b9f2b156a4eb86a0b79df30c94ab30c322a4ae70d5ea5f49fb899cd557d67", "balance": "1250000000", "escrow": "033583ded337864f7bd13da68d42050f1075135a881d458241b745f4d97d95d4", "escrowBalance": "9100000000000" }
+    "0": { "market": 5, "index": 0, "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" } }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": "0a8b9f2b156a4eb86a0b79df30c94ab30c322a4ae70d5ea5f49fb899cd557d67", "holdingAddress": { "address": "iAZS2EzrMmPfzz5DtXcR3JeCCMwqdK6R3knghcurwGa", "short": "iAZS2E…rwGa", "name": "Account iAZS" }, "balance": "1250000000", "escrow": "033583ded337864f7bd13da68d42050f1075135a881d458241b745f4d97d95d4", "escrowAddress": { "address": "DXZ2PHf4FkF2DL8yZVFS49LqcFjdMKqQAZN53uh8wCf", "short": "DXZ2PH…8wCf", "name": "Account DXZ2" }, "escrowBalance": "9100000000000" }
    },
    "6": {
-    "0": { "market": 6, "index": 0, "asset": { "kind": "native" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": null, "balance": "2400000000000", "escrow": "e1f81bd53bed506bada6fc082d7972acf403917811373f73d07d0e7386337348", "escrowBalance": "5400000000000000" }
+    "0": { "market": 6, "index": 0, "asset": { "kind": "native" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": null, "balance": "2400000000000", "escrow": "e1f81bd53bed506bada6fc082d7972acf403917811373f73d07d0e7386337348", "escrowAddress": { "address": "GD6AKHagrpWgdfPKpLDUBVawuZUZ4yFGVMvxyU9geucK", "short": "GD6AKH…eucK", "name": "Account GD6A" }, "escrowBalance": "5400000000000000" }
    },
    "8": {
-    "0": { "market": 8, "index": 0, "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a" }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": "3f2d8178f150449597b242a6ee8656e64efb4bc3522d73136b7ade74659a5b01", "balance": "1250000000", "escrow": "5b429af6318cf5bdbff65a23328bc3e497fe9adff67eff8b8dba8edf2d7e0fdf", "escrowBalance": "2600000000000" }
+    "0": { "market": 8, "index": 0, "asset": { "kind": "token", "definition": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a", "definitionAddress": { "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", "short": "Hz8XVj…3dHT", "name": "Account Hz8X" } }, "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0", "holding": "3f2d8178f150449597b242a6ee8656e64efb4bc3522d73136b7ade74659a5b01", "holdingAddress": { "address": "5Fcvy87tErmB7MQR7A9vdtcj8bGAeEpoLuKpApJ2SkvU", "short": "5Fcvy8…SkvU", "name": "Account 5Fcv" }, "balance": "1250000000", "escrow": "5b429af6318cf5bdbff65a23328bc3e497fe9adff67eff8b8dba8edf2d7e0fdf", "escrowAddress": { "address": "79F1P8UaLdfJgRfw15uzwVbFaSxRF5TncPUpbhrkDnQe", "short": "79F1P8…DnQe", "name": "Account 79F1" }, "escrowBalance": "2600000000000" }
    }
   },
   "token": {
    "1": {
     "market": 1,
     "name": "zXMR market 1",
-    "definition": "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a",
-    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda",
-    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31",
+    "definition": "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a", "definitionAddress": { "address": "7QPAeYTFMa5ECD24LLYpFTvC6Hbr3nPGC4qmh4AyPg8R", "short": "7QPAeY…Pg8R", "name": "Account 7QPA" },
+    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda", "tokenProgramAddress": { "address": "5K5RTuZWRdMRdof6Gr2CtaEYmCtzLZwrammFFnA1tgxH", "short": "5K5RTu…tgxH", "name": "Account 5K5R" },
+    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31", "ataProgramAddress": { "address": "Add1aDr6YEvchsoKQovqFWBGRxuTLDeBzyrToPTsfjoE", "short": "Add1aD…fjoE", "name": "Account Add1" },
     "supply": "1204600000000000",
     "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
-    "holding": "33112ee14ee469c3eb52fe90322ec81dd404a0093d565a6d71ce77cbc8124e3b",
+    "holding": "33112ee14ee469c3eb52fe90322ec81dd404a0093d565a6d71ce77cbc8124e3b", "holdingAddress": { "address": "4SLzPSV24cwzpHwefZPtnU3g2U6YHSa2FNFHF6LBYyHc", "short": "4SLzPS…YyHc", "name": "Account 4SLz" },
     "holdingExists": true,
     "balance": "4750000000000"
    },
    "5": {
     "market": 5,
     "name": "zXMR market 5",
-    "definition": "2f20fc63dc999925e3116abd966dbc6ff1b10e47e3cbdf64824e70604c14dc92",
-    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda",
-    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31",
+    "definition": "2f20fc63dc999925e3116abd966dbc6ff1b10e47e3cbdf64824e70604c14dc92", "definitionAddress": { "address": "4AyLQuCsMhGZwK44SpCPkyQBVzk1vMW2SB3Ez7rYswRj", "short": "4AyLQu…swRj", "name": "Account 4AyL" },
+    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda", "tokenProgramAddress": { "address": "5K5RTuZWRdMRdof6Gr2CtaEYmCtzLZwrammFFnA1tgxH", "short": "5K5RTu…tgxH", "name": "Account 5K5R" },
+    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31", "ataProgramAddress": { "address": "Add1aDr6YEvchsoKQovqFWBGRxuTLDeBzyrToPTsfjoE", "short": "Add1aD…fjoE", "name": "Account Add1" },
     "supply": "642000000000000",
     "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
-    "holding": "acea77fd89c7fb586c8c7c612b53634c4571a40cf8b1bcecb002311210423f57",
+    "holding": "acea77fd89c7fb586c8c7c612b53634c4571a40cf8b1bcecb002311210423f57", "holdingAddress": { "address": "CdzVP7hwu8uduNuAqLTEsgdxTD7hjX4tNVHrJVAQt5re", "short": "CdzVP7…t5re", "name": "Account CdzV" },
     "holdingExists": true,
     "balance": "1250000000000"
    },
    "6": {
     "market": 6,
     "name": "zXMR market 6",
-    "definition": "46b6d811af9f780171f6eba5398408ae1319080ad646c6b616e0a374fe766bdd",
-    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda",
-    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31",
+    "definition": "46b6d811af9f780171f6eba5398408ae1319080ad646c6b616e0a374fe766bdd", "definitionAddress": { "address": "5m3FKyqH1crCVNUwmuzzm5zfF3t4HkX4vNM9SPoiqkgk", "short": "5m3FKy…qkgk", "name": "Account 5m3F" },
+    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda", "tokenProgramAddress": { "address": "5K5RTuZWRdMRdof6Gr2CtaEYmCtzLZwrammFFnA1tgxH", "short": "5K5RTu…tgxH", "name": "Account 5K5R" },
+    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31", "ataProgramAddress": { "address": "Add1aDr6YEvchsoKQovqFWBGRxuTLDeBzyrToPTsfjoE", "short": "Add1aD…fjoE", "name": "Account Add1" },
     "supply": "96300000000000",
     "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
-    "holding": "600b7bb0d8c572cae6f5a0472d59d7fa1250209b638a3402c6aedbb7554cb876",
+    "holding": "600b7bb0d8c572cae6f5a0472d59d7fa1250209b638a3402c6aedbb7554cb876", "holdingAddress": { "address": "7TvJ6ZWPapR3JRrsykvegVmcJ5faZu53oSiBsLL83kzZ", "short": "7TvJ6Z…3kzZ", "name": "Account 7TvJ" },
     "holdingExists": false,
     "balance": "0"
    },
    "8": {
     "market": 8,
     "name": "zXMR market 8",
-    "definition": "7de6ee0c27b180c7a031e0927d2508d721f2585b6d9758a13100e691b56d9fa2",
-    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda",
-    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31",
+    "definition": "7de6ee0c27b180c7a031e0927d2508d721f2585b6d9758a13100e691b56d9fa2", "definitionAddress": { "address": "9UUCUJPt8xFFwg3VYxCVSBmXEBDALXWe5k8vL6Z9LRgu", "short": "9UUCUJ…LRgu", "name": "Account 9UUC" },
+    "tokenProgram": "401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda", "tokenProgramAddress": { "address": "5K5RTuZWRdMRdof6Gr2CtaEYmCtzLZwrammFFnA1tgxH", "short": "5K5RTu…tgxH", "name": "Account 5K5R" },
+    "ataProgram": "8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31", "ataProgramAddress": { "address": "Add1aDr6YEvchsoKQovqFWBGRxuTLDeBzyrToPTsfjoE", "short": "Add1aD…fjoE", "name": "Account Add1" },
     "supply": "18000000000000",
     "holder": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
-    "holding": "fc34533d210702a01084b93069148773e8aacc44f173eb070729afab7cbfa971",
+    "holding": "fc34533d210702a01084b93069148773e8aacc44f173eb070729afab7cbfa971", "holdingAddress": { "address": "HyW1xPY2cSiQNhN1AjbAnvrPGWxsXHekgjEsQB9pdbTv", "short": "HyW1xP…dbTv", "name": "Account HyW1" },
     "holdingExists": false,
     "balance": "0"
    }

@@ -201,7 +201,7 @@ Page {
                 spacing: 2
                 LogosText {
                     Layout.fillWidth: true
-                    text: page.vault ? page.client.nameOf(page.vault.operator) : ""
+                    text: page.vault ? page.client.nameOf(page.vault.operator, page.vault.operatorAddress) : ""
                     font.weight: Theme.typography.weightMedium
                     wrapMode: Text.Wrap
                 }
@@ -235,7 +235,7 @@ Page {
                             Layout.fillWidth: true
                             checked: page.vault !== null && Z.num(page.vault.id) === Z.num(modelData.id)
                             onClicked: page.picked = Z.num(modelData.id)
-                            text: page.client.nameOf(modelData.operator)
+                            text: page.client.nameOf(modelData.operator, modelData.operatorAddress)
                         }
                         LogosText {
                             Layout.fillWidth: true
@@ -264,7 +264,7 @@ Page {
                     text: qsTr("Burn %1 %2").arg(page.amountPico !== "" ? Z.xmr(page.amountPico, 12) : "").arg(page.symbol)
                     confirmText: qsTr("Burn and redeem")
                     detail: page.vault ? qsTr("This burns %1 %2 for good. %3 is then asked to pay %1 XMR to %4 within %5; if it doesn't, you can take its collateral instead.")
-                                         .arg(Z.xmr(page.amountPico, 12)).arg(page.symbol).arg(page.client.nameOf(page.vault.operator))
+                                         .arg(Z.xmr(page.amountPico, 12)).arg(page.symbol).arg(page.client.nameOf(page.vault.operator, page.vault.operatorAddress))
                                          .arg(shortAddress(addressField.text.trim())).arg(Z.duration(page.market ? page.market.params.redemption_period : 0)) : ""
                     reason: page.burnReason
                     onConfirmed: {

@@ -58,10 +58,21 @@ account a page shows is the account its action signs.
 * **How an account is shown.** As the LEZ App shows it: the name the person gave it there (lez_core's
   labels, `get_all_labels_for_account`, read for the accounts the roles use and for the picker), else the
   LEZ App's own default, "Account 7VDm" (the first four characters of its address), and the address
-  as base58 shortened to its first 6 and last 4 characters ("7VDm7Y…oain"): `Zxmr.js` `address`,
-  `accountName`, `nameOf`; the picker's labels are `src/select_logic.*`. Hex is the modules' internal
-  form and is never shown. A name that was read is kept while the wallet is locked; a wallet
+  as base58 shortened to its first 6 and last 4 characters ("7VDm7Y…oain"): `Zxmr.js` `accountName`
+  and `nameOf` put the name and the address together; the address itself is zxmr_module's, never made
+  or cut in QML (see "Addresses" below); the picker's short addresses are `src/select_logic.*`'s. Hex is the
+  modules' internal form and is never shown (a block hash, a transaction id and an image id are hashes, not
+  accounts: they stay hex). A name that was read is kept while the wallet is locked; a wallet
   that was never open in this session lists the default name.
+* **Addresses.** A LEZ account or program id is shown as LEZ shows it: the base58 (Bitcoin alphabet) of its
+  32 bytes, the all-zero id `11111111111111111111111111111111`. zxmr_module's replies keep the hex a call takes
+  and put `<field>Address` beside every id a person may read (`curator` and `curatorAddress`, `feed_program` and
+  `feedProgramAddress`; `address::decorate`): `{ address, short, name }`, the whole address (what a copy button
+  copies), its first 6 and last 4 characters, and the LEZ App's default name ("Account 7VDm"). An id the client holds
+  alone (a role's account, the relayer's, the attestation program: another module's data) is asked of the module
+  (`address_of`, `ZxmrClient.addressBook`, `resolveAddresses`). A field that takes an id (Settings' bridge program,
+  a token's definition) takes the address or, as before, 64 hexadecimal digits: `AddressOf.qml` asks the module what
+  was typed and the id (hex) is what the rest of the app reads.
 * **Selecting** (`qml/AccountSelect.qml`, one component for every role). The wallet app's
   `lez.choose_deposit_account` (the LEZ wallet UI's, pinned at rev 1e5362ec) does not fit: it
   ignores what it is asked but the requester's name, offers a deposit address ("Receive a
@@ -489,7 +500,7 @@ allow-list like every call; each answers `{ ok, result | error }`):
 | `curate_view(market, env)` | a market id | `operatorList` (the operators by status: groups, rows with their words, times, facts and the actions possible now), `minimum` and `collateralPending` (the least collateral of each token), `params` (text, input, pending line, by key), `pending` (every change, with its line, timing and why it cannot be executed), `health`, `activity`, `fees`, with every sentence the pages show. Shapes: the doc comment of `view::build` |
 | `curate_plan(action, market, args, env)` | `action` `param` `{key,text}`, `approve` `{operator}`, `remove`, `add_stake`/`unstake` `{amount}`, `retire`, `list` `{token,feed,secure,liquidation,minimum}`, `minimum` `{index,amount}`, `feed`, `cancel`/`execute` `{id}`, `flag`/`liquidate`/`liquidate_exited` `{vault}`; amounts are the text as typed | a plan `{ instruction (what `submit` takes), pretty, mode (now or timelock), title, summary, effect, caveats, sections, outcome, outcomeWithId?, createToken? }`, or `{ error, field? }`. `sections` is the review's body, each `{ title, lead?, items, numbered }`: What happens (numbered), What is fixed for good, What comes next, Good to know, Who signs. `outcome` ("the market is open") is what the send did, for the result line: "Included in LEZ block 1234: market 1 is open." |
 | `curate_wizard(request, env)` | the draft's texts, the stake token's balance, the attestation (`att`: a known one picked, or one pasted), the attestation this node relays for (`relayed`), the attestation's choice, `plan: true` at Review | each step's problems and reason, `attestations` (the attestations that exist, found on chain: each named by a market, plus the one this node relays for, deduplicated, each by its LEZ address in base58 with its image id, build and who names or relays it; `mode` says whether to list them (`one` is the choice, with nothing picked unless exactly one is known, or `pick`) or to paste, and `effective` the one chosen), token states, feed lines and options, the stake and cap in each other's units, the rules summary, and (at Review) the plan |
-| `address_of(text, env)` | an address as typed: LEZ's base58 text of an account or program id (the Bitcoin alphabet, as the LEZ App shows it), or 64 hexadecimal digits | `{ text, ok, hex, address, short, error }`: the id as the module's calls take it (hex) and as it is shown (base58, `short` is the first 6 and the last 4 characters). Settings' attestation field asks it |
+| `address_of(text, env)` | an address as typed: LEZ's base58 text of an account or program id (the Bitcoin alphabet, as the LEZ App shows it), or 64 hexadecimal digits | `{ text, ok, hex, address, short, name, error }`: the id as the module's calls take it (hex) and as it is shown (base58, `short` is the first 6 and the last 4 characters, `name` the LEZ App's default name). Settings' program fields, the token field and the client's `addressBook` ask it |
 
 `env` is `{ now, names, meta, oracle, account, network }`, what the client knows and the module
 does not (the clock, local names, token metadata, the feeds): `client.curateEnv`.

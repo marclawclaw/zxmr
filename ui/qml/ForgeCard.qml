@@ -101,8 +101,8 @@ Card {
         Field {
             objectName: "forgeForger"
             label: qsTr("Throwaway account")
-            value: card.client.forged ? card.client.nameOf(card.client.forged.forger) : ""
-            copyValue: card.client.forged ? Z.address(card.client.forged.forger) : ""
+            value: card.client.forged ? card.client.nameOf(card.client.forged.forger, card.client.forged.forgerAddress) : ""
+            copyValue: card.client.forged ? card.client.fullAddressOf(card.client.forged.forger, card.client.forged.forgerAddress) : ""
             copyable: true
             mono: false
         }

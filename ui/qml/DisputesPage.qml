@@ -260,7 +260,7 @@ Page {
                     Details {
                         objectName: "suspiciousDetails" + entry.index
                         Field { visible: !!entry.modelData.blockHash; label: qsTr("Header's block hash"); mono: true; copyable: true; value: entry.modelData.blockHash ? Z.hex(entry.modelData.blockHash) : "" }
-                        Field { label: qsTr("Relayer account"); mono: true; copyable: true; value: Z.hex(entry.modelData.relayer) }
+                        Field { label: qsTr("Relayer account"); mono: true; copyable: true; value: page.client.fullAddressOf(entry.modelData.relayer) }
                     }
                     RowLayout {
                         Layout.fillWidth: true

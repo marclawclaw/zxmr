@@ -740,7 +740,7 @@
           "timing": "Due now: anyone may execute it.",
           "executeReason": "",
           "feedIndex": 1,
-          "feedText": "Pending: price feed 9e1a…5413, due now."
+          "feedText": "Pending: price feed BeAYLy…FJ6E, due now."
         },
         {
           "id": 26,
@@ -787,7 +787,7 @@
       ],
       "paramsNote": "",
       "feedPending": {
-        "1": "Pending: price feed 9e1a…5413, due now."
+        "1": "Pending: price feed BeAYLy…FJ6E, due now."
       },
       "health": {
         "stake": {
@@ -1443,7 +1443,7 @@
       },
       "collateralPending": {
         "0": "",
-        "1": "Pending: price feed 9e1a…5413, due now."
+        "1": "Pending: price feed BeAYLy…FJ6E, due now."
       },
       "activity": [
         {
@@ -15374,6 +15374,7 @@
       "hex": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
       "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo",
       "short": "9hTN7U…DwXo",
+      "name": "Account 9hTN",
       "error": ""
     },
     "[\"9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo\"]": {
@@ -15382,6 +15383,7 @@
       "hex": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
       "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo",
       "short": "9hTN7U…DwXo",
+      "name": "Account 9hTN",
       "error": ""
     },
     "[\"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\"]": {
@@ -15390,6 +15392,7 @@
       "hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
       "address": "H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x",
       "short": "H9ceCy…Zd5x",
+      "name": "Account H9ce",
       "error": ""
     },
     "[\"H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x\"]": {
@@ -15398,6 +15401,7 @@
       "hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
       "address": "H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x",
       "short": "H9ceCy…Zd5x",
+      "name": "Account H9ce",
       "error": ""
     },
     "[\"nope\"]": {
@@ -15406,7 +15410,233 @@
       "hex": "",
       "address": "",
       "short": "",
+      "name": "",
       "error": "That is not an address: a LEZ address is about 44 letters and digits (base58); 64 hexadecimal digits work too."
+    },
+    "[\"0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc\"]": {
+      "text": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+      "ok": true,
+      "hex": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+      "address": "zZeMcYygLHH19r9YY6u3s1CZtng2wM5UN7XU6JPvYio",
+      "short": "zZeMcY…vYio",
+      "name": "Account zZeM",
+      "error": ""
+    },
+    "[\"2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0\"]": {
+      "text": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+      "ok": true,
+      "hex": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+      "address": "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV",
+      "short": "3eHkM3…11jV",
+      "name": "Account 3eHk",
+      "error": ""
+    },
+    "[\"2cUwSdGWqHMJH7pr5y8fLEoegVTsgFNJ5Efbuci2hWsA\"]": {
+      "text": "2cUwSdGWqHMJH7pr5y8fLEoegVTsgFNJ5Efbuci2hWsA",
+      "ok": true,
+      "hex": "17f29b073143d8cd97b5bbe492bdeffec1c5fee55cc1fe2112c8b9335f8b6121",
+      "address": "2cUwSdGWqHMJH7pr5y8fLEoegVTsgFNJ5Efbuci2hWsA",
+      "short": "2cUwSd…hWsA",
+      "name": "Account 2cUw",
+      "error": ""
+    },
+    "[\"33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c\"]": {
+      "text": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
+      "ok": true,
+      "hex": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
+      "address": "4UuYR5sL35faXqdmo8XDk7At5h3pzh6pBiwakoeYEgXD",
+      "short": "4UuYR5…EgXD",
+      "name": "Account 4UuY",
+      "error": ""
+    },
+    "[\"3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c\"]": {
+      "text": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+      "ok": true,
+      "hex": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+      "address": "4XHM8xNU64y5Z4PPDJUWbP53ceavrFwdCVELYvUYQdwR",
+      "short": "4XHM8x…QdwR",
+      "name": "Account 4XHM",
+      "error": ""
+    },
+    "[\"42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4\"]": {
+      "text": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
+      "ok": true,
+      "hex": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
+      "address": "5VUoRn8Mzqq2uN1BP45oASNq89CepjywSABh9zDcfjvj",
+      "short": "5VUoRn…fjvj",
+      "name": "Account 5VUo",
+      "error": ""
+    },
+    "[\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\"]": {
+      "text": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+      "ok": true,
+      "hex": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+      "address": "7AcB9cktYQ5BtS1LNhrZ9S7hpPp4mDfHeMSkrEyZymCX",
+      "short": "7AcB9c…ymCX",
+      "name": "Account 7AcB",
+      "error": ""
+    },
+    "[\"6363636363636363636363636363636363636363636363636363636363636363\"]": {
+      "text": "6363636363636363636363636363636363636363636363636363636363636363",
+      "ok": true,
+      "hex": "6363636363636363636363636363636363636363636363636363636363636363",
+      "address": "7gyGAp71YXQRoxmFBaHxofQXAipvgHyBKPyxmdSJxyvz",
+      "short": "7gyGAp…xyvz",
+      "name": "Account 7gyG",
+      "error": ""
+    },
+    "[\"6666666666666666666666666666666666666666666666666666666666666666\"]": {
+      "text": "6666666666666666666666666666666666666666666666666666666666666666",
+      "ok": true,
+      "hex": "6666666666666666666666666666666666666666666666666666666666666666",
+      "address": "7tj9biW3KRJ7EEWmVUGigHiouCTXhV2dzcyvwma7Cyu7",
+      "short": "7tj9bi…Cyu7",
+      "name": "Account 7tj9",
+      "error": ""
+    },
+    "[\"73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720\"]": {
+      "text": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+      "ok": true,
+      "hex": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+      "address": "8oNGr99vfaK969FknDcfbQYSyU7Jh5kPmgaEkv97VK5q",
+      "short": "8oNGr9…VK5q",
+      "name": "Account 8oNG",
+      "error": ""
+    },
+    "[\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\"]": {
+      "text": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+      "ok": true,
+      "hex": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+      "address": "8xsY6YvTLmpw56iFUmDRD4eMAj1N5rH8FPxDzsXxu1Bf",
+      "short": "8xsY6Y…u1Bf",
+      "name": "Account 8xsY",
+      "error": ""
+    },
+    "[\"8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3\"]": {
+      "text": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+      "ok": true,
+      "hex": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+      "address": "9qygPjugx5XW5o3TowFQbgMU9KLnPyjLoDfJhPHzi4vE",
+      "short": "9qygPj…i4vE",
+      "name": "Account 9qyg",
+      "error": ""
+    },
+    "[\"97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f\"]": {
+      "text": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f",
+      "ok": true,
+      "hex": "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f",
+      "address": "BDrX4t5P8ugz6x3e47B67hhVhMYpqucsqZKJdMtuHKUz",
+      "short": "BDrX4t…HKUz",
+      "name": "Account BDrX",
+      "error": ""
+    },
+    "[\"abababababababababababababababababababababababababababababababab\"]": {
+      "text": "abababababababababababababababababababababababababababababababab",
+      "ok": true,
+      "hex": "abababababababababababababababababababababababababababababababab",
+      "address": "CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t",
+      "short": "CZ8YUV…ky9t",
+      "name": "Account CZ8Y",
+      "error": ""
+    },
+    "[\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"]": {
+      "text": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "ok": true,
+      "hex": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "address": "H5hM4fqRjygvCYXnp6dgFLgZ6o4uJ8Q9z7dAsTfapHmF",
+      "short": "H5hM4f…pHmF",
+      "name": "Account H5hM",
+      "error": ""
+    },
+    "[\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\"]": {
+      "text": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "ok": true,
+      "hex": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT",
+      "short": "Hz8XVj…3dHT",
+      "name": "Account Hz8X",
+      "error": ""
+    },
+    "[\"zz\"]": {
+      "text": "zz",
+      "ok": false,
+      "hex": "",
+      "address": "",
+      "short": "",
+      "name": "",
+      "error": "That is not an address: a LEZ address is about 44 letters and digits (base58); 64 hexadecimal digits work too."
+    },
+    "[\"a\"]": {
+      "text": "a",
+      "ok": false,
+      "hex": "",
+      "address": "",
+      "short": "",
+      "name": "",
+      "error": "That is not an address: a LEZ address is about 44 letters and digits (base58); 64 hexadecimal digits work too."
+    },
+    "[\"ab\"]": {
+      "text": "ab",
+      "ok": false,
+      "hex": "",
+      "address": "",
+      "short": "",
+      "name": "",
+      "error": "That is not an address: a LEZ address is about 44 letters and digits (base58); 64 hexadecimal digits work too."
+    },
+    "[\"ab1\"]": {
+      "text": "ab1",
+      "ok": false,
+      "hex": "",
+      "address": "",
+      "short": "",
+      "name": "",
+      "error": "That is not an address: a LEZ address is about 44 letters and digits (base58); 64 hexadecimal digits work too."
+    },
+    "[\"c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413\"]": {
+      "text": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "ok": true,
+      "hex": "c8bc2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
+      "address": "EWawNEy7KU8VmH5b2W9oQuieq64djdFYBtPDWm8BHDBY",
+      "short": "EWawNE…HDBY",
+      "name": "Account EWaw",
+      "error": ""
+    },
+    "[\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\"]": {
+      "text": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+      "ok": true,
+      "hex": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+      "address": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC",
+      "short": "Hz8XVi…XLQC",
+      "name": "Account Hz8X",
+      "error": ""
+    },
+    "[\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\"]": {
+      "text": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT",
+      "ok": true,
+      "hex": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+      "address": "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT",
+      "short": "Hz8XVj…3dHT",
+      "name": "Account Hz8X",
+      "error": ""
+    },
+    "[\"CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t\"]": {
+      "text": "CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t",
+      "ok": true,
+      "hex": "abababababababababababababababababababababababababababababababab",
+      "address": "CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t",
+      "short": "CZ8YUV…ky9t",
+      "name": "Account CZ8Y",
+      "error": ""
+    },
+    "[\"Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC\"]": {
+      "text": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC",
+      "ok": true,
+      "hex": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+      "address": "Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC",
+      "short": "Hz8XVi…XLQC",
+      "name": "Account Hz8X",
+      "error": ""
     }
   },
   "operate_view": {

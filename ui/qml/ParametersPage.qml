@@ -271,9 +271,9 @@ Page {
                 Layout.alignment: Qt.AlignTop
                 title: qsTr("Fixed")
                 subtitle: qsTr("What the bridge does not let the operator change.")
-                Field { label: qsTr("Market"); labelWidth: 150; value: page.vault ? qsTr("%1 · curated by %2").arg(page.vault.market).arg(page.market ? page.client.nameOf(page.market.curator) : "") : "" }
+                Field { label: qsTr("Market"); labelWidth: 150; value: page.vault ? qsTr("%1 · curated by %2").arg(page.vault.market).arg(page.market ? page.client.nameOf(page.market.curator, page.market.curatorAddress) : "") : "" }
                 Field { label: qsTr("Collateral"); labelWidth: 150
-                        value: page.vault && page.market ? Z.tokenLabel(page.market.collaterals[page.vault.collateral_index].spec.token, page.client.tokenMeta) : "" }
+                        value: page.vault && page.market ? Z.tokenLabel(page.market.collaterals[page.vault.collateral_index].spec.token, page.client.tokenMeta, page.market.collaterals[page.vault.collateral_index].spec.tokenAddress) : "" }
                 Field {
                     objectName: "reserveField"
                     label: qsTr("Reserve"); labelWidth: 150; mono: true; copyable: true

@@ -519,7 +519,7 @@ impl<B: Backends> Service<B> {
         if config.program_id.is_empty() {
             return None;
         }
-        let program = crate::hash(&config.program_id).ok()?;
+        let program = crate::account_id(&config.program_id).ok()?;
         let kept = locked(&self.s.check).clone();
         let lez = Guarded { inner: self.b.lez(), refuse: None, busy: self.busy_check(), progress: Progress::none() };
         let c = match verify::kept_or_new(kept.as_ref(), &lez, &program, config) {
@@ -645,6 +645,13 @@ impl<B: Backends> Service<B> {
             Ok(c) => c,
             Err(e) => return err(format!("bad config: {e}")),
         };
+        // A program or state account may be written as its address (base58) or as hex: it is kept as hex. (What is
+        // neither is left as it is: the calls that use it say so.)
+        for field in [&mut config.program_id, &mut config.state_account, &mut config.feed_program] {
+            if let Ok(hex) = crate::address::hex_of(field) {
+                *field = hex;
+            }
+        }
         if let Err(e) = config.address_network().and(config.check_accounts()).and(config.oracle.check()) {
             return err(e);
         }
@@ -749,14 +756,20 @@ impl<B: Backends> Service<B> {
     pub fn get_config(&self) -> String {
         let mut config = serde_json::to_value(self.config()).unwrap_or(Value::Null);
         config["localTimeZone"] = Value::String(crate::timefmt::local_name());
+        crate::address::decorate(&mut config);
         ok(config)
     }
 
     // -- reads ----------------------------------------------------------------------
 
     /// `value` as the module writes records ([`view`]).
+    ///
+    /// Each LEZ account or program id in it has its base58 address beside it ([`crate::address::decorate`]), for the
+    /// views to show; the hex stays, as the calls take it.
     fn json<T: serde::Serialize + ?Sized>(&self, config: &Config, value: &T) -> Result<Value> {
-        view::to_json(value, config.address_network().ok())
+        let mut json = view::to_json(value, config.address_network().ok())?;
+        crate::address::decorate(&mut json);
+        Ok(json)
     }
 
     fn view_reply<T: serde::Serialize>(&self, config: &Config, r: Result<T>) -> String {
@@ -789,6 +802,7 @@ impl<B: Backends> Service<B> {
             if let Some(e) = error {
                 v["attestationError"] = Value::String(e);
             }
+            crate::address::decorate(&mut v);
             Ok(v)
         };
         reply_value(run())
@@ -849,7 +863,7 @@ impl<B: Backends> Service<B> {
 
     pub fn attestation_choice(&self, program: String, image_id: String, exposure_cap: String) -> String {
         let run = || {
-            let program = crate::hash(&program).map_err(|e| format!("program: {e}"))?;
+            let program = crate::account_id(&program).map_err(|e| format!("program: {e}"))?;
             let image_id = crate::hash(&image_id).map_err(|e| format!("image id: {e}"))?;
             let cap = match opt(&exposure_cap) {
                 Some(c) => Some(c.parse::<u128>().map_err(|e| format!("exposure cap: {e}"))?),
@@ -950,7 +964,7 @@ impl<B: Backends> Service<B> {
 
     pub fn token(&self, market: u64, holder: String) -> String {
         let run = || {
-            let holder = opt(&holder).map(|h| crate::hash(h).map_err(|e| format!("holder: {e}"))).transpose()?;
+            let holder = opt(&holder).map(|h| crate::account_id(h).map_err(|e| format!("holder: {e}"))).transpose()?;
             self.reader().token(market, holder)
         };
         self.view_reply(&self.config(), run())
@@ -958,7 +972,7 @@ impl<B: Backends> Service<B> {
 
     pub fn collateral(&self, market: u64, index: u64, holder: String) -> String {
         let run = || {
-            let holder = opt(&holder).map(|h| crate::hash(h).map_err(|e| format!("holder: {e}"))).transpose()?;
+            let holder = opt(&holder).map(|h| crate::account_id(h).map_err(|e| format!("holder: {e}"))).transpose()?;
             let index = u16::try_from(index).map_err(|_| format!("no collateral {index}"))?;
             self.reader().collateral(market, index, holder)
         };
@@ -994,10 +1008,10 @@ impl<B: Backends> Service<B> {
             // `<account>`, of the configured price-feed program, or
             // `<account>:<program>`, of any program.
             let (account, program) = match feed.split_once(':') {
-                Some((a, p)) => (a, Some(crate::hash(p).map_err(|e| format!("feed program: {e}"))?)),
+                Some((a, p)) => (a, Some(crate::account_id(p).map_err(|e| format!("feed program: {e}"))?)),
                 None => (feed.as_str(), None),
             };
-            let feed = crate::hash(account).map_err(|e| format!("feed: {e}"))?;
+            let feed = crate::account_id(account).map_err(|e| format!("feed: {e}"))?;
             self.reader().feed_check_at(program, &feed, &crate::oracle::parse_asset(&token)?)
         };
         self.view_reply(&self.config(), run())
@@ -1005,7 +1019,9 @@ impl<B: Backends> Service<B> {
 
     pub fn forge_status(&self) -> String {
         let z = self.reader();
-        ok(crate::forge::status(&z.chain, &self.lez_for(None, &Progress::none()), &z.config))
+        let mut status = crate::forge::status(&z.chain, &self.lez_for(None, &Progress::none()), &z.config);
+        crate::address::decorate(&mut status);
+        ok(status)
     }
 
     // -- the curator's logic ------------------------------------------------------
@@ -1061,7 +1077,7 @@ impl<B: Backends> Service<B> {
         reply_value(run())
     }
 
-    /// The id a text names: `{ text, ok, hex, address, short, error }` ([`crate::address::answer`]).
+    /// The id a text names: `{ text, ok, hex, address, short, name, error }` ([`crate::address::answer`]).
     pub fn address_of(&self, text: String, _env_json: String) -> String {
         ok(crate::address::answer(&text))
     }
@@ -1346,7 +1362,7 @@ impl<B: Backends> Service<B> {
     /// Keep a feed fresh (`keep`) or not, save the config (with the feed
     /// program it used, for the worker), and answer with the oracle's status.
     fn oracle_keep(&self, feed: &str, keep: bool, price: Option<u128>) -> Result<crate::oracle::OracleStatus> {
-        let feed = crate::hash(feed).map_err(|e| format!("feed: {e}"))?;
+        let feed = crate::account_id(feed).map_err(|e| format!("feed: {e}"))?;
         let z = self.reader();
         let price = z.oracle_keep_price(&feed, keep, price)?;
         let feed_program = z.config.feed_program.clone();
@@ -1557,7 +1573,10 @@ impl<B: Backends> Service<B> {
     }
 
     pub fn deploy_status(&self) -> String {
-        reply_value(self.deploy_status_json())
+        reply_value(self.deploy_status_json().map(|mut v| {
+            crate::address::decorate(&mut v);
+            v
+        }))
     }
 
     /// Make a program's accounts and upload it in the background. The
@@ -1634,7 +1653,10 @@ impl<B: Backends> Service<B> {
         let svc = self.pinned(&held);
         let id = self.s.jobs.submit(kind, label, move |p| {
             p.say("Reading the program's state from LEZ");
-            let done = work(&svc, p);
+            let done = work(&svc, p).map(|mut v| {
+                crate::address::decorate(&mut v);
+                v
+            });
             svc.forget_records();
             done
         });
@@ -1775,7 +1797,7 @@ impl<B: Backends> Service<B> {
         let tokens = (|| -> Result<TokenPrograms> {
             let from = |given: &str, program: Program| -> Result<[u8; 32]> {
                 match opt(given) {
-                    Some(h) => crate::hash(h).map_err(|e| format!("{}: {e}", program.name())),
+                    Some(h) => crate::account_id(h).map_err(|e| format!("{}: {e}", program.name())),
                     None => deploy::account_of(&locked(&self.s.deploys).records, program)
                         .ok_or_else(|| format!("no {} program is deployed here: give its id", program.name())),
                 }
@@ -1809,7 +1831,7 @@ impl<B: Backends> Service<B> {
 
     pub fn feed_post(&self, feed: String, price: String) -> String {
         let args = (|| -> Result<([u8; 32], u128)> {
-            let feed = crate::hash(&feed).map_err(|e| format!("feed: {e}"))?;
+            let feed = crate::account_id(&feed).map_err(|e| format!("feed: {e}"))?;
             let price: u128 = price.trim().parse().map_err(|e| format!("price: {e}"))?;
             Ok((feed, price))
         })();
@@ -2355,6 +2377,31 @@ mod tests {
         let c = parsed(&svc.get_config())["result"].clone();
         assert_eq!(c["account"], who(A));
         assert_eq!(c["accounts"], json!({ "curator": "", "operator": "", "oracle": "", "user": "" }));
+    }
+
+    /// The views show LEZ ids as LEZ does: the config, the records and the job results carry the base58 address
+    /// of each id beside its hex, and the program ids may be saved as an address too.
+    #[test]
+    fn every_reply_with_an_account_says_its_address_and_a_program_may_be_saved_as_one() {
+        let (svc, _world) = setup();
+        let address = crate::address::encode(&[0x11; 32]);
+        // Saved as the address, kept as hex, said as both.
+        let config = json!({ "network": "regtest", "programId": address, "stateAccount": crate::address::encode(&[0x33; 32]),
+                             "account": who(A), "allowMutable": true });
+        assert_eq!(parsed(&svc.configure(config.to_string()))["ok"], true);
+        let c = parsed(&svc.get_config())["result"].clone();
+        assert_eq!(c["programId"], who(0x11));
+        assert_eq!(c["stateAccount"], who(0x33));
+        assert_eq!(c["programIdAddress"]["address"], address);
+        assert_eq!(c["programIdAddress"]["short"], crate::address::short(&address));
+        assert_eq!(c["programIdAddress"]["name"], crate::address::default_name(&address));
+        // The hex still saves.
+        let hex_config =
+            json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "allowMutable": true });
+        assert_eq!(parsed(&svc.configure(hex_config.to_string()))["ok"], true);
+        assert_eq!(parsed(&svc.get_config())["result"]["programId"], who(0x11));
+        // A hash is not an account: no address beside it.
+        assert!(c.get("expectedImageIdAddress").is_none());
     }
 
     #[test]

@@ -19,6 +19,15 @@ const QString kB = QStringLiteral("97dfd460abff6c41dd15d920eec9aba883d3756c6c1a1
 const QString kNet = QStringLiteral("regtest");
 QString refA() { return QStringLiteral("lez:regtest:") + address(kA); }
 QString refB() { return QStringLiteral("lez:regtest:") + address(kB); }
+// The entries as a wallet names them carry no `short`: zXMR adds it (the address as the LEZ App cuts it) when it reads them.
+QJsonArray withShort(QJsonArray list, const QStringList &shorts) {
+    for (int i = 0; i < list.size(); ++i) {
+        QJsonObject o = list.at(i).toObject();
+        o.insert(QStringLiteral("short"), shorts.at(i));
+        list[i] = o;
+    }
+    return list;
+}
 QJsonObject entry(const QString &ref, const QString &kind = QStringLiteral("public"), const QString &label = QString()) {
     QJsonObject e{{QStringLiteral("ref"), ref}, {QStringLiteral("kind"), kind}};
     if (!label.isEmpty()) e.insert(QStringLiteral("label"), label);
@@ -186,7 +195,7 @@ private slots:
         const Receipt r = readReceipt(kNet, receipt({entry(refA(), QStringLiteral("public"), QStringLiteral("Main"))}), true, true);
         QCOMPARE(r.error, QString());
         QCOMPARE(r.note, QString());
-        QCOMPARE(r.accounts, (QJsonArray{entry(refA(), QStringLiteral("public"), QStringLiteral("Main"))}));
+        QCOMPARE(r.accounts, withShort(QJsonArray{entry(refA(), QStringLiteral("public"), QStringLiteral("Main"))}, {QStringLiteral("3eHkM3\u202611jV")}));
         QString why;
         QCOMPARE(accountOfCaip10(kNet, refA(), &why), kA);
         QCOMPARE(why, QString());
@@ -197,6 +206,15 @@ private slots:
         QCOMPARE(r.error, QString());
         QCOMPARE(r.accounts.at(0).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("Account 3eHk"));
         QCOMPARE(r.accounts.at(1).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("Account BDrX"));
+    }
+
+    // What the picker shows next to a label is the address cut as the LEZ App cuts it (6 and 4 characters), made
+    // here: the view does not cut an address.
+    void each_account_listed_has_its_short_address() {
+        const Receipt r = readReceipt(kNet, receipt({entry(refA()), entry(refB())}), false, true);
+        QCOMPARE(r.error, QString());
+        QCOMPARE(r.accounts.at(0).toObject().value(QStringLiteral("short")).toString(), QString::fromUtf8("3eHkM3…11jV"));
+        QCOMPARE(r.accounts.at(1).toObject().value(QStringLiteral("short")).toString(), QString::fromUtf8("BDrX4t…HKUz"));
     }
 
     void an_account_that_was_not_picked_is_refused() {
@@ -343,7 +361,7 @@ private slots:
         const QJsonObject own = answer(kNet, {row(kA, true, QStringLiteral("Main")), row(kB, true)});
         QCOMPARE(own.value(QStringLiteral("state")).toString(), QStringLiteral("done"));
         for (const QJsonValue &v : own.value(QStringLiteral("accounts")).toArray()) {
-            QCOMPARE(v.toObject().keys(), (QStringList{QStringLiteral("kind"), QStringLiteral("label"), QStringLiteral("ref")}));
+            QCOMPARE(v.toObject().keys(), (QStringList{QStringLiteral("kind"), QStringLiteral("label"), QStringLiteral("ref"), QStringLiteral("short")}));
             QCOMPARE(v.toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("public"));
         }
         // It is read as a wallet's receipt is: whole, with the same refs and labels.
@@ -353,6 +371,7 @@ private slots:
         // And a wallet that names the same account as the fallback lists gives the same entry.
         const Receipt wallet = readReceipt(kNet, receipt({entry(refA(), QStringLiteral("public"), QStringLiteral("Main"))}), true, true);
         QCOMPARE(wallet.accounts.at(0), own.value(QStringLiteral("accounts")).toArray().at(0));
+        QCOMPARE(viaOwn.accounts.at(0).toObject().value(QStringLiteral("short")).toString(), QStringLiteral("3eHkM3\u202611jV"));
     }
 
     void a_pick_is_the_same_whoever_offered_it() {

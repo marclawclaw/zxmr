@@ -22,8 +22,9 @@ Card {
     property string code: ""
     // The attestation program (Relay), not the bridge.
     property bool attestation: false
-    // The program's id (hex) Settings names.
+    // The program's id (hex) Settings names, and its `{ address, short }` when the module said it beside the id.
     property string program: ""
+    property var programAddress: null
     property ZxmrClient client: null
 
     signal settingsRequested()
@@ -49,8 +50,8 @@ Card {
         objectName: "setupProgram"
         visible: card.program !== ""
         label: qsTr("Program in Settings")
-        value: Z.short(card.program, 8)
-        copyValue: Z.hex(card.program)
+        value: card.client ? card.client.addressOf(card.program, card.programAddress) : ""
+        copyValue: card.client ? card.client.fullAddressOf(card.program, card.programAddress) : ""
         copyable: true
         mono: true
     }

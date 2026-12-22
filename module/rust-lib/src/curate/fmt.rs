@@ -341,7 +341,7 @@ pub fn token_label(token: &str, metas: &BTreeMap<String, TokenMeta>) -> String {
     }
     match metas.get(&hex(token)).and_then(|m| m.symbol.as_deref()).filter(|s| !s.is_empty()) {
         Some(s) => s.to_owned(),
-        None => format!("token {}", short(token, 4)),
+        None => format!("token {}", crate::address::account_short(&hex(token))),
     }
 }
 
@@ -446,7 +446,7 @@ mod tests {
             format!("Account {}", crate::address::account_address(&id).chars().take(4).collect::<String>())
         );
         assert_eq!(token_label(NATIVE_TOKEN, &BTreeMap::new()), "LGO (native)");
-        assert_eq!(token_label(&id, &BTreeMap::new()), "token abab…abab");
+        assert_eq!(token_label(&id, &BTreeMap::new()), format!("token {}", crate::address::account_short(&id)));
         assert_eq!(token_id("native"), NATIVE_TOKEN);
         assert_eq!(token_arg(NATIVE_TOKEN), "native");
     }

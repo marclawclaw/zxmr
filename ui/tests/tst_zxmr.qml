@@ -236,7 +236,8 @@ Item {
         function test_refresh_reads_every_record() {
             const c = createTemporaryObject(clientComponent, top, { fixture: top.loadFixture() })
             const calls = []
-            c.calling.connect((m, a) => calls.push(m + (a.length ? " " + a.join(" ") : "")))
+            // (The addresses of the accounts it holds alone are asked of the module, apart from what is read: address_of.)
+            c.calling.connect((m, a) => { if (m !== "address_of") calls.push(m + (a.length ? " " + a.join(" ") : "")) })
             c.refresh()
             tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
             compare(c.error, "")
@@ -371,7 +372,7 @@ Item {
             f.calls.get_config = { network: "regtest", programId: "", account: "" }
             const c = createTemporaryObject(clientComponent, top, { fixture: f })
             const calls = []
-            c.calling.connect(m => calls.push(m))
+            c.calling.connect(m => { if (m !== "address_of") calls.push(m) })
             c.refresh()
             tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
             verify(!c.configured)
@@ -559,7 +560,7 @@ Item {
             compare(c.markets.map(m => m.id), [1, 5, 6, 8])
             compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
             compare(c.attestation.chain.tip.height, 3412086)
-            const sent = relay.sent.map(s => s.module + "." + s.method)
+            const sent = relay.sent.map(s => s.module + "." + s.method).filter(m => m !== "zxmr_module.address_of")
             compare(sent.slice(0, 5), ["zxmr_module.get_config", "zxmr_module.role_accounts", "monero_attestation_module.get_config",
                                        "zxmr_module.state", "monero_attestation_module.attestation"])
             verify(sent.indexOf("zxmr_module.records") > 0)
@@ -993,7 +994,8 @@ Item {
             verify(data.title.test(card.title), card.title)
             verify(data.body.test(findChild(card, "setupMessage").text), findChild(card, "setupMessage").text)
             // The configured program, short.
-            compare(findChild(findChild(card, "setupProgram"), "fieldValue").text, Z.short(f.calls.get_config.programId, 8))
+            compare(findChild(findChild(card, "setupProgram"), "fieldValue").text, f.calls.get_config.programIdAddress.short)
+            compare(findChild(findChild(card, "setupProgram"), "fieldValue").text, "2cUwSd…hWsA")
             verify(findChild(card, "setupSettings").visible)
             verify(findChild(card, "setupDeploy").visible)
             verify(findChild(card, "setupRetry") === null)
@@ -1289,8 +1291,8 @@ Item {
             return JSON.stringify({ role: role, state: "choosing",
                                     request: { schema: "lez.accounts.v1", chain: "lez:regtest", kinds: ["public"], count: "one" },
                                     accounts: accounts || [
-                                        { ref: "lez:regtest:" + b58a, kind: "public", label: "Account 3eHk" },
-                                        { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" } ] })
+                                        { ref: "lez:regtest:" + b58a, kind: "public", label: "Account 3eHk", short: short0 },
+                                        { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator", short: short1 } ] })
         }
 
         function picked(role, account) {
@@ -1302,6 +1304,11 @@ Item {
         // The same accounts as the LEZ App shows them: base58.
         readonly property string b58a: "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV"
         readonly property string b58b: "BDrX4t5P8ugz6x3e47B67hhVhMYpqucsqZKJdMtuHKUz"
+        // Their short forms, as the LEZ App cuts them (the first 6, the last 4), which the module makes.
+        readonly property string short0: "3eHkM3…11jV"
+        readonly property string short1: "BDrX4t…HKUz"
+        readonly property string b58relayer: "7gyGAp71YXQRoxmFBaHxofQXAipvgHyBKPyxmdSJxyvz"
+        readonly property string short63: "7gyGAp…xyvz"
 
         // Every role shows the account it acts as, and the sidebar and the switcher choose none.
         function test_every_role_shows_its_own_account_bar() {
@@ -1370,7 +1377,7 @@ Item {
             const f = top.loadFixture()
             const entry = { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" }
             f.walletApp.accountSelectProvider = { state: "ok", via: "wallet", account: acct1, ref: entry.ref, kind: "public", label: "Curator",
-                                                  entry: entry, accounts: [entry], note: "", error: "" }
+                                                  entry: entry, accounts: [Object.assign({ short: short1 }, entry)], note: "", error: "" }
             const view = loaded(f)
             const calls = []
             view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
@@ -1399,7 +1406,7 @@ Item {
             const f = top.loadFixture()
             const entry = { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" }
             f.walletApp.accountSelectProvider = { state: "ok", via: "wallet", account: acct1, ref: entry.ref, kind: "public", label: "Curator",
-                                                  entry: entry, accounts: [entry], error: "",
+                                                  entry: entry, accounts: [Object.assign({ short: short1 }, entry)], error: "",
                                                   note: "zXMR signs as public accounts only: 1 private account(s) the wallet named were ignored." }
             f.calls.account_change = { curator: { warnings: ["Something stays behind."] } }
             const view = loaded(f)
@@ -1455,7 +1462,7 @@ Item {
             // What the backend answers to the pick (its `picked`): the entry goes to the module with the account.
             const entry = { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" }
             view.client.backend.accountSelectJson = JSON.stringify({ role: "curator", state: "ok", via: "zxmr", account: acct1, ref: entry.ref,
-                                                                     kind: "public", label: "Curator", entry: entry, accounts: [entry], note: "", error: "" })
+                                                                     kind: "public", label: "Curator", entry: entry, accounts: [Object.assign({ short: short1 }, entry)], note: "", error: "" })
             tryVerify(() => calls.some(c => c.m === "choose_account"), 2000)
             compare(JSON.parse(calls.find(c => c.m === "choose_account").a[1]), entry)
             tryVerify(() => bar.account === acct1, 2000)
@@ -1738,18 +1745,33 @@ Item {
         // Accounts are said as the LEZ App says them: the name it was given there, else "Account <first 4 of base58>",
         // the address in base58 cut first 6 … last 4; the hex is never on screen.
         function test_accounts_are_said_as_the_lez_app_says_them() {
-            compare(Z.address(acct0), b58a)
-            compare(Z.address(acct1), b58b)
-            compare(Z.address("not an account"), "")
-            compare(Z.shortAddress(acct0), "3eHkM3…11jV")
-            compare(Z.accountName(acct0, {}), "Account 3eHk")
-            compare(Z.accountName(acct1, {}), "Account BDrX")
-            compare(Z.accountName(acct0, { [acct0]: "Relayer" }), "Relayer")
-            compare(Z.nameOf(acct0, {}), "Account 3eHk · 3eHkM3…11jV")
-            compare(Z.nameOf(acct0, { [acct0]: "Relayer" }), "Relayer · 3eHkM3…11jV")
-            compare(Z.nameOf("", {}), "")
-            compare(Z.middle("abcdefghijklmnop", 6, 4), "abcdef…mnop")
-            compare(Z.middle("abcdefghij", 6, 4), "abcdefghij")
+            // The address, its short form and the default name are zxmr_module's (address.rs): the view puts a name and an address together.
+            const info0 = { address: b58a, short: short0, name: "Account 3eHk" }
+            compare(Z.accountName(acct0, {}, info0), "Account 3eHk")
+            compare(Z.accountName(acct0, {}, null), "Account")
+            compare(Z.accountName(acct0, { [acct0]: "Relayer" }, info0), "Relayer")
+            compare(Z.nameOf(acct0, {}, info0), "Account 3eHk · 3eHkM3…11jV")
+            compare(Z.nameOf(acct0, { [acct0]: "Relayer" }, info0), "Relayer · 3eHkM3…11jV")
+            compare(Z.nameOf(acct0, { [acct0]: "Relayer" }, null), "Relayer")
+            compare(Z.nameOf("", {}, info0), "")
+        }
+
+        // An account the client holds alone (a role's) is asked of the module, which says its address; the records carry
+        // theirs beside each id, and the hex of neither is on screen.
+        function test_the_module_says_every_address() {
+            const f = top.loadFixture()
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            tryVerify(() => view.client.addressBook[acct0] !== undefined, 3000)
+            compare(view.client.addressBook[acct0], { address: b58a, short: short0, name: "Account 3eHk" })
+            // (the fixture names this account "you")
+            compare(view.client.nameOf(acct0), "you · 3eHkM3…11jV")
+            compare(view.client.fullAddressOf(acct0), b58a)
+            // A market's curator comes with its address, so nothing is asked for it.
+            const m = view.client.markets[0]
+            compare(m.curatorAddress.address, Z.hex(m.curator) === acct0 ? b58a : m.curatorAddress.address)
+            verify(m.curatorAddress.short.indexOf("…") === 6, m.curatorAddress.short)
+            compare(view.client.nameOf(m.curator, m.curatorAddress).indexOf(Z.hex(m.curator).slice(0, 8)), -1)
         }
 
         // The name the person gave the account in the LEZ App is read from LEZ (lez_core), once the wallet is open,
@@ -1767,7 +1789,10 @@ Item {
             tryVerify(() => view.client.accountLabels[acct0] !== undefined, 3000, JSON.stringify(view.client.accountLabels) + seen.filter(m => m.indexOf("lez_core") >= 0 || m.indexOf("role_acc") >= 0).join("|"))
             tryVerify(() => lineOf(bar) === "Depositor account: Relayer, hot · 3eHkM3…11jV", 3000, lineOf(bar))
             compare(view.client.nameOf(acct0), "Relayer, hot · 3eHkM3…11jV")
-            compare(view.client.nameOf(acct1), "ember.lez · BDrX4t…HKUz")
+            // An account the client holds alone is asked of the module, and has its name only until it answers.
+            compare(view.client.nameOf(acct1), "ember.lez")
+            view.client.resolveAddresses([acct1])
+            tryVerify(() => view.client.nameOf(acct1) === "ember.lez · BDrX4t…HKUz", 2000, view.client.nameOf(acct1))
         }
 
         // A name that was read stays while the wallet is locked: the line does not fall back to the default.
@@ -1912,6 +1937,34 @@ Item {
             // Hex is taken too.
             field.text = "ef".repeat(32)
             tryVerify(() => page.attHex === "ef".repeat(32), 2000)
+        }
+
+        // Settings: the bridge program is shown as its LEZ address, taken as an address or as hex (an older config), and
+        // saved as hex; what is not an address cannot be saved.
+        function test_settings_the_bridge_program_is_an_address() {
+            const f = top.loadFixture()
+            const view = loaded(f, 1280)
+            view.show("settings")
+            const page = findChild(view, "settingsPage")
+            const field = findChild(page, "programIdField")
+            compare(f.calls.get_config.programIdAddress.address, "2cUwSdGWqHMJH7pr5y8fLEoegVTsgFNJ5Efbuci2hWsA")
+            tryCompare(field, "text", "2cUwSdGWqHMJH7pr5y8fLEoegVTsgFNJ5Efbuci2hWsA")
+            const save = findChild(page, "saveSettingsButton")
+            compare(save.reason, "Nothing has changed.")
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            field.text = "nope"
+            tryVerify(() => page.programParsed.answered && !page.programParsed.ok, 2000)
+            verify(!save.possible)
+            field.text = "H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x"
+            tryVerify(() => save.possible, 2000)
+            compare(page.programHex, "ef".repeat(32))
+            save.clicked()
+            tryVerify(() => calls.some(c => c.m === "configure"), 2000)
+            compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).programId, "ef".repeat(32))
+            // Hex is taken too.
+            field.text = "ef".repeat(32)
+            tryVerify(() => page.programHex === "ef".repeat(32), 2000)
         }
 
         // First run: no bridge program and no account yet; the settings save with no account (the all-zero one),
@@ -2288,7 +2341,7 @@ Item {
             // A forged claim beside ours: the forged one shows, and its relayer.
             compare(at(3412088).state, "false")
             compare(at(3412088).stateText, "False header: challenge it")
-            compare(at(3412088).relayer, "pushed by " + Z.shortAddress("6363636363636363636363636363636363636363636363636363636363636363"))
+            compare(at(3412088).relayer, "pushed by " + short63)
             verify(!at(3412088).ours)
             compare(at(3412088).claim, "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6")
             compare(at(3412087).attested, "in dispute")
@@ -2359,7 +2412,7 @@ Item {
             tryVerify(() => allNamed(table, "relayerText").length >= 3, 2000)
             const texts = allNamed(table, "relayerText").map(t => t.text)
             verify(texts.indexOf("you") >= 0, texts.join(","))
-            verify(texts.indexOf(Z.shortAddress("6363636363636363636363636363636363636363636363636363636363636363")) >= 0, texts.join(","))
+            verify(texts.indexOf(short63) >= 0, texts.join(","))
             // A copy button beside each address that is somebody's; none beside a dash.
             compare(allNamed(table, "relayerCopy").length, allNamed(table, "relayerText").length)
         }
@@ -3122,7 +3175,7 @@ Item {
                     "Pushed a false header for height 3,412,087 from the throwaway account BcGQUH…JJdz, paid 5.20 LGO from your account. "
                     + "Your node's watcher flags it once it has checked it; then challenge it in Disputes within 1 h.")
             compare(findChild(view, "forgeHeight").value, "3,412,087")
-            compare(findChild(view, "forgeForger").copyValue, Z.address("9d".repeat(32)))
+            compare(findChild(view, "forgeForger").copyValue, "BcGQUH7bqpdZuDGgUuDFgSAmKw2bjynjj4e29g34JJdz")
             compare(findChild(view, "forgeForger").value, "Account BcGQ · BcGQUH…JJdz")
             verify(!view.client.forging)
             // Disputes is one link away, where the watcher lists it once it has checked it.
@@ -3319,7 +3372,7 @@ Item {
             tryVerify(() => dialog.opened, 2000)
             compare(dialog.title, "Respond to this dispute?")
             verify(dialog.message.indexOf("Your header for block 3,412,087 was challenged") === 0, dialog.message)
-            verify(dialog.message.indexOf("one LEZ transaction from your account " + Z.shortAddress(answerAccount)) >= 0, dialog.message)
+            verify(dialog.message.indexOf("one LEZ transaction from your account " + short0) >= 0, dialog.message)
             verify(dialog.message.indexOf("before " + until) >= 0 && dialog.message.indexOf("your stake is slashed") >= 0, dialog.message)
             compare(calls.filter(c => c[0] === "monero_attestation_module.respond").length, 0, "nothing is sent before the person confirms")
             dialog.rightActions[0].clicked()
@@ -3410,7 +3463,7 @@ Item {
             tryVerify(() => view.client.answers.mode === "on", 2000)
             verify(!findChild(view, "stakesAttentionCard").visible)
             verify(findChild(view, "stakesAnswerSwitch").checked)
-            verify(findChild(view, "stakesAnswerLine").text.indexOf("On. Your account " + Z.shortAddress(answerAccount) + " signs each move") === 0)
+            verify(findChild(view, "stakesAnswerLine").text.indexOf("On. Your account " + short0 + " signs each move") === 0)
         }
 
         // The switch: off by default, turning it on asks first, off needs no question.
@@ -3429,7 +3482,7 @@ Item {
             tryVerify(() => dialog.opened, 2000)
             verify(dialog.message.indexOf("hot wallet") >= 0, dialog.message)
             verify(dialog.message.indexOf("with no question asked") >= 0, dialog.message)
-            verify(dialog.message.indexOf("from your account " + Z.shortAddress(answerAccount)) >= 0, dialog.message)
+            verify(dialog.message.indexOf("from your account " + short0) >= 0, dialog.message)
             compare(calls.filter(c => c[0] === "monero_attestation_module.set_auto_defend").length, 0, "nothing changes before the person confirms")
             dialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.set_auto_defend"), 2000)
@@ -3607,6 +3660,29 @@ Item {
             compare(page.usedText(f[3]), "No market yet")
             compare(findChild(view, "oracleTable").model.count, 5)
             compare(findChild(view, "oracleTable").model.get(4).pair, "XMR / USDL")
+        }
+
+        // The poster and a feed's address are base58, wider than the hex they replaced: at the usual window width no line of the
+        // Feed column is cut short with "…" (the column is as wide as the widest, as Headers' Relayer column is).
+        function test_oracle_cells_are_not_truncated() {
+            const f = top.loadFixture()
+            top.asAll(f, f.personas.feed)
+            const view = loaded(f, 1280)
+            view.show("oracle")
+            const table = findChild(view, "oracleTable")
+            tryVerify(() => table.model.count === 5, 2000)
+            wait(100)
+            const cut = []
+            const lines = []
+            const walk = item => {
+                if (item.visible && item.truncated === true) cut.push((item.objectName || "?") + ": " + item.text)
+                if (item.visible && typeof item.text === "string" && item.text.indexOf("by ") === 0) lines.push(item.text)
+                for (const c of item.children) walk(c)
+                if (item.contentItem) walk(item.contentItem)
+            }
+            walk(table)
+            compare(cut, [])
+            verify(lines.some(l => l.indexOf("2AisVx…QxJU") >= 0), lines.join(" | "))
         }
 
         // Past the age the markets allow a feed is stale, and says deposits are refused.
@@ -7861,7 +7937,9 @@ Item {
             verify(!tf.loaded)
             compare(tf.problem, "Enter the token's definition account.")
             tf.setAddress("zz")
-            compare(tf.problem, "A token is its definition account: 64 hexadecimal digits.")
+            // Until the module has read what was typed (address_of), and then in its words.
+            compare(tf.problem, "A token is its definition account: an address of about 44 letters and digits.")
+            tryCompare(tf, "problem", "That is not an address: a LEZ address is about 44 letters and digits (base58); 64 hexadecimal digits work too.", 2000)
             tf.visited = true
             verify(tf.shows)
             verify(findChild(tf, "tfProblem").visible)
@@ -7880,12 +7958,38 @@ Item {
             compare(findChild(tf, "tfName").text, "USDL")
             compare(findChild(tf, "tfDecimals").text, "None in the definition: amounts are in base units")
             compare(findChild(tf, "tfSupply").text, "1,000,000,000,000,000 base units")
-            verify(findChild(tf, "tfAuthority").text.indexOf("115941") === 0)
+            // The authority is an address, as the LEZ App shows it, cut as it cuts it.
+            compare(findChild(tf, "tfAuthority").text, "2AisVx…QxJU")
             verify(findChild(tf, "tfDetails").visible)
             // Back to the native token.
             tf.kind = 0
             verify(tf.loaded)
             compare(tf.tokenId, "0".repeat(64))
+        }
+
+        // A token's account is typed as the LEZ App shows it (base58), or as hex: the module reads it, and the id it names is what
+        // the rest of the app reads. The address typed stays in the field.
+        function test_token_field_takes_an_address_or_hex() {
+            const view = loaded(fixtureFor("curate"))
+            const tf = createTemporaryObject(tokenFieldComponent, view, { client: view.client, objectName: "tf" })
+            verify(tf)
+            tf.kind = 1
+            tf.other = true
+            const id = "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a"
+            tf.setAddress("Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT")
+            tryCompare(tf, "tokenId", id, 2000)
+            tryVerify(() => tf.loaded, 2000)
+            compare(tf.symbol, "USDL")
+            compare(tf.addressField.text, "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT")
+            compare(tf.address, id)
+            compare(tf.problem, "")
+            // As hex, it is the same token, shown as its address once the module has said it.
+            tf.setAddress("ab".repeat(32))
+            tryVerify(() => tf.infoFresh, 2000)
+            tf.setAddress(id)
+            tryCompare(tf, "tokenId", id, 2000)
+            tryCompare(tf.addressField, "text", "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", 2000)
+            compare(tf.address, id)
         }
 
         // TokenField lists the tokens the app knows by symbol, and pasting an account is the last choice.

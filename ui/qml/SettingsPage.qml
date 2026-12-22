@@ -45,9 +45,12 @@ Page {
         const zone = c.timeZone || ""
         zoneMode = zone === "" ? 0 : zone === "UTC" ? 1 : 2
         zoneName.text = zoneMode === 2 ? zone : ""
-        programId.text = c.programId || ""
-        stateAccount.text = c.stateAccount || ""
-        // The stored program is hex: shown as its address as soon as the module has said it.
+        // The stored ids are hex, as the module keeps them: shown as the addresses the module made of them.
+        loadedProgram = c.programIdAddress ? c.programIdAddress.address : (c.programId || "")
+        programId.text = loadedProgram
+        loadedState = c.stateAccountAddress ? c.stateAccountAddress.address : (c.stateAccount || "")
+        stateAccount.text = loadedState
+        // The stored attestation program is hex too: shown as its address as soon as the module has said it.
         loadedAttestation = client.attestationProgram
         attestation.text = loadedAttestation
         zxmrImage.text = c.expectedImageId || ""
@@ -88,6 +91,19 @@ Page {
     // The attestation this node relays for, as a LEZ address (base58) or, from an older config, 64 hex digits:
     // the module reads what was typed (address_of) and answers the id and its address.
     property string loadedAttestation: ""
+    // The bridge program and its state account as they were shown when the page was loaded, and what the
+    // module says of what is typed now (an address, or hex); what is untouched stands as it is stored.
+    property string loadedProgram: ""
+    property string loadedState: ""
+    AddressOf { id: programAnswer; client: page.client; text: programId.text }
+    AddressOf { id: stateAnswer; client: page.client; text: stateAccount.text }
+    readonly property var programParsed: programAnswer
+    readonly property bool programUnchanged: programId.text.trim() === loadedProgram
+    readonly property bool stateUnchanged: stateAccount.text.trim() === loadedState
+    readonly property string programHex: programId.text.trim() === "" ? ""
+        : programUnchanged ? Z.hex((client.config || {}).programId || "") : programAnswer.hex
+    readonly property string stateHex: stateAccount.text.trim() === "" ? ""
+        : stateUnchanged ? Z.hex((client.config || {}).stateAccount || "") : stateAnswer.hex
     readonly property string attText: attestation.text.trim()
     CurateQuery {
         id: attAnswer
@@ -121,7 +137,8 @@ Page {
     function isHex32(s) { return /^(0x)?[0-9a-fA-F]{64}$/.test(s.trim()) }
 
     // What the form holds against what is saved.
-    readonly property bool valid: (programId.text.trim() === "" || isHex32(programId.text))
+    readonly property bool valid: (programId.text.trim() === "" || programUnchanged || programAnswer.ok)
+                                  && (stateAccount.text.trim() === "" || stateUnchanged || stateAnswer.ok)
                                   && (zoneMode !== 2 || zoneSetting !== "")
                                   && attValid
                                   && (zxmrImage.text === "" || isHex32(zxmrImage.text))
@@ -130,8 +147,8 @@ Page {
         const c = client.config || {}
         return networks[networkIndex] !== (c.network || "regtest")
             || zoneSetting !== (c.timeZone || "")
-            || Z.hex(programId.text.trim()) !== Z.hex(c.programId || "")
-            || Z.hex(stateAccount.text.trim()) !== Z.hex(c.stateAccount || "")
+            || programHex !== Z.hex(c.programId || "")
+            || stateHex !== Z.hex(c.stateAccount || "")
             || attHex !== Z.hex(client.attestationProgram || "")
             || Z.hex(zxmrImage.text.trim()) !== Z.hex(c.expectedImageId || "")
             || Z.hex(attestationImage.text.trim()) !== Z.hex(client.attestationConfig.expectedImageId || "")
@@ -139,7 +156,7 @@ Page {
     // Why Save is greyed out: nothing to save, or something that cannot be saved.
     readonly property string saveReason: saving ? qsTr("Saving…")
         : !valid ? (zoneMode === 2 && zoneSetting === "" ? qsTr("Type the name of a time zone, such as Europe/Paris, or choose another.")
-                                                         : qsTr("Check the ids marked below: an address is letters and digits, a build id is 64 hexadecimal digits."))
+                                                         : qsTr("Check the ids marked below: an address is about 44 letters and digits, a build id is 64 hexadecimal digits."))
         : !changed && client.configured ? qsTr("Nothing has changed.") : ""
 
     function save() {
@@ -147,8 +164,8 @@ Page {
         page.saveError = ""
         page.client.configure({
             network: page.networks[page.networkIndex],
-            programId: Z.hex(programId.text.trim()),
-            stateAccount: Z.hex(stateAccount.text.trim()),
+            programId: page.programHex,
+            stateAccount: page.stateHex,
             // The old single account, kept as it is stored (no role acts as it: each chooses its own); none is the all-zero account.
             account: Z.hex(page.client.config.account || "") || page.client.noAccount,
             expectedImageId: Z.hex(zxmrImage.text.trim()),
@@ -287,9 +304,9 @@ Page {
             Layout.fillWidth: true
             LogosFormField {
                 label: qsTr("Bridge program")
-                help: qsTr("Its id on LEZ, 64 hexadecimal digits. Ask whoever runs the bridge; empty until one is deployed.")
-                error: programId.text !== "" && !page.isHex32(programId.text) ? qsTr("64 hexadecimal digits") : ""
-                LogosTextField { id: programId; objectName: "programIdField"; placeholderText: "ab12…" }
+                help: qsTr("Its address on LEZ (base58, as the LEZ App shows it; 64 hexadecimal digits are accepted too). Ask whoever runs the bridge; empty until one is deployed.")
+                error: !page.programUnchanged && programAnswer.answered && !programAnswer.ok ? programAnswer.error : ""
+                LogosTextField { id: programId; objectName: "programIdField"; placeholderText: "EwornqWAmn…" }
             }
             LogosFormField {
                 label: qsTr("Attestation your node relays for")
@@ -312,8 +329,9 @@ Page {
                 Layout.fillWidth: true
                 LogosFormField {
                     label: qsTr("Bridge state account")
-                    help: qsTr("Empty to use the bridge program's own.")
-                    LogosTextField { id: stateAccount }
+                    help: qsTr("Empty to use the bridge program's own. A LEZ address, or 64 hexadecimal digits.")
+                    error: !page.stateUnchanged && stateAnswer.answered && !stateAnswer.ok ? stateAnswer.error : ""
+                    LogosTextField { id: stateAccount; objectName: "stateAccountField" }
                 }
                 LogosFormField {
                     label: qsTr("Bridge build id")

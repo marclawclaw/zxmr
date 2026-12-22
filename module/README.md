@@ -235,7 +235,10 @@ their strings on the configured network. `u64`s stay numbers.
   field) and `curate_wizard(request, env)` (the Open a market wizard's checks,
   conversions and plan, with the attestations that exist: those the markets name and the one this
   node relays for, each by its base58 LEZ address, `curate/attestations.rs`; `address_of(text, env)`
-  is `address.rs`'s base58 or hex). They read the records the module last read (kept until a
+  is `address.rs`'s base58 or hex). Every reply that holds a LEZ account or program id (records, tokens, feeds,
+  the config, deploy and verification status, a job's result) also has its base58 address beside it
+  (`<field>Address`: `{ address, short, name }`, `address::decorate`); the hex stays, as the calls take it, and a call
+  that takes an account takes the base58 as well (`account_id`). They read the records the module last read (kept until a
   `submit`), compute with exact integers (`u64`/`u128`, the program's own
   collateral rule) and send nothing; `env` is what only the client knows
   (`now`, names, token metadata, the feeds). `ui/README.md` has the shapes;

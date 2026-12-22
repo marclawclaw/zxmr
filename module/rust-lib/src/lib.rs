@@ -270,7 +270,7 @@ impl Config {
 
     /// The program's account.
     pub fn program(&self) -> Result<AccountId> {
-        hash(&self.program_id).map_err(|e| format!("program id: {e}"))
+        account_id(&self.program_id).map_err(|e| format!("program id: {e}"))
     }
 }
 
@@ -761,7 +761,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         let admin = self.config.account_of(Role::Curator)?;
         let root = state_account(&program);
         if self.actor_state(&root, &program)?.is_some() {
-            return Err(format!("the program {} is initialized already", hex::encode(program)));
+            return Err(format!("the program {} is initialized already", address::encode(&program)));
         }
         self.send(vec![(admin, program, true), (root, program, false)], &Message::Initialize { admin, tokens })?;
         Ok(())
@@ -1130,6 +1130,12 @@ fn prove_at(tx: &Tx, index: u32, tx_key: &[u8], to: &Address, message: &Hash) ->
 
 fn parse(tx: &TxEvidence) -> Result<Tx> {
     tx.parse().map_err(|e| format!("{e:?}"))
+}
+
+/// The id of a LEZ account or program a person typed or a config holds: its base58 (what LEZ and the LEZ App show) or
+/// 64 hexadecimal digits (an older config). A hash is [`hash`]: hex only.
+pub fn account_id(s: &str) -> Result<AccountId> {
+    address::parse(s)
 }
 
 /// A 32-byte value from hex.

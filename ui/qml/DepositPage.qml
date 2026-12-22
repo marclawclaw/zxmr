@@ -97,7 +97,7 @@ Page {
     title: deposit ? qsTr("Deposit #%1 · %2 XMR into %3").arg(deposit.id).arg(Z.xmr(deposit.requested, 12)).arg(vault ? symbol : "?")
                    : qsTr("Mint")
     subtitle: !deposit ? qsTr("Mint zXMR in a market, then follow each deposit here, from reserving an operator's capacity to your zXMR arriving.")
-            : vault ? qsTr("Vault %1, operated by %2.%3").arg(vault.id).arg(client.nameOf(vault.operator))
+            : vault ? qsTr("Vault %1, operated by %2.%3").arg(vault.id).arg(client.nameOf(vault.operator, vault.operatorAddress))
                       .arg(state === "AwaitingPayment" ? qsTr(" Capacity is held for you until %1.").arg(when(info.deadline)) : "")
             : ""
 
@@ -164,7 +164,7 @@ Page {
         const fees = market && vault ? client.collateral(market, vault.collateral_index, Z.num(deposit.fee) + Z.num(deposit.curator_fee)) : ""
         const bond = market && vault ? client.collateral(market, vault.collateral_index, deposit.bond) : ""
         const confirmations = market ? Z.num(market.params.min_confirmations) : 0
-        const operator = vault ? client.nameOf(vault.operator) : qsTr("the operator")
+        const operator = vault ? client.nameOf(vault.operator, vault.operatorAddress) : qsTr("the operator")
         return [
             { state: "done", title: qsTr("Capacity reserved"),
               body: qsTr("Bond of %1 locked. It comes back, less %2 in fees, once your payment is proven.").arg(bond).arg(fees) },

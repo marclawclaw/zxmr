@@ -20,16 +20,20 @@ Page {
     readonly property var market: markets.length > 0 ? markets[Math.min(picked, markets.length - 1)] : null
     readonly property var token: market ? client.tokenOfMarket(market.id) : null
     readonly property string unknown: qsTr("could not be read")
+    // An id of the token's record as its address (zxmr_module made it: `definitionAddress` beside `definition`), whole or short.
+    function addressOf(field) { return token && token[field + "Address"] ? token[field + "Address"] : null }
+    function shortOf(field) { const a = addressOf(field); return a ? a.short : "" }
+    function fullOf(field) { const a = addressOf(field); return a ? a.address : null }
 
     // What another wallet needs, as JSON. Unknown fields are null, never guessed.
     readonly property string detailsJson: market ? JSON.stringify({
-        token_id: token && token.definition ? token.definition : null,
-        token_program: token && token.tokenProgram ? token.tokenProgram : null,
+        token_id: fullOf("definition"),
+        token_program: fullOf("tokenProgram"),
         name: "zXMR market " + market.id,
         symbol: client.symbolOf(market.id),
         decimals: 12,
         supply: Z.xmrExact(token && token.supply !== null && token.supply !== undefined ? token.supply : market.supply).replace(/,/g, ""),
-        bridge_program: client.config.programId || null,
+        bridge_program: client.config.programIdAddress ? client.config.programIdAddress.address : null,
         market: Z.num(market.id),
         monero_network: market.source.network
     }, null, 2) : ""
@@ -65,7 +69,7 @@ Page {
                     readonly property var t: page.client.tokenOfMarket(modelData.id)
                     Layout.fillWidth: true
                     title: page.client.symbolOf(modelData.id)
-                    subtitle: qsTr("Market %1 · %2").arg(modelData.id).arg(page.client.nameOf(modelData.curator))
+                    subtitle: qsTr("Market %1 · %2").arg(modelData.id).arg(page.client.nameOf(modelData.curator, modelData.curatorAddress))
                     value: t && t.balance !== undefined ? Z.xmr(t.balance, 6) : "—"
                     selected: index === page.picked
                     onClicked: page.picked = index
@@ -77,7 +81,7 @@ Page {
             objectName: "tokenDetails"
             Layout.alignment: Qt.AlignTop
             title: page.market ? qsTr("%1 token details").arg(page.client.symbolOf(page.market.id)) : ""
-            subtitle: page.market ? qsTr("Minted by the zXMR bridge for market %1, curated by %2").arg(page.market.id).arg(page.client.nameOf(page.market.curator)) : ""
+            subtitle: page.market ? qsTr("Minted by the zXMR bridge for market %1, curated by %2").arg(page.market.id).arg(page.client.nameOf(page.market.curator, page.market.curatorAddress)) : ""
             note: page.market ? qsTr("Other markets can't use this id: a token called %1 with a different id is not this market's zXMR and cannot be redeemed here.").arg(page.client.symbolOf(page.market.id)) : ""
 
             Field { label: qsTr("Name on LEZ"); value: page.market ? "zXMR market " + page.market.id : "" }
@@ -89,18 +93,18 @@ Page {
             Details {
                 objectName: "tokenIds"
                 Field { label: qsTr("Token id"); mono: !!page.token; copyable: !!page.token
-                        value: page.token ? Z.short(page.token.definition, 8) : page.unknown
-                        copyValue: page.token ? page.token.definition : ""
+                        value: page.token ? page.shortOf("definition") : page.unknown
+                        copyValue: page.fullOf("definition") || ""
                         valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
                 Field { label: qsTr("Token program"); mono: !!page.token; copyable: !!page.token
-                        value: page.token ? Z.short(page.token.tokenProgram, 8) : page.unknown
-                        copyValue: page.token ? page.token.tokenProgram : ""
+                        value: page.token ? page.shortOf("tokenProgram") : page.unknown
+                        copyValue: page.fullOf("tokenProgram") || ""
                         valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
                 Field { label: qsTr("Your holding account"); mono: !!(page.token && page.token.holding); copyable: !!(page.token && page.token.holding)
-                        value: page.token ? (page.token.holdingExists ? Z.short(page.token.holding, 8) : qsTr("%1 (created on your first zXMR)").arg(Z.short(page.token.holding, 8))) : page.unknown
-                        copyValue: page.token ? page.token.holding : ""
+                        value: page.token ? (page.token.holdingExists ? page.shortOf("holding") : qsTr("%1 (created on your first zXMR)").arg(page.shortOf("holding"))) : page.unknown
+                        copyValue: page.fullOf("holding") || ""
                         valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
-                Field { label: qsTr("Bridge program"); mono: true; copyable: true; value: Z.short(page.client.config.programId || "", 8); copyValue: page.client.config.programId || "" }
+                Field { label: qsTr("Bridge program"); mono: true; copyable: true; value: page.client.config.programIdAddress ? page.client.config.programIdAddress.short : ""; copyValue: page.client.config.programIdAddress ? page.client.config.programIdAddress.address : "" }
             }
 
             // What another wallet needs, all at once: not the page's main action.

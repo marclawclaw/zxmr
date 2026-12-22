@@ -187,7 +187,7 @@ CuratePage {
                 label: page.client.collateralName(page.market, modelData) + (isStake ? qsTr(" · the stake's token") : "") + (c.retired ? qsTr(" · retired") : "")
                 value: qsTr("Secure at %1, liquidated below %2").arg(Z.bps(c.spec.secure_ratio_bps)).arg(Z.bps(c.spec.liquidation_ratio_bps))
                        + (page.view && page.view.minimum[crow.modelData] ? qsTr(" · least collateral of a vault %1").arg(page.view.minimum[crow.modelData].text) : "")
-                help: qsTr("Price: %1 · feed %2 · %3 vaults").arg(page.priceText(modelData)).arg(Z.short(c.spec.feed))
+                help: qsTr("Price: %1 · feed %2 · %3 vaults").arg(page.priceText(modelData)).arg(c.spec.feedAddress ? c.spec.feedAddress.short : "")
                       .arg(page.vaults.filter(v => Z.num(v.collateral_index) === crow.modelData && Z.tag(v.status) === "Active").length)
                       + (c.retired ? qsTr(" · takes no new deposits or vaults") : "")
                 pendingText: page.view && page.view.collateralPending[crow.modelData] ? page.view.collateralPending[crow.modelData] : ""

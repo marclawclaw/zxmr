@@ -354,7 +354,7 @@ Item {
                     required property int index
                     objectName: "pick_" + index
                     Layout.fillWidth: true
-                    text: modelData.label + "  ·  " + Z.middle(modelData.ref.split(":").pop(), 6, 4)
+                    text: modelData.label + "  ·  " + (modelData.short || "")
                     enabled: !root.client.roleChanging && root.client.roleChange === null
                     onClicked: root.client.pickAccount(modelData.ref)
                 }

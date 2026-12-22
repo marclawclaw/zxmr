@@ -192,7 +192,7 @@ fn due_or_effective(p: &Pend, now: u64) -> String {
 }
 
 fn feed_text(feed: &str, p: &Pend, now: u64) -> String {
-    format!("Pending: price feed {}, {}.", fmt::short(feed, 4), due_or_effective(p, now))
+    format!("Pending: price feed {}, {}.", crate::address::account_short(&fmt::hex(feed)), due_or_effective(p, now))
 }
 
 /// The row's pending line of a parameter: the first (to execute) SetParams, not a
@@ -351,7 +351,10 @@ mod tests {
         let p24 = &v["pending"][0];
         assert_eq!(p24["kind"], "SetFeed");
         assert_eq!(p24["feedIndex"], 1);
-        assert!(p24["feedText"].as_str().unwrap().starts_with("Pending: price feed 9e1a…5413, "));
+        assert!(p24["feedText"].as_str().unwrap().starts_with(&format!(
+            "Pending: price feed {}, ",
+            crate::address::account_short("9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413")
+        )));
         let p23 = &v["pending"][2];
         assert_eq!(p23["kind"], "ApproveOperator");
         assert_eq!(p23["state"], "waiting");

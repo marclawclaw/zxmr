@@ -258,7 +258,7 @@ Page {
                     readonly property var info: page.answer ? page.answer.markets[modelData.id] : null
                     objectName: "marketRow" + modelData.id
                     selected: page.market !== null && Z.num(page.market.id) === Z.num(modelData.id)
-                    title: qsTr("Market %1 · curated by %2").arg(modelData.id).arg(page.client.nameOf(modelData.curator))
+                    title: qsTr("Market %1 · curated by %2").arg(modelData.id).arg(page.client.nameOf(modelData.curator, modelData.curatorAddress))
                     subtitle: info ? info.minimumsText : ""
                     status: info ? info.line : ""
                     statusTone: "info"
@@ -280,7 +280,7 @@ Page {
                     objectName: "collateralOption" + modelData.index
                     checked: page.option !== null && page.option.index === modelData.index
                     onClicked: page.pickedCollateral = modelData.index
-                    text: Z.tokenLabel(modelData.c.spec.token, page.client.tokenMeta)
+                    text: Z.tokenLabel(modelData.c.spec.token, page.client.tokenMeta, modelData.c.spec.tokenAddress)
                           + qsTr(" · secure %1, liquidation %2").arg(Z.bps(modelData.c.spec.secure_ratio_bps)).arg(Z.bps(modelData.c.spec.liquidation_ratio_bps))
                 }
             }
@@ -502,7 +502,7 @@ Page {
             title: qsTr("4 · Confirm")
             subtitle: page.flow === null ? qsTr("Nothing is sent until you open the vault.") : ""
             Field { visible: page.flow === null && page.market !== null; label: qsTr("Market"); labelWidth: 120
-                    value: page.market ? qsTr("%1 · curated by %2").arg(page.market.id).arg(page.client.nameOf(page.market.curator)) : "" }
+                    value: page.market ? qsTr("%1 · curated by %2").arg(page.market.id).arg(page.client.nameOf(page.market.curator, page.market.curatorAddress)) : "" }
             Field { visible: page.flow === null && page.option !== null; label: qsTr("Locks"); labelWidth: 120
                     value: page.option && page.amountRaw !== "" ? qsTr("%1 from your account").arg(page.client.collateral(page.market, page.option.index, page.amountRaw)) : "" }
             Field { visible: page.flow === null; label: qsTr("Terms"); labelWidth: 120

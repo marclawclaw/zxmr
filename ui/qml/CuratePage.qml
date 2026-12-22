@@ -32,7 +32,7 @@ Page {
     readonly property string curatorReason: market === null || canAct ? ""
         : !client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.")
         : !client.hasRole("curator") ? client.roleReason("curator")
-        : qsTr("Only the market's curator, %1, can do this. This account is %2.").arg(client.nameOf(market.curator)).arg(client.nameOf(client.curatorAccount))
+        : qsTr("Only the market's curator, %1, can do this. This account is %2.").arg(client.nameOf(market.curator, market.curatorAddress)).arg(client.nameOf(client.curatorAccount))
     // Why a market cannot be opened now, or "".
     readonly property string openReason: !client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.")
         : !client.hasRole("curator") ? client.roleReason("curator") : ""
@@ -83,7 +83,7 @@ Page {
         severity: LogosNotice.Info
         title: qsTr("You don't curate %1").arg(page.marketName)
         message: page.market ? qsTr("%1 does. Everything here is shown as the market holds it; the actions are greyed out because only its curator may do them.")
-                                   .arg(page.client.nameOf(page.market.curator)) : ""
+                                   .arg(page.client.nameOf(page.market.curator, page.market.curatorAddress)) : ""
     }
 
     // An account that curates nothing starts here, not in another curator's market.

@@ -1085,7 +1085,7 @@ mod tests {
                 at: 1_797_069_600_000,
             },
         );
-        let doc = json!({
+        let mut doc = json!({
             "ready": status(&world("regtest", top), &ready, &config),
             "unchecked": status(&world("regtest", top), &ledger(PowMode::Unchecked, rich), &config),
             "mainnet": status(&world("mainnet", top), &ready, &config),
@@ -1095,6 +1095,8 @@ mod tests {
             "no_attestation": status(&none, &ready, &config),
             "result": result,
         });
+        // As the service replies: each account with its address.
+        crate::address::decorate(&mut doc);
         let file =
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ui/tests/fixtures/forge_calls.json");
         let now = serde_json::to_string_pretty(&sorted(&doc)).expect("JSON") + "\n";
