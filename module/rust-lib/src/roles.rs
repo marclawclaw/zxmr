@@ -209,18 +209,12 @@ pub struct Choice {
     pub label: String,
 }
 
-/// The CAIP-2 chain of the LEZ network zXMR is on (the network's name stands for the zone's chain id, as it does in
-/// the app): `lez:regtest`.
-pub fn chain_of(network: &str) -> String {
-    let n = network.trim().to_ascii_lowercase();
-    format!("lez:{}", if n.is_empty() { "regtest" } else { &n })
-}
-
 /// What `choose_account` and `account_change` are given as the account: 64 hex digits or a base58 address (as ever), or the
 /// wallet's entry `{ "ref", "kind", "label"? }` of `lez.accounts.select`. The account (hex), and the wallet's words
-/// for it when it was an entry. An entry is refused unless it is a public account of `chain` (zXMR signs as public
-/// accounts only), with a sentence for the person.
-pub fn read_choice(text: &str, chain: &str) -> Result<(String, Option<Choice>)> {
+/// for it when it was an entry. An entry is refused unless it is a public account with a CAIP-10 ref in the `lez`
+/// namespace (zXMR signs as public accounts only), with a sentence for the person. Which LEZ network the ref names
+/// (`lez:testnet`, `lez:local`, ...) was matched with the wallet's own by the app; the module keeps the one it is given.
+pub fn read_choice(text: &str) -> Result<(String, Option<Choice>)> {
     let t = text.trim();
     if !t.starts_with('{') {
         return Ok((crate::address::hex_of(t)?, None));
@@ -233,10 +227,10 @@ pub fn read_choice(text: &str, chain: &str) -> Result<(String, Option<Choice>)> 
         }
         _ => return Err("The account the wallet gave is not a public account.".into()),
     }
-    let id = crate::address::parse_caip10(v["ref"].as_str().unwrap_or(""), chain)?;
+    let (chain, id) = crate::address::parse_caip10(v["ref"].as_str().unwrap_or(""), "lez")?;
     let label: String = v["label"].as_str().unwrap_or("").trim().chars().take(128).collect();
     let account = hex::encode(id);
-    Ok((account.clone(), Some(Choice { account, account_ref: crate::address::caip10(chain, &id), label })))
+    Ok((account.clone(), Some(Choice { account, account_ref: crate::address::caip10(&chain, &id), label })))
 }
 
 /// Where a role's account comes from.

@@ -387,23 +387,41 @@ void ZxmrUiBackend::chooseReserve(QString network)
 // module see one shape; this fallback goes when a wallet app provides the intent. Nothing is preselected,
 // and zxmr_module's `choose_account` is the view's next call, after the person has seen what the change does.
 
-void ZxmrUiBackend::selectAccount(QString role, QString network)
+void ZxmrUiBackend::selectAccount(QString role, QString moneroNetwork)
 {
     m_selectRole = role;
-    m_selectNetwork = network;
     m_selectOffered = QJsonArray();
     m_selectVia = QStringLiteral("wallet");
     m_selectNote.clear();
     const quint64 seq = ++m_selectSeq;
-    setAccountSelectJson(compact(zxmrselect::asking(role, network)));
+    // The chain is the LEZ network's, not zXMR's Monero one (until the wallet says, its default).
+    m_selectNetwork = zxmrselect::lezNetwork(QString(), moneroNetwork);
+    setAccountSelectJson(compact(zxmrselect::asking(role, m_selectNetwork)));
     if (!isContextReady()) {
-        setAccountSelectJson(compact(zxmrselect::choosing(role, network, {}, true, QStringLiteral("zXMR is not ready yet: try again in a moment."))));
+        setAccountSelectJson(compact(zxmrselect::choosing(role, m_selectNetwork, {}, true, QStringLiteral("zXMR is not ready yet: try again in a moment."))));
         return;
     }
+    // The LEZ network the wallet is on, named as the LEZ App names it, from the sequencer lez_core is set to.
+    modules().lez_core.get_sequencer_addrAsyncResult(
+        [this, seq, role, moneroNetwork](logos::AsyncResult<QString> reply) {
+            if (seq != m_selectSeq) return;
+            m_selectNetwork = zxmrselect::lezNetwork(reply.ok() ? reply.value : QString(), moneroNetwork);
+            raiseSelect(seq, role, m_selectNetwork);
+        },
+        Timeout(kLezProbeMs));
+}
+
+// Ask the wallet; what answers decides.
+void ZxmrUiBackend::raiseSelect(quint64 seq, const QString &role, const QString &network)
+{
+    setAccountSelectJson(compact(zxmrselect::asking(role, network)));
     ask(zxmrselect::intent(), zxmrselect::params(role, network), [this, seq, role, network](bool ok, const QJsonObject &data, const QString &error) {
         // A newer selection, or one cancelled, makes this answer stale.
         if (seq != m_selectSeq) return;
-        if (zxmrselect::noProvider(ok, error)) {
+        if (zxmrselect::fallsBack(ok, error)) {
+            // Nothing provides the intent, or the wallet could not serve it (a chain it does not serve): zXMR's own list, with
+            // a quiet note when the wallet was asked. The person's `cancelled` is not here: it is final.
+            m_selectNote = zxmrselect::fallbackNote(error, zxmrselect::chain(network));
             listAccounts(seq, role, network);
             return;
         }
@@ -438,19 +456,21 @@ void ZxmrUiBackend::selectAccount(QString role, QString network)
     });
 }
 
-// No wallet app provides the intent: the same answer from lez_core's accounts, listed for the person to pick from.
+// No wallet app provides the intent, or it could not serve it: the same answer from lez_core's accounts, listed for the
+// person to pick from (`m_selectNote`: the quiet line saying why, if the wallet was asked).
 void ZxmrUiBackend::listAccounts(quint64 seq, const QString &role, const QString &network)
 {
     m_selectVia = QStringLiteral("zxmr");
-    setAccountSelectJson(compact(zxmrselect::asking(role, network, m_selectVia)));
+    const QString note = m_selectNote;
+    setAccountSelectJson(compact(zxmrselect::asking(role, network, m_selectVia, note)));
     modules().lez_core.list_accountsAsyncResult(
-        [this, seq, role, network](logos::AsyncResult<QVariantList> reply) {
+        [this, seq, role, network, note](logos::AsyncResult<QVariantList> reply) {
             // A newer selection, or one cancelled, makes this answer stale.
             if (seq != m_selectSeq) return;
-            const auto publish = [this, seq, role, network, ok = reply.ok(), code = QString::fromStdString(reply.error.code)](QVariantList rows) {
+            const auto publish = [this, seq, role, network, note, ok = reply.ok(), code = QString::fromStdString(reply.error.code)](QVariantList rows) {
                 if (seq != m_selectSeq) return;
                 const QJsonObject out = zxmrselect::choosing(role, network, ok ? rows : QVariantList(), !ok,
-                                                             ok ? QString() : QStringLiteral("The LEZ wallet's accounts could not be read (%1).").arg(code));
+                                                             ok ? QString() : QStringLiteral("The LEZ wallet's accounts could not be read (%1).").arg(code), note);
                 m_selectOffered = out.value(QStringLiteral("accounts")).toArray();
                 setAccountSelectJson(compact(out));
             };

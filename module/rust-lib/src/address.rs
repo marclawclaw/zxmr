@@ -49,29 +49,29 @@ fn not_an_address() -> String {
         .into()
 }
 
-/// The id a CAIP-10 account names, `<namespace>:<reference>:<base58 id>` (`lez:regtest:3eHk…`), when it is on `chain`
-/// (CAIP-2, `lez:<reference>`). Strict: nothing but a CAIP-10 account of that chain, and the id is 32 bytes of base58.
-/// The error is a sentence for the person.
-pub fn parse_caip10(text: &str, chain: &str) -> Result<[u8; 32], String> {
+/// The chain and id a CAIP-10 account names, `<namespace>:<reference>:<base58 id>` (`lez:local:3eHk…`), when the namespace is
+/// `namespace` (`lez`): the chain is `<namespace>:<reference>` (CAIP-2). Strict: the id is 32 bytes of base58. Which
+/// reference is the wallet's own network is for the app to say (it reads the sequencer); the module takes the one it was
+/// given. The error is a sentence for the person.
+pub fn parse_caip10(text: &str, namespace: &str) -> Result<(String, [u8; 32]), String> {
     // CAIP-10: namespace `[-a-z0-9]{3,8}`, reference `[-_a-zA-Z0-9]{1,32}`, account `[-.%a-zA-Z0-9]{1,128}`; at most 128 in all.
     let malformed =
         || format!("\"{}\" is not a CAIP-10 account (<chain>:<address>).", text.chars().take(60).collect::<String>());
     let parts: Vec<&str> = text.split(':').collect();
-    let [namespace, reference, address] = parts[..] else { return Err(malformed()) };
+    let [ns, reference, address] = parts[..] else { return Err(malformed()) };
     let word = |s: &str, lo: usize, hi: usize, ok: fn(char) -> bool| (lo..=hi).contains(&s.len()) && s.chars().all(ok);
     if text.len() > 128
-        || !word(namespace, 3, 8, |c| c == '-' || c.is_ascii_lowercase() || c.is_ascii_digit())
+        || !word(ns, 3, 8, |c| c == '-' || c.is_ascii_lowercase() || c.is_ascii_digit())
         || !word(reference, 1, 32, |c| c == '-' || c == '_' || c.is_ascii_alphanumeric())
         || !word(address, 1, 128, |c| c.is_ascii_alphanumeric())
     {
         return Err(malformed());
     }
-    let theirs = format!("{namespace}:{reference}");
-    if theirs != chain {
-        return Err(format!("It is an account of {theirs}, and this is {chain}."));
+    if ns != namespace {
+        return Err(format!("It is an account of {ns}:{reference}, and this is a {namespace} account."));
     }
     match bs58::decode(address).into_vec() {
-        Ok(bytes) if bytes.len() == 32 => Ok(bytes.try_into().expect("32 bytes")),
+        Ok(bytes) if bytes.len() == 32 => Ok((format!("{ns}:{reference}"), bytes.try_into().expect("32 bytes"))),
         _ => Err(format!(
             "\"{}\" is not an account address (32 bytes in base58).",
             address.chars().take(60).collect::<String>()
@@ -180,33 +180,32 @@ mod tests {
     }
 
     #[test]
-    fn a_caip10_account_is_strict_about_chain_and_id() {
+    fn a_caip10_account_is_strict_about_namespace_and_id() {
         let id = [0xab; 32];
-        let ref_ = caip10("lez:regtest", &id);
-        assert_eq!(parse_caip10(&ref_, "lez:regtest"), Ok(id));
-        // Another chain, with both said.
-        let e = parse_caip10(&ref_, "lez:testnet").unwrap_err();
-        assert!(e.contains("lez:regtest") && e.contains("lez:testnet"), "{e}");
-        assert!(parse_caip10(&caip10("eip155:1", &id), "lez:regtest").unwrap_err().contains("eip155:1"));
+        let ref_ = caip10("lez:local", &id);
+        assert_eq!(parse_caip10(&ref_, "lez"), Ok(("lez:local".to_owned(), id)));
+        // Any LEZ network is read as given; another namespace is not an account of LEZ.
+        assert_eq!(parse_caip10(&caip10("lez:testnet", &id), "lez").unwrap().0, "lez:testnet");
+        assert!(parse_caip10(&caip10("eip155:1", &id), "lez").unwrap_err().contains("eip155:1"));
         // Malformed: no chain, hex, a hex id on the chain, empty parts, a space, a longer or shorter id.
         for bad in [
             String::new(),
             "garbage".to_owned(),
-            "lez:regtest".to_owned(),
-            "lez:regtest:".to_owned(),
+            "lez:local".to_owned(),
+            "lez:local:".to_owned(),
             encode(&id),
             hex::encode(id),
-            format!("lez:regtest:{}", hex::encode(id)),
+            format!("lez:local:{}", hex::encode(id)),
             format!("lez::{}", encode(&id)),
-            format!("lez:reg test:{}", encode(&id)),
+            format!("lez:lo cal:{}", encode(&id)),
             format!(" {ref_}"),
             format!("{ref_}:x"),
-            format!("lez:regtest:{}", bs58::encode([7u8; 33]).into_string()),
-            format!("lez:regtest:{}", bs58::encode([7u8; 31]).into_string()),
-            format!("lez:regtest:{}", "2".repeat(129)),
-            "lez:regtest:0OIl0OIl".to_owned(),
+            format!("lez:local:{}", bs58::encode([7u8; 33]).into_string()),
+            format!("lez:local:{}", bs58::encode([7u8; 31]).into_string()),
+            format!("lez:local:{}", "2".repeat(129)),
+            "lez:local:0OIl0OIl".to_owned(),
         ] {
-            let e = parse_caip10(&bad, "lez:regtest").unwrap_err();
+            let e = parse_caip10(&bad, "lez").unwrap_err();
             assert!(e.contains("not a CAIP-10") || e.contains("not an account address"), "{bad}: {e}");
         }
     }

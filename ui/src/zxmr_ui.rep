@@ -107,8 +107,10 @@ class ZxmrUi
     // Monero wallet app, which answers its primary address (reservePickJson).
     SLOT(void chooseReserve(QString network))
     // The person picks the LEZ account `role` (curator, operator, oracle, user or relayer) acts as. No LEZ
-    // wallet app answers the select intent yet (and its deposit one does not fit), so the backend lists
-    // lez_core's public accounts in the intent's shape (accountSelectJson); `network` names the chain.
+    // wallet app that provides `lez.accounts.select` is asked first, for the chain of the LEZ network the wallet
+    // is on (read from lez_core's sequencer); when none provides it or it answers failed, the backend lists
+    // lez_core's public accounts in the intent's shape (accountSelectJson). `network` is zXMR's Monero network,
+    // which only decides the LEZ network when the wallet's cannot be read.
     SLOT(void selectAccount(QString role, QString network))
     // The person picked `ref`, one of those listed; answers ok with its account, or failed.
     SLOT(void pickAccount(QString ref))

@@ -41,7 +41,7 @@ private slots:
                               {QStringLiteral("kinds"), QJsonArray{QStringLiteral("public")}},
                               {QStringLiteral("count"), QStringLiteral("one")}}));
         QCOMPARE(chain(QStringLiteral(" Testnet ")), QStringLiteral("lez:testnet"));
-        QCOMPARE(chain(QString()), QStringLiteral("lez:regtest"));
+        QCOMPARE(chain(QString()), QStringLiteral("lez:local"));
     }
 
     void the_answer_lists_public_accounts_as_caip10_refs_with_labels() {
@@ -270,6 +270,71 @@ private slots:
         QVERIFY(!readReceipt(kNet, receipt({QJsonValue(QStringLiteral("lez:regtest:x"))}), true, true).error.isEmpty());
         QVERIFY(!readReceipt(kNet, receipt({entry(refA(), QStringLiteral("shielded"))}), true, true).error.isEmpty());
         QVERIFY(!readReceipt(kNet, receipt({QJsonObject{{QStringLiteral("kind"), QStringLiteral("public")}}}), true, true).error.isEmpty());  // no ref
+    }
+
+    // ── the LEZ network, not the Monero one ─────────────────────────────
+
+    void the_lez_network_is_named_from_the_sequencer_as_the_lez_app_names_it() {
+        const QString m = QStringLiteral("regtest");
+        QCOMPARE(lezNetwork(QStringLiteral("https://testnet.lez.logos.co"), m), QStringLiteral("testnet"));
+        QCOMPARE(lezNetwork(QStringLiteral(" https://testnet.lez.logos.co// "), m), QStringLiteral("testnet"));
+        QCOMPARE(lezNetwork(QStringLiteral("http://46.225.45.199:3040/"), m), QStringLiteral("devnet"));
+        QCOMPARE(lezNetwork(QStringLiteral("http://127.0.0.1:3040"), QStringLiteral("mainnet")), QStringLiteral("local"));
+        // Any other sequencer is a custom network, whatever zXMR's Monero network is.
+        QCOMPARE(lezNetwork(QStringLiteral("http://127.0.0.1:3041"), m), QStringLiteral("custom"));
+        QCOMPARE(lezNetwork(QStringLiteral("http://localhost:3040"), m), QStringLiteral("custom"));
+        QCOMPARE(lezNetwork(QStringLiteral("https://sequencer.example"), QStringLiteral("testnet")), QStringLiteral("custom"));
+        // Not known: local on regtest, else testnet.
+        QCOMPARE(lezNetwork(QString(), QStringLiteral("regtest")), QStringLiteral("local"));
+        QCOMPARE(lezNetwork(QStringLiteral("  "), QStringLiteral(" Regtest ")), QStringLiteral("local"));
+        for (const QString &n : {QStringLiteral("testnet"), QStringLiteral("stagenet"), QStringLiteral("mainnet"), QString()})
+            QCOMPARE(lezNetwork(QString(), n), QStringLiteral("testnet"));
+    }
+
+    void the_request_names_the_lez_network_not_the_monero_one() {
+        const QString net = lezNetwork(QStringLiteral("http://127.0.0.1:3040"), QStringLiteral("regtest"));
+        QCOMPARE(request(net).value(QStringLiteral("chain")).toString(), QStringLiteral("lez:local"));
+        QCOMPARE(params(QStringLiteral("user"), net).value(QStringLiteral("effect")).toObject().value(QStringLiteral("chain")).toString(), QStringLiteral("lez:local"));
+        // A receipt of the LEZ App's network is read; the alias `lez:regtest` the LEZ App also serves is another chain here.
+        QJsonObject r = receipt({entry(QStringLiteral("lez:local:") + address(kA))});
+        QCOMPARE(readReceipt(net, r, true, true).error, QString());
+        QVERIFY(!readReceipt(net, receipt({entry(refA())}), true, true).error.isEmpty());
+    }
+
+    // ── when the wallet could not serve ────────────────────────────────
+
+    void a_wallet_that_could_not_serve_falls_back_to_the_own_list_and_a_cancel_does_not() {
+        for (const QString &e : {QStringLiteral("unavailable"), QStringLiteral("not_declared"), QStringLiteral("failed"), QStringLiteral("bad_request")})
+            QVERIFY2(fallsBack(false, e), qPrintable(e));
+        // The person's cancel is final; a timeout is said; an answer is no reason to ask around.
+        QVERIFY(!fallsBack(false, QStringLiteral("cancelled")));
+        QVERIFY(!fallsBack(false, QStringLiteral("timeout")));
+        QVERIFY(!fallsBack(true, QString()));
+        QVERIFY(!fallsBack(true, QStringLiteral("failed")));
+    }
+
+    void the_note_is_quiet_when_nothing_provided_the_intent_and_says_why_otherwise() {
+        QCOMPARE(fallbackNote(QStringLiteral("unavailable"), QStringLiteral("lez:local")), QString());
+        QCOMPARE(fallbackNote(QStringLiteral("not_declared"), QStringLiteral("lez:local")), QString());
+        const QString note = fallbackNote(QStringLiteral("failed"), QStringLiteral("lez:local"));
+        QVERIFY(note.contains(QStringLiteral("lez:local")) && note.contains(QStringLiteral("failed")));
+        QVERIFY(note.contains(QStringLiteral("could not offer")));
+        // It travels with the list and with the pick.
+        const QJsonObject asked = asking(QStringLiteral("user"), QStringLiteral("local"), QStringLiteral("zxmr"), note);
+        QCOMPARE(asked.value(QStringLiteral("note")).toString(), note);
+        const QJsonObject listed = choosing(QStringLiteral("user"), QStringLiteral("local"), {row(kA, true)}, false, QString(), note);
+        QCOMPARE(listed.value(QStringLiteral("state")).toString(), QStringLiteral("choosing"));
+        QCOMPARE(listed.value(QStringLiteral("via")).toString(), QStringLiteral("zxmr"));
+        QCOMPARE(listed.value(QStringLiteral("note")).toString(), note);
+        const QString ref = listed.value(QStringLiteral("accounts")).toArray().at(0).toObject().value(QStringLiteral("ref")).toString();
+        QVERIFY(ref.startsWith(QStringLiteral("lez:local:")));
+        const QJsonObject ok = picked(QStringLiteral("user"), QStringLiteral("local"), listed.value(QStringLiteral("accounts")).toArray(), ref, QStringLiteral("zxmr"), note);
+        QCOMPARE(ok.value(QStringLiteral("state")).toString(), QStringLiteral("ok"));
+        QCOMPARE(ok.value(QStringLiteral("note")).toString(), note);
+        // A person's cancel is a cancelled selection with no list.
+        const QJsonObject c = refused(QStringLiteral("user"), QStringLiteral("cancelled"));
+        QCOMPARE(c.value(QStringLiteral("state")).toString(), QStringLiteral("cancelled"));
+        QVERIFY(!c.contains(QStringLiteral("accounts")));
     }
 
     // ── one path for both ───────────────────────────────────────────────

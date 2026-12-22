@@ -1461,6 +1461,26 @@ Item {
             tryVerify(() => bar.account === acct1, 2000)
         }
 
+        // The wallet was asked and could not serve (a chain it does not serve): zXMR's own list opens, with a quiet note
+        // that says why, and not an error.
+        function test_a_wallet_that_could_not_serve_leaves_the_own_list_with_a_quiet_note() {
+            const f = top.loadFixture()
+            const note = "Your LEZ wallet could not offer an account for lez:local (failed), so these are its public accounts, listed here."
+            f.walletApp.accountSelectOwn = Object.assign(JSON.parse(offered("curator")), { via: "zxmr", note: note })
+            const view = loaded(f)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.list.count === 2, 2000)
+            tryVerify(() => inOverlay("selectNote").visible, 2000)
+            compare(inOverlay("selectNote").text, note)
+            verify(!inOverlay("selectFailed").visible)
+            // Nothing is chosen for the person.
+            verify(!calls.some(c => c.m === "account_change" || c.m === "choose_account"))
+        }
+
         // Each role's choice reaches what that role reads: its own records, and the request the module is asked with.
         function test_each_role_reads_with_its_own_account() {
             const f = top.loadFixture()

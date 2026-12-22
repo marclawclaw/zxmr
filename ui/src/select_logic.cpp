@@ -86,9 +86,25 @@ QString refOf(const QString &network, const QString &hex)
 
 }  // namespace
 
+QString lezNetwork(const QString &sequencerAddr, const QString &moneroNetwork)
+{
+    // The sequencers the LEZ App's metadata.json lists (lez_networks), and the one it calls Local.
+    const auto bare = [](QString url) {
+        url = url.trimmed();
+        while (url.endsWith(QLatin1Char('/'))) url.chop(1);
+        return url;
+    };
+    const QString a = bare(sequencerAddr);
+    if (a.isEmpty()) return moneroNetwork.trimmed().toLower() == QLatin1String("regtest") ? QStringLiteral("local") : QStringLiteral("testnet");
+    if (a == QLatin1String("https://testnet.lez.logos.co")) return QStringLiteral("testnet");
+    if (a == QLatin1String("http://46.225.45.199:3040")) return QStringLiteral("devnet");
+    if (a == QLatin1String("http://127.0.0.1:3040")) return QStringLiteral("local");
+    return QStringLiteral("custom");
+}
+
 QString chain(const QString &network)
 {
-    return QStringLiteral("lez:") + (network.trimmed().isEmpty() ? QStringLiteral("regtest") : network.trimmed().toLower());
+    return QStringLiteral("lez:") + (network.trimmed().isEmpty() ? QStringLiteral("local") : network.trimmed().toLower());
 }
 
 QString intent() { return QStringLiteral("lez.accounts.select"); }
@@ -111,6 +127,17 @@ QJsonObject params(const QString &role, const QString &network)
 bool noProvider(bool ok, const QString &error)
 {
     return !ok && (error == QLatin1String("unavailable") || error == QLatin1String("not_declared"));
+}
+
+bool fallsBack(bool ok, const QString &error)
+{
+    return noProvider(ok, error) || (!ok && (error == QLatin1String("failed") || error == QLatin1String("bad_request")));
+}
+
+QString fallbackNote(const QString &error, const QString &chain)
+{
+    if (error == QLatin1String("unavailable") || error == QLatin1String("not_declared")) return {};
+    return QObject::tr("Your LEZ wallet could not offer an account for %1 (%2), so these are its public accounts, listed here.").arg(chain, error);
 }
 
 QJsonObject answer(const QString &network, const QVariantList &rows, int limit)
@@ -231,18 +258,21 @@ bool holds(const QVariantList &rows, const QString &hex)
     return false;
 }
 
-QJsonObject asking(const QString &role, const QString &network, const QString &via)
+QJsonObject asking(const QString &role, const QString &network, const QString &via, const QString &note)
 {
     return QJsonObject{{QStringLiteral("role"), role},
                        {QStringLiteral("state"), QStringLiteral("asking")},
                        {QStringLiteral("via"), via},
+                       {QStringLiteral("note"), note},
                        {QStringLiteral("request"), request(network)},
                        {QStringLiteral("error"), QString()}};
 }
 
-QJsonObject choosing(const QString &role, const QString &network, const QVariantList &rows, bool readFailed, const QString &error)
+QJsonObject choosing(const QString &role, const QString &network, const QVariantList &rows, bool readFailed, const QString &error,
+                     const QString &note)
 {
-    QJsonObject out{{QStringLiteral("role"), role}, {QStringLiteral("via"), QStringLiteral("zxmr")}, {QStringLiteral("request"), request(network)}};
+    QJsonObject out{{QStringLiteral("role"), role}, {QStringLiteral("via"), QStringLiteral("zxmr")}, {QStringLiteral("note"), note},
+                    {QStringLiteral("request"), request(network)}};
     // The fallback's own answer is read as a wallet's receipt is.
     const QJsonObject a = answer(network, rows);
     out.insert(QStringLiteral("accounts"), readReceipt(network, a, false, false).accounts);

@@ -58,6 +58,8 @@ private:
     void nameAccounts(QVariantList rows, std::function<void(QVariantList)> done);
     // No wallet app provides `lez.accounts.select`: zXMR lists lez_core's public accounts in the receipt's shape.
     void listAccounts(quint64 seq, const QString &role, const QString &network);
+    // Raise `lez.accounts.select` for `network`, the LEZ network the wallet is on, and take its answer.
+    void raiseSelect(quint64 seq, const QString &role, const QString &network);
 
     // `answered(callId, payload)`, from the event loop: never from inside the slot or an IPC read.
     void answerLater(const QString &callId, const QString &payload);

@@ -23,8 +23,11 @@
 //   receipt:  { state: "done", effect, accounts: [{ ref, kind: "public", label? }], disclosed: [], refs: [] }
 //
 // `ref` of a public account is its CAIP-10 account, `<chain>:<base58 account id>`. The chain's reference
-// is not settled by the LIP (its open question 1: what the node reports, a genesis hash?): the network's
-// name stands for it. zXMR signs as public accounts only, so only public ones are asked for; a private one
+// is not settled by the LIP (its open question 1: what the node reports, a genesis hash?). The LEZ App's
+// stands for it: the name of the LEZ network the wallet is on (testnet, devnet, local, custom), which
+// `lezNetwork` reads from the wallet's sequencer as the LEZ App does. It is the LEZ network, not zXMR's
+// Monero network: the LEZ App serves `lez:<its network>` and `lez:regtest` only as an alias of `local`.
+// Everywhere below `network` is that LEZ network name. zXMR signs as public accounts only, so only public ones are asked for; a private one
 // in an answer is ignored, with a note. The effect digest the LIP's rule 4 has a requester check is not
 // (zXMR sends no `expect`, so nothing is bound to it), and `id` is not asked: a handle is never needed.
 // Qt Core alone: tests/backend/select_logic_test.cpp.
@@ -33,7 +36,13 @@ namespace zxmrselect {
 // The intent.
 QString intent();
 
-// CAIP-2 chain of `network` (regtest, testnet, ...): "lez:<network>".
+// The LEZ network the wallet is on, named as the LEZ App names it (its metadata.json's lez_networks and
+// LEZWalletBackend::setSequencerAddr): `sequencerAddr` (lez_core's get_sequencer_addr, trailing slashes
+// ignored) is testnet's or devnet's sequencer, else "local" for http://127.0.0.1:3040, else "custom". When it
+// is not known (no wallet open, not read) the default for zXMR's Monero network: "local" on regtest, else "testnet".
+QString lezNetwork(const QString &sequencerAddr, const QString &moneroNetwork);
+
+// CAIP-2 chain of the LEZ network `network` (testnet, devnet, local, custom): "lez:<network>"; "lez:local" for none.
 QString chain(const QString &network);
 
 // The effect: one public account.
@@ -44,9 +53,17 @@ QJsonObject request(const QString &network);
 QJsonObject params(const QString &role, const QString &network);
 
 // Whether the intent's answer says that nothing provides it: `unavailable`, or `not_declared` (this build
-// does not list it in `uses`). Then, and only then, the fallback is used; a person's `cancelled`, or any other
-// refusal, is the wallet's answer and is not asked around.
+// does not list it in `uses`).
 bool noProvider(bool ok, const QString &error);
+
+// Whether zXMR's own list is used instead: nothing provides the intent, or the wallet answered `failed` (it does not
+// serve this chain, or cannot offer an account) or `bad_request`. The person's `cancelled` is final: no list opens,
+// and nothing is asked around. `timeout` too is the wallet's answer, said, not asked around.
+bool fallsBack(bool ok, const QString &error);
+
+// The quiet line that goes with the own list when the wallet was asked and could not serve: "" when nothing
+// provided the intent (nothing to say), else that the wallet could not offer an account for `chain`.
+QString fallbackNote(const QString &error, const QString &chain);
 
 // The fallback's answer, from lez_core's list_accounts rows (`{ account_id (hex), is_public, name?, label? }`):
 // the receipt's `accounts`, public ones only, in the order the wallet lists them, at most `limit`, each
@@ -96,8 +113,10 @@ QString accountOfCaip10(const QString &network, const QString &ref, QString *err
 // fallback only). The refusals in words: no wallet open (an empty list), no public account.
 // `ok`: `ref`, `kind`, `label` and `account` are the one picked, `entry` is `{ ref, kind, label }` (what the
 // module stores with the role's choice) and `via` says who offered it.
-QJsonObject asking(const QString &role, const QString &network, const QString &via = QStringLiteral("wallet"));
-QJsonObject choosing(const QString &role, const QString &network, const QVariantList &rows, bool readFailed, const QString &error);
+QJsonObject asking(const QString &role, const QString &network, const QString &via = QStringLiteral("wallet"),
+                   const QString &note = QString());
+QJsonObject choosing(const QString &role, const QString &network, const QVariantList &rows, bool readFailed, const QString &error,
+                     const QString &note = QString());
 // The person picked `ref` out of what was offered (`offered`: the `accounts` array). `via` and `note` as above.
 QJsonObject picked(const QString &role, const QString &network, const QJsonArray &offered, const QString &ref,
                    const QString &via = QStringLiteral("zxmr"), const QString &note = QString());
