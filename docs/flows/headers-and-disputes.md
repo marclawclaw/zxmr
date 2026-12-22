@@ -200,11 +200,17 @@ What that needs, as conditions:
 
 1. **At least one honest watcher or relayer is online during each challenge
    window.** A watcher runs a Monero node and the RandomX step machine. A relayer
-   claims the true header. Either corrects.
-2. **That party can put up the stake or the bond.** In the fraud-proof mode
+   claims the true header. Either corrects. Everyone with value on the bridge
+   wants the correct chain and is a natural watcher: curators for their
+   markets, operators for their collateral, holders for their zXMR.
+2. **That party can set aside the stake or the bond.** In the fraud-proof mode
    only an account that holds the stake may claim, and a challenge needs a
-   bond, both in LEZ's native token. Anyone may stake, so this is open to all
-   but not free.
+   bond, both in LEZ's native token. Anyone may stake or challenge. The stake
+   or bond is set aside, not spent: a relayer's stake stays theirs while
+   their headers are true, and a challenger who wins gets the bond back and
+   takes the cheater's stake, less the share the attestation burns
+   (`burn_bps`, [funds](../funds.md#a-relayers-stake-when-it-is-slashed)).
+   Correcting protects the corrector's own value, and challenging pays.
 3. **LEZ includes their transactions within the window.** A sequencer that
    censors a watcher for a whole response window could let a false header go
    final. So windows are chosen against the longest censorship LEZ is believed
