@@ -96,12 +96,21 @@ use zxmr_program_core::{
     AttestationClaims, AttestationMessage, Message, Root, State, CLOCK_UNITS_PER_SECOND,
 };
 
-/// The smoke market's timelock (ms).
-const TIMELOCK: u64 = 30_000;
 /// How long a deposit request waits for payment, and the grace after (ms).
 const DEPOSIT_PERIOD: u64 = 5_000;
 /// How far behind the wall clock `now` is put, so the next block's stamp is in the window.
 const LAG: u64 = 5_000;
+/// Relay blocks ahead of the clock, enough (2 minutes each) to cover the next `wait` milliseconds:
+/// the attestation's tip may trail LEZ time by the market's `max_chain_lag` only, and a wait of a
+/// payment's grace (24 minutes on docs/timing.md's regtest column) is longer than that.
+async fn relay_ahead(s: &mut Smoke, relay: &mut devnet::Relay, wait: u64) -> Result<()> {
+    for n in 1..=wait.div_ceil(devnet::BLOCK_TIME * 1000) + 1 {
+        let h = relay.next(&[]);
+        s.submit_header(&format!("header {n} (ahead of the clock)"), &h).await?;
+    }
+    Ok(())
+}
+
 /// The least collateral the smoke's markets ask a vault to register with, in
 /// each token's base units: a tenth of what the first vault posts.
 const MIN_COLLATERAL: u128 = 1_000_000_000;
@@ -222,12 +231,12 @@ async fn main() -> Result<()> {
     println!("market {market}'s zXMR: {zxmr_token}");
 
     let me = *payer.value();
-    let mut params = MarketParams::with_defaults(1000);
-    // A change can be executed for one timelock after it matures; blocks come every 15 s.
-    params.timelock = TIMELOCK;
+    // docs/timing.md's regtest column, with a deposit request that lapses after a few seconds and
+    // the payment's two confirmations. A change can be executed for one timelock after it matures.
+    let mut params = MarketParams::with_regtest_defaults(1000);
     params.deposit_period = DEPOSIT_PERIOD;
-    params.payment_grace = DEPOSIT_PERIOD;
     params.min_confirmations = 2;
+    let (timelock, lapse) = (params.timelock, params.deposit_period + params.payment_grace);
     // The token's price feed, created before the market that names it.
     let token_feed = s.create_feed(*collateral.value()).await?;
     let spec = CollateralSpec {
@@ -285,7 +294,7 @@ async fn main() -> Result<()> {
     // The curator approves it, through the timelock: the vault takes deposits.
     let approve = Change::ApproveOperator { operator: me };
     let proposed = s.execute("propose approval", Instruction::Propose { market, change: approve }).await?;
-    while now_ms()? < proposed + TIMELOCK + LAG + 1_000 {
+    while now_ms()? < proposed + timelock + LAG + 1_000 {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     s.execute("execute approval", Instruction::Execute { market, change }).await?;
@@ -337,7 +346,8 @@ async fn main() -> Result<()> {
     let bond = s.balance(escrow).await? - stake - vault_collateral;
     println!("bond {bond} in escrow");
     assert!(bond > 0);
-    while now_ms()? < requested + 2 * DEPOSIT_PERIOD + LAG + 1_000 {
+    relay_ahead(&mut s, &mut relay, lapse).await?;
+    while now_ms()? < requested + lapse + LAG + 1_000 {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     let before = s.balance(mine).await?;
@@ -384,7 +394,7 @@ async fn main() -> Result<()> {
     let approve = Change::ApproveOperator { operator: me };
     let proposed =
         s.execute("propose approval (market 2)", Instruction::Propose { market: market2, change: approve }).await?;
-    while now_ms()? < proposed + TIMELOCK + LAG + 1_000 {
+    while now_ms()? < proposed + timelock + LAG + 1_000 {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     s.execute("execute approval (market 2)", Instruction::Execute { market: market2, change: change2 }).await?;
@@ -424,7 +434,8 @@ async fn main() -> Result<()> {
     assert_eq!(s.balance(s.ata_holding(&payer, &zxmr2)).await?, u128::from(XMR), "market 2's deposit is minted");
     let request = Instruction::RequestDeposit { vault: vault2, amount: XMR, terms, curator_fee_bps: 0 };
     let requested = s.execute("request deposit (native bond in)", request).await?;
-    while now_ms()? < requested + 2 * DEPOSIT_PERIOD + LAG + 1_000 {
+    relay_ahead(&mut s, &mut relay, lapse).await?;
+    while now_ms()? < requested + lapse + LAG + 1_000 {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     s.execute("cancel deposit (native bond out)", Instruction::CancelDeposit { deposit: lapsed2 }).await?;

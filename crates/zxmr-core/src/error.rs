@@ -173,6 +173,17 @@ pub enum Error {
     /// The market has as many changes pending as it may
     /// ([`crate::MAX_PENDING_CHANGES`]).
     TooManyChanges,
+    /// `max_chain_lag` is under the attestation's challenge window plus a
+    /// relay allowance: its tip would always count as behind.
+    ChainLagUnderWindow,
+    /// `redemption_period` or `payment_grace` is shorter than the evidence
+    /// delay: the confirmations, the allowed chain lag and a proof.
+    PeriodUnderEvidence,
+    /// `timelock` is shorter than a redemption and its justification: a
+    /// holder could not leave before a change applied.
+    TimelockUnderExit,
+    /// `removal_notice` is shorter than a redemption and its justification.
+    RemovalNoticeUnderExit,
 }
 
 impl From<monero_lightclient::Error> for Error {

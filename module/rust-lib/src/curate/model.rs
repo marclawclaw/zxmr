@@ -67,6 +67,10 @@ pub struct Source {
     pub max_fork_depth: u64,
     pub retention: u64,
     pub block_time: u64,
+    /// How its proofs of work are checked (`PowMode`, as the program serialises it: `"Unchecked"` or
+    /// `{ "FraudProof": { "challenge_window": ms, .. } }`).
+    #[serde(default)]
+    pub pow: Option<serde_json::Value>,
 }
 
 /// A collateral's token, feed and ratios.
@@ -503,6 +507,10 @@ pub struct SourceHint {
     pub max_fork_depth: u64,
     pub retention: u64,
     pub block_time: u64,
+    /// The attestation's challenge window in milliseconds, if it uses fraud proofs; `None`: unknown,
+    /// or none.
+    #[serde(default)]
+    pub challenge_window: Option<u64>,
 }
 
 /// What the view adds to the records: the program's clock, names, tokens'

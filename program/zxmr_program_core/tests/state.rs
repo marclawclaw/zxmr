@@ -547,6 +547,24 @@ fn anyone_prunes_a_deep_fork() {
     assert!(claimed <= 8, "pruning two blocks claims {claimed} records");
 }
 
+/// Market parameters as short as `MarketParams::validate_for` allows, for tests that run a market's
+/// steps one after another: no confirmations and no chain lag, so a redemption and a payment's grace
+/// need one 2-minute block, and the timelock covers a redemption and its justification. A deposit
+/// request lapses after 5 seconds and the grace.
+fn short_params() -> MarketParams {
+    MarketParams {
+        min_confirmations: 0,
+        deposit_period: 5_000,
+        payment_grace: 120_000,
+        redemption_period: 120_000,
+        justification_period: 1_000,
+        max_chain_lag: 0,
+        timelock: 121_000,
+        min_stake_bps: 0,
+        ..MarketParams::with_defaults(1000)
+    }
+}
+
 /// The smoke flow's bridge steps, on the strict store: a stake, a vault's
 /// collateral and a deposit's bond go into the market's escrow, and the
 /// cancelled deposit's bond out to the operator, each through the token
@@ -560,10 +578,7 @@ fn stakes_collateral_and_bonds_move_through_the_token_program() {
     let market = 1;
     let escrow = escrow(&PROGRAM, market, &COLLATERAL);
 
-    let mut params = MarketParams::with_defaults(1000);
-    params.timelock = 0;
-    params.deposit_period = 5_000;
-    params.payment_grace = 5_000;
+    let params = short_params();
     let spec = CollateralSpec {
         token: COLLATERAL,
         feed: feed_account(&FEEDS, &me, &XMR_ASSET_ID, &COLLATERAL),
@@ -578,7 +593,7 @@ fn stakes_collateral_and_bonds_move_through_the_token_program() {
     let open = Instruction::OpenMarket {
         attestation: choice,
         network: Network::Mainnet,
-        params,
+        params: params.clone(),
         collaterals: vec![spec],
         stake_index: 0,
         stake,
@@ -591,7 +606,7 @@ fn stakes_collateral_and_bonds_move_through_the_token_program() {
 
     let approve = Change::ApproveOperator { operator: me };
     lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
-    lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
+    lez.execute(me, now + params.timelock, Instruction::Execute { market, change: 2 }).unwrap();
     lez.post(me, COLLATERAL, 300_000_000, now);
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
     let source = ChainSource::of(&choice, &Attestation::partial(lez.att().root.clone()), 1000).unwrap();
@@ -620,7 +635,7 @@ fn stakes_collateral_and_bonds_move_through_the_token_program() {
 
     // Anyone may cancel it once the deadline and the grace have passed: the
     // bond goes to the operator.
-    now += 10_001;
+    now += params.deposit_period + params.payment_grace + 1;
     let before = lez.tokens.balance(&mine);
     lez.execute([9; 32], now, Instruction::CancelDeposit { deposit: 4 }).unwrap();
     assert_eq!(lez.tokens.balance(&mine), before + bond);
@@ -692,8 +707,14 @@ fn a_market_reads_only_its_own_attestation_program() {
     // LEZ time at the attestation's tip: it is current.
     let market = 1;
     let now = lez.att().root.chain.tip.timestamp * 1000;
-    let mut params = MarketParams::with_defaults(1000);
-    (params.timelock, params.deposit_period, params.payment_grace, params.min_stake_bps) = (0, 5_000, 5_000, 0);
+    // A chain lag, so that the attestations trail the clock as the deposit lapses.
+    let params = MarketParams {
+        max_chain_lag: 600_000,
+        payment_grace: 720_000,
+        redemption_period: 720_000,
+        timelock: 721_000,
+        ..short_params()
+    };
     let spec = CollateralSpec {
         token: COLLATERAL,
         feed: feed_account(&FEEDS, &me, &XMR_ASSET_ID, &COLLATERAL),
@@ -713,12 +734,17 @@ fn a_market_reads_only_its_own_attestation_program() {
     };
     // Opening checks the program the curator names.
     let mut other = lez.choice(OTHER);
-    let header = Relay::new().next(&[]);
-    lez.attestations
-        .get_mut(&OTHER)
-        .unwrap()
-        .send(|a| a.submit_header(&header.header, &header.tx_root, header.tx_count, now))
-        .unwrap();
+    // Both attestations' tips move on while the deposit lapses (the devnet's blocks are 2 minutes
+    // apart).
+    let mut other_relay = Relay::new();
+    for _ in 0..2 {
+        let header = other_relay.next(&[]);
+        lez.attestations
+            .get_mut(&OTHER)
+            .unwrap()
+            .send(|a| a.submit_header(&header.header, &header.tx_root, header.tx_count, now))
+            .unwrap();
+    }
     let open = open(choice);
     let refused = lez.send(me, Some(OTHER), |s| s.execute(me, now, open.clone())).unwrap_err();
     assert!(refused.contains("root does not hold"), "{refused}");
@@ -728,7 +754,7 @@ fn a_market_reads_only_its_own_attestation_program() {
 
     let approve = Change::ApproveOperator { operator: me };
     lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
-    lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
+    lez.execute(me, now + params.timelock, Instruction::Execute { market, change: 2 }).unwrap();
     lez.post(me, COLLATERAL, 300_000_000, now);
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
     let source = ChainSource::of(&choice, &Attestation::partial(lez.att().root.clone()), 1000).unwrap();
@@ -749,10 +775,16 @@ fn a_market_reads_only_its_own_attestation_program() {
     let request = Instruction::RequestDeposit { vault: 3, amount: 1_000_000_000_000, terms, curator_fee_bps: 0 };
     lez.execute(me, now, request).unwrap();
 
+    // (The market's own is a block ahead of the other: the two stay different.)
+    let mut relay = Relay::new();
+    for _ in 0..3 {
+        lez.submit(&relay.next(&[]), now).unwrap();
+    }
+
     // The cancellation waits on a deadline, so it reads the attestation:
     // the other program's state is checked against the market's, and fails.
     let cancel = Instruction::CancelDeposit { deposit: 4 };
-    let later = now + 10_001;
+    let later = now + params.deposit_period + params.payment_grace + 1;
     let refused = lez.send(me, Some(OTHER), |s| s.execute(me, later, cancel.clone())).unwrap_err();
     assert!(refused.contains("root does not hold"), "{refused}");
     // A doctored claim of the market's own program fails too.
@@ -822,10 +854,7 @@ fn stakes_collateral_and_bonds_move_through_the_native_token_program() {
     let market = 1;
     let escrow = escrow(&PROGRAM, market, &NATIVE_TOKEN);
 
-    let mut params = MarketParams::with_defaults(1000);
-    params.timelock = 0;
-    params.deposit_period = 5_000;
-    params.payment_grace = 5_000;
+    let params = short_params();
     let spec = CollateralSpec {
         token: NATIVE_TOKEN,
         feed: feed_account(&FEEDS, &me, &XMR_ASSET_ID, &NATIVE_TOKEN),
@@ -840,7 +869,7 @@ fn stakes_collateral_and_bonds_move_through_the_native_token_program() {
     let open = Instruction::OpenMarket {
         attestation: choice,
         network: Network::Mainnet,
-        params,
+        params: params.clone(),
         collaterals: vec![spec],
         stake_index: 0,
         stake,
@@ -853,7 +882,7 @@ fn stakes_collateral_and_bonds_move_through_the_native_token_program() {
 
     let approve = Change::ApproveOperator { operator: me };
     lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
-    lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
+    lez.execute(me, now + params.timelock, Instruction::Execute { market, change: 2 }).unwrap();
     // 100 native units (10^9 each) per XMR.
     lez.post(me, NATIVE_TOKEN, 100_000_000_000, now);
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
@@ -882,7 +911,7 @@ fn stakes_collateral_and_bonds_move_through_the_native_token_program() {
     assert_eq!(lez.tokens.native_balance(&escrow), stake + collateral + bond);
 
     // Cancelled once lapsed, by anyone: the bond to the operator.
-    now += 10_001;
+    now += params.deposit_period + params.payment_grace + 1;
     let before = lez.tokens.native_balance(&me);
     lez.execute([9; 32], now, Instruction::CancelDeposit { deposit: 4 }).unwrap();
     assert_eq!(lez.tokens.native_balance(&me), before + bond);
@@ -1117,8 +1146,7 @@ fn priced_market(
     post: impl FnOnce(&mut Emulated),
 ) -> Instruction {
     lez.fund(me, 1_000_000_000_000);
-    let mut params = MarketParams::with_defaults(1000);
-    params.timelock = 0;
+    let params = short_params();
     let spec = CollateralSpec {
         token: COLLATERAL,
         feed,
@@ -1130,7 +1158,7 @@ fn priced_market(
     let open = Instruction::OpenMarket {
         attestation: lez.choice(ATT),
         network: Network::Mainnet,
-        params,
+        params: params.clone(),
         collaterals: vec![spec],
         stake_index: 0,
         stake: 1_000_000_000,
@@ -1138,7 +1166,7 @@ fn priced_market(
     lez.execute(me, now, open).unwrap();
     let approve = Change::ApproveOperator { operator: me };
     lez.execute(me, now, Instruction::Propose { market: 1, change: approve }).unwrap();
-    lez.execute(me, now, Instruction::Execute { market: 1, change: 2 }).unwrap();
+    lez.execute(me, now + params.timelock, Instruction::Execute { market: 1, change: 2 }).unwrap();
     post(lez);
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
     let source = ChainSource::of(&lez.choice(ATT), &Attestation::partial(lez.att().root.clone()), 1000).unwrap();

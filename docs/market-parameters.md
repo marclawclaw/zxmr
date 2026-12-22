@@ -12,18 +12,23 @@ How to read it:
 * **Default** is the program's own default
   (`MarketParams::with_defaults` in [`params.rs`](../crates/zxmr-core/src/params.rs)),
   which the app's form starts with on mainnet. Every field can be edited.
-  **On test networks** (regtest, stagenet, testnet) the form starts with
-  shorter periods and fewer confirmations, and a market timelock of 10 minutes.
-  Those test values are being changed, so this page gives no numbers for them
-  except the timelock.
+  Each default is derived in [Timing](timing.md) from one principle (every
+  window lets an honest party correct in time). **On test networks** the form
+  starts with that page's other columns: **testnet and stagenet** are mainnet
+  divided by 100 where a time scales (3 confirmations, since a Monero block is
+  still 2 minutes), and **regtest** is the same formulas with floors, for a
+  devnet whose attestation has a 5-minute challenge window. Each parameter
+  below gives the three as *mainnet / testnet / regtest*.
 * **Unit** is how the app asks for it. Percentages are typed with up to two
   decimals and stored in **basis points** (100 basis points = 1%). Periods are
   typed in hours or days and stored in milliseconds. XMR amounts are stored in
   piconero (1 XMR = 10^12 piconero).
 * **Program checks** are what the program refuses. `validate` is the check on
   the numbers alone. `validate_for` also checks them against the market's
-  attestation. The program imposes no policy: a market with one confirmation or
-  no timelock is allowed, and holders judge it.
+  attestation. The program imposes no policy on the numbers, only floors that
+  keep them consistent with each other and with the attestation (below): a
+  market with one confirmation is allowed, and holders judge it, but not one
+  whose timelock is shorter than a redemption.
 * A market's parameters change later only through the
   [market timelock](#timelock), except that the stake minimum can be raised at
   once.
@@ -38,8 +43,24 @@ Checks that apply to the whole set:
   blocks or about 30 days by default). Evidence older than that can no longer
   be proven. The 1,440 blocks leave time for confirmations, a stalled
   attestation and a late report.
-* The check runs when the market opens, when a change is proposed and when it
+* **Chain lag** (`validate_for`, error `ChainLagUnderWindow`): if the
+  attestation checks proofs of work by fraud proofs, `max_chain_lag` must be at
+  least its challenge window plus 2 Monero blocks. Its tip trails by the
+  window even when relayed at once.
+* **Evidence delay** (`validate_for`, error `PeriodUnderEvidence`):
+  `redemption_period` and `payment_grace` must each be at least
+  `min_confirmations + 1` blocks plus `max_chain_lag`: the confirmations, the
+  lag allowed and a proof must fit before they end.
+* **Exit** (`validate_for`, errors `TimelockUnderExit` and
+  `RemovalNoticeUnderExit`): `timelock` and `removal_notice` must each be at
+  least `redemption_period` plus `justification_period`, so a holder can leave,
+  and have its redemption justified, before a change applies or a removal's
+  notice ends.
+* The checks run when the market opens, when a change is proposed and when it
   is executed.
+
+These are floors, not the derivation: [Timing](timing.md) says what to choose
+above them, and the form's starting values do.
 
 ## The 22 parameters
 
@@ -215,7 +236,7 @@ Key: `deposit_period`
 
 **What it controls.** How long a user has to pay a deposit after requesting it. A payment can still be proven until the request is cancelled, which anyone may do once [`payment_grace`](#payment_grace) more has passed.
 
-**Default.** 1 day (24 hours). Shorter on test networks.
+**Default.** 1 day (24 hours) / 14.4 minutes / 10 minutes: the user's own time to send XMR.
 
 **Unit.** Days (stored in milliseconds).
 
@@ -233,7 +254,7 @@ Key: `payment_grace`
 
 **What it controls.** Extra time after a deposit's or a handover's payment deadline before anyone may cancel it, so a payment made just before the deadline can gather its confirmations and be proven. It also sets how long after an attestation catches up the deadlines that wait for Monero resume, and how long spends can be reported after a capped liquidation.
 
-**Default.** 6 hours. Shorter on test networks.
+**Default.** 5 days (120 hours) / 90 minutes / 24 minutes: a payment made at the last moment must be confirmed, shown on an attestation that may trail by `max_chain_lag`, and proven, by a payer who may not look for a day.
 
 **Unit.** Hours (stored in milliseconds).
 
@@ -241,6 +262,7 @@ Key: `payment_grace`
 
 * At most 2^48 time units (`validate`).
 * Part of the evidence bound with [`deposit_period`](#deposit_period) (`validate_for`).
+* At least the evidence delay (`validate_for`, `PeriodUnderEvidence`): `min_confirmations + 1` blocks plus `max_chain_lag`.
 * It should be longer than the time [`min_confirmations`](#min_confirmations) take (about two minutes each). The program does not check this.
 
 **Where it matters.** [Overview: the chain-lag rule](protocol.md#deadlines-run-on-lez-time-and-some-wait-for-monero); [Deposit: when someone does not act](flows/deposit.md#when-someone-does-not-act); [Liquidation: reports after a capped liquidation](flows/liquidation.md#reports-after-a-capped-liquidation); [Handover: states and who may cancel](flows/handover-and-exit.md#states-and-who-may-cancel).
@@ -252,7 +274,7 @@ Key: `key_image_period`
 
 **What it controls.** How long an operator has to register the key image of a deposit's output (counted from the proof of payment), or of a handover's output (counted from its justification). After it, the user is paid from the operator's collateral, or the accepting vault can be slashed.
 
-**Default.** 1 day (24 hours). Shorter on test networks.
+**Default.** 2 days (48 hours) / 28.8 minutes / 5 minutes: the operator's own time (a day's look, 12 hours of sequencer censorship and a block's finality, with a margin). The proof is a signature, with no new chain evidence to wait for.
 
 **Unit.** Days (stored in milliseconds).
 
@@ -270,7 +292,7 @@ Key: `redemption_period`
 
 **What it controls.** How long an operator has to pay a redemption, from the request. If many redemptions queue at one vault, each is due at least this period divided by [`redemptions_per_period`](#redemptions_per_period) after the previous one.
 
-**Default.** 1 day (24 hours). Shorter on test networks.
+**Default.** 5 days (120 hours) / 100 minutes / 24 minutes: the operator's own time plus the evidence delay (confirmations, the chain lag allowed and a proof), with a margin. A default is claimed the moment the deadline passes, and the program adds no grace to a redemption, so the operator must pay that much earlier.
 
 **Unit.** Days (stored in milliseconds).
 
@@ -278,7 +300,8 @@ Key: `redemption_period`
 
 * At most 2^48 time units (`validate`).
 * Part of the evidence bound (`validate_for`).
-* The market timelock should be longer than a redemption and its justification, so a holder who disagrees with a change can redeem first. The program does not check this.
+* At least the evidence delay (`validate_for`, `PeriodUnderEvidence`): `min_confirmations + 1` blocks plus `max_chain_lag`.
+* The market timelock and the removal notice must each be at least this plus `justification_period` (`TimelockUnderExit`, `RemovalNoticeUnderExit`), so a holder who disagrees with a change can redeem first.
 
 **Where it matters.** [Redemption: the deadline](flows/redemption.md#1-requestredemption); [Redemption: when the operator does not pay](flows/redemption.md#3-when-the-operator-does-not-pay).
 
@@ -289,7 +312,7 @@ Key: `justification_period`
 
 **What it controls.** How long an operator has to justify a spend of its reserve once someone has reported it. After it, anyone may slash the vault for theft.
 
-**Default.** 1 day (24 hours). Shorter on test networks.
+**Default.** 2 days (48 hours) / 28.8 minutes / 5 minutes: the operator's own time, on a spend already reported, whose block is final already.
 
 **Unit.** Days (stored in milliseconds).
 
@@ -307,7 +330,7 @@ Key: `handover_period`
 
 **What it controls.** How long the old vault has to pay an accepted handover into the new vault's reserve. After it, plus [`payment_grace`](#payment_grace), anyone may cancel the handover and the old operator's bond goes to the accepting operator.
 
-**Default.** 1 day (24 hours). Shorter on test networks.
+**Default.** 2 days (48 hours) / 28.8 minutes / 5 minutes: the old vault's own time; the proof of the payment is covered by `payment_grace`.
 
 **Unit.** Days (stored in milliseconds).
 
@@ -326,7 +349,7 @@ Key: `removal_notice`
 
 **What it controls.** How long an operator that leaves, or is removed, has to wind its vault down before anyone may liquidate it. The default is meant to cover two redemptions and their justifications.
 
-**Default.** 4 days (96 hours). Shorter on test networks.
+**Default.** 14 days (336 hours) / 4.3 hours / 58 minutes: two redemptions and their justifications.
 
 **Unit.** Days (stored in milliseconds).
 
@@ -334,6 +357,7 @@ Key: `removal_notice`
 
 * At most 2^48 time units (`validate`).
 * Part of the evidence bound (`validate_for`).
+* At least `redemption_period` plus `justification_period` (`RemovalNoticeUnderExit`).
 * It also bounds how long reports stay open after a liquidation if the attestation never catches up.
 
 **Where it matters.** [Handover, leaving and removal](flows/handover-and-exit.md#leaving-and-removal); [Markets: removing an operator](flows/markets.md#removing-an-operator); [Liquidation: reports after a capped liquidation](flows/liquidation.md#reports-after-a-capped-liquidation).
@@ -345,7 +369,7 @@ Key: `max_price_age`
 
 **What it controls.** How old a price feed's price may be and still be used (and how far ahead of LEZ time). Past it, deposits, handovers, withdrawals and liquidations wait for a new price. Default claims fall back to the last price.
 
-**Default.** 1 hour. Shorter on test networks.
+**Default.** 1 hour / 5 minutes / 5 minutes: not a Monero timing but how fast a price can go wrong and how often the feed's poster posts. A stale price only makes deposits and liquidations wait.
 
 **Unit.** Hours (stored in milliseconds).
 
@@ -363,14 +387,17 @@ Key: `max_chain_lag`
 
 **What it controls.** How far the market's attestation may trail LEZ time before its chain counts as behind. While it is behind, no deadline that waits for Monero evidence is enforced, and once it catches up each such deadline is pushed back to [`payment_grace`](#payment_grace) after that moment.
 
-**Default.** 2 hours. Shorter on test networks.
+**Default.** 52 hours / 50 minutes / 12 minutes: the attestation's challenge window (48 hours / 28.8 minutes / 5 minutes), a relay and finalize, the median of the last 60 timestamps, and a margin.
 
 **Unit.** Hours (stored in milliseconds).
 
 **Program checks.**
 
 * At most 2^48 time units (`validate`).
-* It must be longer than how far Monero block timestamps normally trail the clock (the median of the last 60 blocks, about an hour). The program does not check this.
+* If the market's attestation checks proofs of work by fraud proofs, at least its challenge window plus 2 Monero blocks (`validate_for`, `ChainLagUnderWindow`). A lag under the window would leave the chain behind for good, and every deadline that waits for Monero would be refused.
+* It should be longer than how far Monero block timestamps normally trail the clock (the median of the last 60 blocks, about an hour). The program does not check this.
+* `redemption_period` and `payment_grace` must be at least this plus the confirmations' time (`PeriodUnderEvidence`).
+* A longer lag is not free: it is part of the delay before a chain fact reaches LEZ, so the periods that wait for evidence grow with it.
 
 **Where it matters.** [Overview: the chain-lag rule](protocol.md#deadlines-run-on-lez-time-and-some-wait-for-monero); [Liquidation: reports after a capped liquidation](flows/liquidation.md#reports-after-a-capped-liquidation); [Headers and disputes](flows/headers-and-disputes.md).
 
@@ -381,7 +408,7 @@ Key: `liquidation_delay`
 
 **What it controls.** Time between flagging an under-collateralised vault and liquidating it, so its operator can add collateral and the price can confirm the breach. A flag can be used from this delay to twice it after being set. Zero liquidates at once, with no flag.
 
-**Default.** 1 hour. Shorter on test networks.
+**Default.** 1 hour / 5 minutes / 5 minutes: an operator's time to add collateral, and the price must be confirmed, so at least `max_price_age`.
 
 **Unit.** Hours (stored in milliseconds).
 
@@ -398,14 +425,14 @@ Key: `timelock`
 
 **What it controls.** The delay before one of the curator's changes takes effect, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. (The key is `timelock`. The app is renaming its label from "Timelock" to "Market timelock".)
 
-**Default.** 3 days (72 hours). On test networks the form starts at 10 minutes.
+**Default.** 10 days (240 hours) / 3 hours / 45 minutes: a redemption, its justification and a holder's look, with a margin.
 
-**Unit.** Days on mainnet, minutes on test networks (stored in milliseconds).
+**Unit.** Days on mainnet, hours or minutes on test networks (stored in milliseconds).
 
 **Program checks.**
 
 * At most 2^48 time units (`validate`).
-* It should be longer than a redemption plus its justification, so a holder can redeem before a change applies. The program does not check this.
+* At least `redemption_period` plus `justification_period` (`validate_for`, `TimelockUnderExit`), so a holder can redeem before a change applies. No timelock at all is refused.
 * The timelock in force when a change is executed decides its expiry.
 
 **Where it matters.** [Markets: changes and the market timelock](flows/markets.md#changes-and-the-market-timelock); [Handover, leaving and removal: frozen rules](flows/handover-and-exit.md#leaving-and-removal).
@@ -419,13 +446,14 @@ Key: `min_confirmations`
 
 **What it controls.** How many blocks must sit on top of a Monero block before a transaction in it counts as evidence, for deposits, spends and reports. More confirmations protect against reorganisations; they also make deposits slower.
 
-**Default.** 30 (about an hour). Shorter on test networks.
+**Default.** 60 (2 hours) / 3 / 3. 3.3 times the deepest reorganisation seen (18 blocks, September 2025), the depth Monero uses for coinbase maturity. Blocks do not scale with the test networks' shorter times, so they take a small fixed count.
 
 **Unit.** Blocks (a whole number).
 
 **Program checks.**
 
-* Below the attestation's fork bound, the deepest reorganisation it follows (`validate_for`, error `ConfirmationsPastForkDepth`). Deeper confirmations would protect against reorganisations the attestation never follows. The light client's default bound is 50 blocks, and an attestation's config fixes its own.
+* Below the attestation's fork bound, the deepest reorganisation it follows (`validate_for`, error `ConfirmationsPastForkDepth`). Deeper confirmations would protect against reorganisations the attestation never follows. The light client's default bound is 50 blocks, which would refuse the default of 60: an attestation for it is configured with a larger one ([Timing](timing.md): 120 on mainnet, 30 on a test network).
+* `redemption_period` and `payment_grace` must leave room for it (`PeriodUnderEvidence`).
 * A value of 1, or even 0, is allowed. Holders see it and stay away.
 
 **Where it matters.** [Overview: what reads Monero, and how deep](protocol.md#what-reads-monero-and-how-deep); [Deposit: headers and confirmations](flows/deposit.md#3-headers-the-challenge-window-and-confirmations); [Headers and disputes: what makes it secure](flows/headers-and-disputes.md#what-makes-it-secure).
@@ -437,7 +465,7 @@ Key: `redemptions_per_period`
 
 **What it controls.** How many redemptions a vault must pay per redemption period. More queue up, each due the redemption period divided by this number after the one before. It exists because one Monero transaction pays at most 15 outputs and its change is locked for 10 blocks.
 
-**Default.** 500.
+**Default.** 2,500 / 30 / 15: 46% of what one output can pay in a redemption period (one transaction pays at most 15 outputs and its change is locked for 10 blocks), which keeps a redemption due every 2.9 minutes on mainnet.
 
 **Unit.** A whole number.
 

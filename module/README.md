@@ -221,8 +221,8 @@ their strings on the configured network. `u64`s stay numbers.
 * The curator's logic (`src/curate/`), which the Curate pages only show: `curate_meta()`
   (the parameters' labels, help and kinds and the wizard's constants, for the
   network the module is set to: the form's starting values are the network's
-  (`FORM_START` in `curate/params.rs`: mainnet's are the program's own, regtest,
-  stagenet and testnet start shorter, see the README's table), each time typed
+  (`FORM_START` in `curate/params.rs`: docs/timing.md's three columns, mainnet's are the program's
+  own, stagenet, testnet and regtest are shorter, see the README's table), each time typed
   in the unit of its value, minutes under an hour; only the form's start,
   `MarketParams::with_defaults` is the program's and unchanged; a change that is
   due expires one further timelock later, which the wizard says; the wizard's

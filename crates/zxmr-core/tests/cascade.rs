@@ -201,7 +201,7 @@ fn leaving_freezes_the_rules_against_a_timelocked_change() {
     w.deposit(ALICE, 10 * XMR);
     w.deposit(CURATOR, XMR);
     let old = w.params();
-    let params = MarketParams { penalty_bps: 1_000_000, redemption_period: 0, ..w.params() };
+    let params = MarketParams { penalty_bps: 1_000_000, redemption_period: old.redemption_period / 2, ..w.params() };
     let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(params))).unwrap();
     w.run(OPERATOR, |b, ctx, _| b.leave(ctx, vault)).unwrap();
     let exit = w.bridge.vault(vault).unwrap().exit.clone().unwrap();
@@ -213,7 +213,9 @@ fn leaving_freezes_the_rules_against_a_timelocked_change() {
     assert_eq!(w.params().penalty_bps, 1_000_000);
     let (_, addr) = w.user_address();
     let rid = w.run(CURATOR, |b, ctx, _| b.request_redemption(ctx, vault, 4 * XMR / 10, addr)).unwrap();
-    w.advance(1);
+    // The new, shorter period would have passed by now: the old one holds.
+    w.advance(old.redemption_period / 2 + 1);
+    w.set_price(PRICE);
     assert_eq!(w.run(CURATOR, |b, ctx, _| b.claim_redemption_default(ctx, rid)), Err(Error::DeadlineNotPassed));
     w.advance(old.redemption_period);
     w.set_price(PRICE);
@@ -488,7 +490,7 @@ fn a_reorg_replacing_a_justified_payment_is_reported() {
 /// are due half a period and a whole period later.
 #[test]
 fn a_redemption_flood_queues() {
-    let mut w = World::with_params(MarketParams { redemptions_per_period: 2, ..MarketParams::with_defaults(1) });
+    let mut w = World::with_params(MarketParams { redemptions_per_period: 2, ..test_params() });
     let vault = w.vault;
     let period = w.params().redemption_period;
     w.deposit(ALICE, 10 * XMR);

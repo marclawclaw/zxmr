@@ -599,11 +599,24 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     let alice = module(&node, Box::new(RpcWalletCalls(user.clone())), &lez, ALICE);
     let feed = module(&node, Box::new(NoWallet), &lez, FEED);
 
-    // A market with no timelock or stake, and an approved operator.
+    // A market with no stake, the shortest periods `validate_for` allows (a redemption and a grace of
+    // 10 confirmations' time, no chain lag) and an approved operator; the clock below moves past its
+    // timelock before the approval executes.
     let mut params = MarketParams::with_defaults(1);
     params.min_confirmations = 10;
-    params.timelock = 0;
+    params.max_chain_lag = 0;
+    // The attestation counts milliseconds: a Monero block is 120,000 of them.
+    params.redemption_period = 11 * 120_000;
+    params.payment_grace = 11 * 120_000;
+    params.justification_period = 1;
+    params.timelock = params.redemption_period + params.justification_period;
+    params.removal_notice = params.timelock;
     params.min_stake_bps = 0;
+    let timelock = params.timelock;
+    // LEZ's clock starts one timelock behind the wall clock, so that moving it past the timelock below
+    // lands on the wall clock the relay sets it to (the chain is not ahead of it, nor it of the chain).
+    lez.tick();
+    lez.0.borrow_mut().clock -= timelock;
     // The feed first: XMR in the token, posted by FEED, before any market.
     lez.0.borrow_mut().tokens.insert(
         account(TOKEN),
@@ -656,6 +669,8 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     let change = id(curator
         .submit(&Instruction::Propose { market, change: Change::ApproveOperator { operator: account(OPERATOR) } })
         .unwrap());
+    lez.0.borrow_mut().clock += timelock;
+    feed.feed_post(&made.account, 300_000_000).unwrap(); // the price from before is past its age now
     curator.submit(&Instruction::Execute { market, change }).unwrap();
     assert!(!lez.with(|p| p.bridge.waiting_for_approval(vault)));
 

@@ -81,7 +81,10 @@ pub use instruction::{Instruction, Program, ProgramHead, Returned};
 pub use liquidation::SETTLEMENT_DELAY_BLOCKS;
 pub use market::MAX_PENDING_CHANGES;
 pub use monero_lightclient::{self as monero, chain::ChainView, Hash};
-pub use params::{CollateralSpec, MarketParams, EVIDENCE_MARGIN_BLOCKS, MAX_COLLATERALS, MAX_PERIOD, MAX_RATIO_BPS};
+pub use params::{
+    CollateralSpec, MarketParams, CHAIN_LAG_ALLOWANCE_BLOCKS, EVIDENCE_MARGIN_BLOCKS, MAX_COLLATERALS, MAX_PERIOD,
+    MAX_RATIO_BPS, PROVING_ALLOWANCE_BLOCKS,
+};
 pub use spend::{spend_message, OutputClaim, OutputUse, PendingJustification, ProvenOutput, ProvenUse, SpendOutputUse};
 pub use state::{tags, Bridge, BridgeGlobals, Justification};
 pub use types::*;

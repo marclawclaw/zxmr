@@ -917,10 +917,10 @@ fn params_are_bounded() {
     p.min_amount = 0;
     assert_eq!(propose(&mut w, CURATOR, &p), Err(Error::InvalidParams));
     p.min_amount = 1;
-    // No policy: one confirmation, no timelock and a 50% penalty are the
-    // curator's to choose, and holders' to judge.
+    // No policy: one confirmation, the least timelock a holder can leave in
+    // and a 50% penalty are the curator's to choose, and holders' to judge.
     p.min_confirmations = 1;
-    p.timelock = 0;
+    p.timelock = p.redemption_period + p.justification_period;
     p.penalty_bps = 5_000;
     assert_eq!(propose(&mut w, ALICE, &p), Err(Error::Unauthorized));
     let id = propose(&mut w, CURATOR, &p).unwrap();
@@ -930,10 +930,11 @@ fn params_are_bounded() {
     w.advance(1);
     w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)).unwrap();
     assert_eq!(w.params(), p);
-    // With no timelock, the next change applies at once.
+    // After the new timelock, the next change applies.
     let mut q = p.clone();
     q.min_confirmations = 2;
     let next = propose(&mut w, CURATOR, &q).unwrap();
+    w.advance(p.timelock);
     w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, next)).unwrap();
     assert_eq!(w.params().min_confirmations, 2);
     assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::UnknownChange));

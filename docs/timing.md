@@ -15,6 +15,23 @@ The goal is a secure zXMR (Monero finality, a deep XMR chain on LEZ), not fast
 in and out. Slow minting and redeeming is accepted. The numbers are long on
 mainnet on purpose.
 
+## Implemented in
+
+* **zxmr-core** (`crates/zxmr-core/src/params.rs`): `MarketParams::with_defaults` is the mainnet column and
+  `with_regtest_defaults` the regtest one. `validate_for` makes the checks the
+  [table's section](#do-the-scaled-values-pass-the-programs-checks) says the program does not make, as floors:
+  `max_chain_lag` over the attestation's challenge window plus 2 blocks (`ChainSource.pow` carries it),
+  `redemption_period` and `payment_grace` over `(min_confirmations + 1)` blocks plus `max_chain_lag`, and
+  `timelock` and `removal_notice` over a redemption and its justification. Tests: `crates/zxmr-core/tests/timing.rs`.
+* **zxmr_module** (`module/rust-lib/src/curate/params.rs`): `FORM_START` is the table's three columns, each tested
+  against `validate_for` with the window it assumes (`FORM_WINDOW`); the wizard words the same rules. The form does
+  not yet compute its values from the chosen attestation's windows (it starts from the network's column, and says in
+  words when the window it reads is longer than the column assumes).
+* **Devnet and e2e:** `zxmr_smoke setup` (windows 5 min and 1 min, withdraw delay 20 min, the regtest column for the
+  market), `tools/demo-up.sh`, `module/e2e/logosctl.sh` (fork bound 30).
+* **Not here:** the attestation's own defaults and its `withdraw_delay` check live in logos-monero-attestation
+  (release notes of that repository). `justification_period` has no evidence floor, as the table has none.
+
 ## Who corrects, and why they do
 
 Correcting is not a burden. The stake or bond is **set aside, not spent**: it

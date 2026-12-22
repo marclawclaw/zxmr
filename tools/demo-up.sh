@@ -12,8 +12,9 @@
 # adding blocks and doing both vaults' duties, the relayer (the daemon's
 # monero_attestation_module, `autoRelay`) and a watcher (a second daemon,
 # `autoWatch`). The attestation verifies proofs of work optimistically, by
-# fraud proofs, with a devnet's windows (5 minutes to challenge a claim, 1
-# for each move of a dispute). Everything is left running;
+# fraud proofs, with docs/timing.md's regtest column: 5 minutes to challenge a
+# claim, 1 for each move of a dispute, and the markets' periods of that column
+# (a change waits its timelock, 45 minutes, before it executes). Everything is left running;
 # tools/demo-down.sh stops it; tools/demo-forge.sh makes a false claim to
 # challenge. See docs/demo.md.
 #
@@ -35,7 +36,9 @@
 #   DIR        default ${TMPDIR:-/tmp}/zxmr-demo; holds build/ (kept between
 #              runs), monero/, lgx/ and run/ (this run's state and logs)
 #   --fresh    remove an earlier, stopped run/ first (a run cannot be resumed)
-#   --interval seconds between the relayer's blocks (default 20)
+#   --interval seconds between the miner's blocks (default 20; the regtest column of
+#              docs/timing.md counts 60: a longer interval makes the market's
+#              confirmations take as long as it assumes)
 # Environment:
 #   ZXMR_LGX, ATTESTATION_LGX  the modules' .lgx files. Default: `nix build` if nix
 #              works, else the e2e-lgx artifact of the newest green lez-e2e run on
@@ -44,7 +47,9 @@
 #   ZXMR_E2E_POW=unchecked  a test attestation that takes headers as relayed
 #   CHALLENGE_WINDOW_MS, RESPONSE_WINDOW_MS  the attestation's windows (default
 #              300000, 5 minutes to challenge, enough to notice a false header and
-#              challenge it by hand; and 60000; CI's e2e keeps 2 minutes)
+#              challenge it by hand; and 60000: docs/timing.md's regtest column.
+#              CI's e2e uses shorter ones. The markets' chain lag must exceed the
+#              challenge window: a longer window needs a longer lag)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -112,7 +117,7 @@ log "module/e2e/logosctl.sh, left running"
 b=$dir/build
 ZXMR_E2E_LEZ=1 ZXMR_E2E_DEMO=1 ZXMR_E2E_BARE=$bare ZXMR_E2E_DIR=$run \
   MONEROD_PORT=${MONEROD_PORT:-18081} SEQ_PORT=${SEQ_PORT:-3040} \
-  CHALLENGE_WINDOW_MS=${CHALLENGE_WINDOW_MS:-300000} \
+  CHALLENGE_WINDOW_MS=${CHALLENGE_WINDOW_MS:-300000} RESPONSE_WINDOW_MS=${RESPONSE_WINDOW_MS:-60000} \
   CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
   CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1 marclawclaw-modules:lez_core:0.8.1" \
   PACKAGES="" ZXMR_LGX=$ZXMR_LGX ATTESTATION_LGX=$ATTESTATION_LGX \
@@ -126,9 +131,10 @@ OPERATOR=$((1 - bare)) setsid "$root/tools/demo-relay.sh" "$run" "$interval" > "
 echo $! > "$run/relay.pid"
 
 if [ "$bare" = 1 ]; then
-  python3 - "$run/demo.json" "$(($(date +%s) - start))" << 'EOF'
+  python3 - "$run/demo.json" "$(($(date +%s) - start))" "$interval" << 'EOF'
 import json, sys
 d = json.load(open(sys.argv[1]))
+interval = sys.argv[3]
 w, a = d["moneroWallets"], d.get("secondAccount") or {}
 base = d["dir"].rsplit("/run", 1)[0]
 print(f"""
@@ -142,7 +148,7 @@ zXMR devnet (bare) up in {sys.argv[2]} s ({d['dir']}): the chains and the progra
   attestation        {d['programs']['attestation']}  (image id {d['attestationImageId']}; FraudProof)
   token / ata        {d['programs']['token']} / {d['programs']['ata']}
   price feed         {d['programs'].get('feed')}  (image id {d.get('feedImageId')}; manual, testnet only; no feed yet)
-  monerod (regtest)  {d['monerod']}, a block every 20 s
+  monerod (regtest)  {d['monerod']}, a block every {interval} s (--interval)
   Monero wallets     password "{w['password']}", in {d['logosctlConfigDir']}/data/monero_wallet_core_module/<id>/wallets/
                      depositor {w['depositor']['address']}
                      reserve   {w['reserve']['address']}
@@ -163,9 +169,10 @@ EOF
   exit 0
 fi
 
-python3 - "$run/demo.json" "$(($(date +%s) - start))" << 'EOF'
+python3 - "$run/demo.json" "$(($(date +%s) - start))" "$interval" << 'EOF'
 import json, sys
 d = json.load(open(sys.argv[1]))
+interval = sys.argv[3]
 w = d["moneroWallets"]
 n = d.get("nativeMarket") or {}
 v2 = (d.get("vaults") or [{}, {}])[1]
@@ -179,7 +186,7 @@ zXMR demo up in {sys.argv[2]} s ({d['dir']})
   attestation        {d['programs']['attestation']}  (image id {d['attestationImageId']})
   token / ata        {d['programs']['token']} / {d['programs']['ata']}
   price feed         {d['programs'].get('feed')}  (manual, testnet only: XMR in the token and in LGO, kept fresh)
-  monerod (regtest)  {d['monerod']}
+  monerod (regtest)  {d['monerod']}, a block every {interval} s (--interval)
   Monero wallets     reserve and reserve2 (operator), depositor (user); password "{w['password']}"
                      reserve   {w['reserve']['address']}
                      reserve2  {w.get('reserve2', {}).get('address')}

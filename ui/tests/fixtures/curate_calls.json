@@ -89,7 +89,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time a user has to pay a deposit.",
-            "default": "30",
+            "default": "10",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#deposit_period",
             "unit": "minutes"
           },
@@ -99,7 +99,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Extra time after a payment deadline before anyone may cancel, so a late payment can gather its confirmations.",
-            "default": "10",
+            "default": "24",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#payment_grace",
             "unit": "minutes"
           },
@@ -109,7 +109,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time an operator has to register a deposit's or handover's key image.",
-            "default": "30",
+            "default": "5",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#key_image_period",
             "unit": "minutes"
           },
@@ -119,7 +119,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time an operator has to pay a redemption.",
-            "default": "30",
+            "default": "24",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#redemption_period",
             "unit": "minutes"
           },
@@ -129,7 +129,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time an operator has to justify a reported spend.",
-            "default": "30",
+            "default": "5",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#justification_period",
             "unit": "minutes"
           },
@@ -139,7 +139,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time an old vault has to pay an accepted handover.",
-            "default": "30",
+            "default": "5",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#handover_period",
             "unit": "minutes"
           },
@@ -149,7 +149,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time an operator who leaves, or is removed, has to wind its vault down before anyone may liquidate it.",
-            "default": "15",
+            "default": "58",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#removal_notice",
             "unit": "minutes"
           },
@@ -157,11 +157,11 @@
             "key": "max_price_age",
             "label": "Oldest price accepted",
             "kind": "time",
-            "suffix": "hours",
+            "suffix": "minutes",
             "help": "How old a feed's price may be and still be used. Past it, deposits and liquidations wait for a new price.",
-            "default": "1",
+            "default": "5",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#max_price_age",
-            "unit": "hours"
+            "unit": "minutes"
           },
           {
             "key": "max_chain_lag",
@@ -169,7 +169,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "How far the attestation's tip may trail LEZ time before the chain counts as behind and deadlines wait.",
-            "default": "15",
+            "default": "12",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#max_chain_lag",
             "unit": "minutes"
           },
@@ -189,7 +189,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "The delay before a change you make to the market takes effect, such as approving an operator, changing these parameters, listing a collateral, changing a collateral's least amount or price feed, or withdrawing stake, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. Removing an operator and raising the stake minimum do not wait.",
-            "default": "10",
+            "default": "45",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#timelock",
             "unit": "minutes"
           }
@@ -213,7 +213,7 @@
             "kind": "count",
             "suffix": "",
             "help": "How many redemptions a vault must pay per redemption period; more queue up.",
-            "default": "500",
+            "default": "15",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#redemptions_per_period"
           },
           {
@@ -412,7 +412,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time a user has to pay a deposit.",
-            "default": "30",
+            "default": "10",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#deposit_period",
             "unit": "minutes"
           },
@@ -422,7 +422,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Extra time after a payment deadline before anyone may cancel, so a late payment can gather its confirmations.",
-            "default": "10",
+            "default": "24",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#payment_grace",
             "unit": "minutes"
           },
@@ -432,7 +432,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time an operator has to register a deposit's or handover's key image.",
-            "default": "30",
+            "default": "5",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#key_image_period",
             "unit": "minutes"
           },
@@ -442,7 +442,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time an operator has to pay a redemption.",
-            "default": "30",
+            "default": "24",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#redemption_period",
             "unit": "minutes"
           },
@@ -452,7 +452,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time an operator has to justify a reported spend.",
-            "default": "30",
+            "default": "5",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#justification_period",
             "unit": "minutes"
           },
@@ -462,7 +462,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time an old vault has to pay an accepted handover.",
-            "default": "30",
+            "default": "5",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#handover_period",
             "unit": "minutes"
           },
@@ -472,7 +472,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "Time an operator who leaves, or is removed, has to wind its vault down before anyone may liquidate it.",
-            "default": "15",
+            "default": "58",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#removal_notice",
             "unit": "minutes"
           },
@@ -480,11 +480,11 @@
             "key": "max_price_age",
             "label": "Oldest price accepted",
             "kind": "time",
-            "suffix": "hours",
+            "suffix": "minutes",
             "help": "How old a feed's price may be and still be used. Past it, deposits and liquidations wait for a new price.",
-            "default": "1",
+            "default": "5",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#max_price_age",
-            "unit": "hours"
+            "unit": "minutes"
           },
           {
             "key": "max_chain_lag",
@@ -492,7 +492,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "How far the attestation's tip may trail LEZ time before the chain counts as behind and deadlines wait.",
-            "default": "15",
+            "default": "12",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#max_chain_lag",
             "unit": "minutes"
           },
@@ -512,7 +512,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "The delay before a change you make to the market takes effect, such as approving an operator, changing these parameters, listing a collateral, changing a collateral's least amount or price feed, or withdrawing stake, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. Removing an operator and raising the stake minimum do not wait.",
-            "default": "10",
+            "default": "45",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#timelock",
             "unit": "minutes"
           },
@@ -522,7 +522,7 @@
             "kind": "count",
             "suffix": "",
             "help": "How many redemptions a vault must pay per redemption period; more queue up.",
-            "default": "500",
+            "default": "15",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#redemptions_per_period"
           }
         ]
@@ -558,28 +558,28 @@
     },
     "wizardParams": {
       "curator_fee_bps": "0",
-      "deposit_period": "30",
+      "deposit_period": "10",
       "handover_bond_bps": "1",
-      "handover_period": "30",
-      "justification_period": "30",
-      "key_image_period": "30",
+      "handover_period": "5",
+      "justification_period": "5",
+      "key_image_period": "5",
       "liquidation_delay": "5",
       "max_bond_bps": "10",
-      "max_chain_lag": "15",
+      "max_chain_lag": "12",
       "max_per_operator": "1,000",
-      "max_price_age": "1",
+      "max_price_age": "5",
       "max_spend_fee": "0.01",
       "min_amount": "0.001",
       "min_confirmations": "3",
       "min_stake_bps": "10",
-      "payment_grace": "10",
+      "payment_grace": "24",
       "penalty_bps": "10",
-      "redemption_period": "30",
-      "redemptions_per_period": "500",
-      "removal_notice": "15",
+      "redemption_period": "24",
+      "redemptions_per_period": "15",
+      "removal_notice": "58",
       "removal_penalty_bps": "5",
       "reporter_reward_bps": "5",
-      "timelock": "10"
+      "timelock": "45"
     }
   },
   "curate_view": {
@@ -3262,7 +3262,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -3359,7 +3359,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -3446,8 +3446,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -3530,7 +3536,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -3627,7 +3633,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -3714,8 +3720,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -3798,7 +3810,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -3895,7 +3907,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -3992,8 +4004,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -4091,7 +4109,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -4205,7 +4223,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -4292,8 +4310,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -4376,7 +4400,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -4473,7 +4497,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -4657,7 +4681,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -4754,7 +4778,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -4851,8 +4875,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -4950,7 +4980,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -5064,7 +5094,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -5254,7 +5284,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -5351,7 +5381,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -5443,8 +5473,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -5560,7 +5596,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -5674,7 +5710,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -5761,8 +5797,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -5841,7 +5883,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -5938,7 +5980,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -6025,8 +6067,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -6115,7 +6163,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -6212,7 +6260,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -6293,8 +6341,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -6377,7 +6431,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -6474,7 +6528,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -6653,7 +6707,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -6750,7 +6804,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -6837,8 +6891,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -6923,7 +6983,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -7020,7 +7080,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -7107,8 +7167,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -7218,7 +7284,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -7332,7 +7398,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -7419,8 +7485,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -7536,7 +7608,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -7650,7 +7722,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -7742,8 +7814,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -7853,7 +7931,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -7967,7 +8045,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -8137,7 +8215,7 @@
         "Fees and bonds: Curator fee 20%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -8234,7 +8312,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -8315,8 +8393,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -8395,7 +8479,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -8492,7 +8576,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -8579,8 +8663,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -8663,7 +8753,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -8760,7 +8850,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -8940,7 +9030,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -9037,7 +9127,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -9112,8 +9202,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -9196,7 +9292,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -9293,7 +9389,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -9374,8 +9470,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -9458,7 +9560,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -9555,7 +9657,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -9630,8 +9732,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -9714,7 +9822,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -9811,7 +9919,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -9982,7 +10090,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -10079,7 +10187,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -10154,8 +10262,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -10238,7 +10352,7 @@
         "Fees and bonds: Curator fee 20%, Highest bond 20%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -10335,7 +10449,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -10410,8 +10524,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -10494,7 +10614,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 20%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -10591,7 +10711,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -10678,8 +10798,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -10762,7 +10888,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -10859,7 +10985,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -11030,7 +11156,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -11127,7 +11253,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -11202,8 +11328,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -11286,7 +11418,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -11383,7 +11515,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -11464,8 +11596,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -11575,7 +11713,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -11689,7 +11827,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -11776,8 +11914,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -11864,7 +12008,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -11961,7 +12105,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -12036,8 +12180,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -12120,7 +12270,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -12217,7 +12367,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -12259,56 +12409,7 @@
           ]
         }
       ],
-      "plan": {
-        "instruction": "{\"op\":\"open_market\",\"attestation\":{\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"exposure_cap\":null},\"network\":\"Mainnet\",\"params\":{\"min_confirmations\":3,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":0,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":1800000,\"payment_grace\":600000,\"key_image_period\":1800000,\"redemption_period\":1800000,\"justification_period\":1800000,\"handover_period\":1800000,\"removal_notice\":900000,\"max_price_age\":3600000,\"max_chain_lag\":900000,\"liquidation_delay\":300000,\"redemptions_per_period\":500,\"timelock\":600000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000,\"max_per_operator\":1000000000000000},\"collaterals\":[{\"token\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"min_collateral\":\"1000000000000\",\"asset\":{\"kind\":\"native\"}}],\"stake_index\":0,\"stake\":\"50000000000\"}",
-        "pretty": "{\n  \"op\": \"open_market\",\n  \"attestation\": {\n    \"program\": \"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\n    \"config\": \"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\n    \"image_id\": \"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\n    \"exposure_cap\": null\n  },\n  \"network\": \"Mainnet\",\n  \"params\": {\n    \"min_confirmations\": 3,\n    \"penalty_bps\": 1000,\n    \"removal_penalty_bps\": 500,\n    \"reporter_reward_bps\": 500,\n    \"curator_fee_bps\": 0,\n    \"min_stake_bps\": 1000,\n    \"max_bond_bps\": 1000,\n    \"handover_bond_bps\": 100,\n    \"deposit_period\": 1800000,\n    \"payment_grace\": 600000,\n    \"key_image_period\": 1800000,\n    \"redemption_period\": 1800000,\n    \"justification_period\": 1800000,\n    \"handover_period\": 1800000,\n    \"removal_notice\": 900000,\n    \"max_price_age\": 3600000,\n    \"max_chain_lag\": 900000,\n    \"liquidation_delay\": 300000,\n    \"redemptions_per_period\": 500,\n    \"timelock\": 600000,\n    \"max_spend_fee\": 10000000000,\n    \"min_amount\": 1000000000,\n    \"max_per_operator\": 1000000000000000\n  },\n  \"collaterals\": [\n    {\n      \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n      \"feed\": \"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"min_collateral\": \"1000000000000\",\n      \"asset\": {\n        \"kind\": \"native\"\n      }\n    }\n  ],\n  \"stake_index\": 0,\n  \"stake\": \"50000000000\"\n}",
-        "mode": "now",
-        "title": "Open a market",
-        "summary": "Open a market on regtest in LGO (native), staking 50.00 LGO, curated by you",
-        "effect": "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.",
-        "caveats": [
-          "The attestation is fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
-          "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
-          "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that."
-        ],
-        "sections": [
-          {
-            "title": "What happens",
-            "items": [
-              "Your node creates the market's zXMR token, in a transaction of its own. The token is named for the id the market will take, and its first holding is a fresh account of your wallet. If the market does not open after that, the token waits: sending again reuses it.",
-              "Your node then sends the instruction that opens the market."
-            ],
-            "numbered": true
-          },
-          {
-            "title": "What is fixed for good",
-            "items": [
-              "The attestation the market trusts, for its whole life. The image id is as its deployer published it: no program can check it, so check it yourself."
-            ],
-            "numbered": false
-          },
-          {
-            "title": "What comes next",
-            "lead": "The market takes no deposits until all of this is done.",
-            "items": [
-              "Each collateral's price feed holds a fresh price.",
-              "You approve an operator, on the Operators page; the approval waits out the market's timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that.",
-              "The approved operator opens a vault."
-            ],
-            "numbered": true
-          },
-          {
-            "title": "Who signs",
-            "items": [
-              "Your node sends both transactions, signed by your account (BDrX4t…HKUz)."
-            ],
-            "numbered": false
-          }
-        ],
-        "outcome": "the market is open",
-        "outcomeWithId": "market {id} is open",
-        "createToken": true
-      }
+      "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"network\":\"Fakenet\",\"other\":true,\"pick\":\"\",\"program\":\"H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"30\",\"handover_bond_bps\":\"1\",\"handover_period\":\"30\",\"justification_period\":\"30\",\"key_image_period\":\"30\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"15\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"10\",\"penalty_bps\":\"10\",\"redemption_period\":\"30\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"15\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
@@ -12437,7 +12538,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -12534,7 +12635,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -12621,8 +12722,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -12705,7 +12812,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -12802,7 +12909,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -12883,8 +12990,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -12994,7 +13107,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -13108,7 +13221,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -13183,8 +13296,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -13267,7 +13386,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 4 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 4 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -13364,7 +13483,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -13529,7 +13648,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -13626,7 +13745,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -13701,8 +13820,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -13812,7 +13937,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -13926,7 +14051,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -14013,8 +14138,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -14097,7 +14228,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -14194,7 +14325,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -14269,8 +14400,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -14380,7 +14517,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -14494,7 +14631,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -14536,56 +14673,7 @@
           ]
         }
       ],
-      "plan": {
-        "instruction": "{\"op\":\"open_market\",\"attestation\":{\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"exposure_cap\":null},\"network\":\"Mainnet\",\"params\":{\"min_confirmations\":3,\"penalty_bps\":1000,\"removal_penalty_bps\":500,\"reporter_reward_bps\":500,\"curator_fee_bps\":0,\"min_stake_bps\":1000,\"max_bond_bps\":1000,\"handover_bond_bps\":100,\"deposit_period\":1800000,\"payment_grace\":600000,\"key_image_period\":1800000,\"redemption_period\":1800000,\"justification_period\":1800000,\"handover_period\":1800000,\"removal_notice\":900000,\"max_price_age\":3600000,\"max_chain_lag\":900000,\"liquidation_delay\":300000,\"redemptions_per_period\":500,\"timelock\":600000,\"max_spend_fee\":10000000000,\"min_amount\":1000000000,\"max_per_operator\":1000000000000000},\"collaterals\":[{\"token\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"min_collateral\":\"1000000000000\",\"asset\":{\"kind\":\"native\"}},{\"token\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"feed_program\":\"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\"secure_ratio_bps\":15000,\"liquidation_ratio_bps\":12000,\"min_collateral\":\"1000\",\"asset\":{\"kind\":\"token\",\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\"}}],\"stake_index\":1,\"stake\":\"165800000\"}",
-        "pretty": "{\n  \"op\": \"open_market\",\n  \"attestation\": {\n    \"program\": \"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\n    \"config\": \"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\n    \"image_id\": \"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\n    \"exposure_cap\": null\n  },\n  \"network\": \"Mainnet\",\n  \"params\": {\n    \"min_confirmations\": 3,\n    \"penalty_bps\": 1000,\n    \"removal_penalty_bps\": 500,\n    \"reporter_reward_bps\": 500,\n    \"curator_fee_bps\": 0,\n    \"min_stake_bps\": 1000,\n    \"max_bond_bps\": 1000,\n    \"handover_bond_bps\": 100,\n    \"deposit_period\": 1800000,\n    \"payment_grace\": 600000,\n    \"key_image_period\": 1800000,\n    \"redemption_period\": 1800000,\n    \"justification_period\": 1800000,\n    \"handover_period\": 1800000,\n    \"removal_notice\": 900000,\n    \"max_price_age\": 3600000,\n    \"max_chain_lag\": 900000,\n    \"liquidation_delay\": 300000,\n    \"redemptions_per_period\": 500,\n    \"timelock\": 600000,\n    \"max_spend_fee\": 10000000000,\n    \"min_amount\": 1000000000,\n    \"max_per_operator\": 1000000000000000\n  },\n  \"collaterals\": [\n    {\n      \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n      \"feed\": \"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"min_collateral\": \"1000000000000\",\n      \"asset\": {\n        \"kind\": \"native\"\n      }\n    },\n    {\n      \"token\": \"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\n      \"feed\": \"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\n      \"feed_program\": \"32e3d07badbefa19df6b8a7013152e2c4692ba7d24474c8388edf4531abb1ff1\",\n      \"secure_ratio_bps\": 15000,\n      \"liquidation_ratio_bps\": 12000,\n      \"min_collateral\": \"1000\",\n      \"asset\": {\n        \"kind\": \"token\",\n        \"definition\": \"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\"\n      }\n    }\n  ],\n  \"stake_index\": 1,\n  \"stake\": \"165800000\"\n}",
-        "mode": "now",
-        "title": "Open a market",
-        "summary": "Open a market on regtest in LGO (native) and USDL, staking 165,800,000 USDL, curated by you",
-        "effect": "Takes effect at once, when the transaction is on LEZ; you are its curator, with the next id.",
-        "caveats": [
-          "The attestation is fixed for the market's life. The image id is as its deployer published it: no program can check it, so check it yourself.",
-          "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.",
-          "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval waits out the market's timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that."
-        ],
-        "sections": [
-          {
-            "title": "What happens",
-            "items": [
-              "Your node creates the market's zXMR token, in a transaction of its own. The token is named for the id the market will take, and its first holding is a fresh account of your wallet. If the market does not open after that, the token waits: sending again reuses it.",
-              "Your node then sends the instruction that opens the market."
-            ],
-            "numbered": true
-          },
-          {
-            "title": "What is fixed for good",
-            "items": [
-              "The attestation the market trusts, for its whole life. The image id is as its deployer published it: no program can check it, so check it yourself."
-            ],
-            "numbered": false
-          },
-          {
-            "title": "What comes next",
-            "lead": "The market takes no deposits until all of this is done.",
-            "items": [
-              "Each collateral's price feed holds a fresh price.",
-              "You approve an operator, on the Operators page; the approval waits out the market's timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that.",
-              "The approved operator opens a vault."
-            ],
-            "numbered": true
-          },
-          {
-            "title": "Who signs",
-            "items": [
-              "Your node sends both transactions, signed by your account (BDrX4t…HKUz)."
-            ],
-            "numbered": false
-          }
-        ],
-        "outcome": "the market is open",
-        "outcomeWithId": "market {id} is open",
-        "createToken": true
-      }
+      "plan": null
     },
     "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"30\",\"handover_bond_bps\":\"1\",\"handover_period\":\"30\",\"justification_period\":\"30\",\"key_image_period\":\"30\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"15\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"1\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"10\",\"penalty_bps\":\"10\",\"redemption_period\":\"30\",\"redemptions_per_period\":\"500\",\"removal_notice\":\"15\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"0\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
@@ -14624,8 +14712,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -14708,7 +14802,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -14805,7 +14899,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -14970,7 +15064,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock soon",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock soon",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -15067,7 +15161,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",
@@ -15148,8 +15242,14 @@
           "reason": ""
         },
         {
-          "problems": [],
-          "reason": ""
+          "problems": [
+            {
+              "field": "params",
+              "short": "parameters the program accepts",
+              "message": "Payment grace must be at least 23 min: the confirmations, the chain lag allowed and a proof must fit before it ends."
+            }
+          ],
+          "reason": "Needed before going on: parameters the program accepts."
         }
       ],
       "tokens": {
@@ -15232,7 +15332,7 @@
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
-        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 h, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Periods: Time to pay a deposit 30 min, Payment grace 10 min, Time to register a key image 30 min, Time to pay a redemption 30 min, Time to justify a spend 30 min, Time to pay a handover 30 min, Removal notice 15 min, Oldest price accepted 1 min, Monero lag allowed 15 min, Liquidation delay 5 min, Market timelock 10 min",
         "Confirmations and sizes: Monero confirmations 3, Redemptions per period 500, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
       ],
       "rulesGroups": [
@@ -15329,7 +15429,7 @@
             },
             {
               "label": "Oldest price accepted",
-              "value": "1 h"
+              "value": "1 min"
             },
             {
               "label": "Monero lag allowed",

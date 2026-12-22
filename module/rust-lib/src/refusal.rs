@@ -107,6 +107,13 @@ pub fn plain(e: &Error) -> String {
         BlockUnknown => "A block this relies on is neither on the main chain nor known to be orphaned: it cannot be decided on this evidence.",
         ConfirmationsPastForkDepth => "The number of confirmations asked is not below how deep the source can fork.",
         PeriodsOutlastEvidence => "A period of this market outlasts the headers the attestation keeps.",
+        ChainLagUnderWindow => "The chain lag of this market is not above the attestation's challenge window.",
+        PeriodUnderEvidence => {
+            "A redemption's period or a payment's grace is shorter than the Monero evidence takes: the confirmations, \
+             the chain lag allowed and a proof."
+        }
+        TimelockUnderExit => "The market timelock is shorter than a redemption and its justification.",
+        RemovalNoticeUnderExit => "The removal notice is shorter than a redemption and its justification.",
         JustificationOpen => "A justification of this transaction is in progress: go on with it, or cancel it.",
         NoJustificationOpen => "No justification of this transaction is in progress.",
         KeyImageMissing => "A change output's key image is not registered yet: register it first.",

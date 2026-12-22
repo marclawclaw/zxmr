@@ -17,6 +17,28 @@ use zxmr_core::{
     MarketParams, Outcome, Piconero, RequestId, Time, VaultId,
 };
 
+/// The market parameters the mechanics tests run on: short periods they
+/// count in days (a day to pay a redemption, 30 confirmations, a 2-hour
+/// chain lag). Not the defaults (`MarketParams::with_defaults`: 5 days, 60
+/// confirmations, 52 hours), which `tests/attestation.rs` and
+/// `tests/timing.rs` check against the rules; these pass the same rules.
+pub fn test_params() -> MarketParams {
+    let hour: Time = 3600;
+    MarketParams {
+        min_confirmations: 30,
+        payment_grace: 6 * hour,
+        key_image_period: 24 * hour,
+        redemption_period: 24 * hour,
+        justification_period: 24 * hour,
+        handover_period: 24 * hour,
+        removal_notice: 96 * hour,
+        max_chain_lag: 2 * hour,
+        redemptions_per_period: 500,
+        timelock: 72 * hour,
+        ..MarketParams::with_defaults(1)
+    }
+}
+
 pub const XMR: Piconero = 1_000_000_000_000;
 /// Collateral has 6 decimals; 1 XMR = 300 collateral units.
 pub const PRICE: u128 = 300_000_000;
@@ -106,7 +128,7 @@ impl World {
     /// `OPERATOR2`; one vault of `OPERATOR` holding `COLLATERAL` of `TOKEN`;
     /// fresh prices.
     pub fn new() -> Self {
-        Self::with_params(MarketParams::with_defaults(1))
+        Self::with_params(test_params())
     }
 
     /// The same, with these market parameters.

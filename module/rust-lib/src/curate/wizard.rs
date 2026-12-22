@@ -870,7 +870,7 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///              "params": { "<key>": "<text>" }, "stake": "" },
 ///   "balance": null | "<raw units>",   // what the account holds of the stake token, if read
 ///   "relayed": null | { "program", "image", "network", "check": <programCheck> | null,
-///                       "source": { "max_fork_depth", "retention", "block_time" } | null },
+///                       "source": { "max_fork_depth", "retention", "block_time", "challenge_window"? } | null },
 ///                       // the attestation this node's relayer pushes headers to (monero_attestation_module's config)
 ///   "choice": null | <attestation_choice's answer>,
 ///   "plan": false | true }
@@ -1534,18 +1534,23 @@ mod tests {
     }
 
     #[test]
-    fn a_market_on_a_test_network_starts_with_a_timelock_of_ten_minutes() {
-        for network in ["regtest", "stagenet", "testnet"] {
+    fn a_market_on_a_test_network_starts_with_the_timelock_of_the_table() {
+        // docs/timing.md: 45 minutes on regtest, 3 hours on a test network.
+        for (network, typed_want, ms, shown) in [
+            ("regtest", "45", 2_700_000, "45 min"),
+            ("stagenet", "3", 10_800_000, "3 h"),
+            ("testnet", "3", 10_800_000, "3 h"),
+        ] {
             let (typed, a, ix) = timelock_on(network);
-            assert_eq!(typed, "10", "{network}");
-            assert_eq!(ix["params"]["timelock"], 600_000, "{network}");
+            assert_eq!(typed, typed_want, "{network}");
+            assert_eq!(ix["params"]["timelock"], ms, "{network}");
             assert_eq!(a["problems"], Value::Null);
             let summary =
                 a["rulesSummary"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect::<Vec<_>>().join(" ");
-            assert!(summary.contains("Market timelock 10 min"), "{network}: {summary}");
+            assert!(summary.contains(&format!("Market timelock {shown}")), "{network}: {summary}");
             assert_eq!(
                 a["timelockNote"],
-                "A later change to these rules waits out the timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that.",
+                format!("A later change to these rules waits out the timelock ({shown}), can then be executed for {shown} more, and expires, unexecuted, after that."),
                 "{network}"
             );
             // The open plan says what the approvals wait, and that they expire.
@@ -1556,7 +1561,7 @@ mod tests {
                 .map(|c| c.as_str().unwrap())
                 .collect::<Vec<_>>()
                 .join(" ");
-            assert!(caveats.contains("an approval waits out the market's timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that"), "{caveats}");
+            assert!(caveats.contains(&format!("an approval waits out the market's timelock ({shown}), can then be executed for {shown} more, and expires, unexecuted, after that")), "{caveats}");
         }
     }
 
@@ -1574,7 +1579,7 @@ mod tests {
             let want = serde_json::to_value(params::defaults(net)).unwrap();
             assert_eq!(ix["params"], want, "{network}");
         }
-        // A regtest form shows "30" with "minutes": the periods summary reads it back as 30 minutes.
+        // A regtest form shows "10" with "minutes": the periods summary reads it back as 10 minutes.
         let mut e = env();
         e.network = "regtest".to_owned();
         let mut req = request(vec![row(1, "")], "");
@@ -1582,19 +1587,19 @@ mod tests {
         let a = build(&req, &e, &Records::default()).unwrap();
         let summary = a["rulesSummary"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect::<Vec<_>>();
         let periods = summary.iter().find(|l| l.starts_with("Periods:")).unwrap();
-        assert!(periods.contains("Time to pay a deposit 30 min, Payment grace 10 min"), "{periods}");
+        assert!(periods.contains("Time to pay a deposit 10 min, Payment grace 24 min"), "{periods}");
     }
 
     #[test]
-    fn mainnet_and_an_unnamed_network_keep_seventy_two_hours() {
+    fn mainnet_and_an_unnamed_network_keep_ten_days() {
         for network in ["mainnet", "Mainnet", ""] {
             let (typed, a, ix) = timelock_on(network);
-            assert_eq!(typed, "3", "{network:?}");
-            assert_eq!(ix["params"]["timelock"], 259_200_000, "{network:?}");
-            assert!(a["timelockNote"].as_str().unwrap().contains("timelock (3 days)"), "{network:?}");
+            assert_eq!(typed, "10", "{network:?}");
+            assert_eq!(ix["params"]["timelock"], 864_000_000, "{network:?}");
+            assert!(a["timelockNote"].as_str().unwrap().contains("timelock (10 days)"), "{network:?}");
         }
-        // The program's own defaults are what they were.
-        assert_eq!(zxmr_core::MarketParams::with_defaults(1000).timelock, 259_200_000);
+        // The program's own defaults are the mainnet column.
+        assert_eq!(zxmr_core::MarketParams::with_defaults(1000).timelock, 864_000_000);
     }
 
     #[test]
@@ -1620,7 +1625,7 @@ mod tests {
 
     fn relayed_json(program: &str) -> Value {
         json!({ "program": program, "image": "", "network": "", "check": null,
-                "source": { "max_fork_depth": 60, "retention": 1, "block_time": 1 } })
+                "source": { "max_fork_depth": 120, "retention": 1, "block_time": 1 } })
     }
 
     #[test]

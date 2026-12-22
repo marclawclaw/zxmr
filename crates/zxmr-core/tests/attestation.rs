@@ -35,11 +35,13 @@ fn evil_market(w: &mut World, chain: &SimChain) -> (u64, monero_lightclient::key
 /// A market of `who`'s trusting `source`, with an approved vault of its own.
 /// Returns the vault and its reserve wallet.
 fn market_on(w: &mut World, who: u8, source: ChainSource) -> (u64, SimWallet) {
-    let params = MarketParams { timelock: 0, min_stake_bps: 0, ..MarketParams::with_defaults(1) };
+    let params = MarketParams { min_stake_bps: 0, ..test_params() };
+    let timelock = params.timelock;
     let market = w.run(who, |b, ctx, _| b.open_market(ctx, source, params, vec![spec(TOKEN, FEED)], 0, 1));
     let market = market.unwrap();
     let approve = Change::ApproveOperator { operator: acct(who) };
     let change = w.run(who, |b, ctx, _| b.propose(ctx, market, approve)).unwrap();
+    w.advance(timelock);
     w.run(who, |b, ctx, _| b.execute(ctx, market, change)).unwrap();
     w.post(FEED, TOKEN, PRICE);
     let wallet = SimWallet::random(&mut w.rng);
@@ -231,7 +233,7 @@ fn a_market_uses_only_a_chain_of_its_network() {
     let open = |network, attestation| Instruction::OpenMarket {
         attestation,
         network,
-        params: MarketParams::with_defaults(1),
+        params: test_params(),
         collaterals: vec![spec(TOKEN, FEED)],
         stake_index: 0,
         stake: 0,
@@ -415,9 +417,9 @@ fn a_forgotten_block_does_not_undo_a_justification() {
 fn parameters_must_suit_the_source() {
     let mut w = World::new();
     let chain_source: ChainSource = source(&w.chain.chain);
-    let deep = MarketParams { min_confirmations: chain_source.max_fork_depth, ..MarketParams::with_defaults(1) };
+    let deep = MarketParams { min_confirmations: chain_source.max_fork_depth, ..test_params() };
     assert_eq!(deep.validate_for(&chain_source), Err(Error::ConfirmationsPastForkDepth));
-    let long = MarketParams { removal_notice: 30 * DAY, ..MarketParams::with_defaults(1) };
+    let long = MarketParams { removal_notice: 30 * DAY, ..test_params() };
     assert_eq!(long.validate_for(&chain_source), Err(Error::PeriodsOutlastEvidence));
     assert_eq!(
         w.run(CURATOR, |b, ctx, c| b.open_market(ctx, source(c), long.clone(), vec![spec(TOKEN, FEED)], 0, STAKE)),
@@ -428,10 +430,10 @@ fn parameters_must_suit_the_source() {
         w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(deep.clone()))),
         Err(Error::ConfirmationsPastForkDepth)
     );
-    assert!(MarketParams::with_defaults(1).validate_for(&chain_source).is_ok());
-    assert!(MarketParams::with_defaults(1000)
-        .validate_for(&ChainSource::of(&choice(&w.chain.chain), &w.chain.chain, 1000).unwrap())
-        .is_ok());
+    assert!(test_params().validate_for(&chain_source).is_ok());
+    let scaled =
+        ChainSource { max_fork_depth: 120, ..ChainSource::of(&choice(&w.chain.chain), &w.chain.chain, 1000).unwrap() };
+    assert!(MarketParams::with_defaults(1000).validate_for(&scaled).is_ok());
 }
 
 /// The market declares a cap per operator: required, and one a deposit can fit under.
@@ -439,7 +441,7 @@ fn parameters_must_suit_the_source() {
 fn the_cap_per_operator_must_fit_a_deposit() {
     let mut w = World::new();
     let chain_source: ChainSource = source(&w.chain.chain);
-    let defaults = MarketParams::with_defaults(1);
+    let defaults = test_params();
     let min = defaults.min_amount;
     let with = |max_per_operator| MarketParams { max_per_operator, ..defaults.clone() };
     assert!(with(min).validate_for(&chain_source).is_ok());

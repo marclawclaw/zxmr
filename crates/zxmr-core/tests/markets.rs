@@ -15,7 +15,7 @@ const FEE: u64 = 40_000_000;
 #[test]
 fn anyone_opens_a_market_with_its_own_token() {
     let mut w = World::new();
-    let params = MarketParams::with_defaults(1);
+    let params = test_params();
     // Refused: no collateral, the same token twice, a stake in no listed token.
     let p = params.clone();
     assert_eq!(w.run(BOB, |b, ctx, c| b.open_market(ctx, source(c), p, vec![], 0, 0)), Err(Error::InvalidParams));
@@ -551,7 +551,7 @@ fn an_acceptor_that_never_registers_the_key_image_is_slashed() {
 
 #[test]
 fn the_curator_charges_its_own_fee() {
-    let mut p = MarketParams::with_defaults(1);
+    let mut p = test_params();
     p.curator_fee_bps = 20;
     let mut w = World::with_params(p);
     let vault = w.vault;
@@ -584,7 +584,7 @@ fn the_curator_charges_its_own_fee() {
 
 #[test]
 fn a_silent_operator_earns_neither_fee() {
-    let mut p = MarketParams::with_defaults(1);
+    let mut p = test_params();
     p.curator_fee_bps = 20;
     let mut w = World::with_params(p);
     let vault = w.vault;

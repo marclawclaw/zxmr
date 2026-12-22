@@ -179,8 +179,16 @@ pub fn steps() -> Vec<Step> {
         a.prune_fork(&fork).unwrap();
     });
 
+    // The shortest periods `validate_for` allows for 30 confirmations of 120 s and a chain lag of 600 s
+    // (the evidence delay, 4,320 s); the clock moves past the timelock by mining.
     let mut params = MarketParams::with_defaults(1);
-    params.timelock = 10;
+    params.min_confirmations = 30;
+    params.max_chain_lag = 600;
+    params.redemption_period = 4_320;
+    params.payment_grace = 4_320;
+    params.justification_period = 1_000;
+    params.timelock = params.redemption_period + params.justification_period;
+    let timelock_blocks = params.timelock / 120 + 1;
     let spec = CollateralSpec {
         token: [9; 32],
         feed: FEED,
@@ -211,7 +219,9 @@ pub fn steps() -> Vec<Step> {
         operator,
         Instruction::Propose { market, change: Change::ApproveOperator { operator } },
     ));
-    r.now += 11;
+    r.sim.mine_empty(timelock_blocks);
+    r.now = r.sim.chain.tip().timestamp;
+    r.sync();
     r.run(None, operator, Instruction::Execute { market, change });
     r.price(operator);
 

@@ -570,11 +570,12 @@ fn a_paid_deposit_outlives_the_wait_for_payouts() {
 #[test]
 fn a_reserve_address_cannot_be_squatted() {
     let mut w = World::new();
-    let mut p = MarketParams::with_defaults(1);
-    p.timelock = 0;
+    let mut p = test_params();
     p.min_stake_bps = 0;
+    let timelock = p.timelock;
     let squat = w.run(BOB, |b, ctx, c| b.open_market(ctx, source(c), p, vec![spec(TOKEN, BOB)], 0, 0)).unwrap();
     let id = w.run(BOB, |b, ctx, _| b.propose(ctx, squat, Change::ApproveOperator { operator: acct(BOB) })).unwrap();
+    w.advance(timelock);
     w.run(BOB, |b, ctx, _| b.execute(ctx, squat, id)).unwrap();
     let victim = SimWallet::random(&mut w.rng);
     let address = victim.address();
@@ -685,7 +686,7 @@ fn raising_the_minimum_stake_carries_into_pending_parameters() {
 }
 
 fn w_params() -> MarketParams {
-    MarketParams { min_stake_bps: 500, ..MarketParams::with_defaults(1) }
+    MarketParams { min_stake_bps: 500, ..test_params() }
 }
 
 /// A redemption to a single subaddress publishes `R = rD`, so the reserve's

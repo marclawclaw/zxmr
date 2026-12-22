@@ -70,7 +70,9 @@ LogosDialog {
         network: attestation && attestation.chain ? attestation.chain.network : "",
         check: attCheck || null,
         source: attestation && attestation.chain && attestation.config
-            ? { max_fork_depth: attestation.chain.max_fork_depth, retention: attestation.config.retention, block_time: 120 * Z.num(attestation.config.second) }
+            ? { max_fork_depth: attestation.chain.max_fork_depth, retention: attestation.config.retention, block_time: 120 * Z.num(attestation.config.second),
+                // Its challenge window in milliseconds, if it uses fraud proofs: the chain lag must exceed it.
+                challenge_window: client.fraudProof ? Math.round(client.attestationMs(client.fraudParams.challenge_window)) : null }
             : null })
     // What the module answers to the draft (curate_wizard): the last answer stays while the next is asked.
     readonly property var answer: ask.result

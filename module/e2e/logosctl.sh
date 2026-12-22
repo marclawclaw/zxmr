@@ -90,7 +90,7 @@
 #                   modules configured but not relaying; mine to the reserve
 #                   wallet too; write demo.json. No market, vault or deposit.
 #   CHALLENGE_WINDOW_MS, RESPONSE_WINDOW_MS  the FraudProof attestation's windows
-#                   (default 120000 and 60000, `zxmr_smoke setup`'s).
+#                   (default 300000 and 60000, `zxmr_smoke setup`'s: docs/timing.md's regtest column).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -411,7 +411,7 @@ check "depositor has unlocked coinbase" "$unlocked" 'int(r) > 10**12'
 
 log "monero_attestation_module: a light-client checkpoint read through the node module"
 HEIGHT=$(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')
-cp=$(att checkpoint "$((HEIGHT - 1))" 100)
+cp=$(att checkpoint "$((HEIGHT - 1))" 30)
 check "checkpoint ends at the tip" "$cp" "r['height'] == $((HEIGHT - 1)) and len(r['borsh']) > 1000"
 
 if [ "$LEZ" = 1 ]; then
@@ -583,7 +583,7 @@ EOF
   check "approval proposed" "$change" '"id" in r'
   change2=$(zxmr submit "str:${approve/\"market\":1/\"market\":2}")
   check "approval proposed in market 2" "$change2" '"id" in r'
-  # A change executes in the timelock (30 s) after `executable_at`; the module
+  # A change executes in the timelock (45 minutes, docs/timing.md's regtest column) after `executable_at`; the module
   # dates a message 5 s behind the wall clock (CLOCK_MARGIN_MS).
   CHANGE=$(get "$change" 'r["id"]')
   CHANGE2=$(get "$change2" 'r["id"]')

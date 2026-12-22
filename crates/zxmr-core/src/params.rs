@@ -15,6 +15,13 @@ pub const MAX_COLLATERALS: usize = 16;
 /// its longest evidence period (see [`MarketParams::validate_for`]): time
 /// for confirmations, a stalled attestation and a late report.
 pub const EVIDENCE_MARGIN_BLOCKS: u64 = 1440;
+/// Blocks `max_chain_lag` must exceed the attestation's challenge window by:
+/// the least a relayer needs to claim a block and finalize it. A floor the
+/// program can check, not the derivation (`docs/timing.md` section 6).
+pub const CHAIN_LAG_ALLOWANCE_BLOCKS: u64 = 2;
+/// Blocks of proving the evidence delay allows for, as a floor: a payment's
+/// proof is made once its block is shown (`docs/timing.md` section 7).
+pub const PROVING_ALLOWANCE_BLOCKS: u64 = 1;
 
 /// A market's rules, set by its curator. The protocol imposes no policy on
 /// them: [`MarketParams::validate`] only keeps them consistent and the
@@ -105,7 +112,7 @@ impl MarketParams {
     pub fn with_defaults(second: Time) -> Self {
         let hour: Time = 3600 * second;
         MarketParams {
-            min_confirmations: 30,
+            min_confirmations: 60,
             penalty_bps: 1_000,
             removal_penalty_bps: 500,
             reporter_reward_bps: 500,
@@ -114,23 +121,30 @@ impl MarketParams {
             max_bond_bps: 1_000,
             handover_bond_bps: 100,
             deposit_period: 24 * hour,
-            // 30 confirmations take about an hour.
-            payment_grace: 6 * hour,
-            key_image_period: 24 * hour,
-            redemption_period: 24 * hour,
-            justification_period: 24 * hour,
-            handover_period: 24 * hour,
+            // A payment made at the last moment must be confirmed (60
+            // blocks, 2 h), shown on an attestation that trails by up to
+            // `max_chain_lag` and proven: (E + a day's look) x 1.25.
+            payment_grace: 120 * hour,
+            // An operator's own time: (a day's look + 12 h of sequencer
+            // censorship + 1 h of finality) x 1.25, rounded.
+            key_image_period: 48 * hour,
+            // Its own time plus the evidence delay E (55 h), x 1.25.
+            redemption_period: 120 * hour,
+            justification_period: 48 * hour,
+            handover_period: 48 * hour,
             // Two redemptions and their justifications.
-            removal_notice: 96 * hour,
+            removal_notice: 336 * hour,
             max_price_age: hour,
-            // Monero blocks come every two minutes, and their timestamps may
-            // trail by the median of the last 60 blocks.
-            max_chain_lag: 2 * hour,
+            // An attestation's tip trails by its challenge window (48 h on
+            // mainnet), a relay and the median of the last 60 timestamps.
+            max_chain_lag: 52 * hour,
             liquidation_delay: hour,
             // A transaction pays at most 15 redemptions and its change is
-            // locked for 10 blocks: about 1,000 a day from a single output.
-            redemptions_per_period: 500,
-            timelock: 72 * hour,
+            // locked for 10 blocks: about 5,400 per 5 days from one output;
+            // 2,500 keeps a redemption due every 2.9 minutes.
+            redemptions_per_period: 2_500,
+            // A redemption, its justification and a holder's look, x 1.25.
+            timelock: 240 * hour,
             // 0.01 XMR; typical fees are well under 0.001 XMR.
             max_spend_fee: 10_000_000_000,
             // 0.001 XMR.
@@ -140,18 +154,82 @@ impl MarketParams {
         }
     }
 
+    /// The regtest column of `docs/timing.md`, for a devnet whose attestation has a 5-minute
+    /// challenge window and a 1-minute response window (its fork bound 30 blocks): every period
+    /// about 300 times shorter than the defaults', 3 confirmations. Passes
+    /// [`MarketParams::validate_for`] against such an attestation, and is only for devnets:
+    /// nothing here is secure on a real network.
+    pub fn with_regtest_defaults(second: Time) -> Self {
+        let minute: Time = 60 * second;
+        MarketParams {
+            min_confirmations: 3,
+            deposit_period: 10 * minute,
+            payment_grace: 24 * minute,
+            key_image_period: 5 * minute,
+            redemption_period: 24 * minute,
+            justification_period: 5 * minute,
+            handover_period: 5 * minute,
+            removal_notice: 58 * minute,
+            max_price_age: 5 * minute,
+            max_chain_lag: 12 * minute,
+            liquidation_delay: 5 * minute,
+            redemptions_per_period: 15,
+            timelock: 45 * minute,
+            ..MarketParams::with_defaults(second)
+        }
+    }
+
     /// [`MarketParams::validate`], and consistency with the market's chain
-    /// source: `min_confirmations` below its fork bound (deeper
-    /// confirmations would protect against reorganisations it never
-    /// follows), and every period over which the market may need Monero
-    /// evidence (`deposit_period` plus `payment_grace`, `redemption_period`,
-    /// `justification_period`, `handover_period`, `removal_notice`), plus
-    /// [`EVIDENCE_MARGIN_BLOCKS`], within its header retention: evidence
-    /// older than the retention can no longer be proven.
+    /// source (`docs/timing.md`):
+    ///
+    /// * `min_confirmations` below its fork bound (deeper confirmations would
+    ///   protect against reorganisations it never follows);
+    /// * if it checks proofs of work by fraud proofs, `max_chain_lag` at least
+    ///   its challenge window plus [`CHAIN_LAG_ALLOWANCE_BLOCKS`] blocks: its
+    ///   tip trails by the window even when relayed at once, and a lag under
+    ///   that would leave the chain always behind, so every deadline that
+    ///   waits for Monero would be refused for good;
+    /// * `redemption_period` and `payment_grace` at least the evidence
+    ///   delay's floor: `min_confirmations` blocks, `max_chain_lag` and
+    ///   [`PROVING_ALLOWANCE_BLOCKS`] (a payment is shown only that long
+    ///   after it was made, and a default is claimed at the deadline);
+    /// * `timelock` and `removal_notice` at least `redemption_period` plus
+    ///   `justification_period`, so a holder can leave, and have its
+    ///   redemption justified, before a change or a removal takes effect;
+    /// * every period over which the market may need Monero evidence
+    ///   (`deposit_period` plus `payment_grace`, `redemption_period`,
+    ///   `justification_period`, `handover_period`, `removal_notice`), plus
+    ///   [`EVIDENCE_MARGIN_BLOCKS`], within its header retention: evidence
+    ///   older than the retention can no longer be proven.
+    ///
+    /// These are floors, not the derivation: the form's starting values and
+    /// `docs/timing.md` say what to choose above them.
     pub fn validate_for(&self, source: &crate::ChainSource) -> Result<(), Error> {
         self.validate()?;
         if self.min_confirmations >= source.max_fork_depth {
             return Err(Error::ConfirmationsPastForkDepth);
+        }
+        if let monero_lightclient::attestation::PowMode::FraudProof(fraud) = &source.pow {
+            let floor =
+                fraud.challenge_window.saturating_add(CHAIN_LAG_ALLOWANCE_BLOCKS.saturating_mul(source.block_time));
+            if self.max_chain_lag < floor {
+                return Err(Error::ChainLagUnderWindow);
+            }
+        }
+        let evidence = self
+            .min_confirmations
+            .saturating_add(PROVING_ALLOWANCE_BLOCKS)
+            .saturating_mul(source.block_time)
+            .saturating_add(self.max_chain_lag);
+        if self.redemption_period < evidence || self.payment_grace < evidence {
+            return Err(Error::PeriodUnderEvidence);
+        }
+        let exit = self.redemption_period.saturating_add(self.justification_period);
+        if self.timelock < exit {
+            return Err(Error::TimelockUnderExit);
+        }
+        if self.removal_notice < exit {
+            return Err(Error::RemovalNoticeUnderExit);
         }
         let longest = [
             self.deposit_period.saturating_add(self.payment_grace),

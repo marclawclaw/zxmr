@@ -135,13 +135,12 @@ pub async fn run(args: &[String]) -> Result<()> {
     s.send_to("create token (market 2)", zxmr, &create, &[], vec![], &plan, false, &[first_holding]).await?;
 
     // Market 1, for the module to open: the payer is curator, poster of
-    // the price feeds and operator. A change executes between one and two timelocks after
-    // it is proposed (a zero timelock leaves only the proposal's own
-    // millisecond), so a short one.
+    // the price feeds and operator. The parameters are docs/timing.md's regtest column, for an
+    // attestation with a 5-minute challenge window (what `MarketParams::validate_for` checks
+    // against the window set above): a change executes between one and two timelocks (45
+    // minutes) after it is proposed.
     let me = *payer.value();
-    let mut params = MarketParams::with_defaults(1000);
-    params.timelock = 30_000;
-    params.min_confirmations = 2;
+    let params = MarketParams::with_regtest_defaults(1000);
     let attestation = AttestationChoice {
         program: *att.value(),
         config: head.config.hash(),
@@ -214,7 +213,7 @@ pub async fn run(args: &[String]) -> Result<()> {
 /// The attestation's mode and the feed program's binary from the flags,
 /// and the other arguments.
 fn pow_mode(args: &[String]) -> Result<(PowMode, Option<String>, Vec<String>)> {
-    let (mut unchecked, mut challenge_window, mut response_window) = (false, 120_000u64, 60_000u64);
+    let (mut unchecked, mut challenge_window, mut response_window) = (false, 300_000u64, 60_000u64);
     let mut feed_bin = None;
     let mut rest = Vec::new();
     let mut it = args.iter();
@@ -238,7 +237,8 @@ fn pow_mode(args: &[String]) -> Result<(PowMode, Option<String>, Vec<String>)> {
         response_window,
         stake: RELAYER_STAKE,
         burn_bps: 5_000,
-        withdraw_delay: 600_000,
+        // At least a window and 13 response windows (docs/timing.md): 18 minutes.
+        withdraw_delay: 1_200_000,
         challenger_bond: CHALLENGER_BOND,
         split: 16,
     };

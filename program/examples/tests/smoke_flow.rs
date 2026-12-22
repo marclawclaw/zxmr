@@ -20,8 +20,7 @@ fn the_smoke_flow_registers_a_vault() {
         let h = relay.next(&[]);
         att.submit_header(&h.header, &h.tx_root, h.tx_count, ctx.now).unwrap();
     }
-    let mut params = MarketParams::with_defaults(1000);
-    params.timelock = 30_000;
+    let params = MarketParams::with_regtest_defaults(1000);
     let spec = CollateralSpec {
         token: [9; 32],
         feed: [0xfe; 32],
@@ -38,7 +37,7 @@ fn the_smoke_flow_registers_a_vault() {
         Instruction::OpenMarket {
             attestation: choice,
             network: Network::Mainnet,
-            params,
+            params: params.clone(),
             collaterals: vec![spec],
             stake_index: 0,
             stake: 1_000_000_000,
@@ -48,7 +47,7 @@ fn the_smoke_flow_registers_a_vault() {
     .unwrap();
     let change = Change::ApproveOperator { operator: me };
     p.execute(&ctx, Instruction::Propose { market: 1, change }, None).unwrap();
-    let ctx = Context { now: ctx.now + 31_000, ..ctx };
+    let ctx = Context { now: ctx.now + params.timelock + 1_000, ..ctx };
     p.execute(&ctx, Instruction::Execute { market: 1, change: 2 }, None).unwrap();
     let price = zxmr_core::PriceAccount {
         price: zxmr_core::feed::price_of(300_000_000).unwrap(),

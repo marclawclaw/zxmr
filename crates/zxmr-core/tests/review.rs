@@ -298,13 +298,15 @@ fn a_rule_change_does_not_end_reports_early() {
     let mut w = World::new();
     let (vault, market) = (w.vault, w.market);
     w.deposit(ALICE, 20 * XMR);
-    let params = MarketParams { max_chain_lag: 0, payment_grace: 0, removal_notice: 0, ..w.params() };
+    // Shorter rules, as short as `validate_for` lets them be.
+    let params = MarketParams { max_chain_lag: 3600, payment_grace: 3 * 3600, removal_notice: 48 * 3600, ..w.params() };
     let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(params))).unwrap();
     w.advance(w.params().timelock);
     w.set_price(450_000_000);
     w.liquidate(vault, 450_000_000).unwrap();
     w.run(CURATOR, |b, ctx, _| b.execute(ctx, market, id)).unwrap();
-    w.advance(3600);
+    // Past the new rules' wait (4 hours), within the old (8): the old hold.
+    w.advance(5 * 3600);
     let paid = w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, XMR));
     assert_eq!(paid, Err(Error::DeadlineNotPassed));
 }

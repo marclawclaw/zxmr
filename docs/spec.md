@@ -488,13 +488,16 @@ The parameters are the table in [Parameters](#parameters). The protocol imposes 
 - `MarketParams::validate`: `penalty_bps`, `removal_penalty_bps`, `min_stake_bps`, `max_bond_bps`, `handover_bond_bps` ≤ 1,000,000;
   `reporter_reward_bps` ≤ 10,000; `curator_fee_bps ≤ max_bond_bps`; `min_amount ≥ 1`; `redemptions_per_period ≥ 1`;
   every period (`deposit_period`, `payment_grace`, `key_image_period`, `redemption_period`, `justification_period`, `handover_period`, `removal_notice`, `max_price_age`, `timelock`, `max_chain_lag`, `liquidation_delay`) ≤ 2^48 (`InvalidParams`).
-- Consistency with the attestation (`validate_for`): `min_confirmations < max_fork_depth` (`ConfirmationsPastForkDepth`);
+- Consistency with the attestation (`validate_for`, with [docs/timing.md](timing.md) for the reasons): `min_confirmations < max_fork_depth` (`ConfirmationsPastForkDepth`);
+  if the attestation's `pow` is `FraudProof`, `max_chain_lag ≥ challenge_window + 2 · block_time` (`ChainLagUnderWindow`);
+  with `evidence = (min_confirmations + 1) · block_time + max_chain_lag`, `redemption_period ≥ evidence` and `payment_grace ≥ evidence` (`PeriodUnderEvidence`);
+  `timelock ≥ redemption_period + justification_period` (`TimelockUnderExit`) and `removal_notice ≥ redemption_period + justification_period` (`RemovalNoticeUnderExit`);
   and with `longest = max(deposit_period + payment_grace, redemption_period, justification_period, handover_period, removal_notice)`,
   `longest + 1440 · block_time ≤ retention · block_time` (`PeriodsOutlastEvidence`):
   evidence older than the attestation's retention can no longer be proven, and 1440 blocks (about two days) are kept for confirmations, a stalled attestation and a late report.
   This is checked at `OpenMarket`, at `Propose` and again at `Execute`.
 
-A market that waits one confirmation, or has no timelock, is therefore allowed. Holders and operators see it and stay away.
+A market that waits one confirmation is therefore allowed; holders and operators see it and stay away. One whose timelock is shorter than a redemption and its justification is not.
 
 ### Collateral tokens
 
@@ -769,7 +772,7 @@ curator_fee = ⌊ worth · curator_fee_bps  / 10^4 ⌋
 - **Effects:** `to_be_issued -= requested`, `unpaid -= requested`; status Cancelled.
 - **Value flows:** the full `bond` from escrow to the **operator**, for the capacity it held idle.
 - A payment made but not yet proven when this is called can no longer be proven. `payment_grace` is meant to let a payment made in time gather its confirmations;
-  it SHOULD exceed the time `min_confirmations` take (about 2 minutes per confirmation), and the protocol does not check that.
+  it MUST be at least the evidence delay, `(min_confirmations + 1)` blocks plus `max_chain_lag` (`PeriodUnderEvidence`).
 
 #### `ProveDeposit`
 - **Sender:** anyone (the proof is bound to the deposit, not to the sender). It may be sent until the request is cancelled, including after its deadline.
@@ -1436,12 +1439,12 @@ These are measurements from the prototype on a local sequencer (`docs/gas.md`, `
 Each market's rules are one `MarketParams` value. They are set by the curator at `OpenMarket` and replaced as a whole by `SetParams` through the timelock
 (a change must be executed within one more timelock, and is validated again at execution), except that `min_stake_bps` may also be raised at once with `RaiseMinStake` and `max_per_operator` lowered at once with `LowerMaxPerOperator`.
 A vault that is winding down is governed by the copy taken when it started.
-The defaults are `MarketParams::with_defaults(1000)` of the reference implementation: a starting point, not enforced. Times are given in hours (multiply by 3,600,000 for LEZ milliseconds).
+The defaults are `MarketParams::with_defaults(1000)` of the reference implementation, the mainnet column of [docs/timing.md](timing.md): a starting point, not enforced. Times are given in hours (multiply by 3,600,000 for LEZ milliseconds). Test networks use that page's other columns (README).
 "Range" is what `validate` and `validate_for` accept; no other bound is imposed.
 
 | Parameter | Meaning | Unit | Default | Allowed range | Set by | Changed by |
 | --- | --- | --- | --- | --- | --- | --- |
-| `min_confirmations` | Monero confirmations a transaction needs before it is accepted as evidence | blocks | 30 | `< max_fork_depth` of the attestation | curator at open | `SetParams` (timelock) |
+| `min_confirmations` | Monero confirmations a transaction needs before it is accepted as evidence | blocks | 60 | `< max_fork_depth` of the attestation | curator at open | `SetParams` (timelock) |
 | `penalty_bps` | premium over the XMR value paid to a user when an operator defaults | bps | 1,000 (10%) | 0 to 1,000,000 | curator | `SetParams` |
 | `removal_penalty_bps` | extra premium on top of `penalty_bps` in a capped liquidation of a vault past its exit deadline | bps | 500 (5%) | 0 to 1,000,000 | curator | `SetParams` |
 | `reporter_reward_bps` | share of a slashed vault's collateral paid to the reporter | bps | 500 (5%) | 0 to 10,000 | curator | `SetParams` |
@@ -1450,17 +1453,17 @@ The defaults are `MarketParams::with_defaults(1000)` of the reference implementa
 | `max_bond_bps` | the highest bond an operator may ask of depositors | bps | 1,000 (10%) | 0 to 1,000,000; `≥ curator_fee_bps` | curator | `SetParams` |
 | `handover_bond_bps` | handover bond as a share of the collateral backing the amount | bps | 100 (1%) | 0 to 1,000,000 | curator | `SetParams` |
 | `deposit_period` | time a user has to pay a deposit | time | 24 h | `≤ 2^48`; see evidence bound | curator | `SetParams` |
-| `payment_grace` | extra time after a deposit's or handover's payment deadline before anyone may cancel, for the payment to confirm. SHOULD exceed the time `min_confirmations` take (not checked) | time | 6 h | `≤ 2^48`; evidence bound | curator | `SetParams` |
-| `key_image_period` | time an operator has to register a deposit's or handover's key image | time | 24 h | `≤ 2^48` | curator | `SetParams` |
-| `redemption_period` | time an operator has to pay a redemption | time | 24 h | `≤ 2^48`; evidence bound | curator | `SetParams` |
-| `justification_period` | time an operator has to justify a reported spend | time | 24 h | `≤ 2^48`; evidence bound | curator | `SetParams` |
-| `handover_period` | time an old vault has to pay an accepted handover | time | 24 h | `≤ 2^48`; evidence bound | curator | `SetParams` |
-| `removal_notice` | time a leaving or removed operator has to wind down before anyone may liquidate | time | 96 h | `≤ 2^48`; evidence bound | curator | `SetParams` |
+| `payment_grace` | extra time after a deposit's or handover's payment deadline before anyone may cancel, for the payment to confirm. MUST be at least the evidence delay | time | 120 h | `≤ 2^48`; evidence bound; `≥ (min_confirmations + 1)·block_time + max_chain_lag` | curator | `SetParams` |
+| `key_image_period` | time an operator has to register a deposit's or handover's key image | time | 48 h | `≤ 2^48` | curator | `SetParams` |
+| `redemption_period` | time an operator has to pay a redemption | time | 120 h | `≤ 2^48`; evidence bound; `≥ (min_confirmations + 1)·block_time + max_chain_lag` | curator | `SetParams` |
+| `justification_period` | time an operator has to justify a reported spend | time | 48 h | `≤ 2^48`; evidence bound | curator | `SetParams` |
+| `handover_period` | time an old vault has to pay an accepted handover | time | 48 h | `≤ 2^48`; evidence bound | curator | `SetParams` |
+| `removal_notice` | time a leaving or removed operator has to wind down before anyone may liquidate | time | 336 h | `≤ 2^48`; evidence bound; `≥ redemption_period + justification_period` | curator | `SetParams` |
 | `max_price_age` | the oldest (and furthest-ahead) price accepted | time | 1 h | `≤ 2^48` | curator | `SetParams` |
-| `max_chain_lag` | how far the attestation's tip may trail LEZ time before the chain counts as behind (see the [chain-lag rule](#the-chain-lag-rule)). MUST exceed normal timestamp lag | time | 2 h | `≤ 2^48` | curator | `SetParams` |
+| `max_chain_lag` | how far the attestation's tip may trail LEZ time before the chain counts as behind (see the [chain-lag rule](#the-chain-lag-rule)). MUST exceed normal timestamp lag, and on a fraud-proof attestation its challenge window plus 2 blocks | time | 52 h | `≤ 2^48`; `≥ challenge_window + 2·block_time` on `FraudProof` | curator | `SetParams` |
 | `liquidation_delay` | time between flagging an under-collateralised vault and liquidating it (the window is this to twice this); zero liquidates at once without a flag | time | 1 h | `≤ 2^48` | curator | `SetParams` |
-| `redemptions_per_period` | redemptions a vault must pay per `redemption_period`; beyond that they queue, each due `⌊redemption_period / redemptions_per_period⌋` after the previous | count | 500 | `≥ 1` | curator | `SetParams` |
-| `timelock` ("Market timelock" in the form) | delay before a curator's change takes effect; it expires after another `timelock`. SHOULD exceed a redemption and its justification | time | 72 h (the program's default; zxmr_module's market wizard starts from 10 min on a test network, and from other values for other fields there, never in the program: see the README's table) | `≤ 2^48` | curator | `SetParams` |
+| `redemptions_per_period` | redemptions a vault must pay per `redemption_period`; beyond that they queue, each due `⌊redemption_period / redemptions_per_period⌋` after the previous | count | 2,500 | `≥ 1` | curator | `SetParams` |
+| `timelock` ("Market timelock" in the form) | delay before a curator's change takes effect; it expires after another `timelock`. MUST be at least a redemption and its justification | time | 240 h (the program's default; zxmr_module's market wizard starts from the network's own values for it and other fields: see the README's table) | `≤ 2^48`; `≥ redemption_period + justification_period` | curator | `SetParams` |
 | `max_spend_fee` | the highest Monero fee a justified spend of reserve outputs may pay | piconero | 10^10 (0.01 XMR) | any `u64` | curator | `SetParams` |
 | `min_amount` | the smallest deposit, redemption or handover (a redemption or handover of everything that is left is exempt) | piconero | 10^9 (0.001 XMR) | `≥ 1` | curator | `SetParams` |
 | `max_per_operator` ("Most one operator may back") | the most any one operator's vault may owe in the market, handovers it accepted included. Required: the market declares a cap per operator | piconero | 10^15 (1,000 XMR) | `≥ min_amount` | curator | `SetParams` (timelock); lower: `LowerMaxPerOperator` (at once) |
@@ -1502,7 +1505,7 @@ For each attack: what it costs the attacker, and what bounds the loss.
 2. **A reorganisation deeper than `min_confirmations`.** *Cost:* a large share of Monero's hash power. *Loss:* a deposit's payment can be replaced by another spend of the same output, leaving zXMR unbacked.
    *Bound:* the attestation never follows a fork deeper than its fork bound and `min_confirmations` is below it; a curator that waits less exposes its own holders.
    A reorg that replaces a justified redemption payment is handled: the justification is undone (the paying block must be shown `Orphaned`), the redemption is owed again with a fresh `redemption_period`, and the new spend must be justified.
-   Monero reorganised 18 blocks in September 2025; 20 to 30 confirmations is the practical minimum.
+   Monero reorganised 18 blocks in September 2025; the default of 60 confirmations is 3.3 times that, and needs an attestation whose fork bound is above it (120 on mainnet, per [docs/timing.md](timing.md)).
 3. **Operator theft.** *Cost:* all collateral (or `(1 - r)` of it with a colluding reporter), against the XMR taken. *Bound:* [Cost of theft](#cost-of-theft-to-the-operator): holders are made whole while `(1 - r)·C + stake share ≥ value of obligations`.
    Slashing needs a report, a justification window and an attestation that is not behind; the operator holds the XMR throughout.
 4. **An operator that receives a deposit and stays silent, or does not pay a redemption.** *Cost:* the user is paid `1 + penalty_bps` of the value from collateral. *Bound:* the operator keeps the XMR, so a default is a premium sale; the cost is `penalty_bps` plus any price move.

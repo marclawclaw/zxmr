@@ -9,8 +9,13 @@
 
 use serde_json::{json, Value};
 use zxmr_core::{
-    monero::{attestation::PowMode, keys::Network},
-    ChainSource, Error, MarketParams, EVIDENCE_MARGIN_BLOCKS, MAX_PERIOD, MAX_RATIO_BPS,
+    monero::{
+        attestation::PowMode,
+        fraud::{FraudProofParams, MAX_SPLIT},
+        keys::Network,
+    },
+    ChainSource, Error, MarketParams, CHAIN_LAG_ALLOWANCE_BLOCKS, EVIDENCE_MARGIN_BLOCKS, MAX_PERIOD, MAX_RATIO_BPS,
+    PROVING_ALLOWANCE_BLOCKS,
 };
 
 use super::fmt;
@@ -393,7 +398,9 @@ const MINUTE_MS: u64 = 60_000;
 /// The unit time field `f` is typed in when its value is `ms`. The form takes
 /// it from the value the field starts with (a form's default, or a market's
 /// current value) and reads what is typed in that same unit, so what is
-/// shown is what is read.
+/// shown is what is read. Minutes under an hour, and also from an hour where
+/// the hours would not be exact to a tenth (100 minutes is not "1.666667
+/// hours": a rounded value would be read back a millisecond off).
 pub fn unit_of(f: &Field, ms: u64) -> Unit {
     let base = if f.days { Unit::Days } else { Unit::Hours };
     if ms == 0 {
@@ -401,7 +408,11 @@ pub fn unit_of(f: &Field, ms: u64) -> Unit {
     } else if ms < Unit::Hours.ms() {
         Unit::Minutes
     } else if ms < Unit::Days.ms() {
-        Unit::Hours
+        if ms.is_multiple_of(Unit::Hours.ms() / 10) {
+            Unit::Hours
+        } else {
+            Unit::Minutes
+        }
     } else {
         base
     }
@@ -485,7 +496,12 @@ pub fn network_of(text: &str) -> Option<Network> {
 
 /// What a market's source lets its parameters be checked against.
 pub fn hint_of(s: &Source) -> SourceHint {
-    SourceHint { max_fork_depth: s.max_fork_depth, retention: s.retention, block_time: s.block_time }
+    SourceHint {
+        max_fork_depth: s.max_fork_depth,
+        retention: s.retention,
+        block_time: s.block_time,
+        challenge_window: s.pow.as_ref().and_then(|p| p["FraudProof"]["challenge_window"].as_u64()),
+    }
 }
 
 fn label(key: &str) -> &'static str {
@@ -585,6 +601,53 @@ pub fn validate_keyed(
                 format!("Confirmations must stay under the attestation's fork bound ({} blocks).", s.max_fork_depth),
             ));
         }
+        if let Some(window) = s.challenge_window {
+            let floor = window.saturating_add(CHAIN_LAG_ALLOWANCE_BLOCKS.saturating_mul(s.block_time));
+            if p.max_chain_lag < floor {
+                return Err((
+                    vec!["max_chain_lag"],
+                    format!(
+                        "The chain lag must be at least the attestation's challenge window ({}) and a relay \
+                         allowance: {}. Under it the chain always counts as behind, and no deadline that waits for \
+                         Monero would run.",
+                        fmt::duration(window),
+                        fmt::duration(floor)
+                    ),
+                ));
+            }
+        }
+        let evidence = p
+            .min_confirmations
+            .saturating_add(PROVING_ALLOWANCE_BLOCKS)
+            .saturating_mul(s.block_time)
+            .saturating_add(p.max_chain_lag);
+        for key in ["redemption_period", "payment_grace"] {
+            if get(p, key) < u128::from(evidence) {
+                return Err((
+                    vec![key, "min_confirmations", "max_chain_lag"],
+                    format!(
+                        "{} must be at least {}: the confirmations, the chain lag allowed and a proof must fit \
+                         before it ends.",
+                        label(key),
+                        fmt::duration(evidence)
+                    ),
+                ));
+            }
+        }
+        let exit = p.redemption_period.saturating_add(p.justification_period);
+        for key in ["timelock", "removal_notice"] {
+            if get(p, key) < u128::from(exit) {
+                return Err((
+                    vec![key, "redemption_period", "justification_period"],
+                    format!(
+                        "{} must be at least a redemption and its justification ({}), so that a holder can leave \
+                         in time.",
+                        label(key),
+                        fmt::duration(exit)
+                    ),
+                ));
+            }
+        }
         let longest = [
             p.deposit_period.saturating_add(p.payment_grace),
             p.redemption_period,
@@ -620,7 +683,18 @@ pub fn validate_keyed(
             max_fork_depth: s.max_fork_depth,
             retention: s.retention,
             block_time: s.block_time,
-            pow: PowMode::Unchecked,
+            pow: s.challenge_window.map_or(PowMode::Unchecked, |challenge_window| {
+                PowMode::FraudProof(FraudProofParams {
+                    machine: [0; 32],
+                    challenge_window,
+                    response_window: 1,
+                    stake: 0,
+                    burn_bps: 0,
+                    withdraw_delay: 0,
+                    challenger_bond: 0,
+                    split: MAX_SPLIT,
+                })
+            }),
         }),
         None => p.validate(),
     };
@@ -631,40 +705,65 @@ pub fn validate_keyed(
         Error::PeriodsOutlastEvidence => {
             (EVIDENCE_PERIODS.to_vec(), "The longest period outlasts what the attestation keeps.".to_owned())
         }
+        Error::ChainLagUnderWindow => {
+            (vec!["max_chain_lag"], "The chain lag must exceed the attestation's challenge window.".to_owned())
+        }
+        Error::PeriodUnderEvidence => (
+            vec!["redemption_period", "payment_grace"],
+            "A redemption or a payment's grace is shorter than the evidence takes.".to_owned(),
+        ),
+        Error::TimelockUnderExit => {
+            (vec!["timelock"], "The market timelock is shorter than a redemption and its justification.".to_owned())
+        }
+        Error::RemovalNoticeUnderExit => (
+            vec!["removal_notice"],
+            "The removal notice is shorter than a redemption and its justification.".to_owned(),
+        ),
         _ => (vec![], "The program refuses these parameters.".to_owned()),
     })
 }
 
 const MIN: u64 = MINUTE_MS;
 const HOUR: u64 = 60 * MIN;
+const SEC: u64 = 1000;
 
-/// What the form starts with, where it is not the program's own default, for
-/// each network: `[mainnet, testnet or stagenet, regtest]`, in milliseconds
-/// (`min_confirmations` in blocks).
+/// What the form starts with, for each network: `[mainnet, testnet or stagenet, regtest]`, in
+/// milliseconds (`min_confirmations` and `redemptions_per_period` as counts). The table of
+/// `docs/timing.md`: mainnet's values are derived there from one principle (every window lets an
+/// honest party correct in time), a test network's are mainnet's divided by 100 where a time
+/// scales (and recomputed where it does not: Monero's blocks stay two minutes, so confirmations are
+/// a small fixed count), and regtest's are the same formulas with floors, for a devnet whose
+/// attestation has a 5-minute challenge window and a 1-minute response window.
 ///
-/// These are only the form's starting values, so that a market can be tried
-/// in a sitting on a test network: every field stays editable, the program
-/// has no say in them (`MarketParams::with_defaults` is unchanged, and the
-/// mainnet column is exactly it) and a market keeps what it was opened with.
-/// Each column passes `MarketParams::validate_for` against an attestation of
-/// its network (see the tests).
-pub const FORM_START: [(&str, [u64; 3]); 12] = [
-    ("min_confirmations", [30, 10, 3]),
-    ("deposit_period", [24 * HOUR, 2 * HOUR, 30 * MIN]),
-    ("key_image_period", [24 * HOUR, 2 * HOUR, 30 * MIN]),
-    ("redemption_period", [24 * HOUR, 2 * HOUR, 30 * MIN]),
-    ("justification_period", [24 * HOUR, 2 * HOUR, 30 * MIN]),
-    ("handover_period", [24 * HOUR, 2 * HOUR, 30 * MIN]),
-    ("payment_grace", [6 * HOUR, HOUR, 10 * MIN]),
-    ("removal_notice", [96 * HOUR, 2 * HOUR, 15 * MIN]),
-    ("max_price_age", [HOUR, HOUR, HOUR]),
-    ("max_chain_lag", [2 * HOUR, HOUR, 15 * MIN]),
-    ("liquidation_delay", [HOUR, 30 * MIN, 5 * MIN]),
-    ("timelock", [72 * HOUR, 10 * MIN, 10 * MIN]),
+/// These are only the form's starting values, so that a market can be tried in a sitting on a test
+/// network: every field stays editable, the program has no say in them beyond the rules of
+/// `MarketParams::validate_for` (the mainnet column is exactly `MarketParams::with_defaults`) and
+/// a market keeps what it was opened with. Each column passes `validate_for` against an
+/// attestation of its network, with the challenge window it assumes (see the tests). They assume
+/// the window above; against an attestation with a longer one, the chain lag, the redemption
+/// period and the grace must be raised with it (the form says so, in words, when they are not).
+pub const FORM_START: [(&str, [u64; 3]); 13] = [
+    ("min_confirmations", [60, 3, 3]),
+    ("deposit_period", [24 * HOUR, 864 * SEC, 10 * MIN]),
+    ("key_image_period", [48 * HOUR, 1_728 * SEC, 5 * MIN]),
+    ("redemption_period", [120 * HOUR, 100 * MIN, 24 * MIN]),
+    ("justification_period", [48 * HOUR, 1_728 * SEC, 5 * MIN]),
+    ("handover_period", [48 * HOUR, 1_728 * SEC, 5 * MIN]),
+    ("payment_grace", [120 * HOUR, 90 * MIN, 24 * MIN]),
+    ("removal_notice", [336 * HOUR, 258 * MIN, 58 * MIN]),
+    ("max_price_age", [HOUR, 5 * MIN, 5 * MIN]),
+    ("max_chain_lag", [52 * HOUR, 50 * MIN, 12 * MIN]),
+    ("liquidation_delay", [HOUR, 5 * MIN, 5 * MIN]),
+    ("timelock", [240 * HOUR, 3 * HOUR, 45 * MIN]),
+    ("redemptions_per_period", [2_500, 30, 15]),
 ];
 
+/// The challenge window each column assumes (`[mainnet, testnet or stagenet, regtest]`), in
+/// milliseconds: the attestation's own, which the form's lag, grace and redemption period follow.
+pub const FORM_WINDOW: [u64; 3] = [48 * HOUR, 1_728 * SEC, 5 * MIN];
+
 /// `MarketParams::with_defaults(1000)` with [`FORM_START`]'s values for `net`:
-/// what the form starts with. The program's own defaults are not touched.
+/// what the form starts with.
 pub fn defaults(net: Net) -> MarketParams {
     let mut p = MarketParams::with_defaults(1000);
     for (key, values) in FORM_START {
@@ -810,8 +909,9 @@ mod tests {
     }
 
     fn fork() -> SourceHint {
-        // The fixture's market: a fork bound of 60 blocks, 20,000 kept, 2 minutes a block.
-        SourceHint { max_fork_depth: 60, retention: 20_000, block_time: 120_000 }
+        // The fixture's market: a fork bound of 120 blocks (the mainnet column's 60 confirmations
+        // need one), 20,000 kept, 2 minutes a block.
+        SourceHint { max_fork_depth: 120, retention: 20_000, block_time: 120_000, challenge_window: None }
     }
 
     #[test]
@@ -833,18 +933,18 @@ mod tests {
     fn writes_values_as_the_pages_always_did() {
         let d = defaults(Net::Mainnet);
         assert_eq!(text(f("penalty_bps"), &d), "10%");
-        assert_eq!(text(f("timelock"), &d), "3 days");
+        assert_eq!(text(f("timelock"), &d), "10 days");
         assert_eq!(text(f("max_price_age"), &d), "1 h");
         assert_eq!(text(f("min_amount"), &d), "0.001 XMR");
         assert_eq!(text(f("max_spend_fee"), &d), "0.01 XMR");
-        assert_eq!(text(f("min_confirmations"), &d), "30");
+        assert_eq!(text(f("min_confirmations"), &d), "60");
         assert_eq!(input(f("penalty_bps"), &d), "10");
         assert_eq!(input(f("curator_fee_bps"), &d), "0");
         assert_eq!(input(f("deposit_period"), &d), "1");
-        assert_eq!(input(f("removal_notice"), &d), "4");
-        assert_eq!(input(f("payment_grace"), &d), "6");
+        assert_eq!(input(f("removal_notice"), &d), "14");
+        assert_eq!(input(f("payment_grace"), &d), "120");
         assert_eq!(input(f("min_amount"), &d), "0.001");
-        assert_eq!(input(f("redemptions_per_period"), &d), "500");
+        assert_eq!(input(f("redemptions_per_period"), &d), "2500");
         let mut p = d;
         p.curator_fee_bps = 25;
         p.timelock = 36 * 3_600_000;
@@ -949,8 +1049,8 @@ mod tests {
             Err("A vault must pay at least one redemption per period.".to_owned())
         );
         assert_eq!(
-            validate(&with("min_confirmations", 60), Some(&fork())),
-            Err("Confirmations must stay under the attestation's fork bound (60 blocks).".to_owned())
+            validate(&with("min_confirmations", 120), Some(&fork())),
+            Err("Confirmations must stay under the attestation's fork bound (120 blocks).".to_owned())
         );
         // 20,000 blocks of 2 minutes are 27 days 18 h kept; the margin is 2 days 0 h.
         let e = validate(&with("removal_notice", 100_000 * 3_600_000), Some(&fork())).unwrap_err();
@@ -977,7 +1077,7 @@ mod tests {
         assert_eq!(find("deposit_period")["suffix"], "days");
         assert_eq!(find("payment_grace")["unit"], "hours");
         assert_eq!(find("curator_fee_bps")["unit"], Value::Null);
-        assert_eq!(find("payment_grace")["default"], "6");
+        assert_eq!(find("payment_grace")["default"], "120");
         assert_eq!(find("curator_fee_bps")["kind"], "bps");
         assert_eq!(find("curator_fee_bps")["default"], "0");
         assert_eq!(find("min_amount")["kind"], "xmr");
@@ -988,7 +1088,7 @@ mod tests {
         assert_eq!(find("max_per_operator")["doc"], format!("{DOC_PAGE}#max_per_operator"));
         assert_eq!(find("min_confirmations")["kind"], "count");
         assert_eq!(find("timelock")["label"], "Market timelock");
-        assert_eq!(find("timelock")["default"], "3");
+        assert_eq!(find("timelock")["default"], "10");
     }
 
     #[test]
@@ -1014,36 +1114,47 @@ mod tests {
     #[test]
     fn the_forms_start_follows_the_network() {
         let (main, test, reg) = (defaults(Net::Mainnet), defaults(Net::Test), defaults(Net::Regtest));
-        // Mainnet is the program's own defaults, untouched.
+        // Mainnet is the program's own defaults.
         assert_eq!(main, MarketParams::with_defaults(1000));
+        // And regtest's the program's own for a devnet (the smoke and the demo open markets with it).
+        assert_eq!(reg, MarketParams::with_regtest_defaults(1000));
         let ms = |p: &MarketParams, key: &str| get(p, key);
-        // (key, mainnet, testnet or stagenet, regtest), in minutes (confirmations in blocks).
-        let table: [(&str, u128, u128, u128); 12] = [
-            ("min_confirmations", 30, 10, 3),
-            ("deposit_period", 24 * 60, 2 * 60, 30),
-            ("key_image_period", 24 * 60, 2 * 60, 30),
-            ("redemption_period", 24 * 60, 2 * 60, 30),
-            ("justification_period", 24 * 60, 2 * 60, 30),
-            ("handover_period", 24 * 60, 2 * 60, 30),
-            ("payment_grace", 6 * 60, 60, 10),
-            ("removal_notice", 96 * 60, 2 * 60, 15),
-            ("max_price_age", 60, 60, 60),
-            ("max_chain_lag", 2 * 60, 60, 15),
-            ("liquidation_delay", 60, 30, 5),
-            ("timelock", 72 * 60, 10, 10),
+        // (key, mainnet, testnet or stagenet, regtest): docs/timing.md's table, in seconds
+        // (confirmations and redemptions per period are counts).
+        let table: [(&str, u128, u128, u128); 13] = [
+            ("min_confirmations", 60, 3, 3),
+            ("deposit_period", 24 * 3600, 864, 10 * 60),
+            ("key_image_period", 48 * 3600, 1_728, 5 * 60),
+            ("redemption_period", 120 * 3600, 100 * 60, 24 * 60),
+            ("justification_period", 48 * 3600, 1_728, 5 * 60),
+            ("handover_period", 48 * 3600, 1_728, 5 * 60),
+            ("payment_grace", 120 * 3600, 90 * 60, 24 * 60),
+            ("removal_notice", 336 * 3600, (4 * 60 + 18) * 60, 58 * 60),
+            ("max_price_age", 3600, 5 * 60, 5 * 60),
+            ("max_chain_lag", 52 * 3600, 50 * 60, 12 * 60),
+            ("liquidation_delay", 3600, 5 * 60, 5 * 60),
+            ("timelock", 240 * 3600, 3 * 3600, 45 * 60),
+            ("redemptions_per_period", 2_500, 30, 15),
         ];
-        let scale = |key: &str| if key == "min_confirmations" { 1 } else { 60_000 };
+        let scale = |key: &str| if key == "min_confirmations" || key == "redemptions_per_period" { 1 } else { 1000 };
         for (key, m, t, r) in table {
             assert_eq!(ms(&main, key), m * scale(key), "mainnet {key}");
             assert_eq!(ms(&test, key), t * scale(key), "testnet {key}");
             assert_eq!(ms(&reg, key), r * scale(key), "regtest {key}");
         }
+        // The windows the columns assume are the table's: 48 h, 28.8 min, 5 min.
+        assert_eq!(FORM_WINDOW, [48 * 3_600_000, 1_728_000, 300_000]);
         // Nothing else differs from the program's defaults.
         for field in fields().filter(|f| !table.iter().any(|(k, ..)| *k == f.key)) {
             assert_eq!(get(&test, field.key), get(&main, field.key), "{}", field.key);
             assert_eq!(get(&reg, field.key), get(&main, field.key), "{}", field.key);
         }
         assert_eq!(FORM_START.len(), table.len());
+        // The cap per operator is not on the table (nothing in it scales): every column starts from the
+        // program's 1,000 XMR, a cap a deposit fits under (`validate_for`'s test below checks each column).
+        for p in [&main, &test, &reg] {
+            assert_eq!(p.max_per_operator, 1_000_000_000_000_000);
+        }
     }
 
     #[test]
@@ -1052,17 +1163,25 @@ mod tests {
         let main = main();
         // Under an hour: minutes. From an hour: hours. From a day, in a field in days: days.
         let shows = |p: &MarketParams, key: &str| (input(f(key), p), suffix(f(key), p));
-        assert_eq!(shows(&reg, "deposit_period"), ("30".to_owned(), "minutes"));
-        assert_eq!(shows(&reg, "payment_grace"), ("10".to_owned(), "minutes"));
-        assert_eq!(shows(&reg, "max_price_age"), ("1".to_owned(), "hours"));
-        assert_eq!(shows(&test, "deposit_period"), ("2".to_owned(), "hours"));
-        assert_eq!(shows(&test, "liquidation_delay"), ("30".to_owned(), "minutes"));
-        assert_eq!(shows(&test, "timelock"), ("10".to_owned(), "minutes"));
+        assert_eq!(shows(&reg, "deposit_period"), ("10".to_owned(), "minutes"));
+        assert_eq!(shows(&reg, "payment_grace"), ("24".to_owned(), "minutes"));
+        assert_eq!(shows(&reg, "max_price_age"), ("5".to_owned(), "minutes"));
+        assert_eq!(shows(&reg, "timelock"), ("45".to_owned(), "minutes"));
+        assert_eq!(shows(&test, "deposit_period"), ("14.4".to_owned(), "minutes"));
+        assert_eq!(shows(&test, "payment_grace"), ("1.5".to_owned(), "hours"));
+        assert_eq!(shows(&test, "liquidation_delay"), ("5".to_owned(), "minutes"));
+        assert_eq!(shows(&test, "timelock"), ("3".to_owned(), "hours"));
+        assert_eq!(shows(&test, "removal_notice"), ("4.3".to_owned(), "hours"));
         assert_eq!(shows(&main, "deposit_period"), ("1".to_owned(), "days"));
-        assert_eq!(shows(&main, "removal_notice"), ("4".to_owned(), "days"));
-        assert_eq!(shows(&main, "timelock"), ("3".to_owned(), "days"));
-        assert_eq!(shows(&main, "payment_grace"), ("6".to_owned(), "hours"));
+        assert_eq!(shows(&main, "removal_notice"), ("14".to_owned(), "days"));
+        assert_eq!(shows(&main, "redemption_period"), ("5".to_owned(), "days"));
+        assert_eq!(shows(&main, "timelock"), ("10".to_owned(), "days"));
+        assert_eq!(shows(&main, "payment_grace"), ("120".to_owned(), "hours"));
+        assert_eq!(shows(&main, "max_chain_lag"), ("52".to_owned(), "hours"));
         assert_eq!(shows(&main, "liquidation_delay"), ("1".to_owned(), "hours"));
+        // Hours only where they are exact to a tenth: 100 minutes stays in minutes (testnet's redemption).
+        assert_eq!(shows(&test, "redemption_period"), ("100".to_owned(), "minutes"));
+        assert_eq!(shows(&test, "removal_notice"), ("4.3".to_owned(), "hours"));
         // A field in days shows hours between an hour and a day; zero keeps the field's own unit.
         let mut p = main.clone();
         p.deposit_period = 36 * 3_600_000;
@@ -1093,14 +1212,15 @@ mod tests {
         }
         // The unit is the one shown with the form's starting value: "30" there is 30 minutes, "2" is 2 hours.
         assert_eq!(parse(f("deposit_period"), "30", &d), Ok(30 * 60_000));
-        assert_eq!(parse(f("max_price_age"), "2", &d), Ok(2 * 3_600_000));
+        assert_eq!(parse(f("max_price_age"), "2", &d), Ok(2 * 60_000));
         let test = defaults(Net::Test);
-        assert_eq!(parse(f("deposit_period"), "2", &test), Ok(2 * 3_600_000));
+        assert_eq!(parse(f("payment_grace"), "2", &test), Ok(2 * 3_600_000));
+        assert_eq!(parse(f("timelock"), "2", &test), Ok(2 * 3_600_000));
         assert_eq!(parse(f("liquidation_delay"), "30", &test), Ok(30 * 60_000));
-        assert_eq!(parse(f("timelock"), "10", &test), Ok(10 * 60_000));
-        assert_eq!(parse(f("timelock"), "0.5", &test), Ok(30_000));
-        assert_eq!(parse(f("timelock"), "x", &test), Err("Not a number of minutes.".to_owned()));
-        assert_eq!(parse(f("timelock"), "100000000000", &test), Err("Too long.".to_owned()));
+        assert_eq!(parse(f("deposit_period"), "14.4", &test), Ok(864_000));
+        assert_eq!(parse(f("timelock"), "0.5", &test), Ok(1_800_000));
+        assert_eq!(parse(f("liquidation_delay"), "x", &test), Err("Not a number of minutes.".to_owned()));
+        assert_eq!(parse(f("liquidation_delay"), "100000000000", &test), Err("Too long.".to_owned()));
         // A market opened with 3 days reads and edits as 3 days, on any network: its own value sets the unit.
         let mut three = test;
         three.timelock = 72 * 3_600_000;
@@ -1129,25 +1249,22 @@ mod tests {
             (i["default"].as_str().unwrap().to_owned(), i["suffix"].as_str().unwrap().to_owned(), i["unit"].clone())
         };
         let s = |a: &str, b: &str| (a.to_owned(), b.to_owned(), json!(b));
-        assert_eq!(shows(Net::Test, "timelock"), s("10", "minutes"));
-        assert_eq!(shows(Net::Regtest, "timelock"), s("10", "minutes"));
-        assert_eq!(shows(Net::Mainnet, "timelock"), s("3", "days"));
-        assert_eq!(shows(Net::Regtest, "payment_grace"), s("10", "minutes"));
-        assert_eq!(shows(Net::Test, "payment_grace"), s("1", "hours"));
-        assert_eq!(shows(Net::Mainnet, "payment_grace"), s("6", "hours"));
+        assert_eq!(shows(Net::Test, "timelock"), s("3", "hours"));
+        assert_eq!(shows(Net::Regtest, "timelock"), s("45", "minutes"));
+        assert_eq!(shows(Net::Mainnet, "timelock"), s("10", "days"));
+        assert_eq!(shows(Net::Regtest, "payment_grace"), s("24", "minutes"));
+        assert_eq!(shows(Net::Test, "payment_grace"), s("1.5", "hours"));
+        assert_eq!(shows(Net::Mainnet, "payment_grace"), s("120", "hours"));
         let count = |net: Net| item(&meta(net), "min_confirmations")["default"].clone();
-        assert_eq!(
-            (count(Net::Mainnet), count(Net::Test), count(Net::Regtest)),
-            (json!("30"), json!("10"), json!("3"))
-        );
+        assert_eq!((count(Net::Mainnet), count(Net::Test), count(Net::Regtest)), (json!("60"), json!("3"), json!("3")));
         let help = item(&meta(Net::Test), "timelock")["help"].as_str().unwrap().to_owned();
         assert!(help.contains("expires, unexecuted, one more timelock"), "{help}");
         assert!(help.contains("approving an operator") && help.contains("Removing an operator"), "{help}");
     }
 
-    /// An attestation of each network, as `validate_for` sees it: its fork bound,
-    /// header retention (blocks) and Monero's two minutes a block.
-    fn chain(max_fork_depth: u64, retention: u64) -> ChainSource {
+    /// An attestation as `validate_for` sees it: its fork bound, header retention (blocks), Monero's
+    /// two minutes a block and, with a window, fraud proofs.
+    fn chain(max_fork_depth: u64, retention: u64, window: Option<u64>) -> ChainSource {
         ChainSource {
             program: [0; 32],
             config: [0; 32],
@@ -1157,49 +1274,87 @@ mod tests {
             max_fork_depth,
             retention,
             block_time: 120_000,
-            pow: PowMode::Unchecked,
+            pow: window.map_or(PowMode::Unchecked, |challenge_window| {
+                PowMode::FraudProof(FraudProofParams {
+                    machine: [0; 32],
+                    challenge_window,
+                    response_window: 1,
+                    stake: 0,
+                    burn_bps: 0,
+                    withdraw_delay: 0,
+                    challenger_bond: 0,
+                    split: MAX_SPLIT,
+                })
+            }),
+        }
+    }
+
+    fn hint(source: &ChainSource) -> SourceHint {
+        let challenge_window = match &source.pow {
+            PowMode::FraudProof(f) => Some(f.challenge_window),
+            PowMode::Unchecked => None,
+        };
+        SourceHint {
+            max_fork_depth: source.max_fork_depth,
+            retention: source.retention,
+            block_time: 120_000,
+            challenge_window,
         }
     }
 
     #[test]
     fn each_networks_start_passes_the_programs_checks() {
-        // The devnet's attestation: a fork bound of 100 blocks (what `initialize` starts with),
-        // the default retention of 21,600 blocks (about 30 days), 2-minute blocks.
-        let devnet = chain(100, 21_600);
-        // The wizard fixture's attestation (and a testnet's or stagenet's of the same make).
-        let fixture = chain(60, 20_000);
-        // A mainnet attestation as the program defaults it.
-        let main = chain(100, 21_600);
-        for (net, source) in [
-            (Net::Regtest, &devnet),
-            (Net::Test, &fixture),
-            (Net::Test, &devnet),
-            (Net::Mainnet, &main),
-            (Net::Mainnet, &fixture),
-        ] {
+        // The attestation each column is made for (docs/timing.md): its fork bound (120 blocks on
+        // mainnet, 30 on a test network and regtest), the default retention of 21,600 blocks (about
+        // 30 days) and its challenge window.
+        let for_net =
+            |net: Net| chain(if net == Net::Mainnet { 120 } else { 30 }, 21_600, Some(FORM_WINDOW[net.column()]));
+        // The wizard fixture's attestation: a fork bound of 60, 20,000 blocks kept, no fraud proofs.
+        let fixture = chain(60, 20_000, None);
+        for net in [Net::Mainnet, Net::Test, Net::Regtest] {
+            let source = for_net(net);
             let p = defaults(net);
-            assert_eq!(p.validate_for(source), Ok(()), "{net:?}");
+            assert_eq!(p.validate_for(&source), Ok(()), "{net:?}");
             // And in words, as the wizard checks it, with its own wording of the same rules.
-            let hint =
-                SourceHint { max_fork_depth: source.max_fork_depth, retention: source.retention, block_time: 120_000 };
-            assert_eq!(validate(&p, Some(&hint)), Ok(()), "{net:?}");
+            assert_eq!(validate(&p, Some(&hint(&source))), Ok(()), "{net:?}");
+            // A longer window than the column assumes is refused, in words, until the lag follows it.
+            let long = chain(source.max_fork_depth, source.retention, Some(p.max_chain_lag));
+            assert_eq!(p.validate_for(&long), Err(Error::ChainLagUnderWindow), "{net:?}");
+            let words = validate(&p, Some(&hint(&long))).unwrap_err();
+            assert!(words.contains("challenge window"), "{words}");
         }
-        // The relations the program leaves to the curator also hold: a payment made at its
-        // deadline has its confirmations (a block a minute at most on regtest's devnet, two on
-        // the others) before the grace ends, and the devnet's 5-minute challenge window.
-        let confirmations_ms = |net: Net, block_ms: u64| defaults(net).min_confirmations * block_ms;
-        assert!(confirmations_ms(Net::Mainnet, 120_000) < defaults(Net::Mainnet).payment_grace);
-        assert!(confirmations_ms(Net::Test, 120_000) < defaults(Net::Test).payment_grace);
-        let challenge_window = 5 * 60_000;
-        assert!(confirmations_ms(Net::Regtest, 20_000) + challenge_window < defaults(Net::Regtest).payment_grace);
-        // The attestation's tip trails by a challenge window and a relay, under the lag allowed.
-        assert!(challenge_window + 20_000 < defaults(Net::Regtest).max_chain_lag);
-        // The checks refuse what they should: the fixture's fork bound is 60, and 30 confirmations
-        // would pass it on mainnet but 60 never does.
+        // An attestation that does not check proofs of work has no window to wait out.
+        for net in [Net::Test, Net::Regtest] {
+            assert_eq!(defaults(net).validate_for(&fixture), Ok(()), "{net:?}");
+            assert_eq!(validate(&defaults(net), Some(&hint(&fixture))), Ok(()), "{net:?}");
+        }
+        // Mainnet's confirmations need a fork bound above them: the fixture's 60 is not.
+        assert_eq!(defaults(Net::Mainnet).validate_for(&fixture), Err(Error::ConfirmationsPastForkDepth));
+        // The relations the program checks as floors also hold with room: the evidence delay
+        // (confirmations, the lag and a proof) under the redemption and the grace; a redemption and
+        // its justification under the timelock and the removal notice.
+        for net in [Net::Mainnet, Net::Test, Net::Regtest] {
+            let p = defaults(net);
+            let evidence = (p.min_confirmations + 1) * 120_000 + p.max_chain_lag;
+            assert!(evidence < p.redemption_period && evidence < p.payment_grace, "{net:?}");
+            let exit = p.redemption_period + p.justification_period;
+            assert!(exit < p.timelock && exit < p.removal_notice, "{net:?}");
+            // The lag covers the window and more.
+            assert!(FORM_WINDOW[net.column()] < p.max_chain_lag, "{net:?}");
+        }
+        // The program's refusals, in words, for what a curator might type.
+        let source = hint(&for_net(Net::Test));
         let mut p = defaults(Net::Test);
         p.min_confirmations = 60;
-        assert_eq!(p.validate_for(&fixture), Err(Error::ConfirmationsPastForkDepth));
+        assert!(validate(&p, Some(&hint(&fixture))).unwrap_err().contains("fork bound"));
+        p.min_confirmations = 3;
+        p.timelock = p.redemption_period;
+        assert!(validate(&p, Some(&source)).unwrap_err().contains("timelock"));
+        let mut p = defaults(Net::Test);
+        p.redemption_period = 60_000;
+        assert!(validate(&p, Some(&source)).unwrap_err().contains("must be at least"));
     }
+
     #[test]
     fn every_parameter_is_asked_in_exactly_one_step_and_in_a_stable_order() {
         let mut seen: Vec<&str> = vec![];
@@ -1256,7 +1411,7 @@ mod tests {
         let confirmations = &steps[5]["items"][0];
         assert_eq!((confirmations["default"].as_str(), confirmations["suffix"].as_str()), (Some("3"), Some("")));
         let grace = steps[4]["items"].as_array().unwrap().iter().find(|i| i["key"] == "payment_grace").unwrap();
-        assert_eq!((grace["default"].as_str(), grace["suffix"].as_str()), (Some("10"), Some("minutes")));
+        assert_eq!((grace["default"].as_str(), grace["suffix"].as_str()), (Some("24"), Some("minutes")));
     }
 
     #[test]
@@ -1293,7 +1448,7 @@ mod tests {
         assert_eq!(keys("curator_fee_bps", 1_100, None), ["curator_fee_bps", "max_bond_bps"]);
         assert_eq!(keys("min_amount", 0, None), ["min_amount"]);
         assert_eq!(keys("max_per_operator", 1, None), ["max_per_operator", "min_amount"]);
-        assert_eq!(keys("min_confirmations", 60, Some(&fork())), ["min_confirmations"]);
+        assert_eq!(keys("min_confirmations", 120, Some(&fork())), ["min_confirmations"]);
         assert!(keys("removal_notice", 100_000 * 3_600_000, Some(&fork())).contains(&"removal_notice"));
         assert_eq!(validate_keyed(&ok, Some(&fork()), Network::Mainnet), Ok(()));
     }

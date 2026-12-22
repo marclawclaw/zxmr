@@ -1739,7 +1739,7 @@ mod tests {
         assert_eq!(v["network"], "Mainnet");
         // Without the attestation's bounds, the program checks them: said.
         assert_eq!(p.caveats.len(), 4);
-        assert!(p.caveats[2].ends_with("an approval waits out the market's timelock (3 days), can then be executed for 3 days more, and expires, unexecuted, after that."), "{}", p.caveats[2]);
+        assert!(p.caveats[2].ends_with("an approval waits out the market's timelock (10 days), can then be executed for 10 days more, and expires, unexecuted, after that."), "{}", p.caveats[2]);
         assert!(p.caveats[3].starts_with("The attestation's fork bound and retention are not known here"));
     }
 
@@ -1792,12 +1792,13 @@ mod tests {
     fn a_market_opens_with_the_attestations_bounds_known() {
         let f = fixture();
         let mut env = env_of(&f);
-        env.source = Some(SourceHint { max_fork_depth: 60, retention: 20_000, block_time: 120_000 });
+        env.source =
+            Some(SourceHint { max_fork_depth: 120, retention: 20_000, block_time: 120_000, challenge_window: None });
         let p = open_market(&draft(), &env, &choice()).unwrap();
         assert_eq!(p.caveats.len(), 3);
         // A parameter the bounds refuse.
         let mut d = draft();
-        d.params.insert("min_confirmations".to_owned(), "60".to_owned());
+        d.params.insert("min_confirmations".to_owned(), "120".to_owned());
         assert!(open_market(&d, &env, &choice()).unwrap_err().error.contains("fork bound"));
         assert!(open_market(&d, &env_of(&f), &choice()).is_ok());
     }
@@ -1985,6 +1986,11 @@ mod tests {
         // A market whose timelock is 10 minutes: the field is in minutes, and so is what is typed.
         let mut f = fixture();
         f["calls"]["records"]["market"][0]["params"]["timelock"] = json!(600_000);
+        // (a timelock must cover a redemption and its justification, which must cover the evidence)
+        f["calls"]["records"]["market"][0]["params"]["min_confirmations"] = json!(1);
+        f["calls"]["records"]["market"][0]["params"]["max_chain_lag"] = json!(0);
+        f["calls"]["records"]["market"][0]["params"]["redemption_period"] = json!(300_000);
+        f["calls"]["records"]["market"][0]["params"]["justification_period"] = json!(300_000);
         f["calls"]["records"]["market"][0]["pending"].as_object_mut().unwrap().remove("22");
         assert_eq!(change(&f, &env, "timelock", "30"), 30 * 60_000);
         assert_eq!(

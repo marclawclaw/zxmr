@@ -76,8 +76,8 @@ fn main() {
                 &zxmr_program_core::feed::XMR_ASSET_ID,
                 &token,
             );
-            let mut params = MarketParams::with_defaults(1000);
-            params.timelock = 30_000;
+            // docs/timing.md's regtest column (the devnet attestation's windows are 5 minutes and 1).
+            let mut params = MarketParams::with_regtest_defaults(1000);
             params.min_stake_bps = 0;
             let spec = CollateralSpec {
                 token,

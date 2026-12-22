@@ -961,57 +961,75 @@ logic it runs.
 * **Surplus:** the operator may register reserve outputs that are not
   deposits (to cover fees), and release outputs while the rest still hold what
   the vault owes.
-* **Parameters** are bounded only so that no deadline or payout computation
-  can overflow; the protocol sets no policy floors. Release builds keep overflow
-  checks on. `MarketParams::with_defaults` takes the clock's units per second:
-  LEZ's clock counts milliseconds.
+* **Parameters** are bounded so that no deadline or payout computation can
+  overflow, and checked against each other and the attestation by floors
+  (`validate_for`, below); beyond those the protocol sets no policy. Release
+  builds keep overflow checks on. `MarketParams::with_defaults` takes the
+  clock's units per second: LEZ's clock counts milliseconds. The defaults are
+  derived in [docs/timing.md](docs/timing.md) from one principle: every window
+  lets an honest party correct in time.
 
-  | Parameter | Default | What it guards |
+  | Parameter | Default (mainnet) | What it guards |
   |---|---|---|
-  | `min_confirmations` | 30 | reorgs |
+  | `min_confirmations` | 60 (2 h) | reorgs: 3.3 times the deepest seen (18 blocks) |
   | `penalty_bps`, `removal_penalty_bps` | 10%, 5% | defaults, missed exit deadlines |
   | `reporter_reward_bps` | 5% | pays watchers |
   | `curator_fee_bps`, `max_bond_bps`, `handover_bond_bps` | 0, 10%, 1% | fees and griefing |
   | `min_stake_bps` | 10% | the first-loss stake per unit of supply |
-  | `deposit_period`, `payment_grace` | 24 h, 6 h | time to pay, and to confirm |
-  | `key_image_period`, `redemption_period`, `justification_period`, `handover_period` | 24 h each | the operator's deadlines |
-  | `redemptions_per_period` | 500 | redemption floods: more queue up |
-  | `removal_notice` | 96 h | time to wind down after leaving or a removal |
+  | `deposit_period`, `payment_grace` | 24 h, 120 h | time to pay, and to confirm, show and prove a payment made at the last moment |
+  | `key_image_period`, `justification_period`, `handover_period` | 48 h each | the operator's own time |
+  | `redemption_period` | 120 h | the operator's own time plus the evidence delay |
+  | `redemptions_per_period` | 2,500 | redemption floods: more queue up |
+  | `removal_notice` | 336 h | two redemptions and their justifications |
   | `max_price_age` | 1 h | stale prices |
   | `liquidation_delay` | 1 h | one price print liquidating a vault |
-  | `max_chain_lag` | 2 h | a stalled light client |
-  | `timelock` (the form's "Market timelock") | 72 h (the program's default; the zxmr_module wizard starts from the network's own values, below: 10 minutes on regtest, stagenet and testnet; the field is editable and a market keeps what it was opened with) | curator changes; one that is due expires, unexecuted, one further timelock later |
+  | `max_chain_lag` | 52 h | an attestation's tip trails by its challenge window (48 h), a relay and the timestamps' median |
+  | `timelock` (the form's "Market timelock") | 240 h (the program's default; the zxmr_module wizard starts from the network's own values, below; the field is editable and a market keeps what it was opened with) | curator changes; one that is due expires, unexecuted, one further timelock later |
   | `max_spend_fee`, `min_amount` | 0.01 XMR, 0.001 XMR | reserve spends, dust |
 
-  What the zxmr_module wizard starts each field with depends on the app's network. These are only
-  the form's starting values, so that a market can be tried in a sitting on a test network: the
-  program's defaults above are unchanged (the mainnet column is exactly them), every field stays
-  editable, and each column passes `validate_for` against an attestation of that network (a fork
-  bound of 100 blocks and 21,600 blocks of retention on the devnet's regtest, the fixture's 60 and
-  20,000 for testnet; 2-minute blocks). A time under an hour is typed in minutes, from an hour in
-  hours, and from a day in days where the field is in days; what is typed is read in the unit shown.
+  What the zxmr_module wizard starts each field with depends on the app's network: the columns of
+  docs/timing.md's table. Testnet and stagenet are mainnet divided by 100 where a time scales
+  (Monero's blocks stay 2 minutes, so confirmations are a small fixed count); regtest uses the same
+  formulas with floors, for a devnet whose attestation has a 5-minute challenge window and a
+  1-minute response window. These are only the form's starting values, so that a market can be
+  tried in a sitting on a test network: every field stays editable, the mainnet column is exactly
+  the program's defaults (`MarketParams::with_defaults`) and the regtest one is
+  `MarketParams::with_regtest_defaults`. Each column passes `validate_for` against an attestation
+  of that network and the challenge window it assumes (a fork bound of 120 blocks on mainnet and
+  30 on a test network or regtest; 21,600 blocks of retention; 2-minute blocks). A time under an
+  hour is typed in minutes, from an hour in hours (where the hours are exact to a tenth), and from
+  a day in days where the field is in days; what is typed is read in the unit shown.
 
   | Field | mainnet | testnet, stagenet | regtest |
   |---|---|---|---|
-  | `min_confirmations` | 30 | 10 | 3 |
-  | `deposit_period`, `key_image_period`, `redemption_period`, `justification_period`, `handover_period` | 24 h | 2 h | 30 min |
-  | `payment_grace` | 6 h | 1 h | 10 min |
-  | `removal_notice` | 96 h | 2 h | 15 min |
-  | `max_price_age` | 1 h | 1 h | 1 h |
-  | `max_chain_lag` | 2 h | 1 h | 15 min |
-  | `liquidation_delay` | 1 h | 30 min | 5 min |
-  | `timelock` | 72 h | 10 min | 10 min |
+  | `min_confirmations` | 60 | 3 | 3 |
+  | `deposit_period` | 24 h | 14.4 min | 10 min |
+  | `key_image_period`, `justification_period`, `handover_period` | 48 h | 28.8 min | 5 min |
+  | `redemption_period` | 120 h | 100 min | 24 min |
+  | `payment_grace` | 120 h | 90 min | 24 min |
+  | `removal_notice` | 336 h | 258 min | 58 min |
+  | `max_price_age`, `liquidation_delay` | 1 h | 5 min | 5 min |
+  | `max_chain_lag` | 52 h | 50 min | 12 min |
+  | `timelock` | 240 h | 3 h | 45 min |
+  | `redemptions_per_period` | 2,500 | 30 | 15 |
 
   The wizard opens a market with no exposure cap: the cap is a property of the attestation's
   security, which other markets relying on it could use up, so it is left to the attestation.
 
   Parameters must also suit the market's source (`validate_for`, at
-  `open_market` and on every change): `min_confirmations` below its fork bound
-  (`ConfirmationsPastForkDepth`), and the longest period that needs Monero
-  evidence (`deposit_period + payment_grace`, `redemption_period`,
-  `justification_period`, `handover_period`, `removal_notice`) plus about two
-  days (`EVIDENCE_MARGIN_BLOCKS`) within the source's header retention, about
-  30 days (`PeriodsOutlastEvidence`).
+  `open_market` and on every change):
+  * `min_confirmations` below its fork bound (`ConfirmationsPastForkDepth`);
+  * if it checks proofs of work by fraud proofs, `max_chain_lag` at least its challenge window plus
+    2 Monero blocks (`ChainLagUnderWindow`): its tip trails by the window even when relayed at
+    once, and a lag under it would leave every deadline that waits for Monero refused for good;
+  * `redemption_period` and `payment_grace` at least `min_confirmations + 1` blocks plus
+    `max_chain_lag`, the confirmations, the lag allowed and a proof (`PeriodUnderEvidence`);
+  * `timelock` and `removal_notice` at least `redemption_period + justification_period`
+    (`TimelockUnderExit`, `RemovalNoticeUnderExit`): a holder can leave before a change applies;
+  * the longest period that needs Monero evidence (`deposit_period + payment_grace`,
+    `redemption_period`, `justification_period`, `handover_period`, `removal_notice`) plus about two
+    days (`EVIDENCE_MARGIN_BLOCKS`) within the source's header retention, about 30 days
+    (`PeriodsOutlastEvidence`).
 * **Price:** each collateral listing names a feed of XMR in that token, by
   account and owning program, which follows LEZ's oracle standard
   (lez-programs' `twap_oracle_core`: `OraclePrice`, `ReadPrice`, `PriceReply`);
