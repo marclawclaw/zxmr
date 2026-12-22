@@ -16,8 +16,9 @@ use std::collections::BTreeMap;
 use monero_lightclient::wide::mul_div;
 use serde_json::{json, Map, Value};
 
+use super::attestations::{self, Att, Mode, Relayed};
 use super::fmt;
-use super::model::{Env, TokenMeta};
+use super::model::{Env, Records, TokenMeta};
 use super::params;
 use super::plans::{self, DraftCollateral, OpenDraft};
 
@@ -180,6 +181,12 @@ struct Row {
 struct Draft {
     rows: Vec<Row>,
     stake_id: u64,
+    /// The attestation as the draft holds it (`att`): which known one is picked, or what was typed.
+    att: Att,
+    /// How the section shows it (set from what is known: [`build`]).
+    att_mode: Mode,
+    /// The attestation as chosen: its program (hex), image id and Monero network; what was typed when
+    /// that is what is chosen (and is not yet an address).
     program: String,
     image: String,
     network: String,
@@ -225,6 +232,8 @@ impl Draft {
         Draft {
             rows,
             stake_id: d["stakeId"].as_u64().unwrap_or(0),
+            att: Att::from_json(&d["att"]),
+            att_mode: Mode::Paste,
             program: text_of(&d["att"]["program"]),
             image: text_of(&d["att"]["image"]),
             network: text_of(&d["att"]["network"]),
@@ -366,26 +375,46 @@ fn step1(d: &Draft, ts: &[TokenState], env: &Env) -> Vec<Problem> {
             Some(_) => {}
         }
     }
-    if !is_hex64(&d.program) {
-        out.push(Problem::new(
-            "attProgram",
-            "attestation program",
-            "The attestation program is an account of 64 hexadecimal digits.",
-        ));
-    } else if !is_hex64(&d.image) {
-        out.push(Problem::new(
-            "attImage",
-            "attestation image id",
-            "The attestation's image id is 64 hexadecimal digits.",
-        ));
-    } else if !NETWORKS.contains(&d.network.trim()) {
-        out.push(Problem::new(
-            "attNetwork",
-            "Monero address format",
-            "The Monero address format is Mainnet, Stagenet or Testnet (a regtest chain uses Mainnet's).",
+    out.extend(att_problem(d));
+    out
+}
+
+/// What keeps the attestation from being the market's: nothing chosen, or one that lacks what the
+/// market records. In the paste fields each is marked on its own field; for a known one, under the list.
+fn att_problem(d: &Draft) -> Option<Problem> {
+    let pasted = d.att_mode == Mode::Paste;
+    let field = |own: &'static str| if pasted { own } else { "attPick" };
+    if d.program.is_empty() && !pasted {
+        return Some(Problem::new(
+            "attPick",
+            "the attestation the market trusts",
+            "Choose the attestation the market trusts: it names it for life.",
         ));
     }
-    out
+    if !is_hex64(&d.program) {
+        return Some(Problem::new(
+            "attProgram",
+            "attestation address",
+            "An attestation's address is about 44 letters and digits (base58); 64 hexadecimal digits work too.",
+        ));
+    }
+    if !is_hex64(&d.image) {
+        let message = if pasted {
+            "The attestation's image id is 64 hexadecimal digits."
+        } else {
+            "Its image id is not known yet: your node has not read the program. Choose another attestation, or use another one and give its image id."
+        };
+        return Some(Problem::new(field("attImage"), "attestation image id", message));
+    }
+    if !NETWORKS.contains(&d.network.trim()) {
+        let message = if pasted {
+            "The Monero address format is Mainnet, Stagenet or Testnet (a regtest chain uses Mainnet's)."
+        } else {
+            "Its Monero address format is not known yet. Use another attestation and give it."
+        };
+        return Some(Problem::new(field("attNetwork"), "Monero address format", message));
+    }
+    None
 }
 
 /// What a row's feed check is wanted for: the feed names the row's token, and
@@ -771,15 +800,20 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///                          "secure": "150", "liq": "120",
 ///                          "min": "1000" } ],  // the least collateral of a vault, in the token's units
 ///              "stakeId": 1,                       // the row that holds the stake
-///              "att": { "program", "image", "network" },  // the attestation as chosen
-///                                                         // (Settings' unless another is typed)
+///              "att": { "pick", "other", "program", "image", "network" },  // the attestation: `pick` the key
+///                       // of a known one (`attestations.known`), or `other` and the program (base58 or 64 hex
+///                       // digits), image id and Monero network typed; nothing is chosen for the person unless
+///                       // exactly one is known
 ///              "params": { "<key>": "<text>" }, "stake": "", "cap": "" },
 ///   "balance": null | "<raw units>",   // what the account holds of the stake token, if read
+///   "relayed": null | { "program", "image", "network", "check": <programCheck> | null,
+///                       "source": { "max_fork_depth", "retention", "block_time" } | null },
+///                       // the attestation this node's relayer pushes headers to (monero_attestation_module's config)
 ///   "choice": null | <attestation_choice's answer>,
 ///   "plan": false | true }
 /// ```
 ///
-/// `env` is as the other calls take it (`now, names, meta, oracle`); `request.source` (`{ max_fork_depth, retention, block_time }` or null) is what the attestation lets the parameters be;
+/// `env` is as the other calls take it (`now, names, meta, oracle`); `request.relayed.source` is what the attestation lets the parameters be, when the one chosen is the relayed one;
 /// the tokens of the draft's collaterals are named over `env.meta`. (A
 /// `checkKey` on a row is not read: the key is computed here, see
 /// `checkWanted`.)
@@ -796,6 +830,10 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///   "feedOptions": { "<row id>": { "none": false, "options": [ { "account", "label": "XMR / USDL · c8bc…5413" } ] } },
 ///                    // what the row's feed box lists: the feeds of XMR in its token, and the feed chosen if it
 ///                    // is none of them; `none`: the token is chosen and no feed prices XMR in it
+///   "attestations": { "mode": "paste" | "one" | "pick", "known": [ { key, program, address (base58), short, image,
+///                       imageShort, network, relayed, relayedText, markets, usedBy, build, buildText } ],
+///                     "selected": key | "", "back", "pasted": base58 of what was typed, "effective": null |
+///                     { program (hex), address, short, image, network, relayed } },  // curate/attestations.rs
 ///   "capPiconero": "" | "200000000000",   // the exposure cap, as attestation_choice takes it
 ///   "checkWanted": { "<row id>": { "key", "feed", "token" } },  // rows whose feed must be
 ///                    // checked now (feed_check(feed, token) -> the row's `check` with this key)
@@ -817,16 +855,22 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///
 /// `plan` is given only when `request.plan` is true, `choice` is given and the
 /// three steps have no problems.
-pub fn build(request: &Value, env: &Env) -> Result<Value, String> {
-    let d = Draft::from_json(&request["draft"]);
+pub fn build(request: &Value, env: &Env, records: &Records) -> Result<Value, String> {
+    let mut d = Draft::from_json(&request["draft"]);
     if d.rows.is_empty() {
         return Err("the draft lists no collateral".into());
     }
     let ts = d.tokens();
     let mut env = merged_env(&ts, env);
-    // The attestation's facts the parameters are checked against are part of the question.
-    if let Ok(source) = serde_json::from_value::<super::model::SourceHint>(request["source"].clone()) {
-        env.source = Some(source);
+    // The attestations that exist (the markets' and the one this node relays for), and the one the draft names.
+    let relayed = Relayed::from_json(&request["relayed"]);
+    let section = attestations::resolve(&d.att, attestations::known(records, relayed.as_ref()), relayed.as_ref());
+    d.att_mode = section.mode;
+    let chosen = section.effective.clone().unwrap_or_default();
+    (d.program, d.image, d.network) = (chosen.program, chosen.image, chosen.network);
+    // What the attestation lets the parameters be is known of the one this node reads.
+    if let (Some(r), true) = (&relayed, chosen.relayed) {
+        env.source = r.source;
     }
     let stake_meta = ts.get(d.stake_row()).and_then(|t| t.meta.clone());
     let problems = [step1(&d, &ts, &env), step2(&d, &ts, &env), step3(&d, stake_meta.as_ref())];
@@ -947,6 +991,7 @@ pub fn build(request: &Value, env: &Env) -> Result<Value, String> {
         "tokens": tokens,
         "feedLines": feed_lines,
         "feedOptions": feed_opts,
+        "attestations": section.to_json(&d.att),
         "capPiconero": cap_pico.map(|c| c.to_string()).unwrap_or_default(),
         "checkWanted": wanted,
         "stakeSymbol": stake_symbol,
@@ -1203,10 +1248,10 @@ mod tests {
         let d = draft_of(vec![blank]);
         assert_eq!(feed_options(&d.rows[0], &d.tokens()[0], &e)["none"], false);
         // Through the answer, by row id.
-        let a = build(&request(vec![row(1, NATIVE_FEED)], "1", ""), &e).unwrap();
+        let a = build(&request(vec![row(1, NATIVE_FEED)], "1", ""), &e, &Records::default()).unwrap();
         assert!(a["feedOptions"]["1"]["options"].as_array().unwrap().iter().any(|o| o["account"] == NATIVE_FEED));
         assert_eq!(a["capPiconero"], "");
-        let a = build(&request(vec![row(1, NATIVE_FEED)], "1", "2"), &e).unwrap();
+        let a = build(&request(vec![row(1, NATIVE_FEED)], "1", "2"), &e, &Records::default()).unwrap();
         assert_eq!(a["capPiconero"], "2000000000000");
     }
 
@@ -1281,7 +1326,7 @@ mod tests {
     fn the_whole_answer_for_the_native_collateral() {
         let e = env();
         let mut req = request(vec![checked(NATIVE_FEED, "native")], "412", "2");
-        let a = build(&req, &e).unwrap();
+        let a = build(&req, &e, &Records::default()).unwrap();
         for s in a["steps"].as_array().unwrap() {
             assert_eq!(s["problems"], json!([]), "{s}");
             assert_eq!(s["reason"], "");
@@ -1309,11 +1354,11 @@ mod tests {
         assert_eq!(a["plan"], Value::Null);
         // The balance of the account.
         req["balance"] = "40000".into();
-        let a = build(&req, &e).unwrap();
+        let a = build(&req, &e, &Records::default()).unwrap();
         assert_eq!(a["stakeBalanceText"], "Your balance: 0.00004 LGO. That is more than you hold.");
         assert_eq!(a["stakeOverBalance"], true);
         req["balance"] = "500000000000".into();
-        let a = build(&req, &e).unwrap();
+        let a = build(&req, &e, &Records::default()).unwrap();
         assert_eq!(a["stakeBalanceText"], "Your balance: 500.00 LGO.");
         assert_eq!(a["stakeOverBalance"], false);
     }
@@ -1322,7 +1367,7 @@ mod tests {
     fn the_reasons_before_going_on() {
         let e = env();
         let req = request(vec![row(1, "")], "", "lots");
-        let a = build(&req, &e).unwrap();
+        let a = build(&req, &e, &Records::default()).unwrap();
         assert_eq!(a["steps"][0]["reason"], "Needed before going on: price feed for collateral 1.");
         assert_eq!(a["steps"][1]["problems"], json!([]));
         assert_eq!(a["steps"][2]["reason"], "Needed before going on: stake; attestation exposure cap.");
@@ -1331,7 +1376,7 @@ mod tests {
         let mut req = request(vec![row(1, "")], "", "");
         req["draft"]["rows"][0]["secure"] = "100".into();
         req["draft"]["params"]["timelock"] = "soon".into();
-        let a = build(&req, &e).unwrap();
+        let a = build(&req, &e, &Records::default()).unwrap();
         let reason = a["steps"][1]["reason"].as_str().unwrap();
         assert!(reason.contains("secure ratio of collateral 1 at least its liquidation ratio"), "{reason}");
         assert!(reason.contains("timelock"), "{reason}");
@@ -1347,7 +1392,7 @@ mod tests {
             "check": { "key": format!("{USDL_FEED}|{USDL}"), "ok": true }, "secure": "150", "liq": "120", "min": "1000" });
         let mut req = request(vec![checked(NATIVE_FEED, "native"), second], "165800000", "2");
         req["draft"]["stakeId"] = 2.into();
-        let a = build(&req, &e).unwrap();
+        let a = build(&req, &e, &Records::default()).unwrap();
         for s in a["steps"].as_array().unwrap() {
             assert_eq!(s["problems"], json!([]), "{s}");
         }
@@ -1365,7 +1410,7 @@ mod tests {
         f["calls"]["oracle_status"]["feeds"][1]["price"] = Value::Null;
         let e = env_of(&f);
         let req = request(vec![checked(NATIVE_FEED, "native")], "412", "2");
-        let a = build(&req, &e).unwrap();
+        let a = build(&req, &e, &Records::default()).unwrap();
         assert_eq!(a["stakeAsXmr"], "No price yet on the stake token's feed: it cannot be shown in XMR.");
         assert_eq!(a["capAsStake"], "No price yet on the stake token's feed: it cannot be shown in LGO.");
         assert_eq!(a["stakeCovers"], "");
@@ -1378,14 +1423,14 @@ mod tests {
         let mut req = request(vec![checked(NATIVE_FEED, "native")], "412", "2");
         req["plan"] = true.into();
         // No attestation choice yet: no plan.
-        assert_eq!(build(&req, &e).unwrap()["plan"], Value::Null);
+        assert_eq!(build(&req, &e, &Records::default()).unwrap()["plan"], Value::Null);
         req["choice"] = json!({ "program": "aa".repeat(32), "config": "cc".repeat(32), "image_id": "bb".repeat(32), "exposure_cap": 2_000_000_000_000u64 });
-        let a = build(&req, &e).unwrap();
+        let a = build(&req, &e, &Records::default()).unwrap();
         assert_eq!(a["plan"]["title"], "Open a market");
         assert_eq!(a["plan"]["createToken"], true);
         // A step with a problem: no plan.
         req["draft"]["stake"] = "".into();
-        assert_eq!(build(&req, &e).unwrap()["plan"], Value::Null);
+        assert_eq!(build(&req, &e, &Records::default()).unwrap()["plan"], Value::Null);
     }
 
     /// The wizard on `network`: the texts the form starts with, the answer for
@@ -1398,7 +1443,7 @@ mod tests {
         req["draft"]["params"] = json!(texts);
         req["plan"] = true.into();
         req["choice"] = json!({ "program": "aa".repeat(32), "config": "cc".repeat(32), "image_id": "bb".repeat(32), "exposure_cap": 2_000_000_000_000u64 });
-        let a = build(&req, &e).unwrap();
+        let a = build(&req, &e, &Records::default()).unwrap();
         let instruction: Value = serde_json::from_str(a["plan"]["instruction"].as_str().expect("a plan")).unwrap();
         (json!(texts["timelock"]), a, instruction)
     }
@@ -1447,6 +1492,108 @@ mod tests {
         let e = env();
         let mut req = request(vec![row(1, "")], "", "");
         req["draft"]["params"]["timelock"] = "soon".into();
-        assert_eq!(build(&req, &e).unwrap()["timelockNote"], "");
+        assert_eq!(build(&req, &e, &Records::default()).unwrap()["timelockNote"], "");
+    }
+
+    // The attestation section: what exists, and what the draft comes to.
+
+    fn att_request(att: Value, relayed: Value) -> Value {
+        let mut req = request(vec![checked(NATIVE_FEED, "native")], "412", "2");
+        req["draft"]["att"] = att;
+        req["relayed"] = relayed;
+        req
+    }
+
+    fn demo_records() -> Records {
+        Records::from_json(&fixture()["calls"]["records"]).unwrap()
+    }
+
+    fn relayed_json(program: &str) -> Value {
+        json!({ "program": program, "image": "", "network": "", "check": null,
+                "source": { "max_fork_depth": 60, "retention": 1, "block_time": 1 } })
+    }
+
+    #[test]
+    fn the_only_known_attestation_is_the_choice_with_nothing_picked() {
+        let e = env();
+        let a = build(&att_request(json!({}), Value::Null), &e, &demo_records()).unwrap();
+        let att = &a["attestations"];
+        assert_eq!(att["mode"], "one");
+        assert_eq!(att["known"].as_array().unwrap().len(), 1);
+        assert_eq!(att["selected"], att["known"][0]["key"]);
+        assert_eq!(att["effective"]["image"], att["known"][0]["image"]);
+        assert!(a["steps"][0]["problems"].as_array().unwrap().is_empty());
+        assert_eq!(att["known"][0]["usedBy"], "Named by markets 1, 5, 6 and 8.");
+    }
+
+    #[test]
+    fn several_known_attestations_leave_the_choice_to_the_person() {
+        let e = env();
+        let mut recs = demo_records();
+        recs.markets[1].source.program = "ee".repeat(32);
+        let a = build(&att_request(json!({}), Value::Null), &e, &recs).unwrap();
+        assert_eq!(a["attestations"]["mode"], "pick");
+        assert_eq!(a["attestations"]["selected"], "");
+        let p = &a["steps"][0]["problems"][0];
+        assert_eq!(p["field"], "attPick");
+        assert_eq!(a["steps"][0]["reason"], "Needed before going on: the attestation the market trusts.");
+        let key = a["attestations"]["known"][1]["key"].clone();
+        let a = build(&att_request(json!({ "pick": key }), Value::Null), &e, &recs).unwrap();
+        assert_eq!(a["attestations"]["effective"]["program"], "ee".repeat(32));
+        assert!(a["steps"][0]["problems"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn with_none_known_the_attestation_is_pasted_as_base58_or_hex() {
+        let e = env();
+        let none = Records::default();
+        let empty = att_request(json!({ "program": "", "image": "", "network": "" }), Value::Null);
+        let a = build(&empty, &e, &none).unwrap();
+        assert_eq!(a["attestations"]["mode"], "paste");
+        assert_eq!(a["steps"][0]["problems"][0]["field"], "attProgram");
+        let id: [u8; 32] = [0xaa; 32];
+        let b58 = crate::address::encode(&id);
+        let typed = json!({ "program": b58, "image": "bb".repeat(32), "network": "Mainnet" });
+        let a = build(&att_request(typed, Value::Null), &e, &none).unwrap();
+        assert!(a["steps"][0]["problems"].as_array().unwrap().is_empty());
+        assert_eq!(a["attestations"]["effective"]["program"], "aa".repeat(32));
+        assert_eq!(a["attestations"]["pasted"], b58);
+        // Pasting on top of a known one: the fields are what counts.
+        let typed = json!({ "other": true, "program": "ab".repeat(32), "image": "", "network": "Mainnet" });
+        let a = build(&att_request(typed, Value::Null), &e, &demo_records()).unwrap();
+        assert_eq!(a["attestations"]["mode"], "paste");
+        assert_eq!(a["attestations"]["back"], true);
+        assert_eq!(a["steps"][0]["problems"][0]["field"], "attImage");
+    }
+
+    #[test]
+    fn what_the_attestation_lets_the_parameters_be_is_known_of_the_relayed_one_only() {
+        let e = env();
+        let recs = demo_records();
+        let program = recs.markets[0].source.program.clone();
+        let relayed = relayed_json(&program);
+        let a = build(&att_request(json!({}), relayed.clone()), &e, &recs).unwrap();
+        assert_eq!(a["attestations"]["known"].as_array().unwrap().len(), 1);
+        assert_eq!(a["attestations"]["effective"]["relayed"], true);
+        // Another attestation chosen: this node's facts are not its.
+        let other = att_request(
+            json!({ "other": true, "program": "ee".repeat(32), "image": "bb".repeat(32), "network": "Mainnet" }),
+            relayed,
+        );
+        let b = build(&other, &e, &recs).unwrap();
+        assert_eq!(b["attestations"]["effective"]["relayed"], false);
+        // The relayed one's tiny retention makes the parameters unacceptable; the other's are not checked against it.
+        assert!(!a["steps"][1]["problems"].as_array().unwrap().is_empty());
+        assert!(b["steps"][1]["problems"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_known_attestation_without_an_image_id_is_marked_under_the_list() {
+        let e = env();
+        let a = build(&att_request(json!({}), relayed_json(&"cd".repeat(32))), &e, &Records::default()).unwrap();
+        assert_eq!(a["attestations"]["mode"], "one");
+        let p = &a["steps"][0]["problems"][0];
+        assert_eq!(p["field"], "attPick");
+        assert!(p["message"].as_str().unwrap().starts_with("Its image id is not known yet"));
     }
 }

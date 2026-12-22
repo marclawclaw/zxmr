@@ -13,7 +13,7 @@ rust-version = "1.88"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-# Accounts are said in base58, as the LEZ App shows them (account_short).
+# Accounts are said in base58, as the LEZ App shows them, the Bitcoin alphabet (address.rs).
 bs58 = "0.5"
 # The bridge library, pinned. The builder copies only this crate, so a path
 # dependency on ../../crates would not resolve in the Nix build. The Monero

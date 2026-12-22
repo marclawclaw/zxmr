@@ -226,7 +226,9 @@ their strings on the configured network. `u64`s stay numbers.
   `curate_plan(action, market, args, env)` (a curator's instruction from the
   text typed, with its title, summary, effect and caveats, or why not and which
   field) and `curate_wizard(request, env)` (the Open a market wizard's checks,
-  conversions and plan). They read the records the module last read (kept until a
+  conversions and plan, with the attestations that exist: those the markets name and the one this
+  node relays for, each by its base58 LEZ address, `curate/attestations.rs`; `address_of(text, env)`
+  is `address.rs`'s base58 or hex). They read the records the module last read (kept until a
   `submit`), compute with exact integers (`u64`/`u128`, the program's own
   collateral rule) and send nothing; `env` is what only the client knows
   (`now`, names, token metadata, the feeds). `ui/README.md` has the shapes;

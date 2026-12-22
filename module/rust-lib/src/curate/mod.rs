@@ -35,6 +35,7 @@ use zxmr_core::Instruction;
 
 use crate::view as records_view;
 
+pub mod attestations;
 pub mod changes;
 pub mod duties;
 pub mod fmt;
@@ -226,6 +227,6 @@ pub fn meta(test: bool) -> Value {
 
 /// The answer of `curate_wizard`: a draft's problems step by step, what it
 /// comes to in words and, once asked, the plan that opens the market.
-pub fn wizard(request: &Value, env: &Env) -> Result<Value, String> {
-    wizard::build(request, env)
+pub fn wizard(request: &Value, env: &Env, records: &Records) -> Result<Value, String> {
+    wizard::build(request, env, records)
 }

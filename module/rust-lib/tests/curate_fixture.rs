@@ -79,10 +79,17 @@ fn answers() -> Value {
 
     let mut wizards = Map::new();
     for q in questions("curate_wizard") {
-        let a = curate::wizard(&q[0], &env).unwrap_or_else(|e| json!({ "$error": e }));
+        let a = curate::wizard(&q[0], &env, &records).unwrap_or_else(|e| json!({ "$error": e }));
         wizards.insert(canonical(&q), a);
     }
     out.insert("curate_wizard".into(), wizards.into());
+
+    // The text of an id (address_of): Settings' attestation, as typed or as stored.
+    let mut addresses = Map::new();
+    for q in questions("address_of") {
+        addresses.insert(canonical(&q), zxmr_module::address::answer(q[0].as_str().expect("a text")));
+    }
+    out.insert("address_of".into(), addresses.into());
 
     // The Operate pages' question (operate_view): the request names the account.
     let mut operates = Map::new();

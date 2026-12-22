@@ -719,7 +719,7 @@ QtObject {
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
         if (method === "role_accounts" || method === "account_change" || method === "choose_account") return roleFixtureReply(method, args)
-        if (method.indexOf("curate_") === 0 || method === "operate_view" || method === "use_view") return curateFixtureReply(method, args)
+        if (method.indexOf("curate_") === 0 || method === "operate_view" || method === "use_view" || method === "address_of") return curateFixtureReply(method, args)
         if (method.indexOf("headers_") === 0) return headersFixtureReply(method, args)
         const calls = fixture.calls || {}
         // A job a fixture scripts (`calls.jobs[method]`, the replies job_status gives in turn).

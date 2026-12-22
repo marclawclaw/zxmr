@@ -39,7 +39,9 @@ Page {
         networkIndex = Math.max(0, networks.indexOf(c.network || "regtest"))
         programId.text = c.programId || ""
         stateAccount.text = c.stateAccount || ""
-        attestation.text = client.attestationProgram
+        // The stored program is hex: shown as its address as soon as the module has said it.
+        loadedAttestation = client.attestationProgram
+        attestation.text = loadedAttestation
         zxmrImage.text = c.expectedImageId || ""
         attestationImage.text = client.attestationConfig.expectedImageId || ""
     }
@@ -75,11 +77,44 @@ Page {
 
     function isNodeUrl(s) { return /^https?:\/\/[^\s\/]+(:[0-9]+)?\/?$/.test(s.trim()) }
 
+    // The attestation this node relays for, as a LEZ address (base58) or, from an older config, 64 hex digits:
+    // the module reads what was typed (address_of) and answers the id and its address.
+    property string loadedAttestation: ""
+    readonly property string attText: attestation.text.trim()
+    CurateQuery {
+        id: attAnswer
+        client: page.client
+        request: page.attText === "" ? null : { method: "address_of", args: [page.attText] }
+    }
+    // What the module said of this very text; none while it is being asked.
+    readonly property var attParsed: attAnswer.result && attAnswer.result.text === attText ? attAnswer.result : null
+    // The stored value, untouched, stands as it is: nothing is asked for it to be saved again.
+    readonly property bool attUnchanged: attText === loadedAttestation
+    readonly property bool attValid: attText === "" || attUnchanged || (attParsed !== null && attParsed.ok === true)
+    readonly property string attHex: attText === "" ? ""
+        : attUnchanged ? Z.hex(client.attestationProgram || "")
+        : attParsed !== null && attParsed.ok === true ? attParsed.hex : ""
+    // The stored one is shown as an address once the module has said it, if it was not changed by then.
+    function showStoredAddress() {
+        const r = attParsed
+        if (r && r.ok && loadedAttestation !== "" && attText === loadedAttestation && r.address !== attText) {
+            loadedAttestation = r.address
+            attestation.text = r.address
+        }
+    }
+    // Later, not from inside the binding that read the answer.
+    Connections {
+        target: attAnswer
+        function onResultChanged() { Qt.callLater(page.showStoredAddress) }
+    }
+
+    readonly property string attestationHelp: qsTr("The attestation your node pushes Monero's headers to and watches, which Relay shows. It is not what every market uses: each market names its own, and you choose one when you open a market. Optional; other apps on this node share it. A LEZ address (base58); 64 hexadecimal digits are accepted too.")
+
     function isHex32(s) { return /^(0x)?[0-9a-fA-F]{64}$/.test(s.trim()) }
 
     // What the form holds against what is saved.
     readonly property bool valid: (programId.text.trim() === "" || isHex32(programId.text))
-                                  && (attestation.text.trim() === "" || isHex32(attestation.text))
+                                  && attValid
                                   && (zxmrImage.text === "" || isHex32(zxmrImage.text))
                                   && (attestationImage.text === "" || isHex32(attestationImage.text))
     readonly property bool changed: {
@@ -87,13 +122,13 @@ Page {
         return networks[networkIndex] !== (c.network || "regtest")
             || Z.hex(programId.text.trim()) !== Z.hex(c.programId || "")
             || Z.hex(stateAccount.text.trim()) !== Z.hex(c.stateAccount || "")
-            || Z.hex(attestation.text.trim()) !== Z.hex(client.attestationProgram || "")
+            || attHex !== Z.hex(client.attestationProgram || "")
             || Z.hex(zxmrImage.text.trim()) !== Z.hex(c.expectedImageId || "")
             || Z.hex(attestationImage.text.trim()) !== Z.hex(client.attestationConfig.expectedImageId || "")
     }
     // Why Save is greyed out: nothing to save, or something that cannot be saved.
     readonly property string saveReason: saving ? qsTr("Saving…")
-        : !valid ? qsTr("An id is 64 hexadecimal digits: check the ones marked below.")
+        : !valid ? qsTr("Check the ids marked below: an address is letters and digits, a build id is 64 hexadecimal digits.")
         : !changed && client.configured ? qsTr("Nothing has changed.") : ""
 
     function save() {
@@ -106,7 +141,7 @@ Page {
             // The old single account, kept as it is stored (no role acts as it: each chooses its own); none is the all-zero account.
             account: Z.hex(page.client.config.account || "") || page.client.noAccount,
             expectedImageId: Z.hex(zxmrImage.text.trim())
-        }, Z.hex(attestation.text.trim()), function (err) {
+        }, attHex, function (err) {
             page.saving = false
             if (err) page.saveError = err
             else page.done()
@@ -204,9 +239,9 @@ Page {
                 LogosTextField { id: programId; objectName: "programIdField"; placeholderText: "ab12…" }
             }
             LogosFormField {
-                label: qsTr("Attestation program")
-                help: qsTr("The program that keeps Monero's chain on LEZ, which Relay shows. Optional; other apps that read Monero through it share it.")
-                error: attestation.text !== "" && !page.isHex32(attestation.text) ? qsTr("64 hexadecimal digits") : ""
+                label: qsTr("Attestation your node relays for")
+                help: page.attestationHelp
+                error: !page.attUnchanged && page.attParsed !== null && !page.attParsed.ok ? qsTr("Not an address: a LEZ address (base58, as the LEZ App shows it), or 64 hexadecimal digits") : ""
                 LogosTextField { id: attestation; objectName: "attestationField" }
             }
         }

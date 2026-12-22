@@ -156,6 +156,9 @@ QList<Method> curateCalls()
         {kZxmr, QStringLiteral("curate_view"), {A::Count, A::Text}},
         {kZxmr, QStringLiteral("curate_plan"), {A::Text, A::Count, A::Text, A::Text}},
         {kZxmr, QStringLiteral("curate_wizard"), {A::Text, A::Text}},
+        // The id a text names (address.rs): LEZ's base58 text of an account or program id, or 64 hex digits.
+        // A pure function of the text; the context argument is not read.
+        {kZxmr, QStringLiteral("address_of"), {A::Text, A::Text}},
     };
 }
 

@@ -1031,9 +1031,18 @@ impl<B: Backends> Service<B> {
     pub fn curate_wizard(&self, request_json: String, env_json: String) -> String {
         let run = || -> Result<Value> {
             let request: Value = serde_json::from_str(&request_json).map_err(|e| format!("request: {e}"))?;
-            curate::wizard(&request, &self.env_as(&env_json, Role::Curator)?)
+            let env = self.env_as(&env_json, Role::Curator)?;
+            // The attestations the markets name are read from the records the module last read; none
+            // yet (no bridge set up) is none known.
+            let records = self.curate_records().unwrap_or_default();
+            curate::wizard(&request, &env, &records)
         };
         reply_value(run())
+    }
+
+    /// The id a text names: `{ text, ok, hex, address, short, error }` ([`crate::address::answer`]).
+    pub fn address_of(&self, text: String, _env_json: String) -> String {
+        ok(crate::address::answer(&text))
     }
 
     // -- the operator's logic -----------------------------------------------------

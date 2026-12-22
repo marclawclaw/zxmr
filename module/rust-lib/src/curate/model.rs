@@ -56,6 +56,12 @@ fn hex_lower<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 /// What a market's attestation lets its parameters be checked against.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Source {
+    /// The attestation program's account (hex): the market names it for life.
+    #[serde(default, deserialize_with = "hex_lower")]
+    pub program: String,
+    /// Its image id as the curator published it (hex).
+    #[serde(default, deserialize_with = "hex_lower")]
+    pub image_id: String,
     #[serde(default)]
     pub network: String,
     pub max_fork_depth: u64,

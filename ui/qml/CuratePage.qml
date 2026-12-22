@@ -35,8 +35,7 @@ Page {
         : qsTr("Only the market's curator, %1, can do this. This account is %2.").arg(client.nameOf(market.curator)).arg(client.nameOf(client.curatorAccount))
     // Why a market cannot be opened now, or "".
     readonly property string openReason: !client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.")
-        : !client.hasRole("curator") ? client.roleReason("curator")
-        : client.attestationProgram === "" ? qsTr("Set the attestation program in Settings first: a market trusts one.") : ""
+        : !client.hasRole("curator") ? client.roleReason("curator") : ""
     // The market as a page names it: "zXMR-EMB (market 1)".
     readonly property string marketName: market ? qsTr("%1 (market %2)").arg(client.symbolOf(market.id)).arg(market.id) : ""
     // This account curates no market and has not asked to look at another's (CurateView).

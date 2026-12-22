@@ -274,6 +274,12 @@ private slots:
         QCOMPARE(plan.args.at(0).toString(), QStringLiteral("param"));
         const Call wizard = read(kZxmr, QStringLiteral("curate_wizard"), QStringLiteral("[\"{\\\"draft\\\":{}}\", \"{}\"]"));
         QVERIFY2(wizard.error.isEmpty(), qPrintable(wizard.error));
+        // The text of an id (address_of) is a pure read of a text; the context goes with it, unread.
+        const Call address = read(kZxmr, QStringLiteral("address_of"), QStringLiteral("[\"11111111111111111111111111111111\", \"{}\"]"));
+        QVERIFY2(address.error.isEmpty(), qPrintable(address.error));
+        QCOMPARE(address.args.size(), 2);
+        QVERIFY(!read(kZxmr, QStringLiteral("address_of"), QStringLiteral("[\"1\"]")).error.isEmpty());
+        QVERIFY(!read(kAtt, QStringLiteral("address_of"), QStringLiteral("[\"1\", \"{}\"]")).error.isEmpty());
         // Every curate call is the module's, and none of them sends.
         int n = 0;
         for (const Method &m : allowed())

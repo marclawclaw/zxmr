@@ -51,13 +51,22 @@ LogosDialog {
     readonly property var meta: client.curateMeta || ({})
     readonly property var attestation: client.attestation
     readonly property var attCheck: client.attestationCheck
-    // The attestation of Settings, as the form would take it.
-    readonly property var settingsAtt: ({
+    // The attestation this node's relayer pushes headers to and watches (monero_attestation_module's config),
+    // as the module is told of it: it is one of the attestations the wizard lists, and the one whose chain
+    // facts are known here. It is not what every market uses.
+    readonly property var relayed: client.attestationProgram === "" ? null : ({
         program: client.attestationProgram,
         image: attCheck && attCheck.imageId ? attCheck.imageId : "",
-        network: attestation && attestation.chain ? attestation.chain.network : "" })
+        network: attestation && attestation.chain ? attestation.chain.network : "",
+        check: attCheck || null,
+        source: attestation && attestation.chain && attestation.config
+            ? { max_fork_depth: attestation.chain.max_fork_depth, retention: attestation.config.retention, block_time: 120 * Z.num(attestation.config.second) }
+            : null })
     // What the module answers to the draft (curate_wizard): the last answer stays while the next is asked.
     readonly property var answer: ask.result
+    // The attestations that exist (the markets' and the relayed one), how to show them, and the one the draft names.
+    readonly property var attSection: answer && answer.attestations ? answer.attestations
+        : ({ mode: "paste", known: [], selected: "", back: false, pasted: "", effective: null })
     readonly property var stepAnswer: answer && step < 3 ? answer.steps[step] : null
     readonly property var problems: stepAnswer ? stepAnswer.problems : []
     readonly property string reason: stepAnswer ? stepAnswer.reason : ""
@@ -73,17 +82,13 @@ LogosDialog {
     readonly property alias reasonItem: reasonText
     readonly property alias summaryItem: summaryView
 
-    // The draft's attestation: the one typed, or Settings'.
-    function effectiveAtt() { return draft.att.custom ? draft.att : settingsAtt }
-    // What the module is asked about the draft (curate_wizard's request): what the attestation lets the
-    // parameters be, what the account holds of the stake token, and for the plan the attestation's choice.
+    // What the module is asked about the draft (curate_wizard's request): the attestation the draft names
+    // (a known one picked, or one typed) with the one this node relays for, what the account holds of the
+    // stake token, and for the plan the attestation's choice.
     function question(choice, plan) {
-        const a = attestation, att = effectiveAtt()
         return { method: "curate_wizard", args: [{
-            draft: { rows: draft.rows, stakeId: draft.stakeId, att: att, params: draft.params, stake: draft.stake, cap: draft.cap },
-            source: Z.hex(att.program) === client.attestationProgram && a && a.chain && a.config
-                ? { max_fork_depth: a.chain.max_fork_depth, retention: a.config.retention, block_time: 120 * Z.num(a.config.second) } : null,
-            balance: stakeBalance(), choice: choice, plan: plan }] }
+            draft: { rows: draft.rows, stakeId: draft.stakeId, att: draft.att, params: draft.params, stake: draft.stake, cap: draft.cap },
+            relayed: relayed, balance: stakeBalance(), choice: choice, plan: plan }] }
     }
 
     CurateQuery {
@@ -114,7 +119,7 @@ LogosDialog {
         const q = meta.wizardRatios || {}
         return { id: id, kind: 0, address: "", info: null, infoError: "", feed: "", check: null, secure: q.secure, liq: q.liq, min: q.min }
     }
-    function newAtt() { return { custom: false, program: "", image: "", network: "" } }
+    function newAtt() { return { pick: "", other: false, program: "", image: "", network: "" } }
 
     function begin() {
         client.readCurateMeta()
@@ -227,10 +232,10 @@ LogosDialog {
     // Review: the attestation's config hash is read first, then the module builds the plan, which is frozen.
     function review() {
         if (!canGoOn) return
-        const att = effectiveAtt()
+        const att = attSection.effective
         resolving = true
         sendError = ""
-        client.attestationChoice(Z.hex(att.program), Z.hex(att.image), answer.capPiconero, function (err, choice) {
+        client.attestationChoice(att.program, Z.hex(att.image), answer.capPiconero, function (err, choice) {
             if (err) { resolving = false; sendError = err; return }
             const q = question(choice, true)
             client.call(q.method, [JSON.stringify(q.args[0]), JSON.stringify(client.curateEnv)], function (err2, r) {
@@ -483,45 +488,110 @@ LogosDialog {
             }
 
             LogosText { text: qsTr("The attestation the market trusts"); font.weight: Theme.typography.weightBold }
-            LogosComboBox {
-                id: attBox
-                objectName: "wizAttKind"
-                Layout.fillWidth: true
-                model: [qsTr("The attestation set in Settings"), qsTr("Another attestation")]
-                currentIndex: { wiz.rev; return wiz.draft && wiz.draft.att.custom ? 1 : 0 }
-                onActivated: index => {
-                    if (index === 1 && !wiz.draft.att.custom) wiz.draft.att = Object.assign({}, wiz.settingsAtt, { custom: true })
-                    else if (index === 0) wiz.draft.att = { custom: false, program: "", image: "", network: "" }
-                    wiz.changed()
-                }
-            }
             LogosText {
-                objectName: "wizAttNote"
                 Layout.fillWidth: true
-                visible: wiz.draft !== null && !wiz.draft.att.custom
-                text: {
-                    wiz.rev
-                    const c = wiz.attCheck
-                    if (wiz.settingsAtt.program === "") return qsTr("No attestation program is set in Settings: choose another attestation, or set one there first.")
-                    return qsTr("Program %1, image id %2, Monero address format %3. %4")
-                        .arg(Z.short(wiz.settingsAtt.program, 6)).arg(wiz.settingsAtt.image !== "" ? Z.short(wiz.settingsAtt.image, 6) : qsTr("unknown"))
-                        .arg(wiz.settingsAtt.network !== "" ? wiz.settingsAtt.network : qsTr("unknown"))
-                        .arg(!c ? qsTr("No program check has been read for it.") : c.ok ? qsTr("Program check: verified, the reviewed build, immutable.") : qsTr("Program check: %1").arg(c.reason || c.code))
-                }
+                text: qsTr("A market names its attestation for life. These are the attestations found on LEZ: those the markets name, and the one your node relays for.")
                 color: Theme.palette.textTertiary
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
             }
-            ColumnLayout {
+            LogosText {
+                objectName: "wizAttNone"
                 Layout.fillWidth: true
-                visible: wiz.draft !== null && wiz.draft.att.custom
+                visible: wiz.attSection.known.length === 0
+                text: qsTr("No attestation was found: no market names one yet, and your node relays for none. Paste the address of the one to use.")
+                color: Theme.palette.textTertiary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
+            Repeater {
+                model: wiz.attSection.mode === "paste" ? [] : wiz.attSection.known
+                delegate: ColumnLayout {
+                    id: attItem
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.tiny
+                    LogosRadioButton {
+                        objectName: "wizAtt" + attItem.index
+                        Layout.fillWidth: true
+                        text: attItem.modelData.short
+                        checked: wiz.attSection.selected === attItem.modelData.key
+                        onClicked: { wiz.draft.att.pick = attItem.modelData.key; wiz.draft.att.other = false; wiz.changed() }
+                    }
+                    LogosText {
+                        objectName: "wizAttFacts" + attItem.index
+                        Layout.fillWidth: true
+                        text: qsTr("Image id %1 · Monero %2").arg(attItem.modelData.imageShort).arg(attItem.modelData.network !== "" ? attItem.modelData.network : qsTr("unknown"))
+                        color: Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
+                    LogosText {
+                        objectName: "wizAttBuild" + attItem.index
+                        Layout.fillWidth: true
+                        text: attItem.modelData.buildText
+                        color: attItem.modelData.build === "reviewed" ? Theme.palette.success
+                              : attItem.modelData.build === "other" || attItem.modelData.build === "unverified" ? Theme.palette.error
+                              : Theme.palette.textTertiary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
+                    LogosText {
+                        objectName: "wizAttRelay" + attItem.index
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: attItem.modelData.relayedText
+                        color: Theme.palette.textTertiary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
+                    LogosText {
+                        objectName: "wizAttUsed" + attItem.index
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: attItem.modelData.usedBy
+                        color: Theme.palette.textTertiary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+            LogosText {
+                objectName: "wizAttProblem"
+                Layout.fillWidth: true
+                visible: text !== "" && wiz.attSection.mode !== "paste"
+                text: wiz.message("attPick")
+                color: Theme.palette.error
+                wrapMode: Text.Wrap
+            }
+            LogosLink {
+                objectName: "wizAttOther"
+                visible: wiz.attSection.mode !== "paste"
+                text: qsTr("Use another…")
+                onActivated: { wiz.draft.att.other = true; wiz.changed() }
+            }
+            ColumnLayout {
+                objectName: "wizAttPaste"
+                Layout.fillWidth: true
+                visible: wiz.attSection.mode === "paste"
                 WizField {
                     objectName: "wizAttProgram"
-                    label: qsTr("Attestation program (64 hex digits)")
+                    label: qsTr("Attestation address")
+                    help: qsTr("A LEZ address, as the LEZ App shows it (letters and digits, about 44 of them). 64 hexadecimal digits work too.")
                     text: { wiz.rev; return wiz.draft ? wiz.draft.att.program : "" }
                     message: wiz.message("attProgram")
                     onEdited: t => { wiz.draft.att.program = t; wiz.changed() }
                     onBlurred: wiz.touch("attProgram")
+                }
+                LogosText {
+                    objectName: "wizAttPasted"
+                    Layout.fillWidth: true
+                    visible: { wiz.rev; return wiz.draft !== null && wiz.attSection.pasted !== "" && wiz.attSection.pasted !== wiz.draft.att.program.trim() }
+                    text: qsTr("As an address: %1").arg(wiz.attSection.pasted)
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
                 }
                 WizField {
                     objectName: "wizAttImage"
@@ -541,14 +611,12 @@ LogosDialog {
                     onEdited: t => { wiz.draft.att.network = t; wiz.changed() }
                     onBlurred: wiz.touch("attNetwork")
                 }
-            }
-            LogosText {
-                objectName: "wizAttProblem"
-                Layout.fillWidth: true
-                visible: text !== "" && !wiz.draft.att.custom
-                text: wiz.message("attProgram") || wiz.message("attImage") || wiz.message("attNetwork")
-                color: Theme.palette.error
-                wrapMode: Text.Wrap
+                LogosLink {
+                    objectName: "wizAttBack"
+                    visible: wiz.attSection.back
+                    text: qsTr("Choose from the attestations found")
+                    onActivated: { wiz.draft.att.other = false; wiz.changed() }
+                }
             }
         }
 

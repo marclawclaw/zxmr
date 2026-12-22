@@ -51,6 +51,7 @@ use zxmr_program_types::{
     Message, State,
 };
 
+pub mod address;
 pub mod answers;
 pub mod curate;
 pub mod deploy;
@@ -78,26 +79,7 @@ pub use wallet::{ReceivedOutput, Wallet};
 /// Errors cross the module boundary as text.
 pub type Result<T> = std::result::Result<T, String>;
 
-/// An account as the LEZ App shows its address: base58 (not the hex the modules keep), cut to its first 6 and
-/// last 4 characters, `7VDm7Y…oain`. Anything that is not a 32-byte id is cut as it is. The hex of an account is
-/// never in a sentence a person reads.
-pub fn account_short(account: &str) -> String {
-    let address = account_address(account);
-    let n = address.chars().count();
-    if n <= 11 {
-        address
-    } else {
-        format!("{}…{}", address.chars().take(6).collect::<String>(), address.chars().skip(n - 4).collect::<String>())
-    }
-}
-
-/// An account's whole base58 address (hex in, the LEZ App's form out); the text itself when it is not a 32-byte id.
-pub fn account_address(account: &str) -> String {
-    match hex::decode(account.trim()) {
-        Ok(b) if b.len() == 32 => bs58::encode(b).into_string(),
-        _ => account.to_owned(),
-    }
-}
+pub use address::{account_address, account_short};
 
 /// The codes an error starts with (`<code>: <text>`) when a program has no
 /// state on LEZ yet. They are states to set up, not failures, and the app

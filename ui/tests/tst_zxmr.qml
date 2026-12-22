@@ -1749,6 +1749,32 @@ Item {
             compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).account, "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")
         }
 
+        // Settings: the attestation this node relays for, shown as a LEZ address (base58) and taken as an address
+        // or, from an older config, as hex; it is saved as hex, and what is not an address cannot be saved.
+        function test_settings_attestation_is_an_address() {
+            const view = loaded(top.loadFixture(), 1280)
+            view.show("settings")
+            const page = findChild(view, "settingsPage")
+            const field = findChild(page, "attestationField")
+            tryCompare(field, "text", "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo")
+            const save = findChild(page, "saveSettingsButton")
+            compare(save.reason, "Nothing has changed.")
+            verify(/not what every market uses/.test(page.attestationHelp))
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            field.text = "nope"
+            tryVerify(() => page.attParsed !== null && !page.attParsed.ok, 2000)
+            verify(!save.possible)
+            field.text = "H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x"
+            tryVerify(() => save.possible, 2000)
+            save.clicked()
+            tryVerify(() => calls.some(c => c.m === "monero_attestation_module.configure"), 2000)
+            compare(JSON.parse(calls.find(c => c.m === "monero_attestation_module.configure").a[0]).attestation, "ef".repeat(32))
+            // Hex is taken too.
+            field.text = "ef".repeat(32)
+            tryVerify(() => page.attHex === "ef".repeat(32), 2000)
+        }
+
         // First run: no bridge program and no account yet; the settings save with no account (the all-zero one),
         // and each role selects its own afterwards.
         function test_settings_save_before_an_account() {
@@ -6882,11 +6908,14 @@ Item {
             const w = page.wizard
             tryVerify(() => w.opened && w.draft !== null, 2000)
             compare(w.step, 0)
-            // The attestation of Settings is the default.
-            compare(wz(view, "wizAttKind").currentIndex, 0)
-            compare(w.settingsAtt.program, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
-            compare(w.settingsAtt.image, "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72")
-            compare(w.settingsAtt.network, "Mainnet")
+            // One attestation exists (the markets name it, and the node relays for it): it is the choice, with nothing picked.
+            tryVerify(() => w.attSection.mode === "one", 2000)
+            compare(w.attSection.known.length, 1)
+            compare(w.attSection.selected, w.attSection.known[0].key)
+            compare(w.attSection.effective.program, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
+            compare(w.attSection.effective.image, "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72")
+            compare(w.attSection.effective.network, "Mainnet")
+            compare(wz(view, "wizAtt0").checked, true)
             // Step 2 holds every parameter, prefilled.
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
@@ -7347,7 +7376,9 @@ Item {
             closeDialog(w)
         }
 
-        // The attestation: Settings' by default, or another one, whose fields are checked.
+        // The attestations that exist are listed, found on chain (the markets', and the one this node relays for):
+        // by address (base58, as the LEZ App shows it), with the image id, the build and who relays or names it.
+        // With exactly one known it is the choice; "Use another…" pastes one, base58 or hex, and shows base58.
         function test_wizard_attestation_choice() {
             const view = loaded(fixtureFor("curate"))
             view.show("curate")
@@ -7357,24 +7388,70 @@ Item {
             tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            const kind = wz(view, "wizAttKind")
-            compare(kind.currentIndex, 0)
-            kind.currentIndex = 1
-            kind.activated(1)
-            tryVerify(() => w.draft.att.custom, 1000)
-            // Prefilled from Settings, then edited to something that is not an account.
-            compare(wz(view, "wizAttProgram").field.text, w.settingsAtt.program)
+            tryVerify(() => w.attSection.mode === "one", 2000)
+            compare(wz(view, "wizAtt0").text, "9hTN7U…DwXo")
+            compare(wz(view, "wizAtt0").checked, true)
+            compare(wz(view, "wizAttFacts0").text, "Image id b29814…65ff72 · Monero Mainnet")
+            compare(wz(view, "wizAttBuild0").text, "The reviewed build, verified on chain, immutable.")
+            compare(wz(view, "wizAttRelay0").text, "Your node relays for this one.")
+            compare(wz(view, "wizAttUsed0").text, "Named by markets 1, 5, 6 and 8.")
+            verify(!wz(view, "wizAttNone").visible)
+            verify(!wz(view, "wizAttPaste").visible)
+            // Nothing in the wizard says the attestation is Settings'.
+            verify(!/Settings/.test(JSON.stringify(w.attSection)))
+            // Another one: pasted, as an address or as hex; the address is shown whichever was typed.
+            wz(view, "wizAttOther").activated("")
+            tryVerify(() => w.draft.att.other, 1000)
+            tryVerify(() => wz(view, "wizAttPaste").visible, 2000)
+            tryVerify(() => wz(view, "wizAttBack").visible, 2000)
             wz(view, "wizAttProgram").field.text = "zz"
-            verify(!w.nextButton.enabled)
-            tryVerify(() => /attestation program/.test(w.reasonItem.text), 1000)
+            tryVerify(() => /Needed before going on: attestation address/.test(w.reasonItem.text), 2000)
             w.tried = true
-            tryVerify(() => /64 hexadecimal digits/.test(wz(view, "wizAttProgram").message), 1000)
-            wz(view, "wizAttProgram").field.text = "ab".repeat(32)
+            tryVerify(() => /about 44 letters and digits/.test(wz(view, "wizAttProgram").message), 1000)
+            wz(view, "wizAttProgram").field.text = "ef".repeat(32)
+            tryVerify(() => w.attSection.pasted === "H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x", 2000)
+            verify(wz(view, "wizAttPasted").visible)
+            compare(wz(view, "wizAttPasted").text, "As an address: H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x")
+            wz(view, "wizAttProgram").field.text = "H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x"
+            tryVerify(() => w.attSection.effective.program === "ef".repeat(32), 2000)
+            verify(!wz(view, "wizAttPasted").visible)
             wz(view, "wizAttImage").field.text = "cd".repeat(32)
             wz(view, "wizAttNetwork").field.text = "Fakenet"
             tryVerify(() => /Mainnet, Stagenet or Testnet/.test(w.problems.map(p => p.message).join(" ")), 1000)
             wz(view, "wizAttNetwork").field.text = "Stagenet"
             tryVerify(() => w.canGoOn, 1000)
+            // Back to the ones found: the known one is chosen again.
+            wz(view, "wizAttBack").activated("")
+            tryVerify(() => !w.draft.att.other, 1000)
+            tryVerify(() => w.attSection.effective.program === "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", 2000)
+            closeDialog(w)
+        }
+
+        // Several attestations known (the node relays for one the markets do not name): none is chosen
+        // for the person, who picks; Next says so until they do.
+        function test_wizard_attestation_pick() {
+            const f = fixtureFor("curate")
+            f.modules.monero_attestation_module.get_config.attestation = "ee".repeat(32)
+            const view = loaded(f)
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened && w.draft !== null, 2000)
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.attSection.mode === "pick", 2000)
+            compare(w.attSection.known.length, 2)
+            compare(w.attSection.selected, "")
+            compare(wz(view, "wizAtt0").checked, false)
+            compare(wz(view, "wizAtt1").checked, false)
+            compare(wz(view, "wizAttRelay0").text, "Your node relays for this one.")
+            compare(wz(view, "wizAttRelay1").text, "")
+            tryVerify(() => /Needed before going on: the attestation the market trusts/.test(w.reasonItem.text), 2000)
+            verify(!w.nextButton.enabled)
+            wz(view, "wizAtt1").clicked()
+            tryVerify(() => w.attSection.selected === w.attSection.known[1].key, 2000)
+            compare(w.attSection.effective.program, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
+            tryVerify(() => w.canGoOn, 2000)
             closeDialog(w)
         }
 

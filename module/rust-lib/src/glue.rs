@@ -359,6 +359,10 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// the liquidated vaults with zXMR left to redeem from, each with when payouts start (`payouts.text`) and, when
     /// redeeming is not open yet, why (`redeem.reason`). `request_json` is `{}`; `env_json` as for `curate_view`.
     fn use_view(&self, request_json: String, env_json: String) -> String;
+    /// The id a text names (`address.rs`): LEZ's base58 text of an account or program id, or 64 hexadecimal digits
+    /// (an older config): `{ text, ok, hex, address, short, error }`. A pure function: nothing is read. `env_json`
+    /// is the context the pages' questions carry and is not read.
+    fn address_of(&self, text: String, env_json: String) -> String;
 
     /// **The account of each role.** `role_accounts()`: what each of `curator`,
     /// `operator`, `oracle` and `user` acts as, `{ "<role>": { account (hex,
@@ -1221,6 +1225,11 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn use_view(&self, request_json: String, env_json: String) -> String {
         gate!("use_view");
         self.svc.use_view(request_json, env_json)
+    }
+
+    fn address_of(&self, text: String, env_json: String) -> String {
+        gate!("address_of");
+        self.svc.address_of(text, env_json)
     }
 }
 
