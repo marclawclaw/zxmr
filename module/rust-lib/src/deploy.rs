@@ -138,11 +138,12 @@ pub(crate) fn header_on_chain(
 /// Does LEZ answer nothing for the wallet's own `account`? lez_core answers
 /// nothing while no wallet is open, and for an account it does not hold alike:
 /// the wallet's own account tells them apart. With no account configured to
-/// ask about, there is nothing to say the wallet is closed.
+/// ask about (no role has chosen one yet), the wallet's own list says it: it
+/// is empty, or unreadable, while no wallet is open.
 fn wallet_is_closed(lez: &impl Lez, account: &str) -> bool {
     match hash(account) {
         Ok(a) => lez.account(&hex::encode(a)).map_or(true, |v| v.is_null()),
-        Err(_) => false,
+        Err(_) => lez.own_accounts().map_or(true, |list| list.is_empty()),
     }
 }
 
@@ -416,6 +417,35 @@ mod tests {
         let path = std::env::temp_dir().join(format!("zxmr-deploy-{}-{name}", std::process::id()));
         std::fs::write(&path, bytes).unwrap();
         path.to_string_lossy().into_owned()
+    }
+
+    /// lez_core with no wallet open: it answers nothing, for any account, and lists none.
+    struct Closed {
+        open: bool,
+    }
+
+    impl Lez for Closed {
+        fn send(&self, _: Vec<String>, _: u64, _: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
+            Err("no sends".into())
+        }
+        fn account(&self, _: &str) -> Result<Value> {
+            if self.open {
+                Ok(json!({ "nonce": "0", "actor_states": [] }))
+            } else {
+                Ok(Value::Null)
+            }
+        }
+        fn own_accounts(&self) -> Result<Vec<String>> {
+            Ok(if self.open { vec![hex::encode([9; 32])] } else { Vec::new() })
+        }
+    }
+
+    #[test]
+    fn with_no_role_account_chosen_a_closed_wallet_is_told_from_the_wallets_own_list() {
+        // No account is configured (a fresh setup): a closed wallet is not "not deployed".
+        assert_eq!(absent(&Closed { open: false }, &[3; 32], ""), crate::WALLET_CLOSED);
+        // An open wallet and nothing at the program: it is not deployed.
+        assert_eq!(absent(&Closed { open: true }, &[3; 32], ""), crate::NOT_DEPLOYED);
     }
 
     #[test]
