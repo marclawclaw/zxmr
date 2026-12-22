@@ -1138,7 +1138,7 @@ program is known (startup, `configure`), `zxmr_module` reads its header
 from LEZ's program loader and passes it only if its image id is the
 reviewed build's it ships with (`verify::ZXMR_IMAGE_ID`, the reproducible
 risc0 Docker build of `program/methods/guest` that CI's `guest-docker`
-job checks: `3317949fac903acd03ea91072da9046a38e5f5d817cde9c5726c249065da9790`
+job checks: `61498aa28ab9821c0630ebea5b38d8394b6b5db0bfb1702e4fe1e800ea028195`
 as of the price feeds read from their own accounts, built with LTO; the manual feed's,
 `verify::FEED_IMAGE_ID`, is
 `c266769ad0467c0ef6adb5c69b004636dcbdb0b32fb65c60d4e8b7feeb0a0da4`) and it is immutable; until it passes, the module sends
