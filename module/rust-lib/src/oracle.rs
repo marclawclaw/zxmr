@@ -1,18 +1,25 @@
 //! Price feeds: the manual testnet feed (create, post, keep fresh), the list
 //! of feeds a market can name, and the checks the market wizard makes.
 //!
-//! A feed is an account of a price-feed program holding a
-//! `zxmr_core::PriceAccount` (RFP-019's `OraclePriceAccount`): XMR priced in
-//! one collateral token, as Q64.64 raw units per piconero, with the time it
-//! was observed. A market's collateral listing names the feed's account and
-//! its program; the bridge reads the account at every use of the price. The
-//! feed exists before any market: create it, post a price, then name it when
-//! opening a market (`docs/oracle-feeds.md`).
+//! A feed follows LEZ's oracle standard (lez-programs' `twap_oracle_core`,
+//! pinned at 90d121c; `docs/oracle-feeds.md`): an account of a program that
+//! holds `OracleState::Price(OraclePrice)`, the tag byte 2 and then the
+//! price (`zxmr_core::PriceAccount`), and answers `ReadPrice` with it.
+//! The price is XMR in one collateral token, as Q64.64 raw units per
+//! piconero, with the time it was observed. A market's collateral listing
+//! names the feed's account and its program, and the bridge asks that actor
+//! at every use of the price. Any program's feed will do, `twap_oracle`'s or
+//! the manual one's; [`Zxmr::feed_check_at`] reads either, and the Oracle
+//! page lists the feeds the markets name besides the manual program's. The
+//! manual feed exists before any market: create it, post a price, then name
+//! it when opening a market.
 //!
 //! **The manual feed is testnet only.** Its program (`feed.bin`, this
 //! repository's) takes prices typed in by the feed's poster: one person's
-//! word, not a market's. A TWAP or RedStone feed writes the same account, so
-//! a market moves to one with `SetFeed`.
+//! word, not a market's. A market moves to a TWAP or other standard feed
+//! with `SetFeed` (the feed and its program, on the timelock); a TWAP over
+//! a pool of the market's own zXMR would price zXMR, not XMR, and be
+//! circular, so it needs a pool of XMR itself.
 //!
 //! * [`Zxmr::oracle_status`]: every feed of the configured feed program,
 //!   with its pair, price, age and the markets naming it;
@@ -23,7 +30,8 @@
 //!   ([`Zxmr::oracle_refresh`], which the service's worker queues as a job
 //!   when a feed is due); [`Zxmr::oracle_keep_fresh`] sets and clears one;
 //! * [`Zxmr::token_info`] and [`Zxmr::feed_check`]: what a token is, and
-//!   whether a feed prices XMR in it, for the wizard's validation.
+//!   whether a feed (of the configured program, or of any other) prices XMR
+//!   in it, for the wizard's validation.
 //!
 //! Assets are compared by id (a token's definition account, or the native
 //! token's), never by symbol: symbols are display only.
@@ -38,6 +46,23 @@ use crate::{hash, state_account, Chain, Lez, Result, Role, TokenState, Wallet, Z
 
 /// The kind of source the manual feed is.
 pub const MANUAL: &str = "manual";
+/// The kind of any other program's feed: a price account in LEZ's standard shape.
+pub const STANDARD: &str = "standard";
+
+/// The tag of `OracleState::Price` in `twap_oracle_core`'s `OracleState`.
+const PRICE_STATE_TAG: u8 = 2;
+
+/// The price a price account's data holds, `OracleState::Price(OraclePrice)`:
+/// the tag byte, then the price. `None` for another kind of the oracle's
+/// accounts and for anything else; bytes after the price are ignored, as the
+/// bridge ignores them. (`zxmr_core::PriceAccount::from_state`, which this
+/// module takes up when it pins a `zxmr-core` that has it.)
+pub fn price_state(data: &[u8]) -> Option<PriceAccount> {
+    match data.split_first() {
+        Some((&PRICE_STATE_TAG, mut rest)) => <PriceAccount as borsh::BorshDeserialize>::deserialize(&mut rest).ok(),
+        _ => None,
+    }
+}
 
 /// What the oracle posts and when: the module's `oracle` config, in JSON
 /// `{ "auto": bool, "prices": { "<feed account hex>": "<price>" },
@@ -180,7 +205,8 @@ pub struct Feed {
     pub source: AccountId,
     /// Whether that is the configured account: it may post.
     pub mine: bool,
-    /// The kind of source: `manual` (typed in, testnet only).
+    /// The kind of source: `manual` (typed in, testnet only), or `standard`
+    /// (another program's price account, e.g. `twap_oracle`'s).
     pub kind: &'static str,
     /// The price of 1 XMR in the quote's base units, if it holds one.
     pub price: Option<u128>,
@@ -421,17 +447,15 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         hash(&self.config.feed_program).map_err(|e| format!("feedProgram: {e}"))
     }
 
-    /// The price account at `account` under `program`, if it holds one.
+    /// The price account at `account` under `program`, if it holds one: LEZ's
+    /// standard `OracleState::Price` ([`price_state`]).
     fn price_account(&self, program: &AccountId, account: &AccountId) -> Result<Option<PriceAccount>> {
         match self.actor_state(account, program)? {
             None => Ok(None),
-            Some(data) => {
-                let mut slice = data.as_slice();
-                // Fields appended later are ignored, as the bridge does.
-                <PriceAccount as borsh::BorshDeserialize>::deserialize(&mut slice)
-                    .map(Some)
-                    .map_err(|_| format!("{} is not a price account", hex::encode(account)))
-            }
+            Some(data) if data.is_empty() => Ok(None),
+            Some(data) => price_state(&data).map(Some).ok_or_else(|| {
+                format!("{} does not hold a price in LEZ's standard shape (OracleState::Price)", hex::encode(account))
+            }),
         }
     }
 
@@ -458,6 +482,18 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
                 if let Some(data) = self.price_account(&p, &a)? {
                     feeds.push(feed_of(p, a, &data, &account, &markets, now, oracle));
                 }
+            }
+        }
+        // The standard feeds of other programs that markets name: a TWAP's
+        // price account is not in the manual program's list. One that does
+        // not read as a price account is left out, as a feed the page cannot
+        // show; `feed_check` says why.
+        let markets = self.markets_or_none();
+        for (fp, a) in other_feeds(&markets, program.as_ref()) {
+            if let Ok(Some(data)) = self.price_account(&fp, &a) {
+                let mut f = feed_of(fp, a, &data, &account, &markets, now, oracle);
+                f.kind = STANDARD;
+                feeds.push(f);
             }
         }
         Ok(OracleStatus {
@@ -625,29 +661,64 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// that very token (by id). Its price may be missing or stale: that is
     /// shown, not refused, as a market can be opened before the feed posts.
     pub fn feed_check(&self, feed: &AccountId, token: &AccountId) -> Result<FeedCheck> {
-        let no = |code: &'static str, reason: String, feed: Option<Feed>| FeedCheck { ok: false, code, reason, feed };
-        let Ok(program) = self.feed_program() else {
-            return Ok(no("no_feed_program", "no price-feed program is deployed or configured".into(), None));
+        self.feed_check_at(None, feed, token)
+    }
+
+    /// [`Zxmr::feed_check`] for the feed `feed` of `program`, which may be any
+    /// program's (a `twap_oracle` price account, say) as long as its account
+    /// holds LEZ's standard price; `None` is the configured price-feed
+    /// program.
+    pub fn feed_check_at(&self, program: Option<AccountId>, feed: &AccountId, token: &AccountId) -> Result<FeedCheck> {
+        let no = |code: &'static str, reason: String| FeedCheck { ok: false, code, reason, feed: None };
+        let manual = self.feed_program().ok();
+        let Some(program) = program.or(manual) else {
+            return Ok(no("no_feed_program", "no price-feed program is deployed or configured".into()));
         };
         let data = match self.price_account(&program, feed) {
             Ok(Some(d)) => d,
-            Ok(None) => return Ok(no("not_found", "no feed at this account on the price-feed program".into(), None)),
-            Err(e) => return Ok(no("not_a_price_account", e, None)),
+            Ok(None) => return Ok(no("not_found", "no price account at this account of the feed's program".into())),
+            Err(e) => return Ok(no("not_a_price_account", e)),
         };
         let me = self.config.account_of(Role::Oracle).unwrap_or([0; 32]);
-        let f = feed_of(program, *feed, &data, &me, &self.markets_or_none(), self.lez.now_ms()?, &self.config.oracle);
-        if !f.base_is_xmr {
-            return Ok(no("not_xmr", "this feed does not price XMR".into(), Some(f)));
+        let mut f =
+            feed_of(program, *feed, &data, &me, &self.markets_or_none(), self.lez.now_ms()?, &self.config.oracle);
+        if Some(program) != manual {
+            f.kind = STANDARD;
         }
-        if f.quote != *token {
-            let reason = format!(
-                "this feed prices XMR in {}, not in this collateral",
-                if f.quote == NATIVE_TOKEN { "LGO (native)".to_owned() } else { short(&f.quote) }
-            );
-            return Ok(no("wrong_quote", reason, Some(f)));
-        }
-        Ok(FeedCheck { ok: true, code: "ok", reason: String::new(), feed: Some(f) })
+        Ok(judge(f, token))
     }
+}
+
+/// Whether `f` can price `token`: it prices XMR, in that very token (by id).
+/// Its price may be missing or stale: that is shown, not refused.
+fn judge(f: Feed, token: &AccountId) -> FeedCheck {
+    let no = |code: &'static str, reason: String, feed: Feed| FeedCheck { ok: false, code, reason, feed: Some(feed) };
+    if !f.base_is_xmr {
+        return no("not_xmr", "this feed does not price XMR".into(), f);
+    }
+    if f.quote != *token {
+        let reason = format!(
+            "this feed prices XMR in {}, not in this collateral",
+            if f.quote == NATIVE_TOKEN { "LGO (native)".to_owned() } else { short(&f.quote) }
+        );
+        return no("wrong_quote", reason, f);
+    }
+    FeedCheck { ok: true, code: "ok", reason: String::new(), feed: Some(f) }
+}
+
+/// The `(program, account)` of every feed the markets name that is not of
+/// `manual`, the manual price-feed program, once each, in market order.
+fn other_feeds(markets: &[Market], manual: Option<&AccountId>) -> Vec<(AccountId, AccountId)> {
+    let mut out: Vec<(AccountId, AccountId)> = Vec::new();
+    for m in markets {
+        for c in &m.collaterals {
+            let key = (c.spec.feed_program, c.spec.feed);
+            if Some(&key.0) != manual && !out.contains(&key) {
+                out.push(key);
+            }
+        }
+    }
+    out
 }
 
 /// An account as `abcd…wxyz`.
@@ -837,6 +908,57 @@ mod tests {
         assert_eq!(parse_asset(&"00".repeat(32)), Ok(NATIVE_TOKEN));
         assert_eq!(parse_asset(&"ab".repeat(32)), Ok([0xab; 32]));
         assert!(parse_asset("LGS").is_err());
+    }
+
+    #[test]
+    fn a_price_account_is_oracle_states_price_and_nothing_else() {
+        let a = data(Some(165_800_000), 5_000, ME);
+        let mut state = vec![2u8];
+        state.extend(borsh::to_vec(&a).unwrap());
+        assert_eq!(price_state(&state), Some(a));
+        // Bytes appended after the price are ignored.
+        state.extend([1, 2, 3]);
+        assert_eq!(price_state(&state), Some(a));
+        // The untagged struct (what the manual feed kept before it followed the standard),
+        // another account of the oracle (tags 0 and 1), a cut one, and none.
+        assert_eq!(price_state(&borsh::to_vec(&a).unwrap()), None);
+        for tag in [0u8, 1, 3] {
+            state[0] = tag;
+            assert_eq!(price_state(&state), None);
+        }
+        state[0] = 2;
+        assert_eq!(price_state(&state[..state.len() - 4]), None);
+        assert_eq!(price_state(&[]), None);
+    }
+
+    #[test]
+    fn a_feed_of_any_program_is_judged_by_its_pair_alone() {
+        let now = 10 * HOUR;
+        let mine = |program: AccountId| {
+            feed_of(program, FEED, &data(Some(165_800_000), now, OTHER), &ME, &[], now, &OracleConfig::default())
+        };
+        for program in [PROGRAM, [0x77; 32]] {
+            let ok = judge(mine(program), &NATIVE_TOKEN);
+            assert!(ok.ok && ok.code == "ok", "{}", ok.reason);
+            assert_eq!(ok.feed.unwrap().program, program);
+        }
+        assert_eq!(judge(mine([0x77; 32]), &[9; 32]).code, "wrong_quote");
+        let mut not_xmr = mine([0x77; 32]);
+        not_xmr.base_is_xmr = false;
+        assert_eq!(judge(not_xmr, &NATIVE_TOKEN).code, "not_xmr");
+    }
+
+    #[test]
+    fn the_feeds_markets_name_besides_the_manual_programs_are_found_once() {
+        let twap = [0x77; 32];
+        let mut m1 = market(1, vec![(FEED, false), (OTHER, false)], HOUR);
+        m1.collaterals[1].spec.feed_program = twap;
+        let mut m2 = market(2, vec![(OTHER, false)], HOUR);
+        m2.collaterals[0].spec.feed_program = twap;
+        assert_eq!(other_feeds(&[m1.clone(), m2.clone()], Some(&PROGRAM)), vec![(twap, OTHER)]);
+        // With no manual program configured, every named feed is another's.
+        assert_eq!(other_feeds(&[m1, m2], None), vec![(PROGRAM, FEED), (twap, OTHER)]);
+        assert!(other_feeds(&[], None).is_empty());
     }
 
     #[test]

@@ -205,7 +205,8 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// auto, refreshSecs, xmrAssetId, feeds: [{ account, program, base,
     /// baseIsXmr, quote, asset ({ kind: "native" } or { kind: "token",
     /// definition }), source (its poster), mine (the configured account
-    /// posts it), kind ("manual"), price (the quote's base units per XMR),
+    /// posts it), kind ("manual", or "standard" for another program's price
+    /// account that a market names), price (the quote's base units per XMR),
     /// priceQ64, timestamp, ageMs, maxPriceAgeMs, state
     /// (fresh|stale|no_price), usedBy: [{ market, collateral, retired }],
     /// configuredPrice, keepFresh, refreshAfterMs }] }`, times in
@@ -274,11 +275,13 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// no token definition. Names are display only: tokens are told apart by
     /// id.
     fn token_info(&self, token: String) -> String;
-    /// Whether the feed `feed` (hex) can price the collateral `token`
-    /// (`native` or a definition, hex) in a market: `{ ok, code (ok |
-    /// no_feed_program | not_found | not_a_price_account | not_xmr |
-    /// wrong_quote), reason, feed }`, compared by asset id. A missing or
-    /// stale price is shown in `feed`, not refused.
+    /// Whether the feed `feed` can price the collateral `token` (`native`
+    /// or a definition, hex) in a market: `{ ok, code (ok | no_feed_program
+    /// | not_found | not_a_price_account | not_xmr | wrong_quote), reason,
+    /// feed }`, compared by asset id. `feed` is the account (hex) of the
+    /// price-feed program, or `<account>:<program>` (hex) for a price account
+    /// of any program in LEZ's standard shape, a `twap_oracle`'s for one. A
+    /// missing or stale price is shown in `feed`, not refused.
     fn feed_check(&self, feed: String, token: String) -> String;
     /// Which programs are deployed, and what starts them: `{ ready: { ok,
     /// reason }, account, programs: [{ name (zxmr | attestation | token |

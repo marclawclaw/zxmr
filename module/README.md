@@ -123,14 +123,15 @@ their strings on the configured network. `u64`s stay numbers.
   reports are open, `TooManyChanges`, `WouldUnderback`, a payment proof that is the receiver's.
 * Price feeds (`rust-lib/src/oracle.rs`; [docs/oracle-feeds.md](../docs/oracle-feeds.md)):
   a market's collateral names a price feed, an account of a feed program in
-  RFP-019's `OraclePriceAccount` format (XMR's price in the collateral, by
-  asset id). This module reads and writes the repository's **manual feed**
+  LEZ's oracle standard (an `OracleState::Price` account, answered to `ReadPrice`; XMR's
+  price in the collateral, by asset id; any program's, `twap_oracle`'s too). This module reads and writes the repository's **manual feed**
   (**testnet only**: its prices are typed in by its poster, not taken from
   a market; a market of value needs a real oracle), the program `feedProgram`
   in the config names, else the one deployed from here. `oracle_status()`
   lists every feed of that program: `{ program, account, now, auto,
   refreshSecs, xmrAssetId, feeds: [{ account, program, base, baseIsXmr,
-  quote, asset, source (its poster), mine, kind ("manual"), price (decimal
+  quote, asset, source (its poster), mine, kind ("manual", or "standard" for
+  another program's feed a market names), price (decimal
   string, base units of the quote per XMR), priceQ64, timestamp, ageMs,
   maxPriceAgeMs (the smallest `max_price_age` of the markets naming it, else
   an hour), state (fresh|stale|no_price), usedBy: [{ market, collateral,

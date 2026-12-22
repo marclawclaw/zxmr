@@ -970,8 +970,14 @@ impl<B: Backends> Service<B> {
 
     pub fn feed_check(&self, feed: String, token: String) -> String {
         let run = || {
-            let feed = crate::hash(&feed).map_err(|e| format!("feed: {e}"))?;
-            self.reader().feed_check(&feed, &crate::oracle::parse_asset(&token)?)
+            // `<account>`, of the configured price-feed program, or
+            // `<account>:<program>`, of any program.
+            let (account, program) = match feed.split_once(':') {
+                Some((a, p)) => (a, Some(crate::hash(p).map_err(|e| format!("feed program: {e}"))?)),
+                None => (feed.as_str(), None),
+            };
+            let feed = crate::hash(account).map_err(|e| format!("feed: {e}"))?;
+            self.reader().feed_check_at(program, &feed, &crate::oracle::parse_asset(&token)?)
         };
         self.view_reply(&self.config(), run())
     }
