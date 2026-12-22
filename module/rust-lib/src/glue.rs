@@ -317,10 +317,11 @@ pub trait ZxmrModule: Send + Sync + 'static {
 
     /// The curator's logic (`curate/`), which the view only shows: the labels,
     /// help and kinds of a market's parameters (`params`: `[{ group, items:
-    /// [{ key, label, kind, unit?, suffix, help, default }] }]`), the
-    /// wizard's constants (`wizardSteps`, `networks`, `wizardRatios`) and
-    /// `maxCollaterals`, for the network the module is set to (a test
-    /// network's timelock starts at 10 minutes and is typed in minutes).
+    /// [{ key, label, kind, unit?, suffix, help, default, doc }] }]`), the
+    /// wizard's constants (`wizardSteps`, `wizardStepDefs`, `networks`,
+    /// `wizardRatios`, `wizardParams`) and `maxCollaterals`, for the network the
+    /// module is set to (the form starts from that network's values, a time
+    /// typed in the unit of its value: minutes under an hour).
     fn curate_meta(&self) -> String;
     /// One market's derived state for the curator's pages, from the records
     /// last read (`records`): parameter texts, pending changes in words,

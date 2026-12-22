@@ -69,7 +69,7 @@ proofs) are explained where they are used.
 | **Curator** | The LEZ account that opened a market. It approves operators and their caps, sets the market's rules, stakes first-loss collateral, starts operator removals and charges the curator fee. It cannot touch any reserve's XMR or any vault's collateral. |
 | **Curator fee** | The curator's reward: a share of each deposit's value that it sets, kept from the depositor's bond and paid when the zXMR is minted. |
 | **First-loss stake** | Collateral the curator locks in its market. When a liquidation leaves holders short, the stake pays first. The curator sets its own minimum, and a market below it takes no deposits. |
-| **Timelock** | The delay before a curator's change takes effect, so a holder can redeem, or an operator leave, first. Changes that only lower risk apply at once. |
+| **Market timelock** | The delay before a curator's change takes effect, so a holder can redeem, or an operator leave, first. Changes that only lower risk apply at once. |
 | **Cap** | The most a vault may owe, set by the curator for each operator it approves. |
 | **Vault** | One operator's position in one market, recorded on LEZ: its collateral, its reserve's address, and what it owes. It backs the zXMR minted against it. |
 | **Reserve** | The Monero side of a vault: an ordinary Monero wallet, run by the operator, that holds the deposited XMR. Its address, outputs and spends are the **reserve address**, **reserve outputs** and **reserve spends**. |
@@ -979,8 +979,30 @@ logic it runs.
   | `max_price_age` | 1 h | stale prices |
   | `liquidation_delay` | 1 h | one price print liquidating a vault |
   | `max_chain_lag` | 2 h | a stalled light client |
-  | `timelock` | 72 h (the program's default; the zxmr_module wizard prefills 10 minutes on regtest, stagenet and testnet, and 72 h on mainnet; the field is editable and a market keeps what it was opened with) | curator changes; one that is due expires, unexecuted, one further timelock later |
+  | `timelock` (the form's "Market timelock") | 72 h (the program's default; the zxmr_module wizard starts from the network's own values, below: 10 minutes on regtest, stagenet and testnet; the field is editable and a market keeps what it was opened with) | curator changes; one that is due expires, unexecuted, one further timelock later |
   | `max_spend_fee`, `min_amount` | 0.01 XMR, 0.001 XMR | reserve spends, dust |
+
+  What the zxmr_module wizard starts each field with depends on the app's network. These are only
+  the form's starting values, so that a market can be tried in a sitting on a test network: the
+  program's defaults above are unchanged (the mainnet column is exactly them), every field stays
+  editable, and each column passes `validate_for` against an attestation of that network (a fork
+  bound of 100 blocks and 21,600 blocks of retention on the devnet's regtest, the fixture's 60 and
+  20,000 for testnet; 2-minute blocks). A time under an hour is typed in minutes, from an hour in
+  hours, and from a day in days where the field is in days; what is typed is read in the unit shown.
+
+  | Field | mainnet | testnet, stagenet | regtest |
+  |---|---|---|---|
+  | `min_confirmations` | 30 | 10 | 3 |
+  | `deposit_period`, `key_image_period`, `redemption_period`, `justification_period`, `handover_period` | 24 h | 2 h | 30 min |
+  | `payment_grace` | 6 h | 1 h | 10 min |
+  | `removal_notice` | 96 h | 2 h | 15 min |
+  | `max_price_age` | 1 h | 1 h | 1 h |
+  | `max_chain_lag` | 2 h | 1 h | 15 min |
+  | `liquidation_delay` | 1 h | 30 min | 5 min |
+  | `timelock` | 72 h | 10 min | 10 min |
+
+  The wizard opens a market with no exposure cap: the cap is a property of the attestation's
+  security, which other markets relying on it could use up, so it is left to the attestation.
 
   Parameters must also suit the market's source (`validate_for`, at
   `open_market` and on every change): `min_confirmations` below its fork bound

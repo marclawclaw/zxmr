@@ -144,9 +144,6 @@ fn lower_first(text: &str) -> String {
     chars.next().map_or_else(String::new, |c| c.to_lowercase().chain(chars).collect())
 }
 
-/// Whether `m` is a market of a test network, as the person knows it (an app
-/// set to regtest says regtest of a market recorded as Mainnet): its timelock
-/// is typed in minutes there.
 /// What a change on a market's timelock goes through, in words: it waits the
 /// timelock, then can be executed for one more timelock, then it expires.
 pub(crate) fn timelock_path(timelock: u64) -> String {
@@ -154,10 +151,6 @@ pub(crate) fn timelock_path(timelock: u64) -> String {
     format!(
         "waits out the market's timelock ({t}), can then be executed for {t} more, and expires, unexecuted, after that"
     )
-}
-
-pub(crate) fn market_is_test(m: &Market, env: &Env) -> bool {
-    params::is_test(&env.network_name(&m.source.network))
 }
 
 fn propose(market: &Market, change: CoreChange) -> Instruction {
@@ -175,8 +168,8 @@ fn xmr4(piconero: u64) -> String {
 /// with this one changed.
 fn param(m: &Market, key: &str, text: &str, env: &Env) -> Planned {
     let Some(f) = params::field(key) else { return Err(refuse("Not a parameter of the market.")) };
-    let test = market_is_test(m, env);
-    let value = params::parse(f, text, test).map_err(refuse)?;
+    // What is typed is read in the unit the field shows for the market's value now.
+    let value = params::parse(f, text, &m.params).map_err(refuse)?;
     let current = params::get(&m.params, key);
     if value == current {
         return Err(refuse("That is the value now."));
@@ -751,8 +744,6 @@ pub struct OpenDraft {
     pub image: String,
     /// `Mainnet`, `Stagenet` or `Testnet`.
     pub network: String,
-    /// The exposure cap in XMR, or empty for none.
-    pub cap: String,
     /// The collateral the stake is held in, 1-based; empty is 1.
     pub stake_in: String,
     /// The stake, in that token's units.
@@ -771,7 +762,6 @@ pub struct Opening {
     pub network: Network,
     /// The network as the pages name it.
     pub network_name: String,
-    pub cap: Option<u64>,
     pub params: MarketParams,
     pub collaterals: Vec<CollateralSpec>,
     /// 0-based.
@@ -792,15 +782,6 @@ pub fn check(d: &OpenDraft, env: &Env) -> Result<Opening, Refusal> {
     if !fmt::is_account(&image) {
         return Err(refuse("The attestation's image id is 64 hexadecimal digits."));
     }
-    let cap_text = d.cap.trim();
-    let cap = if cap_text.is_empty() {
-        None
-    } else {
-        Some(
-            fmt::parse_xmr(cap_text)
-                .ok_or_else(|| refuse("The exposure cap is an amount of XMR, or empty for none."))?,
-        )
-    };
     let network_name = d.network.trim().to_owned();
     let Some(network) = params::network_of(&network_name) else {
         return Err(refuse("The Monero network is Mainnet, Stagenet or Testnet."));
@@ -864,10 +845,12 @@ pub fn check(d: &OpenDraft, env: &Env) -> Result<Opening, Refusal> {
             "The stake is a whole number of units above zero.",
         )));
     };
-    let mut market_params = params::defaults(env.is_test());
+    // What is typed is read in the unit the form showed: the network's defaults'.
+    let shown = params::defaults(env.net());
+    let mut market_params = shown.clone();
     for f in params::fields() {
         let text = d.params.get(f.key).map_or("", String::as_str);
-        let value = params::parse(f, text, env.is_test()).map_err(|e| refuse(format!("{}: {e}", f.label)))?;
+        let value = params::parse(f, text, &shown).map_err(|e| refuse(format!("{}: {e}", f.label)))?;
         params::set(&mut market_params, f.key, value).map_err(|e| refuse(format!("{}: {e}", f.label)))?;
     }
     params::validate_on(&market_params, env.source.as_ref(), network).map_err(refuse)?;
@@ -876,7 +859,6 @@ pub fn check(d: &OpenDraft, env: &Env) -> Result<Opening, Refusal> {
         image_id: account(&image)?,
         network,
         network_name,
-        cap,
         params: market_params,
         collaterals: specs,
         stake_index,
@@ -945,20 +927,22 @@ pub fn open_market(d: &OpenDraft, env: &Env, choice: &Value) -> Planned {
     );
     let path = timelock_path(o.params.timelock);
     let image_note = "The image id is as its deployer published it: no program can check it, so check it yourself.";
-    let cap_text = match attestation.exposure_cap {
-        None => "The market has no exposure cap: nothing limits the zXMR it may have out.".to_owned(),
-        Some(c) => format!(
+    // The wizard opens markets with no cap, so this says something only of a choice that carries one.
+    let cap_text = attestation.exposure_cap.map(|c| {
+        format!(
             "The exposure cap is {} XMR: the most zXMR the market may have out.",
             u64::try_from(c).map_or_else(|_| c.to_string(), xmr4)
-        ),
-    };
+        )
+    });
     let mut caveats = vec![
-        format!("The attestation and the exposure cap are fixed for the market's life. {image_note}"),
+        format!("The attestation is fixed for the market's life. {image_note}"),
         "The market's zXMR token is created first, in a transaction of its own (for the id the market takes, with a fresh account of your wallet as its first holding); then the market opens. If the token is made and the market is not, the token waits: sending again reuses it.".to_owned(),
         format!(
             "The market takes no deposits until each collateral's price feed holds a fresh price and an approved operator has opened a vault. You approve operators on the Operators page; an approval {path}."
         ),
     ];
+    let mut fixed = vec![format!("The attestation the market trusts, for its whole life. {image_note}")];
+    fixed.extend(cap_text);
     let mut sections = vec![
         Section::steps(
             "What happens",
@@ -967,13 +951,7 @@ pub fn open_market(d: &OpenDraft, env: &Env, choice: &Value) -> Planned {
                 "Your node then sends the instruction that opens the market.".to_owned(),
             ],
         ),
-        Section::list(
-            "What is fixed for good",
-            vec![
-                format!("The attestation the market trusts, for its whole life. {image_note}"),
-                cap_text,
-            ],
-        ),
+        Section::list("What is fixed for good", fixed),
         Section::steps(
             "What comes next",
             vec![
@@ -1664,13 +1642,12 @@ mod tests {
     fn draft() -> OpenDraft {
         let mut texts = BTreeMap::new();
         for f in params::fields() {
-            texts.insert(f.key.to_owned(), params::input(f, &params::defaults(false), false));
+            texts.insert(f.key.to_owned(), params::input(f, &params::defaults(params::Net::Mainnet)));
         }
         OpenDraft {
             program: "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2".to_owned(),
             image: "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72".to_owned(),
             network: "Mainnet".to_owned(),
-            cap: String::new(),
             stake_in: "1".to_owned(),
             stake: "1,000".to_owned(),
             collaterals: vec![
@@ -1859,7 +1836,6 @@ mod tests {
             "The attestation program is an account of 64 hexadecimal digits."
         );
         assert_eq!(e(&|d| d.image = "abc".into()).error, "The attestation's image id is 64 hexadecimal digits.");
-        assert_eq!(e(&|d| d.cap = "lots".into()).error, "The exposure cap is an amount of XMR, or empty for none.");
         assert_eq!(e(&|d| d.network = "Regtest".into()).error, "The Monero network is Mainnet, Stagenet or Testnet.");
         assert_eq!(
             e(&|d| d.collaterals[0].token = "".into()).error,
@@ -1906,7 +1882,7 @@ mod tests {
                 d.params.remove("timelock");
             })
             .error,
-            "Timelock: Not a number of days."
+            "Market timelock: Not a number of days."
         );
         let fee = e(&|d| {
             d.params.insert("curator_fee_bps".into(), "11".into());
@@ -1984,45 +1960,38 @@ mod tests {
     }
 
     #[test]
-    fn a_test_networks_market_changes_its_timelock_in_minutes() {
+    fn a_time_is_changed_in_the_unit_of_the_markets_value() {
         let f = fixture();
         let mut env = env_of(&f);
-        // Mainnet's (the fixture's app has no network): days, as always.
-        let p = plan_in(&f, &env, "param", json!({ "key": "timelock", "text": "4" })).unwrap();
-        let v: Value = serde_json::from_str(&p.instruction).unwrap();
-        assert_eq!(v["change"]["SetParams"]["timelock"], 4 * 86_400_000);
+        let change = |f: &Value, env: &Env, key: &str, text: &str| {
+            let p = plan_in(f, env, "param", json!({ "key": key, "text": text })).unwrap();
+            let v: Value = serde_json::from_str(&p.instruction).unwrap();
+            v["change"]["SetParams"][key].clone()
+        };
+        // The fixture's market has 3 days: the field is in days, on any network.
+        assert_eq!(change(&f, &env, "timelock", "4"), 4 * 86_400_000);
         assert_eq!(
             plan_in(&f, &env, "param", json!({ "key": "timelock", "text": "x" })).unwrap_err().error,
             "Not a number of days."
         );
-        // A market recorded as Mainnet, in an app set to regtest, or one of
-        // Stagenet or Testnet: minutes, and the delay said whole.
         for network in ["regtest", "testnet", "stagenet"] {
             env.network = network.to_owned();
-            let mut f = fixture();
-            if network != "regtest" {
-                f["calls"]["records"]["market"][0]["source"]["network"] =
-                    json!(if network == "testnet" { "Testnet" } else { "Stagenet" });
-            }
-            f["calls"]["records"]["market"][0]["pending"].as_object_mut().unwrap().remove("22");
-            let p = plan_in(&f, &env, "param", json!({ "key": "timelock", "text": "10" })).unwrap();
-            let v: Value = serde_json::from_str(&p.instruction).unwrap();
-            assert_eq!(v["change"]["SetParams"]["timelock"], 600_000, "{network}");
-            assert_eq!(
-                plan_in(&f, &env, "param", json!({ "key": "timelock", "text": "x" })).unwrap_err().error,
-                "Not a number of minutes.",
-                "{network}"
-            );
-            assert_eq!(
-                p.caveats,
-                ["This change itself waits out the timelock in force now, 3 days, and can then be executed for 3 days more before it expires."]
-            );
+            assert_eq!(change(&f, &env, "timelock", "4"), 4 * 86_400_000, "{network}");
         }
-        // A market of mainnet, seen from an app set to testnet, stays in days.
-        env.network = "testnet".to_owned();
-        let p = plan_in(&f, &env, "param", json!({ "key": "timelock", "text": "4" })).unwrap();
-        let v: Value = serde_json::from_str(&p.instruction).unwrap();
-        assert_eq!(v["change"]["SetParams"]["timelock"], 4 * 86_400_000);
+        // A market whose timelock is 10 minutes: the field is in minutes, and so is what is typed.
+        let mut f = fixture();
+        f["calls"]["records"]["market"][0]["params"]["timelock"] = json!(600_000);
+        f["calls"]["records"]["market"][0]["pending"].as_object_mut().unwrap().remove("22");
+        assert_eq!(change(&f, &env, "timelock", "30"), 30 * 60_000);
+        assert_eq!(
+            plan_in(&f, &env, "param", json!({ "key": "timelock", "text": "x" })).unwrap_err().error,
+            "Not a number of minutes."
+        );
+        // An hour and more, in hours: 3 reads as 3 hours.
+        f["calls"]["records"]["market"][0]["params"]["max_price_age"] = json!(1_800_000);
+        assert_eq!(change(&f, &env, "max_price_age", "45"), 45 * 60_000);
+        f["calls"]["records"]["market"][0]["params"]["max_price_age"] = json!(7_200_000);
+        assert_eq!(change(&f, &env, "max_price_age", "3"), 3 * 3_600_000);
     }
 
     #[test]

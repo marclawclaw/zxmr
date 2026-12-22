@@ -990,10 +990,10 @@ impl<B: Backends> Service<B> {
     // -- the curator's logic ------------------------------------------------------
 
     /// The parameters' labels and the wizard's constants, for the network the
-    /// module is set to: a test network's market starts with a timelock of
-    /// 10 minutes, typed in minutes; mainnet's keeps 72 hours, in days.
+    /// module is set to: the form's starting values are the network's
+    /// (`curate::params::FORM_START`), each time in the unit of its value.
     pub fn curate_meta(&self) -> String {
-        ok(curate::meta(curate::params::is_test(&self.config().network)))
+        ok(curate::meta(curate::params::Net::of(&self.config().network)))
     }
 
     /// The context a call of `role`'s pages takes with its question: what

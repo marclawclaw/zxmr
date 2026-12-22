@@ -1,7 +1,13 @@
 //! The Open a market wizard's rules: each step's problems, what the draft
-//! comes to in words (the feed's line, the stake and the cap at the feed's
-//! price, the rules in a summary) and, once asked, the plan that opens the
+//! comes to in words (the feed's line, the stake at the feed's price, the
+//! rules in a summary) and, once asked, the plan that opens the
 //! market. Stateless: the view keeps the draft and sends it with each call.
+//!
+//! There is no exposure cap in the wizard: a market opens with none
+//! (`exposure_cap: None` in the attestation's choice). The cap is a property of
+//! the attestation's security, which other markets relying on it could use up,
+//! so a curator does not set it for one market; it will be designed at the
+//! attestation's level.
 //!
 //! Conversions at a feed's price are exact (`u128`, [`mul_div`]); the view's
 //! doubles are gone. Where the wording rounds, it rounds half up on the exact
@@ -22,8 +28,64 @@ use super::model::{Env, Records, TokenMeta};
 use super::params;
 use super::plans::{self, DraftCollateral, OpenDraft};
 
+/// What a step of the wizard asks, in the order the wizard goes through them:
+/// `(kind, params step id, extra)`. `kind`: "collaterals" (each collateral, its
+/// feed, the stake's token and the attestation), "ratios" (each collateral's
+/// ratios and least collateral) or "params" (a [`params::STEPS`] step, `id`);
+/// `extra`: what else the step asks, "stake" (the first-loss stake).
+pub const SEQUENCE: [(&str, &str, &str); 8] = [
+    ("collaterals", "", ""),
+    ("params", "fees", ""),
+    ("ratios", "", ""),
+    ("params", "bonds", "stake"),
+    ("params", "penalties", ""),
+    ("params", "amounts", ""),
+    ("params", "periods", ""),
+    ("params", "confirmations", ""),
+];
+
+const COLLATERALS: (&str, &str) = (
+    "Collaterals",
+    "You become the curator. Choose what the market takes as collateral, the feed that prices each collateral, and the attestation it trusts. Your entries are kept until you open the market or discard the draft.",
+);
+const RATIOS: (&str, &str) = (
+    "Collateral ratios",
+    "Each collateral's ratios and the least collateral of a vault, prefilled; they are fixed for a listing, the least collateral can be changed later, on the market timelock.",
+);
+
+/// The step's name, what it says of itself and its parameters (`items`).
+fn step_def(i: usize, net: params::Net) -> Value {
+    let (kind, id, extra) = SEQUENCE[i];
+    let steps = params::steps_meta(net);
+    let step = steps.iter().find(|s| s["id"] == id);
+    let (name, intro) = match (kind, step) {
+        ("collaterals", _) => (COLLATERALS.0, COLLATERALS.1),
+        ("ratios", _) => (RATIOS.0, RATIOS.1),
+        (_, Some(s)) => (s["name"].as_str().unwrap_or(""), s["intro"].as_str().unwrap_or("")),
+        _ => ("", ""),
+    };
+    json!({
+        "name": name,
+        "intro": intro,
+        "kind": kind,
+        "extra": extra,
+        "id": id,
+        "items": step.map_or(json!([]), |s| s["items"].clone()),
+    })
+}
+
 /// The steps' names.
-pub const STEPS: [&str; 3] = ["Collaterals", "Rates and fees", "Stake and cap"];
+pub fn step_names() -> Vec<&'static str> {
+    SEQUENCE
+        .iter()
+        .map(|&(kind, id, _)| match (kind, id) {
+            ("collaterals", _) => COLLATERALS.0,
+            ("ratios", _) => RATIOS.0,
+            _ => params::STEPS.iter().find(|s| s.id == id).map_or("", |s| s.name),
+        })
+        .collect()
+}
+
 /// The Monero networks an attestation is for.
 pub const NETWORKS: [&str; 3] = ["Mainnet", "Stagenet", "Testnet"];
 /// What a collateral's ratios start as, in percent.
@@ -37,25 +99,24 @@ pub const MIN: &str = "1000";
 /// The wizard's constants, merged into `curate_meta`'s answer: `wizardSteps`,
 /// `networks`, `wizardRatios` (`{ secure, liq, min }`, the texts a collateral row
 /// starts with) and `wizardParams` (`{ key: text }`: every parameter as a
-/// field starts with it, the market's defaults).
-pub fn meta(test: bool) -> Value {
+/// field starts with it, the market's defaults), `wizardStepDefs` (each step:
+/// `{ name, intro, kind, extra, id, items }`, see [`SEQUENCE`]; `items` are the
+/// parameters the step asks, as `curate_meta`'s `params` has them).
+pub fn meta(net: params::Net) -> Value {
     json!({
-        "wizardSteps": STEPS,
+        "wizardSteps": step_names(),
+        "wizardStepDefs": (0..SEQUENCE.len()).map(|i| step_def(i, net)).collect::<Vec<_>>(),
         "networks": NETWORKS,
         "wizardRatios": { "secure": SECURE, "liq": LIQ, "min": MIN },
-        "wizardParams": default_param_texts(test),
+        "wizardParams": default_param_texts(net),
     })
 }
 
 /// Every parameter as a field starts with it: `MarketParams`' defaults, with
-/// the short timelock where `test` ([`params::defaults`]).
-pub fn default_param_texts(test: bool) -> BTreeMap<String, String> {
-    let d = params::defaults(test);
-    params::groups()
-        .iter()
-        .flat_map(|(_, fs)| fs.iter())
-        .map(|f| (f.key.to_owned(), params::input(f, &d, test)))
-        .collect()
+/// the values of `net` ([`params::defaults`]), a time in the unit of its value.
+pub fn default_param_texts(net: params::Net) -> BTreeMap<String, String> {
+    let d = params::defaults(net);
+    params::groups().iter().flat_map(|(_, fs)| fs.iter()).map(|f| (f.key.to_owned(), params::input(f, &d))).collect()
 }
 
 // ── A token choice ──────────────────────────────────────────────────────
@@ -192,7 +253,6 @@ struct Draft {
     network: String,
     params: BTreeMap<String, String>,
     stake: String,
-    cap: String,
 }
 
 impl Draft {
@@ -239,7 +299,6 @@ impl Draft {
             network: text_of(&d["att"]["network"]),
             params,
             stake: text_of(&d["stake"]),
-            cap: text_of(&d["cap"]),
         }
     }
 
@@ -435,9 +494,9 @@ fn check_wanted(r: &Row, t: &TokenState, env: &Env) -> Option<Value> {
     Some(json!({ "key": key, "feed": feed, "token": fmt::token_arg(&t.id) }))
 }
 
-// ── Step 2: the ratios and the parameters ───────────────────────────────
+// ── The ratios step ─────────────────────────────────────────────────────
 
-fn step2(d: &Draft, ts: &[TokenState], env: &Env) -> Vec<Problem> {
+fn ratio_problems(d: &Draft, ts: &[TokenState]) -> Vec<Problem> {
     let mut out = vec![];
     for (i, r) in d.rows.iter().enumerate() {
         let n = i + 1;
@@ -471,27 +530,42 @@ fn step2(d: &Draft, ts: &[TokenState], env: &Env) -> Vec<Problem> {
             out.push(Problem::new(format!("min{}", r.id), format!("least collateral of collateral {n}"), message));
         }
     }
-    let mut p = params::defaults(env.is_test());
+    out
+}
+
+// ── The parameters' steps ───────────────────────────────────────────────
+
+/// The problems of every parameter, by the step (index in [`params::STEPS`])
+/// that asks it: what is typed that is no value, or, once every one is, what
+/// the program refuses of the whole (shown where the last of the parameters it
+/// is about is asked, so the others have been seen by then).
+fn param_problems(d: &Draft, env: &Env) -> Vec<Vec<Problem>> {
+    let mut out: Vec<Vec<Problem>> = params::STEPS.iter().map(|_| vec![]).collect();
+    let at = |key: &str| params::STEPS.iter().position(|s| s.keys.contains(&key));
+    // What is typed is read in the unit the form showed: the network's defaults'.
+    let shown = params::defaults(env.net());
+    let mut p = shown.clone();
     let mut clean = true;
-    for (_, fields) in params::groups() {
-        for f in *fields {
-            let text = d.params.get(f.key).map_or("", String::as_str);
-            let read = params::parse(f, text, env.is_test()).and_then(|v| params::set(&mut p, f.key, v));
-            if let Err(message) = read {
-                clean = false;
-                out.push(Problem::new(format!("p_{}", f.key), f.label.to_lowercase(), message));
-            }
+    for f in params::fields() {
+        let text = d.params.get(f.key).map_or("", String::as_str);
+        let read = params::parse(f, text, &shown).and_then(|v| params::set(&mut p, f.key, v));
+        if let (Err(message), Some(i)) = (read, at(f.key)) {
+            clean = false;
+            out[i].push(Problem::new(format!("p_{}", f.key), f.label.to_lowercase(), message));
         }
     }
     if clean {
-        if let Err(message) = params::validate(&p, env.source.as_ref()) {
-            out.push(Problem::new("params", "parameters the program accepts", message));
+        if let Err((keys, message)) =
+            params::validate_keyed(&p, env.source.as_ref(), zxmr_core::monero::keys::Network::Mainnet)
+        {
+            let last = keys.iter().filter_map(|k| at(k)).max().unwrap_or(params::STEPS.len() - 1);
+            out[last].push(Problem::new("params", "parameters the program accepts", message));
         }
     }
     out
 }
 
-// ── Step 3: the stake and the cap ───────────────────────────────────────
+// ── The stake ───────────────────────────────────────────────────────────
 
 /// Text typed as an amount of a token (decimal, with the token's decimals if
 /// the wizard knows them; else raw units), in units; `None` if it is not one,
@@ -501,7 +575,7 @@ pub fn parse_units(text: &str, meta: Option<&TokenMeta>) -> Option<u128> {
     fmt::parse_decimal(&t, meta.and_then(|m| m.decimals).unwrap_or(0))
 }
 
-fn step3(d: &Draft, meta: Option<&TokenMeta>) -> Vec<Problem> {
+fn stake_problems(d: &Draft, meta: Option<&TokenMeta>) -> Vec<Problem> {
     let mut out = vec![];
     if parse_units(&d.stake, meta).is_none_or(|s| s == 0) {
         let message = match meta.filter(|m| m.decimals.is_some()) {
@@ -515,15 +589,30 @@ fn step3(d: &Draft, meta: Option<&TokenMeta>) -> Vec<Problem> {
         };
         out.push(Problem::new("stake", "stake", message));
     }
-    let cap = d.cap.trim();
-    if !cap.is_empty() && fmt::parse_xmr(cap).is_none() {
-        out.push(Problem::new(
-            "cap",
-            "attestation exposure cap",
-            "An amount of XMR (up to 12 decimals), or empty for none.",
-        ));
-    }
     out
+}
+
+/// Each step's problems, in the order of [`SEQUENCE`].
+fn step_problems(d: &Draft, ts: &[TokenState], env: &Env, stake_meta: Option<&TokenMeta>) -> Vec<Vec<Problem>> {
+    let mut by_param = param_problems(d, env);
+    SEQUENCE
+        .iter()
+        .map(|&(kind, id, extra)| {
+            let mut out = match kind {
+                "collaterals" => step1(d, ts, env),
+                "ratios" => ratio_problems(d, ts),
+                _ => params::STEPS
+                    .iter()
+                    .position(|s| s.id == id)
+                    .map(|i| std::mem::take(&mut by_param[i]))
+                    .unwrap_or_default(),
+            };
+            if extra == "stake" {
+                out.extend(stake_problems(d, stake_meta));
+            }
+            out
+        })
+        .collect()
 }
 
 // ── What a feed is, and conversions at its price ────────────────────────
@@ -614,51 +703,24 @@ fn approx_xmr(num: u128, den: u128) -> String {
     }
 }
 
-/// Base units of a token, `num / den`, for reading: in its units if the
-/// wizard knows its decimals (3 significant digits below 1, 2 decimals from
-/// 1, none from 1,000), else as base units. "" if it does not fit.
-fn approx_units(num: u128, den: u128, meta: Option<&TokenMeta>) -> String {
-    let Some(decimals) = meta.and_then(|m| m.decimals) else {
-        return match scaled(num, den, 0) {
-            Some(q) => format!("{} base units", fmt::count(q)),
-            None => String::new(),
-        };
-    };
-    let sym =
-        meta.and_then(|m| m.symbol.as_deref()).filter(|s| !s.is_empty()).map(|s| format!(" {s}")).unwrap_or_default();
-    // x = num / unit, in the token's units.
-    let Some(unit) = 10u128.checked_pow(decimals).and_then(|u| den.checked_mul(u)) else { return String::new() };
-    let ge = |k: u128| unit.checked_mul(k).is_none_or(|t| num >= t);
-    let body = if ge(1000) {
-        scaled(num, unit, 0).map(|q| grouped_fixed(q, 0))
-    } else if ge(1) {
-        scaled(num, unit, 2).map(|q| grouped_fixed(q, 2))
-    } else if num == 0 {
-        Some("0".to_owned())
-    } else {
-        // Three significant digits: the first digit is at the j-th decimal.
-        let j = (1..=30u32)
-            .find(|j| 10u128.checked_pow(*j).and_then(|p| num.checked_mul(p)).is_none_or(|t| t >= unit))
-            .unwrap_or(30);
-        scaled(num, unit, j + 2).map(|q| grouped_fixed(q, j + 2))
-    };
-    match body {
-        Some(b) => format!("{b}{sym}"),
-        None => String::new(),
-    }
-}
-
 // ── The answer ──────────────────────────────────────────────────────────
 
 fn min_stake_bps(d: &Draft) -> u128 {
     params::field("min_stake_bps")
-        .and_then(|f| params::parse(f, d.params.get("min_stake_bps").map_or("", String::as_str), false).ok())
+        .and_then(|f| {
+            params::parse(
+                f,
+                d.params.get("min_stake_bps").map_or("", String::as_str),
+                &params::defaults(params::Net::Mainnet),
+            )
+            .ok()
+        })
         .unwrap_or(0)
 }
 
 /// The text of a parameter's value, as it reads on a page.
 fn value_text(f: &params::Field, v: u128) -> Option<String> {
-    let mut p = params::defaults(false);
+    let mut p = params::defaults(params::Net::Mainnet);
     params::set(&mut p, f.key, v).ok()?;
     Some(params::text(f, &p))
 }
@@ -674,9 +736,9 @@ fn minimum_text(r: &Row, t: &TokenState) -> String {
 /// What waiting out the timelock comes to for the market the draft opens, in
 /// words: the delay, the time a change then has to be executed, and that it
 /// expires after that. "" while the draft's timelock is not a time.
-fn timelock_note(d: &Draft, test: bool) -> String {
+fn timelock_note(d: &Draft, net: params::Net) -> String {
     let typed = d.params.get("timelock").map_or("", String::as_str);
-    let Some(ms) = params::field("timelock").and_then(|f| params::parse(f, typed, test).ok()) else {
+    let Some(ms) = params::field("timelock").and_then(|f| params::parse(f, typed, &params::defaults(net)).ok()) else {
         return String::new();
     };
     let t = fmt::duration(u64::try_from(ms).unwrap_or(u64::MAX));
@@ -687,7 +749,7 @@ fn timelock_note(d: &Draft, test: bool) -> String {
 
 /// The rules of step 2 in words: each collateral's ratios, then each group
 /// of parameters.
-fn rules_summary(d: &Draft, ts: &[TokenState], test: bool) -> Vec<String> {
+fn rules_summary(d: &Draft, ts: &[TokenState], net: params::Net) -> Vec<String> {
     let mut out: Vec<String> = d
         .rows
         .iter()
@@ -704,12 +766,13 @@ fn rules_summary(d: &Draft, ts: &[TokenState], test: bool) -> Vec<String> {
             )
         })
         .collect();
+    let base = params::defaults(net);
     for (group, fields) in params::groups() {
         let parts: Vec<String> = fields
             .iter()
             .map(|f| {
                 let typed = d.params.get(f.key).map_or("", String::as_str);
-                let shown = params::parse(f, typed, test)
+                let shown = params::parse(f, typed, &base)
                     .ok()
                     .and_then(|v| value_text(f, v))
                     .unwrap_or_else(|| typed.to_owned());
@@ -723,7 +786,7 @@ fn rules_summary(d: &Draft, ts: &[TokenState], test: bool) -> Vec<String> {
 
 /// The rules of step 2 as groups to lay out as a table: each collateral's
 /// ratios, then each group of parameters, as `{ title, rows: [ { label, value } ] }`.
-fn rules_groups(d: &Draft, ts: &[TokenState], test: bool) -> Vec<Value> {
+fn rules_groups(d: &Draft, ts: &[TokenState], net: params::Net) -> Vec<Value> {
     let row = |label: &str, value: String| json!({ "label": label, "value": value });
     let mut out: Vec<Value> = d
         .rows
@@ -745,12 +808,13 @@ fn rules_groups(d: &Draft, ts: &[TokenState], test: bool) -> Vec<Value> {
             })
         })
         .collect();
+    let base = params::defaults(net);
     for (group, fields) in params::groups() {
         let rows: Vec<Value> = fields
             .iter()
             .map(|f| {
                 let typed = d.params.get(f.key).map_or("", String::as_str);
-                let shown = params::parse(f, typed, test)
+                let shown = params::parse(f, typed, &base)
                     .ok()
                     .and_then(|v| value_text(f, v))
                     .unwrap_or_else(|| typed.to_owned());
@@ -768,7 +832,6 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
         program: d.program.clone(),
         image: d.image.clone(),
         network: d.network.clone(),
-        cap: d.cap.clone(),
         stake_in: (d.stake_row() + 1).to_string(),
         stake: d.stake.clone(),
         collaterals: d
@@ -804,7 +867,7 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///                       // of a known one (`attestations.known`), or `other` and the program (base58 or 64 hex
 ///                       // digits), image id and Monero network typed; nothing is chosen for the person unless
 ///                       // exactly one is known
-///              "params": { "<key>": "<text>" }, "stake": "", "cap": "" },
+///              "params": { "<key>": "<text>" }, "stake": "" },
 ///   "balance": null | "<raw units>",   // what the account holds of the stake token, if read
 ///   "relayed": null | { "program", "image", "network", "check": <programCheck> | null,
 ///                       "source": { "max_fork_depth", "retention", "block_time" } | null },
@@ -834,14 +897,11 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///                       imageShort, network, relayed, relayedText, markets, usedBy, build, buildText } ],
 ///                     "selected": key | "", "back", "pasted": base58 of what was typed, "effective": null |
 ///                     { program (hex), address, short, image, network, relayed } },  // curate/attestations.rs
-///   "capPiconero": "" | "200000000000",   // the exposure cap, as attestation_choice takes it
 ///   "checkWanted": { "<row id>": { "key", "feed", "token" } },  // rows whose feed must be
 ///                    // checked now (feed_check(feed, token) -> the row's `check` with this key)
 ///   "stakeSymbol": "LGO" | "the stake token",
 ///   "stakeAsXmr": "" | "About 1 XMR at the feed's price." | "No price yet on the stake token's feed: …",
-///   "capAsStake": "" | "About 824 LGO at the feed's price." | "No price yet …",
 ///   "stakeCovers": "" | "At the minimum stake of 10% of the supply, it covers up to 10 XMR of zXMR.",
-///   "suggestedStake": "" | "Suggested: about 8,240 LGO covers the minimum stake of 10% for the whole exposure cap.",
 ///   "stakeBalanceText": "" | "Your balance: 0.00004 LGO." [+ " That is more than you hold."],
 ///   "stakeOverBalance": false,
 ///   "timelockNote": "" | "A later change to these rules waits out the timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that.",
@@ -873,11 +933,10 @@ pub fn build(request: &Value, env: &Env, records: &Records) -> Result<Value, Str
         env.source = r.source;
     }
     let stake_meta = ts.get(d.stake_row()).and_then(|t| t.meta.clone());
-    let problems = [step1(&d, &ts, &env), step2(&d, &ts, &env), step3(&d, stake_meta.as_ref())];
+    let problems = step_problems(&d, &ts, &env, stake_meta.as_ref());
 
     let stake_price = feed_price(&env, &d.rows[d.stake_row()].feed);
     let stake = parse_units(&d.stake, stake_meta.as_ref()).filter(|s| *s > 0);
-    let cap_pico = Some(d.cap.trim()).filter(|c| !c.is_empty()).and_then(fmt::parse_xmr);
     let symbol = stake_meta.as_ref().and_then(|m| m.symbol.clone()).filter(|s| !s.is_empty());
     let stake_symbol = symbol.clone().unwrap_or_else(|| "the stake token".to_owned());
     let bps = min_stake_bps(&d);
@@ -888,14 +947,6 @@ pub fn build(request: &Value, env: &Env, records: &Records) -> Result<Value, Str
         (None, _) => String::new(),
         (Some(_), None) => "No price yet on the stake token's feed: it cannot be shown in XMR.".to_owned(),
         (Some(s), Some(p)) => at_price(approx_xmr(s, p)),
-    };
-    let cap_as_stake = match (cap_pico, stake_price) {
-        (None, _) => String::new(),
-        (Some(_), None) => format!("No price yet on the stake token's feed: it cannot be shown in {stake_symbol}."),
-        (Some(c), Some(p)) => match u128::from(c).checked_mul(p) {
-            Some(num) => at_price(approx_units(num, fmt::PICONERO, stake_meta.as_ref())),
-            None => String::new(),
-        },
     };
     let stake_covers = match (stake, stake_price) {
         (Some(s), Some(p)) if bps > 0 => {
@@ -917,28 +968,6 @@ pub fn build(request: &Value, env: &Env, records: &Records) -> Result<Value, Str
         }
         _ => String::new(),
     };
-    let suggested_stake = match (cap_pico, stake_price) {
-        (Some(c), Some(p)) if bps > 0 => {
-            // stake = cap (in XMR) * price * bps / 10000.
-            let num = u128::from(c).checked_mul(p).and_then(|x| x.checked_mul(bps));
-            match num {
-                Some(num) => {
-                    let u = approx_units(num, fmt::PICONERO * 10_000, stake_meta.as_ref());
-                    if u.is_empty() {
-                        u
-                    } else {
-                        format!(
-                            "Suggested: about {u} covers the minimum stake of {} for the whole exposure cap.",
-                            fmt::bps(u64::try_from(bps).unwrap_or(u64::MAX))
-                        )
-                    }
-                }
-                None => String::new(),
-            }
-        }
-        _ => String::new(),
-    };
-
     let balance = request["balance"]
         .as_str()
         .and_then(|b| b.trim().parse::<u128>().ok())
@@ -992,18 +1021,15 @@ pub fn build(request: &Value, env: &Env, records: &Records) -> Result<Value, Str
         "feedLines": feed_lines,
         "feedOptions": feed_opts,
         "attestations": section.to_json(&d.att),
-        "capPiconero": cap_pico.map(|c| c.to_string()).unwrap_or_default(),
         "checkWanted": wanted,
         "stakeSymbol": stake_symbol,
         "stakeAsXmr": stake_as_xmr,
-        "capAsStake": cap_as_stake,
         "stakeCovers": stake_covers,
-        "suggestedStake": suggested_stake,
         "stakeBalanceText": balance_text,
         "stakeOverBalance": over,
-        "timelockNote": timelock_note(&d, env.is_test()),
-        "rulesSummary": rules_summary(&d, &ts, env.is_test()),
-        "rulesGroups": rules_groups(&d, &ts, env.is_test()),
+        "timelockNote": timelock_note(&d, env.net()),
+        "rulesSummary": rules_summary(&d, &ts, env.net()),
+        "rulesGroups": rules_groups(&d, &ts, env.net()),
         "plan": plan,
     }))
 }
@@ -1040,7 +1066,7 @@ mod tests {
         let stake_id = rows[0]["id"].clone();
         Draft::from_json(&json!({ "rows": rows, "stakeId": stake_id,
             "att": { "program": "aa".repeat(32), "image": "bb".repeat(32), "network": "Mainnet" },
-            "params": {}, "stake": "", "cap": "" }))
+            "params": {}, "stake": "" }))
     }
 
     fn meta_of(symbol: &str, decimals: u32) -> TokenMeta {
@@ -1050,7 +1076,19 @@ mod tests {
     #[test]
     fn the_wizard_constants() {
         // `meta` reads the parameters (another file); the rest is fixed.
-        assert_eq!(STEPS, ["Collaterals", "Rates and fees", "Stake and cap"]);
+        assert_eq!(
+            step_names(),
+            [
+                "Collaterals",
+                "Rates and fees",
+                "Collateral ratios",
+                "Bonds and stake",
+                "Penalties",
+                "Amounts (XMR)",
+                "Time periods",
+                "Monero confirmations"
+            ]
+        );
         assert_eq!(NETWORKS, ["Mainnet", "Stagenet", "Testnet"]);
         assert_eq!((SECURE, LIQ), ("150", "120"));
     }
@@ -1165,8 +1203,12 @@ mod tests {
         assert!(step1(&d, &d.tokens(), &e).is_empty());
     }
 
+    fn step3(d: &Draft, meta: Option<&TokenMeta>) -> Vec<Problem> {
+        stake_problems(d, meta)
+    }
+
     #[test]
-    fn step_three_the_stake_and_the_cap() {
+    fn the_stake() {
         let mut d = draft_of(vec![row(1, "")]);
         let lgo = fmt::native_meta();
         let p = step3(&d, Some(&lgo));
@@ -1177,13 +1219,9 @@ mod tests {
         let nodec = TokenMeta { symbol: Some("USDL".into()), decimals: None };
         assert_eq!(step3(&d, Some(&nodec))[0].message, "The stake is a whole number of units above zero.");
         d.stake = "0".into();
-        d.cap = "lots".into();
-        assert_eq!(reason(&step3(&d, Some(&lgo))), "Needed before going on: stake; attestation exposure cap.");
+        assert_eq!(reason(&step3(&d, Some(&lgo))), "Needed before going on: stake.");
         d.stake = "50".into();
-        d.cap = "2".into();
         assert!(step3(&d, Some(&lgo)).is_empty());
-        d.cap = "  ".into();
-        assert!(step3(&d, Some(&lgo)).is_empty(), "no cap is none");
         // More decimals than the token has.
         d.stake = "0.0000000001".into();
         assert_eq!(step3(&d, Some(&lgo)).len(), 1);
@@ -1248,11 +1286,8 @@ mod tests {
         let d = draft_of(vec![blank]);
         assert_eq!(feed_options(&d.rows[0], &d.tokens()[0], &e)["none"], false);
         // Through the answer, by row id.
-        let a = build(&request(vec![row(1, NATIVE_FEED)], "1", ""), &e, &Records::default()).unwrap();
+        let a = build(&request(vec![row(1, NATIVE_FEED)], "1"), &e, &Records::default()).unwrap();
         assert!(a["feedOptions"]["1"]["options"].as_array().unwrap().iter().any(|o| o["account"] == NATIVE_FEED));
-        assert_eq!(a["capPiconero"], "");
-        let a = build(&request(vec![row(1, NATIVE_FEED)], "1", "2"), &e, &Records::default()).unwrap();
-        assert_eq!(a["capPiconero"], "2000000000000");
     }
 
     #[test]
@@ -1277,42 +1312,14 @@ mod tests {
         assert_eq!(approx_xmr(1, 0), "");
     }
 
-    #[test]
-    fn a_token_at_a_price_reads_in_its_units() {
-        let lgo = fmt::native_meta();
-        // 2 XMR at 412 LGO per XMR.
-        assert_eq!(approx_units(2 * 412_000_000_000, 1, Some(&lgo)), "824 LGO");
-        assert_eq!(approx_units(2_500_000_000, 1, Some(&lgo)), "2.5 LGO");
-        assert_eq!(approx_units(2_000_000_000, 1, Some(&lgo)), "2 LGO");
-        assert_eq!(approx_units(1_234_567_890_000, 1, Some(&lgo)), "1,235 LGO");
-        assert_eq!(approx_units(999_999_999_999, 1, Some(&lgo)), "1,000 LGO");
-        assert_eq!(approx_units(123_456_789, 1, Some(&lgo)), "0.123 LGO");
-        assert_eq!(approx_units(500_000_000, 1, Some(&lgo)), "0.5 LGO");
-        assert_eq!(approx_units(5_000, 1, Some(&lgo)), "0.000005 LGO");
-        assert_eq!(approx_units(999_600_000, 1, Some(&lgo)), "1 LGO");
-        assert_eq!(approx_units(0, 1, Some(&lgo)), "0 LGO");
-        // No decimals known: base units, rounded.
-        assert_eq!(approx_units(331_600_000, 1, None), "331,600,000 base units");
-        assert_eq!(approx_units(5, 2, None), "3 base units");
-        let nodec = TokenMeta { symbol: Some("USDL".into()), decimals: None };
-        assert_eq!(approx_units(165_800_000, 1, Some(&nodec)), "165,800,000 base units");
-        // No symbol.
-        assert_eq!(approx_units(2_000_000, 1, Some(&TokenMeta { symbol: None, decimals: Some(6) })), "2");
-        // A ratio: 2 XMR (2e12 piconero) at 165.8 USDL per XMR (price in base units).
-        assert_eq!(
-            approx_units(2_000_000_000_000 * 165_800_000, fmt::PICONERO, Some(&meta_of("USDL", 6))),
-            "331.6 USDL"
-        );
-    }
-
     // The tests below call the whole answer, which reads the parameters (params.rs).
 
-    fn request(rows: Vec<Value>, stake: &str, cap: &str) -> Value {
+    fn request(rows: Vec<Value>, stake: &str) -> Value {
         let stake_id = rows[0]["id"].clone();
-        let texts = default_param_texts(false);
+        let texts = default_param_texts(params::Net::Mainnet);
         json!({ "draft": { "rows": rows, "stakeId": stake_id,
                            "att": { "program": "aa".repeat(32), "image": "bb".repeat(32), "network": "Mainnet" },
-                           "params": texts, "stake": stake, "cap": cap },
+                           "params": texts, "stake": stake },
                 "balance": null, "choice": null, "plan": false })
     }
 
@@ -1325,7 +1332,7 @@ mod tests {
     #[test]
     fn the_whole_answer_for_the_native_collateral() {
         let e = env();
-        let mut req = request(vec![checked(NATIVE_FEED, "native")], "412", "2");
+        let mut req = request(vec![checked(NATIVE_FEED, "native")], "412");
         let a = build(&req, &e, &Records::default()).unwrap();
         for s in a["steps"].as_array().unwrap() {
             assert_eq!(s["problems"], json!([]), "{s}");
@@ -1333,11 +1340,6 @@ mod tests {
         }
         assert_eq!(a["stakeSymbol"], "LGO");
         assert_eq!(a["stakeAsXmr"], "About 1 XMR at the feed's price.");
-        assert_eq!(a["capAsStake"], "About 824 LGO at the feed's price.");
-        assert_eq!(
-            a["suggestedStake"],
-            "Suggested: about 82.4 LGO covers the minimum stake of 10% for the whole exposure cap."
-        );
         assert_eq!(a["stakeCovers"], "At the minimum stake of 10% of the supply, it covers up to 10 XMR of zXMR.");
         assert!(a["feedLines"]["1"].as_str().unwrap().contains("412,000,000,000 base units per XMR"));
         assert_eq!(a["checkWanted"], json!({}));
@@ -1366,21 +1368,107 @@ mod tests {
     #[test]
     fn the_reasons_before_going_on() {
         let e = env();
-        let req = request(vec![row(1, "")], "", "lots");
+        let req = request(vec![row(1, "")], "");
         let a = build(&req, &e, &Records::default()).unwrap();
+        let steps = a["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), SEQUENCE.len());
         assert_eq!(a["steps"][0]["reason"], "Needed before going on: price feed for collateral 1.");
-        assert_eq!(a["steps"][1]["problems"], json!([]));
-        assert_eq!(a["steps"][2]["reason"], "Needed before going on: stake; attestation exposure cap.");
+        // The stake is asked with the bonds.
+        assert_eq!(a["steps"][3]["reason"], "Needed before going on: stake.");
+        for (i, s) in steps.iter().enumerate() {
+            if ![0, 3].contains(&i) {
+                assert_eq!(s["problems"], json!([]), "step {i}");
+            }
+        }
         assert_eq!(a["stakeAsXmr"], "");
-        // A secure ratio under the liquidation ratio, a timelock that is no time.
-        let mut req = request(vec![row(1, "")], "", "");
+        // A secure ratio under the liquidation ratio (the ratios' step), a timelock that is no time (the periods').
+        let mut req = request(vec![row(1, "")], "");
         req["draft"]["rows"][0]["secure"] = "100".into();
         req["draft"]["params"]["timelock"] = "soon".into();
         let a = build(&req, &e, &Records::default()).unwrap();
-        let reason = a["steps"][1]["reason"].as_str().unwrap();
+        let reason = a["steps"][2]["reason"].as_str().unwrap();
         assert!(reason.contains("secure ratio of collateral 1 at least its liquidation ratio"), "{reason}");
-        assert!(reason.contains("timelock"), "{reason}");
-        assert_eq!(a["steps"][1]["problems"][0]["message"], "The secure ratio is at least the liquidation ratio.");
+        assert_eq!(a["steps"][2]["problems"][0]["message"], "The secure ratio is at least the liquidation ratio.");
+        assert!(a["steps"][6]["reason"].as_str().unwrap().contains("market timelock"), "{}", a["steps"][6]["reason"]);
+        assert_eq!(a["steps"][6]["problems"][0]["field"], "p_timelock");
+    }
+
+    #[test]
+    fn what_the_program_refuses_of_the_whole_is_said_where_the_last_of_its_parameters_is_asked() {
+        let e = env();
+        let problems = |edit: &dyn Fn(&mut Value)| {
+            let mut req = request(vec![checked(NATIVE_FEED, "native")], "412");
+            edit(&mut req["draft"]["params"]);
+            let a = build(&req, &e, &Records::default()).unwrap();
+            a["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| {
+                    s["problems"].as_array().unwrap().iter().map(|p| p["field"].as_str().unwrap().to_owned()).collect()
+                })
+                .collect::<Vec<Vec<String>>>()
+        };
+        // The curator fee (step 1) over the highest bond (step 3): refused with the bonds.
+        let p = problems(&|p| p["curator_fee_bps"] = "20".into());
+        assert_eq!(p[1], Vec::<String>::new());
+        assert_eq!(p[3], ["params"]);
+        // A reporter reward over 100%: with the penalties.
+        let p = problems(&|p| p["reporter_reward_bps"] = "150".into());
+        assert_eq!(p[4], ["params"]);
+        // No smallest amount: with the amounts.
+        let p = problems(&|p| p["min_amount"] = "0".into());
+        assert_eq!(p[5], ["params"]);
+        // A redemption count of zero: with the periods.
+        let p = problems(&|p| p["redemptions_per_period"] = "0".into());
+        assert_eq!(p[6], ["params"]);
+        // A field that is no value: its own step, and the whole is not judged yet.
+        let p = problems(&|p| p["min_confirmations"] = "many".into());
+        assert_eq!(p[7], ["p_min_confirmations"]);
+        // Every step is clear with the defaults.
+        assert!(problems(&|_| {}).iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn the_steps_and_what_each_asks() {
+        // Every step of the sequence is named, and a parameters' step is one of params' own.
+        assert_eq!(step_names().len(), SEQUENCE.len());
+        for &(kind, id, extra) in &SEQUENCE {
+            match kind {
+                "params" => assert!(params::STEPS.iter().any(|s| s.id == id), "{id}"),
+                "collaterals" | "ratios" => assert_eq!((id, extra), ("", "")),
+                other => panic!("a kind the page does not know: {other}"),
+            }
+            assert!(["", "stake"].contains(&extra));
+        }
+        // Each parameters' step is asked once, in the order params says, and the stake once.
+        let asked: Vec<&str> = SEQUENCE.iter().filter(|s| s.0 == "params").map(|s| s.1).collect();
+        assert_eq!(asked, params::STEPS.iter().map(|s| s.id).collect::<Vec<_>>());
+        assert_eq!(SEQUENCE.iter().filter(|s| s.2 == "stake").count(), 1);
+        // The stake is asked with the bonds. No step asks the attestation's exposure cap: a market opens with none.
+        assert!(SEQUENCE.contains(&("params", "bonds", "stake")));
+        assert!(SEQUENCE.iter().all(|s| s.2 != "cap"));
+        assert!(m_has_no_cap(&meta(params::Net::Mainnet)));
+        // The page is given them, each with its parameters and links.
+        let m = meta(params::Net::Mainnet);
+        let defs = m["wizardStepDefs"].as_array().unwrap();
+        assert_eq!(defs.len(), SEQUENCE.len());
+        assert_eq!(m["wizardSteps"], json!(step_names()));
+        let keys = |i: usize| -> Vec<String> {
+            defs[i]["items"].as_array().unwrap().iter().map(|f| f["key"].as_str().unwrap().to_owned()).collect()
+        };
+        assert_eq!(keys(1), ["curator_fee_bps"]);
+        assert_eq!(keys(3), ["max_bond_bps", "handover_bond_bps", "min_stake_bps"]);
+        assert_eq!(keys(5), ["min_amount", "max_spend_fee"]);
+        assert_eq!(keys(7), ["min_confirmations"]);
+        assert_eq!((defs[0]["kind"].as_str(), defs[2]["kind"].as_str()), (Some("collaterals"), Some("ratios")));
+        assert_eq!(defs[3]["extra"], "stake");
+        assert_eq!(defs[5]["extra"], "");
+    }
+
+    /// Nothing the wizard is given speaks of an exposure cap.
+    fn m_has_no_cap(m: &Value) -> bool {
+        !m.to_string().to_lowercase().contains("exposure")
     }
 
     #[test]
@@ -1390,7 +1478,7 @@ mod tests {
             "info": { "id": USDL, "exists": true, "name": "USDL", "decimals": null },
             "infoError": "", "feed": USDL_FEED,
             "check": { "key": format!("{USDL_FEED}|{USDL}"), "ok": true }, "secure": "150", "liq": "120", "min": "1000" });
-        let mut req = request(vec![checked(NATIVE_FEED, "native"), second], "165800000", "2");
+        let mut req = request(vec![checked(NATIVE_FEED, "native"), second], "165800000");
         req["draft"]["stakeId"] = 2.into();
         let a = build(&req, &e, &Records::default()).unwrap();
         for s in a["steps"].as_array().unwrap() {
@@ -1400,7 +1488,6 @@ mod tests {
         assert_eq!(a["stakeSymbol"], "USDL");
         assert_eq!(a["stakeAsXmr"], "About 1 XMR at the feed's price.");
         assert!(a["stakeCovers"].as_str().unwrap().contains("it covers up to 10 XMR"), "{}", a["stakeCovers"]);
-        assert_eq!(a["capAsStake"], "About 331,600,000 base units at the feed's price.");
         assert_eq!(a["tokens"]["2"]["display"], "USDL");
     }
 
@@ -1409,22 +1496,20 @@ mod tests {
         let mut f = fixture();
         f["calls"]["oracle_status"]["feeds"][1]["price"] = Value::Null;
         let e = env_of(&f);
-        let req = request(vec![checked(NATIVE_FEED, "native")], "412", "2");
+        let req = request(vec![checked(NATIVE_FEED, "native")], "412");
         let a = build(&req, &e, &Records::default()).unwrap();
         assert_eq!(a["stakeAsXmr"], "No price yet on the stake token's feed: it cannot be shown in XMR.");
-        assert_eq!(a["capAsStake"], "No price yet on the stake token's feed: it cannot be shown in LGO.");
         assert_eq!(a["stakeCovers"], "");
-        assert_eq!(a["suggestedStake"], "");
     }
 
     #[test]
     fn the_plan_is_asked_for_once_every_step_is_clear() {
         let e = env();
-        let mut req = request(vec![checked(NATIVE_FEED, "native")], "412", "2");
+        let mut req = request(vec![checked(NATIVE_FEED, "native")], "412");
         req["plan"] = true.into();
         // No attestation choice yet: no plan.
         assert_eq!(build(&req, &e, &Records::default()).unwrap()["plan"], Value::Null);
-        req["choice"] = json!({ "program": "aa".repeat(32), "config": "cc".repeat(32), "image_id": "bb".repeat(32), "exposure_cap": 2_000_000_000_000u64 });
+        req["choice"] = json!({ "program": "aa".repeat(32), "config": "cc".repeat(32), "image_id": "bb".repeat(32), "exposure_cap": null });
         let a = build(&req, &e, &Records::default()).unwrap();
         assert_eq!(a["plan"]["title"], "Open a market");
         assert_eq!(a["plan"]["createToken"], true);
@@ -1438,11 +1523,11 @@ mod tests {
     fn timelock_on(network: &str) -> (Value, Value, Value) {
         let mut e = env();
         e.network = network.to_owned();
-        let texts = default_param_texts(e.is_test());
-        let mut req = request(vec![checked(NATIVE_FEED, "native")], "412", "2");
+        let texts = default_param_texts(e.net());
+        let mut req = request(vec![checked(NATIVE_FEED, "native")], "412");
         req["draft"]["params"] = json!(texts);
         req["plan"] = true.into();
-        req["choice"] = json!({ "program": "aa".repeat(32), "config": "cc".repeat(32), "image_id": "bb".repeat(32), "exposure_cap": 2_000_000_000_000u64 });
+        req["choice"] = json!({ "program": "aa".repeat(32), "config": "cc".repeat(32), "image_id": "bb".repeat(32), "exposure_cap": null });
         let a = build(&req, &e, &Records::default()).unwrap();
         let instruction: Value = serde_json::from_str(a["plan"]["instruction"].as_str().expect("a plan")).unwrap();
         (json!(texts["timelock"]), a, instruction)
@@ -1457,7 +1542,7 @@ mod tests {
             assert_eq!(a["problems"], Value::Null);
             let summary =
                 a["rulesSummary"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect::<Vec<_>>().join(" ");
-            assert!(summary.contains("Timelock 10 min"), "{network}: {summary}");
+            assert!(summary.contains("Market timelock 10 min"), "{network}: {summary}");
             assert_eq!(
                 a["timelockNote"],
                 "A later change to these rules waits out the timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that.",
@@ -1476,6 +1561,31 @@ mod tests {
     }
 
     #[test]
+    fn a_market_opens_with_its_networks_starting_values() {
+        for (network, net) in [
+            ("regtest", params::Net::Regtest),
+            ("testnet", params::Net::Test),
+            ("stagenet", params::Net::Test),
+            ("mainnet", params::Net::Mainnet),
+        ] {
+            let (_, a, ix) = timelock_on(network);
+            assert_eq!(a["problems"], Value::Null, "{network}");
+            // What the form starts with is read in the unit it shows, and is what the market opens with.
+            let want = serde_json::to_value(params::defaults(net)).unwrap();
+            assert_eq!(ix["params"], want, "{network}");
+        }
+        // A regtest form shows "30" with "minutes": the periods summary reads it back as 30 minutes.
+        let mut e = env();
+        e.network = "regtest".to_owned();
+        let mut req = request(vec![row(1, "")], "");
+        req["draft"]["params"] = json!(default_param_texts(e.net()));
+        let a = build(&req, &e, &Records::default()).unwrap();
+        let summary = a["rulesSummary"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect::<Vec<_>>();
+        let periods = summary.iter().find(|l| l.starts_with("Periods:")).unwrap();
+        assert!(periods.contains("Time to pay a deposit 30 min, Payment grace 10 min"), "{periods}");
+    }
+
+    #[test]
     fn mainnet_and_an_unnamed_network_keep_seventy_two_hours() {
         for network in ["mainnet", "Mainnet", ""] {
             let (typed, a, ix) = timelock_on(network);
@@ -1490,7 +1600,7 @@ mod tests {
     #[test]
     fn a_timelock_that_is_no_time_has_no_note() {
         let e = env();
-        let mut req = request(vec![row(1, "")], "", "");
+        let mut req = request(vec![row(1, "")], "");
         req["draft"]["params"]["timelock"] = "soon".into();
         assert_eq!(build(&req, &e, &Records::default()).unwrap()["timelockNote"], "");
     }
@@ -1498,7 +1608,7 @@ mod tests {
     // The attestation section: what exists, and what the draft comes to.
 
     fn att_request(att: Value, relayed: Value) -> Value {
-        let mut req = request(vec![checked(NATIVE_FEED, "native")], "412", "2");
+        let mut req = request(vec![checked(NATIVE_FEED, "native")], "412");
         req["draft"]["att"] = att;
         req["relayed"] = relayed;
         req
@@ -1583,8 +1693,8 @@ mod tests {
         let b = build(&other, &e, &recs).unwrap();
         assert_eq!(b["attestations"]["effective"]["relayed"], false);
         // The relayed one's tiny retention makes the parameters unacceptable; the other's are not checked against it.
-        assert!(!a["steps"][1]["problems"].as_array().unwrap().is_empty());
-        assert!(b["steps"][1]["problems"].as_array().unwrap().is_empty());
+        assert!(!a["steps"][6]["problems"].as_array().unwrap().is_empty());
+        assert!(b["steps"][6]["problems"].as_array().unwrap().is_empty());
     }
 
     #[test]

@@ -216,11 +216,14 @@ their strings on the configured network. `u64`s stay numbers.
   They answer at once with the job; `job_status(job)` has what they return.
 * The curator's logic (`src/curate/`), which the Curate pages only show: `curate_meta()`
   (the parameters' labels, help and kinds and the wizard's constants, for the
-  network the module is set to: on regtest, stagenet and testnet the wizard
-  prefills a timelock of 10 minutes, typed in minutes, and on mainnet 72 hours,
-  in days; only the form's start, `MarketParams::with_defaults` is the program's
-  and unchanged; a change that is due expires one further timelock later, which
-  the wizard says),
+  network the module is set to: the form's starting values are the network's
+  (`FORM_START` in `curate/params.rs`: mainnet's are the program's own, regtest,
+  stagenet and testnet start shorter, see the README's table), each time typed
+  in the unit of its value, minutes under an hour; only the form's start,
+  `MarketParams::with_defaults` is the program's and unchanged; a change that is
+  due expires one further timelock later, which the wizard says; the wizard's
+  steps and which parameters each asks are the module's too, `wizardStepDefs`,
+  with a link to each parameter's page, `docs/market-parameters.md#<key>`),
   `curate_view(market, env)` (a market's parameters, pending changes, health,
   operators, duties, activity and fees, with their sentences),
   `curate_plan(action, market, args, env)` (a curator's instruction from the

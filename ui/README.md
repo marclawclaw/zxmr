@@ -482,7 +482,7 @@ allow-list like every call; each answers `{ ok, result | error }`):
 
 | Call | Arguments | Answer |
 |---|---|---|
-| `curate_meta()` | none | the constants: `params` (the parameter groups: key, label, help, kind, suffix), `maxCollaterals`, and the wizard's `wizardSteps`, `networks`, `wizardRatios`, `wizardParams` (default texts), for the network `zxmr_module` is set to: a test network's timelock starts at `10` and is typed in minutes (the Parameters page reads each market's own `params.timelock.suffix`: a market opened with 3 days reads `4320 minutes` on a test network, `3 days` on mainnet). Read once (`client.readCurateMeta()`, again when the network changes), kept in `client.curateMeta` |
+| `curate_meta()` | none | the constants: `params` (the parameter groups: key, label, help, kind, suffix), `maxCollaterals`, and the wizard's `wizardSteps` (names), `wizardStepDefs` (each step: `name`, `intro`, `kind` collaterals, ratios or params, `extra` stake or none, `id`, `items`: its parameters), `networks`, `wizardRatios`, `wizardParams` (default texts), for the network `zxmr_module` is set to: the form starts from that network's values, each time typed in the unit of its value (minutes under an hour, hours, days where the field is in days; each item has `unit`, and `doc`, the link to its page by its key). The Parameters page reads each market's own `params.<key>.suffix`: a market opened with 3 days reads `3 days` on any network. Read once (`client.readCurateMeta()`, again when the network changes), kept in `client.curateMeta` |
 | `use_view(request, env)` | `{}` | `liquidations`: each liquidated vault with zXMR left, when payouts start (`payouts.text`) and `redeem` (`open`, `reason`) |
 | `operate_view(request, env)` | `{ account?, market?, collateral?, amount? }` | `markets` (each market's minimum collateral for every token, in words, and where the account stands), `vaults` (the account's active vaults: the approval's words, `stage`, and whether it closes at once, with why not), `register` (the minimum for the collateral picked, and why what is typed may not be registered). Shapes: `operate.rs` |
 | `curate_view(market, env)` | a market id | `waiting` (the vaults waiting for approval, the largest collateral first), `minimum` and `collateralPending` (the least collateral of each token), `params` (text, input, pending line, by key), `pending` (every change, with its line, timing and why it cannot be executed), `health`, `operators`, `applicants`, `vaults` (next duty and open actions of each), `activity`, `fees`, with every sentence the pages show. Shapes: the doc comment of `view::build` |
@@ -630,21 +630,29 @@ device's.
 
 ### The Open a market wizard, and TokenField
 
-Curate · Dashboard opens `MarketWizard.qml`: three steps and a review, in a
-full-page dialog. **1 Collaterals**: at least one row, each a token (a
+Curate · Dashboard opens `MarketWizard.qml`: eight small steps and a review, in a
+full-page dialog. The steps are the module's (`wizardStepDefs`); the page renders
+what it is given, so a step can move or split without a change here. **1 Collaterals**: at least one row, each a token (a
 `TokenField`) and the price feed that prices XMR in it (the picker lists only
 feeds of base XMR whose quote token has that token's account: two tokens with
 one symbol are two tokens; `feed_check(feed, token)` confirms the pick), "+"
 adds a row, a row can be removed (not the last), one row holds the first-loss
 stake, and the attestation defaults to Settings' (or another, its program,
-image id and network typed). **2 Rates and fees**: each collateral's secure and
-liquidation ratio and every market parameter, prefilled with the defaults.
-**3 Stake and cap**: the first-loss stake (in the stake token) and the
-**attestation exposure cap**, each shown converted at the stake token's feed
-price (the price is quote base units per XMR; LGO has 9 decimals, a token's
-definition carries none: base units). Then the review (what `create_token` and
-`open_market` will send, with `feed` and `feed_program` per collateral) and
-Send.
+image id and network typed). **2 Rates and fees**: the curator fee.
+**3 Collateral ratios**: each collateral's secure and liquidation ratio and least
+collateral of a vault. **4 Bonds and stake**: the highest bond, the handover bond,
+the stake minimum, and the first-loss stake (in the stake token), shown converted at
+the stake token's feed price (the price is quote base units per XMR; LGO has 9
+decimals, a token's definition carries none: base units). **5 Penalties**.
+**6 Amounts (XMR)**: the smallest amount and the highest Monero fee of a spend.
+**7 Time periods**: every period, the redemptions per period and the market timelock;
+a time under an hour is typed in minutes. **8 Monero confirmations**. Each parameter
+has a "How this works" link to its page (`docs/market-parameters.md#<key>`). Then
+the review (every collateral and every group of parameters as set; what
+`create_token` and `open_market` will send, with `feed` and `feed_program` per
+collateral) and Send. There is no exposure cap in the wizard: a market opens with
+none (it is a property of the attestation's security, which other markets relying
+on it could use up; it will be designed at the attestation's level).
 
 What is typed is kept in the client's `marketDraft` through Back/Next and
 closing and opening the wizard, until the market is opened or **Discard draft**.

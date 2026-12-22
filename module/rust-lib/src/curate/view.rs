@@ -91,15 +91,14 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
     let list = changes::pending(market, env.now);
     let now = env.now;
 
-    // Parameters, with what is pending on each. The timelock is typed in minutes on a market of a test network.
-    let test = super::plans::market_is_test(market, env);
+    // Parameters, with what is pending on each. A time is typed in the unit of its value (minutes under an hour).
     let mut params_json = Map::new();
     for (_, fields) in params::groups() {
         for f in *fields {
             params_json.insert(
                 f.key.to_owned(),
-                json!({ "text": params::text(f, &market.params), "input": params::input(f, &market.params, test),
-                        "suffix": params::suffix(f, test),
+                json!({ "text": params::text(f, &market.params), "input": params::input(f, &market.params),
+                        "suffix": params::suffix(f, &market.params),
                         "pending": pending_param(market, &list, f, env) }),
             );
         }
@@ -425,9 +424,9 @@ mod tests {
     }
 
     #[test]
-    fn the_timelock_reads_and_edits_in_minutes_on_a_test_network() {
-        let (records, mut env) = setup();
-        // The market was opened with 3 days.
+    fn a_time_reads_and_edits_in_the_unit_of_its_value() {
+        let (mut records, mut env) = setup();
+        // The market was opened with 3 days: days, on any network.
         let main = build(&records, 1, &env).unwrap();
         assert_eq!(main["params"]["timelock"]["text"], "3 days");
         assert_eq!(
@@ -436,12 +435,15 @@ mod tests {
         );
         env.network = "regtest".to_owned();
         let test = build(&records, 1, &env).unwrap();
-        assert_eq!(test["params"]["timelock"]["text"], "3 days");
-        assert_eq!(
-            (test["params"]["timelock"]["input"].as_str(), test["params"]["timelock"]["suffix"].as_str()),
-            (Some("4320"), Some("minutes"))
-        );
-        // Other times keep their hours.
+        assert_eq!(test["params"]["timelock"]["suffix"], "days");
         assert_eq!(test["params"]["max_price_age"]["suffix"], "hours");
+        // One opened with 10 minutes: minutes.
+        records.markets[0].params.timelock = 600_000;
+        let short = build(&records, 1, &env).unwrap();
+        assert_eq!(short["params"]["timelock"]["text"], "10 min");
+        assert_eq!(
+            (short["params"]["timelock"]["input"].as_str(), short["params"]["timelock"]["suffix"].as_str()),
+            (Some("10"), Some("minutes"))
+        );
     }
 }

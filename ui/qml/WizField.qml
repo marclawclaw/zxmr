@@ -14,12 +14,15 @@ ColumnLayout {
     property string label: ""
     property string suffix: ""
     property string help: ""
+    // Where this field is explained (a page of the docs): a small "How this works" link under the help.
+    property string doc: ""
     property string text: ""
     property string placeholder: ""
     property string message: ""
     property bool readOnly: false
     readonly property alias field: input
     readonly property alias messageItem: note
+    readonly property alias docLink: docLink
 
     signal edited(string text)
     signal blurred()
@@ -63,5 +66,12 @@ ColumnLayout {
         color: Theme.palette.textTertiary
         font.pixelSize: Theme.typography.secondaryText
         wrapMode: Text.Wrap
+    }
+    LogosLink {
+        id: docLink
+        objectName: root.objectName + "Doc"
+        visible: root.doc !== ""
+        text: qsTr("How this works ›")
+        onActivated: Qt.openUrlExternally(root.doc)
     }
 }

@@ -6253,16 +6253,16 @@ Item {
             tryVerify(() => !dlg.opened, 2000)
         }
 
-        // On a test network (the fixture's app is on regtest) the timelock is typed in minutes, exact: a
-        // market opened with 3 days reads 4320 minutes and takes 10 for ten minutes.
-        function test_the_timelock_is_typed_in_minutes_on_a_test_network() {
+        // A time is typed in the unit of its value, whatever the network (the fixture's app is on regtest):
+        // a market opened with 3 days reads 3 and takes 4 for four days, a price age of an hour reads in hours.
+        function test_a_time_is_typed_in_the_unit_of_its_value() {
             const view = loaded(fixtureFor("curate"))
             view.show("curate/parameters")
             const page = findChild(view, "curateParametersPage")
             settled(page)
             compare(page.view.params.timelock.text, "3 days")
-            compare(page.view.params.timelock.input, "4320")
-            compare(page.view.params.timelock.suffix, "minutes")
+            compare(page.view.params.timelock.input, "3")
+            compare(page.view.params.timelock.suffix, "days")
             compare(page.view.params.max_price_age.suffix, "hours")
             expand(page, "timelock")
             const row = findChild(page, "param_timelock")
@@ -6271,14 +6271,14 @@ Item {
             row.editButton.clicked()
             const dlg = page.dialog
             tryVerify(() => dlg.opened, 2000)
-            compare(dlg.field("value").text, "4320")
+            compare(dlg.field("value").text, "3")
             answered(dlg)
             compare(findChild(dlg.contentItem, "formError").text, "That is the value now.")
-            dlg.field("value").text = "10"
+            dlg.field("value").text = "4"
             tryVerify(() => dlg.nextButton.enabled, 3000)
             mouseClick(dlg.nextButton)
             compare(dlg.step, "confirm")
-            compare(JSON.parse(dlg.instruction).change.SetParams.timelock, 600000)
+            compare(JSON.parse(dlg.instruction).change.SetParams.timelock, 345600000)
             closeDialog(dlg)
         }
 
@@ -6859,23 +6859,34 @@ Item {
             return findChild(findChild(view, "curateDashboardPage").wizard.body, name)
         }
 
-        // The wizard, to its review: the native collateral and its feed, the defaults, a stake and a cap.
-        function openedMarketDialog(view, cap) {
+        // The index of the wizard's step with this id (fees, ratios, bonds, penalties, amounts, periods,
+        // confirmations) or kind (collaterals).
+        function stepAt(w, id) {
+            const at = w.stepDefs.findIndex(d => d.id === id || d.kind === id)
+            verify(at >= 0, id)
+            return at
+        }
+
+        // Next until the wizard is at step `target` (the review is `w.reviewStep`): the stake is
+        // typed where it is asked.
+        function advanceTo(view, w, target) {
+            while (w.step < target) {
+                const from = w.step
+                if (w.stepDef.extra === "stake" && w.draft.stake === "") wz(view, "wizStake").field.text = "50"
+                goNext(w)
+                tryVerify(() => w.step === from + 1, 2000)
+            }
+        }
+
+        // The wizard, to its review: the native collateral and its feed, the defaults and a stake.
+        function openedMarketDialog(view) {
             const page = findChild(view, "curateDashboardPage")
             page.openButton.clicked()
             const w = page.wizard
             tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            goNext(w)
-            compare(w.step, 1)
-            goNext(w)
-            compare(w.step, 2)
-            wz(view, "wizStake").field.text = "50"
-            if (cap !== undefined) wz(view, "wizCap").field.text = cap
-            tryVerify(() => w.canGoOn, 1000)
-            goNext(w)
-            tryVerify(() => w.step === 3, 2000)
+            advanceTo(view, w, w.reviewStep)
             return w
         }
 
@@ -6916,24 +6927,19 @@ Item {
             compare(w.attSection.effective.image, "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72")
             compare(w.attSection.effective.network, "Mainnet")
             compare(wz(view, "wizAtt0").checked, true)
-            // Step 2 holds every parameter, prefilled.
+            // The steps after the collaterals hold every parameter, prefilled, each once.
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            goNext(w)
             const meta = view.client.curateMeta
             verify(meta.params.length > 0)
             for (const g of meta.params) for (const f of g.items) {
                 verify(wz(view, "wiz_p_" + f.key), f.key)
                 compare(wz(view, "wiz_p_" + f.key).field.text, meta.wizardParams[f.key])
             }
-            goNext(w)
-            wz(view, "wizStake").field.text = "50"
-            wz(view, "wizCap").field.text = "100"
-            tryVerify(() => w.canGoOn, 1000)
-            goNext(w)
-            tryVerify(() => w.step === 3, 2000)
+            advanceTo(view, w, w.reviewStep)
             compare(asked.length, 1)
-            compare(asked[0], ["813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72", "100000000000000"])
+            // No exposure cap: the market opens with none.
+            compare(asked[0], ["813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2", "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72", ""])
             const ix = JSON.parse(w.frozen.instruction)
             compare(ix.op, "open_market")
             compare(ix.network, "Mainnet")
@@ -6948,6 +6954,11 @@ Item {
             compare(ix.attestation.config, "e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc")
             compare(ix.params.timelock, 600000)
             compare(ix.params.min_amount, 1000000000)
+            // The regtest app's own starting values: 3 confirmations, 30 minutes to pay a deposit.
+            compare(ix.params.min_confirmations, 3)
+            compare(ix.params.deposit_period, 1800000)
+            compare(ix.params.payment_grace, 600000)
+            verify(ix.attestation.exposure_cap === null || ix.attestation.exposure_cap === undefined)
             verify(w.summaryItem.effectItem.text.indexOf("at once") > 0)
             // The token is named by the id the market takes: made first.
             verify(w.frozen.createToken)
@@ -6961,7 +6972,7 @@ Item {
             verify(sent[0].indexOf('"op":"open_market"') === 1)
             verify(sent[0].indexOf('"min_amount":1000000000') > 0)
             // Opened: the draft is gone.
-            tryVerify(() => w.step === 4, 2000)
+            tryVerify(() => w.step === w.reviewStep + 1, 2000)
             compare(view.client.marketDraft, null)
             closeDialog(w)
             compare(page.openButton.text, "Open another market")
@@ -7005,7 +7016,7 @@ Item {
             view.show("curate")
             const d = openedMarketDialog(view)
             mouseClick(d.sendButton)
-            tryVerify(() => d.step === 4, 2000)
+            tryVerify(() => d.step === d.reviewStep + 1, 2000)
             verify(d.sentNote.indexOf("Included in a LEZ block. The market took id 25, but its token was made for market 24") === 0, d.sentNote)
             closeDialog(d)
         }
@@ -7049,7 +7060,7 @@ Item {
             view.show("curate")
             const d = openedMarketDialog(view)
             mouseClick(d.sendButton)
-            tryVerify(() => d.step === 4, 2000)
+            tryVerify(() => d.step === d.reviewStep + 1, 2000)
             const result = findChild(d.contentItem, "sentResult")
             verify(result.visible)
             compare(findChild(result, "sentNote").text, "Included in a LEZ block: market 24 is open.")
@@ -7177,19 +7188,14 @@ Item {
             tryVerify(() => w.canGoOn, 2000)
             wz(view, "wizStakeIn1").clicked()
             compare(w.draft.stakeId, w.draft.rows[1].id)
-            goNext(w)
-            compare(w.step, 1)
+            advanceTo(view, w, stepAt(w, "ratios"))
             compare(wz(view, "wizSecure1").field.text, "150")
-            goNext(w)
-            compare(w.step, 2)
+            advanceTo(view, w, stepAt(w, "bonds"))
             // The stake token (USDL, no decimals) is in base units: 165.8 USDL's worth is 1 XMR.
             wz(view, "wizStake").field.text = "165800000"
             tryVerify(() => /About 1 XMR/.test(wz(view, "wizStakeXmr").text), 1000)
             verify(/covers up to/.test(wz(view, "wizStakeCovers").text))
-            wz(view, "wizCap").field.text = "2"
-            tryVerify(() => /About 331,600,000 base units/.test(wz(view, "wizCapStake").text), 1000)
-            goNext(w)
-            tryVerify(() => w.step === 3, 2000)
+            advanceTo(view, w, w.reviewStep)
             const ix = JSON.parse(w.frozen.instruction)
             compare(ix.collaterals.length, 2)
             compare(ix.stake_index, 1)
@@ -7200,7 +7206,7 @@ Item {
             closeDialog(w)
         }
 
-        // The stake in LGO, with 9 decimals: shown in XMR at the feed's price, the cap in LGO.
+        // The stake in LGO, with 9 decimals: shown in XMR at the feed's price. The wizard has no exposure cap.
         function test_wizard_conversions_native() {
             const view = loaded(fixtureFor("curate"))
             view.show("curate")
@@ -7210,17 +7216,14 @@ Item {
             tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            goNext(w)
-            goNext(w)
-            compare(w.step, 2)
+            advanceTo(view, w, stepAt(w, "bonds"))
             verify(!w.nextButton.enabled)
             tryCompare(w.reasonItem, "text", "Needed before going on: stake.")
             wz(view, "wizStake").field.text = "412"
             tryVerify(() => /About 1 XMR at the feed's price/.test(wz(view, "wizStakeXmr").text), 1000)
-            wz(view, "wizCap").field.text = "2"
-            tryVerify(() => /About 824 LGO/.test(wz(view, "wizCapStake").text), 1000)
-            // The cap's help says what it is, and what it is not.
-            verify(/Not this market's mint limit/.test(allText(w.body)))
+            // No step asks for an exposure cap: a market opens with none.
+            verify(wz(view, "wizCap") === null)
+            verify(!/exposure cap/i.test(allText(w.body)))
             closeDialog(w)
         }
 
@@ -7236,10 +7239,17 @@ Item {
             compare(view.client.curateMeta.wizardParams.timelock, "10")
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            goNext(w)
+            advanceTo(view, w, stepAt(w, "periods"))
             compare(wz(view, "wiz_p_timelock").field.text, "10")
             compare(wz(view, "wiz_p_timelock").suffix, "minutes")
             compare(wz(view, "wiz_p_max_price_age").suffix, "hours")
+            // The other times follow their value: under an hour in minutes.
+            compare(wz(view, "wiz_p_deposit_period").field.text, "30")
+            compare(wz(view, "wiz_p_deposit_period").suffix, "minutes")
+            compare(wz(view, "wiz_p_payment_grace").field.text, "10")
+            compare(wz(view, "wiz_p_liquidation_delay").field.text, "5")
+            compare(wz(view, "wiz_p_max_chain_lag").field.text, "15")
+            compare(wz(view, "wiz_p_removal_notice").field.text, "15")
             const note = "A later change to these rules waits out the timelock (10 min), can then be executed for 10 min more, and expires, unexecuted, after that."
             tryVerify(() => wz(view, "wizStepText").text.indexOf(note) > 0, 2000)
             closeDialog(w)
@@ -7256,25 +7266,30 @@ Item {
             tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            goNext(w)
+            advanceTo(view, w, stepAt(w, "ratios"))
             wz(view, "wizSecure0").field.text = "170"
+            advanceTo(view, w, stepAt(w, "bonds"))
+            wz(view, "wizStake").field.text = "7"
+            advanceTo(view, w, stepAt(w, "periods"))
             wz(view, "wiz_p_timelock").field.text = "4"
-            w.backButton.clicked()
+            while (w.step > 0) w.backButton.clicked()
             compare(w.step, 0)
             compare(wz(view, "wizFeed0").currentIndex > 0, true)
-            goNext(w)
+            advanceTo(view, w, stepAt(w, "ratios"))
             compare(wz(view, "wizSecure0").field.text, "170")
+            advanceTo(view, w, stepAt(w, "periods"))
             compare(wz(view, "wiz_p_timelock").field.text, "4")
-            goNext(w)
-            wz(view, "wizStake").field.text = "7"
             closeDialog(w)
             compare(page.openButton.text, "Continue opening a market")
             page.openButton.clicked()
             tryVerify(() => w.opened && w.draft !== null, 2000)
-            compare(w.step, 2)
+            compare(w.step, stepAt(w, "periods"))
+            compare(wz(view, "wiz_p_timelock").field.text, "4")
+            while (w.step > stepAt(w, "bonds")) w.backButton.clicked()
             compare(wz(view, "wizStake").field.text, "7")
-            w.backButton.clicked()
+            while (w.step > stepAt(w, "ratios")) w.backButton.clicked()
             compare(wz(view, "wizSecure0").field.text, "170")
+            w.backButton.clicked()
             w.backButton.clicked()
             tryVerify(() => wz(view, "wizFeed0").currentIndex > 0, 1000)
             // Discarded: a fresh one.
@@ -7299,32 +7314,34 @@ Item {
             tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            goNext(w)
+            advanceTo(view, w, stepAt(w, "ratios"))
             wz(view, "wizSecure0").field.text = "170"
-            wz(view, "wiz_p_timelock").field.text = "4"
-            goNext(w)
+            advanceTo(view, w, stepAt(w, "bonds"))
             wz(view, "wizStake").field.text = "7"
-            wz(view, "wizCap").field.text = "9"
-            // Step 3's reset: the stake and the cap only.
+            wz(view, "wiz_p_max_bond_bps").field.text = "20"
+            advanceTo(view, w, stepAt(w, "periods"))
+            wz(view, "wiz_p_timelock").field.text = "4"
+            // The periods' reset: its parameters only.
             w.resetButton.triggered()
-            compare(wz(view, "wizStake").field.text, "")
-            compare(wz(view, "wizCap").field.text, "")
-            compare(w.draft.params.timelock, "4")
-            w.backButton.clicked()
-            compare(wz(view, "wizSecure0").field.text, "170")
-            // Step 2's reset: the ratios and parameters, not the feed or the stake.
-            wz(view, "wizStake").field
-            w.draft.stake = "7"
-            w.resetButton.triggered()
-            compare(wz(view, "wizSecure0").field.text, "150")
             compare(wz(view, "wiz_p_timelock").field.text, view.client.curateMeta.wizardParams.timelock)
             compare(w.draft.stake, "7")
+            compare(w.draft.params.max_bond_bps, "20")
+            compare(w.draft.rows[0].secure, "170")
+            // The bonds' reset: its parameters and the stake, not the ratios or the feed.
+            while (w.step > stepAt(w, "bonds")) w.backButton.clicked()
+            w.resetButton.triggered()
+            compare(wz(view, "wizStake").field.text, "")
+            compare(w.draft.params.max_bond_bps, view.client.curateMeta.wizardParams.max_bond_bps)
+            compare(w.draft.rows[0].secure, "170")
+            // The ratios' reset: the ratios only.
+            while (w.step > stepAt(w, "ratios")) w.backButton.clicked()
+            w.resetButton.triggered()
+            compare(wz(view, "wizSecure0").field.text, "150")
             verify(w.draft.rows[0].feed !== "")
-            w.backButton.clicked()
-            // Step 1's reset: collaterals and the attestation.
+            // The first step's reset: collaterals and the attestation.
+            while (w.step > 0) w.backButton.clicked()
             w.resetButton.triggered()
             compare(wz(view, "wizFeed0").currentIndex, 0)
-            compare(w.draft.stake, "7")
             closeDialog(w)
         }
 
@@ -7338,7 +7355,7 @@ Item {
             tryVerify(() => w.opened && w.draft !== null, 2000)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
-            goNext(w)
+            advanceTo(view, w, stepAt(w, "ratios"))
             // Secure below the liquidation ratio.
             wz(view, "wizSecure0").field.text = "100"
             verify(!w.nextButton.enabled)
@@ -7360,19 +7377,47 @@ Item {
             wz(view, "wizMin0").field.text = "0"
             tryVerify(() => wz(view, "wizMin0").message === "", 1000)
             wz(view, "wizMin0").field.text = "1000"
-            // A parameter that does not read.
-            wz(view, "wiz_p_timelock").field.text = "soon"
-            tryVerify(() => wz(view, "wiz_p_timelock").message !== "", 1000)
-            tryVerify(() => /timelock/i.test(w.reasonItem.text), 1000)
-            wz(view, "wiz_p_timelock").field.text = "10"
             tryVerify(() => w.canGoOn, 1000)
             goNext(w)
-            // A stake that is nothing, a cap that is not an amount.
+            // A stake that is nothing.
+            compare(w.stepDef.extra, "stake")
             wz(view, "wizStake").field.text = "0"
-            wz(view, "wizCap").field.text = "lots"
             w.tried = true
-            tryVerify(() => wz(view, "wizStake").message !== "" && wz(view, "wizCap").message !== "", 1000)
-            tryCompare(w.reasonItem, "text", "Needed before going on: stake; attestation exposure cap.")
+            tryVerify(() => wz(view, "wizStake").message !== "", 1000)
+            tryCompare(w.reasonItem, "text", "Needed before going on: stake.")
+            wz(view, "wizStake").field.text = "50"
+            // A parameter that does not read, said in its own step.
+            advanceTo(view, w, stepAt(w, "periods"))
+            wz(view, "wiz_p_timelock").field.text = "soon"
+            w.tried = true
+            tryVerify(() => wz(view, "wiz_p_timelock").message !== "", 1000)
+            tryVerify(() => /market timelock/i.test(w.reasonItem.text), 1000)
+            wz(view, "wiz_p_timelock").field.text = "10"
+            tryVerify(() => w.canGoOn, 1000)
+            closeDialog(w)
+        }
+
+        // What the program refuses of the whole is said where the last of its parameters is asked:
+        // a curator fee (the fees' step) over the highest bond (the bonds') stops the bonds' step.
+        function test_wizard_a_refusal_of_the_whole_is_said_where_its_last_parameter_is() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const page = findChild(view, "curateDashboardPage")
+            page.openButton.clicked()
+            const w = page.wizard
+            tryVerify(() => w.opened && w.draft !== null, 2000)
+            pickFeed(view, 0, nativeFeed(view))
+            tryVerify(() => w.canGoOn, 2000)
+            advanceTo(view, w, stepAt(w, "fees"))
+            wz(view, "wiz_p_curator_fee_bps").field.text = "20"
+            tryVerify(() => w.canGoOn, 1000)
+            advanceTo(view, w, stepAt(w, "bonds"))
+            tryVerify(() => !w.canGoOn, 2000)
+            w.tried = true
+            tryVerify(() => /curator fee is at most the highest bond/.test(wz(view, "wizParamsProblem").text), 1000)
+            wz(view, "wiz_p_max_bond_bps").field.text = "20"
+            wz(view, "wizStake").field.text = "50"
+            tryVerify(() => w.canGoOn, 1000)
             closeDialog(w)
         }
 
@@ -7561,8 +7606,9 @@ Item {
             compare(findChild(page, "openMarket").text, "Continue opening a market")
         }
 
-        // The stepper counts the three steps; the review is the end of the third.
-        function test_wizard_stepper_and_summary_of_the_rules() {
+        // The steps are the module's: small, each parameter in one, each with its link; the stepper
+        // counts them, and the review lists every group.
+        function test_wizard_stepper_steps_and_review_of_the_rules() {
             const view = loaded(fixtureFor("curate"))
             view.show("curate")
             const page = findChild(view, "curateDashboardPage")
@@ -7570,31 +7616,61 @@ Item {
             const w = page.wizard
             tryVerify(() => w.opened && w.draft !== null, 2000)
             verify(wz(view, "wizSteps").visible)
+            compare(w.meta.wizardSteps, ["Collaterals", "Rates and fees", "Collateral ratios", "Bonds and stake", "Penalties",
+                                         "Amounts (XMR)", "Time periods", "Monero confirmations"])
+            compare(w.stepDefs.length, 8)
+            compare(w.reviewStep, 8)
+            // Every parameter is in exactly one step, with a link to its page by its key.
+            const seen = []
+            for (const d of w.stepDefs) for (const f of d.items) {
+                verify(seen.indexOf(f.key) < 0, f.key + " twice")
+                seen.push(f.key)
+                compare(f.doc, "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#" + f.key)
+                const field = wz(view, "wiz_p_" + f.key)
+                compare(field.doc, f.doc)
+                verify(field.doc !== "", f.key)
+            }
+            compare(seen.length, 22)
+            for (const g of w.meta.params) for (const f of g.items) verify(seen.indexOf(f.key) >= 0, f.key)
             pickFeed(view, 0, nativeFeed(view))
             tryVerify(() => w.canGoOn, 2000)
+            // A step shows its own fields.
+            advanceTo(view, w, stepAt(w, "fees"))
+            verify(wz(view, "wizStepBox1").visible)
+            verify(!wz(view, "wizStepBox3").visible)
+            // Its field has the link, "How this works", opening its page by its key.
+            verify(wz(view, "wiz_p_curator_fee_bps").docLink.visible)
+            verify(wz(view, "wiz_p_curator_fee_bps").docLink.text.indexOf("How this works") === 0)
+            verify(wz(view, "wizStepText").text.indexOf("What you earn on each deposit") === 0)
+            advanceTo(view, w, stepAt(w, "ratios"))
+            verify(wz(view, "wizSecure0").visible)
+            // The bonds' step shows the balance of the stake token.
+            advanceTo(view, w, stepAt(w, "bonds"))
+            tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("Your balance: 0.00004 LGO.") === 0, 3000)
+            wz(view, "wizStake").field.text = "50"
+            tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("That is more than you hold.") > 0, 1000)
+            tryVerify(() => w.canGoOn, 1000)
+            // The last step's primary action is Review.
+            advanceTo(view, w, stepAt(w, "confirmations"))
+            compare(w.nextButton.text, "Review")
             goNext(w)
-            // Step 2 starts as a summary of the defaults, with Change.
+            tryVerify(() => w.step === w.reviewStep, 2000)
+            // The review lists every collateral and every group, a label on the left and its value on the right.
             verify(wz(view, "wizRulesSummary").visible)
-            verify(!wz(view, "wizRulesFields").visible)
-            // Grouped, a label on the left and its value on the right.
             const g0 = wz(view, "wizRulesGroup0")
             verify(g0 !== null && g0.visible)
             verify(allText(g0).indexOf("Collateral 1 \u00b7 LGO (native)") >= 0, allText(g0))
             verify(allText(g0).indexOf("Secure at") >= 0 && allText(g0).indexOf("150%") >= 0, allText(g0))
             verify(allText(g0).indexOf("Liquidated below") >= 0 && allText(g0).indexOf("120%") >= 0, allText(g0))
-            verify(allText(wz(view, "wizRulesGroup1")).indexOf("Fees and bonds") >= 0)
-            verify(allText(wz(view, "wizRulesGroup1")).indexOf("Curator fee") >= 0)
-            wz(view, "wizChange").clicked()
-            verify(wz(view, "wizRulesFields").visible)
-            verify(!wz(view, "wizRulesSummary").visible)
-            goNext(w)
-            // Step 3 shows the balance of the stake token, and the primary action opens the market.
-            tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("Your balance: 0.00004 LGO.") === 0, 3000)
-            wz(view, "wizStake").field.text = "50"
-            tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("That is more than you hold.") > 0, 1000)
-            tryVerify(() => w.canGoOn, 1000)
-            goNext(w)
-            tryVerify(() => w.step === 3, 2000)
+            const titles = []
+            for (let i = 0; i < 8; ++i) {
+                const g = wz(view, "wizRulesGroup" + i)
+                if (g !== null) titles.push(allText(g))
+            }
+            compare(titles.length, 6)
+            verify(titles[1].indexOf("Fees and bonds") >= 0 && titles[1].indexOf("Curator fee") >= 0)
+            verify(titles[4].indexOf("Periods") >= 0 && titles[4].indexOf("Time to pay a deposit 30 min") >= 0, titles[4])
+            verify(titles[5].indexOf("Confirmations and sizes") >= 0 && titles[5].indexOf("Monero confirmations 3") >= 0, titles[5])
             compare(w.sendButton.text, "Open a market")
             closeDialog(w)
         }

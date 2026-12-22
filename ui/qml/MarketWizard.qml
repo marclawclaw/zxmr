@@ -6,14 +6,21 @@ import Logos.Controls
 
 import "Zxmr.js" as Z
 
-// Open a market, in three steps and a review:
-//   1 Collaterals: each a token (TokenField) and the price feed that prices XMR in it,
+// Open a market, in small steps and a review. The module says the steps
+// (curate_meta's wizardStepDefs, curate/wizard.rs): this renders what it is given.
+//   Collaterals: each a token (TokenField) and the price feed that prices XMR in it,
 //     which collateral holds the first-loss stake, the attestation the market trusts;
-//   2 Rates and fees: a summary of each collateral's ratios and the market's parameters,
-//     prefilled, with "Change" to edit them;
-//   3 The first-loss stake and the attestation's exposure cap, with what they come to
-//     in XMR and in the collateral at the stake token's feed price;
-//   Review: what will be sent (zxmr_module.create_token, then open_market), and Send.
+//   Rates and fees, Bonds and stake, Penalties, Amounts (XMR), Time periods and Monero
+//     confirmations: the market's parameters, prefilled, a few to a step, each with a
+//     link to how it works; the bonds' step also takes the first-loss stake, with what
+//     it comes to in XMR at the stake token's feed price;
+//   Collateral ratios: each collateral's ratios and the least collateral of a vault;
+//   There is no exposure cap here: a market opens with none (the attestation's choice
+//   carries `exposure_cap: null`). The cap is a property of the attestation's security,
+//   and other markets relying on the attestation could use it up, so one curator does not
+//   set it for one market; it will be designed at the attestation's level.
+//   Review: every collateral and group of parameters as set, what will be sent
+//     (zxmr_module.create_token, then open_market), and Send.
 //
 // The values live in the client's `marketDraft`, so they stay across Back/Next and
 // across closing and opening the wizard, until the market is opened or the draft is
@@ -30,7 +37,7 @@ LogosDialog {
     // The draft (client.marketDraft), mutated in place: `rev` says it changed.
     property var draft: null
     property int rev: 0
-    // 0..2 the steps, 3 the review, 4 sent.
+    // 0..reviewStep-1 the steps (meta.wizardStepDefs), then the review, then sent.
     property int step: 0
     property bool tried: false
     property var touched: ({})
@@ -40,8 +47,6 @@ LogosDialog {
     property string sentNote: ""
     property var frozen: null
     property var rowIds: []
-    // Step 2 shows its fields (Change), not only the summary.
-    property bool editRules: false
     // Opened before the module's constants were read: the draft starts when they are.
     property bool starting: false
     // The feed checks asked and not yet answered.
@@ -49,6 +54,11 @@ LogosDialog {
 
     // The module's constants (curate_meta): steps, defaults, the parameters' fields.
     readonly property var meta: client.curateMeta || ({})
+    // The steps the module gives: { name, intro, kind: collaterals | ratios | params, extra: "" | stake, id, items }.
+    readonly property var stepDefs: meta.wizardStepDefs || []
+    readonly property int reviewStep: Math.max(stepDefs.length, 1)
+    readonly property var stepDef: step < reviewStep && stepDefs.length > step ? stepDefs[step] : null
+    readonly property string stepKind: stepDef ? stepDef.kind : ""
     readonly property var attestation: client.attestation
     readonly property var attCheck: client.attestationCheck
     // The attestation this node's relayer pushes headers to and watches (monero_attestation_module's config),
@@ -67,11 +77,11 @@ LogosDialog {
     // The attestations that exist (the markets' and the relayed one), how to show them, and the one the draft names.
     readonly property var attSection: answer && answer.attestations ? answer.attestations
         : ({ mode: "paste", known: [], selected: "", back: false, pasted: "", effective: null })
-    readonly property var stepAnswer: answer && step < 3 ? answer.steps[step] : null
+    readonly property var stepAnswer: answer && step < reviewStep ? answer.steps[step] : null
     readonly property var problems: stepAnswer ? stepAnswer.problems : []
     readonly property string reason: stepAnswer ? stepAnswer.reason : ""
     readonly property bool canGoOn: draft !== null && stepAnswer !== null && problems.length === 0 && !ask.pending && !resolving
-    readonly property string stepName: step < 3 ? (meta.wizardSteps || [])[step] || "" : step === 3 ? qsTr("Review") : qsTr("Sent")
+    readonly property string stepName: step < reviewStep ? (meta.wizardSteps || [])[step] || "" : step === reviewStep ? qsTr("Review") : qsTr("Sent")
     // For tests.
     readonly property alias nextButton: next
     readonly property alias backButton: back
@@ -87,14 +97,14 @@ LogosDialog {
     // stake token, and for the plan the attestation's choice.
     function question(choice, plan) {
         return { method: "curate_wizard", args: [{
-            draft: { rows: draft.rows, stakeId: draft.stakeId, att: draft.att, params: draft.params, stake: draft.stake, cap: draft.cap },
+            draft: { rows: draft.rows, stakeId: draft.stakeId, att: draft.att, params: draft.params, stake: draft.stake },
             relayed: relayed, balance: stakeBalance(), choice: choice, plan: plan }] }
     }
 
     CurateQuery {
         id: ask
         client: wiz.client
-        request: { wiz.rev; return wiz.draft !== null && wiz.visible && wiz.step < 4 ? wiz.question(null, false) : null }
+        request: { wiz.rev; return wiz.draft !== null && wiz.visible && wiz.step <= wiz.reviewStep ? wiz.question(null, false) : null }
     }
     // Feeds the module wants checked, once each.
     Connections {
@@ -129,13 +139,12 @@ LogosDialog {
     }
     function start() {
         starting = false
-        editRules = false
         if (!client.walletAccountsRead) client.readWalletAccounts()
         if (!client.marketDraft)
             client.marketDraft = { rows: [newRow(1)], nextId: 2, stakeId: 1, att: newAtt(), params: Object.assign({}, meta.wizardParams),
-                                   stake: "", cap: "", step: 0 }
+                                   stake: "", step: 0 }
         draft = client.marketDraft
-        step = Math.min(draft.step || 0, 2)
+        step = Math.min(draft.step || 0, reviewStep - 1)
         tried = false
         touched = ({})
         sendError = ""
@@ -169,7 +178,7 @@ LogosDialog {
         return ""
     }
     function go(to) {
-        draft.step = Math.min(to, 2)
+        draft.step = Math.min(to, reviewStep - 1)
         step = to
         tried = false
         sendError = ""
@@ -189,18 +198,16 @@ LogosDialog {
     }
     // What each step's "Reset to defaults" puts back: its own fields only.
     function resetStep() {
-        if (step === 0) {
+        if (stepKind === "collaterals") {
             draft.rows = [newRow(draft.nextId++)]
             draft.stakeId = draft.rows[0].id
             draft.att = newAtt()
-        } else if (step === 1) {
+        } else if (stepKind === "ratios") {
             draft.rows.forEach(r => { r.secure = meta.wizardRatios.secure; r.liq = meta.wizardRatios.liq; r.min = meta.wizardRatios.min })
-            draft.params = Object.assign({}, meta.wizardParams)
-        } else if (step === 2) {
-            draft.stake = ""
-            draft.cap = ""
+        } else if (stepKind === "params") {
+            for (const f of stepDef.items) draft.params[f.key] = meta.wizardParams[f.key]
+            if (stepDef.extra === "stake") draft.stake = ""
         }
-        editRules = false
         touched = ({})
         tried = false
         syncRows()
@@ -235,20 +242,20 @@ LogosDialog {
         const att = attSection.effective
         resolving = true
         sendError = ""
-        client.attestationChoice(att.program, Z.hex(att.image), answer.capPiconero, function (err, choice) {
+        client.attestationChoice(att.program, Z.hex(att.image), null, function (err, choice) {
             if (err) { resolving = false; sendError = err; return }
             const q = question(choice, true)
             client.call(q.method, [JSON.stringify(q.args[0]), JSON.stringify(client.curateEnv)], function (err2, r) {
                 resolving = false
                 if (err2) { sendError = err2; return }
                 frozen = r.plan
-                go(3)
+                go(reviewStep)
             })
         })
     }
     function advance() {
         if (!canGoOn) { tried = true; return }
-        if (step < 2) go(step + 1)
+        if (step < reviewStep - 1) go(step + 1)
         else review()
     }
     function sendNow() {
@@ -259,7 +266,7 @@ LogosDialog {
             sending = false
             if (err) { sendError = err; return }
             sentNote = note
-            step = 4
+            step = reviewStep + 1
             client.marketDraft = null
         })
     }
@@ -289,11 +296,11 @@ LogosDialog {
     body: ColumnLayout {
         spacing: Theme.spacing.medium
 
-        // Where the person is: three steps, the review being the end of the third.
+        // Where the person is: the steps, the review being the end of the last.
         RowLayout {
             objectName: "wizSteps"
             Layout.fillWidth: true
-            visible: wiz.step < 4
+            visible: wiz.step <= wiz.reviewStep
             spacing: Theme.spacing.small
             Repeater {
                 model: wiz.meta.wizardSteps || []
@@ -319,7 +326,9 @@ LogosDialog {
                             font.pixelSize: Theme.typography.secondaryText
                         }
                     }
+                    // Only the step the person is at is named (the title has it too): eight names would not fit a line.
                     LogosText {
+                        visible: stepItem.current
                         text: stepItem.modelData
                         color: stepItem.current ? Theme.palette.text : Theme.palette.textSecondary
                         font.weight: stepItem.current ? Theme.typography.weightMedium : Theme.typography.weightRegular
@@ -339,11 +348,9 @@ LogosDialog {
         LogosText {
             objectName: "wizStepText"
             Layout.fillWidth: true
-            visible: wiz.step < 3
-            text: wiz.step === 0 ? qsTr("You become the curator. Choose what the market takes as collateral, the feed that prices each collateral, and the attestation it trusts. Your entries are kept until you open the market or discard the draft.")
-                : wiz.step === 1 ? qsTr("Each collateral's ratios and the market's rates, fees and timings. They are prefilled with sensible defaults; the parameters can be changed later, on the timelock.")
-                  + (wiz.answer && wiz.answer.timelockNote ? " " + wiz.answer.timelockNote : "")
-                : qsTr("The first-loss stake you lock when the market opens, and the exposure cap of the attestation.")
+            visible: wiz.step < wiz.reviewStep
+            text: !wiz.stepDef ? "" : wiz.stepDef.intro
+                + (wiz.stepDef.id === "periods" && wiz.answer && wiz.answer.timelockNote ? " " + wiz.answer.timelockNote : "")
             color: Theme.palette.textSecondary
             wrapMode: Text.Wrap
         }
@@ -352,7 +359,7 @@ LogosDialog {
         ColumnLayout {
             objectName: "wizStep1"
             Layout.fillWidth: true
-            visible: wiz.step === 0 && wiz.draft !== null
+            visible: wiz.stepKind === "collaterals" && wiz.draft !== null
             spacing: Theme.spacing.medium
 
             Repeater {
@@ -620,81 +627,21 @@ LogosDialog {
             }
         }
 
-        // ── Step 2 ──────────────────────────────────────────────────────
-        ColumnLayout {
-            objectName: "wizStep2"
-            Layout.fillWidth: true
-            visible: wiz.step === 1 && wiz.draft !== null
-            spacing: Theme.spacing.small
-
-            // What the market starts with: the usual defaults unless changed.
-            ColumnLayout {
-                objectName: "wizRulesSummary"
+        // ── The steps after the collaterals: ratios, parameters, the stake ──
+        Repeater {
+            model: wiz.stepDefs
+            delegate: ColumnLayout {
+                id: stepBox
+                required property var modelData
+                required property int index
+                objectName: "wizStepBox" + index
                 Layout.fillWidth: true
-                visible: !wiz.editRules && wiz.problems.length === 0
-                spacing: Theme.spacing.medium
-                // Each group as a heading over a table of label and value, two pairs a line
-                // when there is room (the backend's rulesGroups; curate/wizard.rs).
-                Repeater {
-                    model: wiz.answer && wiz.step === 1 ? (wiz.answer.rulesGroups || []) : []
-                    delegate: ColumnLayout {
-                        id: rulesGroup
-                        required property var modelData
-                        required property int index
-                        objectName: "wizRulesGroup" + index
-                        Layout.fillWidth: true
-                        spacing: Theme.spacing.small
-                        LogosText {
-                            Layout.fillWidth: true
-                            text: rulesGroup.modelData.title
-                            font.weight: Font.DemiBold
-                            wrapMode: Text.Wrap
-                        }
-                        GridLayout {
-                            Layout.fillWidth: true
-                            columns: width >= 560 ? 4 : 2
-                            columnSpacing: Theme.spacing.large
-                            rowSpacing: Theme.spacing.small
-                            Repeater {
-                                model: rulesGroup.modelData.rows
-                                delegate: RowLayout {
-                                    required property var modelData
-                                    Layout.columnSpan: 2
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 1
-                                    spacing: Theme.spacing.medium
-                                    LogosText {
-                                        Layout.fillWidth: true
-                                        text: modelData.label
-                                        color: Theme.palette.textSecondary
-                                        wrapMode: Text.Wrap
-                                    }
-                                    LogosText {
-                                        Layout.alignment: Qt.AlignRight | Qt.AlignTop
-                                        text: modelData.value
-                                        horizontalAlignment: Text.AlignRight
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ActionRow {
-                visible: !wiz.editRules && wiz.problems.length === 0
-                ActionButton {
-                    objectName: "wizChange"
-                    text: qsTr("Change")
-                    onClicked: wiz.editRules = true
-                }
-            }
-            ColumnLayout {
-                objectName: "wizRulesFields"
-                Layout.fillWidth: true
+                visible: wiz.step === index && modelData.kind !== "collaterals" && wiz.draft !== null
                 spacing: Theme.spacing.small
-                visible: wiz.editRules || wiz.problems.length > 0
+
+                // Each collateral's ratios and its least collateral.
                 Repeater {
-                    model: wiz.rowIds
+                    model: stepBox.modelData.kind === "ratios" ? wiz.rowIds : []
                     delegate: ColumnLayout {
                         id: ratio
                         required property int modelData
@@ -739,126 +686,144 @@ LogosDialog {
                     }
                 }
 
+                // The market's parameters the step asks (the module's items), each with its link.
                 Repeater {
-                    model: wiz.meta.params || []
-                    delegate: ColumnLayout {
-                        id: group
+                    model: stepBox.modelData.items
+                    delegate: WizField {
                         required property var modelData
+                        objectName: "wiz_p_" + modelData.key
+                        label: modelData.label
+                        suffix: modelData.suffix
+                        help: modelData.help
+                        doc: modelData.doc
+                        text: { wiz.rev; return wiz.draft ? wiz.draft.params[modelData.key] : "" }
+                        message: wiz.message("p_" + modelData.key)
+                        onEdited: t => { wiz.draft.params[modelData.key] = t; wiz.changed() }
+                        onBlurred: wiz.touch("p_" + modelData.key)
+                    }
+                }
+
+                // The first-loss stake, with what it comes to.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.small
+                    visible: stepBox.modelData.extra === "stake"
+                    WizField {
+                        objectName: "wizStake"
+                        label: qsTr("First-loss stake")
+                        suffix: wiz.answer ? wiz.answer.stakeSymbol : ""
+                        help: qsTr("Locked from your account when the market opens, in the stake token chosen in the first step. It is the first to absorb a loss.")
+                        text: { wiz.rev; return wiz.draft ? wiz.draft.stake : "" }
+                        message: wiz.message("stake")
+                        onEdited: t => { wiz.draft.stake = t; wiz.changed() }
+                        onBlurred: wiz.touch("stake")
+                    }
+                    LogosText {
+                        objectName: "wizStakeBalance"
                         Layout.fillWidth: true
-                        spacing: Theme.spacing.small
-                        LogosText { Layout.topMargin: Theme.spacing.small; text: group.modelData.group; font.weight: Theme.typography.weightBold }
+                        visible: text !== ""
+                        text: wiz.answer ? wiz.answer.stakeBalanceText : ""
+                        color: wiz.answer && wiz.answer.stakeOverBalance ? Theme.palette.warning : Theme.palette.textSecondary
+                        wrapMode: Text.Wrap
+                    }
+                    LogosText {
+                        objectName: "wizStakeXmr"
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: wiz.answer ? wiz.answer.stakeAsXmr : ""
+                        color: Theme.palette.textSecondary
+                        wrapMode: Text.Wrap
+                    }
+                    LogosText {
+                        objectName: "wizStakeCovers"
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: wiz.answer ? wiz.answer.stakeCovers : ""
+                        color: Theme.palette.textTertiary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+        }
+        LogosText {
+            objectName: "wizParamsProblem"
+            Layout.fillWidth: true
+            visible: text !== "" && wiz.stepKind === "params"
+            text: wiz.message("params")
+            color: Theme.palette.error
+            wrapMode: Text.Wrap
+        }
+
+        // ── Review and sent ─────────────────────────────────────────────
+        // What the market starts with, every collateral and every group of parameters as set
+        // (the module's rulesGroups): each group a heading over a table of label and value,
+        // two pairs a line when there is room.
+        ColumnLayout {
+            objectName: "wizRulesSummary"
+            Layout.fillWidth: true
+            visible: wiz.step === wiz.reviewStep
+            spacing: Theme.spacing.medium
+            Repeater {
+                model: wiz.answer && wiz.step === wiz.reviewStep ? (wiz.answer.rulesGroups || []) : []
+                delegate: ColumnLayout {
+                    id: rulesGroup
+                    required property var modelData
+                    required property int index
+                    objectName: "wizRulesGroup" + index
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.small
+                    LogosText {
+                        Layout.fillWidth: true
+                        text: rulesGroup.modelData.title
+                        font.weight: Font.DemiBold
+                        wrapMode: Text.Wrap
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: width >= 560 ? 4 : 2
+                        columnSpacing: Theme.spacing.large
+                        rowSpacing: Theme.spacing.small
                         Repeater {
-                            model: group.modelData.items
-                            delegate: WizField {
+                            model: rulesGroup.modelData.rows
+                            delegate: RowLayout {
                                 required property var modelData
-                                objectName: "wiz_p_" + modelData.key
-                                label: modelData.label
-                                suffix: modelData.suffix
-                                help: modelData.help
-                                text: { wiz.rev; return wiz.draft ? wiz.draft.params[modelData.key] : "" }
-                                message: wiz.message("p_" + modelData.key)
-                                onEdited: t => { wiz.draft.params[modelData.key] = t; wiz.changed() }
-                                onBlurred: wiz.touch("p_" + modelData.key)
+                                Layout.columnSpan: 2
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                spacing: Theme.spacing.medium
+                                LogosText {
+                                    Layout.fillWidth: true
+                                    text: modelData.label
+                                    color: Theme.palette.textSecondary
+                                    wrapMode: Text.Wrap
+                                }
+                                LogosText {
+                                    Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                                    text: modelData.value
+                                    horizontalAlignment: Text.AlignRight
+                                }
                             }
                         }
                     }
                 }
-                LogosText {
-                    objectName: "wizParamsProblem"
-                    Layout.fillWidth: true
-                    visible: text !== ""
-                    text: wiz.message("params")
-                    color: Theme.palette.error
-                    wrapMode: Text.Wrap
-                }
             }
         }
-
-        // ── Step 3 ──────────────────────────────────────────────────────
-        ColumnLayout {
-            objectName: "wizStep3"
-            Layout.fillWidth: true
-            visible: wiz.step === 2 && wiz.draft !== null
-            spacing: Theme.spacing.medium
-
-            WizField {
-                objectName: "wizStake"
-                label: qsTr("First-loss stake")
-                suffix: wiz.answer ? wiz.answer.stakeSymbol : ""
-                help: qsTr("Locked from your account when the market opens, in the stake token chosen in step 1. It is the first to absorb a loss.")
-                text: { wiz.rev; return wiz.draft ? wiz.draft.stake : "" }
-                message: wiz.message("stake")
-                onEdited: t => { wiz.draft.stake = t; wiz.changed() }
-                onBlurred: wiz.touch("stake")
-            }
-            LogosText {
-                objectName: "wizStakeBalance"
-                Layout.fillWidth: true
-                visible: text !== ""
-                text: wiz.answer ? wiz.answer.stakeBalanceText : ""
-                color: wiz.answer && wiz.answer.stakeOverBalance ? Theme.palette.warning : Theme.palette.textSecondary
-                wrapMode: Text.Wrap
-            }
-            LogosText {
-                objectName: "wizStakeSuggested"
-                Layout.fillWidth: true
-                visible: text !== ""
-                text: wiz.answer ? wiz.answer.suggestedStake : ""
-                color: Theme.palette.textSecondary
-                wrapMode: Text.Wrap
-            }
-            LogosText {
-                objectName: "wizStakeXmr"
-                Layout.fillWidth: true
-                visible: text !== ""
-                text: wiz.answer ? wiz.answer.stakeAsXmr : ""
-                color: Theme.palette.textSecondary
-                wrapMode: Text.Wrap
-            }
-            LogosText {
-                objectName: "wizStakeCovers"
-                Layout.fillWidth: true
-                visible: text !== ""
-                text: wiz.answer ? wiz.answer.stakeCovers : ""
-                color: Theme.palette.textTertiary
-                font.pixelSize: Theme.typography.secondaryText
-                wrapMode: Text.Wrap
-            }
-            WizField {
-                objectName: "wizCap"
-                label: qsTr("Attestation exposure cap"); suffix: "XMR"
-                help: qsTr("The most zXMR all markets relying on this attestation may back together. Not this market's mint limit (that comes from operators' caps and collateral). Empty for none. Fixed for the market's life.")
-                text: { wiz.rev; return wiz.draft ? wiz.draft.cap : "" }
-                message: wiz.message("cap")
-                onEdited: t => { wiz.draft.cap = t; wiz.changed() }
-                onBlurred: wiz.touch("cap")
-            }
-            LogosText {
-                objectName: "wizCapStake"
-                Layout.fillWidth: true
-                visible: text !== ""
-                text: wiz.answer ? wiz.answer.capAsStake : ""
-                color: Theme.palette.textSecondary
-                wrapMode: Text.Wrap
-            }
-        }
-
-        // ── Review and sent ─────────────────────────────────────────────
         PlanSummary {
             id: summaryView
             objectName: "wizSummary"
             Layout.fillWidth: true
-            visible: wiz.step >= 3
+            visible: wiz.step >= wiz.reviewStep
             client: wiz.client
             plan: wiz.frozen
-            confirming: wiz.step === 3
-            sendError: wiz.step >= 3 ? wiz.sendError : ""
-            sentNote: wiz.step === 4 ? wiz.sentNote : ""
+            confirming: wiz.step === wiz.reviewStep
+            sendError: wiz.step >= wiz.reviewStep ? wiz.sendError : ""
+            sentNote: wiz.step === wiz.reviewStep + 1 ? wiz.sentNote : ""
         }
         LogosText {
             objectName: "wizResolveError"
             Layout.fillWidth: true
-            visible: wiz.step < 3 && text !== ""
+            visible: wiz.step < wiz.reviewStep && text !== ""
             text: wiz.sendError !== "" ? wiz.sendError : ask.error
             color: Theme.palette.error
             wrapMode: Text.Wrap
@@ -869,7 +834,7 @@ LogosDialog {
             id: reasonText
             objectName: "wizReason"
             Layout.fillWidth: true
-            visible: wiz.step < 3 && wiz.reason !== ""
+            visible: wiz.step < wiz.reviewStep && wiz.reason !== ""
             text: wiz.reason
             color: Theme.palette.textTertiary
             wrapMode: Text.Wrap
@@ -877,7 +842,7 @@ LogosDialog {
         LogosText {
             objectName: "wizSendReason"
             Layout.fillWidth: true
-            visible: wiz.step === 3 && (wiz.frozen === null || wiz.frozen.error !== undefined)
+            visible: wiz.step === wiz.reviewStep && (wiz.frozen === null || wiz.frozen.error !== undefined)
             text: wiz.frozen && wiz.frozen.error !== undefined ? qsTr("Cannot send: %1").arg(wiz.frozen.error) : qsTr("Cannot send: nothing is ready to send.")
             color: Theme.palette.error
             wrapMode: Text.Wrap
@@ -888,14 +853,14 @@ LogosDialog {
         LogosButton {
             id: cancel
             objectName: "wizCancel"
-            visible: wiz.step < 4
+            visible: wiz.step <= wiz.reviewStep
             text: qsTr("Close")
             onClicked: wiz.close()
         },
         LogosButton {
             id: back
             objectName: "wizBack"
-            visible: wiz.step >= 1 && wiz.step <= 3
+            visible: wiz.step >= 1 && wiz.step <= wiz.reviewStep
             enabled: !wiz.sending
             text: qsTr("Back")
             onClicked: wiz.go(wiz.step - 1)
@@ -903,7 +868,7 @@ LogosDialog {
         LogosButton {
             id: more
             objectName: "wizMore"
-            visible: wiz.step < 4
+            visible: wiz.step <= wiz.reviewStep
             text: qsTr("More ⌄")
             onClicked: moreMenu.popupUnder(more)
             LogosMenu {
@@ -912,7 +877,7 @@ LogosDialog {
                     id: reset
                     objectName: "wizReset"
                     text: qsTr("Reset this step to defaults")
-                    enabled: wiz.step < 3
+                    enabled: wiz.step < wiz.reviewStep
                     onTriggered: wiz.resetStep()
                 }
                 LogosMenuItem {
@@ -928,7 +893,7 @@ LogosDialog {
         // A greyed button still answers a press: the fields to fix are marked.
         Item {
             id: nextWrap
-            visible: wiz.step < 3
+            visible: wiz.step < wiz.reviewStep
             implicitWidth: next.implicitWidth
             implicitHeight: next.implicitHeight
             LogosButton {
@@ -937,7 +902,7 @@ LogosDialog {
                 anchors.fill: parent
                 variant: LogosButton.Variant.Primary
                 enabled: wiz.canGoOn
-                text: wiz.resolving ? qsTr("Reading…") : wiz.step === 2 ? qsTr("Review") : qsTr("Next")
+                text: wiz.resolving ? qsTr("Reading…") : wiz.step === wiz.reviewStep - 1 ? qsTr("Review") : qsTr("Next")
                 onClicked: wiz.advance()
             }
             MouseArea {
@@ -950,7 +915,7 @@ LogosDialog {
         LogosButton {
             id: send
             objectName: "wizSend"
-            visible: wiz.step === 3
+            visible: wiz.step === wiz.reviewStep
             variant: LogosButton.Variant.Primary
             enabled: wiz.frozen !== null && wiz.frozen.error === undefined && !wiz.sending
             text: wiz.sending ? qsTr("Opening…") : qsTr("Open a market")
@@ -959,7 +924,7 @@ LogosDialog {
         LogosButton {
             id: done
             objectName: "wizDone"
-            visible: wiz.step === 4
+            visible: wiz.step === wiz.reviewStep + 1
             variant: LogosButton.Variant.Primary
             text: qsTr("Close")
             onClicked: wiz.close()

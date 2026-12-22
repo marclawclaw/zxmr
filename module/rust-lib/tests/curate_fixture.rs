@@ -60,7 +60,7 @@ fn answers() -> Value {
     let questions = |method: &str| asked[method].as_array().cloned().unwrap_or_default();
 
     let mut out = Map::new();
-    out.insert("curate_meta".into(), curate::meta(env.is_test()));
+    out.insert("curate_meta".into(), curate::meta(env.net()));
 
     let mut views = Map::new();
     for q in questions("curate_view") {
