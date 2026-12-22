@@ -76,7 +76,7 @@ mod vault;
 pub use checked::{CheckRequest, Checked, CheckedKeyImage, CheckedPayment};
 pub use deposit::deposit_message;
 pub use error::Error;
-pub use feed::{PriceAccount, PRICE_CLOCK_SKEW, PRICE_STATE_TAG, XMR_ASSET_ID};
+pub use feed::{PriceAccount, PRICE_CLOCK_SKEW, PRICE_PROVING_SKEW, PRICE_STATE_TAG, XMR_ASSET_ID};
 pub use instruction::{Instruction, Program, ProgramHead, Returned};
 pub use liquidation::SETTLEMENT_DELAY_BLOCKS;
 pub use market::MAX_PENDING_CHANGES;

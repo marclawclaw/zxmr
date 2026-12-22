@@ -21,7 +21,8 @@
 //! * `timestamp` is the observation's time on the bridge's clock
 //!   (milliseconds on LEZ). At every read it is no older than the market's
 //!   `max_price_age` and not after the message's `now` by more than
-//!   [`PRICE_CLOCK_SKEW`] (the sender's clock may trail the block's).
+//!   [`PRICE_CLOCK_SKEW`] (the sender's clock may trail the block's), or
+//!   [`PRICE_PROVING_SKEW`] for an instruction proved off the root.
 //!
 //! Each [`crate::CollateralSpec`] names its feed by account *and* by the
 //! program that owns it, so the market pins the producer: a copy of the
@@ -50,7 +51,15 @@ pub const PRICE_FRACTIONAL_BITS: u32 = 64;
 /// observed before the block that carries the message, and the message's
 /// `now` is the sender's, up to this much behind the block's. It is the
 /// program's `MAX_CLOCK_SKEW` (a test in `zxmr_program_types` pins that).
+/// It holds for an instruction that runs in the root's own transaction.
 pub const PRICE_CLOCK_SKEW: Time = 120_000;
+
+/// [`PRICE_CLOCK_SKEW`] for an instruction proved off the root
+/// ([`crate::Program::execute_checked`]): its `now` is the proof's time,
+/// which may trail the block that carries the run by the program's
+/// `MAX_PROVING_SKEW` (a test in `zxmr_program_types` pins that). A price
+/// posted between the proof and the block is no reason to refuse it.
+pub const PRICE_PROVING_SKEW: Time = 3_600_000;
 
 /// The tag of `OracleState::Price` in `twap_oracle_core`'s `OracleState`
 /// (`CurrentTick` 0, `PriceObservations` 1, `Price` 2): the first byte of

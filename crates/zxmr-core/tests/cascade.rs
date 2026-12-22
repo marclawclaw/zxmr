@@ -296,6 +296,29 @@ fn one_price_print_cannot_liquidate() {
     assert_eq!(w.bridge.vault(vault).unwrap().flagged_at, None);
 }
 
+/// The price that flags a vault is not the price that confirms the flag,
+/// whatever `now` the flagger gave: a flagger whose clock trails the block's
+/// has the flag dated before the price it used.
+#[test]
+fn the_price_that_flags_a_vault_does_not_confirm_the_flag() {
+    let mut w = World::new();
+    let vault = w.vault;
+    w.deposit(ALICE, 22 * XMR);
+    w.set_price(380_000_000);
+    let printed = w.now;
+    // The flagger's `now` trails the print by a second.
+    w.now = printed - 1;
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.flag_undercollateralized(ctx, vault)), Ok(true));
+    w.now = printed;
+    // The flag is dated no earlier than the print it used.
+    assert_eq!(w.bridge.vault(vault).unwrap().flagged_at, Some(printed));
+    w.advance(w.params().liquidation_delay);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)), Err(Error::BreachNotConfirmed));
+    // A print after it does.
+    w.set_price(380_000_000);
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.liquidate_undercollateralized(ctx, vault)), Ok(()));
+}
+
 /// A flagged operator adds collateral and is no longer flagged; a flag that
 /// nobody acted on lapses.
 #[test]

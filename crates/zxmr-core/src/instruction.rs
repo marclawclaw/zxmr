@@ -389,7 +389,7 @@ impl Program {
         instruction: Instruction,
         attestation: Option<&Attestation>,
     ) -> Result<Outcome<Returned>, Error> {
-        self.execute_checked(ctx, instruction, attestation, crate::Checked::default())
+        self.run(ctx, instruction, attestation, crate::Checked::default(), false)
     }
 
     /// [`Program::execute`], taking the proof checks `checked` made away
@@ -402,9 +402,24 @@ impl Program {
         attestation: Option<&Attestation>,
         checked: crate::Checked,
     ) -> Result<Outcome<Returned>, Error> {
+        self.run(ctx, instruction, attestation, checked, true)
+    }
+
+    /// Run `instruction` with `checked`, `proved` if it is proved off the
+    /// root ([`Bridge::set_proved`]).
+    fn run(
+        &mut self,
+        ctx: &Context,
+        instruction: Instruction,
+        attestation: Option<&Attestation>,
+        checked: crate::Checked,
+        proved: bool,
+    ) -> Result<Outcome<Returned>, Error> {
         self.bridge.set_checked(checked);
+        self.bridge.set_proved(proved);
         let outcome = self.execute_unchecked(ctx, instruction, attestation);
         self.bridge.set_checked(crate::Checked::default());
+        self.bridge.set_proved(false);
         outcome
     }
 

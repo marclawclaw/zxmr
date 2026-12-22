@@ -460,7 +460,7 @@ The run looks the price up by the market's `(feed_program, feed)` only, so a rep
 The curator's choice of feed (account and program) is the trust decision. A market may name any program's feed that answers `ReadPrice` in this shape, a `twap_oracle` price account for one, if it prices XMR (`XMR_ASSET_ID`) in the listed token per piconero; `SetFeed` only changes the account and the program.
 
 **Checks at every read.** `base_asset` and `quote_asset` as above (`WrongFeed`); a price that is not zero (`NoPrice`);
-and the observation's time: `now - timestamp > max_price_age` is `StalePrice`, and so is a timestamp after `now` by more than `PRICE_CLOCK_SKEW` (120 s, the program's `MAX_CLOCK_SKEW`: the sender's `now` may trail the block's by that much).
+and the observation's time: `now - timestamp > max_price_age` is `StalePrice`, and so is a timestamp after `now` by more than the message's skew: `PRICE_CLOCK_SKEW` (120 s, the program's `MAX_CLOCK_SKEW`) for `Execute`, and `PRICE_PROVING_SKEW` (1 hour, `MAX_PROVING_SKEW`) for `ExecuteChecked`, whose `now` is the proof's time. The sender's `now` may trail the block's by that much.
 
 **Which operations need a fresh price, and which do not.**
 
@@ -1122,7 +1122,7 @@ Claims settled before the draw get no share of the stake; what they leave goes b
 Anyone. A vault is **below its liquidation ratio** iff `liable > 0` and `collateral < required(liable, liquidation_ratio, p)` at a fresh price.
 One price print cannot liquidate a vault:
 
-- `Flag` (Active vault; fresh price): if the vault is below the ratio it records `flagged_at = now`, unless it is already flagged and `now ≤ flagged_at + 2 · liquidation_delay`, in which case the flag is kept;
+- `Flag` (Active vault; fresh price): if the vault is below the ratio it records `flagged_at = max(now, the feed's timestamp)` (so the print that flags is never "a price set since the flag"), unless it is already flagged and `now ≤ flagged_at + 2 · liquidation_delay`, in which case the flag is kept;
   if it is not below the ratio the flag is cleared. A lapsed flag is set again. Returns whether it is flagged.
 - `Liquidate` checks: no paid handover to the vault is past its key image deadline (`SlashPending`: a thief must be slashed, not bought out); the vault is Active;
   if `liquidation_delay > 0`: the vault is flagged (`NotFlagged`), `now ≥ flagged_at + liquidation_delay` (`DeadlineNotPassed`), `now ≤ flagged_at + 2 · liquidation_delay` (`NotFlagged`),
@@ -1557,6 +1557,7 @@ Where the design documents and the code disagree, this specification follows the
 | A3 | `docs/oracle-feeds.md:168`: "zXMR may refuse to liquidate when a non-zero [confidence interval] exceeds a market parameter" | `crates/zxmr-core/src/state.rs:713-720` (`feed_price`) reads `price` and `timestamp` only; no market parameter bounds the band | `confidence_interval` is ignored |
 | A4 | `README.md:23` and `docs/curated-markets.md:16`: "The protocol has no admin" | `program/methods/guest/src/bin/zxmr.rs:60` (`Initialize`) records an `admin` in the root and requires its signature once | The admin only names the token programs at start; no operation checks it afterwards |
 | A5 | `docs/curated-markets.md:490` (Closing): "no zXMR issued, no deposits, redemptions or handovers in progress" | `crates/zxmr-core/src/vault.rs:231-233` (`close_vault`): checks `committed() == 0 && handing_over == 0`. A handover **requested** but not yet accepted sets nothing aside and does not block closing | A vault can close with a requested handover open; the bond is returned to the old operator when anyone cancels it |
+| A6 | `docs/oracle-feeds.md` (The checks at every read): "no older than the market's `max_price_age`" | `crates/zxmr-core/src/state.rs` (`price_within`) compares the timestamp with the sender's `now`, not the block's | A price can be as stale as `max_price_age` plus the distance the sender's `now` trails the block: the clock skew (120 s) for `Execute`, up to the proving skew (1 hour) for `ExecuteChecked` |
 
 ## Appendix B: Message Index
 

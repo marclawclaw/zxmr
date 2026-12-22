@@ -162,16 +162,22 @@ impl Bridge {
     ///
     /// A flag lets anyone liquidate the vault from `liquidation_delay` after
     /// it to twice that, if a price set since the flag still shows the
-    /// breach. Meanwhile the operator may add collateral, which clears the
+    /// breach. The flag is dated at its `now` or at the price it used, if
+    /// that is later (the sender's clock may trail the block's, and the price
+    /// is then not "since the flag"), so a price set strictly after the
+    /// flag's date is another print than the flag's own. Meanwhile the operator may add collateral, which clears the
     /// flag once the vault is healthy. So one price print cannot liquidate a
     /// vault. A lapsed flag is set again.
     pub fn flag_undercollateralized(&mut self, ctx: &Context, vault: VaultId) -> Result<Outcome<bool>, Error> {
         let v = self.active_vault(vault)?;
         let under = self.below_liquidation_ratio(v, ctx.now)?;
         let delay = self.params_of(v)?.liquidation_delay;
+        // The flag is dated no earlier than the price it used: a price that
+        // is the flag's own must not also confirm it, whatever `now` the
+        // flagger gave ([`Bridge::liquidate_undercollateralized`]).
         let flag = match v.flagged_at {
             Some(t) if under && ctx.now <= t.saturating_add(delay.saturating_mul(2)) => Some(t),
-            _ if under => Some(ctx.now),
+            _ if under => Some(ctx.now.max(self.last_vault_price(v)?.1)),
             _ => None,
         };
         self.vaults.get_mut(&vault).expect("checked").flagged_at = flag;

@@ -96,6 +96,11 @@ pub struct Bridge {
     #[borsh(skip)]
     #[serde(skip)]
     pub(crate) checked: crate::Checked,
+    /// Whether this run is proved off the root, so that its `now` may trail
+    /// the block by more ([`Bridge::set_proved`]).
+    #[borsh(skip)]
+    #[serde(skip)]
+    pub(crate) proved: bool,
 }
 
 /// What a spend that was justified did, so that it can be undone if its block
@@ -298,6 +303,7 @@ impl Bridge {
             clock: None,
             consulted: Cell::new(None),
             checked: crate::Checked::default(),
+            proved: false,
         }
     }
 
@@ -576,6 +582,25 @@ impl Bridge {
         self.checked = checked;
     }
 
+    /// Say whether the next instructions are proved off the root
+    /// ([`crate::Program::execute_checked`]). A price may be dated after
+    /// `now` as far as the sender's `now` may trail the block's:
+    /// [`crate::feed::PRICE_CLOCK_SKEW`] in the root's own transaction, and
+    /// [`crate::feed::PRICE_PROVING_SKEW`] for a run proved off it, whose
+    /// `now` is the proof's time. [`crate::Program`] sets it.
+    pub fn set_proved(&mut self, proved: bool) {
+        self.proved = proved;
+    }
+
+    /// How far after `now` a price may be dated in this run.
+    fn price_skew(&self) -> Time {
+        if self.proved {
+            crate::feed::PRICE_PROVING_SKEW
+        } else {
+            crate::feed::PRICE_CLOCK_SKEW
+        }
+    }
+
     /// The attestation program the instructions since the last settle
     /// consulted, for evidence or a deadline: the program whose state they
     /// relied on, which a program must check is what it was given.
@@ -750,8 +775,8 @@ impl Bridge {
 
     /// The price of collateral `index` of `market` and when it was
     /// observed, read from the feed the market names, if it is no older than
-    /// `max_age` and not dated after `now` by more than
-    /// [`crate::feed::PRICE_CLOCK_SKEW`].
+    /// `max_age` and not dated after `now` by more than the run's price skew
+    /// ([`Bridge::set_proved`]).
     fn price_within(
         &self,
         market: MarketId,
@@ -760,7 +785,7 @@ impl Bridge {
         max_age: Time,
     ) -> Result<(u128, Time), Error> {
         let (price, at) = self.feed_price(market, index)?;
-        if now.saturating_sub(at) > max_age || at.saturating_sub(now) > crate::feed::PRICE_CLOCK_SKEW {
+        if now.saturating_sub(at) > max_age || at.saturating_sub(now) > self.price_skew() {
             return Err(Error::StalePrice);
         }
         Ok((price, at))

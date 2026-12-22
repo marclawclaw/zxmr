@@ -10,7 +10,7 @@ use monero_lightclient::{
     store::{run_loading, Misses, Partial, StoredKey},
 };
 use zxmr_core::{
-    deposit_message, ChallengeStatus, Context, Error, Instruction, Outcome, OutputClaim, OutputUse, Program,
+    deposit_message, ChallengeStatus, Checked, Context, Error, Instruction, Outcome, OutputClaim, OutputUse, Program,
     ProgramHead, RedemptionStatus, Returned, SpendOutputUse,
 };
 
@@ -121,6 +121,48 @@ fn a_deposit_runs_through_instructions() {
     run(&mut p, &w.attestation(), OPERATOR, now, Instruction::RegisterDepositKeyImage { deposit: d, key_image, proof })
         .unwrap();
     assert_eq!(p.bridge.vault(vault).unwrap().issued, XMR);
+}
+
+/// A price dated after the sender's `now` is accepted as far as the message
+/// kind lets that `now` trail the block: an instruction proved off the root
+/// is dated at the proof, up to `PRICE_PROVING_SKEW` before the block that
+/// carries it, so the feed may post in between.
+#[test]
+fn a_checked_run_accepts_a_price_posted_since_its_proof() {
+    let w = World::new();
+    let (vault, now) = (w.vault, w.now);
+    let request = Instruction::RequestDeposit { vault, amount: XMR, terms: TERMS, curator_fee_bps: 0 };
+    let att = w.attestation();
+    let ctx = Context { caller: acct(ALICE), now };
+    let after = |p: &mut Program, ahead: u64| {
+        p.bridge = w.bridge.clone();
+        p.bridge.put_feed(acct(FEED_PROGRAM), acct(FEED), feed_data(acct(TOKEN), PRICE, now + ahead));
+        p.bridge.forget_changes();
+    };
+    let mut p = Program::new(1);
+    let (skew, proving) = (zxmr_core::PRICE_CLOCK_SKEW, zxmr_core::PRICE_PROVING_SKEW);
+    assert!(skew < proving);
+    // Within the clock skew, both kinds take it.
+    after(&mut p, skew);
+    assert!(p.clone().execute(&ctx, request.clone(), Some(&att)).is_ok());
+    assert!(p.clone().execute_checked(&ctx, request.clone(), Some(&att), Checked::default()).is_ok());
+    // Past it, an instruction run in the root's transaction refuses, and a checked one does not
+    // until the proving skew.
+    after(&mut p, skew + 1);
+    assert_eq!(p.clone().execute(&ctx, request.clone(), Some(&att)).err(), Some(Error::StalePrice));
+    assert!(p.clone().execute_checked(&ctx, request.clone(), Some(&att), Checked::default()).is_ok());
+    after(&mut p, proving);
+    assert!(p.clone().execute_checked(&ctx, request.clone(), Some(&att), Checked::default()).is_ok());
+    after(&mut p, proving + 1);
+    assert_eq!(
+        p.clone().execute_checked(&ctx, request.clone(), Some(&att), Checked::default()).err(),
+        Some(Error::StalePrice)
+    );
+    // A run does not leave its skew behind for the next.
+    let mut q = p.clone();
+    after(&mut q, skew + 1);
+    assert!(q.execute_checked(&ctx, request.clone(), Some(&att), Checked::default()).is_ok());
+    assert_eq!(q.execute(&ctx, request, Some(&att)).err(), Some(Error::StalePrice));
 }
 
 /// A redemption paid with change to the reserve, ready to justify.

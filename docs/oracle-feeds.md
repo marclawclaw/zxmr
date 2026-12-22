@@ -90,7 +90,8 @@ LEZ v0.4.1's sync messages, which zXMR's program already uses; lez-programs at
 * **The checks at every read**, on the reply. `base_asset` = XMR, `quote_asset`
   = the listed token (`WrongFeed` otherwise), `price` non-zero (`NoPrice`),
   the timestamp no older than the market's `max_price_age` and not after the
-  message's `now` by more than `PRICE_CLOCK_SKEW` (`StalePrice` otherwise).
+  message's `now` by more than `PRICE_CLOCK_SKEW` (`PRICE_PROVING_SKEW` for
+  `ExecuteChecked`: its `now` is the proof's time) (`StalePrice` otherwise).
   The stablecoin refuses a timestamp after its `now`; zXMR's `now` is the
   sender's own clock, which the transaction's block may be up to
   `MAX_CLOCK_SKEW` (2 minutes) ahead of, so a price observed in that gap is
@@ -361,7 +362,8 @@ details marked "check" should be confirmed.
    account (section 0), which LEZ's actor model needs for the read anyway;
    swapping the producer program is a `SetFeed`.
 7. **Future timestamps.** Decided: a timestamp more than `PRICE_CLOCK_SKEW`
-   (the program's `MAX_CLOCK_SKEW`, 2 minutes) after the message's `now` is
+   (the program's `MAX_CLOCK_SKEW`, 2 minutes; `MAX_PROVING_SKEW`, 1 hour, for
+   `ExecuteChecked`, which is proved before its block) after the message's `now` is
    refused as `StalePrice`. The standard's consumers refuse any timestamp
    after their `now`; ours allows the skew because the message's `now` is the
    sender's clock, behind the block's by up to that. The manual feed stamps

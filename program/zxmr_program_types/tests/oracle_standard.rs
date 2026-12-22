@@ -10,6 +10,7 @@ use twap_oracle_core::{OraclePrice, OracleState, PriceReply, ReadPrice};
 use zxmr_program_types::{
     feed::{feed_key, price_of, PriceAccount, READ_PRICE, XMR_ASSET_ID},
     split_feed_claims, Claim, Message, PriceRead, ReadError, Root, State, TokenPrograms, MAX_CLOCK_SKEW,
+    MAX_PROVING_SKEW,
 };
 
 fn oracle_price() -> OraclePrice {
@@ -69,8 +70,10 @@ fn the_reply_is_the_price_and_the_request_is_the_standards_eight_bytes() {
 }
 
 #[test]
-fn the_clock_skew_a_price_may_be_dated_ahead_is_the_programs() {
+fn the_clock_skew_a_price_may_be_dated_ahead_follows_the_message_kind() {
+    // Execute: the sender's `now` may trail the block by MAX_CLOCK_SKEW; ExecuteChecked: by MAX_PROVING_SKEW.
     assert_eq!(zxmr_core::PRICE_CLOCK_SKEW, MAX_CLOCK_SKEW);
+    assert_eq!(zxmr_core::PRICE_PROVING_SKEW, MAX_PROVING_SKEW);
     assert_eq!(zxmr_core::PRICE_STATE_TAG, 2);
 }
 
