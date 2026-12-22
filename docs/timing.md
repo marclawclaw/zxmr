@@ -357,10 +357,20 @@ not only the floor's.
 
 How the program knows it is regtest: Monero's regtest has no network of its own (`monerod --regtest` uses mainnet's
 address format, so its attestation says `Mainnet`), and the source's `network` cannot tell it from mainnet. The build does:
-a source is taken for regtest only if it says `Mainnet` **and** the bridge is built with its `devnet` feature (the build
-that also accepts an attestation that does not check proofs of work and holds nothing of value). A mainnet bridge is not built
-so; a source that says testnet or stagenet keeps every floor in any build. A client that knows its own network says it
-itself (`MarketParams::validate_with(source, regtest)`): `zxmr_module` does, from the app's network.
+a source is taken for regtest only if **all three** hold (`ChainSource::is_regtest`):
+
+* the bridge is built with its `devnet` feature (the build that also accepts an attestation that does not check proofs of
+  work and holds nothing of value);
+* the source says `Mainnet`;
+* its attestation is not production-grade: it does not check proofs of work (`PowMode::Unchecked`), or it is a
+  fraud-proof one whose challenge window is under an hour. The table's mainnet attestation has 48 hours, the devnet's 5
+  minutes (`tools/demo-up.sh`, the e2e).
+
+So a market on a real mainnet attestation keeps every floor even in a build with `devnet`, and a source that says testnet or
+stagenet keeps every floor in any build. The guest built today has `devnet` on (`program/zxmr_actors/Cargo.toml`):
+**a mainnet release must build the guest without `devnet`**, which also refuses an attestation that does not check
+proofs of work. A client that knows its own network says it itself (`MarketParams::validate_with(source, regtest)`):
+`zxmr_module` does, from the app's network; the program decides by the rule above.
 
 ## What differs from today's code
 

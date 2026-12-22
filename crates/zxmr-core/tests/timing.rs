@@ -169,18 +169,65 @@ fn testnet_and_stagenet_keep_both_exit_rules() {
     }
 }
 
+/// A devnet's attestation: a 5-minute challenge window, as tools/demo-up.sh and the e2e run it.
+fn devnet() -> ChainSource {
+    ChainSource { max_fork_depth: 30, pow: fraud(5 * MIN), ..source(&sim().chain) }
+}
+
+/// Which sources are regtest: a `Mainnet` one in a devnet build whose attestation is not production-grade
+/// (no proof-of-work check, or a challenge window under an hour). The guest that is built has `devnet`
+/// on, so a real mainnet attestation (48 hours) must keep every rule all the same.
+#[test]
+fn only_a_devnet_attestation_on_a_devnet_build_is_regtest() {
+    let block = source(&sim().chain).block_time;
+    let is = |network, pow: &PowMode, devnet_build| ChainSource::regtest_in(network, pow, block, devnet_build);
+    let (unchecked, short, real) = (PowMode::Unchecked, fraud(5 * MIN), fraud(48 * HOUR));
+    assert!(is(Network::Mainnet, &unchecked, true));
+    assert!(is(Network::Mainnet, &short, true));
+    assert!(!is(Network::Mainnet, &real, true), "a real mainnet attestation, in a build with devnet");
+    // The hour itself is production-grade, a second under is not.
+    assert!(!is(Network::Mainnet, &fraud(HOUR), true));
+    assert!(is(Network::Mainnet, &fraud(HOUR - 1), true));
+    // Not a build for devnets: nothing is regtest.
+    assert!(!is(Network::Mainnet, &unchecked, false));
+    assert!(!is(Network::Mainnet, &short, false));
+    // Testnet and stagenet are real networks in any build.
+    for network in [Network::Testnet, Network::Stagenet] {
+        assert!(!is(network, &unchecked, true) && !is(network, &short, true), "{network:?}");
+    }
+    // The same through the source: the sim chain (unchecked) and a devnet's are regtest, a real one is not.
+    assert!(source(&sim().chain).is_regtest());
+    assert!(devnet().is_regtest());
+    assert!(!mainnet().is_regtest());
+}
+
+/// A real mainnet attestation (48-hour window) keeps both exit rules in a build with `devnet`, which is
+/// the one the guest is built as today: a curator cannot open a market with no timelock on it.
+#[test]
+fn a_real_mainnet_attestation_keeps_both_exit_rules_in_a_devnet_build() {
+    let s = mainnet();
+    assert!(!s.is_regtest());
+    let d = MarketParams::with_defaults(1);
+    assert_eq!(MarketParams { timelock: 0, ..d.clone() }.validate_for(&s), Err(Error::TimelockUnderExit));
+    assert_eq!(
+        MarketParams { removal_notice: 15 * MIN, ..d.clone() }.validate_for(&s),
+        Err(Error::RemovalNoticeUnderExit)
+    );
+    assert_eq!(MarketParams { timelock: 10 * MIN, ..d }.validate_for(&s), Err(Error::TimelockUnderExit));
+    // A 5-minute window is a devnet: the same parameters pass.
+    let dev = devnet();
+    let p = MarketParams { timelock: 10 * MIN, ..MarketParams::with_regtest_defaults(1) };
+    assert_eq!(p.validate_for(&dev), Ok(()));
+    assert_eq!(MarketParams { timelock: 0, ..p }.validate_for(&dev), Ok(()));
+}
+
 /// Regtest skips the two exit rules, so a demo's changes take effect in minutes. Monero's regtest says
-/// `Mainnet` (it uses mainnet's address format), and only a build for devnets takes that for regtest.
+/// `Mainnet` (it uses mainnet's address format), and is told by its attestation: see
+/// `only_a_devnet_attestation_on_a_devnet_build_is_regtest`.
 #[test]
 fn regtest_skips_the_two_exit_rules() {
-    // Which sources are regtest: a Mainnet one in a devnet build, nothing else.
-    assert!(ChainSource::regtest_in(Network::Mainnet, true));
-    assert!(!ChainSource::regtest_in(Network::Mainnet, false), "a mainnet build");
-    assert!(!ChainSource::regtest_in(Network::Testnet, true));
-    assert!(!ChainSource::regtest_in(Network::Stagenet, true));
-    assert!(!ChainSource::regtest_in(Network::Testnet, false));
-    // These tests are built with `devnet`: the sim chain, which says Mainnet, is regtest.
-    let s = mainnet();
+    // These tests are built with `devnet`: a devnet's attestation, which says Mainnet, is regtest.
+    let s = ChainSource { max_fork_depth: 120, pow: fraud(5 * MIN), ..source(&sim().chain) };
     assert!(s.is_regtest());
     let d = MarketParams::with_defaults(1);
     let exit = d.redemption_period + d.justification_period;
@@ -197,7 +244,7 @@ fn regtest_skips_the_two_exit_rules() {
     );
     // Every other rule holds on regtest: the evidence floors, the fork bound, the cap per operator.
     assert_eq!(
-        MarketParams { max_chain_lag: 2 * HOUR, ..short.clone() }.validate_for(&s),
+        MarketParams { max_chain_lag: 5 * MIN, ..short.clone() }.validate_for(&s),
         Err(Error::ChainLagUnderWindow)
     );
     assert_eq!(

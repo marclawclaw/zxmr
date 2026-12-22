@@ -48,6 +48,22 @@ CuratePage {
         onAct: spec => page.ask(spec)
     }
 
+    // A second approval proposed for an operator is not in its row (which shows the first): listed here, so
+    // every pending change can be executed or cancelled.
+    CuratePendingCard {
+        objectName: "extraApprovals"
+        hideWhenEmpty: true
+        extrasOnly: true
+        client: page.client
+        market: page.market
+        view: page.view
+        curatorReason: page.curatorReason
+        kinds: ["ApproveOperator"]
+        title: qsTr("More approvals waiting on the timelock")
+        subtitle: qsTr("A further approval proposed for an operator that has one waiting already. Executing one changes nothing for the rest; cancel those you no longer want.")
+        onAct: spec => page.ask(spec)
+    }
+
     // Quiet, under the list: the common path is a waiting operator's row.
     LogosLink {
         objectName: "approveAccount"

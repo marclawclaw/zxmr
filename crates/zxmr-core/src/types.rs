@@ -298,19 +298,45 @@ impl ChainSource {
     /// changes take effect in minutes.
     ///
     /// Monero's regtest has no network of its own: `monerod --regtest` uses
-    /// mainnet's address format, so its attestation says `Mainnet`. What tells
-    /// the two apart is the build: only a build for devnets (feature `devnet`,
-    /// which also accepts an attestation that does not check proofs of work and
-    /// holds nothing of value) takes a `Mainnet` source for regtest. A mainnet
-    /// bridge is not built so, and a source that says testnet or stagenet is a
-    /// real network in any build: both keep every rule.
+    /// mainnet's address format, so its attestation says `Mainnet`. Three things
+    /// must all hold for a source to be taken for regtest:
+    ///
+    /// * the build is for devnets (feature `devnet`). The guest that is built
+    ///   today has it on, so this alone does not keep a mainnet market safe;
+    /// * its network says `Mainnet` (a source that says testnet or stagenet is a
+    ///   real network in any build: both keep every rule);
+    /// * its attestation is not production-grade: it does not check proofs of
+    ///   work ([`PowMode::Unchecked`]), or it is a fraud-proof one whose challenge
+    ///   window is under an hour (a real mainnet one is 48 hours, `docs/timing.md`).
+    ///   The window is in the same units as [`ChainSource::block_time`]
+    ///   (two minutes a block), so the hour is 30 blocks of it.
+    ///
+    /// So a market on a real mainnet attestation keeps every rule, even in a
+    /// build with `devnet`. **A mainnet release must still build the guest
+    /// without `devnet`** (`docs/timing.md`).
     pub fn is_regtest(&self) -> bool {
-        Self::regtest_in(self.network, cfg!(feature = "devnet"))
+        Self::regtest_in(self.network, &self.pow, self.block_time, cfg!(feature = "devnet"))
     }
 
-    /// [`ChainSource::is_regtest`] for a source of `network` in a build that is, or is not, for devnets.
-    pub fn regtest_in(network: Network, devnet_build: bool) -> bool {
-        devnet_build && network == Network::Mainnet
+    /// [`ChainSource::is_regtest`] for a source of `network`, attested by `pow` at `block_time` per block,
+    /// in a build that is, or is not, for devnets.
+    pub fn regtest_in(
+        network: Network,
+        pow: &monero_lightclient::attestation::PowMode,
+        block_time: Time,
+        devnet_build: bool,
+    ) -> bool {
+        use monero_lightclient::attestation::PowMode;
+        if !devnet_build || network != Network::Mainnet {
+            return false;
+        }
+        match pow {
+            PowMode::Unchecked => true,
+            // An hour is 3600 s, and a block is TARGET_SECONDS of block_time: the window, per block, under 30.
+            PowMode::FraudProof(fraud) => {
+                fraud.challenge_window.saturating_mul(TARGET_SECONDS as Time) < block_time.saturating_mul(3600)
+            }
+        }
     }
 
     /// How long the source keeps evidence placeable, at the target block time.

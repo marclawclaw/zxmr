@@ -252,7 +252,11 @@ pub enum Instruction {
     AnnounceSettlement {
         vault: VaultId,
     },
-    // Appended last, so the tags above stay as they were.
+    // Appended last. NOTE the tags above did NOT all stay as they were in this change: it removed
+    // `LowerCap` (tag 4), so every variant after `Execute` moved down by one, and `Market` and
+    // `PendingChange` gained `params_version` and `approvals` changed. Instructions and state written
+    // before it do not read after it: a devnet is deployed afresh. From here a variant is only ever
+    // appended (`tests/instruction_tags.rs` fails when a tag moves).
     LowerMaxPerOperator {
         market: MarketId,
         max_per_operator: Piconero,

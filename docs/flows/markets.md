@@ -129,8 +129,12 @@ apply.
 
 Further rules:
 
-* A change does not expire: once due it can be executed whenever, and stays
-  until it is executed or cancelled. A `SetParams` carries all the parameters,
+* A change does not expire: once due it can be executed whenever, by anyone,
+  and **stays executable until it is cancelled**. The curator should cancel
+  the ones they no longer want: the app lists every pending change (the
+  operators' approvals on the Operators page, the rest on Parameters and
+  Balances), each with Cancel. Two `SetParams` waiting at once exclude each
+  other: whichever is executed first makes the other stale, and the app says so. A `SetParams` carries all the parameters,
   so one proposed before they changed (another `SetParams` executed, the stake
   minimum raised or the cap per operator lowered at once) is refused as
   **stale** (`StaleParams`) and has to be cancelled and proposed again: an old

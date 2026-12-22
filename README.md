@@ -1079,7 +1079,9 @@ ways:
   Until its watcher is built, the prototype's markets use a devnet
   attestation (`PowMode::Unchecked`, published in its config), on which
   anyone could forge a heavier chain; the bridge accepts it only when built
-  with the `devnet` feature, as the prototype's guest is. Fork blocks deeper than an attestation's `max_fork_depth` can be
+  with the `devnet` feature, as the prototype's guest is. **A mainnet release must build the guest without `devnet`** (it
+  also takes a `Mainnet` source with a challenge window under an hour for regtest, and skips the two exit floors for it:
+  [timing](docs/timing.md#regtest-skips-the-exit-floors)). Fork blocks deeper than an attestation's `max_fork_depth` can be
   pruned by anyone (`Prune`), which bounds how long fake forks occupy
   storage, not how many can be submitted.
 * **Trusted token programs.** zXMR and token collateral are tokens of LEZ's
@@ -1210,6 +1212,9 @@ app) is listed in [ui/README.md](ui/README.md#gaps).
 
 ### Not done
 
+* **The release guest.** Today's guest is built with `devnet` (`program/zxmr_actors/Cargo.toml`). A mainnet release
+  must build it without: it then refuses an attestation that does not check proofs of work, and takes no source for
+  regtest. (With `devnet` on, a source with a real attestation, a 48-hour challenge window, still keeps every rule.)
 * An on-chain check of the attestation's image id, as defence in depth:
   the modules check both programs at startup (see
   [the Logos core module](#the-logos-core-module)), and a user's client can

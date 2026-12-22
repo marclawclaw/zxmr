@@ -6782,6 +6782,46 @@ Item {
             closeDialog(dlg)
         }
 
+        // While more than one replacement of the parameters waits, the page says only one can apply
+        // (the module words it: `paramsNote`); with one, it says nothing.
+        function test_two_pending_replacements_of_the_parameters_say_only_one_applies() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/parameters")
+            const page = findChild(view, "curateParametersPage")
+            settled(page)
+            tryVerify(() => findChild(page, "pending22") !== null, 3000)
+            compare(findChild(page, "paramsNote").visible, false)
+            const note = "Only one of these can apply: whichever is executed first makes the others stale."
+            const v = JSON.parse(JSON.stringify(page.view))
+            v.paramsNote = note
+            page.view = v
+            tryVerify(() => findChild(page, "paramsNote").visible, 2000)
+            compare(findChild(page, "paramsNote").text, note)
+            // Each is still cancellable.
+            compare(findChild(page, "cancelChange22").possible, true)
+        }
+
+        // A second approval for an operator is not in its row: it is listed on the Operators page, with
+        // Cancel, so every pending change can be cancelled.
+        function test_a_second_approval_is_listed_apart_with_cancel() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            settled(page)
+            tryVerify(() => findChild(page, "extraApprovals") !== null, 3000)
+            compare(findChild(page, "extraApprovals").visible, false)
+            const v = JSON.parse(JSON.stringify(page.view))
+            const first = v.pending.find(c => c.kind === "ApproveOperator")
+            v.pending.push(Object.assign({}, first, { id: 77, extra: true, line: "Approve quarry-2 again" }))
+            page.view = v
+            tryVerify(() => findChild(page, "extraApprovals").visible, 2000)
+            const cancel = findChild(findChild(page, "extraApprovals"), "cancelChange77")
+            verify(cancel)
+            compare(cancel.possible, true)
+            // The one its row shows is not listed twice.
+            compare(findChild(findChild(page, "extraApprovals"), "pending" + first.id), null)
+        }
+
         // Pending changes: due ones can be executed, waiting ones say when; every
         // pending change can be cancelled.
         function test_pending_changes() {

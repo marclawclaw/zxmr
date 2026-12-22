@@ -27,14 +27,25 @@ Card {
     property string emptyText: qsTr("None proposed.")
     // A card with nothing in it takes no room (a page lists what waits first).
     property bool hideWhenEmpty: false
+    // Only the approvals the operators' rows do not show (a second for the same operator).
+    property bool extrasOnly: false
 
     signal act(var spec)
 
     function planRequest(action, id) { return { method: "curate_plan", args: [action, market.id, { id: id }] } }
 
     // (each carries the page's reason: a delegate that is being replaced does not look it up)
-    readonly property var items: view ? view.pending.filter(c => kinds.indexOf(c.kind) >= 0).map(c => Object.assign({ curatorReason: curatorReason }, c)) : []
+    readonly property var items: view ? view.pending.filter(c => kinds.indexOf(c.kind) >= 0 && (!extrasOnly || c.extra === true)).map(c => Object.assign({ curatorReason: curatorReason }, c)) : []
 
+    // More than one replacement of the parameters: only one can apply.
+    LogosText {
+        objectName: "paramsNote"
+        visible: card.kinds.indexOf("SetParams") >= 0 && card.view !== null && !!card.view.paramsNote
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        color: Theme.palette.warning
+        text: card.view && card.view.paramsNote ? card.view.paramsNote : ""
+    }
     LogosText {
         visible: card.items.length === 0
         text: card.emptyText

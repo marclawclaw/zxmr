@@ -27,6 +27,9 @@ use super::params;
 ///                         // (the first SetParams to execute that would change it, not a stale one)
 ///   // the market's changes on the timelock, soonest first (then by id), all kinds,
 ///   // stale ones included (a card lists the kinds it shows); a change does not expire:
+///   // "Only one of these can apply: whichever is executed first makes the others stale." while more than one
+///   // SetParams waits (not a stale one), else "":
+///   "paramsNote": "",
 ///   "pending": [ { "id": 22, "kind": "SetParams" | "ApproveOperator" | "ListCollateral"
 ///                                   | "SetFeed" | "SetMinCollateral" | "Unstake",
 ///                  "state": "waiting" | "due" | "stale",   // stale: a replacement of the parameters made before they changed
@@ -37,8 +40,8 @@ use super::params;
 ///                          | "Out of date: the market's parameters changed after it was proposed; cancel it.",
 ///                  "executeReason": "" (executable) | "Not due yet: it can be executed from …"
 ///                                   | "Out of date: …: the program refuses it.",
-///                  // ApproveOperator only:
-///                  "operator": hex, "rowText": "Pending: due now." | "Pending: effective in 3 days (<when>).",
+///                  // ApproveOperator only ("extra": not the one its operator's row shows, a second for it):
+///                  "operator": hex, "extra": false, "rowText": "Pending: due now." | "Pending: effective in 3 days (<when>).",
 ///                  // SetFeed only:
 ///                  "feedIndex": 1, "feedText": "Pending: price feed 9e1a…5413, due now." | "…, effective …." } ],
 ///   // the last SetFeed's text, by collateral index (a collateral row's pending text):
@@ -99,7 +102,14 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
     }
 
     // The timelock's changes.
-    let pending: Vec<Value> = list.iter().map(|p| pending_json(market, p, env)).collect();
+    let pending: Vec<Value> = list.iter().map(|p| pending_json(market, &list, p, env)).collect();
+    // Two replacements of the parameters waiting: the first to be executed (by anyone) makes the other stale.
+    let params_note =
+        if list.iter().filter(|p| matches!(p.change, Change::SetParams(_)) && p.state != State::Stale).count() > 1 {
+            PARAMS_NOTE
+        } else {
+            ""
+        };
     let mut feed_pending = Map::new();
     for p in &list {
         if let Change::SetFeed { index, feed, .. } = p.change {
@@ -161,6 +171,7 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
         "market": market.id,
         "params": params_json,
         "pending": pending,
+        "paramsNote": params_note,
         "feedPending": feed_pending,
         "health": hj,
         "operatorList": operator_list,
@@ -211,9 +222,11 @@ fn pending_param(market: &Market, list: &[Pend], f: &params::Field, env: &Env) -
 /// replacement was executed, or the stake minimum was raised or the cap per operator lowered at once), so the
 /// program refuses it (`StaleParams`): it would undo a newer value.
 pub const STALE_TIMING: &str = "Out of date: the market's parameters changed after it was proposed. It can no longer be executed: cancel it, and propose it again if you still want it.";
+/// Said where more than one replacement of the parameters waits.
+pub const PARAMS_NOTE: &str = "Only one of these can apply: whichever is executed first makes the others stale.";
 pub const STALE_REASON: &str = "Out of date: the market's parameters changed after it was proposed, so the program refuses it. Cancel it and propose it again.";
 
-fn pending_json(market: &Market, p: &Pend, env: &Env) -> Value {
+fn pending_json(market: &Market, list: &[Pend], p: &Pend, env: &Env) -> Value {
     let now = env.now;
     let timing = match p.state {
         State::Waiting => format!("Effective {}.", fmt::when_within(p.executable_at, now)),
@@ -237,6 +250,12 @@ fn pending_json(market: &Market, p: &Pend, env: &Env) -> Value {
         Change::ApproveOperator { operator } => {
             o["operator"] = json!(operator);
             o["rowText"] = json!(approval_text(p, now));
+            // The operator's row shows and cancels the first approval proposed for it only: a further one is
+            // listed apart (the Operators page's card of them), so every pending change can be cancelled.
+            let first = list.iter().find(
+                |q| matches!(q.change, Change::ApproveOperator { operator: o } if fmt::hex(o) == fmt::hex(operator)),
+            );
+            o["extra"] = json!(first.is_some_and(|q| q.id != p.id));
         }
         Change::SetFeed { index, feed, .. } => {
             o["feedIndex"] = json!(index);
@@ -267,6 +286,52 @@ mod tests {
         let e = json!({ "now": f["now"], "names": f["extras"]["names"], "meta": f["extras"]["tokens"],
                         "oracle": f["calls"]["oracle_status"] });
         (Records::from_json(&f["calls"]["records"]).unwrap(), Env::from_json(&e.to_string()).unwrap())
+    }
+
+    #[test]
+    fn two_replacements_of_the_parameters_are_said_to_exclude_each_other() {
+        let mut f: Value = serde_json::from_str(FIXTURE).unwrap();
+        let env = |f: &Value| {
+            let e = json!({ "now": f["now"], "names": f["extras"]["names"], "meta": f["extras"]["tokens"],
+                            "oracle": f["calls"]["oracle_status"] });
+            Env::from_json(&e.to_string()).unwrap()
+        };
+        let view = |f: &Value| build(&Records::from_json(&f["calls"]["records"]).unwrap(), 1, &env(f)).unwrap();
+        // One replacement waits: nothing to say.
+        f["calls"]["records"]["market"][0]["pending"]["22"]["change"]["SetParams"]["curator_fee_bps"] = 25.into();
+        assert_eq!(view(&f)["paramsNote"], "");
+        // A second one: the note says which rule applies.
+        let first = f["calls"]["records"]["market"][0]["pending"]["22"].clone();
+        f["calls"]["records"]["market"][0]["pending"]["40"] = first;
+        f["calls"]["records"]["market"][0]["pending"]["40"]["change"]["SetParams"]["curator_fee_bps"] = 30.into();
+        assert_eq!(
+            view(&f)["paramsNote"],
+            "Only one of these can apply: whichever is executed first makes the others stale."
+        );
+        // A stale one does not count: only the market's own version can still be executed.
+        f["calls"]["records"]["market"][0]["pending"]["40"]["params_version"] = 3.into();
+        f["calls"]["records"]["market"][0]["params_version"] = 3.into();
+        f["calls"]["records"]["market"][0]["pending"]["22"]["params_version"] = 2.into();
+        assert_eq!(view(&f)["paramsNote"], "");
+    }
+
+    #[test]
+    fn a_second_approval_for_an_operator_is_listed_apart_so_it_can_be_cancelled() {
+        let mut f: Value = serde_json::from_str(FIXTURE).unwrap();
+        let first = f["calls"]["records"]["market"][0]["pending"]["23"].clone();
+        f["calls"]["records"]["market"][0]["pending"]["41"] = first;
+        f["calls"]["records"]["market"][0]["pending"]["41"]["executable_at"] = 1_797_328_800_000u64.into();
+        let e = json!({ "now": f["now"], "names": f["extras"]["names"], "meta": f["extras"]["tokens"],
+                        "oracle": f["calls"]["oracle_status"] });
+        let v =
+            build(&Records::from_json(&f["calls"]["records"]).unwrap(), 1, &Env::from_json(&e.to_string()).unwrap())
+                .unwrap();
+        let extra = |id: u64| v["pending"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap()["extra"].clone();
+        // The row shows the first (23); the second (41) is the one the page lists apart.
+        assert_eq!((extra(23), extra(41)), (json!(false), json!(true)));
+        // Another kind of change has no such field.
+        let p24 = v["pending"].as_array().unwrap().iter().find(|p| p["id"] == 24).unwrap();
+        assert!(p24.get("extra").is_none());
     }
 
     #[test]

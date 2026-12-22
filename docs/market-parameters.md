@@ -59,8 +59,9 @@ Checks that apply to the whole set:
 * The checks run when the market opens, when a change is proposed and when it
   is executed.
 * **Regtest** skips the two exit rules, so demos stay short, and holders on regtest may not be able to exit before a
-  change applies. (Regtest says `Mainnet`: the bridge takes a `Mainnet` source for regtest only in a build for devnets.
-  [Timing](timing.md#regtest-skips-the-exit-floors) says how.)
+  change applies. (Regtest says `Mainnet`: the bridge takes a `Mainnet` source for regtest only in a build for devnets, and only when its
+  attestation is not production-grade, a 5-minute challenge window against a real one's 48 hours.
+  [Timing](timing.md#regtest-skips-the-exit-floors) says how. A mainnet release must build the guest without `devnet`.)
 
 These are floors, not the derivation: [Timing](timing.md) says what to choose
 above them, and the form's starting values do.
@@ -169,7 +170,7 @@ Key: `min_stake_bps`
 
 * At most 1,000,000 basis points (`validate`).
 * A deposit is taken only if the stake covers the supply plus the deposit at this share, at a fresh price of the stake token. A withdrawal of stake (`Unstake`) is refused if it would leave the stake below what the supply needs.
-* The curator can **raise** it at once (`RaiseMinStake`, which also raises it in any pending change). Lowering it goes through the [market timelock](#timelock).
+* The curator can **raise** it at once (`RaiseMinStake`, which makes every pending replacement of the parameters stale, so one cannot quietly undo it). Lowering it goes through the [market timelock](#timelock).
 
 **Where it matters.** [Liquidation: drawing the stake](flows/liquidation.md#drawing-the-first-loss-stake); [Deposit: the stake check](flows/deposit.md#1-requestdeposit); [Funds: who bears a loss](funds.md#who-bears-a-loss).
 
@@ -529,7 +530,7 @@ Key: `max_per_operator`
 
 * At least [`min_amount`](#min_amount) (`validate`), so a deposit can fit under it.
 * Checked at each deposit and each accepted handover (`OverCap`), together with the collateral check, on top of what the vault is committed to.
-* Raising it goes through the timelock, like every parameter. The curator can **lower** it at once (`LowerMaxPerOperator`, which also cuts it in any pending change, so one cannot quietly undo it; the value must be below the current one and at least `min_amount`), or on the timelock. A vault that is over a lowered cap keeps what it owes and keeps its collateral duties, but takes no deposit or handover until it is under the cap again. A curator who distrusts a single operator removes it (`RemoveOperator`, at once); an operator slashed for theft loses its approval.
+* Raising it goes through the timelock, like every parameter. The curator can **lower** it at once (`LowerMaxPerOperator`, which makes every pending replacement of the parameters stale (`StaleParams`), so one cannot quietly undo it; the value must be below the current one and at least `min_amount`), or on the timelock. A vault that is over a lowered cap keeps what it owes and keeps its collateral duties, but takes no deposit or handover until it is under the cap again. A curator who distrusts a single operator removes it (`RemoveOperator`, at once); an operator slashed for theft loses its approval.
 
 **Where it matters.** [Deposit: RequestDeposit](flows/deposit.md#1-requestdeposit); [Markets: registering and approving an operator](flows/markets.md); [Handover](flows/handover-and-exit.md#handover-between-vaults).
 

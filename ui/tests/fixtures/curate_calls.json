@@ -751,7 +751,8 @@
           "timing": "Due now: anyone may execute it.",
           "executeReason": "",
           "operator": "33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c",
-          "rowText": "Pending: due now."
+          "rowText": "Pending: due now.",
+          "extra": false
         },
         {
           "id": 23,
@@ -762,7 +763,8 @@
           "timing": "Effective in 2 days (2026-12-14 10:00 UTC).",
           "executeReason": "Not due yet: it can be executed from in 2 days (2026-12-14 10:00 UTC).",
           "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
-          "rowText": "Pending: effective in 2 days (2026-12-14 10:00 UTC)."
+          "rowText": "Pending: effective in 2 days (2026-12-14 10:00 UTC).",
+          "extra": false
         },
         {
           "id": 22,
@@ -783,6 +785,7 @@
           "executeReason": "Not due yet: it can be executed from in 3 days (2026-12-15 10:00 UTC)."
         }
       ],
+      "paramsNote": "",
       "feedPending": {
         "1": "Pending: price feed 9e1a…5413, due now."
       },
@@ -1715,6 +1718,7 @@
         }
       },
       "pending": [],
+      "paramsNote": "",
       "feedPending": {},
       "health": {
         "stake": {
@@ -2113,6 +2117,7 @@
         }
       },
       "pending": [],
+      "paramsNote": "",
       "feedPending": {},
       "health": {
         "stake": {
@@ -2470,6 +2475,7 @@
         }
       },
       "pending": [],
+      "paramsNote": "",
       "feedPending": {},
       "health": {
         "stake": {
