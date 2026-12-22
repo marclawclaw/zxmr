@@ -552,7 +552,7 @@ EOF
   VAULT=$(get "$vault" 'r["id"]')
   wallet_close
   check "the vault waits for the curator's approval, and is on the curator's list" "$(zxmr curate_view 1 'str:{}')" \
-    "[w['vault'] for w in r['waiting']] == [$VAULT]"
+    "[w['vault'] for g in r['operatorList']['groups'] if g['key'] == 'waiting' for w in g['rows']] == [$VAULT]"
 
   log "zxmr_module: a vault in market 2, its collateral 500 native tokens, reserve2 signing"
   wallet_open reserve2
