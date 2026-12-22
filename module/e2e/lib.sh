@@ -8,9 +8,18 @@ die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 # call <module> <method> [args...]: the method's result, a module's JSON
 # string parsed, on stdout; a refusal (exit 4) or an { ok: false } reply fails.
+# A module that answers "busy:" (its duties are sending a transaction and
+# wait for its block) says to try again in a few seconds: so does this, for
+# up to a minute, as a person would.
 call() {
-  local out
-  out=$("$C" --json --timeout "${CALL_TIMEOUT:-60000}" call "$@" 2>&1) || die "call $*: $out"
+  local out tries=0
+  while :; do
+    out=$("$C" --json --timeout "${CALL_TIMEOUT:-60000}" call "$@" 2>&1) || die "call $*: $out"
+    case $out in *'"error\":\"busy:'* | *'"error": "busy:'* | *'"error":"busy:'*) ;; *) break ;; esac
+    tries=$((tries + 1))
+    [ "$tries" -lt 12 ] || break
+    sleep 5
+  done
   # JSON goes through stdin: a wallet's outputs outgrow an argument.
   printf '%s' "$out" | python3 -c '
 import json, sys
