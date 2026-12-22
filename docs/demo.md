@@ -219,8 +219,11 @@ setsid tools/demo-relay.sh "$D" 20 >> "$D/relay.log" 2>&1 < /dev/null &
 echo $! > "$D/relay.pid"
 ```
 
-The LEZ account is one account in every role: it is the curator of both
-markets, the operator of both vaults and the depositor that holds the zXMR.
+The demo's daemon is headless, so it has no page to choose on: its `zxmr_module` is configured with the
+LEZ account as the account of every role (`accounts`), and it is the curator of both markets, the operator
+of both vaults and the depositor that holds the zXMR. In Basecamp nothing is chosen for you: each role
+has its own account, selected in the app on that role's pages (Select account), from the LEZ wallet's
+public accounts; a config with only `account` leaves every role with none.
 Monero's side has separate wallets for the operator (reserve, reserve2) and
 the user (depositor).
 
@@ -267,8 +270,8 @@ Then, with the values `demo-up` printed:
    `DIR/run/session/data/monero_wallet_core_module/<id>/wallets/`, into
    Basecamp's, or create new ones and mine to them with
    `tools/demo-mine.sh N <address>`.
-3. zXMR's Settings: network `regtest`, the bridge program and your LEZ
-   account (`zxmrModuleConfig`), the attestation
+3. zXMR's Settings: network `regtest`, the bridge program (`zxmrModuleConfig`;
+   its `account` is no role's: select each role's account on its pages), the attestation
    (`attestationModuleConfig`), and the two devnet image ids (their
    `expectedImageId`s: the demo deploys its own builds, not the reviewed
    ones the modules ship). Settings writes both modules' configs. Relay

@@ -1071,7 +1071,7 @@ impl<B: Backends> Service<B> {
     // -- the accounts of the roles --------------------------------------------------
 
     /// What each role acts as: `{ curator, operator, oracle, user }`, each
-    /// `{ account (hex, "" for none), source (chosen | shared | none) }`
+    /// `{ account (hex, "" for none), source (chosen | none) }`
     /// ([`roles`]). The relayer's is `monero_attestation_module`'s `account`.
     pub fn role_accounts(&self) -> String {
         ok(self.config().roles_json())
@@ -1979,6 +1979,8 @@ mod tests {
             "network": "regtest",
             "programId": hex::encode([0x11; 32]),
             "account": hex::encode([0x22; 32]),
+            // Every role has chosen the same account: none acts as the old `account` any more.
+            "accounts": { "curator": who(A), "operator": who(A), "oracle": who(A), "user": who(A) },
             "allowMutable": true,
         });
         let r: Value = serde_json::from_str(&svc.configure(config.to_string())).unwrap();
@@ -2277,13 +2279,16 @@ mod tests {
     }
 
     #[test]
-    fn a_config_with_one_account_leaves_every_role_on_it() {
-        let (svc, _world) = setup();
+    fn a_config_with_only_account_leaves_every_role_with_none() {
+        let (_set_up, world) = setup();
+        let svc = Service::new(Mock(Arc::clone(&world)));
+        let config = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "allowMutable": true });
+        assert_eq!(parsed(&svc.configure(config.to_string()))["ok"], true);
         let r = roles(&svc);
         for role in ["curator", "operator", "oracle", "user"] {
-            assert_eq!(r[role], json!({ "account": who(A), "source": "shared" }), "{role}");
+            assert_eq!(r[role], json!({ "account": "", "source": "none" }), "{role}");
         }
-        // The stored config is what it was: no accounts of any role.
+        // The stored config is what it was: the old account, and no accounts of any role.
         let c = parsed(&svc.get_config())["result"].clone();
         assert_eq!(c["account"], who(A));
         assert_eq!(c["accounts"], json!({ "curator": "", "operator": "", "oracle": "", "user": "" }));
@@ -2299,7 +2304,7 @@ mod tests {
         let r = roles(&svc);
         assert_eq!(r["curator"], json!({ "account": who(B), "source": "chosen" }));
         for role in ["operator", "oracle", "user"] {
-            assert_eq!(r[role], json!({ "account": who(A), "source": "shared" }), "{role}");
+            assert_eq!(r[role], json!({ "account": who(A), "source": "chosen" }), "{role}");
         }
         // The user's own, and the oracle's.
         choose(&svc, "user", who(C));
@@ -2378,7 +2383,10 @@ mod tests {
         let c = parsed(&choose(&svc, "oracle", who(C)));
         assert_eq!(c["ok"], false);
         let why = c["error"].as_str().unwrap();
-        assert!(why.starts_with("Your node keeps 1 price feed fresh as b2b2b2"), "{why}");
+        assert!(
+            why.starts_with(&format!("Your node keeps 1 price feed fresh as {}", crate::account_short(&who(B)))),
+            "{why}"
+        );
         assert_eq!(roles(&svc)["oracle"]["account"], who(B));
         // The settings' own save cannot swap it either.
         let swap = json!({
@@ -2577,7 +2585,7 @@ mod tests {
         }
         // A document that names one role does not take back the others (the operator keeps B).
         let partial = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "allowMutable": true,
-                              "accounts": { "user": "" } });
+                              "accounts": { "user": who(A) } });
         assert_eq!(parsed(&svc.configure(partial.to_string()))["ok"], true);
         assert_eq!(roles(&svc)["operator"], json!({ "account": who(B), "source": "chosen" }));
     }
@@ -2625,7 +2633,7 @@ mod tests {
         let refused = parsed(&svc.choose_account("user".into(), who(B), String::new()));
         assert_eq!(refused["ok"], false, "{refused}");
         assert!(refused["error"].as_str().unwrap().starts_with("Not changed: this leaves things behind"), "{refused}");
-        assert_eq!(roles(&svc)["user"]["source"], "shared");
+        assert_eq!(roles(&svc)["user"]["source"], "chosen");
         // Warnings that are not the ones shown (new ones at the click, or other text) are not agreed to.
         for shown in [r#"["something else"]"#, r#"[]"#, r#"["a", "b"]"#] {
             let r = parsed(&svc.choose_account("user".into(), who(B), shown.into()));
@@ -2638,7 +2646,7 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("the warnings shown"));
-        assert_eq!(roles(&svc)["user"]["source"], "shared");
+        assert_eq!(roles(&svc)["user"]["source"], "chosen");
         assert_eq!(parsed(&choose(&svc, "user", who(B)))["ok"], true);
         // Any hex is not an account: only what lez_core lists as the wallet's own.
         let stranger = parsed(&choose(&svc, "curator", who(0x99)));
@@ -2647,14 +2655,15 @@ mod tests {
             stranger["error"].as_str().unwrap().starts_with("That is not one of the LEZ wallet's accounts"),
             "{stranger}"
         );
-        assert_eq!(roles(&svc)["curator"]["source"], "shared");
+        assert_eq!(roles(&svc)["curator"]["source"], "chosen");
         // Not read, or no wallet open: said, and nothing changes.
         locked(&world.own).clear();
         let none = parsed(&svc.account_change("curator".into(), who(B)))["result"].clone();
         assert!(none["refusal"].as_str().unwrap().starts_with("The LEZ wallet lists no accounts"), "{none}");
         assert_eq!(parsed(&choose(&svc, "curator", who(B)))["ok"], false);
         // The same for a save of the settings.
-        let swap = json!({ "network": "regtest", "programId": who(0x11), "account": who(0x99), "allowMutable": true });
+        let swap = json!({ "network": "regtest", "programId": who(0x11), "account": who(0x99), "allowMutable": true,
+                           "accounts": { "curator": who(0x99) } });
         assert_eq!(parsed(&svc.configure(swap.to_string()))["ok"], false);
     }
 
@@ -2762,7 +2771,7 @@ mod tests {
 
     #[test]
     fn a_save_that_leaves_a_role_with_no_account_asks_as_a_choice_does() {
-        // No shared account: the curator acts as the one it was given.
+        // No role has an account, and the old `account` is no one's.
         let (_set_up, world) = setup();
         let svc = Service::new(Mock(Arc::clone(&world)));
         let none = json!({ "network": "regtest", "programId": who(0x11), "account": "0".repeat(64) });

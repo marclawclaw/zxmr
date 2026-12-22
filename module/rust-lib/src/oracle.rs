@@ -652,8 +652,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
 
 /// An account as `abcd…wxyz`.
 fn short(a: &AccountId) -> String {
-    let h = hex::encode(a);
-    format!("{}…{}", &h[..8], &h[56..])
+    crate::account_short(&hex::encode(a))
 }
 
 /// `config` with the feed `key` (hex) kept at `price`, or not kept (`None`). Turning one on turns `auto` on;

@@ -42,13 +42,13 @@ their strings on the configured network. `u64`s stay numbers.
   "user"` in the JSON `submit` takes (a name not in the list, an unknown one or no string is refused
   before a job is queued; without `as` it is the first, the operator). It signs as that role's account.
   Every other instruction keeps its one role and refuses any other name. The relayer's
-  account is not here: it is `monero_attestation_module`'s `account`. **The fallback**: a
-  config stored before roles holds only `account` (kept as it was); a role with none in
-  `accounts` acts as it, so every existing market, vault, feed and stake keeps its signer,
-  and a role with neither (or the all-zero `account`) has none and its calls fail with
+  account is not here: it is `monero_attestation_module`'s `account`. **No fallback**: a
+  config stored before roles holds only `account` (kept as it was, and read by nothing that
+  signs). It is no role's account: a role with none in `accounts` has none, whatever `account`
+  holds (zXMR never chooses an account for the person), and its calls fail with
   `no_account: choose the account the curator acts as (Curate: Select account)`. `configure` without `accounts` leaves them as they are; a value that is not
   64 hexadecimal digits is refused. `role_accounts()` answers `{ "<role>": { account,
-  source } }` (`source`: `chosen`, `shared` or `none`). `account_change(role, account)`
+  source } }` (`source`: `chosen` or `none`). `account_change(role, account)`
   says what choosing `account` for `role` (one of the four, or `relayer`) would do before it
   happens: `{ role, from, to, ok, refusal, warnings }`. A change is refused while a
   transaction is being sent as the account; for the oracle while the node keeps a price

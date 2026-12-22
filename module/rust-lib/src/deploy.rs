@@ -569,11 +569,13 @@ mod tests {
         let mut config = Config::default();
         let lez = Chain { balance: 5, ..Chain::default() };
         assert!(readiness(&config, &lez).reason.contains("no LEZ account"));
-        config.account = hex::encode([0; 32]);
-        assert!(!readiness(&config, &lez).ok);
+        // The old single account is no one's: the curator's own is the one that pays.
         config.account = hex::encode([3; 32]);
+        assert!(readiness(&config, &lez).reason.contains("no LEZ account"));
+        config.accounts.curator = hex::encode([0; 32]);
+        assert!(!readiness(&config, &lez).ok);
+        config.accounts.curator = hex::encode([3; 32]);
         assert!(readiness(&config, &lez).ok);
-        // The curator's own account is the one that pays, not the old shared one.
         config.accounts.curator = hex::encode([4; 32]);
         assert!(readiness(&config, &Chain { balance: 0, ..Chain::default() }).reason.contains("holds no LEZ"));
         assert!(readiness(&config, &Chain::default()).reason.contains("holds no LEZ"));

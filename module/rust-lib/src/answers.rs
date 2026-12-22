@@ -11,7 +11,8 @@
 
 use serde_json::{json, Value};
 
-use crate::headers::{duration, group, short};
+use crate::account_short as short;
+use crate::headers::{duration, group};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -273,7 +274,10 @@ mod tests {
         assert_eq!(i["buttonText"], "Respond");
         assert_eq!(i["tone"], "wait");
         let m = i["confirmMessage"].as_str().unwrap();
-        assert!(m.contains("one LEZ transaction from your account 2727…2727"), "{m}");
+        assert!(
+            m.contains(&format!("one LEZ transaction from your account {}", crate::account_short(&"27".repeat(32)))),
+            "{m}"
+        );
         assert!(m.contains("before 22:27") && m.contains("your stake is slashed"), "{m}");
         let a = &v["attention"];
         assert_eq!(a["tone"], "wait");
@@ -338,7 +342,10 @@ mod tests {
         assert_eq!(v["attention"], Value::Null);
         assert_eq!(v["toggle"]["checked"], true);
         assert!(
-            v["toggle"]["line"].as_str().unwrap().starts_with("On. Your account 2727…2727 signs each move"),
+            v["toggle"]["line"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("On. Your account {} signs each move", crate::account_short(&"27".repeat(32)))),
             "{}",
             v["toggle"]["line"]
         );

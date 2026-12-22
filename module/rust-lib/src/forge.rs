@@ -40,7 +40,7 @@ use zxmr_program_types::tokens::NATIVE_TOKEN_PROGRAM;
 
 use crate::{
     curate::fmt::{native_meta, units},
-    headers::{duration, group, short},
+    headers::{duration, group},
     AccountId, Chain, Config, Hash, Lez, Result,
 };
 
@@ -332,7 +332,7 @@ fn confirm(p: &Plan, sym: &crate::curate::model::TokenMeta) -> Value {
             "Your account {} pays the throwaway account {}: its stake of {} and {} for fees. You do not get it back. \
              Nobody answers for the false header, so once it is challenged the stake is lost: the challenger takes {}% \
              of it and the rest is burnt.",
-            short(&hex::encode(p.funder)),
+            crate::account_short(&hex::encode(p.funder)),
             units(p.cost(), Some(sym)),
             units(p.stake(), Some(sym)),
             units(FEES, Some(sym)),
@@ -417,9 +417,11 @@ pub fn forge(chain: &impl Chain, lez: &impl Lez, config: &Config, step: &dyn Fn(
     let forger = crate::hash(&forger_hex)?;
     lez.persist()?;
     lez.transfer(&hex::encode(p.funder), &forger_hex, p.cost())
-        .map_err(|e| format!("paying the throwaway account {}: {e}", short(&forger_hex)))?;
+        .map_err(|e| format!("paying the throwaway account {}: {e}", crate::account_short(&forger_hex)))?;
 
-    let stage = |what: &str, e: String| format!("{what} (the throwaway account is {forger_hex}): {e}");
+    let stage = |what: &str, e: String| {
+        format!("{what} (the throwaway account is {}): {e}", crate::account_address(&forger_hex))
+    };
     step("Staking the throwaway account");
     let now = lez.now_ms()?;
     let (out, claims) = dry(lez, &program, &p.head, |a| a.stake(&forger, now))?;
@@ -486,7 +488,7 @@ fn outcome(p: &Plan, forger_hex: &str, c: Claimed) -> Value {
         "Pushed a false header for height {} from the throwaway account {}, paid {} from your account. \
          Your node's watcher flags it once it has checked it; then challenge it in Disputes within {}.",
         group(c.height),
-        short(forger_hex),
+        crate::account_short(forger_hex),
         units(funded, Some(&native_meta())),
         duration(window_ms)
     );

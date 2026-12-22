@@ -359,10 +359,9 @@ pub trait ZxmrModule: Send + Sync + 'static {
 
     /// **The account of each role.** `role_accounts()`: what each of `curator`,
     /// `operator`, `oracle` and `user` acts as, `{ "<role>": { account (hex,
-    /// "" for none), source ("chosen" | "shared" | "none") } }`. `shared`: the
-    /// role never chose one and acts as the config's old single `account`, so
-    /// a config from before roles had accounts keeps its signer; `none`: its
-    /// actions wait for a choice. The relayer's account is
+    /// "" for none), source ("chosen" | "none") } }`. `none`: the role never
+    /// chose one and its actions wait for a choice, whatever the config's old
+    /// single `account` holds (it is no role's account). The relayer's account is
     /// `monero_attestation_module`'s own. `account_change(role, account)`
     /// says what choosing `account` for `role` (or `relayer`) would do, before
     /// it happens: `{ role, from, to, ok, refusal, warnings }`; `refusal` says

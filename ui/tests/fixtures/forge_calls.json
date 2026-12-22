@@ -35,7 +35,7 @@
       "lines": [
         "Your node will push a header for Monero block 3,412,087 that is false on purpose: a copy of the real block with another nonce, claimed with a hash of zero. A watcher can flag it, and you can challenge it in Disputes.",
         "It is pushed by a new throwaway relayer account, not by your relayer account: your own stake is never at risk.",
-        "Your account 2744…b2e0 pays the throwaway account 5.20 LGO: its stake of 3.20 LGO and 2.00 LGO for fees. You do not get it back. Nobody answers for the false header, so once it is challenged the stake is lost: the challenger takes 50% of it and the rest is burnt.",
+        "Your account 3eHkM3…11jV pays the throwaway account 5.20 LGO: its stake of 3.20 LGO and 2.00 LGO for fees. You do not get it back. Nobody answers for the false header, so once it is challenged the stake is lost: the challenger takes 50% of it and the rest is burnt.",
         "The claim stands open to challenges for 1 h, then it would be accepted as Monero's block 3,412,087."
       ],
       "title": "Push a false header?"
@@ -65,7 +65,7 @@
     "realBlockHash": "7777777777777777777777777777777777777777777777777777777777777777",
     "responseWindowMs": 1800000,
     "stake": "3200000000",
-    "text": "Pushed a false header for height 3,412,087 from the throwaway account 9d9d…9d9d, paid 5.20 LGO from your account. Your node's watcher flags it once it has checked it; then challenge it in Disputes within 1 h.",
+    "text": "Pushed a false header for height 3,412,087 from the throwaway account BcGQUH…JJdz, paid 5.20 LGO from your account. Your node's watcher flags it once it has checked it; then challenge it in Disputes within 1 h.",
     "windowEndsAt": 1797073200000
   },
   "too_poor": {

@@ -78,6 +78,27 @@ pub use wallet::{ReceivedOutput, Wallet};
 /// Errors cross the module boundary as text.
 pub type Result<T> = std::result::Result<T, String>;
 
+/// An account as the LEZ App shows its address: base58 (not the hex the modules keep), cut to its first 6 and
+/// last 4 characters, `7VDm7Y…oain`. Anything that is not a 32-byte id is cut as it is. The hex of an account is
+/// never in a sentence a person reads.
+pub fn account_short(account: &str) -> String {
+    let address = account_address(account);
+    let n = address.chars().count();
+    if n <= 11 {
+        address
+    } else {
+        format!("{}…{}", address.chars().take(6).collect::<String>(), address.chars().skip(n - 4).collect::<String>())
+    }
+}
+
+/// An account's whole base58 address (hex in, the LEZ App's form out); the text itself when it is not a 32-byte id.
+pub fn account_address(account: &str) -> String {
+    match hex::decode(account.trim()) {
+        Ok(b) if b.len() == 32 => bs58::encode(b).into_string(),
+        _ => account.to_owned(),
+    }
+}
+
 /// The codes an error starts with (`<code>: <text>`) when a program has no
 /// state on LEZ yet. They are states to set up, not failures, and the app
 /// shows a setup card for them instead of an error: the code is the
@@ -204,11 +225,10 @@ pub struct Config {
     /// `program_id` ([`state_account`]).
     pub state_account: String,
     /// The LEZ account this module acted as before each role had its own: hex.
-    /// A role with no account in `accounts` acts as this one ([`roles`]), so
-    /// a config stored before roles keeps its signer for everything. Nothing
-    /// writes it any more but the person's own config. Each market names the
-    /// attestation it reads; which one headers are relayed to is
-    /// `monero_attestation_module`'s config.
+    /// Kept as stored, and never a role's account: a role with none of its own
+    /// is on none until the person chooses one ([`roles`]); nothing that signs
+    /// reads it. Each market names the attestation it reads; which one headers
+    /// are relayed to is `monero_attestation_module`'s config.
     pub account: String,
     /// The LEZ account of each role (curator, operator, oracle, user), hex,
     /// "" for a role not chosen yet: it signs and pays for what the role
@@ -1201,7 +1221,11 @@ mod tests {
             chain: Nothing,
             wallet: Nothing,
             lez: Accounts(accounts.iter().cloned().collect()),
-            config: Config { program_id: hex::encode(program), account: me.clone(), ..Config::default() },
+            config: Config {
+                program_id: hex::encode(program),
+                accounts: roles::RoleAccounts { curator: me.clone(), ..Default::default() },
+                ..Config::default()
+            },
         };
         let code = |e: Result<Root>| absent_code(&e.expect_err("an error")).map(str::to_owned);
         let code_att = |m: &Zxmr<Nothing, Nothing, Accounts>| {
@@ -1457,16 +1481,17 @@ mod tests {
         assert_eq!(z.config.account_hex(Role::Operator), a(0xd2));
     }
 
-    /// A role that never chose acts as the old account (nothing changes for an existing config); with
-    /// no account at all it sends nothing and says which role to choose for.
+    /// A role that never chose has no account, whatever the old `account` holds: it sends nothing and
+    /// says which role to choose for.
     #[test]
-    fn a_role_with_no_account_of_its_own_signs_as_the_old_one_or_not_at_all() {
+    fn a_role_with_no_account_of_its_own_signs_as_none_even_with_an_old_account() {
         let a = |n: u8| hex::encode([n; 32]);
         let mut config = four_accounts();
         config.accounts.curator.clear();
         let z = Zxmr { chain: Nothing, wallet: Nothing, lez: Recorder::default(), config };
-        z.initialize(TokenPrograms { token: [7; 32], ata: [8; 32] }).unwrap();
-        assert_eq!(signer(&z.lez), a(0x11), "the curator never chose: the old account");
+        let e = z.initialize(TokenPrograms { token: [7; 32], ata: [8; 32] }).unwrap_err();
+        assert!(e.starts_with("no_account: choose the account "), "the curator never chose: {e}");
+        assert!(z.lez.0.borrow().is_empty(), "nothing was sent as the old account");
         let curator = Config { accounts: roles::RoleAccounts::default(), account: String::new(), ..four_accounts() };
         let z2 = Zxmr { chain: Nothing, wallet: Nothing, lez: Recorder::default(), config: curator };
         for e in [
@@ -1476,7 +1501,7 @@ mod tests {
             assert!(e.starts_with("no_account: choose the account "), "{e}");
         }
         assert!(z2.lez.0.borrow().is_empty(), "nothing was sent");
-        // Another role's account does not stand in for it: only the old one does.
+        // Another role's account does not stand in for it either.
         let z3 = Zxmr {
             chain: Nothing,
             wallet: Nothing,

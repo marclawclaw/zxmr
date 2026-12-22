@@ -487,7 +487,7 @@ EOF
   # Both programs are this run's local builds, deployed immutable: the
   # modules check them against those image ids (expectedImageId), not the
   # reviewed Docker builds they ship with.
-  call zxmr_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","programId":r["zxmr"],"stateAccount":"","account":r["payer"],"expectedImageId":r["zxmrImageId"],"feedProgram":r["feed"],"expectedFeedImageId":r["feedImageId"]})')" > /dev/null
+  call zxmr_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","programId":r["zxmr"],"stateAccount":"","account":r["payer"],"accounts":{k:r["payer"] for k in ("curator","operator","oracle","user")},"expectedImageId":r["zxmrImageId"],"feedProgram":r["feed"],"expectedFeedImageId":r["feedImageId"]})')" > /dev/null
   call monero_attestation_module configure "str:$(get "$setup" 'json.dumps({"network":"regtest","account":r["payer"],"attestation":r["attestation"],"expectedImageId":r["attestationImageId"]})')" > /dev/null
   check "monero_attestation_module verified the attestation" "$(att program_check)" 'r["ok"] and r["immutable"] and r["expectedFrom"] == "override"'
   head=$(att attestation str:)
@@ -696,13 +696,14 @@ if [ "$LEZ" = 1 ]; then
   token=$(zxmr token 1 str:)
   check "the depositor holds 1.5 zXMR-1" "$token" "r['holdingExists'] and r['balance'] == '1500000000000' and r['supply'] == '1500000000000' and r['name'] == 'zXMR market 1'"
 
-  # Each role signs as an account of its own. Everything above acted as the old `account`, which is every
-  # role's until one is chosen; now the depositor's role chooses the second funded account (the watcher's),
-  # reads as it (it holds no zXMR), and goes back to the first, the others never changing.
-  log "zxmr_module: each role acts as its own account (the old one is every role's until one is chosen)"
+  # Each role signs as an account of its own. This headless run chose the payer for every role above (the
+  # configure of the setup names `accounts`; the old `account` alone is no role's: the app never preselects);
+  # now the depositor's role chooses the second funded account (the watcher's), reads as it (it holds no
+  # zXMR), and goes back to the first, the others never changing.
+  log "zxmr_module: each role acts as its own account"
   roles=$(zxmr role_accounts)
-  check "every role acts as the old account, shared" "$roles" \
-    "all(r[k]['account'].lower() == '$ME'.lower() and r[k]['source'] == 'shared' for k in ('curator', 'operator', 'oracle', 'user'))"
+  check "every role acts as the account this run chose for it" "$roles" \
+    "all(r[k]['account'].lower() == '$ME'.lower() and r[k]['source'] == 'chosen' for k in ('curator', 'operator', 'oracle', 'user'))"
   if [ -n "${WATCHER:-}" ] && [ "$WATCHER" != "$ME" ]; then
     check "a change of the depositor's account is read first: allowed" "$(zxmr account_change user "str:$WATCHER")" "r['ok'] and r['role'] == 'user'"
     # Not acknowledged: refused, the account unchanged (the depositor's 1.5 zXMR stay with the old one, and say so).
@@ -712,14 +713,14 @@ if [ "$LEZ" = 1 ]; then
     # Not one of the wallet's accounts: refused, whatever the acknowledgement.
     other=$("$C" --json call zxmr_module choose_account user "str:$(printf '%064d' 7)" "str:[]" 2>&1 || true)
     check "an account the wallet does not list is refused" "$other" '"not one of the LEZ wallet" in json.dumps(r)'
-    check "neither changed the role" "$(zxmr role_accounts)" "r['user']['source'] == 'shared'"
+    check "neither changed the role" "$(zxmr role_accounts)" "r['user']['account'].lower() == '$ME'.lower()"
     # The warnings read (and shown) are what the change is made with: a change whose warnings differ is refused.
     shown=$(get "$(zxmr account_change user "str:$WATCHER")" 'r["warnings"]')
     other=$("$C" --json call zxmr_module choose_account user "str:$WATCHER" 'str:["something else"]' 2>&1 || true)
     check "warnings that are not the ones shown are refused" "$other" '"not what you were shown" in json.dumps(r)'
     zxmr choose_account user "str:$WATCHER" "str:$shown" > /dev/null
-    check "the depositor's role is its own account; the other roles are still the old one" "$(zxmr role_accounts)" \
-      "r['user']['source'] == 'chosen' and r['user']['account'].lower() == '$WATCHER'.lower() and all(r[k]['source'] == 'shared' and r[k]['account'].lower() == '$ME'.lower() for k in ('curator', 'operator', 'oracle'))"
+    check "the depositor's role is the watcher's account; the other roles are unchanged" "$(zxmr role_accounts)" \
+      "r['user']['source'] == 'chosen' and r['user']['account'].lower() == '$WATCHER'.lower() and all(r[k]['source'] == 'chosen' and r[k]['account'].lower() == '$ME'.lower() for k in ('curator', 'operator', 'oracle'))"
     check "read as the depositor's own account it holds no zXMR-1" "$(zxmr token 1 str:)" "not r['holdingExists']"
     check "the first account still holds its 1.5 zXMR-1, read by name" "$(zxmr token 1 "str:$ME")" "r['holdingExists'] and r['balance'] == '1500000000000'"
     shown=$(get "$(zxmr account_change user "str:$ME")" 'r["warnings"]')

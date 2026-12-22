@@ -15,13 +15,13 @@
 //! `account`, which that module signs with; this module reads it and sets it
 //! through that module's `configure` ([`crate::service`]'s `choose_account`).
 //!
-//! **The fallback.** A config stored before roles had accounts holds only
-//! `account`. A role with no account of its own acts as that one, so an
-//! existing market, vault, feed or stake keeps its signer: nothing changes
-//! until the person chooses a role's account, and choosing one changes that
-//! role only. [`Source`] says which of the three a role is on: `chosen` (its
-//! own), `shared` (the old `account`) or `none` (no account: its actions
-//! wait for a choice). The all-zero account is none, as it always was.
+//! **No fallback.** A config stored before roles had accounts holds only
+//! `account`. That is not a role's account: a role with none of its own is on
+//! `none` and its actions wait until the person chooses one in the app, whatever
+//! `account` holds. zXMR never chooses an account for a role. [`Source`] says
+//! which a role is on: `chosen` (its own) or `none`. The all-zero account is
+//! none. `Config::account` is kept in the stored config for compatibility and
+//! is read by nothing that signs.
 //!
 //! Every signing path asks [`Config::account_of`] for the role of what it
 //! does; an [`Instruction`]'s role is [`role_of`], one table with no wildcard,
@@ -201,10 +201,9 @@ impl RoleAccounts {
 pub enum Source {
     /// The person chose it for this role.
     Chosen,
-    /// None was chosen for this role: it acts as the config's old single
-    /// `account`, as before roles had accounts of their own.
-    Shared,
-    /// Nothing: its actions wait for a choice.
+    /// Nothing: its actions wait for a choice. Whatever the config's old
+    /// single `account` holds, it is never a role's account: zXMR does not
+    /// choose one for the person.
     None,
 }
 
@@ -219,8 +218,6 @@ impl Config {
     pub fn source_of(&self, role: Role) -> Source {
         if !is_none(self.accounts.get(role)) {
             Source::Chosen
-        } else if !is_none(&self.account) {
-            Source::Shared
         } else {
             Source::None
         }
@@ -230,7 +227,6 @@ impl Config {
     pub fn account_hex(&self, role: Role) -> String {
         match self.source_of(role) {
             Source::Chosen => self.accounts.get(role).trim().to_ascii_lowercase(),
-            Source::Shared => self.account.trim().to_ascii_lowercase(),
             Source::None => String::new(),
         }
     }
@@ -271,7 +267,7 @@ impl Config {
     }
 
     /// What each role acts as: `{ "<role>": { account, source } }`, `account`
-    /// "" for none, `source` `chosen`, `shared` or `none`.
+    /// "" for none, `source` `chosen` or `none`.
     pub fn roles_json(&self) -> Value {
         let mut o = serde_json::Map::new();
         for role in Role::ALL {
@@ -360,11 +356,7 @@ pub fn user_balance_warning(from: &str, balances: &[(u64, u128)], unread: bool) 
 }
 
 fn short(account: &str) -> String {
-    if account.len() < 12 {
-        account.to_owned()
-    } else {
-        format!("{}…{}", &account[..6], &account[account.len() - 4..])
-    }
+    crate::account_short(account)
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -623,15 +615,25 @@ mod tests {
         Config { account: account.to_owned(), ..Config::default() }
     }
 
+    /// Every role has chosen `account`.
+    fn all_on(account: &str) -> Config {
+        let mut c = Config::default();
+        for role in Role::ALL {
+            c.accounts.set(role, account.to_owned());
+        }
+        c
+    }
+
     #[test]
-    fn a_config_with_only_account_acts_as_it_in_every_role() {
+    fn a_config_with_only_account_gives_every_role_none() {
         let c: Config = serde_json::from_str(&format!(r#"{{"network":"regtest","account":"{A}"}}"#)).unwrap();
         for role in Role::ALL {
-            assert_eq!(c.source_of(role), Source::Shared, "{role:?}");
-            assert_eq!(c.account_hex(role), A);
-            assert_eq!(c.account_of(role).unwrap(), [0xaa; 32]);
+            assert_eq!(c.source_of(role), Source::None, "{role:?}");
+            assert_eq!(c.account_hex(role), "");
+            assert!(c.account_of(role).unwrap_err().starts_with("no_account: "), "{role:?}");
+            assert_eq!(c.roles_json()[role.name()], json!({ "account": "", "source": "none" }));
         }
-        assert_eq!(c.roles_json()["curator"], json!({ "account": A, "source": "shared" }));
+        assert_eq!(c.probe_account(), "");
         c.check_accounts().unwrap();
     }
 
@@ -642,8 +644,8 @@ mod tests {
         assert_eq!(c.account_hex(Role::Curator), B);
         assert_eq!(c.source_of(Role::Curator), Source::Chosen);
         for role in [Role::Operator, Role::Oracle, Role::User] {
-            assert_eq!(c.account_hex(role), A, "{role:?}");
-            assert_eq!(c.source_of(role), Source::Shared);
+            assert_eq!(c.account_hex(role), "", "{role:?}");
+            assert_eq!(c.source_of(role), Source::None);
         }
     }
 
@@ -745,7 +747,7 @@ mod tests {
 
     #[test]
     fn changing_to_nothing_or_to_itself_is_refused() {
-        let c = legacy(A);
+        let c = all_on(A);
         for to in ["", &"0".repeat(64), "12", "xyz"] {
             assert!(check_change(&c, Role::Curator, to, false, None).refusal.starts_with("That is not an account"));
         }
@@ -763,13 +765,16 @@ mod tests {
 
     #[test]
     fn an_oracle_account_whose_price_is_kept_fresh_is_not_changed() {
-        let mut c = legacy(A);
+        let mut c = all_on(A);
         c.oracle.auto = true;
         c.oracle.prices.insert("ee".repeat(32), 5);
         let ch = check_change(&c, Role::Oracle, B, false, None);
         assert!(!ch.ok);
         assert!(
-            ch.refusal.starts_with("Your node keeps 1 price feed fresh as aaaaaa…aaaa: stop keeping it fresh first"),
+            ch.refusal.starts_with(&format!(
+                "Your node keeps 1 price feed fresh as {}: stop keeping it fresh first",
+                crate::account_short(A)
+            )),
             "{}",
             ch.refusal
         );
@@ -783,7 +788,7 @@ mod tests {
 
     #[test]
     fn a_change_while_a_transaction_is_sent_waits_for_it() {
-        let c = legacy(A);
+        let c = all_on(A);
         let ch = check_change(&c, Role::Operator, B, true, None);
         assert!(!ch.ok);
         assert!(ch.refusal.starts_with("A transaction is being sent as the account now"));
@@ -791,16 +796,20 @@ mod tests {
 
     #[test]
     fn what_stays_behind_is_said_not_lost() {
-        let c = legacy(A);
+        let c = all_on(A);
         let held = |h| check_change(&c, Role::Curator, B, false, Some(h));
         assert!(held(Holdings::default()).warnings.is_empty());
         let w = held(Holdings { markets: 2, ..Holdings::default() }).warnings;
         assert_eq!(w.len(), 1);
-        assert!(w[0].starts_with("2 markets are curated by aaaaaa…aaaa: they stay with aaaaaa…aaaa"), "{}", w[0]);
+        assert!(
+            w[0].starts_with(&format!("2 markets are curated by {0}: they stay with {0}", crate::account_short(A))),
+            "{}",
+            w[0]
+        );
         let ch = check_change(&c, Role::Operator, B, false, Some(Holdings { vaults: 1, ..Holdings::default() }));
         assert!(ch.ok);
         assert!(
-            ch.warnings[0].starts_with("1 vault of aaaaaa…aaaa is open: it stays with aaaaaa…aaaa"),
+            ch.warnings[0].starts_with(&format!("1 vault of {0} is open: it stays with {0}", crate::account_short(A))),
             "{}",
             ch.warnings[0]
         );
@@ -812,7 +821,10 @@ mod tests {
             Some(Holdings { deposits: 1, redemptions: 2, ..Holdings::default() }),
         );
         assert!(
-            ch.warnings[0].starts_with("1 deposit request and 2 redemption requests of aaaaaa…aaaa are not over"),
+            ch.warnings[0].starts_with(&format!(
+                "1 deposit request and 2 redemption requests of {} are not over",
+                crate::account_short(A)
+            )),
             "{}",
             ch.warnings[0]
         );
@@ -857,12 +869,15 @@ mod tests {
     fn a_relayer_with_a_stake_pending_headers_or_a_push_keeps_its_account() {
         assert!(check_relayer_change(A, B, &RelayerHolds::default()).ok);
         for (h, expect) in [
-            (holds(|h| h.staked = true), "Aaaaaa…aaaa has a stake on the attestation: withdraw it first"),
-            (holds(|h| h.pending = 3), "3 headers pushed are still in the challenge window"),
-            (holds(|h| h.pushing = true), "A push of headers is running"),
-            (holds(|h| h.open_disputes = 1), "1 dispute of aaaaaa…aaaa is open"),
-            (holds(|h| h.auto_relay = true), "Your node pushes headers by itself as this account"),
-            (holds(|h| h.auto_defend = true), "Your node answers disputes by itself as this account"),
+            (
+                holds(|h| h.staked = true),
+                format!("{} has a stake on the attestation: withdraw it first", crate::account_short(A)),
+            ),
+            (holds(|h| h.pending = 3), "3 headers pushed are still in the challenge window".to_owned()),
+            (holds(|h| h.pushing = true), "A push of headers is running".to_owned()),
+            (holds(|h| h.open_disputes = 1), format!("1 dispute of {} is open", crate::account_short(A))),
+            (holds(|h| h.auto_relay = true), "Your node pushes headers by itself as this account".to_owned()),
+            (holds(|h| h.auto_defend = true), "Your node answers disputes by itself as this account".to_owned()),
         ] {
             let c = check_relayer_change(A, B, &h);
             assert!(!c.ok, "{h:?}");
@@ -929,8 +944,14 @@ mod tests {
         let from = "b2".repeat(32);
         assert_eq!(user_balance_warning(&from, &[], false), None);
         let said = user_balance_warning(&from, &[(1, 1_500_000_000_000), (3, 250_000_000_000)], false).unwrap();
-        assert!(said.contains("holds 1.5 zXMR (market 1) and 0.25 zXMR (market 3): it stays with b2b2b2"), "{said}");
-        assert!(said.contains("only b2b2b2"), "{said}");
+        assert!(
+            said.contains(&format!(
+                "holds 1.5 zXMR (market 1) and 0.25 zXMR (market 3): it stays with {}",
+                crate::account_short(&from)
+            )),
+            "{said}"
+        );
+        assert!(said.contains(&format!("only {}", crate::account_short(&from))), "{said}");
         // A balance that could not be read is not taken for none.
         let unread = user_balance_warning(&from, &[], true).unwrap();
         assert!(unread.contains("could not be read now"), "{unread}");

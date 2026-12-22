@@ -13,6 +13,8 @@ rust-version = "1.88"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+# Accounts are said in base58, as the LEZ App shows them (account_short).
+bs58 = "0.5"
 # The bridge library, pinned. The builder copies only this crate, so a path
 # dependency on ../../crates would not resolve in the Nix build. The Monero
 # light client is logos-monero-attestation's, by tag, as zxmr-core pins it.
@@ -42,7 +44,6 @@ logos_module = ["dep:logos-rust-sdk"]
 [dev-dependencies]
 # The devnet's synthetic Monero chain: an attestation to start in tests (forge.rs).
 monero-attestation-types = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", features = ["loader", "devnet"] }
-bs58 = "0.5"
 monero-lightclient = { git = "https://github.com/marclawclaw/logos-monero-attestation", tag = "v0.3.1", features = ["sim"] }
 
 # RandomX runs are seconds in release and minutes unoptimized: the tests that run

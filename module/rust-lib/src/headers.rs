@@ -309,16 +309,16 @@ pub fn rows(env: &Value) -> Result<Value> {
         } else if ours {
             "pushed by you".to_owned()
         } else {
-            format!("pushed by {}", short(&relayer))
+            format!("pushed by {}", crate::account_short(&relayer))
         };
         let (relayer_short, relayer_hint) = if relayer.is_empty() {
             let hint =
                 if state == "final" { "Who relayed a final block is not kept." } else { "No header is pushed here." };
             ("\u{2014}".to_owned(), hint.to_owned())
         } else if ours {
-            ("you".to_owned(), format!("Your account, {relayer}"))
+            ("you".to_owned(), format!("Your account, {}", crate::account_address(&relayer)))
         } else {
-            (short(&relayer), relayer.clone())
+            (crate::account_short(&relayer), crate::account_address(&relayer))
         };
         let detail = match state {
             "false" => reason_text(&reason),
@@ -804,9 +804,9 @@ mod tests {
         });
         let rs = rows(&env).unwrap();
         assert_eq!(rs[0]["relayerShort"], "you");
-        assert_eq!(rs[0]["relayerHint"], format!("Your account, {}", "27".repeat(32)));
-        assert_eq!(rs[1]["relayerShort"], short(&"63".repeat(32)));
-        assert_eq!(rs[1]["relayerHint"], "63".repeat(32));
+        assert_eq!(rs[0]["relayerHint"], format!("Your account, {}", crate::account_address(&"27".repeat(32))));
+        assert_eq!(rs[1]["relayerShort"], crate::account_short(&"63".repeat(32)));
+        assert_eq!(rs[1]["relayerHint"], crate::account_address(&"63".repeat(32)));
         // Mined in its coarsest unit: a column narrow enough not to cut it.
         let now = 500_000_000;
         assert_eq!(ago_short(now - 33_000, now), "33 s ago");
@@ -861,7 +861,7 @@ mod tests {
         assert_eq!(rs[0]["tone"], "wait");
         assert_eq!(rs[0]["relayerText"], "pushed by you");
         assert_eq!(rs[0]["hint"], "Pushed 20 s ago; final in 42 s unless challenged");
-        assert_eq!(rs[1]["relayerText"], format!("pushed by {}", short(&"63".repeat(32))));
+        assert_eq!(rs[1]["relayerText"], format!("pushed by {}", crate::account_short(&"63".repeat(32))));
         assert_eq!(rs[1]["state"], "window");
         assert_eq!(rs[2]["state"], "final");
         // A final block that is not Monero's.
