@@ -1139,8 +1139,10 @@ impl<B: Backends> Service<B> {
     fn relayer_state(&self) -> Result<(Value, roles::RelayerHolds)> {
         let config = self.attestation_read("get_config", json!([]))?;
         let configured = config["attestation"].as_str().is_some_and(|a| !roles::is_none(a));
+        // With no account yet, nothing can be staked, pushed or disputed as it (the module refuses those reads).
+        let has_account = config["account"].as_str().is_some_and(|a| !roles::is_none(a));
         let null = Value::Null;
-        let (attestation, relayer, push, disputes) = if configured {
+        let (attestation, relayer, push, disputes) = if configured && has_account {
             let attestation = self.attestation_read("attestation", json!([""]))?;
             let fraud = roles::RelayerHolds::read(&config, &attestation, &null, &null, &null).fraud_proof;
             let relayer = if fraud { self.attestation_read("relayer", json!(["", ""]))? } else { null.clone() };
@@ -2688,6 +2690,19 @@ mod tests {
         let c = parsed(&svc.account_change("relayer".into(), who(B)))["result"].clone();
         assert_eq!(c["ok"], false, "{c}");
         assert!(locked(&world.configured).is_empty());
+    }
+
+    #[test]
+    fn a_relayer_with_no_account_yet_gets_its_first_one() {
+        let (svc, world) = setup();
+        // The module refuses its account's reads while it has none: there is nothing held to keep.
+        attestation(&world, "", json!({}), json!({}), json!({}), json!([]));
+        for read in ["relayer", "push_status", "disputes"] {
+            locked(&world.att).remove(read);
+        }
+        let c = parsed(&choose(&svc, "relayer", who(B)));
+        assert_eq!(c["ok"], true, "{c}");
+        assert_eq!(locked(&world.configured).last().unwrap()["account"], who(B));
     }
 
     #[test]

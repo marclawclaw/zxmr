@@ -269,12 +269,11 @@ Item {
         const n = client.roleName(role)
         switch (step) {
         case "unlock":
-            return account === "" ? qsTr("Open the LEZ App and unlock the wallet there: zXMR reads LEZ through it. Then select the %1's account.").arg(n)
-                 : hot ? qsTr("Open the LEZ App and unlock the wallet there. The %1's account is kept; your node cannot sign with it until then.").arg(n)
-                 : qsTr("Open the LEZ App and unlock the wallet there: zXMR reads LEZ through it. The %1's account is kept and is used once it is.").arg(n)
-        case "select": return qsTr("Nothing is chosen for you: the %1's actions are greyed until you select an account.").arg(n)
+            return hot ? qsTr("Unlock it in the LEZ App. Until then your node can't sign as the %1.").arg(n)
+                 : qsTr("Unlock it in the LEZ App.")
+        case "select": return ""
         case "unlisted": return qsTr("Select another, or open the wallet that holds it in the LEZ App.")
-        case "unreadable": return qsTr("zXMR could not read its settings, so nothing is assumed. Check again.")
+        case "unreadable": return qsTr("zXMR could not read its settings. Check again.")
         default: return ""
         }
     }
@@ -318,8 +317,8 @@ Item {
                 objectName: "selectIntro"
                 Layout.fillWidth: true
                 text: root.ownList
-                    ? qsTr("The account the %1 acts as: it signs and pays for what the %1 does. The list is read from your LEZ wallet (its public accounts, with the names you gave them in the LEZ App; nothing is signed), and no wallet window opens. Nothing is chosen for you.").arg(root.client.roleName(root.role))
-                    : qsTr("The account the %1 acts as: it signs and pays for what the %1 does. Your LEZ wallet asks you which of your accounts to use, and only that one is shared with zXMR. Nothing is chosen for you.").arg(root.client.roleName(root.role))
+                    ? qsTr("The %1 signs and pays with this account. Your LEZ wallet's public accounts:").arg(root.client.roleName(root.role))
+                    : qsTr("The %1 signs and pays with this account. Choose it in your LEZ wallet.").arg(root.client.roleName(root.role))
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }

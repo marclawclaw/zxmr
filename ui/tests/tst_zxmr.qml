@@ -1043,7 +1043,7 @@ Item {
             // Not the program card: nothing of LEZ can be read, so whether a program is there is not known.
             verify(!findChild(view, "setupNotice").visible)
             compare(findChild(bar, "setupTitle").text, "Unlock your LEZ wallet")
-            compare(findChild(bar, "setupMessage").text, "Open the LEZ App and unlock the wallet there: zXMR reads LEZ through it. The depositor's account is kept and is used once it is.")
+            compare(findChild(bar, "setupMessage").text, "Unlock it in the LEZ App.")
             verify(findChild(bar, "roleLocked").visible)
             // Check again reads once more, with the wallet open now.
             const retry = findChild(bar, "setupSecondary")
@@ -1417,7 +1417,7 @@ Item {
             tryVerify(() => inOverlay("selectNote").visible, 2000)
             verify(inOverlay("selectNote").text.indexOf("public accounts only") >= 0)
             // The intro is the wallet's, not the list's.
-            verify(inOverlay("selectIntro").text.indexOf("asks you which of your accounts") >= 0)
+            verify(inOverlay("selectIntro").text.indexOf("Choose it in your LEZ wallet") >= 0)
             verify(!inOverlay("selectAsking").visible)
             // The account is shown as it was named; the change waits for the person.
             tryVerify(() => bar.dialog.list.count === 1, 2000)
@@ -1455,7 +1455,7 @@ Item {
             compare(bar.dialog.list.itemAt(0).text, "Account 3eHk  ·  3eHkM3…11jV")
             compare(bar.dialog.list.itemAt(1).text, "Curator  ·  BDrX4t…HKUz")
             // The own list's intro is the one that says the list is read from the wallet.
-            verify(inOverlay("selectIntro").text.indexOf("list is read from your LEZ wallet") >= 0)
+            verify(inOverlay("selectIntro").text.indexOf("public accounts") >= 0)
             bar.dialog.list.itemAt(1).clicked()
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.pickAccount"), 2000)
             compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
@@ -1533,7 +1533,8 @@ Item {
             compare(findChild(barOf(view, "operator"), "selectAccount").text, "Select account")
             // The roles' accounts are read after the page loads: wait for the answer, not "reading…".
             tryCompare(findChild(barOf(view, "operator"), "roleAccount"), "text", "Operator account: none selected")
-            tryVerify(() => findChild(barOf(view, "operator"), "setupMessage").text.indexOf("greyed until you select an account") > 0)
+            // The title says what to do; no paragraph under it.
+            tryVerify(() => !findChild(barOf(view, "operator"), "setupMessage").visible)
             // Curate: opening a market is greyed with the reason; nothing is curated.
             view.show("curate")
             const page = findChild(view, "curateDashboardPage")
@@ -1580,7 +1581,7 @@ Item {
                 compare(findChild(b, "selectAccount").text, "Change")
             }
             compare(lineOf(bar), "Depositor account: Account 3eHk · 3eHkM3…11jV")
-            verify(findChild(bar, "setupMessage").text.indexOf("account is kept") > 0)
+            compare(findChild(bar, "setupMessage").text, "Unlock it in the LEZ App.")
             // Nothing says "not chosen", and Change is greyed with the reason: the wallet is what lists accounts.
             verify(findChild(bar, "selectAccount").reason.indexOf("Unlock your LEZ wallet") === 0)
             // Never the hex.
@@ -1592,7 +1593,7 @@ Item {
             const { view, bar } = locked(null, f => top.asAll(unnamed(f), ""))
             compare(bar.step, "unlock")
             compare(lineOf(bar), "Depositor account: none selected")
-            verify(findChild(bar, "setupMessage").text.indexOf("Then select the depositor's account.") > 0)
+            compare(findChild(bar, "setupMessage").text, "Unlock it in the LEZ App.")
             compare(findChild(bar, "setupPrimary").text, "Open LEZ App")
             verify(!findChild(bar, "roleHot").visible)
             // Unlocked: the next step is the account.
