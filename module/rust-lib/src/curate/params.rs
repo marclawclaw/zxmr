@@ -511,13 +511,21 @@ fn label(key: &str) -> &'static str {
 /// What the program refuses in `p` (and in words), or `Ok`. `source`: the
 /// market's attestation, if known.
 pub fn validate(p: &MarketParams, source: Option<&SourceHint>) -> Result<(), String> {
-    validate_on(p, source, Network::Mainnet)
+    validate_on(p, source, Network::Mainnet, false)
 }
 
 /// [`validate`] on a market of `network` (the program's own check is run last
-/// with it).
-pub fn validate_on(p: &MarketParams, source: Option<&SourceHint>, network: Network) -> Result<(), String> {
-    validate_keyed(p, source, network).map_err(|(_, message)| message)
+/// with it). `regtest`: the market is on a regtest devnet, which says `Mainnet`
+/// (it uses mainnet's address format), so only the app's own network says it;
+/// there the two rules that keep a holder's exit possible are not applied
+/// (`MarketParams::validate_for`).
+pub fn validate_on(
+    p: &MarketParams,
+    source: Option<&SourceHint>,
+    network: Network,
+    regtest: bool,
+) -> Result<(), String> {
+    validate_keyed(p, source, network, regtest).map_err(|(_, message)| message)
 }
 
 /// The periods over which a market may need Monero evidence.
@@ -536,6 +544,7 @@ pub fn validate_keyed(
     p: &MarketParams,
     source: Option<&SourceHint>,
     network: Network,
+    regtest: bool,
 ) -> Result<(), (Vec<&'static str>, String)> {
     let periods = [
         ("deposit_period", p.deposit_period),
@@ -635,7 +644,8 @@ pub fn validate_keyed(
             }
         }
         let exit = p.redemption_period.saturating_add(p.justification_period);
-        for key in ["timelock", "removal_notice"] {
+        // Not on regtest: a demo's changes take effect in minutes.
+        for key in ["timelock", "removal_notice"].into_iter().filter(|_| !regtest) {
             if get(p, key) < u128::from(exit) {
                 return Err((
                     vec![key, "redemption_period", "justification_period"],
@@ -674,28 +684,31 @@ pub fn validate_keyed(
     }
     // A safety net: the program's own check, for anything the above missed.
     let checked = match source {
-        Some(s) => p.validate_for(&ChainSource {
-            program: [0; 32],
-            config: [0; 32],
-            image_id: [0; 32],
-            exposure_cap: None,
-            network,
-            max_fork_depth: s.max_fork_depth,
-            retention: s.retention,
-            block_time: s.block_time,
-            pow: s.challenge_window.map_or(PowMode::Unchecked, |challenge_window| {
-                PowMode::FraudProof(FraudProofParams {
-                    machine: [0; 32],
-                    challenge_window,
-                    response_window: 1,
-                    stake: 0,
-                    burn_bps: 0,
-                    withdraw_delay: 0,
-                    challenger_bond: 0,
-                    split: MAX_SPLIT,
-                })
-            }),
-        }),
+        Some(s) => p.validate_with(
+            &ChainSource {
+                program: [0; 32],
+                config: [0; 32],
+                image_id: [0; 32],
+                exposure_cap: None,
+                network,
+                max_fork_depth: s.max_fork_depth,
+                retention: s.retention,
+                block_time: s.block_time,
+                pow: s.challenge_window.map_or(PowMode::Unchecked, |challenge_window| {
+                    PowMode::FraudProof(FraudProofParams {
+                        machine: [0; 32],
+                        challenge_window,
+                        response_window: 1,
+                        stake: 0,
+                        burn_bps: 0,
+                        withdraw_delay: 0,
+                        challenger_bond: 0,
+                        split: MAX_SPLIT,
+                    })
+                }),
+            },
+            regtest,
+        ),
         None => p.validate(),
     };
     checked.map_err(|e| match e {
@@ -754,7 +767,7 @@ pub const FORM_START: [(&str, [u64; 3]); 13] = [
     ("max_price_age", [HOUR, 5 * MIN, 5 * MIN]),
     ("max_chain_lag", [52 * HOUR, 50 * MIN, 12 * MIN]),
     ("liquidation_delay", [HOUR, 5 * MIN, 5 * MIN]),
-    ("timelock", [240 * HOUR, 3 * HOUR, 45 * MIN]),
+    ("timelock", [240 * HOUR, 3 * HOUR, 10 * MIN]),
     ("redemptions_per_period", [2_500, 30, 15]),
 ];
 
@@ -1133,7 +1146,7 @@ mod tests {
             ("max_price_age", 3600, 5 * 60, 5 * 60),
             ("max_chain_lag", 52 * 3600, 50 * 60, 12 * 60),
             ("liquidation_delay", 3600, 5 * 60, 5 * 60),
-            ("timelock", 240 * 3600, 3 * 3600, 45 * 60),
+            ("timelock", 240 * 3600, 3 * 3600, 10 * 60),
             ("redemptions_per_period", 2_500, 30, 15),
         ];
         let scale = |key: &str| if key == "min_confirmations" || key == "redemptions_per_period" { 1 } else { 1000 };
@@ -1166,7 +1179,7 @@ mod tests {
         assert_eq!(shows(&reg, "deposit_period"), ("10".to_owned(), "minutes"));
         assert_eq!(shows(&reg, "payment_grace"), ("24".to_owned(), "minutes"));
         assert_eq!(shows(&reg, "max_price_age"), ("5".to_owned(), "minutes"));
-        assert_eq!(shows(&reg, "timelock"), ("45".to_owned(), "minutes"));
+        assert_eq!(shows(&reg, "timelock"), ("10".to_owned(), "minutes"));
         assert_eq!(shows(&test, "deposit_period"), ("14.4".to_owned(), "minutes"));
         assert_eq!(shows(&test, "payment_grace"), ("1.5".to_owned(), "hours"));
         assert_eq!(shows(&test, "liquidation_delay"), ("5".to_owned(), "minutes"));
@@ -1250,7 +1263,7 @@ mod tests {
         };
         let s = |a: &str, b: &str| (a.to_owned(), b.to_owned(), json!(b));
         assert_eq!(shows(Net::Test, "timelock"), s("3", "hours"));
-        assert_eq!(shows(Net::Regtest, "timelock"), s("45", "minutes"));
+        assert_eq!(shows(Net::Regtest, "timelock"), s("10", "minutes"));
         assert_eq!(shows(Net::Mainnet, "timelock"), s("10", "days"));
         assert_eq!(shows(Net::Regtest, "payment_grace"), s("24", "minutes"));
         assert_eq!(shows(Net::Test, "payment_grace"), s("1.5", "hours"));
@@ -1314,22 +1327,29 @@ mod tests {
         for net in [Net::Mainnet, Net::Test, Net::Regtest] {
             let source = for_net(net);
             let p = defaults(net);
-            assert_eq!(p.validate_for(&source), Ok(()), "{net:?}");
+            // Only regtest skips the two exit rules, so the other columns are checked with them.
+            let regtest = net == Net::Regtest;
+            assert_eq!(p.validate_with(&source, regtest), Ok(()), "{net:?}");
             // And in words, as the wizard checks it, with its own wording of the same rules.
-            assert_eq!(validate(&p, Some(&hint(&source))), Ok(()), "{net:?}");
+            assert_eq!(validate_on(&p, Some(&hint(&source)), Network::Mainnet, regtest), Ok(()), "{net:?}");
             // A longer window than the column assumes is refused, in words, until the lag follows it.
             let long = chain(source.max_fork_depth, source.retention, Some(p.max_chain_lag));
-            assert_eq!(p.validate_for(&long), Err(Error::ChainLagUnderWindow), "{net:?}");
-            let words = validate(&p, Some(&hint(&long))).unwrap_err();
+            assert_eq!(p.validate_with(&long, regtest), Err(Error::ChainLagUnderWindow), "{net:?}");
+            let words = validate_on(&p, Some(&hint(&long)), Network::Mainnet, regtest).unwrap_err();
             assert!(words.contains("challenge window"), "{words}");
         }
         // An attestation that does not check proofs of work has no window to wait out.
         for net in [Net::Test, Net::Regtest] {
-            assert_eq!(defaults(net).validate_for(&fixture), Ok(()), "{net:?}");
-            assert_eq!(validate(&defaults(net), Some(&hint(&fixture))), Ok(()), "{net:?}");
+            let regtest = net == Net::Regtest;
+            assert_eq!(defaults(net).validate_with(&fixture, regtest), Ok(()), "{net:?}");
+            assert_eq!(
+                validate_on(&defaults(net), Some(&hint(&fixture)), Network::Mainnet, regtest),
+                Ok(()),
+                "{net:?}"
+            );
         }
         // Mainnet's confirmations need a fork bound above them: the fixture's 60 is not.
-        assert_eq!(defaults(Net::Mainnet).validate_for(&fixture), Err(Error::ConfirmationsPastForkDepth));
+        assert_eq!(defaults(Net::Mainnet).validate_with(&fixture, false), Err(Error::ConfirmationsPastForkDepth));
         // The relations the program checks as floors also hold with room: the evidence delay
         // (confirmations, the lag and a proof) under the redemption and the grace; a redemption and
         // its justification under the timelock and the removal notice.
@@ -1337,8 +1357,10 @@ mod tests {
             let p = defaults(net);
             let evidence = (p.min_confirmations + 1) * 120_000 + p.max_chain_lag;
             assert!(evidence < p.redemption_period && evidence < p.payment_grace, "{net:?}");
+            // (Not regtest's timelock: it skips that rule, so a demo's changes take effect in minutes.)
             let exit = p.redemption_period + p.justification_period;
-            assert!(exit < p.timelock && exit < p.removal_notice, "{net:?}");
+            assert!(exit < p.removal_notice, "{net:?}");
+            assert!(exit < p.timelock || net == Net::Regtest, "{net:?}");
             // The lag covers the window and more.
             assert!(FORM_WINDOW[net.column()] < p.max_chain_lag, "{net:?}");
         }
@@ -1443,13 +1465,44 @@ mod tests {
         let keys = |key: &str, v: u128, source: Option<&SourceHint>| {
             let mut p = ok.clone();
             set(&mut p, key, v).unwrap();
-            validate_keyed(&p, source, Network::Mainnet).unwrap_err().0
+            validate_keyed(&p, source, Network::Mainnet, false).unwrap_err().0
         };
         assert_eq!(keys("curator_fee_bps", 1_100, None), ["curator_fee_bps", "max_bond_bps"]);
         assert_eq!(keys("min_amount", 0, None), ["min_amount"]);
         assert_eq!(keys("max_per_operator", 1, None), ["max_per_operator", "min_amount"]);
         assert_eq!(keys("min_confirmations", 120, Some(&fork())), ["min_confirmations"]);
         assert!(keys("removal_notice", 100_000 * 3_600_000, Some(&fork())).contains(&"removal_notice"));
-        assert_eq!(validate_keyed(&ok, Some(&fork()), Network::Mainnet), Ok(()));
+        assert_eq!(validate_keyed(&ok, Some(&fork()), Network::Mainnet, false), Ok(()));
+    }
+
+    /// Regtest alone skips the two rules that keep a holder's exit possible: a timelock (and a removal
+    /// notice) under a redemption and its justification. Every network keeps them.
+    #[test]
+    fn regtest_alone_skips_the_exit_rules() {
+        let exit = |p: &MarketParams| p.redemption_period + p.justification_period;
+        let mut p = defaults(Net::Regtest);
+        // The regtest column's own timelock is under an exit: 10 minutes against 24 + 5.
+        assert_eq!(p.timelock, 10 * 60_000);
+        assert!(p.timelock < exit(&p));
+        assert_eq!(validate_keyed(&p, Some(&fork()), Network::Mainnet, true), Ok(()));
+        assert_eq!(validate_on(&p, Some(&fork()), Network::Mainnet, true), Ok(()));
+        // On any other network, with the same values, both are refused, in words that name the parameter.
+        let (keys, words) = validate_keyed(&p, Some(&fork()), Network::Mainnet, false).unwrap_err();
+        assert_eq!(keys, ["timelock", "redemption_period", "justification_period"]);
+        assert!(words.contains("at least a redemption and its justification"), "{words}");
+        for network in [Network::Mainnet, Network::Testnet, Network::Stagenet] {
+            assert!(validate_keyed(&p, Some(&fork()), network, false).is_err(), "{network:?}");
+        }
+        p.timelock = exit(&p);
+        assert_eq!(validate_keyed(&p, Some(&fork()), Network::Mainnet, false), Ok(()));
+        p.removal_notice = exit(&p) - 1;
+        let (keys, _) = validate_keyed(&p, Some(&fork()), Network::Mainnet, false).unwrap_err();
+        assert_eq!(keys[0], "removal_notice");
+        assert_eq!(validate_keyed(&p, Some(&fork()), Network::Mainnet, true), Ok(()));
+        // Every other rule still holds on regtest.
+        let mut q = defaults(Net::Regtest);
+        q.max_chain_lag = 1;
+        let window = SourceHint { challenge_window: Some(5 * 60_000), ..fork() };
+        assert_eq!(validate_keyed(&q, Some(&window), Network::Mainnet, true).unwrap_err().0, ["max_chain_lag"]);
     }
 }

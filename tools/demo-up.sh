@@ -14,7 +14,7 @@
 # `autoWatch`). The attestation verifies proofs of work optimistically, by
 # fraud proofs, with docs/timing.md's regtest column: 5 minutes to challenge a
 # claim, 1 for each move of a dispute, and the markets' periods of that column
-# (a change waits its timelock, 45 minutes, before it executes). Everything is left running;
+# (a change waits its timelock, 10 minutes, before it executes). Everything is left running;
 # tools/demo-down.sh stops it; tools/demo-forge.sh makes a false claim to
 # challenge. See docs/demo.md.
 #

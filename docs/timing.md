@@ -22,7 +22,9 @@ mainnet on purpose.
   [table's section](#do-the-scaled-values-pass-the-programs-checks) says the program does not make, as floors:
   `max_chain_lag` over the attestation's challenge window plus 2 blocks (`ChainSource.pow` carries it),
   `redemption_period` and `payment_grace` over `(min_confirmations + 1)` blocks plus `max_chain_lag`, and
-  `timelock` and `removal_notice` over a redemption and its justification. Tests: `crates/zxmr-core/tests/timing.rs`.
+  `timelock` and `removal_notice` over a redemption and its justification (regtest skips these two so demos stay short, and
+  holders on regtest may not be able to exit before a change applies; see [regtest](#regtest-skips-the-exit-floors)).
+  Tests: `crates/zxmr-core/tests/timing.rs`.
 * **zxmr_module** (`module/rust-lib/src/curate/params.rs`): `FORM_START` is the table's three columns, each tested
   against `validate_for` with the window it assumes (`FORM_WINDOW`); the wizard words the same rules. The form does
   not yet compute its values from the chosen attestation's windows (it starts from the network's column, and says in
@@ -293,7 +295,7 @@ config, `M` in the market.
 | M | `justification_period` | 48 h | 28.8 min | 5 min | the operator's own time |
 | M | `handover_period` | 48 h | 28.8 min | 5 min | the operator's own time |
 | M | `removal_notice` | 14 d | 4 h 18 min `*` | 58 min `*` | 2 x (redemption + justification) |
-| M | `timelock` | 10 d | 3 h `*` | 45 min `*` | (redemption + justification + a holder's look) x 1.25 |
+| M | `timelock` | 10 d | 3 h `*` | 10 min | (redemption + justification + a holder's look) x 1.25. Regtest: not derived, see [below](#regtest-skips-the-exit-floors) |
 | M | `max_price_age` | 1 h | 5 min `*` | 5 min `*` | the feed poster's cadence; not scaled with chain time |
 | M | `liquidation_delay` | 1 h | 5 min `*` | 5 min `*` | at least `max_price_age` |
 | M | `redemptions_per_period` | 2,500 | 30 `*` | 15 `*` | 46% of what one output can pay in a period, with a 10-block lock |
@@ -344,6 +346,22 @@ The checks the program does **not** make, and the table meets by construction:
 lag, `timelock` over a redemption and its justification, `withdraw_delay` over
 a window plus a dispute.
 
+### Regtest skips the exit floors
+
+On **regtest only**, `validate_for` skips the two floors "timelock at least a redemption plus its justification"
+(`TimelockUnderExit`) and "removal notice at least a redemption plus its justification" (`RemovalNoticeUnderExit`), so a
+demo's changes take effect in minutes: the regtest column's timelock is 10 minutes, under its 29-minute exit. Holders on
+regtest may not be able to exit before a change applies. Testnet, stagenet and mainnet keep both floors. The regtest
+removal notice stays the table's 58 minutes (two redemptions and their justifications): it is the design's value,
+not only the floor's.
+
+How the program knows it is regtest: Monero's regtest has no network of its own (`monerod --regtest` uses mainnet's
+address format, so its attestation says `Mainnet`), and the source's `network` cannot tell it from mainnet. The build does:
+a source is taken for regtest only if it says `Mainnet` **and** the bridge is built with its `devnet` feature (the build
+that also accepts an attestation that does not check proofs of work and holds nothing of value). A mainnet bridge is not built
+so; a source that says testnet or stagenet keeps every floor in any build. A client that knows its own network says it
+itself (`MarketParams::validate_with(source, regtest)`): `zxmr_module` does, from the app's network.
+
 ## What differs from today's code
 
 | Where | Today | Derived |
@@ -357,7 +375,7 @@ a window plus a dispute.
 | `redemption_period` | 24 h | 120 h. With a 48 h window a 24 h redemption could never be justified in time: every redemption would default |
 | `key_image_period`, `justification_period`, `handover_period` | 24 h | 48 h |
 | `removal_notice` | 96 h | 336 h |
-| `timelock` | 72 h; the app's test-network form 10 min | 240 h; testnet 3 h. The 10-minute test value is below a redemption and does not let a holder exit before a change, so it demonstrates the mechanism but not its guarantee |
+| `timelock` | 72 h; the app's test-network form 10 min | 240 h; testnet 3 h; regtest 10 min, below a redemption, which regtest alone may do (see [above](#regtest-skips-the-exit-floors)) |
 | `redemptions_per_period` | 500 for a 24 h period | 2,500 for 120 h (same spacing) |
 | `autoDefend` | off by default: with it off a person answers each of 13 moves | the response window assumes the module plays the rounds, as the headers page says |
 

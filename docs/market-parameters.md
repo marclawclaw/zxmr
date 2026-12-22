@@ -58,6 +58,9 @@ Checks that apply to the whole set:
   notice ends.
 * The checks run when the market opens, when a change is proposed and when it
   is executed.
+* **Regtest** skips the two exit rules, so demos stay short, and holders on regtest may not be able to exit before a
+  change applies. (Regtest says `Mainnet`: the bridge takes a `Mainnet` source for regtest only in a build for devnets.
+  [Timing](timing.md#regtest-skips-the-exit-floors) says how.)
 
 These are floors, not the derivation: [Timing](timing.md) says what to choose
 above them, and the form's starting values do.
@@ -357,7 +360,7 @@ Key: `removal_notice`
 
 * At most 2^48 time units (`validate`).
 * Part of the evidence bound (`validate_for`).
-* At least `redemption_period` plus `justification_period` (`RemovalNoticeUnderExit`).
+* At least `redemption_period` plus `justification_period` (`RemovalNoticeUnderExit`). Not on regtest, which skips this rule so demos stay short.
 * It also bounds how long reports stay open after a liquidation if the attestation never catches up.
 
 **Where it matters.** [Handover, leaving and removal](flows/handover-and-exit.md#leaving-and-removal); [Markets: removing an operator](flows/markets.md#removing-an-operator); [Liquidation: reports after a capped liquidation](flows/liquidation.md#reports-after-a-capped-liquidation).
@@ -425,14 +428,14 @@ Key: `timelock`
 
 **What it controls.** The delay before one of the curator's changes takes effect, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. (The key is `timelock`. The app is renaming its label from "Timelock" to "Market timelock".)
 
-**Default.** 10 days (240 hours) / 3 hours / 45 minutes: a redemption, its justification and a holder's look, with a margin.
+**Default.** 10 days (240 hours) / 3 hours / 10 minutes: a redemption, its justification and a holder's look, with a margin. Regtest's 10 minutes is below a redemption and its justification: regtest alone skips that rule, so demos stay short, and holders on regtest may not be able to exit before a change applies.
 
 **Unit.** Days on mainnet, hours or minutes on test networks (stored in milliseconds).
 
 **Program checks.**
 
 * At most 2^48 time units (`validate`).
-* At least `redemption_period` plus `justification_period` (`validate_for`, `TimelockUnderExit`), so a holder can redeem before a change applies. No timelock at all is refused.
+* At least `redemption_period` plus `justification_period` (`validate_for`, `TimelockUnderExit`), so a holder can redeem before a change applies. No timelock at all is refused. **Not on regtest**, which skips this rule so demos stay short.
 * The timelock in force when a change is executed decides its expiry.
 
 **Where it matters.** [Markets: changes and the market timelock](flows/markets.md#changes-and-the-market-timelock); [Handover, leaving and removal: frozen rules](flows/handover-and-exit.md#leaving-and-removal).

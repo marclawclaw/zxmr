@@ -1010,7 +1010,7 @@ logic it runs.
   | `removal_notice` | 336 h | 258 min | 58 min |
   | `max_price_age`, `liquidation_delay` | 1 h | 5 min | 5 min |
   | `max_chain_lag` | 52 h | 50 min | 12 min |
-  | `timelock` | 240 h | 3 h | 45 min |
+  | `timelock` | 240 h | 3 h | 10 min |
   | `redemptions_per_period` | 2,500 | 30 | 15 |
 
   The wizard opens a market with no exposure cap: the cap is a property of the attestation's
@@ -1025,7 +1025,9 @@ logic it runs.
   * `redemption_period` and `payment_grace` at least `min_confirmations + 1` blocks plus
     `max_chain_lag`, the confirmations, the lag allowed and a proof (`PeriodUnderEvidence`);
   * `timelock` and `removal_notice` at least `redemption_period + justification_period`
-    (`TimelockUnderExit`, `RemovalNoticeUnderExit`): a holder can leave before a change applies;
+    (`TimelockUnderExit`, `RemovalNoticeUnderExit`): a holder can leave before a change applies.
+    Regtest skips these two so demos stay short, and holders on regtest may not be able to exit before a change
+    applies;
   * the longest period that needs Monero evidence (`deposit_period + payment_grace`,
     `redemption_period`, `justification_period`, `handover_period`, `removal_notice`) plus about two
     days (`EVIDENCE_MARGIN_BLOCKS`) within the source's header retention, about 30 days

@@ -189,7 +189,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "The delay before a change you make to the market takes effect, such as approving an operator, changing these parameters, listing a collateral, changing a collateral's least amount or price feed, or withdrawing stake, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. Removing an operator and raising the stake minimum do not wait.",
-            "default": "45",
+            "default": "10",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#timelock",
             "unit": "minutes"
           }
@@ -512,7 +512,7 @@
             "kind": "time",
             "suffix": "minutes",
             "help": "The delay before a change you make to the market takes effect, such as approving an operator, changing these parameters, listing a collateral, changing a collateral's least amount or price feed, or withdrawing stake, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. Removing an operator and raising the stake minimum do not wait.",
-            "default": "45",
+            "default": "10",
             "doc": "https://github.com/marclawclaw/zxmr/blob/master/docs/market-parameters.md#timelock",
             "unit": "minutes"
           },
@@ -579,7 +579,7 @@
       "removal_notice": "58",
       "removal_penalty_bps": "5",
       "reporter_reward_bps": "5",
-      "timelock": "45"
+      "timelock": "10"
     }
   },
   "curate_view": {

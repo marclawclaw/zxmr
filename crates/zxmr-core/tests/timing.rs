@@ -7,6 +7,7 @@ use common::*;
 use monero_lightclient::{
     attestation::PowMode,
     fraud::{FraudProofParams, MAX_SPLIT},
+    keys::Network,
 };
 use zxmr_core::{
     ChainSource, Error, MarketParams, CHAIN_LAG_ALLOWANCE_BLOCKS, EVIDENCE_MARGIN_BLOCKS, PROVING_ALLOWANCE_BLOCKS,
@@ -128,21 +129,82 @@ fn redemption_and_grace_leave_room_for_the_evidence() {
 }
 
 /// A holder must be able to leave, and have its redemption justified,
-/// before a change applies or a removal's notice ends.
+/// before a change applies or a removal's notice ends: on every network but
+/// regtest. (A mainnet bridge is not built with `devnet`, so its source is
+/// never taken for regtest: `validate_with(.., false)` is what it runs.)
 #[test]
 fn the_timelock_and_the_removal_notice_cover_an_exit() {
     let s = mainnet();
     let d = MarketParams::with_defaults(1);
     let exit = d.redemption_period + d.justification_period;
-    assert_eq!(MarketParams { timelock: exit, ..d.clone() }.validate_for(&s), Ok(()));
-    assert_eq!(MarketParams { timelock: exit - 1, ..d.clone() }.validate_for(&s), Err(Error::TimelockUnderExit));
-    assert_eq!(MarketParams { removal_notice: exit, ..d.clone() }.validate_for(&s), Ok(()));
+    let strict = |p: &MarketParams| p.validate_with(&s, false);
+    assert_eq!(strict(&MarketParams { timelock: exit, ..d.clone() }), Ok(()));
+    assert_eq!(strict(&MarketParams { timelock: exit - 1, ..d.clone() }), Err(Error::TimelockUnderExit));
+    assert_eq!(strict(&MarketParams { removal_notice: exit, ..d.clone() }), Ok(()));
+    assert_eq!(strict(&MarketParams { removal_notice: exit - 1, ..d.clone() }), Err(Error::RemovalNoticeUnderExit));
+    // No timelock at all is under any exit.
+    assert_eq!(strict(&MarketParams { timelock: 0, ..d }), Err(Error::TimelockUnderExit));
+}
+
+/// Testnet and stagenet are real networks: both rules hold on them, in a devnet build too.
+#[test]
+fn testnet_and_stagenet_keep_both_exit_rules() {
+    let d = MarketParams::with_defaults(1);
+    let exit = d.redemption_period + d.justification_period;
+    for network in [Network::Testnet, Network::Stagenet] {
+        let s = ChainSource { network, ..mainnet() };
+        assert!(!s.is_regtest(), "{network:?}");
+        assert_eq!(MarketParams { timelock: exit, ..d.clone() }.validate_for(&s), Ok(()), "{network:?}");
+        assert_eq!(
+            MarketParams { timelock: exit - 1, ..d.clone() }.validate_for(&s),
+            Err(Error::TimelockUnderExit),
+            "{network:?}"
+        );
+        assert_eq!(
+            MarketParams { removal_notice: exit - 1, ..d.clone() }.validate_for(&s),
+            Err(Error::RemovalNoticeUnderExit),
+            "{network:?}"
+        );
+        assert_eq!(MarketParams { timelock: 0, ..d.clone() }.validate_for(&s), Err(Error::TimelockUnderExit));
+    }
+}
+
+/// Regtest skips the two exit rules, so a demo's changes take effect in minutes. Monero's regtest says
+/// `Mainnet` (it uses mainnet's address format), and only a build for devnets takes that for regtest.
+#[test]
+fn regtest_skips_the_two_exit_rules() {
+    // Which sources are regtest: a Mainnet one in a devnet build, nothing else.
+    assert!(ChainSource::regtest_in(Network::Mainnet, true));
+    assert!(!ChainSource::regtest_in(Network::Mainnet, false), "a mainnet build");
+    assert!(!ChainSource::regtest_in(Network::Testnet, true));
+    assert!(!ChainSource::regtest_in(Network::Stagenet, true));
+    assert!(!ChainSource::regtest_in(Network::Testnet, false));
+    // These tests are built with `devnet`: the sim chain, which says Mainnet, is regtest.
+    let s = mainnet();
+    assert!(s.is_regtest());
+    let d = MarketParams::with_defaults(1);
+    let exit = d.redemption_period + d.justification_period;
+    // A timelock and a removal notice under a redemption and its justification are accepted ...
+    let short = MarketParams { timelock: 10 * MIN, removal_notice: 15 * MIN, ..d.clone() };
+    assert!(short.timelock < exit && short.removal_notice < exit);
+    assert_eq!(short.validate_for(&s), Ok(()));
+    assert_eq!(MarketParams { timelock: 0, ..d.clone() }.validate_for(&s), Ok(()));
+    // ... and are refused where the source is not regtest, whatever else it says.
+    assert_eq!(short.validate_with(&s, false), Err(Error::TimelockUnderExit));
     assert_eq!(
-        MarketParams { removal_notice: exit - 1, ..d.clone() }.validate_for(&s),
+        MarketParams { removal_notice: 15 * MIN, ..d.clone() }.validate_with(&s, false),
         Err(Error::RemovalNoticeUnderExit)
     );
-    // No timelock at all is under any exit.
-    assert_eq!(MarketParams { timelock: 0, ..d }.validate_for(&s), Err(Error::TimelockUnderExit));
+    // Every other rule holds on regtest: the evidence floors, the fork bound, the cap per operator.
+    assert_eq!(
+        MarketParams { max_chain_lag: 2 * HOUR, ..short.clone() }.validate_for(&s),
+        Err(Error::ChainLagUnderWindow)
+    );
+    assert_eq!(
+        MarketParams { redemption_period: MIN, ..short.clone() }.validate_for(&s),
+        Err(Error::PeriodUnderEvidence)
+    );
+    assert_eq!(MarketParams { max_per_operator: 0, ..short }.validate_for(&s), Err(Error::InvalidParams));
 }
 
 /// The longest evidence period, with its margin, within the retention (as before).
@@ -168,12 +230,12 @@ fn the_regtest_defaults_pass_the_rules_of_a_devnet_attestation() {
     );
     assert_eq!(
         (p.handover_period, p.removal_notice, p.max_chain_lag, p.timelock),
-        (5 * MIN, 58 * MIN, 12 * MIN, 45 * MIN)
+        (5 * MIN, 58 * MIN, 12 * MIN, 10 * MIN)
     );
     assert_eq!((p.min_confirmations, p.redemptions_per_period), (3, 15));
     // The window it is made for is the edge: a longer one is refused until the lag follows it.
     let longer = ChainSource { pow: fraud(12 * MIN), ..devnet };
     assert_eq!(p.validate_for(&longer), Err(Error::ChainLagUnderWindow));
     // The same on LEZ's clock.
-    assert_eq!(MarketParams::with_regtest_defaults(1000).timelock, 45 * MIN * 1000);
+    assert_eq!(MarketParams::with_regtest_defaults(1000).timelock, 10 * MIN * 1000);
 }

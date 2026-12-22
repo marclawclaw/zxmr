@@ -285,6 +285,27 @@ impl ChainSource {
         })
     }
 
+    /// Whether this is a regtest devnet, which is the one place the rules of
+    /// [`crate::MarketParams::validate_for`] that keep a holder's exit possible
+    /// (`TimelockUnderExit`, `RemovalNoticeUnderExit`) are not applied, so a demo's
+    /// changes take effect in minutes.
+    ///
+    /// Monero's regtest has no network of its own: `monerod --regtest` uses
+    /// mainnet's address format, so its attestation says `Mainnet`. What tells
+    /// the two apart is the build: only a build for devnets (feature `devnet`,
+    /// which also accepts an attestation that does not check proofs of work and
+    /// holds nothing of value) takes a `Mainnet` source for regtest. A mainnet
+    /// bridge is not built so, and a source that says testnet or stagenet is a
+    /// real network in any build: both keep every rule.
+    pub fn is_regtest(&self) -> bool {
+        Self::regtest_in(self.network, cfg!(feature = "devnet"))
+    }
+
+    /// [`ChainSource::is_regtest`] for a source of `network` in a build that is, or is not, for devnets.
+    pub fn regtest_in(network: Network, devnet_build: bool) -> bool {
+        devnet_build && network == Network::Mainnet
+    }
+
     /// How long the source keeps evidence placeable, at the target block time.
     pub fn retention_time(&self) -> Time {
         self.retention.saturating_mul(self.block_time)

@@ -555,9 +555,12 @@ fn param_problems(d: &Draft, env: &Env) -> Vec<Vec<Problem>> {
         }
     }
     if clean {
-        if let Err((keys, message)) =
-            params::validate_keyed(&p, env.source.as_ref(), zxmr_core::monero::keys::Network::Mainnet)
-        {
+        if let Err((keys, message)) = params::validate_keyed(
+            &p,
+            env.source.as_ref(),
+            zxmr_core::monero::keys::Network::Mainnet,
+            env.net() == params::Net::Regtest,
+        ) {
             let last = keys.iter().filter_map(|k| at(k)).max().unwrap_or(params::STEPS.len() - 1);
             out[last].push(Problem::new("params", "parameters the program accepts", message));
         }
@@ -1535,9 +1538,9 @@ mod tests {
 
     #[test]
     fn a_market_on_a_test_network_starts_with_the_timelock_of_the_table() {
-        // docs/timing.md: 45 minutes on regtest, 3 hours on a test network.
+        // docs/timing.md: 10 minutes on regtest, 3 hours on a test network.
         for (network, typed_want, ms, shown) in [
-            ("regtest", "45", 2_700_000, "45 min"),
+            ("regtest", "10", 600_000, "10 min"),
             ("stagenet", "3", 10_800_000, "3 h"),
             ("testnet", "3", 10_800_000, "3 h"),
         ] {

@@ -198,7 +198,8 @@ fn param(m: &Market, key: &str, text: &str, env: &Env) -> Planned {
     let mut next = m.params.clone();
     params::set(&mut next, key, value).map_err(refuse)?;
     let network = params::network_of(&m.source.network).unwrap_or(Network::Mainnet);
-    params::validate_on(&next, Some(&params::hint_of(&m.source)), network).map_err(refuse)?;
+    let regtest = env.network_name(&m.source.network) == "regtest";
+    params::validate_on(&next, Some(&params::hint_of(&m.source)), network, regtest).map_err(refuse)?;
     let line = format!("{} from {} to {}", f.label, params::text(f, &m.params), params::text(f, &next));
     if key == "min_stake_bps" && value > current {
         let ix = Instruction::RaiseMinStake { market: m.id, min_stake_bps: next.min_stake_bps };
@@ -873,7 +874,8 @@ pub fn check(d: &OpenDraft, env: &Env) -> Result<Opening, Refusal> {
         let value = params::parse(f, text, &shown).map_err(|e| refuse(format!("{}: {e}", f.label)))?;
         params::set(&mut market_params, f.key, value).map_err(|e| refuse(format!("{}: {e}", f.label)))?;
     }
-    params::validate_on(&market_params, env.source.as_ref(), network).map_err(refuse)?;
+    let regtest = env.network_name(&network_name) == "regtest";
+    params::validate_on(&market_params, env.source.as_ref(), network, regtest).map_err(refuse)?;
     Ok(Opening {
         program: account(&program)?,
         image_id: account(&image)?,

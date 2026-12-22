@@ -583,7 +583,7 @@ EOF
   check "approval proposed" "$change" '"id" in r'
   change2=$(zxmr submit "str:${approve/\"market\":1/\"market\":2}")
   check "approval proposed in market 2" "$change2" '"id" in r'
-  # A change executes in the timelock (45 minutes, docs/timing.md's regtest column) after `executable_at`; the module
+  # A change executes in the timelock (10 minutes: docs/timing.md's regtest column) after `executable_at`; the module
   # dates a message 5 s behind the wall clock (CLOCK_MARGIN_MS).
   CHANGE=$(get "$change" 'r["id"]')
   CHANGE2=$(get "$change2" 'r["id"]')

@@ -174,7 +174,9 @@ impl MarketParams {
             max_chain_lag: 12 * minute,
             liquidation_delay: 5 * minute,
             redemptions_per_period: 15,
-            timelock: 45 * minute,
+            // Not a derived value: regtest skips the exit floors for timelock, so a demo's change
+            // takes effect in 10 minutes (`docs/timing.md`).
+            timelock: 10 * minute,
             ..MarketParams::with_defaults(second)
         }
     }
@@ -204,7 +206,19 @@ impl MarketParams {
     ///
     /// These are floors, not the derivation: the form's starting values and
     /// `docs/timing.md` say what to choose above them.
+    ///
+    /// On **regtest only** the two exit rules (`timelock` and `removal_notice`
+    /// over a redemption and its justification) are skipped, so a demo's
+    /// changes take effect in minutes; holders there may not be able to exit
+    /// before a change applies. [`crate::ChainSource::is_regtest`] says what regtest is.
     pub fn validate_for(&self, source: &crate::ChainSource) -> Result<(), Error> {
+        self.validate_with(source, source.is_regtest())
+    }
+
+    /// [`MarketParams::validate_for`], with whether the source is a regtest
+    /// devnet said by the caller (a client that knows its own network: the
+    /// source alone cannot name regtest, see [`crate::ChainSource::is_regtest`]).
+    pub fn validate_with(&self, source: &crate::ChainSource, regtest: bool) -> Result<(), Error> {
         self.validate()?;
         if self.min_confirmations >= source.max_fork_depth {
             return Err(Error::ConfirmationsPastForkDepth);
@@ -224,12 +238,14 @@ impl MarketParams {
         if self.redemption_period < evidence || self.payment_grace < evidence {
             return Err(Error::PeriodUnderEvidence);
         }
-        let exit = self.redemption_period.saturating_add(self.justification_period);
-        if self.timelock < exit {
-            return Err(Error::TimelockUnderExit);
-        }
-        if self.removal_notice < exit {
-            return Err(Error::RemovalNoticeUnderExit);
+        if !regtest {
+            let exit = self.redemption_period.saturating_add(self.justification_period);
+            if self.timelock < exit {
+                return Err(Error::TimelockUnderExit);
+            }
+            if self.removal_notice < exit {
+                return Err(Error::RemovalNoticeUnderExit);
+            }
         }
         let longest = [
             self.deposit_period.saturating_add(self.payment_grace),
