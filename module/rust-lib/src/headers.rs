@@ -76,8 +76,9 @@ pub fn until(when: u64, now: u64) -> String {
     }
 }
 
-/// `items` is `[{ at, tense: "past" | "future" }]`; one text each, in order.
-/// An `at` of 0 (not known) is "".
+/// `items` is `[{ at, tense: "past" | "future" | "moment" }]`; one text each, in order. `moment` is the
+/// date and time itself (`12 Jan 2027, 15:05 CET`, in the time zone chosen in Settings), for a tooltip or
+/// a sentence; the others say how long ago or to come. An `at` of 0 (not known) is "".
 pub fn times(now: u64, items: &Value) -> Result<Value> {
     let list = items.as_array().ok_or("times: a list of { at, tense }")?;
     let mut out = Vec::with_capacity(list.len());
@@ -85,6 +86,8 @@ pub fn times(now: u64, items: &Value) -> Result<Value> {
         let at = whole(&item["at"]);
         out.push(Value::String(if at == 0 {
             String::new()
+        } else if item["tense"] == "moment" {
+            crate::timefmt::moment(at / 1000)
         } else if item["tense"] == "future" {
             until(at, now)
         } else {
@@ -337,6 +340,7 @@ pub fn rows(env: &Value) -> Result<Value> {
             "moneroHash": mine, "moneroShort": short(&mine),
             "attestedHash": attested_hash, "attestedShort": attested_short,
             "mined": mined, "minedText": ago_short(mined, now),
+            "minedAtText": if mined == 0 { String::new() } else { crate::timefmt::moment(mined / 1000) },
             "state": state, "stateText": state_text, "tone": tone,
             "extra": extra, "hint": hint,
             "relayer": relayer, "relayerText": relayer_text, "relayerShort": relayer_short, "relayerHint": relayer_hint,
@@ -735,6 +739,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out, json!(["4 min ago", "just now", "in 59 min", ""]));
+        // The moment itself, in the zone chosen.
+        let items = json!([{ "at": 1_799_762_700_000u64, "tense": "moment" }, { "at": 0, "tense": "moment" }]);
+        crate::timefmt::with_zone("Europe/Paris", || {
+            assert_eq!(times(now, &items).unwrap(), json!(["12 Jan 2027, 15:05 CET", ""]));
+        });
+        crate::timefmt::with_zone("UTC", || {
+            assert_eq!(times(now, &items).unwrap(), json!(["12 Jan 2027, 14:05 UTC", ""]));
+        });
         assert!(times(now, &json!({})).is_err());
     }
 
@@ -844,6 +856,17 @@ mod tests {
         assert_eq!(rs[0]["minedText"], "just now");
         env["now"] = json!(1_240_000 + 240_000);
         assert_eq!(rows(&env).unwrap()[0]["minedText"], "4 min ago");
+    }
+
+    #[test]
+    fn a_row_says_the_date_it_was_mined_in_the_chosen_zone() {
+        let mut env = row_env();
+        // 2027-01-12 14:05:00 UTC.
+        env["headers"] = json!([{ "height": 12, "hash": "h12", "timestamp": 1_799_762_700u64 }]);
+        env["now"] = json!(1_799_762_700_000u64 + 240_000);
+        let at = |zone: &str| crate::timefmt::with_zone(zone, || rows(&env).unwrap()[0]["minedAtText"].clone());
+        assert_eq!(at("UTC"), "12 Jan 2027, 14:05 UTC");
+        assert_eq!(at("Europe/Paris"), "12 Jan 2027, 15:05 CET");
     }
 
     #[test]

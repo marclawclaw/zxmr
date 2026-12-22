@@ -101,8 +101,9 @@ Page {
                       .arg(state === "AwaitingPayment" ? qsTr(" Capacity is held for you until %1.").arg(when(info.deadline)) : "")
             : ""
 
+    // A moment, in the time zone of Settings (zxmr_module words it).
     function when(ms) {
-        return Qt.formatDateTime(new Date(Z.num(ms)), "ddd d MMM hh:mm")
+        return client.momentText(ms)
     }
 
     // ── The list ────────────────────────────────────────────────────────

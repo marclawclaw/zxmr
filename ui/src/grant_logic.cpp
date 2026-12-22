@@ -1,25 +1,17 @@
 #include "grant_logic.h"
 
-#include <QDateTime>
 #include <QJsonArray>
-#include <QTimeZone>
+
+#include "time_logic.h"
 
 namespace zxmrgrant {
 
 namespace {
 
-// A moment as the person reads it, in UTC and in English whatever the locale or the machine's time zone:
-// "12 Jan 2027, 14:05 UTC".
+// A moment as the person reads it, in the time zone of Settings (src/time_logic.h): "12 Jan 2027, 15:05 CET".
 QString whenText(qint64 secs)
 {
-    static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-    const QDateTime t = QDateTime::fromSecsSinceEpoch(secs, QTimeZone::UTC);
-    return QStringLiteral("%1 %2 %3, %4:%5 UTC")
-        .arg(t.date().day())
-        .arg(QLatin1String(months[t.date().month() - 1]))
-        .arg(t.date().year())
-        .arg(t.time().hour(), 2, 10, QLatin1Char('0'))
-        .arg(t.time().minute(), 2, 10, QLatin1Char('0'));
+    return zxmrtime::moment(secs);
 }
 
 struct Shown {

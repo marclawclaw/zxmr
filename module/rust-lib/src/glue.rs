@@ -47,7 +47,8 @@ use crate::{
 /// service's short locks (`service.rs`). No call blocks another.
 pub trait ZxmrModule: Send + Sync + 'static {
     /// Store the module's config: `{ network, programId, stateAccount,
-    /// account, expectedImageId, allowMutable }` (network
+    /// account, expectedImageId, allowMutable, timeZone }` (timeZone: "" for the machine's own, `UTC`, or an
+    /// IANA name; refused if it is none; the answer of `get_config` adds `localTimeZone`) (network
     /// `mainnet`|`stagenet`|`testnet`|`regtest`; the rest hex;
     /// `expectedImageId`: the zXMR program's image id for a devnet's own
     /// build, empty for the reviewed build this module ships with;
@@ -79,7 +80,7 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// `{ available, module, grants, expired, wallet, error, expiry }`. `available`: the
     /// backend answers `automation_status`; `grants`: this module's, each
     /// `{ wallet, module, scope, grantedAt, expiresAt, hot, open, until }` (`until`: its end in words, in
-    /// UTC); `expired`: this module's grants that ended, `{ wallet, module, scope, grantedAt, expiresAt }`
+    /// the time zone of Settings); `expired`: this module's grants that ended, `{ wallet, module, scope, grantedAt, expiresAt }`
     /// (none from a backend that does not list them); `expiry`: what the app's banner says
     /// (`wallet::expiry`: `{ state, wallet, expiresAt, when, title, text, kicker, canRenew, reason }`);
     /// `wallet`: the one its duties use now (the granted wallet that is
@@ -223,7 +224,7 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// "monero" | "lez", shown, visible, retry, pushing, now, tip, advancedAt, suspicious,
     /// fraud, answers }`; answer `{ rows, window, top, lezTop, more, nodeHeight, moneroTop,
     /// reading, error, lez, lezError, busy, reads }`.
-    /// `headers_times(now, items)`: `[{ at, tense: past | future }]` as
+    /// `headers_times(now, items)`: `[{ at, tense: past | future | moment }]` as
     /// texts, a time that has happened never "in". `headers_push_text(env)`:
     /// what the push button and the lines under it say.
     fn headers_view(&self, env_json: String) -> String;

@@ -450,6 +450,7 @@ impl<B: Backends> Service<B> {
             eprintln!("zxmr_module: {p}");
         }
         *locked(&self.s.problem) = problem;
+        crate::timefmt::apply(&config.time_zone);
         *locked(&self.s.config) = config.clone();
         *locked(&self.s.path) = Some(path);
         let deploys = dir.join("deploy.json");
@@ -628,6 +629,7 @@ impl<B: Backends> Service<B> {
             write_atomically(path, &serde_json::to_string_pretty(&config).expect("serializable"))
                 .map_err(|e| format!("cannot save the config: {e}"))?;
         }
+        crate::timefmt::apply(&config.time_zone);
         *held = config.clone();
         *locked(&self.s.problem) = None;
         Ok(config)
@@ -646,6 +648,11 @@ impl<B: Backends> Service<B> {
         if let Err(e) = config.address_network().and(config.check_accounts()).and(config.oracle.check()) {
             return err(e);
         }
+        // The time zone is stored as one spelling, or refused in words.
+        match crate::timefmt::canonical(&config.time_zone) {
+            Ok(zone) => config.time_zone = zone,
+            Err(e) => return err(e),
+        }
         let named = serde_json::from_str::<Value>(&config_json).unwrap_or(Value::Null);
         let before = self.config();
         // The roles the document names are the ones it sets: the others keep their account.
@@ -658,6 +665,10 @@ impl<B: Backends> Service<B> {
         // A config that does not mention the oracle leaves it as it is.
         if named.get("oracle").is_none() {
             config.oracle = before.oracle.clone();
+        }
+        // So does one that does not mention the time zone.
+        if named.get("timeZone").is_none() {
+            config.time_zone = before.time_zone.clone();
         }
         // Each role whose account would change is checked as a choice of it is, before anything is stored
         // (the reads of LEZ are made with no lock held; the busy check is made again under the lock).
@@ -719,6 +730,9 @@ impl<B: Backends> Service<B> {
             if named.get("oracle").is_none() {
                 config.oracle = held.oracle.clone();
             }
+            if named.get("timeZone").is_none() {
+                config.time_zone = held.time_zone.clone();
+            }
             Ok(config)
         });
         match stored {
@@ -727,8 +741,12 @@ impl<B: Backends> Service<B> {
         }
     }
 
+    /// The stored config, and `localTimeZone`: the name of the machine's own time zone, which "Local" means
+    /// (Settings shows it; it is not stored).
     pub fn get_config(&self) -> String {
-        reply(Ok(self.config()))
+        let mut config = serde_json::to_value(self.config()).unwrap_or(Value::Null);
+        config["localTimeZone"] = Value::String(crate::timefmt::local_name());
+        ok(config)
     }
 
     // -- reads ----------------------------------------------------------------------
@@ -2310,6 +2328,46 @@ mod tests {
     }
 
     #[test]
+    fn the_time_zone_is_a_setting_that_is_stored_checked_and_used_at_once() {
+        let (svc, _world) = setup();
+        let base = json!({ "network": "regtest", "programId": who(0x11), "account": who(A) });
+        let with = |zone: &str| {
+            let mut c = base.clone();
+            c["timeZone"] = json!(zone);
+            svc.configure(c.to_string())
+        };
+        // Local is the default, and the machine's zone is named beside it.
+        let c = parsed(&svc.get_config())["result"].clone();
+        assert_eq!(c["timeZone"], "");
+        assert!(c["localTimeZone"].as_str().is_some_and(|n| !n.is_empty()), "{c}");
+        // A name that is none is refused in words, and nothing is stored.
+        let bad = parsed(&with("Mars/Olympus"));
+        assert_eq!(bad["ok"], false);
+        assert!(bad["error"].as_str().unwrap().starts_with("Unknown time zone \"Mars/Olympus\""), "{bad}");
+        assert_eq!(parsed(&svc.get_config())["result"]["timeZone"], "");
+        // A zone is stored in one spelling, and the next text uses it with no restart.
+        assert_eq!(parsed(&with(" Europe/Paris "))["ok"], true);
+        assert_eq!(parsed(&svc.get_config())["result"]["timeZone"], "Europe/Paris");
+        assert_eq!(crate::timefmt::moment(1_799_762_700), "12 Jan 2027, 15:05 CET");
+        assert_eq!(parsed(&with("utc"))["ok"], true);
+        assert_eq!(parsed(&svc.get_config())["result"]["timeZone"], "UTC");
+        assert_eq!(crate::timefmt::moment(1_799_762_700), "12 Jan 2027, 14:05 UTC");
+        // A save that does not mention it leaves it as it is.
+        assert_eq!(parsed(&with("Asia/Kolkata"))["ok"], true);
+        assert_eq!(parsed(&svc.configure(base.to_string()))["ok"], true);
+        assert_eq!(parsed(&svc.get_config())["result"]["timeZone"], "Asia/Kolkata");
+        // What the app sends back is the config it read, `localTimeZone` with it: that is not stored.
+        let mut read = parsed(&svc.get_config())["result"].clone();
+        read["timeZone"] = json!("UTC");
+        assert_eq!(parsed(&svc.configure(read.to_string()))["ok"], true);
+        assert!(parsed(&svc.get_config())["result"]["localTimeZone"].is_string());
+        assert_eq!(parsed(&svc.get_config())["result"]["timeZone"], "UTC");
+        // Back to the machine's own.
+        assert_eq!(parsed(&with(""))["ok"], true);
+        assert_eq!(parsed(&svc.get_config())["result"]["timeZone"], "");
+    }
+
+    #[test]
     fn a_role_chooses_its_account_and_the_others_keep_theirs() {
         let (svc, _world) = setup();
         let chosen = parsed(&choose(&svc, "curator", who(B)));
@@ -2868,6 +2926,8 @@ mod tests {
     #[test]
     fn wallet_automation_says_when_the_access_ends() {
         let (svc, world) = setup();
+        // The zone is the setting's: UTC here, whatever the machine's.
+        crate::timefmt::apply("UTC");
         let end = 1_799_762_700u64;
         let read = |now: u64| -> Value {
             let r: Value = serde_json::from_str(&svc.wallet_automation_at(now)).unwrap();

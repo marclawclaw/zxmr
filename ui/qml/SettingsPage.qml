@@ -27,6 +27,11 @@ Page {
     readonly property var networkNames: [qsTr("Regtest: a test network on this computer"), qsTr("Stagenet"),
                                          qsTr("Testnet"), qsTr("Mainnet: real Monero")]
     property int networkIndex: 0
+    // The time zone times are shown in (zxmr_module's config `timeZone`): the machine's own, UTC, or an
+    // IANA name, which the module checks when it is saved.
+    property int zoneMode: 0
+    readonly property string zoneSetting: zoneMode === 0 ? "" : zoneMode === 1 ? "UTC" : zoneName.text.trim()
+    readonly property string localZone: (client.config || {}).localTimeZone || ""
     property string saveError: ""
     property bool saving: false
 
@@ -37,6 +42,9 @@ Page {
     function load() {
         const c = client.config || {}
         networkIndex = Math.max(0, networks.indexOf(c.network || "regtest"))
+        const zone = c.timeZone || ""
+        zoneMode = zone === "" ? 0 : zone === "UTC" ? 1 : 2
+        zoneName.text = zoneMode === 2 ? zone : ""
         programId.text = c.programId || ""
         stateAccount.text = c.stateAccount || ""
         // The stored program is hex: shown as its address as soon as the module has said it.
@@ -114,12 +122,14 @@ Page {
 
     // What the form holds against what is saved.
     readonly property bool valid: (programId.text.trim() === "" || isHex32(programId.text))
+                                  && (zoneMode !== 2 || zoneSetting !== "")
                                   && attValid
                                   && (zxmrImage.text === "" || isHex32(zxmrImage.text))
                                   && (attestationImage.text === "" || isHex32(attestationImage.text))
     readonly property bool changed: {
         const c = client.config || {}
         return networks[networkIndex] !== (c.network || "regtest")
+            || zoneSetting !== (c.timeZone || "")
             || Z.hex(programId.text.trim()) !== Z.hex(c.programId || "")
             || Z.hex(stateAccount.text.trim()) !== Z.hex(c.stateAccount || "")
             || attHex !== Z.hex(client.attestationProgram || "")
@@ -128,7 +138,8 @@ Page {
     }
     // Why Save is greyed out: nothing to save, or something that cannot be saved.
     readonly property string saveReason: saving ? qsTr("Saving…")
-        : !valid ? qsTr("Check the ids marked below: an address is letters and digits, a build id is 64 hexadecimal digits.")
+        : !valid ? (zoneMode === 2 && zoneSetting === "" ? qsTr("Type the name of a time zone, such as Europe/Paris, or choose another.")
+                                                         : qsTr("Check the ids marked below: an address is letters and digits, a build id is 64 hexadecimal digits."))
         : !changed && client.configured ? qsTr("Nothing has changed.") : ""
 
     function save() {
@@ -140,7 +151,8 @@ Page {
             stateAccount: Z.hex(stateAccount.text.trim()),
             // The old single account, kept as it is stored (no role acts as it: each chooses its own); none is the all-zero account.
             account: Z.hex(page.client.config.account || "") || page.client.noAccount,
-            expectedImageId: Z.hex(zxmrImage.text.trim())
+            expectedImageId: Z.hex(zxmrImage.text.trim()),
+            timeZone: page.zoneSetting
         }, attHex, function (err) {
             page.saving = false
             if (err) page.saveError = err
@@ -222,6 +234,47 @@ Page {
                   : ""
             color: page.nodeError !== "" || (!page.client.nodeInfo && page.client.nodeInfoError !== "") ? Theme.palette.error : Theme.palette.textSecondary
             visible: text !== ""
+        }
+    }
+
+    Card {
+        objectName: "timeZoneCard"
+        Layout.maximumWidth: 760
+        title: qsTr("Time zone")
+        subtitle: qsTr("The zone every date and time in zXMR is shown in. How long ago or to come (\"in 7 min\") does not depend on it.")
+        ColumnLayout {
+            objectName: "timeZoneChoices"
+            Layout.fillWidth: true
+            spacing: 0
+            LogosRadioButton {
+                objectName: "timeZone_local"
+                text: page.localZone !== "" ? qsTr("Local (%1)").arg(page.localZone) : qsTr("Local: this computer's time zone")
+                checked: page.zoneMode === 0
+                onClicked: page.zoneMode = 0
+            }
+            LogosRadioButton {
+                objectName: "timeZone_utc"
+                text: qsTr("UTC")
+                checked: page.zoneMode === 1
+                onClicked: page.zoneMode = 1
+            }
+            LogosRadioButton {
+                objectName: "timeZone_named"
+                text: qsTr("Another time zone")
+                checked: page.zoneMode === 2
+                onClicked: { page.zoneMode = 2; zoneName.forceActiveFocus() }
+            }
+        }
+        LogosFormLayout {
+            Layout.fillWidth: true
+            visible: page.zoneMode === 2
+            LogosFormField {
+                objectName: "timeZoneFormField"
+                label: qsTr("Time zone name")
+                help: qsTr("An IANA name, such as Europe/Paris, America/New_York or Asia/Kolkata. It is checked when you save.")
+                error: page.saveError.indexOf("Unknown time zone") === 0 ? page.saveError : ""
+                LogosTextField { id: zoneName; objectName: "timeZoneField"; placeholderText: "Europe/Paris" }
+            }
         }
     }
 

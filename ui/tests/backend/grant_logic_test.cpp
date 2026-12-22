@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "grant_logic.h"
+#include "time_logic.h"
 
 using namespace zxmrgrant;
 
@@ -39,6 +40,10 @@ QJsonObject answered(const QString &wallet, const QString &scope = QStringLitera
 class GrantTest : public QObject {
     Q_OBJECT
 private slots:
+    // The zone is the setting's: UTC here, whatever the machine's.
+    void init() { zxmrtime::setZone(QStringLiteral("UTC")); }
+    void cleanup() { zxmrtime::setZone(QString()); }
+
     void the_request_is_filled_in_whole() {
         const QJsonObject r = request(QStringLiteral("reserve"));
         QCOMPARE(r.value("wallet").toString(), QStringLiteral("reserve"));
@@ -217,15 +222,18 @@ private slots:
         QVERIFY(checked("reserve", true, statusEnding("reserve", kEnd)).value("text").toString().contains("until 12 Jan 2027, 14:05 UTC"));
     }
 
-    // The date is UTC and English, whatever the machine's time zone and language.
-    void the_date_does_not_depend_on_the_time_zone_or_the_locale() {
+    // The date is in the zone of Settings and in English, whatever the machine's time zone and language.
+    void the_date_follows_the_setting_and_not_the_machine_or_the_locale() {
         const QByteArray was = qgetenv("TZ");
         QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
-        for (const char *zone : {"Pacific/Auckland", "America/Los_Angeles", "UTC"}) {
-            qputenv("TZ", zone);
+        for (const char *machine : {"Pacific/Auckland", "America/Los_Angeles", "UTC"}) {
+            qputenv("TZ", machine);
             tzset();
-            const QJsonObject o = checked("reserve", true, statusEnding("reserve", kEnd));
-            QVERIFY2(o.value("text").toString().contains("until 12 Jan 2027, 14:05 UTC."), zone);
+            zxmrtime::setZone(QStringLiteral("UTC"));
+            QVERIFY2(checked("reserve", true, statusEnding("reserve", kEnd)).value("text").toString().contains("until 12 Jan 2027, 14:05 UTC."), machine);
+            zxmrtime::setZone(QStringLiteral("Europe/Paris"));
+            QVERIFY2(checked("reserve", true, statusEnding("reserve", kEnd)).value("text").toString().contains("until 12 Jan 2027, 15:05 CET."), machine);
+            zxmrtime::setZone(QStringLiteral("UTC"));
         }
         // Midnight and a single-digit hour keep their zeros.
         QVERIFY(checked("reserve", true, statusEnding("reserve", 1799712000.0)).value("text").toString().contains("until 12 Jan 2027, 00:00 UTC."));

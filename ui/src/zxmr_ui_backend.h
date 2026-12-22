@@ -107,6 +107,9 @@ private:
     // Asking for access to the reserve wallet: one request at a time.
     bool m_automating = false;
     void automate(const QString &wallet);
+    // The time zone Settings holds (zxmr_module's config `timeZone`), read before a time is worded, so a
+    // change shows in the next text with no restart (src/time_logic.h).
+    void refreshTimeZone();
     zxmrvault::Order m_vault;
     QString m_vaultState;
     quint64 m_vaultFlow = 0;

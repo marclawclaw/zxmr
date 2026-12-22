@@ -483,12 +483,14 @@ function relative(when, now) {
     return dt >= 0 ? "in " + duration(dt) : duration(-dt) + " ago"
 }
 
-// The local date and time of `ms`, for a tooltip beside a relative one.
-function absolute(ms) {
+// A moment as a fixture words it, in UTC ("12 Jan 2027, 14:05 UTC"): fixtures only. The app's are the
+// module's, in the time zone of Settings (ZxmrClient.momentText).
+function fixtureMoment(ms) {
     var d = new Date(num(ms))
     var two = function (n) { return (n < 10 ? "0" : "") + n }
-    return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate())
-        + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds())
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    return d.getUTCDate() + " " + months[d.getUTCMonth()] + " " + d.getUTCFullYear()
+        + ", " + two(d.getUTCHours()) + ":" + two(d.getUTCMinutes()) + " UTC"
 }
 
 // ── The bridge's arithmetic, as zxmr_core does it ───────────────────────

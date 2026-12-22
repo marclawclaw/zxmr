@@ -8,6 +8,7 @@
 #include "relay_logic.h"
 #include "select_logic.h"
 #include "setup_logic.h"
+#include "time_logic.h"
 #include "vault_logic.h"
 
 #include <memory>
@@ -479,9 +480,18 @@ void ZxmrUiBackend::manageWallets()
 // why), and whatever the answer, the wallet backend's own automation_status is read afterwards:
 // what is shown as granted is what that shows.
 
+void ZxmrUiBackend::refreshTimeZone()
+{
+    if (!isContextReady()) return;
+    const QJsonObject config = parse(modules().zxmr_module.get_config()).value(QStringLiteral("result")).toObject();
+    // A module that does not answer leaves the zone as it was.
+    if (config.contains(QStringLiteral("timeZone"))) zxmrtime::setZone(config.value(QStringLiteral("timeZone")).toString());
+}
+
 void ZxmrUiBackend::automate(const QString &wallet)
 {
     if (m_automating) return;
+    refreshTimeZone();
     if (wallet.isEmpty()) {
         setAutomateJson(compact(zxmrgrant::unknownWallet(QString())));
         return;
@@ -494,6 +504,7 @@ void ZxmrUiBackend::automate(const QString &wallet)
     setAutomateJson(compact(zxmrgrant::asking(wallet)));
     ask(kAutomate, zxmrgrant::request(wallet), [this, wallet](bool ok, const QJsonObject &data, const QString &error) {
         m_automating = false;
+        refreshTimeZone();
         // The status decides what is said, also after an ok: nothing is claimed that it does not show.
         const QJsonObject status = parse(modules().monero_wallet_backend.automation_status());
         setAutomateJson(compact(zxmrgrant::outcome(wallet, ok, data, error, !status.isEmpty(), status)));
@@ -512,6 +523,7 @@ void ZxmrUiBackend::automateReserve(QString address, QString network)
         setAutomateJson(compact(zxmrgrant::outcome(QString(), false, {}, QStringLiteral("unavailable"), false, {})));
         return;
     }
+    refreshTimeZone();
     auto &b = modules().monero_wallet_backend;
     const QJsonObject status = parse(b.wallet_status());
     QJsonObject receive;
@@ -528,6 +540,7 @@ void ZxmrUiBackend::automateReserve(QString address, QString network)
 void ZxmrUiBackend::checkAutomation(QString wallet)
 {
     if (m_automating || wallet.isEmpty() || !isContextReady()) return;
+    refreshTimeZone();
     const QJsonObject status = parse(modules().monero_wallet_backend.automation_status());
     setAutomateJson(compact(zxmrgrant::checked(wallet, !status.isEmpty(), status)));
 }

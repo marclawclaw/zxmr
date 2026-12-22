@@ -82,7 +82,7 @@ QtObject {
     property bool responding: false
     readonly property var answersEnv: ({
         autoDefend: attestationConfig.autoDefend === undefined ? null : attestationConfig.autoDefend,
-        awaiting: awaiting, readAt: awaitingAt, tzOffset: fixtureMode ? 0 : new Date().getTimezoneOffset(),
+        awaiting: awaiting, readAt: awaitingAt,
         account: attestationConfig.account || "", walletClosed: setup === "wallet_closed",
         programOk: attestationCheck ? attestationCheck.ok === true : null, busy: responding || pushing,
         responseWindowMs: fraudParams ? attestationMs(fraudParams.response_window) : null,
@@ -888,6 +888,54 @@ QtObject {
         }
         return [null, r]
     }
+
+    // ── Moments, in the time zone of Settings ───────────────────────────
+
+    // The zone is zxmr_module's config `timeZone` ("" the machine's own, "UTC", or an IANA name), and the
+    // module words every moment in it (timefmt.rs): `momentText(ms)` is what it said of `ms`, "12 Jan 2027,
+    // 15:05 CET", or "" until it has said it (the binding that asked is evaluated again then). A change of
+    // the zone asks again for every moment held, and each text is replaced as its answer comes, so what
+    // is on screen is never blanked meanwhile. A fixture words them in UTC.
+    readonly property string timeZone: config.timeZone || ""
+    property var momentTexts: ({})
+    property var momentWanted: ({})
+    property var momentQueue: []
+    function momentText(ms) {
+        const n = Z.num(ms)
+        if (!(n > 0)) return ""
+        const key = String(n)
+        const held = momentTexts[key]
+        if (held === undefined && momentWanted[key] === undefined) {
+            momentWanted[key] = true
+            momentQueue.push(key)
+            Qt.callLater(askMoments)
+        }
+        return held === undefined ? "" : held
+    }
+    function askMoments() {
+        const keys = momentQueue
+        momentQueue = []
+        wordMoments(keys)
+    }
+    // Ask for the texts of `keys` (ms as strings), and keep them.
+    function wordMoments(keys) {
+        if (keys.length === 0) return
+        const keep = function (texts) {
+            const held = Object.assign({}, client.momentTexts)
+            for (let i = 0; i < keys.length; ++i) held[keys[i]] = texts[i]
+            client.momentTexts = held
+        }
+        if (fixtureMode) {
+            keep(keys.map(k => Z.fixtureMoment(k)))
+            return
+        }
+        const zone = timeZone
+        call("headers_times", [Date.now(), JSON.stringify(keys.map(k => ({ at: Number(k), tense: "moment" })))], function (err, texts) {
+            // What the answer was for is the zone now, and it came whole.
+            if (!err && Array.isArray(texts) && texts.length === keys.length && zone === client.timeZone) keep(texts)
+        })
+    }
+    onTimeZoneChanged: wordMoments(Object.keys(momentTexts))
 
     // ── Reads ───────────────────────────────────────────────────────────
 

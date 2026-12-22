@@ -105,7 +105,8 @@ Page {
         id: line
         property string text: ""
         property string when: ""
-        property real at: 0
+        // The moment itself, in the time zone of Settings, as the tooltip says it.
+        property string atText: ""
         property string caption: ""
         property color color: Theme.palette.text
         Layout.fillWidth: true
@@ -129,7 +130,7 @@ Page {
                 font.pixelSize: Theme.typography.subtitleText
                 font.weight: Theme.typography.weightBold
                 HoverHandler { id: whenHover }
-                HoverTip { hovered: whenHover.hovered && line.at > 0; text: Z.absolute(line.at) }
+                HoverTip { hovered: whenHover.hovered && line.atText !== ""; text: line.atText }
             }
             Item { Layout.fillWidth: true }
         }
@@ -153,7 +154,7 @@ Page {
                 : page.client.headersError !== "" ? qsTr("Monero chain tip: not read")
                 : qsTr("Monero chain tip: reading…")
             when: page.moneroTop ? page.whenText(0) : ""
-            at: page.moneroTop ? Z.num(page.moneroTop.timestamp) * 1000 : 0
+            atText: page.moneroTop ? page.client.momentText(Z.num(page.moneroTop.timestamp) * 1000) : ""
             caption: page.moneroTop ? qsTr("From your Monero node")
                 : page.client.headersError
             color: page.moneroTop || page.client.headersError === "" ? Theme.palette.text : Theme.palette.error
@@ -163,7 +164,7 @@ Page {
             readonly property int behind: page.moneroTop && page.chain ? Z.num(page.moneroTop.height) - Z.num(page.chain.tip.height) : 0
             text: page.chain ? qsTr("Attested tip: %1, moved ").arg(Z.count(page.chain.tip.height)) : ""
             when: page.head ? page.whenText(1) : ""
-            at: page.head ? page.client.attestationMs(page.head.stalls.advanced_at) : 0
+            atText: page.head ? page.client.momentText(page.client.attestationMs(page.head.stalls.advanced_at)) : ""
             caption: {
                 if (!page.moneroTop) return qsTr("When the tip last moved on LEZ, by LEZ's own clock.")
                 return behind <= 0 ? qsTr("Level with Monero.")
@@ -224,7 +225,7 @@ Page {
                 attestedHash: r.attestedShort,
                 attestedFull: r.attestedHash,
                 mined: r.minedText,
-                minedAt: Z.absolute(r.mined),
+                minedAt: r.minedAtText,
                 attested: r.extra,
                 attestedAt: r.hint,
                 relayer: r.relayerText,

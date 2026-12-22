@@ -38,6 +38,8 @@ logos_module(
         src/setup_logic.cpp
         src/job_logic.h
         src/job_logic.cpp
+        src/time_logic.h
+        src/time_logic.cpp
     INCLUDE_DIRS
         src
 )

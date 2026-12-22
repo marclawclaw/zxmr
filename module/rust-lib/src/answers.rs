@@ -16,13 +16,10 @@ use crate::headers::{duration, group};
 
 type Result<T> = std::result::Result<T, String>;
 
-/// The device's local time of day, `14:32`, of `at` (ms since the epoch);
-/// `tz_offset` is minutes UTC is ahead of local time (JavaScript's
-/// `getTimezoneOffset`).
-pub fn clock(at: u64, tz_offset: i64) -> String {
-    let minutes = (at / 60_000) as i64 - tz_offset;
-    let day = minutes.rem_euclid(24 * 60);
-    format!("{:02}:{:02}", day / 60, day % 60)
+/// The time of day of `at` (ms since the epoch) in the time zone chosen in Settings, with its name:
+/// `14:32 CET`.
+pub fn clock(at: u64) -> String {
+    crate::timefmt::clock(at)
 }
 
 fn whole(v: &Value) -> Option<u64> {
@@ -73,13 +70,13 @@ fn what(item: &Value) -> String {
 }
 
 /// One dispute that awaits a move: `awaiting`'s entry, in words.
-fn answer(item: &Value, read_at: u64, tz: i64, window: Option<u64>, account: &str) -> Value {
+fn answer(item: &Value, read_at: u64, window: Option<u64>, account: &str) -> Value {
     let kind = text(&item["move"]);
     let role = text(&item["role"]);
     let left = whole(&item["timeLeft"]);
     let deadline = whole(&item["deadline"]).map(|_| {
         let at = read_at + left.unwrap_or(0);
-        (at, clock(at, tz))
+        (at, clock(at))
     });
     let urgent = left.is_some_and(|l| l < 5 * 60_000 || window.is_some_and(|w| l * 4 <= w));
     let who = if account.is_empty() { "your account".to_owned() } else { format!("your account {}", short(account)) };
@@ -118,7 +115,7 @@ fn answer(item: &Value, read_at: u64, tz: i64, window: Option<u64>, account: &st
 /// `env`: `{ autoDefend (true, false, or null/absent: the attestation module
 /// is older than v0.3.7 and answers on its own, always), awaiting (the
 /// module's `awaiting()`), awaitingError, readAt (ms, the device's clock when
-/// it was read), tzOffset (minutes), account (hex, or empty), walletClosed,
+/// it was read), account (hex, or empty), walletClosed,
 /// programOk (false: the attestation program failed its check), busy (a
 /// response is on its way), responseWindowMs, challengedCount (the account's
 /// headers under challenge) }`.
@@ -142,14 +139,13 @@ pub fn view(env: &Value) -> Result<Value> {
     };
     let account = text(&env["account"]);
     let read_at = whole(&env["readAt"]).unwrap_or(0);
-    let tz = env["tzOffset"].as_i64().unwrap_or(0);
     let window = whole(&env["responseWindowMs"]);
     let window_text = window.map_or_else(|| "the response window".to_owned(), duration);
     let who = if account.is_empty() { "your account".to_owned() } else { format!("your account {}", short(account)) };
 
     let mut items: Vec<Value> = env["awaiting"]
         .as_array()
-        .map(|a| a.iter().map(|i| answer(i, read_at, tz, window, account)).collect())
+        .map(|a| a.iter().map(|i| answer(i, read_at, window, account)).collect())
         .unwrap_or_default();
     items.sort_by_key(|i| i["sort"].as_u64().unwrap_or(u64::MAX));
     for i in &mut items {
@@ -249,18 +245,20 @@ mod tests {
     }
 
     fn env(auto: Value, awaiting: Vec<Value>) -> Value {
-        json!({ "autoDefend": auto, "awaiting": awaiting, "readAt": 1_700_000_000_000u64, "tzOffset": 0,
+        json!({ "autoDefend": auto, "awaiting": awaiting, "readAt": 1_700_000_000_000u64,
                 "account": "27".repeat(32), "responseWindowMs": 1_800_000, "challengedCount": 1 })
     }
 
     #[test]
-    fn the_clock_is_the_devices_local_time() {
+    fn the_clock_is_the_chosen_time_zones() {
         // 2023-11-14 22:13:20 UTC.
-        assert_eq!(clock(1_700_000_000_000, 0), "22:13");
-        // UTC+1 (getTimezoneOffset -60), and UTC-5 (300).
-        assert_eq!(clock(1_700_000_000_000, -60), "23:13");
-        assert_eq!(clock(1_700_000_000_000, 300), "17:13");
-        assert_eq!(clock(1_700_000_000_000 + 2 * 3_600_000, 0), "00:13");
+        crate::timefmt::with_zone("UTC", || {
+            assert_eq!(clock(1_700_000_000_000), "22:13 UTC");
+            assert_eq!(clock(1_700_000_000_000 + 2 * 3_600_000), "00:13 UTC");
+        });
+        crate::timefmt::with_zone("Europe/Paris", || assert_eq!(clock(1_700_000_000_000), "23:13 CET"));
+        crate::timefmt::with_zone("America/New_York", || assert_eq!(clock(1_700_000_000_000), "17:13 EST"));
+        crate::timefmt::with_zone("Asia/Kathmandu", || assert_eq!(clock(1_700_000_000_000), "03:58 +05:45"));
     }
 
     #[test]
@@ -270,7 +268,7 @@ mod tests {
         let i = &v["items"][0];
         assert_eq!(i["key"], "c1:d1");
         assert_eq!(i["what"], "Your header for block 3,000,735 was challenged");
-        assert_eq!(i["line"], "Respond before 22:27: it costs a LEZ transaction.");
+        assert_eq!(i["line"], "Respond before 22:27 UTC: it costs a LEZ transaction.");
         assert_eq!(i["buttonText"], "Respond");
         assert_eq!(i["tone"], "wait");
         let m = i["confirmMessage"].as_str().unwrap();

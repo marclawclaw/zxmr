@@ -194,22 +194,9 @@ pub const SOON_SECS: u64 = 14 * 86_400;
 /// From this long before the end, it is "urgent".
 pub const URGENT_SECS: u64 = 3 * 86_400;
 
-/// A moment as the person reads it, in UTC (no locale, no time zone of the machine): `12 Jan 2027, 14:05 UTC`.
-pub fn utc_text(secs: u64) -> String {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
-    let days = (secs / 86_400) as i64;
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    let rest = secs % 86_400;
-    format!("{day} {} {year}, {:02}:{:02} UTC", MONTHS[(month - 1) as usize], rest / 3_600, rest % 3_600 / 60)
+/// A moment as the person reads it, in the time zone chosen in Settings ([`crate::timefmt`]): `12 Jan 2027, 15:05 CET`.
+pub fn moment_text(secs: u64) -> String {
+    crate::timefmt::moment(secs)
 }
 
 /// How long is left, rounded up: `in 14 days`, `in 1 day`, `in 5 hours`.
@@ -224,12 +211,12 @@ pub fn in_text(remaining: u64) -> String {
     }
 }
 
-/// What one grant says of its end: `no end date`, `until 12 Jan 2027, 14:05 UTC (in 60 days)` or `ended 12 Jan…`.
+/// What one grant says of its end: `no end date`, `until 12 Jan 2027, 15:05 CET (in 60 days)` or `ended 12 Jan…`.
 pub fn until_text(expires_at: Option<u64>, now: u64) -> String {
     match expires_at {
         None => "no end date".to_owned(),
-        Some(e) if now < e => format!("until {} ({})", utc_text(e), in_text(e - now)),
-        Some(e) => format!("ended {}", utc_text(e)),
+        Some(e) if now < e => format!("until {} ({})", moment_text(e), in_text(e - now)),
+        Some(e) => format!("ended {}", moment_text(e)),
     }
 }
 
@@ -328,7 +315,7 @@ pub fn expiry(grants: &[Grant], expired: &[ExpiredGrant], module: &str, now: u64
     let (state, title, mut text) = match (c.standing, c.expires_at) {
         (Standing::NoEnd, _) => ("no_end", format!("Your node's access to {w} has no end date"), String::new()),
         (Standing::Expired, ended) => {
-            let when = ended.map(utc_text).unwrap_or_default();
+            let when = ended.map(moment_text).unwrap_or_default();
             (
                 "expired",
                 format!("Your node's access to {w} has ended"),
@@ -347,12 +334,12 @@ pub fn expiry(grants: &[Grant], expired: &[ExpiredGrant], module: &str, now: u64
             format!("Your node's access to {w} ends {}", in_text(e - now)),
             // Far from the end, the date is enough.
             if standing == Standing::Ok {
-                format!("It ends on {}.", utc_text(e))
+                format!("It ends on {}.", moment_text(e))
             } else {
                 format!(
                     "It ends on {}. After that your node stops signing for the reserve, so you would have to do the \
                      duties yourself, before their deadlines: a missed one costs collateral.",
-                    utc_text(e)
+                    moment_text(e)
                 )
             },
         ),
@@ -368,7 +355,7 @@ pub fn expiry(grants: &[Grant], expired: &[ExpiredGrant], module: &str, now: u64
     let renewable = !matches!(state, "no_end");
     json!({
         "state": state, "wallet": c.wallet, "expiresAt": c.expires_at,
-        "when": c.expires_at.map(utc_text).unwrap_or_default(),
+        "when": c.expires_at.map(moment_text).unwrap_or_default(),
         "title": title, "text": text, "kicker": kicker,
         "canRenew": renewable,
         "reason": if renewable { "" } else { "The access has no end date: there is nothing to renew." },
@@ -777,13 +764,20 @@ mod tests {
     }
 
     #[test]
-    fn utc_text_is_the_same_everywhere() {
-        assert_eq!(utc_text(0), "1 Jan 1970, 00:00 UTC");
-        assert_eq!(utc_text(END), "12 Jan 2027, 14:05 UTC");
-        // A leap day, and the last minute of a year.
-        assert_eq!(utc_text(1_709_164_800), "29 Feb 2024, 00:00 UTC");
-        assert_eq!(utc_text(1_798_761_599), "31 Dec 2026, 23:59 UTC");
-        assert_eq!(utc_text(951_782_400), "29 Feb 2000, 00:00 UTC");
+    fn a_moment_is_written_in_the_chosen_zone() {
+        crate::timefmt::with_zone("UTC", || {
+            assert_eq!(moment_text(0), "1 Jan 1970, 00:00 UTC");
+            assert_eq!(moment_text(END), "12 Jan 2027, 14:05 UTC");
+            // A leap day, and the last minute of a year.
+            assert_eq!(moment_text(1_709_164_800), "29 Feb 2024, 00:00 UTC");
+            assert_eq!(moment_text(1_798_761_599), "31 Dec 2026, 23:59 UTC");
+            assert_eq!(moment_text(951_782_400), "29 Feb 2000, 00:00 UTC");
+        });
+        crate::timefmt::with_zone("Europe/Paris", || {
+            assert_eq!(moment_text(END), "12 Jan 2027, 15:05 CET");
+            assert_eq!(until_text(Some(END), END - 60 * DAY), "until 12 Jan 2027, 15:05 CET (in 60 days)");
+            assert_eq!(until_text(Some(END), END), "ended 12 Jan 2027, 15:05 CET");
+        });
     }
 
     #[test]

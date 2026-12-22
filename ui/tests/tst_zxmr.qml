@@ -345,6 +345,27 @@ Item {
             verify(c.tokenOfMarket(5) !== null)
         }
 
+        // A moment is worded by the module, in the time zone of Settings: the client has "" until it has been
+        // said (and asks once for what is asked together), and a fixture words it in UTC.
+        function test_a_moment_is_worded_once_and_kept() {
+            const c = createTemporaryObject(clientComponent, top, { fixture: top.loadFixture() })
+            const calls = []
+            c.calling.connect(m => calls.push(m))
+            compare(c.momentText(0), "")
+            compare(c.momentText(1799762700000), "")
+            compare(c.momentText(1799762700000 + 60000), "")
+            tryVerify(() => c.momentTexts["1799762700000"] !== undefined, 2000)
+            compare(c.momentText(1799762700000), "12 Jan 2027, 14:05 UTC")
+            compare(c.momentText(1799762760000), "12 Jan 2027, 14:06 UTC")
+            // Asked again, it is kept: nothing is asked of the module for it.
+            c.momentText(1799762700000)
+            wait(50)
+            verify(!calls.includes("headers_times"), "a fixture words its moments itself")
+            compare(c.timeZone, "")
+            c.config = { timeZone: "Europe/Paris" }
+            compare(c.timeZone, "Europe/Paris")
+        }
+
         function test_unconfigured_reads_only_the_accounts() {
             const f = top.loadFixture()
             f.calls.get_config = { network: "regtest", programId: "", account: "" }
@@ -1799,6 +1820,65 @@ Item {
             compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).account, "0".repeat(64))
         }
 
+        // Settings: the time zone times are shown in. Local (naming the machine's zone) is the default; UTC or an IANA
+        // name is saved as `timeZone`, with the module's refusal of a name that is none shown beside the field.
+        function test_settings_time_zone() {
+            const view = loaded(top.loadFixture(), 1280)
+            view.show("settings")
+            const page = findChild(view, "settingsPage")
+            const local = findChild(page, "timeZone_local")
+            const utc = findChild(page, "timeZone_utc")
+            const named = findChild(page, "timeZone_named")
+            const field = findChild(page, "timeZoneField")
+            verify(local && utc && named && field)
+            // The default, named after the machine's zone the module reports.
+            compare(local.text, "Local (Europe/Paris)")
+            verify(local.checked && !utc.checked && !named.checked)
+            verify(!field.visible)
+            const save = findChild(page, "saveSettingsButton")
+            compare(save.reason, "Nothing has changed.")
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            const saved = () => JSON.parse(calls.filter(c => c.m === "configure").pop().a[0])
+            const saveNow = () => {
+                calls.length = 0
+                save.clicked()
+                tryVerify(() => calls.some(c => c.m === "configure"), 2000)
+                tryVerify(() => !page.saving, 2000)
+                // A save closes Settings; open it again (it reads what is stored: the fixture keeps no change).
+                view.show("settings")
+                tryVerify(() => page.visible, 2000)
+            }
+            // UTC.
+            utc.clicked()
+            tryVerify(() => save.possible, 2000)
+            saveNow()
+            compare(saved().timeZone, "UTC")
+            // Another zone: its name is typed, and none typed cannot be saved.
+            named.clicked()
+            tryVerify(() => field.visible, 2000)
+            verify(!save.possible)
+            verify(/Type the name of a time zone/.test(save.reason), save.reason)
+            field.text = " Europe/Paris "
+            tryVerify(() => save.possible, 2000)
+            saveNow()
+            compare(saved().timeZone, "Europe/Paris")
+            // The module refuses a name that is none: its words are shown beside the field.
+            page.saveError = "Unknown time zone \"Mars/Olympus\": type an IANA name such as Europe/Paris or America/New_York, or UTC, or leave it as Local."
+            compare(findChild(page, "timeZoneFormField").error, page.saveError)
+            page.saveError = ""
+            // A zone that is stored shows as chosen; back to the machine's own is saved as the empty setting.
+            view.client.config = Object.assign({}, view.client.config, { timeZone: "Asia/Kolkata" })
+            page.load()
+            verify(named.checked && field.visible)
+            compare(field.text, "Asia/Kolkata")
+            verify(!save.possible)
+            local.clicked()
+            tryVerify(() => save.possible, 2000)
+            saveNow()
+            compare(saved().timeZone, "")
+        }
+
         // The sidebar's roles and pages open what they name; Settings is a
         // page of its own, and a page takes the app back from it.
         function test_sidebar_opens_pages() {
@@ -3085,7 +3165,8 @@ Item {
             att.disputes = att.disputes.concat([Object.assign({}, claimantDue(840000), { move: null })])
             return f
         }
-        function clockOf(ms) { return new Date(ms).toISOString().substr(11, 5) }
+        // The time of day as zxmr_module words it, with the zone: the fixture's is UTC.
+        function clockOf(ms) { return new Date(ms).toISOString().substr(11, 5) + " UTC" }
 
         // Off, a challenged header says when to respond, with a Respond button, and nothing is sent until the move is confirmed.
         function test_answer_a_challenged_header_on_headers() {

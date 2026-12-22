@@ -110,6 +110,8 @@ fn answers() -> Value {
 
 #[test]
 fn the_views_fixture_answers_are_the_modules() {
+    // The fixture's times are UTC's, whatever the zone of the machine that writes or checks it.
+    zxmr_module::timefmt::apply("UTC");
     let path = ui_fixtures().join("curate_calls.json");
     let now = serde_json::to_string_pretty(&answers()).expect("JSON") + "\n";
     if std::env::var_os("UPDATE_CURATE_FIXTURE").is_some() {

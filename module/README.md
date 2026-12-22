@@ -474,8 +474,8 @@ method uses is chosen at its first wallet call:
 
 `wallet_automation()` reports it for the app: `{ available, module,
 grants, expired, wallet, error, expiry }`, `grants` being `zxmr_module`'s, each `{ wallet,
-module, scope, grantedAt, expiresAt, hot, open, until }` (`until`: its end in words and in UTC, "until 12 Jan 2027,
-14:05 UTC (in 60 days)", "no end date" or "ended …"), `expired` its grants that ended (`{ wallet, module, scope,
+module, scope, grantedAt, expiresAt, hot, open, until }` (`until`: its end in words and in the time zone of Settings, "until 12 Jan 2027,
+15:05 CET (in 60 days)", "no end date" or "ended …"), `expired` its grants that ended (`{ wallet, module, scope,
 grantedAt, expiresAt }`, as the backend lists them; none from an older one), and `expiry` the decision for the
 app's banner (`wallet::expiry`, with the clock passed in, `wallet_automation_at(now)` in tests):
 `{ state, wallet, expiresAt, when, title, text, kicker, canRenew, reason }`. `state` is `none` (no access),

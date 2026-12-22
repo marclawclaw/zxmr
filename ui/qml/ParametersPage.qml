@@ -166,7 +166,7 @@ Page {
                 Layout.alignment: Qt.AlignTop
                 title: qsTr("Leave or close")
                 subtitle: page.exiting && page.vault.exit.settling ? qsTr("Settlement announced: anyone may settle it at a later price, with no penalty.")
-                                       : page.exiting ? qsTr("Winding down: it must owe nothing by %1, or anyone may liquidate it.").arg(Qt.formatDateTime(new Date(Z.num(page.vault.exit.deadline)), "ddd d MMM hh:mm"))
+                                       : page.exiting ? qsTr("Winding down: it must owe nothing by %1, or anyone may liquidate it.").arg(page.client.momentText(page.vault.exit.deadline))
                                        : qsTr("Leaving stops deposits and handovers, and gives holders %1 to redeem; then you close the vault and take the collateral back.").arg(page.market ? Z.duration(page.market.params.removal_notice) : "")
                 ConfirmButton {
                     objectName: "leaveVault"

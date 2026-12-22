@@ -66,6 +66,7 @@ pub mod oracle;
 pub mod refusal;
 pub mod roles;
 pub mod service;
+pub mod timefmt;
 pub mod verify;
 pub mod view;
 pub mod wallet;
@@ -234,6 +235,9 @@ pub struct Config {
     /// that deploys its own build; empty for the reviewed build
     /// ([`verify::FEED_IMAGE_ID`]). The Deploy page shows the check.
     pub expected_feed_image_id: String,
+    /// The time zone the times are shown in ([`timefmt`]): "" for the machine's own (the default), `UTC`,
+    /// or an IANA name such as `Europe/Paris`. `configure` refuses a name that is none.
+    pub time_zone: String,
 }
 
 impl Config {

@@ -241,29 +241,12 @@ pub fn relative(when: u64, now: u64) -> String {
     }
 }
 
-/// "2026-12-15 10:00 UTC".
+/// "2026-12-15 11:00 CET": `ms` in the time zone chosen in Settings ([`crate::timefmt`]).
 pub fn when_text(ms: u64) -> String {
-    let secs = ms / 1000;
-    let (days, rem) = (secs / 86_400, secs % 86_400);
-    let (y, m, d) = civil_from_days(i64::try_from(days).unwrap_or(0));
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC", rem / 3600, (rem % 3600) / 60)
+    crate::timefmt::numeric(ms / 1000)
 }
 
-/// The proleptic Gregorian date of a day count since 1970-01-01.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
-
-/// "in 3 days 4 h (2026-12-15 10:00 UTC)".
+/// "in 3 days 4 h (2026-12-15 11:00 CET)".
 pub fn when_within(ms: u64, now: u64) -> String {
     format!("{} ({})", relative(ms, now), when_text(ms))
 }
@@ -418,8 +401,14 @@ mod tests {
         assert_eq!(relative(10_000_000, 4_000_000), "in 1 h 40 min");
         assert_eq!(relative(0, 3_600_000), "1 h ago");
         // The fixture's clock, 12 December 2026 10:00 UTC.
-        assert_eq!(when_text(1_797_069_600_000), "2026-12-12 10:00 UTC");
-        assert_eq!(when_text(0), "1970-01-01 00:00 UTC");
+        crate::timefmt::with_zone("UTC", || {
+            assert_eq!(when_text(1_797_069_600_000), "2026-12-12 10:00 UTC");
+            assert_eq!(when_text(0), "1970-01-01 00:00 UTC");
+        });
+        crate::timefmt::with_zone("Europe/Paris", || {
+            assert_eq!(when_text(1_797_069_600_000), "2026-12-12 11:00 CET");
+            assert_eq!(when_within(1_797_069_600_000 + 3_600_000, 1_797_069_600_000), "in 1 h (2026-12-12 12:00 CET)");
+        });
         assert_eq!(
             when_within(1_797_069_600_000 + 9 * 86_400_000, 1_797_069_600_000),
             "in 9 days (2026-12-21 10:00 UTC)"

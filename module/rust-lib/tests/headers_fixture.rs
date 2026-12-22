@@ -142,6 +142,8 @@ fn answer(method: &str, args: &[Value]) -> Value {
 
 #[test]
 fn the_views_fixture_answers_are_the_modules() {
+    // The fixture's times are UTC's, whatever the zone of the machine that writes or checks it.
+    zxmr_module::timefmt::apply("UTC");
     let file = path();
     let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
     let mut doc: Map<String, Value> = serde_json::from_str(&text).expect("JSON");

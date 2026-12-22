@@ -34,6 +34,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 hex = "0.4"
 rand = "0.8"
+# Times in the person's time zone (timefmt.rs): the machine's own, UTC or an IANA name. The zone
+# database is bundled (`tzdb-bundle-always`), so a name means the same on every machine and the same
+# in every test; only the machine's own zone is read from it (`tz-system`).
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 
 logos-rust-sdk = { path = "../logos-rust-sdk-src", optional = true }
 

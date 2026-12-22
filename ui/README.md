@@ -355,8 +355,9 @@ grant's scope and whether the wallet is open (it acts only then); or "Not
 automated: duties need you", with what that means for the key image and
 redemption deadlines. When the access has an end, or has ended, the card also says so in the module's
 words (`wallet_automation().expiry`, below), in the tone of its state, with **Renew** beside Revoke; the Grant
-line reads `grants[].until` ("until 12 Jan 2027, 14:05 UTC (in 60 days)" or "no end date"), in UTC, the same
-on every machine. Revoke (and Manage access) raises `monero.accounts.manage`; Grant
+line reads `grants[].until` ("until 12 Jan 2027, 15:05 CET (in 60 days)" or "no end date"), in the time zone of Settings (the machine's own
+by default; UTC or an IANA name by choice: `timeZone` in zxmr_module's config, which timefmt.rs and src/time_logic.* both
+word times in; relative times ("in 7 min") do not depend on it). Revoke (and Manage access) raises `monero.accounts.manage`; Grant
 asks `monero.wallet.automate` for the wallet that holds a vault's reserve (the backend finds it
 by its address, else says so and offers the manual way): zXMR never grants automation itself,
 the wallet app does after the person's click on its own review. Open a vault is one column in the order it is
