@@ -175,12 +175,18 @@ Card {
         client.setAuto({ autoRelay: on }, function (err) { if (err) card.error = Z.busyText(err) })
     }
 
-    // Who signs: the account the module holds the key of, a hot wallet.
+    // Who signs: the account the module holds the key of. It is a hot wallet only while the node pushes or
+    // defends on its own (the same rule as the line at the top of the page); by hand it signs when asked.
     LogosText {
         objectName: "hotText"
         Layout.fillWidth: true
-        text: card.fraud ? qsTr("This is a hot wallet: account %1 signs on its own in your node. ").arg(Z.short(card.account)) + (card.client.answers.texts.hot || "")
-                         : qsTr("This is a hot wallet: account %1 signs on its own in your node, and pays each header's fee.").arg(Z.short(card.account))
+        // Nothing signs with an account that is not chosen.
+        visible: card.account !== ""
+        readonly property bool alone: card.client.autoRelay || card.client.attestationConfig.autoDefend === true
+        readonly property string who: card.client.nameOf(card.account)
+        text: (alone ? qsTr("Used as a hot wallet: your node signs with %1 on its own, and pays each header's fee.").arg(who)
+                     : qsTr("Your node signs with %1 when you push, and pays each header's fee. With automatic pushing on it signs on its own: a hot wallet.").arg(who))
+              + (card.fraud ? " " + (card.client.answers.texts.hot || "") : "")
         wrapMode: Text.Wrap
         color: Theme.palette.textSecondary
     }

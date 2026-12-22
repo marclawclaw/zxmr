@@ -103,7 +103,7 @@ Page {
             network: page.networks[page.networkIndex],
             programId: Z.hex(programId.text.trim()),
             stateAccount: Z.hex(stateAccount.text.trim()),
-            // The old single account, kept (a role with none of its own acts as it); none is the all-zero account.
+            // The old single account, kept as it is stored (no role acts as it: each chooses its own); none is the all-zero account.
             account: Z.hex(page.client.config.account || "") || page.client.noAccount,
             expectedImageId: Z.hex(zxmrImage.text.trim())
         }, Z.hex(attestation.text.trim()), function (err) {

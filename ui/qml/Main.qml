@@ -176,7 +176,7 @@ Rectangle {
             ReadingLine {
                 objectName: "readingLine"
                 client: client
-                suppressed: setupCard.visible
+                suppressed: setupCard.visible || client.setup === "wallet_closed"
                 reading: false
                 Layout.leftMargin: Theme.pageMargin(width)
                 Layout.rightMargin: Theme.pageMargin(width)
@@ -207,9 +207,9 @@ Rectangle {
                 message: client.error
             }
 
-            // The bridge program is not deployed or initialized, or no LEZ
-            // wallet is open: a state to set up (the pages show their empty
-            // states), not an error. Settings and Deploy are where to fix it.
+            // The bridge program is not deployed or initialized: a state to set up (the
+            // pages show their empty states), not an error. Settings and Deploy are where
+            // to fix it. A locked LEZ wallet is the role pages' setup block's (AccountSelect).
             SetupCard {
                 id: setupCard
                 objectName: "setupNotice"
@@ -217,7 +217,7 @@ Rectangle {
                 Layout.leftMargin: Theme.pageMargin(width)
                 Layout.rightMargin: Theme.pageMargin(width)
                 Layout.topMargin: Theme.spacing.large
-                visible: client.setup !== "" && !root.settingsShown
+                visible: client.setup !== "" && client.setup !== "wallet_closed" && !root.settingsShown
                 client: client
                 code: client.setup
                 program: client.config.programId || ""

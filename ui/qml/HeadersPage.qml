@@ -63,10 +63,10 @@ Page {
     }
 
     // The attestation program is not deployed or initialized: a state to
-    // set up, not an error. (No LEZ wallet open is the app-wide card's.)
+    // set up, not an error. (A locked LEZ wallet is the page's setup block's.)
     SetupCard {
         objectName: "attestationSetup"
-        visible: page.client.attestationSetup !== "" && !page.unset
+        visible: page.client.attestationSetup !== "" && page.client.attestationSetup !== "wallet_closed" && !page.unset
         client: page.client
         attestation: true
         code: page.client.attestationSetup

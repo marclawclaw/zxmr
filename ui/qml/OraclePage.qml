@@ -121,7 +121,7 @@ Page {
     }
     // "XMR / USDL", and its short id when another feed has the same name.
     function feedName(feed) {
-        return lookalike(feed) ? qsTr("%1 · %2").arg(pairName(feed)).arg(Z.short(feed.account, 4)) : pairName(feed)
+        return lookalike(feed) ? qsTr("%1 · %2").arg(pairName(feed)).arg(Z.shortAddress(feed.account)) : pairName(feed)
     }
     // The markets naming it.
     function usedText(feed) {
@@ -144,7 +144,7 @@ Page {
             rows.append({
                 pair: pairName(f),
                 // The poster, and the feed's short id where another feed of theirs looks the same.
-                address: lookalike(f) ? qsTr("by %1 · feed %2").arg(posterText(f)).arg(Z.short(f.account, 4)) : qsTr("by %1").arg(posterText(f)),
+                address: lookalike(f) ? qsTr("by %1 · feed %2").arg(posterText(f)).arg(Z.shortAddress(f.account)) : qsTr("by %1").arg(posterText(f)),
                 price: priceText(f),
                 age: ageText(f),
                 stateText: stateText(f),
@@ -571,7 +571,7 @@ Page {
             .arg(page.feedName(page.postTarget))
             .arg(page.fromBase(page.postPrice, page.decimals(page.postTarget)))
             .arg(page.unitName(page.postTarget))
-            .arg(Z.short(page.client.oracleAccount))
+            .arg(page.client.nameOf(page.client.oracleAccount))
             .arg(page.usedText(page.postTarget).toLowerCase())
         body: LogosText {
             visible: page.postError !== ""

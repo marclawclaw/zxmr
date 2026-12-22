@@ -7,26 +7,39 @@ import Logos.Controls
 
 import "Zxmr.js" as Z
 
-// The account a role acts as, at the top of its pages: which it is, "Select account"
-// (or "Change"), and why the role's actions are greyed while it has none. One component for every
-// role (curator, operator, oracle, user, relayer); each role's account is its own, and zXMR never
-// shares one choice between them (zxmr_module's roles.rs).
+// The top of a role's page: ONE block for what the person has to do before the page's actions work, in the
+// order they have to be done: unlock the LEZ wallet (nothing can be listed or signed from a locked one), select
+// the role's account, then, where the node acts on its own, keep its access to the reserve wallet in force
+// (ExpiryBanner). It shows the first step that is not done, with its one primary button, and the rest of the
+// state as one quiet line ("Relayer account: Relayer · 7VDm7Y…oain · used as a hot wallet · LEZ wallet locked"), which is
+// all there is when nothing is left to do: the line, and Change.
 //
-// Selecting lists the LEZ wallet's public accounts (the backend asks in the shape of the draft LIP's
-// `lez.accounts.select`; see src/select_logic.h) with nothing preselected. What the person picked
-// is checked by zxmr_module before anything changes (`account_change`): it is refused with a reason
-// (a relayer with a stake, pending headers or a running push; an oracle account whose price is kept
-// fresh; a transaction being sent), or allowed with what stays behind with the account left, which
-// the person confirms with "Change anyway". Without any such warning the change is made at once.
-// Nothing here sends to LEZ or asks for the wallet's password.
+// What step it is, whether the account is a hot wallet and which buttons can be pressed is the backend's
+// (src/setup_logic.h): this page reads the facts (ZxmrClient `setupFacts`: the LEZ wallet's state, whether the
+// role's account was read, and what is on) and draws the answer. A remembered account is shown whether or not
+// the wallet is open to check it; "no account" is said only when the read found none, and "can't tell" when it
+// could not read. One component for every role (curator, operator, oracle, user, relayer); each role's account is
+// its own, and zXMR never shares one choice between them (zxmr_module's roles.rs) nor chooses one for it.
+//
+// Selecting lists the LEZ wallet's public accounts by the names the person gave them in the LEZ App, else the
+// LEZ App's own "Account 7VDm", with their base58 addresses (the backend asks in the shape of the draft LIP's
+// `lez.accounts.select`; see src/select_logic.h), nothing preselected. What the person picked is checked by
+// zxmr_module before anything changes (`account_change`): it is refused with a reason (a relayer with a stake,
+// pending headers or a running push; an oracle account whose price is kept fresh; a transaction being sent), or
+// allowed with what stays behind with the account left, which the person confirms with "Change anyway".
+// Nothing here sends to LEZ or asks for the wallet's password: the LEZ App is opened, and the person unlocks it there.
 Item {
     id: root
 
     required property ZxmrClient client
     // "curator", "operator", "oracle", "user" or "relayer".
     required property string role
-    // What the role does with the account, after "Acts as": "Opens markets, ...".
+    // What the role does with the account, said under the line: "Opens markets, ...".
     property string purpose: ""
+    // The node's access to the operator's reserve wallet (ExpiryBanner), on the pages that have it: its objectName
+    // (empty: this page has none), and whether it says whose wallet it is (every page but Operate's).
+    property string expiryName: ""
+    property bool expiryNamed: false
 
     readonly property string account: client.roleAccount(role)
     readonly property string source: client.roleSource(role)
@@ -34,9 +47,45 @@ Item {
     readonly property var pick: client.accountSelect && client.accountSelect.role === role ? client.accountSelect : null
     readonly property alias dialog: dlg
     readonly property alias selectButton: select
+    readonly property alias expiry: access
+    readonly property alias primaryButton: primary
+    readonly property alias secondaryButton: secondary
+
+    // What the page read, and what the backend answered to it.
+    readonly property var facts: client.setupFacts(role, { renewing: access.outcome })
+    readonly property var view: client.setupView(role)
+    readonly property string step: view ? view.step : "reading"
+    readonly property bool hot: view ? view.hot === true : false
+    readonly property bool locked: facts.wallet === "locked"
+    readonly property string roleLabel: {
+        const n = client.roleName(role)
+        return n.charAt(0).toUpperCase() + n.slice(1)
+    }
+
+    function ask() { client.describeSetup(role, facts) }
+    onFactsChanged: Qt.callLater(ask)
+    onRoleChanged: Qt.callLater(ask)
+
+    // While the wallet is locked the backend reads whether it was unlocked (the person does it in the LEZ App).
+    readonly property bool watching: visible && step === "unlock"
+    onWatchingChanged: client.watchLezWallet(watching)
+    Component.onDestruction: client.watchLezWallet(false)
+
+    // Words for the reasons a button is greyed (the backend's codes).
+    function why(code) {
+        return code === "locked" ? qsTr("Unlock your LEZ wallet first.")
+             : code === "offline" ? qsTr("The app is not connected to your node yet.")
+             : code === "reading" ? qsTr("Reading…")
+             : code === "busy" ? qsTr("An account is being chosen.")
+             : code === "opening" ? qsTr("Opening the LEZ App…") : ""
+    }
 
     onSelectingChanged: if (selecting) dlg.open(); else dlg.close()
-    Component.onCompleted: if (selecting) dlg.open()
+    Component.onCompleted: {
+        if (selecting) dlg.open()
+        if (watching) client.watchLezWallet(true)
+        ask()
+    }
 
     implicitHeight: bar.implicitHeight
     implicitWidth: bar.implicitWidth
@@ -46,61 +95,206 @@ Item {
         id: bar
         anchors.left: parent.left
         anchors.right: parent.right
-        implicitHeight: row.implicitHeight + 2 * Theme.spacing.small
+        implicitHeight: column.implicitHeight + 2 * Theme.spacing.small
         color: Theme.palette.surface
         border.width: Theme.size.borderWidth
         border.color: Theme.palette.borderHairline
 
-        RowLayout {
-            id: row
+        ColumnLayout {
+            id: column
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             anchors.leftMargin: Theme.spacing.large
             anchors.rightMargin: Theme.spacing.large
-            spacing: Theme.spacing.medium
+            spacing: Theme.spacing.small
 
-            ColumnLayout {
+            // The quiet line: which role, which account, what is on, and Select account / Change.
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 2
-                RowLayout {
-                    spacing: Theme.spacing.small
+                spacing: Theme.spacing.medium
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosText {
+                            objectName: "roleAccount"
+                            text: root.account !== "" ? qsTr("%1 account: %2").arg(root.roleLabel).arg(root.client.nameOf(root.account))
+                                : root.step === "reading" ? qsTr("%1 account: reading…").arg(root.roleLabel)
+                                : root.step === "unreadable" ? qsTr("%1 account: can't tell").arg(root.roleLabel)
+                                : qsTr("%1 account: none selected").arg(root.roleLabel)
+                            color: root.account !== "" ? Theme.palette.text : Theme.palette.textTertiary
+                            wrapMode: Text.Wrap
+                        }
+                        LogosText {
+                            objectName: "roleHot"
+                            visible: root.hot
+                            text: qsTr("used as a hot wallet")
+                            color: Theme.palette.warning
+                            HoverHandler { id: hotHover }
+                            LogosToolTip {
+                                parent: parent
+                                visible: hotHover.hovered
+                                text: qsTr("Your node signs with this account on its own, without asking you. Keep only what it needs in it.")
+                            }
+                        }
+                        LogosText {
+                            objectName: "roleLocked"
+                            visible: root.locked
+                            text: qsTr("LEZ wallet locked")
+                            color: Theme.palette.warning
+                        }
+                        LogosText {
+                            objectName: "roleAccess"
+                            visible: text !== ""
+                            text: root.view && root.view.access ? root.accessText(root.view.access) : ""
+                            color: root.view && (root.view.access === "urgent" || root.view.access === "expired") ? Theme.palette.error
+                                 : root.view && root.view.access === "soon" ? Theme.palette.warning : Theme.palette.textTertiary
+                        }
+                    }
                     LogosText {
-                        text: qsTr("Acting as the %1").arg(root.client.roleName(root.role))
+                        objectName: "roleNote"
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: root.purpose
                         color: Theme.palette.textTertiary
                         font.pixelSize: Theme.typography.secondaryText
-                    }
-                    LogosText {
-                        objectName: "roleAccount"
-                        text: root.account !== "" ? root.client.nameOf(root.account) : root.client.rolesRead ? qsTr("no account chosen") : qsTr("reading…")
-                        font.family: root.account !== "" && root.client.nameOf(root.account) === Z.short(root.account) ? Theme.typography.mono : Theme.typography.publicSans
-                        color: root.account !== "" ? Theme.palette.text : Theme.palette.textTertiary
-                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
                     }
                 }
+                ActionButton {
+                    id: select
+                    objectName: "selectAccount"
+                    Layout.alignment: Qt.AlignTop
+                    text: root.step === "unlisted" ? qsTr("Select another") : root.account === "" ? qsTr("Select account") : qsTr("Change")
+                    primary: root.step === "select" || root.step === "unlisted"
+                    showReason: false
+                    reason: root.view ? root.why(root.view.change.reason) : root.why("reading")
+                    onClicked: root.client.selectAccount(root.role)
+                }
+            }
+
+            // The next step, when there is one: what to do, its one primary button and a secondary.
+            ColumnLayout {
+                id: stepArea
+                objectName: "setupStep"
+                Layout.fillWidth: true
+                visible: root.stepTitle !== "" || access.shown
+                spacing: Theme.spacing.small
+
                 LogosText {
-                    objectName: "roleNote"
+                    objectName: "setupTitle"
                     Layout.fillWidth: true
-                    visible: text !== ""
-                    text: !root.client.rolesRead ? ""
-                        : root.account === "" ? qsTr("Nothing is chosen: the %1's actions are greyed until you select an account. %2").arg(root.client.roleName(root.role)).arg(root.purpose)
-                        : root.source === "shared" ? qsTr("This is your original account, which every role acted as. Select another to give the %1 its own. %2").arg(root.client.roleName(root.role)).arg(root.purpose)
-                        : root.purpose
-                    color: Theme.palette.textTertiary
+                    visible: root.stepTitle !== ""
+                    text: root.stepTitle
+                    font.weight: Theme.typography.weightMedium
+                    wrapMode: Text.Wrap
+                }
+                LogosText {
+                    objectName: "setupMessage"
+                    Layout.fillWidth: true
+                    visible: root.stepText !== ""
+                    text: root.stepText
+                    color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
                 }
-            }
-            LogosButton {
-                id: select
-                objectName: "selectAccount"
-                compact: true
-                text: root.account === "" ? qsTr("Select account") : qsTr("Change")
-                variant: root.account === "" ? LogosButton.Variant.Primary : LogosButton.Variant.Secondary
-                enabled: root.client.rolesRead && !root.client.roleChanging
-                onClicked: root.client.selectAccount(root.role)
+                ActionRow {
+                    visible: primary.spec !== null || secondary.spec !== null
+                    ActionButton {
+                        id: primary
+                        objectName: "setupPrimary"
+                        readonly property var spec: root.buttonSpec(root.view ? root.view.primary : null)
+                        visible: spec !== null
+                        text: spec ? spec.text : ""
+                        reason: spec ? spec.reason : ""
+                        primary: true
+                        onClicked: root.act(spec.id)
+                    }
+                    ActionButton {
+                        id: secondary
+                        objectName: "setupSecondary"
+                        readonly property var spec: root.buttonSpec(root.view ? root.view.secondary : null)
+                        visible: spec !== null
+                        text: spec ? spec.text : ""
+                        reason: spec ? spec.reason : ""
+                        onClicked: root.act(spec.id)
+                    }
+                }
+                // Basecamp did not bring the LEZ App forward: say what to do instead.
+                LogosText {
+                    objectName: "setupOpenError"
+                    Layout.fillWidth: true
+                    visible: root.step === "unlock" && root.client.openLez !== null && root.client.openLez.state === "failed"
+                    wrapMode: Text.Wrap
+                    color: Theme.palette.error
+                    text: root.client.openLez ? root.client.openLez.error : ""
+                }
+                // What is being read while "Check again" runs (the failure is the page's banner's).
+                ReadingLine {
+                    objectName: "setupReading"
+                    suppressed: root.step !== "unlock" && root.step !== "unreadable"
+                    client: root.client
+                    failures: false
+                }
+                // The node's access to the operator's reserve wallet, when it needs the person.
+                ExpiryBanner {
+                    id: access
+                    objectName: root.expiryName
+                    client: root.client
+                    named: root.expiryNamed
+                    embedded: true
+                    attention: root.expiryName !== "" && root.step === "authorise"
+                }
             }
         }
+    }
+
+    // The step's words (the backend says which step; the words are the view's).
+    readonly property string stepTitle: {
+        switch (step) {
+        case "unlock": return qsTr("Unlock your LEZ wallet")
+        case "select": return qsTr("Select the %1's account").arg(client.roleName(role))
+        case "unlisted": return qsTr("This account is not in your open LEZ wallet")
+        case "unreadable": return qsTr("Can't tell which account the %1 uses").arg(client.roleName(role))
+        default: return ""
+        }
+    }
+    readonly property string stepText: {
+        const n = client.roleName(role)
+        switch (step) {
+        case "unlock":
+            return account === "" ? qsTr("Open the LEZ App and unlock the wallet there: zXMR reads LEZ through it. Then select the %1's account.").arg(n)
+                 : hot ? qsTr("Open the LEZ App and unlock the wallet there. The %1's account is kept; your node cannot sign with it until then.").arg(n)
+                 : qsTr("Open the LEZ App and unlock the wallet there: zXMR reads LEZ through it. The %1's account is kept and is used once it is.").arg(n)
+        case "select": return qsTr("Nothing is chosen for you: the %1's actions are greyed until you select an account.").arg(n)
+        case "unlisted": return qsTr("Select another, or open the wallet that holds it in the LEZ App.")
+        case "unreadable": return qsTr("zXMR could not read its settings, so nothing is assumed. Check again.")
+        default: return ""
+        }
+    }
+    function buttonSpec(b) {
+        if (!b || !b.id) return null
+        const text = b.id === "openLez" ? (facts.opening ? qsTr("Opening…") : qsTr("Open LEZ App"))
+                   : b.id === "recheck" ? (facts.reading ? qsTr("Reading…") : qsTr("Check again")) : ""
+        // "select" is the bar's own button.
+        if (b.id === "select" || text === "") return null
+        return { id: b.id, text: text, reason: b.enabled ? "" : why(b.reason) }
+    }
+    function act(id) {
+        if (id === "openLez") client.openLezWallet()
+        else if (id === "recheck") client.refresh()
+    }
+    function accessText(state) {
+        const e = client.expiry
+        return state === "ok" ? qsTr("reserve access until %1").arg(e && e.when ? e.when : "")
+             : state === "no_end" ? qsTr("reserve access has no end date")
+             : state === "soon" ? qsTr("reserve access ends soon")
+             : state === "urgent" ? qsTr("reserve access ends very soon")
+             : state === "expired" ? qsTr("reserve access has ended") : ""
     }
 
     LogosDialog {
@@ -118,7 +312,7 @@ Item {
 
             LogosText {
                 Layout.fillWidth: true
-                text: qsTr("The account the %1 acts as: it signs and pays for what the %1 does. The list is read from your LEZ wallet (its public accounts, nothing is signed); no wallet window opens. Nothing is chosen for you.").arg(root.client.roleName(root.role))
+                text: qsTr("The account the %1 acts as: it signs and pays for what the %1 does. The list is read from your LEZ wallet (its public accounts, with the names you gave them in the LEZ App; nothing is signed), and no wallet window opens. Nothing is chosen for you.").arg(root.client.roleName(root.role))
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }
@@ -144,7 +338,7 @@ Item {
                     required property int index
                     objectName: "pick_" + index
                     Layout.fillWidth: true
-                    text: modelData.label + "  ·  " + Z.short(modelData.ref.split(":").pop(), 6)
+                    text: modelData.label + "  ·  " + Z.middle(modelData.ref.split(":").pop(), 6, 4)
                     enabled: !root.client.roleChanging && root.client.roleChange === null
                     onClicked: root.client.pickAccount(modelData.ref)
                 }

@@ -121,13 +121,30 @@ Window {
         { name: "relay-stakes-phone", screen: "stakes", fraud: true, stake: "active", height: 3000, width: 390 },
         { name: "relay-oracle-phone", screen: "oracle", persona: "feed", height: 3200, width: 390 },
         { name: "settings-phone", screen: "settings", height: 1300, width: 390 },
-        { name: "setup-phone", screen: "markets", setup: true, height: 1300, width: 390 }
+        { name: "setup-phone", screen: "markets", setup: true, height: 1300, width: 390 },
+        // The setup block at the top of a role's page, state by state: the LEZ wallet locked (the account kept), no account
+        // chosen, the node's access to the reserve ending, and on a phone.
+        { name: "operate-locked", screen: "operate", persona: "operate", locked: true, height: 700 },
+        { name: "operate-none", screen: "operate", none: true, height: 700 },
+        { name: "operate-access-soon", screen: "operate", persona: "operate", access: "soon", height: 900 },
+        { name: "operate-access-expired", screen: "operate", persona: "operate", access: "expired", height: 900 },
+        { name: "relay-locked", screen: "headers", locked: true, height: 700 },
+        { name: "relay-none", screen: "headers", none: true, height: 700 },
+        { name: "curate-locked", screen: "curate", persona: "curate", locked: true, height: 700 },
+        { name: "operate-locked-phone", screen: "operate", persona: "operate", locked: true, height: 900, width: 390 },
+        { name: "operate-access-soon-phone", screen: "operate", persona: "operate", access: "soon", height: 1300, width: 390 }
     ]
     property var fixture: null
     property int index: -1
     property bool gaps: false
     property int failures: 0
     property var view: null
+
+    // Every role acts as `account` ("" for none), as a config whose `accounts` names them all.
+    function asAll(f, account) {
+        f.calls.get_config.account = account
+        f.calls.get_config.accounts = { curator: account, operator: account, oracle: account, user: account }
+    }
 
     function load() {
         const xhr = new XMLHttpRequest()
@@ -141,6 +158,7 @@ Window {
         fixture.curateCalls = JSON.parse(calls.responseText)
         // Relay · Headers' answers, made by zxmr_module's own code (headers_calls.json, beside the fixture).
         fixture.headersCalls = String(Qt.resolvedUrl("file://" + fixturePath.replace(/[^/]*$/, "headers_calls.json")))
+        fixture.setupStates = String(Qt.resolvedUrl("file://" + fixturePath.replace(/[^/]*$/, "setup_states.json")))
         // Relay · Headers' "Try the protocol": what zxmr_module's forge_status and forge_header say (forge_calls.json).
         const forge = new XMLHttpRequest()
         forge.open("GET", Qt.resolvedUrl("file://" + fixturePath.replace(/[^/]*$/, "forge_calls.json")), false)
@@ -197,9 +215,23 @@ Window {
             f.walletApp.automate = Object.assign(asked, { state: "declined", text: "You declined. The wallet app's status shows no access for your node to reserve-north, so it cannot sign for the reserve. Ask again whenever you want it." })
     }
 
+    // The node's access to the reserve wallet in `state` (soon, urgent, expired), in zxmr_module's words (expiry.json).
+    function accessEnding(f, state) {
+        const xhr = new XMLHttpRequest()
+        xhr.open("GET", Qt.resolvedUrl("file://" + fixturePath.replace(/[^/]*$/, "expiry.json")), false)
+        xhr.send()
+        f.calls.wallet_automation.expiry = JSON.parse(xhr.responseText)[state]
+    }
+
     function fixtureFor(s) {
         const f = JSON.parse(JSON.stringify(fixture))
-        if (s.persona) f.calls.get_config.account = f.personas[s.persona]
+        if (s.persona) win.asAll(f, f.personas[s.persona])
+        if (s.none) {
+            win.asAll(f, "")
+            f.modules.monero_attestation_module.get_config.account = ""
+        }
+        if (s.locked) f.calls.state = { error: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet unlocked and synced?" }
+        if (s.access) accessEnding(f, s.access)
         if (s.setup) f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
         if (s.noAttestation) {
             const att = f.modules.monero_attestation_module

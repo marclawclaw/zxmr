@@ -24,6 +24,11 @@ Item {
     required property ZxmrClient client
     // Relay and Curate: say that this is the operator's reserve wallet.
     property bool named: false
+    // In the page's setup block (AccountSelect), as its last step, with no frame of its own: it shows only while
+    // the block says `attention` (the access needs the person, or a renewal's answer is on show), and the quiet
+    // line of the block says the rest ("reserve access until 12 Jan").
+    property bool embedded: false
+    property bool attention: false
 
     readonly property var e: client.expiry
     readonly property var asked: client.automate
@@ -32,7 +37,7 @@ Item {
     property bool raised: false
     readonly property bool hasWallet: e !== null && e !== undefined && e.wallet !== null && e.wallet !== undefined && e.wallet !== ""
     readonly property bool outcome: raised && hasWallet && asked !== null && asked.wallet === e.wallet && asked.text !== ""
-    readonly property bool shown: dated || outcome
+    readonly property bool shown: embedded ? attention : (dated || outcome)
     readonly property string standing: dated ? e.state : "ok"
     // The wallet app has no such request: the renewal is made by hand there.
     readonly property bool manual: hasWallet && asked !== null && asked.wallet === e.wallet && asked.fallback === true
@@ -61,9 +66,9 @@ Item {
         id: bar
         anchors.left: parent.left
         anchors.right: parent.right
-        implicitHeight: grid.implicitHeight + 2 * Theme.spacing.medium
-        color: Theme.palette.surface
-        border.width: Theme.size.borderWidth
+        implicitHeight: grid.implicitHeight + (root.embedded ? 0 : 2 * Theme.spacing.medium)
+        color: root.embedded ? "transparent" : Theme.palette.surface
+        border.width: root.embedded ? 0 : Theme.size.borderWidth
         border.color: root.standing === "ok" ? Theme.palette.borderHairline : root.accent
 
         GridLayout {
@@ -71,8 +76,8 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: Theme.spacing.large
-            anchors.rightMargin: Theme.spacing.large
+            anchors.leftMargin: root.embedded ? 0 : Theme.spacing.large
+            anchors.rightMargin: root.embedded ? 0 : Theme.spacing.large
             columns: root.width >= 640 ? 2 : 1
             columnSpacing: Theme.spacing.large
             rowSpacing: Theme.spacing.small

@@ -110,7 +110,7 @@ Page {
     // The attestation program is not deployed or initialized: a state to set up, not an error.
     SetupCard {
         objectName: "attestationSetup"
-        visible: page.client.attestationSetup !== "" && !page.unset
+        visible: page.client.attestationSetup !== "" && page.client.attestationSetup !== "wallet_closed" && !page.unset
         client: page.client
         attestation: true
         code: page.client.attestationSetup
@@ -349,7 +349,7 @@ Page {
             "Pushing headers needs a stake: %1 move from your account %2 into the attestation. "
             + "It stands behind every header your node pushes: if one is proven forged, you lose it. "
             + "You can unstake later; withdrawing waits %3 and until none of your headers is still in its challenge window.")
-            .arg(S.lgo(page.fraud.stake)).arg(Z.short(page.account))
+            .arg(S.lgo(page.fraud.stake)).arg(page.client.nameOf(page.account))
             .arg(Z.duration(page.client.attestationMs(page.fraud.withdraw_delay)))
         leftActions: [
             LogosButton { text: qsTr("Cancel"); onClicked: confirmStake.close() }
@@ -373,7 +373,7 @@ Page {
             "Your stake of %1 stops backing new headers: your node can no longer push headers as %2. "
             + "%5 "
             + "You can withdraw after waiting %3, once none of them is in its challenge window (%4 now). To relay again you stake again.")
-            .arg(S.lgo(page.stake.amount)).arg(Z.short(page.account))
+            .arg(S.lgo(page.stake.amount)).arg(page.client.nameOf(page.account))
             .arg(Z.duration(page.client.attestationMs(page.fraud.withdraw_delay))).arg(page.stake.pending)
             .arg(page.client.answers.texts.unstake || "")
         leftActions: [

@@ -930,11 +930,61 @@ function changeText(change, names, market, metas) {
     }
 }
 
-// An account with its name, if the view knows one (no call names accounts).
+// ── Accounts, as the LEZ App shows them ────────────────────────────────
+//
+// An account is its base58 address, shortened to its first 6 and last 4 characters ("7VDm7Y…oain"),
+// and its name when it has one: the label the person gave it in the LEZ App, else "Account " and the
+// address's first 4 characters, the LEZ App's own default. The hex of an account id is internal and
+// never shown. `names` maps an account (hex) to its label.
+
+var BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+// The base58 of a 32-byte account id (hex), as the LEZ App shows it; "" for anything else.
+function address(account) {
+    var h = hex(account)
+    if (!/^[0-9a-f]{64}$/.test(h)) return ""
+    var digits = []  // base 58, least significant first
+    for (var i = 0; i < 64; i += 2) {
+        var carry = parseInt(h.substr(i, 2), 16)
+        for (var j = 0; j < digits.length; ++j) {
+            carry += digits[j] * 256
+            digits[j] = carry % 58
+            carry = Math.floor(carry / 58)
+        }
+        while (carry > 0) { digits.push(carry % 58); carry = Math.floor(carry / 58) }
+    }
+    var out = ""
+    for (var z = 0; z < 64 && h.substr(z, 2) === "00"; z += 2) out += "1"
+    for (var k = digits.length - 1; k >= 0; --k) out += BASE58.charAt(digits[k])
+    return out
+}
+
+// The first `head` and the last `tail` characters of a text, as the LEZ App's shortenMiddle: "7VDm7Y…oain".
+function middle(v, head, tail) {
+    var s = v || ""
+    return s.length <= head + tail + 1 ? s : s.slice(0, head) + "…" + s.slice(-tail)
+}
+
+// An account's address shortened the way the LEZ App does: 6 and 4 characters.
+function shortAddress(account) {
+    var a = address(account)
+    return a === "" ? short(account) : middle(a, 6, 4)
+}
+
+// The account's name: its label, else the LEZ App's default, "Account 7VDm".
+function accountName(account, names) {
+    var h = hex(account)
+    var label = names ? names[h] : ""
+    if (label) return label
+    var a = address(h)
+    return a === "" ? short(h) : "Account " + a.slice(0, 4)
+}
+
+// An account with its name and address, as the LEZ App's list: "Relayer · 7VDm7Y…oain".
 function nameOf(account, names) {
     var h = hex(account)
-    var n = names ? names[h] : ""
-    return n ? n + " · " + short(h) : short(h)
+    if (h === "") return ""
+    return accountName(h, names) + " · " + shortAddress(h)
 }
 
 // A program check (monero_attestation_module's program_check, zxmr_module's

@@ -65,21 +65,13 @@ Item {
         client: view.client
         role: view.section === 3 ? "oracle" : "relayer"
         purpose: view.section === 3 ? qsTr("It posts the testnet price feeds and keeps them fresh.") : qsTr("It pushes headers, holds the relayer stake and answers disputes.")
-    }
-
-    // When the node's access to the reserve wallet ends, on every page (named as the operator's).
-    ExpiryBanner {
-        id: expiry
-        objectName: "relayExpiry"
-        anchors.top: roleBar.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        client: view.client
-        named: true
+        // When the node's access to the reserve wallet ends, on every page (named as the operator's).
+        expiryName: "relayExpiry"
+        expiryNamed: true
     }
 
     StackLayout {
-        anchors.top: expiry.bottom
+        anchors.top: roleBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

@@ -103,7 +103,7 @@ Page {
 
     function vaultLine(v) {
         return qsTr("Vault %1 · %2 %3 issued · %4 waiting · pays within %5")
-            .arg(v.id).arg(Z.xmr(v.issued, 2)).arg(symbol).arg(pending(v)).arg(Z.duration(market.params.redemption_period))
+            .arg(v.id).arg(Z.xmr(v.issued, 2)).arg(symbol).arg(pending(v)).arg(Z.duration(market ? market.params.redemption_period : 0))
     }
 
     function pending(v) {
@@ -265,7 +265,7 @@ Page {
                     confirmText: qsTr("Burn and redeem")
                     detail: page.vault ? qsTr("This burns %1 %2 for good. %3 is then asked to pay %1 XMR to %4 within %5; if it doesn't, you can take its collateral instead.")
                                          .arg(Z.xmr(page.amountPico, 12)).arg(page.symbol).arg(page.client.nameOf(page.vault.operator))
-                                         .arg(shortAddress(addressField.text.trim())).arg(Z.duration(page.market.params.redemption_period)) : ""
+                                         .arg(shortAddress(addressField.text.trim())).arg(Z.duration(page.market ? page.market.params.redemption_period : 0)) : ""
                     reason: page.burnReason
                     onConfirmed: {
                         page.busy = true

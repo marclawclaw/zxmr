@@ -36,11 +36,19 @@ Item {
 
     // The demo fixture: each test gets its own copy, which it may change.
     // `headersCalls`: where zxmr_module's own answers to Relay · Headers' calls are (fixtures/headers_calls.json).
+    // Every role acts as `account` ("" for none), as a config whose `accounts` names them all.
+    function asAll(f, account) {
+        f.calls.get_config.account = account
+        f.calls.get_config.accounts = { curator: account, operator: account, oracle: account, user: account }
+    }
+
     function loadFixture() {
         const f = JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/demo.json")))
         // What the module answers to the curator's calls, made from these records (fixtures/curate_calls.json).
         f.curateCalls = JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/curate_calls.json")))
         f.headersCalls = String(Qt.resolvedUrl("fixtures/headers_calls.json"))
+        // What the backend answers to the top of a role's page (fixtures/setup_states.json, setup_logic_test's).
+        f.setupStates = String(Qt.resolvedUrl("fixtures/setup_states.json"))
         // What it answers to Relay · Headers' "Try the protocol" (fixtures/forge_calls.json, forge.rs's test).
         f.forgeCalls = JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/forge_calls.json")))
         return f
@@ -240,7 +248,13 @@ Item {
             // One call lists every record; then each market's token.
             // The attestation from monero_attestation_module, as it is
             // configured, then what zxmr_module verified.
-            compare(calls.slice(0, 7), ["get_config", "role_accounts", "state", "monero_attestation_module.get_config",
+            // The roles' accounts and the relayer's are read before the wait on LEZ (a locked wallet leaves them read).
+            tryVerify(() => calls.some(m => m.indexOf("lez_core.get_all_labels_for_account") === 0), 2000)
+            // The names the wallet gave the accounts are read once the load is done, apart from it.
+            const labelCalls = calls.filter(m => m.indexOf("lez_core.get_all_labels_for_account") === 0)
+            compare(labelCalls, ["lez_core.get_all_labels_for_account 2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0 false"])
+            calls.splice(0, calls.length, ...calls.filter(m => m.indexOf("lez_core.get_all_labels_for_account") !== 0))
+            compare(calls.slice(0, 7), ["get_config", "role_accounts", "monero_attestation_module.get_config", "state",
                                         "monero_attestation_module.attestation ", "verification", "records"])
             // The feeds (each collateral's price), then each market's token.
             compare(calls.slice(7, 12).sort(), ["oracle_status", "token 1 ", "token 5 ", "token 6 ", "token 8 "])
@@ -331,7 +345,7 @@ Item {
             verify(c.tokenOfMarket(5) !== null)
         }
 
-        function test_unconfigured_reads_nothing_more() {
+        function test_unconfigured_reads_only_the_accounts() {
             const f = top.loadFixture()
             f.calls.get_config = { network: "regtest", programId: "", account: "" }
             const c = createTemporaryObject(clientComponent, top, { fixture: f })
@@ -340,7 +354,8 @@ Item {
             c.refresh()
             tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
             verify(!c.configured)
-            compare(calls, ["get_config"])
+            // Only what the setup block needs (which account each role has, and the names the wallet gave them): no state, no records.
+            compare(calls.filter(m => m.indexOf("lez_core.") !== 0), ["get_config", "role_accounts", "monero_attestation_module.get_config"])
         }
 
         // The bridge not deployed or not initialized, or no wallet open, is a
@@ -459,7 +474,7 @@ Item {
             readonly property var allowed: [
                 "zxmr_module.get_config", "zxmr_module.role_accounts", "zxmr_module.state", "zxmr_module.records", "zxmr_module.token", "zxmr_module.collateral",
                 "zxmr_module.wallet_automation", "zxmr_module.verification", "zxmr_module.configure", "zxmr_module.submit", "zxmr_module.job_status", "zxmr_module.prove_deposit",
-                "zxmr_module.attestation_choice", "lez_core.list_accounts", "lez_core.get_balance",
+                "zxmr_module.attestation_choice", "lez_core.list_accounts", "lez_core.get_balance", "lez_core.get_all_labels_for_account",
                 "monero_attestation_module.get_config", "monero_attestation_module.attestation",
                 "monero_attestation_module.suspicious_headers", "monero_attestation_module.disputes",
                 "monero_attestation_module.configure", "monero_attestation_module.challenge", "monero_attestation_module.place",
@@ -488,11 +503,12 @@ Item {
                     v = (fixture.modules[module] || {})[method]
                 if (v && v.byArg !== undefined && v.answers) v = v.answers[[].concat(v.byArg).map(i => String(args[i])).join("|")]
                 if (method === "configure") v = null
-                // The roles, as the module reads a config with only the old account: each acts as it.
+                // The roles, as the module reads a config: the accounts it names, and none for a role it does not
+                // (the old single `account` is no role's).
                 if (method === "role_accounts" && v === undefined) {
-                    const a = (fixture.calls.get_config || {}).account || ""
+                    const named = (fixture.calls.get_config || {}).accounts || {}
                     v = {}
-                    for (const r of ["curator", "operator", "oracle", "user"]) v[r] = { account: a, source: a ? "shared" : "none" }
+                    for (const r of ["curator", "operator", "oracle", "user"]) v[r] = { account: named[r] || "", source: named[r] ? "chosen" : "none" }
                 }
                 if (v === undefined) return JSON.stringify({ ok: false, error: "not in the fixture" })
                 // A refusal, as the module answers one.
@@ -523,8 +539,8 @@ Item {
             compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
             compare(c.attestation.chain.tip.height, 3412086)
             const sent = relay.sent.map(s => s.module + "." + s.method)
-            compare(sent.slice(0, 5), ["zxmr_module.get_config", "zxmr_module.role_accounts", "zxmr_module.state",
-                                       "monero_attestation_module.get_config", "monero_attestation_module.attestation"])
+            compare(sent.slice(0, 5), ["zxmr_module.get_config", "zxmr_module.role_accounts", "monero_attestation_module.get_config",
+                                       "zxmr_module.state", "monero_attestation_module.attestation"])
             verify(sent.indexOf("zxmr_module.records") > 0)
             const token = relay.sent.find(s => s.method === "token" && s.args[0] === 1)
             compare(token.args, [1, ""])
@@ -959,7 +975,7 @@ Item {
             compare(findChild(findChild(card, "setupProgram"), "fieldValue").text, Z.short(f.calls.get_config.programId, 8))
             verify(findChild(card, "setupSettings").visible)
             verify(findChild(card, "setupDeploy").visible)
-            verify(!findChild(card, "setupRetry").visible)
+            verify(findChild(card, "setupRetry") === null)
             // The pages that need the bridge are empty, not failing.
             view.show("markets")
             const empty = findChild(view, "marketsEmpty")
@@ -980,84 +996,90 @@ Item {
             tryVerify(() => !card.visible, 2000)
         }
 
-        // The wallet is locked: the card points to the LEZ App, where the person unlocks it.
-        // zXMR never asks for the wallet's password.
-        function locked(fixtureChanges) {
+        // The wallet is locked: the page's setup block points to the LEZ App, where the person unlocks it, as its
+        // first step, before any account is chosen. zXMR never asks for the wallet's password.
+        readonly property string lockedError: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet unlocked and synced?"
+
+        function locked(fixtureChanges, tweak) {
             const f = top.loadFixture()
-            f.calls.state = { error: "wallet_closed: LEZ gave no account at ab: is the LEZ wallet unlocked and synced?" }
+            f.calls.state = { error: lockedError }
             Object.assign(f, fixtureChanges || {})
+            if (tweak) tweak(f)
             const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
             const calls = []
             view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
-            const card = findChild(view, "setupNotice")
-            tryVerify(() => card.visible, 2000)
-            return { view: view, card: card, calls: calls }
+            const bar = barShown(view, "user")
+            tryVerify(() => bar.step === "unlock", 2000)
+            return { view: view, bar: bar, card: bar, calls: calls }
         }
 
         function test_no_wallet_open_asks_to_open_it_not_an_error() {
-            const { view, card } = locked()
+            const { view, bar } = locked()
             verify(!findChild(view, "errorNotice").visible)
-            compare(card.title, "Your LEZ wallet is locked")
-            compare(findChild(card, "setupMessage").text, "Your LEZ wallet is locked. Unlock it in the LEZ App: zXMR reads LEZ through it.")
-            verify(!findChild(card, "setupSettings").visible)
-            verify(!findChild(card, "setupDeploy").visible)
+            // Not the program card: nothing of LEZ can be read, so whether a program is there is not known.
+            verify(!findChild(view, "setupNotice").visible)
+            compare(findChild(bar, "setupTitle").text, "Unlock your LEZ wallet")
+            compare(findChild(bar, "setupMessage").text, "Open the LEZ App and unlock the wallet there: zXMR reads LEZ through it. The depositor's account is kept and is used once it is.")
+            verify(findChild(bar, "roleLocked").visible)
             // Check again reads once more, with the wallet open now.
-            const retry = findChild(card, "setupRetry")
+            const retry = findChild(bar, "setupSecondary")
             verify(retry.visible)
             compare(retry.text, "Check again")
             view.client.fixture.calls.state = top.loadFixture().calls.state
-            mouseClick(retry)
+            retry.clicked()
             tryVerify(() => view.client.head !== null, 5000)
-            tryVerify(() => !card.visible, 2000)
+            tryVerify(() => bar.step === "ready", 2000)
+            verify(!findChild(bar, "setupStep").visible)
+            verify(!findChild(bar, "roleLocked").visible)
         }
 
-        function test_locked_card_has_no_password_and_opens_the_lez_wallet_app() {
-            const { view, card, calls } = locked()
+        function test_locked_block_has_no_password_and_opens_the_lez_wallet_app() {
+            const { view, bar, calls } = locked()
             // No password field, no Unlock: the wallet is unlocked in its own app.
-            verify(findChild(card, "setupPassword") === null)
-            verify(findChild(card, "setupUnlock") === null)
-            const open = findChild(card, "setupOpenLez")
+            verify(findChild(bar, "setupPassword") === null)
+            verify(findChild(bar, "setupUnlock") === null)
+            const open = findChild(bar, "setupPrimary")
             verify(open.visible)
             compare(open.text, "Open LEZ App")
-            verify(open.enabled)
-            verify(findChild(card, "setupOpenError") !== null && !findChild(card, "setupOpenError").visible)
-            mouseClick(open)
+            verify(open.possible)
+            verify(findChild(bar, "setupOpenError") !== null && !findChild(bar, "setupOpenError").visible)
+            open.clicked()
             compare(calls.filter(c => c.m === "zxmr_ui.openLezWallet").length, 1)
             // The request is out: the button says so until Basecamp answers.
-            compare(open.text, "Opening…")
-            verify(!open.enabled)
+            tryVerify(() => open.text === "Opening…" && !open.possible, 2000)
+            compare(open.reason, "Opening the LEZ App…")
             view.client.backend.openLezJson = JSON.stringify({ state: "ok", error: "" })
-            compare(open.text, "Open LEZ App")
-            verify(!findChild(card, "setupOpenError").visible)
+            tryVerify(() => open.text === "Open LEZ App" && open.possible, 2000)
+            verify(!findChild(bar, "setupOpenError").visible)
         }
 
-        function test_locked_card_says_when_basecamp_did_not_open_the_app() {
-            const { view, card } = locked()
+        function test_locked_block_says_when_basecamp_did_not_open_the_app() {
+            const { view, bar } = locked()
             view.client.backend.openLezJson = JSON.stringify({ state: "failed", error: "Basecamp did not answer in time. Open LEZ App in the sidebar." })
-            const why = findChild(card, "setupOpenError")
+            const why = findChild(bar, "setupOpenError")
             verify(why.visible)
             compare(why.text, "Basecamp did not answer in time. Open LEZ App in the sidebar.")
             // Try again is possible.
-            verify(findChild(card, "setupOpenLez").enabled)
+            verify(findChild(bar, "setupPrimary").possible)
         }
 
-        function test_locked_card_notices_the_wallet_was_unlocked() {
-            const { view, card, calls } = locked()
-            // The card has the backend watch the wallet while it shows.
+        function test_locked_block_notices_the_wallet_was_unlocked() {
+            const { view, bar, calls } = locked()
+            // The block has the backend watch the wallet while it asks to unlock.
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.watchLezWallet" && c.a[0] === true), 1000)
-            // The state's answer now: the wallet is open. The backend says so; the card reads LEZ again.
+            // The state's answer now: the wallet is open. The backend says so; the client reads LEZ again.
             view.client.fixture.calls.state = top.loadFixture().calls.state
             view.client.backend.lezWalletOpen = true
             tryVerify(() => view.client.head !== null, 5000)
-            tryVerify(() => !card.visible, 2000)
-            // And the watch stops with the card.
+            tryVerify(() => bar.step === "ready", 2000)
+            // And the watch stops with the step.
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.watchLezWallet" && c.a[0] === false), 1000)
         }
 
-        function test_locked_card_says_what_is_read() {
-            const { view, card } = locked()
-            const line = findChild(card, "setupReading")
+        function test_locked_block_says_what_is_read() {
+            const { view, bar } = locked()
+            const line = findChild(bar, "setupReading")
             verify(!line.visible)
             const states = [
                 { text: "Reading the bridge program on LEZ…", state: "reading" },
@@ -1069,10 +1091,10 @@ Item {
                 view.client.backend.readingJson = JSON.stringify(st)
                 verify(line.visible)
                 compare(line.text, st.text)
-                // One line, on the card: the page's strip gives way to it.
+                // One line, in the block: the page's strip gives way to it.
                 verify(!findChild(view, "readingLine").visible)
             }
-            // A failure is the banner's to say: the card shows only what is being read.
+            // A failure is the banner's to say: the block shows only what is being read.
             view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "LEZ did not answer: the bridge program on LEZ was not read (waited 60 s)" })
             verify(!line.visible)
             view.client.backend.readingJson = JSON.stringify({ state: "idle", text: "" })
@@ -1202,7 +1224,7 @@ Item {
             for (const width of [1280, 700, 390]) {
                 for (const persona of [null, "operate", "curate", "feed"]) {
                     const fx = JSON.parse(JSON.stringify(f))
-                    if (persona) fx.calls.get_config.account = fx.personas[persona]
+                    if (persona) top.asAll(fx, fx.personas[persona])
                     const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: width, height: 1000 })
                     tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
                     compare(view.sideShown, width === 1280)
@@ -1246,16 +1268,19 @@ Item {
             return JSON.stringify({ role: role, state: "choosing",
                                     request: { schema: "lez.accounts.v1", chain: "lez:regtest", kinds: ["public"], count: "one" },
                                     accounts: accounts || [
-                                        { ref: "lez:regtest:2744", kind: "public", label: "Account 2744…b2e0" },
-                                        { ref: "lez:regtest:97df", kind: "public", label: "Account 97df…a77f" } ] })
+                                        { ref: "lez:regtest:" + b58a, kind: "public", label: "Account 3eHk" },
+                                        { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" } ] })
         }
 
         function picked(role, account) {
-            return JSON.stringify({ role: role, state: "ok", account: account, ref: "lez:regtest:97df", error: "" })
+            return JSON.stringify({ role: role, state: "ok", account: account, ref: "lez:regtest:" + b58b, error: "" })
         }
 
         readonly property string acct0: "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0"
         readonly property string acct1: "97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f"
+        // The same accounts as the LEZ App shows them: base58.
+        readonly property string b58a: "3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV"
+        readonly property string b58b: "BDrX4t5P8ugz6x3e47B67hhVhMYpqucsqZKJdMtuHKUz"
 
         // Every role shows the account it acts as, and the sidebar and the switcher choose none.
         function test_every_role_shows_its_own_account_bar() {
@@ -1267,9 +1292,9 @@ Item {
             for (const role of ["user", "operator", "curator", "relayer"]) {
                 const bar = barOf(view, role)
                 verify(bar, role)
-                // A config with one account: every role acts as it, and says so.
+                // A config that names one account for every role: each acts as it, and says so.
                 compare(bar.account, acct0, role)
-                compare(bar.source, role === "relayer" ? "chosen" : "shared", role)
+                compare(bar.source, "chosen", role)
                 compare(findChild(bar, "selectAccount").text, "Change")
             }
             // The oracle is under Relay, with an account of its own.
@@ -1296,12 +1321,14 @@ Item {
             verify(inOverlay("selectAsking").visible)
             view.client.backend.accountSelectJson = offered("curator")
             tryVerify(() => bar.dialog.list.count === 2, 2000)
-            compare(bar.dialog.list.itemAt(0).text, "Account 2744…b2e0  ·  2744")
+            // By the name the wallet gave it, else the LEZ App's default, and the address shortened as the LEZ App does.
+            compare(bar.dialog.list.itemAt(0).text, "Account 3eHk  ·  3eHkM3…11jV")
+            compare(bar.dialog.list.itemAt(1).text, "Curator  ·  BDrX4t…HKUz")
             // Nothing is preselected: no change has been asked or made.
             verify(!calls.some(c => c.m === "account_change" || c.m === "choose_account"))
             bar.dialog.list.itemAt(1).clicked()
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.pickAccount"), 2000)
-            compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:97df"])
+            compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
             view.client.backend.accountSelectJson = picked("curator", acct1)
             tryVerify(() => calls.some(c => c.m === "choose_account"), 2000)
             compare(calls.find(c => c.m === "account_change").a, ["curator", acct1])
@@ -1312,7 +1339,7 @@ Item {
             // Only the curator's: the other roles still act as the old account.
             compare(view.client.curatorAccount, acct1)
             for (const role of ["operator", "oracle", "user"]) compare(view.client.roleAccount(role), acct0, role)
-            compare(view.client.roleSource("operator"), "shared")
+            compare(view.client.roleSource("operator"), "chosen")
         }
 
         // Each role's choice reaches what that role reads: its own records, and the request the module is asked with.
@@ -1322,7 +1349,7 @@ Item {
                 curator: { account: f.personas.curate, source: "chosen" },
                 operator: { account: f.personas.operate, source: "chosen" },
                 oracle: { account: f.personas.feed, source: "chosen" },
-                user: { account: acct0, source: "shared" } }
+                user: { account: acct0, source: "chosen" } }
             const view = loaded(f)
             const c = view.client
             compare(c.curatorAccount, f.personas.curate)
@@ -1348,7 +1375,7 @@ Item {
         // with the reason, and the bar offers the choice.
         function test_a_role_never_chosen_has_no_account_and_its_actions_wait() {
             const f = top.loadFixture()
-            f.calls.get_config.account = "0".repeat(64)
+            top.asAll(f, "0".repeat(64))
             const view = loaded(f)
             const c = view.client
             compare(c.configured, true)
@@ -1358,8 +1385,8 @@ Item {
                 if (role !== "oracle") compare(barOf(view, role).account, "", role)
             }
             compare(findChild(barOf(view, "operator"), "selectAccount").text, "Select account")
-            compare(findChild(barOf(view, "operator"), "roleAccount").text, "no account chosen")
-            verify(findChild(barOf(view, "operator"), "roleNote").text.indexOf("greyed until you select an account") > 0)
+            compare(findChild(barOf(view, "operator"), "roleAccount").text, "Operator account: none selected")
+            verify(findChild(barOf(view, "operator"), "setupMessage").text.indexOf("greyed until you select an account") > 0)
             // Curate: opening a market is greyed with the reason; nothing is curated.
             view.show("curate")
             const page = findChild(view, "curateDashboardPage")
@@ -1380,10 +1407,246 @@ Item {
             verify(oracle.postReason({}).indexOf("Select the oracle's account first") === 0, oracle.postReason({}))
         }
 
+        // ── The setup block, state by state (the backend's decision: tests/backend/setup_logic_test.cpp) ──
+
+        // A role's page is made when it is first shown: show it, then find its block.
+        function barShown(view, role) {
+            view.show({ curator: "curate", operator: "operate", oracle: "oracle", user: "use", relayer: "relay" }[role])
+            return barOf(view, role)
+        }
+        // The fixture's own name for the first account ("you"): taken away, the LEZ App's default shows.
+        function unnamed(f) { delete f.extras.names[acct0]; return f }
+        function lineOf(bar) { return findChild(bar, "roleAccount").text }
+        function stepOf(bar) { return findChild(bar, "setupStep") }
+
+        // The LEZ wallet locked, the account remembered: it is shown, not "none selected", and the block says it is
+        // used once the wallet is unlocked. Unlocking is the one step; selecting waits.
+        function test_locked_with_a_remembered_account_shows_it() {
+            const { view, bar } = locked(null, unnamed)
+            for (const role of ["curator", "operator", "oracle", "user", "relayer"]) {
+                const b = barShown(view, role)
+                tryVerify(() => b.step === "unlock", 2000, role)
+                const line = lineOf(b)
+                verify(line.indexOf("none selected") < 0 && line.indexOf("can't tell") < 0, role + ": " + line)
+                verify(line.indexOf("3eHkM3…11jV") > 0, line)
+                compare(findChild(b, "roleLocked").text, "LEZ wallet locked")
+                compare(findChild(b, "selectAccount").text, "Change")
+            }
+            compare(lineOf(bar), "Depositor account: Account 3eHk · 3eHkM3…11jV")
+            verify(findChild(bar, "setupMessage").text.indexOf("account is kept") > 0)
+            // Nothing says "not chosen", and Change is greyed with the reason: the wallet is what lists accounts.
+            verify(findChild(bar, "selectAccount").reason.indexOf("Unlock your LEZ wallet") === 0)
+            // Never the hex.
+            verify(!/[0-9a-f]{12}/.test(lineOf(bar)))
+        }
+
+        // Locked and nothing chosen: said as it is, and still the unlock first.
+        function test_locked_with_no_account_says_none_selected_and_unlocks_first() {
+            const { view, bar } = locked(null, f => top.asAll(unnamed(f), ""))
+            compare(bar.step, "unlock")
+            compare(lineOf(bar), "Depositor account: none selected")
+            verify(findChild(bar, "setupMessage").text.indexOf("Then select the depositor's account.") > 0)
+            compare(findChild(bar, "setupPrimary").text, "Open LEZ App")
+            verify(!findChild(bar, "roleHot").visible)
+            // Unlocked: the next step is the account.
+            view.client.fixture.calls.state = top.loadFixture().calls.state
+            findChild(bar, "setupSecondary").clicked()
+            tryVerify(() => bar.step === "select", 5000)
+            compare(findChild(bar, "setupTitle").text, "Select the depositor's account")
+            compare(findChild(bar, "selectAccount").text, "Select account")
+            verify(findChild(bar, "selectAccount").primary)
+            verify(!findChild(bar, "roleLocked").visible)
+        }
+
+        // The roles' accounts could not be read: said so, never "none selected" nor an account.
+        function test_unreadable_roles_say_they_cannot_tell() {
+            const f = top.loadFixture()
+            f.calls.role_accounts = { error: "zxmr_module did not answer (timeout)" }
+            unnamed(f)
+            const view = loaded(f)
+            const bar = barOf(view, "user")
+            tryVerify(() => bar.step === "unreadable", 2000)
+            compare(lineOf(bar), "Depositor account: can't tell")
+            compare(findChild(bar, "setupTitle").text, "Can't tell which account the depositor uses")
+            compare(findChild(bar, "setupPrimary").text, "Check again")
+            tryVerify(() => findChild(bar, "setupPrimary").possible, 2000)
+            compare(view.client.roleAccount("user"), "")
+            // Check again reads once more, and the account is there.
+            delete view.client.fixture.calls.role_accounts
+            findChild(bar, "setupPrimary").clicked()
+            tryVerify(() => bar.step === "ready", 5000)
+            compare(lineOf(bar), "Depositor account: Account 3eHk · 3eHkM3…11jV")
+        }
+
+        // The relayer's account is the attestation module's: when it cannot be read, Relay says so.
+        function test_the_relayers_account_unread_says_it_cannot_tell() {
+            const f = top.loadFixture()
+            f.modules.monero_attestation_module.get_config = { error: "monero_attestation_module did not answer" }
+            const view = loaded(f)
+            const bar = barShown(view, "relayer")
+            tryVerify(() => bar.step === "unreadable", 2000)
+            compare(lineOf(bar), "Relayer account: can't tell")
+            // The other roles are the bridge's own and stay known.
+            compare(barShown(view, "user").step, "ready")
+        }
+
+        // Reading, before anything is known: neither "none" nor an account.
+        function test_before_the_first_read_the_block_says_reading() {
+            const f = top.loadFixture()
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            const bar = barOf(view, "user")
+            verify(bar.step === "reading" || bar.step === "ready")
+            if (bar.step === "reading") {
+                compare(lineOf(bar), "Depositor account: reading…")
+                verify(findChild(bar, "selectAccount").reason !== "")
+            }
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            tryVerify(() => bar.step === "ready", 2000)
+        }
+
+        // What each state asks of the backend, and what the block draws from the answer: one step, one primary button.
+        function test_the_block_shows_the_first_step_that_is_not_done() {
+            const f = top.loadFixture()
+            top.asAll(f, "")
+            const view = loaded(f)
+            const bar = barShown(view, "curator")
+            tryVerify(() => bar.step === "select", 2000)
+            verify(stepOf(bar).visible)
+            compare(findChild(bar, "setupTitle").text, "Select the curator's account")
+            verify(!findChild(bar, "setupPrimary").visible)
+            verify(!findChild(bar, "setupSecondary").visible)
+            verify(findChild(bar, "selectAccount").primary)
+            // Choosing for one role asks nothing of the others, and a role with an account has no step.
+            const facts = view.client.setupFacts("curator", {})
+            compare(facts.choice, "none")
+            compare(facts.wallet, "open")
+            compare(view.client.setupFacts("relayer", {}).choice, "chosen")
+            compare(barShown(view, "relayer").step, "ready")
+            verify(!stepOf(barShown(view, "relayer")).visible)
+        }
+
+        // Selecting is greyed, with why, while another account is being chosen.
+        function test_selecting_waits_while_another_account_is_chosen() {
+            const view = loaded(top.loadFixture())
+            const bar = barShown(view, "curator")
+            const other = barShown(view, "operator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened, 2000)
+            tryVerify(() => !other.selectButton.possible, 2000)
+            compare(other.selectButton.reason, "An account is being chosen.")
+            inOverlay("selectClose").clicked()
+            tryVerify(() => other.selectButton.possible, 2000)
+        }
+
+        // The block is the same size whatever it says: the quiet line, and a step only when there is one (no jump on a re-read).
+        function test_the_block_does_not_move_on_a_re_read() {
+            const view = loaded(top.loadFixture())
+            const bar = barOf(view, "user")
+            const before = [bar.width, bar.height]
+            for (let n = 0; n < 3; ++n) {
+                view.client.refresh()
+                for (let i = 0; i < 20; ++i) { compare([bar.width, bar.height], before); wait(5) }
+            }
+            tryVerify(() => !view.client.loading, 3000)
+            compare([bar.width, bar.height], before)
+        }
+
+        // A config with only the old `account` gives every role none: nothing is preselected, nothing acts as it.
+        function test_a_config_with_only_account_gives_every_role_none() {
+            const f = top.loadFixture()
+            delete f.calls.get_config.accounts
+            f.calls.get_config.account = acct0
+            f.modules.monero_attestation_module.get_config.account = ""
+            const view = loaded(f)
+            for (const role of ["curator", "operator", "oracle", "user", "relayer"]) {
+                const b = barShown(view, role)
+                compare(b.account, "", role)
+                tryVerify(() => b.step === "select", 2000, role)
+                compare(lineOf(b), (role === "user" ? "Depositor" : role.charAt(0).toUpperCase() + role.slice(1)) + " account: none selected", role)
+            }
+            for (const role of ["curator", "operator", "oracle", "user"]) compare(view.client.roleSource(role), "none", role)
+        }
+
+        // "Used as a hot wallet" only where the node signs by itself, whatever the page: the operator's duties
+        // (access to the reserve wallet in force), the oracle's feeds kept fresh, the relayer's pushes and defence.
+        // The curator and the depositor sign only when asked, and never carry it.
+        function test_the_hot_wallet_is_said_only_where_the_node_signs_alone() {
+            const f = top.loadFixture()
+            const view = loaded(f)
+            // A page's block exists while the page is shown.
+            const hot = role => barShown(view, role).hot
+            tryVerify(() => hot("operator") === true, 2000)
+            tryVerify(() => hot("oracle") === true, 2000)
+            tryVerify(() => hot("curator") === false, 2000)
+            tryVerify(() => hot("user") === false, 2000)
+            // The relayer: its automatic pushes, or its defence.
+            tryVerify(() => hot("relayer") === false, 2000)
+            const settings = (v, extra) => { view.client.attestationConfig = Object.assign({}, view.client.attestationConfig, extra) }
+            settings(view, { autoRelay: true })
+            tryVerify(() => hot("relayer") === true, 2000)
+            settings(view, { autoRelay: false, autoDefend: true })
+            tryVerify(() => hot("relayer") === true, 2000)
+            settings(view, { autoDefend: false })
+            tryVerify(() => hot("relayer") === false, 2000)
+            // Said on the page, next to the account, in the same words for every role.
+            const word = findChild(barShown(view, "operator"), "roleHot")
+            tryVerify(() => word.visible, 2000)
+            compare(word.text, "used as a hot wallet")
+            verify(!findChild(barShown(view, "user"), "roleHot").visible)
+        }
+
+        // Accounts are said as the LEZ App says them: the name it was given there, else "Account <first 4 of base58>",
+        // the address in base58 cut first 6 … last 4; the hex is never on screen.
+        function test_accounts_are_said_as_the_lez_app_says_them() {
+            compare(Z.address(acct0), b58a)
+            compare(Z.address(acct1), b58b)
+            compare(Z.address("not an account"), "")
+            compare(Z.shortAddress(acct0), "3eHkM3…11jV")
+            compare(Z.accountName(acct0, {}), "Account 3eHk")
+            compare(Z.accountName(acct1, {}), "Account BDrX")
+            compare(Z.accountName(acct0, { [acct0]: "Relayer" }), "Relayer")
+            compare(Z.nameOf(acct0, {}), "Account 3eHk · 3eHkM3…11jV")
+            compare(Z.nameOf(acct0, { [acct0]: "Relayer" }), "Relayer · 3eHkM3…11jV")
+            compare(Z.nameOf("", {}), "")
+            compare(Z.middle("abcdefghijklmnop", 6, 4), "abcdef…mnop")
+            compare(Z.middle("abcdefghij", 6, 4), "abcdefghij")
+        }
+
+        // The name the person gave the account in the LEZ App is read from LEZ (lez_core), once the wallet is open,
+        // and shown by the role's line and every list; before it is read, and while the wallet is locked, the default.
+        function test_the_name_from_the_lez_wallet_is_shown() {
+            const f = top.loadFixture()
+            f.modules.lez_core.get_all_labels_for_account = { byArg: 0, answers: { [acct0]: ["Relayer", "hot"], [acct1]: [] } }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            const seen = []
+            view.client.calling.connect((m, a) => seen.push(m + " " + a.join(" ")))
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            view.client.refresh()
+            wait(300)
+            const bar = barOf(view, "user")
+            tryVerify(() => view.client.accountLabels[acct0] !== undefined, 3000, JSON.stringify(view.client.accountLabels) + seen.filter(m => m.indexOf("lez_core") >= 0 || m.indexOf("role_acc") >= 0).join("|"))
+            tryVerify(() => lineOf(bar) === "Depositor account: Relayer, hot · 3eHkM3…11jV", 3000, lineOf(bar))
+            compare(view.client.nameOf(acct0), "Relayer, hot · 3eHkM3…11jV")
+            compare(view.client.nameOf(acct1), "ember.lez · BDrX4t…HKUz")
+        }
+
+        // A name that was read stays while the wallet is locked: the line does not fall back to the default.
+        function test_a_name_read_before_the_wallet_locked_is_kept() {
+            const f = top.loadFixture()
+            f.modules.lez_core.get_all_labels_for_account = { byArg: 0, answers: { [acct0]: ["Relayer"] } }
+            const view = loaded(f)
+            const bar = barOf(view, "user")
+            tryVerify(() => lineOf(bar) === "Depositor account: Relayer · 3eHkM3…11jV", 3000)
+            view.client.fixture.calls.state = { error: lockedError }
+            view.client.refresh()
+            tryVerify(() => bar.step === "unlock", 5000)
+            compare(lineOf(bar), "Depositor account: Relayer · 3eHkM3…11jV")
+        }
+
         // A change the module refuses (a relayer with a stake, say) says why and changes nothing.
         function test_a_refused_change_says_why() {
             const f = top.loadFixture()
-            const why = "2744…b2e0 has a stake on the attestation: withdraw it first (Relay · Stakes: Unstake, wait, Withdraw). A stake belongs to the account that made it."
+            const why = "3eHkM3…11jV has a stake on the attestation: withdraw it first (Relay · Stakes: Unstake, wait, Withdraw). A stake belongs to the account that made it."
             f.calls.account_change = { relayer: { ok: false, refusal: why } }
             const view = loaded(f)
             const calls = []
@@ -1411,7 +1674,7 @@ Item {
         // A change that leaves something behind says what, and waits for the person.
         function test_a_change_that_leaves_something_behind_waits_for_the_person() {
             const f = top.loadFixture()
-            const warn = "2 markets are curated by 2744…b2e0: they stay with 2744…b2e0, and only 2744…b2e0 can change them."
+            const warn = "2 markets are curated by 3eHkM3…11jV: they stay with 3eHkM3…11jV, and only 3eHkM3…11jV can change them."
             f.calls.account_change = { curator: { warnings: [warn] } }
             const view = loaded(f)
             const calls = []
@@ -1489,7 +1752,7 @@ Item {
         // and each role selects its own afterwards.
         function test_settings_save_before_an_account() {
             const f = top.loadFixture()
-            f.calls.get_config.account = ""
+            top.asAll(f, "")
             f.calls.get_config.programId = ""
             const view = loaded(f, 1280)
             compare(view.client.configured, false)
@@ -1800,7 +2063,7 @@ Item {
             // A forged claim beside ours: the forged one shows, and its relayer.
             compare(at(3412088).state, "false")
             compare(at(3412088).stateText, "False header: challenge it")
-            compare(at(3412088).relayer, "pushed by " + Z.short("6363636363636363636363636363636363636363636363636363636363636363"))
+            compare(at(3412088).relayer, "pushed by " + Z.shortAddress("6363636363636363636363636363636363636363636363636363636363636363"))
             verify(!at(3412088).ours)
             compare(at(3412088).claim, "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6")
             compare(at(3412087).attested, "in dispute")
@@ -1871,7 +2134,7 @@ Item {
             tryVerify(() => allNamed(table, "relayerText").length >= 3, 2000)
             const texts = allNamed(table, "relayerText").map(t => t.text)
             verify(texts.indexOf("you") >= 0, texts.join(","))
-            verify(texts.indexOf(Z.short("6363636363636363636363636363636363636363636363636363636363636363")) >= 0, texts.join(","))
+            verify(texts.indexOf(Z.shortAddress("6363636363636363636363636363636363636363636363636363636363636363")) >= 0, texts.join(","))
             // A copy button beside each address that is somebody's; none beside a dash.
             compare(allNamed(table, "relayerCopy").length, allNamed(table, "relayerText").length)
         }
@@ -2616,7 +2879,7 @@ Item {
             tryVerify(() => detail.visible, 1000)
             for (const part of ["Push a false header?", "Monero block 3,412,087", "false on purpose",
                                 "not by your relayer account", "your own stake is never at risk",
-                                "Your account 2744…b2e0 pays the throwaway account 5.20 LGO",
+                                "Your account 3eHkM3…11jV pays the throwaway account 5.20 LGO",
                                 "stake of 3.20 LGO and 2.00 LGO for fees", "You do not get it back",
                                 "the challenger takes 50% of it"])
                 verify(detail.text.indexOf(part) >= 0, part + " in: " + detail.text)
@@ -2631,11 +2894,11 @@ Item {
             tryVerify(() => findChild(view, "forgeResult").visible, 2000)
             compare(calls.filter(m => m === "forge_header").length, 1)
             compare(findChild(view, "forgeDone").text,
-                    "Pushed a false header for height 3,412,087 from the throwaway account 9d9d…9d9d, paid 5.20 LGO from your account. "
+                    "Pushed a false header for height 3,412,087 from the throwaway account BcGQUH…JJdz, paid 5.20 LGO from your account. "
                     + "Your node's watcher flags it once it has checked it; then challenge it in Disputes within 1 h.")
             compare(findChild(view, "forgeHeight").value, "3,412,087")
-            compare(findChild(view, "forgeForger").copyValue, "9d".repeat(32))
-            verify(findChild(view, "forgeForger").value.indexOf("9d9d9d9d") === 0)
+            compare(findChild(view, "forgeForger").copyValue, Z.address("9d".repeat(32)))
+            compare(findChild(view, "forgeForger").value, "Account BcGQ · BcGQUH…JJdz")
             verify(!view.client.forging)
             // Disputes is one link away, where the watcher lists it once it has checked it.
             compare(findChild(view, "relayView").section, 1)
@@ -2646,7 +2909,7 @@ Item {
         // A push the module refuses or that fails says why, and shows no result.
         function test_false_header_failure_is_said() {
             const f = fraudFixture()
-            f.forgeError = "paying the throwaway account 9d9d…9d9d: lez_core: not sent: insufficient funds"
+            f.forgeError = "paying the throwaway account BcGQUH…JJdz: lez_core: not sent: insufficient funds"
             const view = loaded(f)
             view.show("headers")
             tryVerify(() => findChild(view, "forgeCard").visible, 2000)
@@ -2663,7 +2926,7 @@ Item {
         // so the same words are not said twice.
         function test_false_header_shows_the_jobs_words_while_pushing() {
             const f = fraudFixture()
-            const staking = "Pushing a false header: paying the throwaway account 9d9d…9d9d, then staking it (24 s)"
+            const staking = "Pushing a false header: paying the throwaway account BcGQUH…JJdz, then staking it (24 s)"
             f.calls.jobs = { forge_header: [{ state: "running", text: staking }] }
             const view = loaded(f)
             view.client.jobPollMs = 5
@@ -2830,7 +3093,7 @@ Item {
             tryVerify(() => dialog.opened, 2000)
             compare(dialog.title, "Respond to this dispute?")
             verify(dialog.message.indexOf("Your header for block 3,412,087 was challenged") === 0, dialog.message)
-            verify(dialog.message.indexOf("one LEZ transaction from your account " + Z.short(answerAccount)) >= 0, dialog.message)
+            verify(dialog.message.indexOf("one LEZ transaction from your account " + Z.shortAddress(answerAccount)) >= 0, dialog.message)
             verify(dialog.message.indexOf("before " + until) >= 0 && dialog.message.indexOf("your stake is slashed") >= 0, dialog.message)
             compare(calls.filter(c => c[0] === "monero_attestation_module.respond").length, 0, "nothing is sent before the person confirms")
             dialog.rightActions[0].clicked()
@@ -2921,7 +3184,7 @@ Item {
             tryVerify(() => view.client.answers.mode === "on", 2000)
             verify(!findChild(view, "stakesAttentionCard").visible)
             verify(findChild(view, "stakesAnswerSwitch").checked)
-            verify(findChild(view, "stakesAnswerLine").text.indexOf("On. Your account " + Z.short(answerAccount) + " signs each move") === 0)
+            verify(findChild(view, "stakesAnswerLine").text.indexOf("On. Your account " + Z.shortAddress(answerAccount) + " signs each move") === 0)
         }
 
         // The switch: off by default, turning it on asks first, off needs no question.
@@ -2940,7 +3203,7 @@ Item {
             tryVerify(() => dialog.opened, 2000)
             verify(dialog.message.indexOf("hot wallet") >= 0, dialog.message)
             verify(dialog.message.indexOf("with no question asked") >= 0, dialog.message)
-            verify(dialog.message.indexOf("from your account " + Z.short(answerAccount)) >= 0, dialog.message)
+            verify(dialog.message.indexOf("from your account " + Z.shortAddress(answerAccount)) >= 0, dialog.message)
             compare(calls.filter(c => c[0] === "monero_attestation_module.set_auto_defend").length, 0, "nothing changes before the person confirms")
             dialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.set_auto_defend"), 2000)
@@ -3008,7 +3271,7 @@ Item {
         // quarry.lez, 4 XMR in another token that is also called USDL, posted by harbor.lez.
         function oracleView(persona) {
             const f = top.loadFixture()
-            if (persona) f.calls.get_config.account = f.personas[persona]
+            if (persona) top.asAll(f, f.personas[persona])
             const view = loaded(f)
             view.show("oracle")
             return view
@@ -3111,7 +3374,7 @@ Item {
             compare(page.pairName(f[0]), "XMR / USDL")
             compare(page.pairName(f[1]), "XMR / LGO (native)")
             compare(page.posterText(f[0]), "You")
-            compare(page.posterText(f[3]), "quarry.lez · 1159…7bc9")
+            compare(page.posterText(f[3]), "quarry.lez · 2AisVx…QxJU")
             compare(page.usedText(f[0]), "Markets 1, 5")
             compare(page.usedText(f[1]), "Markets 1, 6")
             compare(page.usedText(f[2]), "Market 8")
@@ -3123,7 +3386,7 @@ Item {
         // Past the age the markets allow a feed is stale, and says deposits are refused.
         function test_oracle_stale_feed() {
             const f = top.loadFixture()
-            f.calls.get_config.account = f.personas.feed
+            top.asAll(f, f.personas.feed)
             const feed = f.calls.oracle_status.feeds[0]
             feed.state = "stale"
             feed.ageMs = 3 * 3600000
@@ -3201,7 +3464,7 @@ Item {
         // On a phone the feeds are cards, not a table with columns that do not fit.
         function test_oracle_on_a_phone() {
             const f = top.loadFixture()
-            f.calls.get_config.account = f.personas.feed
+            top.asAll(f, f.personas.feed)
             const view = loaded(f, 390)
             view.show("oracle")
             const page = findChild(view, "oraclePage")
@@ -3255,7 +3518,7 @@ Item {
         // A refused post stays in the dialog, with the module's reason.
         function test_oracle_post_refused() {
             const f = top.loadFixture()
-            f.calls.get_config.account = f.personas.feed
+            top.asAll(f, f.personas.feed)
             f.calls.feed_post = { error: "refused: Unauthorized" }
             const view = loaded(f)
             view.show("oracle")
@@ -3273,7 +3536,7 @@ Item {
         // What the node's own last post of a feed failed with, in the module's words.
         function test_oracle_says_what_a_feed_post_failed_with() {
             const f = top.loadFixture()
-            f.calls.get_config.account = f.personas.feed
+            top.asAll(f, f.personas.feed)
             f.calls.oracle_status.feeds[0].error = { message: "no gas", failures: 2, at: f.now, retryInMs: 60000,
                                                      text: "The last 2 posts of this feed failed: no gas Trying again in 1 min." }
             const view = loaded(f)
@@ -3377,7 +3640,7 @@ Item {
         // A module without the oracle says so; the banner stays.
         function test_oracle_error() {
             const f = top.loadFixture()
-            f.calls.get_config.account = f.personas.feed
+            top.asAll(f, f.personas.feed)
             f.calls.oracle_status = { error: "no such method: oracle_status" }
             const view = loaded(f)
             view.show("oracle")
@@ -3396,8 +3659,11 @@ Item {
             view.show("headers")
             const field = findChild(view, "pushHeightField")
             tryVerify(() => field.text === "3,412,090", 2000)
-            verify(findChild(view, "hotText").text.indexOf("This is a hot wallet") === 0)
-            verify(findChild(view, "hotText").text.indexOf("signs on its own") >= 0)
+            // By hand the node signs when asked: not called hot until it pushes on its own.
+            compare(findChild(view, "hotText").text, "Your node signs with you · 3eHkM3…11jV when you push, and pays each header's fee. With automatic pushing on it signs on its own: a hot wallet.")
+            view.client.attestationConfig = Object.assign({}, view.client.attestationConfig, { autoRelay: true })
+            tryVerify(() => findChild(view, "hotText").text.indexOf("Used as a hot wallet: your node signs with you · 3eHkM3…11jV on its own") === 0, 2000)
+            view.client.attestationConfig = Object.assign({}, view.client.attestationConfig, { autoRelay: false })
             compare(findChild(view, "missingField").value, "4 blocks (attested 3,412,086, Monero 3,412,090)")
             verify(!findChild(view, "stakeField").visible)
             const calls = []
@@ -3867,7 +4133,7 @@ Item {
 
         function loaded(persona, width, screen, tweak) {
             const fx = top.loadFixture()
-            if (persona) fx.calls.get_config.account = fx.personas[persona]
+            if (persona) top.asAll(fx, fx.personas[persona])
             if (tweak) tweak(fx)
             const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: width || 1280, height: 1600 })
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
@@ -5009,7 +5275,7 @@ Item {
             for (let i = 0; i < screens.length; ++i) {
                 view.show(screens[i])
                 compare(view.page, i)
-                const shown = findAll(view, it => it.visible && it.title !== undefined && it.canGoBack !== undefined && it.width > 0, [])
+                const shown = findAll(view, it => it.visible && it.title !== undefined && it.canGoBack !== undefined && it.width > 0 && String(it).indexOf("Header") < 0, [])
                 compare(shown.length, 1, screens[i])
                 compare(shown[0].title, view.pages[i].title)
             }
@@ -5044,7 +5310,7 @@ Item {
         // A market is its zXMR's name, its number the small print.
         function test_market_page_names_the_market_by_its_symbol() {
             const view = loaded(top.loadFixture(), 1280, "market/1")
-            const titles = findAll(view, it => it.visible && it.title === "zXMR-EMB" && it.canGoBack !== undefined, [])
+            const titles = findAll(view, it => it.visible && it.title === "zXMR-EMB" && it.canGoBack !== undefined && String(it).indexOf("Header") < 0, [])
             compare(titles.length, 1)
             verify(titles[0].subtitle.indexOf("Market 1 · curated by") === 0, titles[0].subtitle)
             verify(findAll(view, it => it.text === "Secure ratio", []).length === 0)
@@ -5201,7 +5467,7 @@ Item {
 
         function test_automation(row) {
             const f = top.loadFixture()
-            f.calls.get_config.account = f.personas.operate
+            top.asAll(f, f.personas.operate)
             if (row.a) f.calls.wallet_automation = row.a
             const view = loaded(f, row.width, "operate")
             const calls = record(view)
@@ -5235,7 +5501,7 @@ Item {
         // The Dashboard asks the same way, and says what the wallet app answered; a wallet it cannot name goes the manual way.
         function test_dashboard_grant_answers() {
             const f = top.loadFixture()
-            f.calls.get_config.account = f.personas.operate
+            top.asAll(f, f.personas.operate)
             f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null, error: "no grant" }
             const view = loaded(f, 1280, "operate")
             const calls = record(view)
@@ -5306,7 +5572,7 @@ Item {
         function test_automation_is_read_for_every_account() {
             for (const persona of [null, "operate"]) {
                 const f = top.loadFixture()
-                if (persona) f.calls.get_config.account = f.personas[persona]
+                if (persona) top.asAll(f, f.personas[persona])
                 const c = createTemporaryObject(clientComponent, top, { fixture: f })
                 const calls = []
                 c.calling.connect(m => calls.push(m))
@@ -5365,7 +5631,7 @@ Item {
 
         function loaded(row, state, tweak) {
             const fx = top.loadFixture()
-            if (row.persona) fx.calls.get_config.account = fx.personas[row.persona]
+            if (row.persona) top.asAll(fx, fx.personas[row.persona])
             if (state !== null) fx.calls.wallet_automation.expiry = expiryOf(state)
             if (tweak) tweak(fx)
             const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: row.width || 1280, height: 1600 })
@@ -5394,7 +5660,8 @@ Item {
         }
 
         // The banner in each state: the words are the module's, the tone the state's, nothing leaves its width.
-        function test_banner_in_each_state_data() { return rowsOf(["ok", "soon", "urgent", "expired"]) }
+        // It is the last step of the page's setup block, and shows only when the access needs the person.
+        function test_banner_in_each_state_data() { return rowsOf(["soon", "urgent", "expired"]) }
         function test_banner_in_each_state(row) {
             const view = loaded(row, row.state)
             const banner = findChild(view, row.banner)
@@ -5413,16 +5680,42 @@ Item {
             const renew = findChild(view, row.banner + "Renew")
             compare(renew.text, "Renew")
             verify(renew.visible && renew.possible)
-            compare(renew.primary, row.state !== "ok")
+            verify(renew.primary)
+            compare(findAll(view, roleOf(row))[0].step, "authorise")
             // Inside its width, whatever the window's, and above the page it belongs to.
+            tryVerify(() => banner.width > 0, 2000)
             waitForItemPolished(banner)
-            verify(banner.width > 0 && banner.width <= view.width, "width " + banner.width)
+            verify(banner.width <= view.width, "width " + banner.width)
             const at = renew.mapToItem(banner, 0, 0)
             verify(at.x >= 0 && at.x + renew.width <= banner.width + 1, "Renew at " + at.x + " + " + renew.width + " of " + banner.width)
             verify(title.contentWidth <= title.width + 1)
             verify(banner.height > 0)
-            const stack = banner.parent.children.find(c => c.currentIndex !== undefined && c.count !== undefined)
-            verify(stack.y >= banner.y + banner.height - 1, "the page starts under the banner")
+            const bar = findAll(view, roleOf(row))[0]
+            const stack = bar.parent.children.find(c => c.currentIndex !== undefined && c.count !== undefined)
+            verify(stack.y >= bar.y + bar.height - 1, "the page starts under the block")
+            const inBar = banner.mapToItem(bar, 0, 0)
+            verify(inBar.y >= 0 && inBar.y + banner.height <= bar.height + 1, "the banner is inside the block")
+        }
+
+        function roleOf(row) { return row.role === "operate" ? "operator" : row.role === "relay" ? "relayer" : "curator" }
+
+        // Access in force needs nobody: no banner on any page. The operator's own line says until when (or that it has no
+        // end date); Relay and Curate say nothing of it.
+        function test_access_in_force_is_a_phrase_not_a_banner_data() { return rowsOf(["ok", "no_end"]) }
+        function test_access_in_force_is_a_phrase_not_a_banner(row) {
+            const view = loaded(row, row.state)
+            const bar = findAll(view, roleOf(row))[0]
+            tryVerify(() => bar.step === "ready", 2000)
+            const banner = findChild(view, row.banner)
+            verify(!banner.visible)
+            verify(!findChild(bar, "setupStep").visible)
+            const line = findChild(bar, "roleAccess")
+            if (row.role === "operate") {
+                verify(line.visible)
+                verify(row.state === "ok" ? line.text.indexOf("reserve access until ") === 0 : line.text === "reserve access has no end date", line.text)
+            } else {
+                verify(!line.visible)
+            }
         }
 
         function findAll(view, role) {
@@ -5518,11 +5811,13 @@ Item {
             tryVerify(() => !renew.possible, 1000)
             verify(!renew.button.enabled)
             const why = findChild(view, row.banner + "RowReason")
-            verify(why.visible)
+            tryVerify(() => why.visible, 1000, "step " + findAll(view, roleOf(row))[0].step + " banner " + findChild(view, row.banner).visible)
             compare(why.label.text, "The app cannot reach the Monero wallet app right now.")
             const banner = findChild(view, row.banner)
+            tryVerify(() => banner.width > 0, 2000)
+            waitForItemPolished(banner)
             const at = why.label.mapToItem(banner, 0, 0)
-            verify(at.x >= 0 && at.x + why.label.width <= banner.width + 1)
+            verify(at.x >= 0 && at.x + why.label.width <= banner.width + 1, "at " + at.x + " w " + why.label.width + " banner " + banner.width)
             wait(50)
             compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").length, 0)
             view.client.backendReady = true
@@ -5615,7 +5910,7 @@ Item {
         }
         function test_the_read_does_not_hold_the_screens(row) {
             const fx = top.loadFixture()
-            if (row.persona) fx.calls.get_config.account = fx.personas[row.persona]
+            if (row.persona) top.asAll(fx, fx.personas[row.persona])
             fx.calls.wallet_automation = { error: "monero_wallet_backend is not loaded" }
             const c = createTemporaryObject(clientComponent, top, { fixture: fx })
             const loadingWhenAsked = []
@@ -5633,7 +5928,7 @@ Item {
         function test_the_access_is_read_for_every_account() {
             for (const persona of [null, "curate", "operate"]) {
                 const f = top.loadFixture()
-                if (persona) f.calls.get_config.account = f.personas[persona]
+                if (persona) top.asAll(f, f.personas[persona])
                 f.calls.wallet_automation.expiry = expiryOf("ok")
                 const c = createTemporaryObject(clientComponent, top, { fixture: f })
                 const calls = []
@@ -5696,7 +5991,7 @@ Item {
         // Open a vault: once access is granted, until when.
         function test_open_a_vault_says_until_when() {
             const fx = top.loadFixture()
-            fx.calls.get_config.account = fx.personas.approved
+            top.asAll(fx, fx.personas.approved)
             const w = fx.walletApp.reserve.wallets.find(x => x.name === "reserve-north")
             fx.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
             fx.calls.wallet_automation.grants[0].until = "until 10 Feb 2027, 10:00 UTC (in 60 days)"
@@ -5716,7 +6011,7 @@ Item {
         // A vault's duties: access that has ended says so where it says whether the node may sign.
         function test_activities_say_access_has_ended() {
             const fx = top.loadFixture()
-            fx.calls.get_config.account = fx.personas.keyimage
+            top.asAll(fx, fx.personas.keyimage)
             fx.calls.wallet_automation.grants = []
             fx.calls.wallet_automation.expiry = expiryOf("expired")
             const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: 1280, height: 1600 })
@@ -5737,9 +6032,13 @@ Item {
             verify(!/\b(UseView|OperateView|CurateView|RelayView|DashboardPage|ActivitiesPage|StakesPage|HeadersPage|CurateDashboardPage)\b/.test(banner))
             const others = { "OperateView.qml": /\b(CurateView|RelayView|UseView)\b/, "RelayView.qml": /\b(CurateView|OperateView|UseView)\b/,
                              "CurateView.qml": /\b(RelayView|OperateView|UseView)\b/ }
+            // The setup block (AccountSelect) holds the banner as its last step; each view only names it.
+            const block = strip("AccountSelect.qml")
+            verify(/\bExpiryBanner\b/.test(block))
+            verify(!/\b(UseView|OperateView|CurateView|RelayView)\b/.test(block))
             for (const f in others) {
                 const code = strip(f)
-                verify(/\bExpiryBanner\b/.test(code), f)
+                verify(/\bexpiryName\b/.test(code), f)
                 verify(!others[f].test(code), f)
             }
         }
@@ -5765,7 +6064,7 @@ Item {
 
         function fixtureFor(persona) {
             const f = top.loadFixture()
-            if (persona) f.calls.get_config.account = f.personas[persona]
+            if (persona) top.asAll(f, f.personas[persona])
             return f
         }
 
@@ -6190,7 +6489,7 @@ Item {
             flag.flagButton.clicked()
             tryVerify(() => page.dialog.opened, 2000)
             compare(page.dialog.step, "confirm")
-            compare(page.dialog.title, "Flag cinder · 0bc2…230d, vault 11")
+            compare(page.dialog.title, "Flag cinder · nuSV9X…N4je, vault 11")
             tryVerify(() => page.dialog.sendButton.enabled, 3000)
             closeDialog(page.dialog)
             // A leaving vault: liquidating at its deadline is not offered before it.
@@ -6308,7 +6607,7 @@ Item {
             // Removal: the confirmation says what becomes of the vault.
             north.alsoButton.clicked()
             tryVerify(() => dlg.opened && dlg.step === "confirm", 2000)
-            compare(dlg.title, "Remove north-1 · 7651…72ba")
+            compare(dlg.title, "Remove north-1 · 8xsY6Y…u1Bf")
             tryVerify(() => dlg.sendButton.enabled, 3000)
             closeDialog(dlg)
             // Approving a new operator waits out the timelock.

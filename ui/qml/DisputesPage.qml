@@ -92,10 +92,10 @@ Page {
     property bool challenging: false
 
     // The attestation program is not deployed or initialized: a state to
-    // set up, not an error. (No LEZ wallet open is the app-wide card's.)
+    // set up, not an error. (A locked LEZ wallet is the page's setup block's.)
     SetupCard {
         objectName: "attestationSetup"
-        visible: page.client.attestationSetup !== "" && !page.unset
+        visible: page.client.attestationSetup !== "" && page.client.attestationSetup !== "wallet_closed" && !page.unset
         client: page.client
         attestation: true
         code: page.client.attestationSetup
@@ -472,7 +472,7 @@ Page {
         // What follows the bond depends on who answers the disputes: zxmr_module's words.
         message: page.challengeTarget === null ? "" : qsTr("This posts a bond of %1 from your account %2. ")
             .arg(S.lgo(page.challengeTarget.challengeBond))
-            .arg(Z.short(page.client.attestationConfig.account || "")) + (page.client.answers.texts.challengeAfter || "")
+            .arg(page.client.nameOf(page.client.attestationConfig.account)) + (page.client.answers.texts.challengeAfter || "")
         body: LogosText {
             visible: page.challengeError !== ""
             text: page.challengeError

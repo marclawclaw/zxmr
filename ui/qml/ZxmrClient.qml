@@ -2,6 +2,7 @@ import QtQuick
 
 import "Zxmr.js" as Z
 import "HeadersFixture.js" as HF
+import "SetupFixture.js" as SF
 import "Stakes.js" as S
 
 // Every call the view makes to zxmr_module and monero_attestation_module
@@ -141,12 +142,17 @@ QtObject {
     // ── The account of each role ────────────────────────────────────────
 
     // zxmr_module's `role_accounts()`: `{ curator, operator, oracle, user }`, each `{ account (hex,
-    // "" for none), source ("chosen" | "shared" | "none") }`. `shared`: the role never chose one and
-    // acts as the config's old single account; `none`: its actions wait for a choice. The relayer's
+    // "" for none), source ("chosen" | "none") }`. `none`: the person never chose one for the role and
+    // its actions wait for a choice; the config's old single `account` is no role's. The relayer's
     // account is monero_attestation_module's own (`attestationConfig.account`).
     property var roles: ({})
-    // Whether `role_accounts` has been read (a role's account is not "none" before it is).
+    // Whether `role_accounts` was read and answered. Until it is, a role's account is not known, which is
+    // not "none": the page says it is reading (or, when the read failed, that it cannot tell).
     property bool rolesRead: false
+    property string rolesError: ""
+    // The same for the relayer's: monero_attestation_module's own `get_config`.
+    property bool attestationConfigRead: false
+    property string attestationConfigError: ""
     readonly property string curatorAccount: roleAccount("curator")
     readonly property string operatorAccount: roleAccount("operator")
     readonly property string oracleAccount: roleAccount("oracle")
@@ -162,13 +168,53 @@ QtObject {
         const r = roles[role]
         return r && r.account ? Z.hex(r.account) : ""
     }
-    // "chosen", "shared" or "none".
+    // "chosen" or "none".
     function roleSource(role) {
         if (role === "relayer") return roleAccount(role) !== "" ? "chosen" : "none"
         const r = roles[role]
         return r && r.source ? r.source : "none"
     }
     function hasRole(role) { return roleAccount(role) !== "" }
+    // ── What the top of a role's page asks next ──────────────────────────
+
+    // The backend decides (src/setup_logic.h) from the facts a page read; this holds its answers by role.
+    readonly property var setupAnswers: Z.parseOr(backend && backendReady ? backend.setupJson : "", ({}))
+    // The last answer for each role stands while the backend is out of reach (nothing can be asked then), so the
+    // block does not fall back to "reading" with the buttons gone; what cannot be done says why on its own.
+    property var setupKept: ({})
+    onSetupAnswersChanged: {
+        const next = Object.assign({}, setupKept)
+        for (const role in setupAnswers) next[role] = setupAnswers[role]
+        setupKept = next
+    }
+    function setupView(role) { return setupAnswers[role] || setupKept[role] || null }
+    function describeSetup(role, facts) { if (backend && backendReady) backend.describeSetup(role, JSON.stringify(facts)) }
+    // What the page read, as facts: no account and no words, so that one answer fits every account.
+    // `choice` is "unknown" until the role's account is read, "unreadable" when the read failed and
+    // "none" only when it was read and nothing is chosen; a remembered account is "chosen" whether or
+    // not the LEZ wallet is open to check it.
+    function setupFacts(role, extra) {
+        const relayer = role === "relayer"
+        const choice = relayer ? (attestationConfigError !== "" ? "unreadable" : !attestationConfigRead ? "unknown" : hasRole(role) ? "chosen" : "none")
+                               : (rolesError !== "" ? "unreadable" : !rolesRead ? "unknown" : hasRole(role) ? "chosen" : "none")
+        const listed = choice === "chosen" && setup !== "wallet_closed" && walletAccountsRead && walletAccounts.length > 0
+                       ? (walletAccounts.some(a => Z.sameAccount(a.id, roleAccount(role))) ? "yes" : "no") : "unknown"
+        return Object.assign({
+            wallet: setup === "wallet_closed" ? "locked" : refreshedAt === 0 ? "unknown" : "open",
+            choice: choice,
+            listed: listed,
+            autoRelay: autoRelay,
+            autoDefend: attestationConfig.autoDefend === true,
+            oracleAuto: oracle !== null && oracle !== undefined && oracle.auto === true,
+            access: expiry && expiry.state ? expiry.state : "unknown",
+            renewing: false,
+            online: backendReady,
+            busy: roleChanging || selectingRole !== "",
+            reading: loading,
+            opening: openLez !== null && openLez.state === "asking"
+        }, extra || {})
+    }
+
     // Whose page it is, in words, for the reasons a greyed action carries.
     function roleName(role) {
         return role === "curator" ? qsTr("curator") : role === "operator" ? qsTr("operator") : role === "oracle" ? qsTr("oracle")
@@ -181,7 +227,18 @@ QtObject {
     function readRoles(then) {
         call("role_accounts", [], function (err, r) {
             client.roles = err || !r ? ({}) : r
-            client.rolesRead = true
+            client.rolesError = err || (!r ? qsTr("no answer") : "")
+            client.rolesRead = client.rolesError === ""
+            then()
+        })
+    }
+    // monero_attestation_module's config (the relayer's account, what it does on its own, the attestation):
+    // read before anything that waits on LEZ, so a locked wallet does not leave it unread.
+    function readRelayerConfig(then) {
+        callModule(attestationModule, "get_config", [], function (err, cfg) {
+            client.attestationConfig = err ? ({}) : (cfg || {})
+            client.attestationConfigError = err || ""
+            client.attestationConfigRead = !err
             then()
         })
     }
@@ -276,6 +333,17 @@ QtObject {
         function selectAccount(role, network) { client.calling("zxmr_ui.selectAccount", [role, network]); accountSelectJson = JSON.stringify({ role: role, state: "asking" }) }
         function pickAccount(ref) { client.calling("zxmr_ui.pickAccount", [ref]) }
         function cancelAccountSelect() { client.calling("zxmr_ui.cancelAccountSelect", []); accountSelectJson = "" }
+        // What the backend answers to describeSetup: tests/fixtures/setup_states.json, found by the facts.
+        property string setupJson: ""
+        function describeSetup(role, factsJson) {
+            client.calling("zxmr_ui.describeSetup", [role, factsJson])
+            const facts = Object.assign(JSON.parse(factsJson), { role: role })
+            const view = SF.answer(String(client.fixture.setupStates || ""), facts)
+            if (view === undefined) { console.warn("setup fixture miss: " + Z.canonicalJson(facts)); return }
+            const all = Z.parseOr(setupJson, ({}))
+            all[role] = view
+            setupJson = JSON.stringify(all)
+        }
         property bool lezWalletOpen: client.fixtureMode && client.fixture.lezWalletOpen === true
         function openLezWallet() { client.calling("zxmr_ui.openLezWallet", []); openLezJson = JSON.stringify({ state: "asking", error: "" }) }
         function watchLezWallet(on) { client.calling("zxmr_ui.watchLezWallet", [on]) }
@@ -673,7 +741,7 @@ QtObject {
         }
         // The feeds are the chain's; which one this account posts (`mine`, and what it keeps fresh) is its own.
         if (method === "oracle_status" && calls.oracle_status && calls.oracle_status.feeds) {
-            const poster = Z.hex((roleFixtureReply("role_accounts", [])[1].oracle || {}).account || "")
+            const poster = Z.hex(((roleFixtureReply("role_accounts", [])[1] || {}).oracle || {}).account || "")
             const st = Object.assign({}, calls.oracle_status, { account: poster })
             st.feeds = calls.oracle_status.feeds.map(f => Z.hex(f.source) === poster ? Object.assign({}, f, { mine: true })
                 : Object.assign({}, f, { mine: false, keepFresh: false, configuredPrice: null }))
@@ -694,25 +762,27 @@ QtObject {
         return [qsTr("Fixture mode: zxmr_module.%1 is not called.").arg(method), null]
     }
 
-    // The roles' accounts in a fixture: `calls.role_accounts` if it has them, else every role acts as
-    // `get_config`'s account (as a module whose config holds only `account` does). A change is
-    // allowed unless `calls.account_change` says otherwise (by role), and `choose_account` keeps it.
+    // The roles' accounts in a fixture: `calls.role_accounts` if it has them, else the ones `get_config`'s
+    // `accounts` holds (a role it does not name has none: the old single `account` is no role's, as the
+    // module reads a config). A change is allowed unless `calls.account_change` says otherwise (by role), and `choose_account` keeps it.
     property var fixtureRoles: ({})
     function roleFixtureReply(method, args) {
         const calls = fixture.calls || {}
         const base = calls.get_config || {}
         const real = a => a && !/^0*$/.test(a)
         const rolesNow = function () {
-            if (calls.role_accounts) return Object.assign({}, calls.role_accounts, fixtureRoles)
+            if (calls.role_accounts && calls.role_accounts.error === undefined) return Object.assign({}, calls.role_accounts, fixtureRoles)
             const out = ({})
             for (const r of ["curator", "operator", "oracle", "user"]) {
                 const own = (base.accounts || {})[r]
                 out[r] = fixtureRoles[r] ? fixtureRoles[r]
-                       : real(own) ? { account: own, source: "chosen" }
-                       : real(base.account) ? { account: base.account, source: "shared" } : { account: "", source: "none" }
+                       : real(own) ? { account: own, source: "chosen" } : { account: "", source: "none" }
             }
             return out
         }
+        // A module that cannot answer: `calls.role_accounts` is `{ error }`.
+        if (method === "role_accounts" && calls.role_accounts && calls.role_accounts.error !== undefined && Object.keys(calls.role_accounts).length === 1)
+            return [calls.role_accounts.error, null]
         if (method === "role_accounts") return [null, rolesNow()]
         const change = Object.assign({ role: args[0], from: (rolesNow()[args[0]] || {}).account || "", to: args[1], ok: true, refusal: "", warnings: [] },
                                      (calls.account_change || {})[args[0]] || {})
@@ -828,24 +898,28 @@ QtObject {
         call("get_config", [], function (err, cfg) {
             if (err) { finish(err); return }
             client.config = cfg || {}
-            if (!configured) { client.head = null; finish(""); return }
+            // The roles' accounts are the module's config, and the relayer's the attestation module's: read
+            // first, whether or not the bridge is set up and whether or not the LEZ wallet is open.
             readRoles(function () {
-                call("state", [], function (err2, st) {
-                    // Not set up: the attestation is still read, for Relay.
-                    if (err2 && Z.setupCode(err2) !== "") { readAttestation(function () { finish(err2) }); return }
-                    if (err2) { finish(err2); return }
-                    client.head = st
-                    readAttestation(readRecords)
+                readRelayerConfig(function () {
+                    if (!configured) { client.head = null; finish(""); return }
+                    call("state", [], function (err2, st) {
+                        // Not set up: the attestation is still read, for Relay.
+                        if (err2 && Z.setupCode(err2) !== "") { readAttestation(function () { finish(err2) }); return }
+                        if (err2) { finish(err2); return }
+                        client.head = st
+                        readAttestation(readRecords)
+                    })
                 })
             })
         })
     }
 
-    // monero_attestation_module's config, then the attestation it names: an
+    // The attestation monero_attestation_module's config (readRelayerConfig) names: an
     // error there leaves the bridge readable.
     function readAttestation(then) {
-        callModule(attestationModule, "get_config", [], function (err, cfg) {
-            client.attestationConfig = err ? ({}) : (cfg || {})
+        {
+            const err = attestationConfigError
             if (err || !attestationProgram) {
                 client.attestation = null
                 setAttestationError(err)
@@ -867,7 +941,7 @@ QtObject {
                     })
                 })
             })
-        })
+        }
     }
 
     // The configured account's stake on a FraudProof attestation
@@ -1193,6 +1267,7 @@ QtObject {
         client.loading = false
         client.refreshedAt = Date.now()
         if (!fixtureMode) client.now = Date.now()
+        readAccountLabels()
     }
 
     // Every record, by kind, in one call; then each market's token.
@@ -1527,8 +1602,33 @@ QtObject {
         return records.filter(r => Z.sameAccount(r[field], me))
     }
 
+    // An account as the LEZ App shows it: its name (the label the person gave it there, else "Account 7VDm")
+    // and its base58 address shortened, "Relayer · 7VDm7Y…oain". Hex is never shown.
     function nameOf(acct) {
-        return Z.nameOf(acct, names)
+        return Z.nameOf(acct, accountNames)
+    }
+    // Just its name, and just its address.
+    function accountName(acct) { return Z.accountName(acct, accountNames) }
+    function addressOf(acct) { return Z.shortAddress(acct) }
+    // The labels of the accounts this app acts as, read from the open wallet (lez_core's labels): by account (hex).
+    // Kept while the wallet is locked, so a name that was read does not turn into the default.
+    property var accountLabels: ({})
+    readonly property var accountNames: Object.assign({}, names, accountLabels)
+    function readAccountLabels() {
+        if (setup === "wallet_closed") return
+        const seen = ({})
+        const ids = ["curator", "operator", "oracle", "user", "relayer"].map(roleAccount).filter(a => a !== "" && !seen[a] && (seen[a] = true))
+        const life = client.life
+        for (const id of ids) {
+            callModule("lez_core", "get_all_labels_for_account", [id, false], function (err, labels) {
+                if (!life.alive || err || !labels || typeof labels === "string" || typeof labels.length !== "number") return
+                const text = Array.from(labels).filter(l => typeof l === "string" && l !== "").join(", ")
+                if (text === (accountLabels[id] || "")) return
+                const next = Object.assign({}, accountLabels)
+                if (text === "") delete next[id]; else next[id] = text
+                client.accountLabels = next
+            })
+        }
     }
 
     // `{ symbol, decimals }` of a collateral token: LEZ's native token's, or

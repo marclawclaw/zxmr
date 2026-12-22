@@ -101,10 +101,10 @@ Card {
         Field {
             objectName: "forgeForger"
             label: qsTr("Throwaway account")
-            value: card.client.forged ? Z.short(card.client.forged.forger, 8) : ""
-            copyValue: card.client.forged ? card.client.forged.forger : ""
+            value: card.client.forged ? card.client.nameOf(card.client.forged.forger) : ""
+            copyValue: card.client.forged ? Z.address(card.client.forged.forger) : ""
             copyable: true
-            mono: true
+            mono: false
         }
         LogosLink {
             objectName: "forgeDisputesLink"
