@@ -149,6 +149,12 @@ and someone would have to set one policy for all. Markets split both:
 The design, including how operators are added and removed, is in
 [Curated markets](docs/curated-markets.md).
 
+For diagrams of every flow (opening a market, deposit, redemption, spends,
+liquidation, handover, headers and disputes, price feeds), of where the funds
+sit, and of each market parameter, start at the
+[protocol overview](docs/protocol.md): [funds](docs/funds.md) and
+[market parameters](docs/market-parameters.md).
+
 ## Vaults and operators
 
 An operator opens a vault in a market, and the market's curator approves the

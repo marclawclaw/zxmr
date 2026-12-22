@@ -1,0 +1,499 @@
+# Market parameters
+
+Back to the [overview](protocol.md).
+
+When a curator opens a market ("Open a market" in the app) it sets 22 numbers.
+They are the market's rules. This page explains each one: what it controls, its
+default, its unit, what the program refuses, and where in the flows it matters.
+The app links each field to its section here.
+
+How to read it:
+
+* **Default** is the program's own default
+  (`MarketParams::with_defaults` in [`params.rs`](../crates/zxmr-core/src/params.rs)),
+  which the app's form starts with on mainnet. Every field can be edited.
+  **On test networks** (regtest, stagenet, testnet) the form starts with
+  shorter periods and fewer confirmations, and a market timelock of 10 minutes.
+  Those test values are being changed, so this page gives no numbers for them
+  except the timelock.
+* **Unit** is how the app asks for it. Percentages are typed with up to two
+  decimals and stored in **basis points** (100 basis points = 1%). Periods are
+  typed in hours or days and stored in milliseconds. XMR amounts are stored in
+  piconero (1 XMR = 10^12 piconero).
+* **Program checks** are what the program refuses. `validate` is the check on
+  the numbers alone. `validate_for` also checks them against the market's
+  attestation. The program imposes no policy: a market with one confirmation or
+  no timelock is allowed, and holders judge it.
+* A market's parameters change later only through the
+  [market timelock](#timelock), except that the stake minimum can be raised at
+  once.
+
+Checks that apply to the whole set:
+
+* Every period is at most 2^48 time units (about 8,900 years in milliseconds).
+* **Evidence bound** (`validate_for`): the longest of `deposit_period` plus
+  `payment_grace`, `redemption_period`, `justification_period`,
+  `handover_period` and `removal_notice`, plus 1,440 Monero blocks (about two
+  days), must fit within what the attestation keeps (its retention, 21,600
+  blocks or about 30 days by default). Evidence older than that can no longer
+  be proven. The 1,440 blocks leave time for confirmations, a stalled
+  attestation and a late report.
+* The check runs when the market opens, when a change is proposed and when it
+  is executed.
+
+## The 22 parameters
+
+| Group | Parameter | Key |
+|---|---|---|
+| Fees and bonds | Curator fee | [`curator_fee_bps`](#curator_fee_bps) |
+| Fees and bonds | Highest bond | [`max_bond_bps`](#max_bond_bps) |
+| Fees and bonds | Handover bond | [`handover_bond_bps`](#handover_bond_bps) |
+| First-loss stake | Stake minimum | [`min_stake_bps`](#min_stake_bps) |
+| Penalties | Default penalty | [`penalty_bps`](#penalty_bps) |
+| Penalties | Removal penalty | [`removal_penalty_bps`](#removal_penalty_bps) |
+| Penalties | Reporter reward | [`reporter_reward_bps`](#reporter_reward_bps) |
+| Periods | Time to pay a deposit | [`deposit_period`](#deposit_period) |
+| Periods | Payment grace | [`payment_grace`](#payment_grace) |
+| Periods | Time to register a key image | [`key_image_period`](#key_image_period) |
+| Periods | Time to pay a redemption | [`redemption_period`](#redemption_period) |
+| Periods | Time to justify a spend | [`justification_period`](#justification_period) |
+| Periods | Time to pay a handover | [`handover_period`](#handover_period) |
+| Periods | Removal notice | [`removal_notice`](#removal_notice) |
+| Periods | Oldest price accepted | [`max_price_age`](#max_price_age) |
+| Periods | Monero lag allowed | [`max_chain_lag`](#max_chain_lag) |
+| Periods | Liquidation delay | [`liquidation_delay`](#liquidation_delay) |
+| Periods | Market timelock | [`timelock`](#timelock) |
+| Confirmations and sizes | Monero confirmations | [`min_confirmations`](#min_confirmations) |
+| Confirmations and sizes | Redemptions per period | [`redemptions_per_period`](#redemptions_per_period) |
+| Confirmations and sizes | Highest Monero fee on a spend | [`max_spend_fee`](#max_spend_fee) |
+| Confirmations and sizes | Smallest amount | [`min_amount`](#min_amount) |
+
+## Fees and bonds
+
+<a id="curator_fee_bps"></a>
+### Curator fee
+
+Key: `curator_fee_bps`
+
+**What it controls.** What the curator earns on each deposit, as a share of the deposit's value. It comes out of the depositor's bond, beside the operator's fee, and is paid when the zXMR is minted. It goes back to the depositor if the operator defaults.
+
+**Default.** 0% (no curator fee).
+
+**Unit.** Percent of a deposit's value (stored as basis points: 100 = 1%).
+
+**Program checks.**
+
+* At most the highest bond ([`max_bond_bps`](#max_bond_bps)), because both fees come out of the bond (`validate`).
+* Every vault's own bond must cover its operator fee plus this fee. If the curator raises it, vaults whose bond no longer covers both take no deposits until their operators change their terms.
+* A depositor states the curator fee it accepts when it requests a deposit. If it changed since, the request is refused.
+* A change takes effect only after the [market timelock](#timelock).
+
+**Where it matters.** [Deposit: where the fee is paid](flows/deposit.md#5-registerdepositkeyimage); [Funds: the bond's split](funds.md#a-deposits-bond).
+
+<a id="max_bond_bps"></a>
+### Highest bond
+
+Key: `max_bond_bps`
+
+**What it controls.** The most a depositor can be asked to bond, as a share of the deposit's value. The operator's fee and the curator fee both come out of the bond, and the rest is returned.
+
+**Default.** 10%.
+
+**Unit.** Percent of a deposit's value (basis points).
+
+**Program checks.**
+
+* At most 1,000,000 basis points (10,000%), a bound on the arithmetic (`validate`).
+* At least the curator fee ([`curator_fee_bps`](#curator_fee_bps)) (`validate`).
+* Each vault's bond must be at most this, and at least its operator fee plus the curator fee. If this is lowered below a vault's bond, that vault takes no deposits until its operator changes its terms.
+
+**Where it matters.** [Registering a vault: the terms](flows/markets.md#registering-a-vault-and-approving-the-operator); [Deposit: the bond](flows/deposit.md#1-requestdeposit); [Funds: the bond's split](funds.md#a-deposits-bond).
+
+<a id="handover_bond_bps"></a>
+### Handover bond
+
+Key: `handover_bond_bps`
+
+**What it controls.** What an operator locks when it asks to hand obligations over to another vault, as a share of the collateral backing the amount. It is returned once the handover is paid, or if it is withdrawn before anyone accepts. If someone accepts and the old vault never pays, it goes to the accepting operator for the capacity it held idle.
+
+**Default.** 1%.
+
+**Unit.** Percent of the collateral backing the amount (basis points).
+
+**Program checks.**
+
+* At most 1,000,000 basis points (`validate`).
+* It needs no price, so a vault whose feed has stopped can still hand over.
+
+**Where it matters.** [Handover: the bond](flows/handover-and-exit.md#the-bond); [Funds](funds.md).
+
+## First-loss stake
+
+<a id="min_stake_bps"></a>
+### Stake minimum
+
+Key: `min_stake_bps`
+
+**What it controls.** How much first-loss stake the market needs for each unit of zXMR in circulation. Below it, the market takes no deposits (redemptions, defaults and liquidations still work). The stake pays holders first when a liquidated vault's collateral falls short.
+
+**Default.** 10%.
+
+**Unit.** Percent of the market's zXMR supply, valued at the stake token's price (basis points).
+
+**Program checks.**
+
+* At most 1,000,000 basis points (`validate`).
+* A deposit is taken only if the stake covers the supply plus the deposit at this share, at a fresh price of the stake token. A withdrawal of stake (`Unstake`) is refused if it would leave the stake below what the supply needs.
+* The curator can **raise** it at once (`RaiseMinStake`, which also raises it in any pending change). Lowering it goes through the [market timelock](#timelock).
+
+**Where it matters.** [Liquidation: drawing the stake](flows/liquidation.md#drawing-the-first-loss-stake); [Deposit: the stake check](flows/deposit.md#1-requestdeposit); [Funds: who bears a loss](funds.md#who-bears-a-loss).
+
+## Penalties
+
+<a id="penalty_bps"></a>
+### Default penalty
+
+Key: `penalty_bps`
+
+**What it controls.** The premium over the XMR's value that a user is paid, in collateral, when an operator defaults on a redemption or on registering a key image, or when the vault is liquidated for being under-collateralised. The operator keeps the XMR.
+
+**Default.** 10%.
+
+**Unit.** Percent over the XMR's value (basis points).
+
+**Program checks.**
+
+* At most 1,000,000 basis points (`validate`).
+* On a default the payout is capped at the vault's collateral.
+* A liquidation for an exit deadline pays this plus [`removal_penalty_bps`](#removal_penalty_bps). A settlement pays no penalty.
+
+**Where it matters.** [Redemption: when the operator does not pay](flows/redemption.md#3-when-the-operator-does-not-pay); [Deposit: when someone does not act](flows/deposit.md#when-someone-does-not-act); [Liquidation](flows/liquidation.md#five-ways-in); [Funds: the split of a liquidated vault](funds.md#an-under-collateralised-vault).
+
+<a id="removal_penalty_bps"></a>
+### Removal penalty
+
+Key: `removal_penalty_bps`
+
+**What it controls.** Extra premium paid to holders when a leaving or removed vault still owes zXMR at its exit deadline and is liquidated. It makes waiting for the deadline cost more than winding down. It goes to holders through the rate, never to the curator.
+
+**Default.** 5%.
+
+**Unit.** Percent over the XMR's value, on top of the default penalty (basis points).
+
+**Program checks.**
+
+* At most 1,000,000 basis points (`validate`).
+* The code applies it to any vault that left or was removed, not only a removed one.
+
+**Where it matters.** [Handover, leaving and removal](flows/handover-and-exit.md#leaving-and-removal); [Liquidation](flows/liquidation.md#five-ways-in); [Funds: a vault past its exit deadline](funds.md#a-vault-past-its-exit-deadline).
+
+<a id="reporter_reward_bps"></a>
+### Reporter reward
+
+Key: `reporter_reward_bps`
+
+**What it controls.** The share of a slashed vault's collateral paid to whoever reported the spend (or, for an unregistered handover, to whoever calls `SlashHandover`). The rest pays holders.
+
+**Default.** 5%.
+
+**Unit.** Percent of the slashed vault's collateral (basis points).
+
+**Program checks.**
+
+* At most 10,000 basis points, which is 100% (`validate`). This is lower than the other percentage limits.
+* It is a security setting, not a cosmetic one. If the operator can also be the reporter, it recovers this share, so a market's liquidation ratio should stay above 1 over (1 minus this share). At 100% an operator could steal and report itself and lose nothing.
+
+**Where it matters.** [Spends: slashing](flows/spends.md#slashing); [Liquidation: theft](flows/liquidation.md#theft-slash); [Funds: a vault's collateral after a theft](funds.md#a-vaults-collateral-after-a-theft).
+
+## Periods
+
+<a id="deposit_period"></a>
+### Time to pay a deposit
+
+Key: `deposit_period`
+
+**What it controls.** How long a user has to pay a deposit after requesting it. A payment can still be proven until the request is cancelled, which anyone may do once [`payment_grace`](#payment_grace) more has passed.
+
+**Default.** 1 day (24 hours). Shorter on test networks.
+
+**Unit.** Days (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units, so that `now + period` cannot overflow (`validate`).
+* Part of the evidence bound (`validate_for`): `deposit_period + payment_grace`, with the other long periods, plus 1,440 Monero blocks (about two days) must fit in what the market's attestation keeps. With the usual attestation (about 30 days kept) the longest period can be about 28 days.
+
+**Where it matters.** [Deposit: the steps](flows/deposit.md#1-requestdeposit); [Deposit: when someone does not act](flows/deposit.md#when-someone-does-not-act).
+
+<a id="payment_grace"></a>
+### Payment grace
+
+Key: `payment_grace`
+
+**What it controls.** Extra time after a deposit's or a handover's payment deadline before anyone may cancel it, so a payment made just before the deadline can gather its confirmations and be proven. It also sets how long after an attestation catches up the deadlines that wait for Monero resume, and how long spends can be reported after a capped liquidation.
+
+**Default.** 6 hours. Shorter on test networks.
+
+**Unit.** Hours (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units (`validate`).
+* Part of the evidence bound with [`deposit_period`](#deposit_period) (`validate_for`).
+* It should be longer than the time [`min_confirmations`](#min_confirmations) take (about two minutes each). The program does not check this.
+
+**Where it matters.** [Overview: the chain-lag rule](protocol.md#deadlines-run-on-lez-time-and-some-wait-for-monero); [Deposit: when someone does not act](flows/deposit.md#when-someone-does-not-act); [Liquidation: reports after a capped liquidation](flows/liquidation.md#reports-after-a-capped-liquidation); [Handover: states and who may cancel](flows/handover-and-exit.md#states-and-who-may-cancel).
+
+<a id="key_image_period"></a>
+### Time to register a key image
+
+Key: `key_image_period`
+
+**What it controls.** How long an operator has to register the key image of a deposit's output (counted from the proof of payment), or of a handover's output (counted from its justification). After it, the user is paid from the operator's collateral, or the accepting vault can be slashed.
+
+**Default.** 1 day (24 hours). Shorter on test networks.
+
+**Unit.** Days (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units (`validate`).
+* Not part of the evidence bound.
+
+**Where it matters.** [Deposit: ProveDeposit and the key image](flows/deposit.md#5-registerdepositkeyimage); [Handover: if the new operator stays silent](flows/handover-and-exit.md#if-the-new-operator-stays-silent).
+
+<a id="redemption_period"></a>
+### Time to pay a redemption
+
+Key: `redemption_period`
+
+**What it controls.** How long an operator has to pay a redemption, from the request. If many redemptions queue at one vault, each is due at least this period divided by [`redemptions_per_period`](#redemptions_per_period) after the previous one.
+
+**Default.** 1 day (24 hours). Shorter on test networks.
+
+**Unit.** Days (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units (`validate`).
+* Part of the evidence bound (`validate_for`).
+* The market timelock should be longer than a redemption and its justification, so a holder who disagrees with a change can redeem first. The program does not check this.
+
+**Where it matters.** [Redemption: the deadline](flows/redemption.md#1-requestredemption); [Redemption: when the operator does not pay](flows/redemption.md#3-when-the-operator-does-not-pay).
+
+<a id="justification_period"></a>
+### Time to justify a spend
+
+Key: `justification_period`
+
+**What it controls.** How long an operator has to justify a spend of its reserve once someone has reported it. After it, anyone may slash the vault for theft.
+
+**Default.** 1 day (24 hours). Shorter on test networks.
+
+**Unit.** Days (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units (`validate`).
+* Part of the evidence bound (`validate_for`).
+
+**Where it matters.** [Spends: reporting a spend](flows/spends.md#reporting-a-spend); [Spends: slashing](flows/spends.md#slashing).
+
+<a id="handover_period"></a>
+### Time to pay a handover
+
+Key: `handover_period`
+
+**What it controls.** How long the old vault has to pay an accepted handover into the new vault's reserve. After it, plus [`payment_grace`](#payment_grace), anyone may cancel the handover and the old operator's bond goes to the accepting operator.
+
+**Default.** 1 day (24 hours). Shorter on test networks.
+
+**Unit.** Days (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units (`validate`).
+* Part of the evidence bound (`validate_for`).
+* The old vault's own rules apply: the copy frozen when it started to wind down, if it did.
+
+**Where it matters.** [Handover between vaults](flows/handover-and-exit.md#handover-between-vaults); [Handover: states and who may cancel](flows/handover-and-exit.md#states-and-who-may-cancel).
+
+<a id="removal_notice"></a>
+### Removal notice
+
+Key: `removal_notice`
+
+**What it controls.** How long an operator that leaves, or is removed, has to wind its vault down before anyone may liquidate it. The default is meant to cover two redemptions and their justifications.
+
+**Default.** 4 days (96 hours). Shorter on test networks.
+
+**Unit.** Days (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units (`validate`).
+* Part of the evidence bound (`validate_for`).
+* It also bounds how long reports stay open after a liquidation if the attestation never catches up.
+
+**Where it matters.** [Handover, leaving and removal](flows/handover-and-exit.md#leaving-and-removal); [Markets: removing an operator](flows/markets.md#removing-an-operator); [Liquidation: reports after a capped liquidation](flows/liquidation.md#reports-after-a-capped-liquidation).
+
+<a id="max_price_age"></a>
+### Oldest price accepted
+
+Key: `max_price_age`
+
+**What it controls.** How old a price feed's price may be and still be used (and how far ahead of LEZ time). Past it, deposits, handovers, withdrawals and liquidations wait for a new price. Default claims fall back to the last price.
+
+**Default.** 1 hour. Shorter on test networks.
+
+**Unit.** Hours (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units (`validate`).
+* Not part of the evidence bound.
+
+**Where it matters.** [Price feeds: staleness](flows/price-feeds.md#staleness); [Liquidation: the liquidation delay](flows/liquidation.md#the-liquidation-delay).
+
+<a id="max_chain_lag"></a>
+### Monero lag allowed
+
+Key: `max_chain_lag`
+
+**What it controls.** How far the market's attestation may trail LEZ time before its chain counts as behind. While it is behind, no deadline that waits for Monero evidence is enforced, and once it catches up each such deadline is pushed back to [`payment_grace`](#payment_grace) after that moment.
+
+**Default.** 2 hours. Shorter on test networks.
+
+**Unit.** Hours (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units (`validate`).
+* It must be longer than how far Monero block timestamps normally trail the clock (the median of the last 60 blocks, about an hour). The program does not check this.
+
+**Where it matters.** [Overview: the chain-lag rule](protocol.md#deadlines-run-on-lez-time-and-some-wait-for-monero); [Liquidation: reports after a capped liquidation](flows/liquidation.md#reports-after-a-capped-liquidation); [Headers and disputes](flows/headers-and-disputes.md).
+
+<a id="liquidation_delay"></a>
+### Liquidation delay
+
+Key: `liquidation_delay`
+
+**What it controls.** Time between flagging an under-collateralised vault and liquidating it, so its operator can add collateral and the price can confirm the breach. A flag can be used from this delay to twice it after being set. Zero liquidates at once, with no flag.
+
+**Default.** 1 hour. Shorter on test networks.
+
+**Unit.** Hours (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units (`validate`).
+
+**Where it matters.** [Liquidation: the liquidation delay](flows/liquidation.md#the-liquidation-delay).
+
+<a id="timelock"></a>
+### Market timelock
+
+Key: `timelock`
+
+**What it controls.** The delay before one of the curator's changes takes effect, so holders and operators who disagree can leave first. A change can be executed once it is due, and expires, unexecuted, one more timelock after that. (The key is `timelock`. The app is renaming its label from "Timelock" to "Market timelock".)
+
+**Default.** 3 days (72 hours). On test networks the form starts at 10 minutes.
+
+**Unit.** Days on mainnet, minutes on test networks (stored in milliseconds).
+
+**Program checks.**
+
+* At most 2^48 time units (`validate`).
+* It should be longer than a redemption plus its justification, so a holder can redeem before a change applies. The program does not check this.
+* The timelock in force when a change is executed decides its expiry.
+
+**Where it matters.** [Markets: changes and the market timelock](flows/markets.md#changes-and-the-market-timelock); [Handover, leaving and removal: frozen rules](flows/handover-and-exit.md#leaving-and-removal).
+
+## Confirmations and sizes
+
+<a id="min_confirmations"></a>
+### Monero confirmations
+
+Key: `min_confirmations`
+
+**What it controls.** How many blocks must sit on top of a Monero block before a transaction in it counts as evidence, for deposits, spends and reports. More confirmations protect against reorganisations; they also make deposits slower.
+
+**Default.** 30 (about an hour). Shorter on test networks.
+
+**Unit.** Blocks (a whole number).
+
+**Program checks.**
+
+* Below the attestation's fork bound, the deepest reorganisation it follows (`validate_for`, error `ConfirmationsPastForkDepth`). Deeper confirmations would protect against reorganisations the attestation never follows. The light client's default bound is 50 blocks, and an attestation's config fixes its own.
+* A value of 1, or even 0, is allowed. Holders see it and stay away.
+
+**Where it matters.** [Overview: what reads Monero, and how deep](protocol.md#what-reads-monero-and-how-deep); [Deposit: headers and confirmations](flows/deposit.md#3-headers-the-challenge-window-and-confirmations); [Headers and disputes: what makes it secure](flows/headers-and-disputes.md#what-makes-it-secure).
+
+<a id="redemptions_per_period"></a>
+### Redemptions per period
+
+Key: `redemptions_per_period`
+
+**What it controls.** How many redemptions a vault must pay per redemption period. More queue up, each due the redemption period divided by this number after the one before. It exists because one Monero transaction pays at most 15 outputs and its change is locked for 10 blocks.
+
+**Default.** 500.
+
+**Unit.** A whole number.
+
+**Program checks.**
+
+* At least 1 (`validate`).
+* The spacing is the redemption period divided by this, in whole time units, so a number larger than the period in milliseconds gives a spacing of zero.
+
+**Where it matters.** [Redemption: the deadline](flows/redemption.md#1-requestredemption).
+
+<a id="max_spend_fee"></a>
+### Highest Monero fee on a spend
+
+Key: `max_spend_fee`
+
+**What it controls.** The highest Monero fee a justified spend of reserve outputs may pay. It keeps an operator from draining the reserve through the fee.
+
+**Default.** 0.01 XMR (typical fees are well under 0.001 XMR).
+
+**Unit.** XMR (stored in piconero: 1 XMR = 10^12 piconero).
+
+**Program checks.**
+
+* Any whole number of piconero that fits 64 bits (no other bound).
+* Applies only to a transaction that spends registered outputs of the vault. A spend of the vault's reserve with a higher fee cannot be justified.
+
+**Where it matters.** [Spends: the idea](flows/spends.md#the-idea); [Spends: justifying a spend](flows/spends.md#justifying-a-spend).
+
+<a id="min_amount"></a>
+### Smallest amount
+
+Key: `min_amount`
+
+**What it controls.** The smallest deposit, redemption or handover. A redemption or handover of **everything that is left** is exempt, so dust cannot keep a vault from closing. The deposit minimum has no such exception.
+
+**Default.** 0.001 XMR.
+
+**Unit.** XMR (stored in piconero).
+
+**Program checks.**
+
+* At least 1 piconero (`validate`), because a zero amount would divide by zero when a fee is prorated.
+
+**Where it matters.** [Deposit: RequestDeposit](flows/deposit.md#1-requestdeposit); [Redemption: RequestRedemption](flows/redemption.md#1-requestredemption); [Handover](flows/handover-and-exit.md#handover-between-vaults).
+
+## Not on this list
+
+* **The exposure cap.** The program still has an optional cap on the zXMR all
+  markets on one attestation may have in circulation, named when a market opens.
+  The market wizard no longer sets it, so it is unused. A limit at the
+  attestation level, tied to that attestation's security, is planned.
+* **Per collateral token settings** (token, price feed, secure ratio,
+  liquidation ratio, minimum collateral) and **per operator settings** (cap,
+  deposit terms) are not market parameters. They are set when a token is listed
+  or an operator approved ([markets](flows/markets.md)). The program checks that
+  the liquidation ratio is at most the secure ratio, which is at most 1,000,000
+  basis points.
+
+Full table with allowed ranges and the people who change each value:
+[spec.md, Parameters](spec.md#parameters).
