@@ -518,15 +518,64 @@ fn prices_come_from_the_named_feed_of_xmr_in_that_token() {
     );
     other.bridge.put_feed(acct(WATCHER), acct(FEED), feed_data(acct(TOKEN), PRICE, other.now));
     assert_eq!(other.run(ALICE, |b, ctx, _| b.request_deposit(ctx, v, XMR, TERMS, 0)), Err(Error::NoPrice));
-    // A price older than max_price_age, or dated further ahead: stale.
+    // A price older than max_price_age: stale.
     w.post(FEED, TOKEN, PRICE);
     w.advance(w.params().max_price_age + 1);
     assert_eq!(deposit(&mut w), Err(Error::StalePrice));
-    let ahead = feed_data(acct(TOKEN), PRICE, w.now + w.params().max_price_age + 1);
+    // One observed after the message's `now` is as fresh as the sender's
+    // clock may trail the block's (`PRICE_CLOCK_SKEW`), and no more.
+    let skew = zxmr_core::PRICE_CLOCK_SKEW;
+    let ahead = feed_data(acct(TOKEN), PRICE, w.now + skew + 1);
     w.bridge.put_feed(acct(FEED_PROGRAM), acct(FEED), ahead);
     assert_eq!(deposit(&mut w), Err(Error::StalePrice));
+    let within = feed_data(acct(TOKEN), PRICE, w.now + skew);
+    w.bridge.put_feed(acct(FEED_PROGRAM), acct(FEED), within);
+    assert_eq!(deposit(&mut w), Ok(()));
     w.post(FEED, TOKEN, PRICE);
     assert_eq!(deposit(&mut w), Ok(()));
+}
+
+/// The bridge loads a feed as LEZ's standard price account (`OracleState::Price`,
+/// what `twap_oracle` keeps for a price actor) of whatever program, and as
+/// nothing else: not the bare struct, not another account of the oracle, not
+/// another encoding.
+#[test]
+fn a_feed_loads_as_the_standard_price_account_of_any_program() {
+    use monero_lightclient::store::{Partial, StoreError};
+    let w = World::new();
+    let price = feed_data(acct(TOKEN), PRICE, w.now);
+    let key = |program: u8| {
+        let mut k = vec![zxmr_core::tags::FEED];
+        k.extend(borsh::to_vec(&(acct(program), acct(FEED))).unwrap());
+        k
+    };
+    let load = |program: u8, value: Option<&[u8]>| {
+        let mut b = zxmr_core::Bridge::partial(w.bridge.globals().clone());
+        b.load(&key(program), value)
+    };
+    // Tag 2, then the price: from the feed program or any other.
+    let state = price.to_state();
+    assert_eq!(load(FEED_PROGRAM, Some(&state)), Ok(()));
+    assert_eq!(load(WATCHER, Some(&state)), Ok(()));
+    // Bytes after the price are ignored; no account at all is a price absent.
+    let mut longer = state.clone();
+    longer.extend([1, 2, 3]);
+    assert_eq!(load(FEED_PROGRAM, Some(&longer)), Ok(()));
+    assert_eq!(load(FEED_PROGRAM, None), Ok(()));
+    // Not the struct without its tag, nor another kind of account of the oracle, nor a cut one.
+    assert_eq!(load(FEED_PROGRAM, Some(&borsh::to_vec(&price).unwrap())), Err(StoreError::Malformed));
+    for tag in [0u8, 1] {
+        let mut other = state.clone();
+        other[0] = tag;
+        assert_eq!(load(FEED_PROGRAM, Some(&other)), Err(StoreError::Malformed));
+    }
+    assert_eq!(load(FEED_PROGRAM, Some(&state[..state.len() - 1])), Err(StoreError::Malformed));
+    // A bridge stores a feed it was given as its stored record does, tagged.
+    let mut b = zxmr_core::Bridge::new();
+    b.put_feed(acct(FEED_PROGRAM), acct(FEED), price);
+    let mut records = Vec::new();
+    b.records(&mut records);
+    assert!(records.iter().any(|(k, v)| *k == key(FEED_PROGRAM) && v.as_deref() == Some(&state[..])));
 }
 
 /// BOB registers a vault in the market without an approval, with `collateral`.

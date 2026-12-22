@@ -1,11 +1,16 @@
-//! Price feeds: the accounts a market reads the price of XMR from.
+//! Price feeds: the actors a market reads the price of XMR from.
 //!
-//! A feed is an account of an oracle program holding an [`PriceAccount`],
-//! the common price format of the Logos ecosystem (RFP-019's
-//! `OraclePriceAccount`, which RFP-020's RedStone adaptor writes too): the
-//! priced asset, the quote asset, a Q64.64 price in raw units, the time of
-//! the observation, who produced it and a confidence band. zXMR reads it
-//! under a profile ([docs/oracle-feeds.md](../../docs/oracle-feeds.md)):
+//! A feed is an actor of an oracle program that answers LEZ's standard price
+//! read, `ReadPrice`, with a `PriceReply` holding a [`PriceAccount`]: LEZ's
+//! standard price shape (`twap_oracle_core::OraclePrice`, lez-programs at
+//! `90d121c`): the priced asset, the quote asset, a Q64.64 price in raw
+//! units, the time of the observation, who produced it and a confidence
+//! band. The feed's account holds it as `OracleState::Price(OraclePrice)`
+//! ([`PriceAccount::to_state`]), which is what a client reads off-chain.
+//! The bridge's program asks with `ReadPrice` and takes the price from the
+//! reply of the actor the market pins, and from no one else. zXMR reads
+//! the price under a profile
+//! ([docs/oracle-feeds.md](../../docs/oracle-feeds.md)):
 //!
 //! * `base_asset` is [`XMR_ASSET_ID`] and `quote_asset` the collateral's
 //!   token ([`crate::NATIVE_TOKEN`] for LEZ's native token). Assets are
@@ -14,12 +19,15 @@
 //!   [`collateral_per_xmr`] turns it into the collateral units per XMR the
 //!   bridge computes with.
 //! * `timestamp` is the observation's time on the bridge's clock
-//!   (milliseconds on LEZ); its age is checked against the market's
-//!   `max_price_age` at every read.
+//!   (milliseconds on LEZ). At every read it is no older than the market's
+//!   `max_price_age` and not after the message's `now` by more than
+//!   [`PRICE_CLOCK_SKEW`] (the sender's clock may trail the block's).
 //!
 //! Each [`crate::CollateralSpec`] names its feed by account *and* by the
 //! program that owns it, so the market pins the producer: a copy of the
 //! account made by another program is not the feed.
+
+use alloc::vec::Vec;
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use monero_lightclient::{wide::mul_div, PICONERO_PER_XMR};
@@ -38,9 +46,21 @@ pub const XMR_ASSET_ID: AccountId = [
 /// The fractional bits of [`PriceAccount::price`].
 pub const PRICE_FRACTIONAL_BITS: u32 = 64;
 
-/// A price account, as RFP-019's `OraclePriceAccount` (borsh, field for
+/// How far after a message's `now` a price's timestamp may be: a price is
+/// observed before the block that carries the message, and the message's
+/// `now` is the sender's, up to this much behind the block's. It is the
+/// program's `MAX_CLOCK_SKEW` (a test in `zxmr_program_types` pins that).
+pub const PRICE_CLOCK_SKEW: Time = 120_000;
+
+/// The tag of `OracleState::Price` in `twap_oracle_core`'s `OracleState`
+/// (`CurrentTick` 0, `PriceObservations` 1, `Price` 2): the first byte of
+/// a price account's data.
+pub const PRICE_STATE_TAG: u8 = 2;
+
+/// LEZ's standard price, `twap_oracle_core::OraclePrice` (borsh, field for
 /// field): the value of one raw unit of `base_asset` in raw units of
-/// `quote_asset`.
+/// `quote_asset`. A price account holds it behind the tag byte
+/// [`PRICE_STATE_TAG`] ([`PriceAccount::to_state`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub struct PriceAccount {
     /// The priced asset ([`XMR_ASSET_ID`] for the feeds zXMR reads).
@@ -59,7 +79,51 @@ pub struct PriceAccount {
     pub confidence_interval: u128,
 }
 
+/// A price account's data, as the bridge stores and loads it: the tag
+/// [`PRICE_STATE_TAG`], then the price (`OracleState::Price`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PriceState(pub PriceAccount);
+
+impl BorshSerialize for PriceState {
+    fn serialize<W: borsh::io::Write>(&self, writer: &mut W) -> borsh::io::Result<()> {
+        writer.write_all(&[PRICE_STATE_TAG])?;
+        BorshSerialize::serialize(&self.0, writer)
+    }
+}
+
+impl BorshDeserialize for PriceState {
+    fn deserialize_reader<R: borsh::io::Read>(reader: &mut R) -> borsh::io::Result<Self> {
+        let mut tag = [0u8];
+        reader.read_exact(&mut tag)?;
+        if tag[0] != PRICE_STATE_TAG {
+            return Err(borsh::io::Error::new(borsh::io::ErrorKind::InvalidData, "not a price account"));
+        }
+        PriceAccount::deserialize_reader(reader).map(PriceState)
+    }
+}
+
 impl PriceAccount {
+    /// What a price account holds: `OracleState::Price(self)`, that is the
+    /// tag [`PRICE_STATE_TAG`] and the borsh of the price.
+    pub fn to_state(&self) -> Vec<u8> {
+        let mut v = Vec::with_capacity(1 + 136);
+        v.push(PRICE_STATE_TAG);
+        v.extend(borsh::to_vec(self).expect("borsh serialization is infallible"));
+        v
+    }
+
+    /// The price a price account's data holds: `None` if it is not
+    /// `OracleState::Price` (another kind of account of the oracle, or not
+    /// the oracle's at all). Bytes after the price are ignored, so that
+    /// fields can be appended to it later.
+    pub fn from_state(data: &[u8]) -> Option<Self> {
+        match data.split_first() {
+            Some((&PRICE_STATE_TAG, mut rest)) => <Self as BorshDeserialize>::deserialize(&mut rest).ok(),
+            _ => None,
+        }
+    }
+
     /// A feed of XMR in `quote` by `source`, with no price yet.
     pub fn new_xmr(quote: AccountId, source: AccountId) -> Self {
         PriceAccount {
@@ -109,7 +173,36 @@ mod tests {
     }
 
     #[test]
-    fn a_price_account_encodes_as_rfp_019s() {
+    fn a_price_account_holds_the_price_behind_the_tag_of_oracle_states_price_variant() {
+        let a = PriceAccount {
+            base_asset: XMR_ASSET_ID,
+            quote_asset: [2; 32],
+            price: 3,
+            timestamp: 4,
+            source_id: [5; 32],
+            confidence_interval: 6,
+        };
+        let state = a.to_state();
+        assert_eq!(state[0], 2);
+        assert_eq!(&state[1..], borsh::to_vec(&a).unwrap());
+        assert_eq!(PriceAccount::from_state(&state), Some(a));
+        // Bytes appended after the price are ignored.
+        let mut longer = state.clone();
+        longer.extend([9, 9]);
+        assert_eq!(PriceAccount::from_state(&longer), Some(a));
+        // The oracle's other accounts, an empty one, and the untagged struct are not prices.
+        for tag in [0u8, 1, 3] {
+            let mut other = state.clone();
+            other[0] = tag;
+            assert_eq!(PriceAccount::from_state(&other), None, "tag {tag}");
+        }
+        assert_eq!(PriceAccount::from_state(&[]), None);
+        assert_eq!(PriceAccount::from_state(&borsh::to_vec(&a).unwrap()), None);
+        assert_eq!(PriceAccount::from_state(&state[..state.len() - 1]), None);
+    }
+
+    #[test]
+    fn a_price_account_encodes_as_lezs_standard_price() {
         let a = PriceAccount {
             base_asset: XMR_ASSET_ID,
             quote_asset: [2; 32],

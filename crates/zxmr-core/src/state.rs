@@ -75,7 +75,7 @@ pub struct Bridge {
     /// read-only copies of another program's accounts, which the program
     /// checks against their owner in the same transaction
     /// ([`Bridge::put_feed`], [`crate::feed`]).
-    pub(crate) feeds: Table<(AccountId, AccountId), crate::PriceAccount>,
+    pub(crate) feeds: Table<(AccountId, AccountId), crate::feed::PriceState>,
     pub(crate) globals: BridgeGlobals,
     /// The contribution of each vault changed since the last
     /// [`Bridge::settle`] to its market's totals, as last folded.
@@ -232,15 +232,13 @@ impl Partial for Bridge {
             tags::JUSTIFYING => self.justifying.load_stored(k, value),
             tags::EXPOSURE => self.exposure.load_stored(k, value),
             tags::FEED => {
-                // Another program's account: read the price account's
-                // fields and ignore any appended after them (RFP-019 lets
-                // the struct grow at its end).
+                // Another program's account: LEZ's standard price account,
+                // `OracleState::Price` (see `PriceAccount::from_state`).
                 let key = <(AccountId, AccountId)>::try_from_slice(k).map_err(|_| StoreError::Malformed)?;
                 let value = value
                     .filter(|v| !v.is_empty())
-                    .map(|mut v| {
-                        <crate::PriceAccount as BorshDeserialize>::deserialize(&mut v)
-                            .map_err(|_| StoreError::Malformed)
+                    .map(|v| {
+                        crate::PriceAccount::from_state(v).map(crate::feed::PriceState).ok_or(StoreError::Malformed)
                     })
                     .transpose()?;
                 self.feeds.load(key, value)
@@ -752,7 +750,8 @@ impl Bridge {
 
     /// The price of collateral `index` of `market` and when it was
     /// observed, read from the feed the market names, if it is no older than
-    /// `max_age` (and not dated further ahead of `now` than that).
+    /// `max_age` and not dated after `now` by more than
+    /// [`crate::feed::PRICE_CLOCK_SKEW`].
     fn price_within(
         &self,
         market: MarketId,
@@ -761,20 +760,21 @@ impl Bridge {
         max_age: Time,
     ) -> Result<(u128, Time), Error> {
         let (price, at) = self.feed_price(market, index)?;
-        if now.saturating_sub(at) > max_age || at.saturating_sub(now) > max_age {
+        if now.saturating_sub(at) > max_age || at.saturating_sub(now) > crate::feed::PRICE_CLOCK_SKEW {
             return Err(Error::StalePrice);
         }
         Ok((price, at))
     }
 
     /// The price of collateral `index` of `market` in its units per XMR, and
-    /// when it was observed, as its feed's account has it: the feed must
-    /// price XMR ([`crate::XMR_ASSET_ID`]) in that very token, and hold a
-    /// price.
+    /// when it was observed, as its feed has it: the feed must price XMR
+    /// ([`crate::XMR_ASSET_ID`]) in that very token, and hold a price. The
+    /// feed is the market's pinned `(feed_program, feed)`: only that
+    /// actor's price is looked up (see [`Bridge::put_feed`]).
     pub(crate) fn feed_price(&self, market: MarketId, index: CollateralIndex) -> Result<(u128, Time), Error> {
         let m = self.market_ref(market)?;
         let spec = &m.collaterals.get(usize::from(index)).ok_or(Error::UnknownCollateral)?.spec;
-        let feed = self.feeds.get(&(spec.feed_program, spec.feed)).ok_or(Error::NoPrice)?;
+        let feed = &self.feeds.get(&(spec.feed_program, spec.feed)).ok_or(Error::NoPrice)?.0;
         if feed.base_asset != crate::XMR_ASSET_ID || feed.quote_asset != spec.token {
             return Err(Error::WrongFeed);
         }
@@ -782,12 +782,20 @@ impl Bridge {
         Ok((price, feed.timestamp))
     }
 
-    /// Put a copy of the feed account `account` of the oracle program
-    /// `program`, as it is now, where the bridge reads prices from. On LEZ
-    /// the copy comes with the transaction (a claim) and the program checks
-    /// it with the feed's owner; tests and simulations put it here.
+    /// Put the price of the feed `account` of the oracle program `program`
+    /// where the bridge reads prices from. On LEZ the program puts there
+    /// what the feed's actor replied to `ReadPrice`, and only that (a reply
+    /// is taken from the actor asked, which the market pins, or from no
+    /// one); a client's dry run puts what it read off the account, and tests
+    /// and simulations put it here.
     pub fn put_feed(&mut self, program: AccountId, account: AccountId, data: crate::PriceAccount) {
-        self.feeds.insert((program, account), data);
+        let (key, data) = ((program, account), crate::feed::PriceState(data));
+        if self.feeds.is_partial() {
+            // Known, not changed: a feed's price is never the bridge's to write.
+            self.feeds.load(key, Some(data)).expect("a partial table loads");
+        } else {
+            self.feeds.insert(key, data);
+        }
     }
 
     pub(crate) fn vault_ref(&self, id: VaultId) -> Result<&Vault, Error> {
