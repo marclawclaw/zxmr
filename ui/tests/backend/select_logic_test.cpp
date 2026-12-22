@@ -36,10 +36,36 @@ private slots:
         const QJsonObject first = accounts.at(0).toObject();
         QCOMPARE(first.value(QStringLiteral("kind")).toString(), QStringLiteral("public"));
         QVERIFY(first.value(QStringLiteral("ref")).toString().startsWith(QStringLiteral("lez:regtest:")));
-        QCOMPARE(first.value(QStringLiteral("label")).toString(), QStringLiteral("Account 2744…b2e0"));
+        // No name: the LEZ App's default, "Account " and the address's first 4 characters (never hex).
+        QCOMPARE(first.value(QStringLiteral("label")).toString(), QStringLiteral("Account 3eHk"));
         QCOMPARE(accounts.at(1).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("Main"));
         // A malformed id is no account.
         QCOMPARE(answer(QStringLiteral("regtest"), {row(QStringLiteral("zz"), true)}).value(QStringLiteral("accounts")).toArray().size(), 0);
+    }
+
+    // The names are the wallet's: lez_core's labels for each account, as the LEZ App joins them.
+    void a_name_the_wallet_gave_is_the_label_and_the_order_is_the_wallets() {
+        QVariantMap named = row(kB, true);
+        named.insert(QStringLiteral("name"), labelText({QStringLiteral("Faucet"), QStringLiteral(" Main ")}));
+        const QJsonArray accounts = answer(QStringLiteral("regtest"), {row(kA, true), named, row(kA.left(60) + QStringLiteral("0001"), true)})
+                                        .value(QStringLiteral("accounts")).toArray();
+        QCOMPARE(accounts.size(), 3);
+        QCOMPARE(accounts.at(0).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("Account 3eHk"));
+        QCOMPARE(accounts.at(1).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("Faucet, Main"));
+        // Nothing in a label or a ref shows the account id's hex.
+        for (const QJsonValue &a : accounts) {
+            QVERIFY(!a.toObject().value(QStringLiteral("label")).toString().contains(kA.left(8)));
+            QVERIFY(!a.toObject().value(QStringLiteral("ref")).toString().contains(kA.left(8)));
+        }
+        QCOMPARE(labelText({}), QString());
+        QCOMPARE(labelText({QStringLiteral("  "), QStringLiteral("Relayer")}), QStringLiteral("Relayer"));
+    }
+
+    void an_address_is_the_base58_of_the_id() {
+        QCOMPARE(address(kA), QStringLiteral("3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV"));
+        QCOMPARE(address(kB), QStringLiteral("BDrX4t5P8ugz6x3e47B67hhVhMYpqucsqZKJdMtuHKUz"));
+        QCOMPARE(address(QStringLiteral("zz")), QString());
+        QCOMPARE(accountOfRef(QStringLiteral("regtest"), QStringLiteral("lez:regtest:") + address(kA)), kA);
     }
 
     void at_most_the_limit_are_offered() {

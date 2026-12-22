@@ -100,6 +100,8 @@ QList<Method> core()
         // account) and each one's balance (account hex, is_public). It never signs or sends here.
         {kLez, QStringLiteral("list_accounts"), {}},
         {kLez, QStringLiteral("get_balance"), {A::Text, A::Flag}},
+        // The names the person gave an account in the LEZ App (account hex, is_private), shown beside it.
+        {kLez, QStringLiteral("get_all_labels_for_account"), {A::Text, A::Flag}},
         // monero_node_module: the node a network's Monero reads go to (Settings).
         {kNode, QStringLiteral("get_node_config"), {A::Text}},
         {kNode, QStringLiteral("set_node_config"), {A::Text, A::Text}},

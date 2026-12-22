@@ -74,6 +74,10 @@ class ZxmrUi
     PROP(QString openLezJson="" READONLY)
     // Whether the LEZ wallet is unlocked, read every few seconds while watchLezWallet(true).
     PROP(bool lezWalletOpen=false READONLY)
+    // What the top of each role's page asks next (src/setup_logic.h), by role: { "<role>": { step, hot,
+    // primary, secondary, change, access } }, each answering the last describeSetup(role, facts) of its
+    // page. "" until one is asked. The view words it; the decision is this backend's.
+    PROP(QString setupJson="" READONLY)
 
     // `orderJson`: { deposit, reserve, amount (piconero, decimal), network (the bridge's), wallet? }.
     // Unlock if needed, prepare_send the exact amount to the reserve, review_send it, ask
@@ -94,6 +98,8 @@ class ZxmrUi
     SLOT(void openLezWallet())
     // Read whether the LEZ wallet is unlocked every few seconds (lezWalletOpen) while `on`.
     SLOT(void watchLezWallet(bool on))
+    // The facts the page of `role` read (src/setup_logic.h): answered in setupJson[role].
+    SLOT(void describeSetup(QString role, QString factsJson))
 
     // monero.wallet.receive_address { label, fresh: true }.
     SLOT(void chooseAddress(QString label))

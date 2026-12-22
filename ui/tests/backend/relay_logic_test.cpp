@@ -84,6 +84,14 @@ private slots:
         QVERIFY(!read(kLez, QStringLiteral("get_balance"), QStringLiteral("[\"%1\", 1]").arg(kTx)).error.isEmpty());
         QVERIFY(!read(kLez, QStringLiteral("get_balance"), QStringLiteral("[\"%1\"]").arg(kTx)).error.isEmpty());
         QVERIFY(!read(kLez, QStringLiteral("list_accounts"), QStringLiteral("[true]")).error.isEmpty());
+        // The names the person gave an account in the LEZ App: a read too, with the same two arguments.
+        const Call labels = read(kLez, QStringLiteral("get_all_labels_for_account"), QStringLiteral("[\"%1\", false]").arg(kTx));
+        QVERIFY2(labels.error.isEmpty(), qPrintable(labels.error));
+        QCOMPARE(labels.args.at(0).toString(), kTx);
+        QCOMPARE(labels.args.at(1).toBool(), false);
+        QVERIFY(!read(kLez, QStringLiteral("get_all_labels_for_account"), QStringLiteral("[\"%1\"]").arg(kTx)).error.isEmpty());
+        // Adding one is a write the app never makes.
+        QVERIFY(!read(kLez, QStringLiteral("add_label"), QStringLiteral("[\"x\", \"%1\", false]").arg(kTx)).error.isEmpty());
 
         // The attestation an OpenMarket names: program, image id, exposure cap ("" for none).
         const Call choice = read(kZxmr, QStringLiteral("attestation_choice"),

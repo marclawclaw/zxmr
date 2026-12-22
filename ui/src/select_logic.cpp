@@ -71,9 +71,10 @@ bool isHexId(const QString &s)
     return true;
 }
 
-QString shortId(const QString &hex)
+// The LEZ App's name for an account that has none: "Account " and the first 4 characters of its address.
+QString defaultName(const QString &hex)
 {
-    return QStringLiteral("Account %1…%2").arg(hex.left(4), hex.right(4));
+    return QStringLiteral("Account %1").arg(base58(QByteArray::fromHex(hex.toLatin1())).left(4));
 }
 
 QString refOf(const QString &network, const QString &hex)
@@ -106,12 +107,25 @@ QJsonObject answer(const QString &network, const QVariantList &rows, int limit)
         if (accounts.size() >= limit) break;
         QString label = row.value(QStringLiteral("label")).toString().trimmed();
         if (label.isEmpty()) label = row.value(QStringLiteral("name")).toString().trimmed();
-        if (label.isEmpty()) label = shortId(hex);
+        if (label.isEmpty()) label = defaultName(hex);
         accounts.append(QJsonObject{{QStringLiteral("ref"), refOf(network, hex)},
                                     {QStringLiteral("kind"), QStringLiteral("public")},
                                     {QStringLiteral("label"), label}});
     }
     return QJsonObject{{QStringLiteral("accounts"), accounts}};
+}
+
+QString address(const QString &hex)
+{
+    return isHexId(hex) ? base58(QByteArray::fromHex(hex.toLatin1())) : QString();
+}
+
+QString labelText(const QStringList &labels)
+{
+    QStringList kept;
+    for (const QString &l : labels)
+        if (!l.trimmed().isEmpty()) kept.append(l.trimmed());
+    return kept.join(QStringLiteral(", "));
 }
 
 QString accountOfRef(const QString &network, const QString &ref)

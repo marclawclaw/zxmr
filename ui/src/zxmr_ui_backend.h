@@ -47,12 +47,16 @@ public:
     void readReserveBalance(QString wallet) override;
     void openLezWallet() override;
     void watchLezWallet(bool on) override;
+    void describeSetup(QString role, QString factsJson) override;
     void callModule(QString callId, QString module, QString method, QString argsJson, int timeoutMs) override;
 
 protected:
     void onContextReady() override;
 
 private:
+    // The wallet's accounts with the names it keeps for them (lez_core's labels), for the picker.
+    void nameAccounts(QVariantList rows, std::function<void(QVariantList)> done);
+
     // `answered(callId, payload)`, from the event loop: never from inside the slot or an IPC read.
     void answerLater(const QString &callId, const QString &payload);
 
@@ -123,6 +127,8 @@ private:
 
     // Whether the LEZ wallet is unlocked (the person does that in the LEZ App).
     QTimer *m_watch = nullptr;
+    // The answers of describeSetup, by role.
+    QJsonObject m_setup;
     void probeLezWallet();
 
     Order m_order;

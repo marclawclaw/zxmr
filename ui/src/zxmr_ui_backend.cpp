@@ -7,7 +7,10 @@
 #include "pay_logic.h"
 #include "relay_logic.h"
 #include "select_logic.h"
+#include "setup_logic.h"
 #include "vault_logic.h"
+
+#include <memory>
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -395,12 +398,53 @@ void ZxmrUiBackend::selectAccount(QString role, QString network)
         [this, seq, role, network](logos::AsyncResult<QVariantList> reply) {
             // A newer selection, or one cancelled, makes this answer stale.
             if (seq != m_selectSeq) return;
-            const QJsonObject out = zxmrselect::choosing(role, network, reply.ok() ? reply.value : QVariantList(), !reply.ok(),
-                                                         reply.ok() ? QString() : QStringLiteral("The LEZ wallet's accounts could not be read (%1).").arg(QString::fromStdString(reply.error.code)));
-            m_selectOffered = out.value(QStringLiteral("accounts")).toArray();
-            setAccountSelectJson(compact(out));
+            const auto publish = [this, seq, role, network, ok = reply.ok(), code = QString::fromStdString(reply.error.code)](QVariantList rows) {
+                if (seq != m_selectSeq) return;
+                const QJsonObject out = zxmrselect::choosing(role, network, ok ? rows : QVariantList(), !ok,
+                                                             ok ? QString() : QStringLiteral("The LEZ wallet's accounts could not be read (%1).").arg(code));
+                m_selectOffered = out.value(QStringLiteral("accounts")).toArray();
+                setAccountSelectJson(compact(out));
+            };
+            if (reply.ok()) nameAccounts(reply.value, publish);
+            else publish({});
         },
         Timeout(kLezProbeMs));
+}
+
+// The names the person gave the wallet's accounts, which the LEZ App shows: lez_core keeps them as labels
+// (get_all_labels_for_account) and list_accounts does not carry them. Each public account's are read (at most
+// the picker's 24, in the wallet's order) and put in the row's `name`, as the LEZ App does; an account
+// whose labels cannot be read keeps none, and is listed by the LEZ App's default name. Reads only.
+void ZxmrUiBackend::nameAccounts(QVariantList rows, std::function<void(QVariantList)> done)
+{
+    QList<int> todo;
+    for (int i = 0; i < rows.size() && todo.size() < 24; ++i) {
+        const QVariantMap row = rows.at(i).toMap();
+        if (row.value(QStringLiteral("is_public")).toBool() && !row.value(QStringLiteral("account_id")).toString().isEmpty()) todo.append(i);
+    }
+    if (todo.isEmpty()) {
+        done(rows);
+        return;
+    }
+    auto named = std::make_shared<QVariantList>(rows);
+    auto left = std::make_shared<int>(todo.size());
+    for (const int i : todo) {
+        const QString id = rows.at(i).toMap().value(QStringLiteral("account_id")).toString();
+        modules().lez_core.get_all_labels_for_accountAsyncResult(
+            id, false,
+            [named, left, i, done](logos::AsyncResult<QStringList> reply) {
+                if (reply.ok()) {
+                    const QString text = zxmrselect::labelText(reply.value);
+                    if (!text.isEmpty()) {
+                        QVariantMap row = named->at(i).toMap();
+                        row.insert(QStringLiteral("name"), text);
+                        (*named)[i] = row;
+                    }
+                }
+                if (--*left == 0) done(*named);
+            },
+            Timeout(kLezProbeMs));
+    }
 }
 
 void ZxmrUiBackend::pickAccount(QString ref)
@@ -866,6 +910,21 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
                 },
                 timeout);
         }
+        // The names the person gave the account in the LEZ App; none is an empty list, not a failure.
+        if (method == QStringLiteral("get_all_labels_for_account")) {
+            return l.get_all_labels_for_accountAsyncResult(
+                text(0), a.at(1).toBool(),
+                [this, callId, name](logos::AsyncResult<QStringList> reply) {
+                    if (!reply.ok()) {
+                        answerLater(callId, zxmrrelay::refusal(zxmrread::noAnswer(name, QString::fromStdString(reply.error.code), QString())));
+                        return;
+                    }
+                    answerLater(callId, QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("ok"), true},
+                                                                                    {QStringLiteral("result"), QJsonArray::fromStringList(reply.value)}})
+                                                              .toJson(QJsonDocument::Compact)));
+                },
+                timeout);
+        }
         if (method == QStringLiteral("get_balance")) {
             return l.get_balanceAsyncResult(
                 text(0), a.at(1).toBool(),
@@ -967,6 +1026,21 @@ void ZxmrUiBackend::watchLezWallet(bool on)
     }
     m_watch->start();
     probeLezWallet();
+}
+
+// What the top of `role`'s page asks next: decided from the facts the page read (setup_logic.h), kept per role.
+// Only a known role is answered, and only from a JSON object; nothing here reads LEZ or signs.
+void ZxmrUiBackend::describeSetup(QString role, QString factsJson)
+{
+    static const QStringList roles{QStringLiteral("curator"), QStringLiteral("operator"), QStringLiteral("oracle"),
+                                   QStringLiteral("user"), QStringLiteral("relayer")};
+    if (!roles.contains(role)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(factsJson.toUtf8());
+    if (!doc.isObject()) return;
+    QJsonObject facts = doc.object();
+    facts.insert(QStringLiteral("role"), role);
+    m_setup.insert(role, zxmrsetup::describe(facts));
+    setSetupJson(compact(m_setup));
 }
 
 // list_accounts answers an empty list while the wallet is locked. The reply only reads: nothing

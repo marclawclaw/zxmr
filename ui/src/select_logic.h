@@ -27,10 +27,19 @@ QString chain(const QString &network);
 // The request for one public account.
 QJsonObject request(const QString &network);
 
-// The answer, from lez_core's list_accounts rows (`{ account_id (hex), is_public, ... }`): the
-// public accounts only, at most `limit`, each `{ ref, kind, label }`. A row's own `label` or `name`
-// is the label; else "Account <first 4>…<last 4>".
+// The answer, from lez_core's list_accounts rows (`{ account_id (hex), is_public, name?, label? }`): the
+// public accounts only, in the order the wallet lists them, at most `limit`, each `{ ref, kind, label }`.
+// A row's own `label` or `name` (the labels lez_core keeps for it, see labelText) is the label; else the
+// LEZ App's own default, "Account " and the first 4 characters of its base58 address. The hex of an id
+// is never a label.
 QJsonObject answer(const QString &network, const QVariantList &rows, int limit = 24);
+
+// The base58 address of an account (64 hex characters), as the LEZ App shows it; "" for anything else.
+QString address(const QString &hex);
+
+// The labels lez_core keeps for one account (`get_all_labels_for_account`), as the LEZ App joins them
+// into the account's name: "Faucet" or "Faucet, Main"; "" for none.
+QString labelText(const QStringList &labels);
 
 // The account (hex, 64 characters, lower case) a `ref` names, or "" when it is not a CAIP-10
 // account of `network`'s chain nor a 64-character hex id.

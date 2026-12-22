@@ -34,6 +34,8 @@ logos_module(
         src/select_logic.cpp
         src/grant_logic.h
         src/grant_logic.cpp
+        src/setup_logic.h
+        src/setup_logic.cpp
         src/job_logic.h
         src/job_logic.cpp
     INCLUDE_DIRS
