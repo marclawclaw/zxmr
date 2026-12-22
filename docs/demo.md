@@ -291,7 +291,7 @@ What the run leaves, and so what the app should show by role (read from
 
 - **Use**: Markets has market 1, "zXMR market 1", collateral "token … ,
   LGO (native)", and market 2, collateral "LGO (native)", each with one
-  approved operator (cap 1,000 XMR); market 1's token priced at 300000000
+  approved operator (cap per operator 1,000 XMR); market 1's token priced at 300000000
   units per XMR, the native token at 100 LGO per XMR, by their feeds. zXMR Balances, 1.0 zXMR-1
   and 0.5 zXMR-2; Mint, deposits 7 (1.5 XMR) and 8 (1 XMR),
   `Minted`, their key images registered. Minting in market 2 quotes the

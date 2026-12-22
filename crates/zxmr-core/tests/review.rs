@@ -128,25 +128,20 @@ fn capacity_held_and_not_used_costs_its_bond() {
     w.check_books();
 }
 
-/// Removing an operator, or lowering its cap, is not undone by an approval
-/// proposed before.
+/// Removing an operator is not undone by an approval proposed before.
 #[test]
 fn an_approval_proposed_before_does_not_undo_a_removal() {
     let mut w = World::new();
     let market = w.market;
-    let approve = |who, cap| Change::ApproveOperator { operator: acct(who), cap };
-    let more = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve(OPERATOR, 2 * CAP))).unwrap();
-    let less = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve(OPERATOR, CAP / 4))).unwrap();
-    let other = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve(OPERATOR2, 2 * CAP))).unwrap();
+    let approve = |who| Change::ApproveOperator { operator: acct(who) };
+    let first = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve(OPERATOR))).unwrap();
+    let other = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve(OPERATOR2))).unwrap();
     let pending = |w: &World| w.bridge.market(market).unwrap().pending.keys().copied().collect::<Vec<_>>();
-    w.run(CURATOR, |b, ctx, _| b.lower_cap(ctx, market, acct(OPERATOR), CAP / 2)).unwrap();
-    assert_eq!(pending(&w), [less, other]);
     w.run(CURATOR, |b, ctx, _| b.remove_operator(ctx, market, acct(OPERATOR))).unwrap();
     assert_eq!(pending(&w), [other]);
     w.advance(w.params().timelock);
-    for id in [more, less] {
-        assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::UnknownChange));
-    }
+    assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, first)), Err(Error::UnknownChange));
+    assert!(!w.bridge.market(market).unwrap().approvals.contains(&acct(OPERATOR)));
 }
 
 /// A curator cannot grow its market's record until no instruction fits.
@@ -155,7 +150,7 @@ fn pending_changes_are_bounded_and_expired_ones_dropped() {
     let mut w = World::new();
     let market = w.market;
     let propose = |w: &mut World, i: usize| {
-        let change = Change::ApproveOperator { operator: acct(100 + i as u8), cap: CAP };
+        let change = Change::ApproveOperator { operator: acct(100 + i as u8) };
         w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, change))
     };
     for i in 0..MAX_PENDING_CHANGES {
@@ -178,7 +173,7 @@ fn an_approval_does_not_lift_the_limits_of_another_vault() {
     let small = w
         .run(OPERATOR2, |b, ctx, _| b.register_vault(ctx, market, 1, wallet.address(), &sig, MIN_COLLATERAL, TERMS))
         .unwrap();
-    w.approve(OPERATOR2, CAP);
+    w.approve(OPERATOR2);
     let deposit = w.run(BOB, |b, ctx, _| b.request_deposit(ctx, small, 10 * XMR, TERMS, 0));
     assert_eq!(deposit, Err(Error::InsufficientCollateral));
 }

@@ -68,11 +68,6 @@ pub enum Instruction {
         market: MarketId,
         change: ChangeId,
     },
-    LowerCap {
-        market: MarketId,
-        operator: AccountId,
-        cap: Piconero,
-    },
     RaiseMinStake {
         market: MarketId,
         min_stake_bps: u32,
@@ -477,7 +472,6 @@ impl Program {
             I::Propose { market, change } => out(b.propose(ctx, market, change)?),
             I::CancelChange { market, change } => out(b.cancel_change(ctx, market, change)?),
             I::Execute { market, change } => out(b.execute(ctx, market, change)?),
-            I::LowerCap { market, operator, cap } => out(b.lower_cap(ctx, market, operator, cap)?),
             I::RaiseMinStake { market, min_stake_bps } => out(b.raise_min_stake(ctx, market, min_stake_bps)?),
             I::AddStake { market, amount } => out(b.add_stake(ctx, market, amount)?),
             I::RetireCollateral { market, index } => out(b.retire_collateral(ctx, market, index)?),
@@ -594,7 +588,6 @@ impl Bridge {
             I::Propose { market, .. }
             | I::CancelChange { market, .. }
             | I::Execute { market, .. }
-            | I::LowerCap { market, .. }
             | I::RaiseMinStake { market, .. }
             | I::AddStake { market, .. }
             | I::RetireCollateral { market, .. }

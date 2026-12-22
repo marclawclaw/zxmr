@@ -38,7 +38,7 @@ fn market_on(w: &mut World, who: u8, source: ChainSource) -> (u64, SimWallet) {
     let params = MarketParams { timelock: 0, min_stake_bps: 0, ..MarketParams::with_defaults(1) };
     let market = w.run(who, |b, ctx, _| b.open_market(ctx, source, params, vec![spec(TOKEN, FEED)], 0, 1));
     let market = market.unwrap();
-    let approve = Change::ApproveOperator { operator: acct(who), cap: CAP };
+    let approve = Change::ApproveOperator { operator: acct(who) };
     let change = w.run(who, |b, ctx, _| b.propose(ctx, market, approve)).unwrap();
     w.run(who, |b, ctx, _| b.execute(ctx, market, change)).unwrap();
     w.post(FEED, TOKEN, PRICE);
@@ -432,6 +432,36 @@ fn parameters_must_suit_the_source() {
     assert!(MarketParams::with_defaults(1000)
         .validate_for(&ChainSource::of(&choice(&w.chain.chain), &w.chain.chain, 1000).unwrap())
         .is_ok());
+}
+
+/// The market declares a cap per operator: required, and one a deposit can fit under.
+#[test]
+fn the_cap_per_operator_must_fit_a_deposit() {
+    let mut w = World::new();
+    let chain_source: ChainSource = source(&w.chain.chain);
+    let defaults = MarketParams::with_defaults(1);
+    let min = defaults.min_amount;
+    let with = |max_per_operator| MarketParams { max_per_operator, ..defaults.clone() };
+    assert!(with(min).validate_for(&chain_source).is_ok());
+    assert!(with(u64::MAX).validate_for(&chain_source).is_ok());
+    assert_eq!(with(0).validate_for(&chain_source), Err(Error::InvalidParams));
+    assert_eq!(with(min - 1).validate_for(&chain_source), Err(Error::InvalidParams));
+    // Refused when a market opens, and when a change would set it.
+    assert_eq!(
+        w.run(BOB, |b, ctx, c| b.open_market(ctx, source(c), with(0), vec![spec(TOKEN, FEED)], 0, 0)),
+        Err(Error::InvalidParams)
+    );
+    let market = w.market;
+    assert_eq!(
+        w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(with(min - 1)))),
+        Err(Error::InvalidParams)
+    );
+    // A minimum amount above the cap is refused too.
+    let raised = MarketParams { min_amount: w.params().max_per_operator + 1, ..w.params() };
+    assert_eq!(
+        w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(raised))),
+        Err(Error::InvalidParams)
+    );
 }
 
 /// A market may name an attestation that checks proofs of work by fraud

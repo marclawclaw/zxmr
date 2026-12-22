@@ -16,8 +16,8 @@ mod common;
 mod node;
 
 use common::{
-    acct, clock, feed_data, reserve_message, source, spec, ALICE, CAP, CURATOR, FEED, FEED_PROGRAM, OPERATOR, PRICE,
-    STAKE, TERMS, TOKEN, WATCHER, XMR,
+    acct, clock, feed_data, reserve_message, source, spec, ALICE, CURATOR, FEED, FEED_PROGRAM, OPERATOR, PRICE, STAKE,
+    TERMS, TOKEN, WATCHER, XMR,
 };
 use monero_lightclient::{
     block::InclusionProof,
@@ -109,7 +109,7 @@ fn bridge_round_trip_with_real_wallets() {
     let mut h = Harness { bridge: Bridge::new(), ledger, chain: node.light_client(), now: 1_000_000 };
     let (market, _) =
         h.run(CURATOR, |b, ctx, c| b.open_market(ctx, source(c), params, vec![spec(TOKEN, FEED)], 0, STAKE)).unwrap();
-    let approve = Change::ApproveOperator { operator: acct(OPERATOR), cap: CAP };
+    let approve = Change::ApproveOperator { operator: acct(OPERATOR) };
     let (change, _) = h.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve)).unwrap();
     h.now += timelock;
     h.run(WATCHER, |b, ctx, _| b.execute(ctx, market, change)).unwrap();

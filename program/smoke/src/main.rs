@@ -283,7 +283,7 @@ async fn main() -> Result<()> {
     assert_eq!(s.balance(escrow).await?, stake + vault_collateral);
 
     // The curator approves it, through the timelock: the vault takes deposits.
-    let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    let approve = Change::ApproveOperator { operator: me };
     let proposed = s.execute("propose approval", Instruction::Propose { market, change: approve }).await?;
     while now_ms()? < proposed + TIMELOCK + LAG + 1_000 {
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -381,7 +381,7 @@ async fn main() -> Result<()> {
     };
     s.execute("open market (native stake in)", open).await?;
     assert_eq!(s.native_balance(native_escrow).await?, stake2);
-    let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    let approve = Change::ApproveOperator { operator: me };
     let proposed =
         s.execute("propose approval (market 2)", Instruction::Propose { market: market2, change: approve }).await?;
     while now_ms()? < proposed + TIMELOCK + LAG + 1_000 {
@@ -442,7 +442,7 @@ async fn main() -> Result<()> {
     assert_eq!(head.chain.tip.height, devnet::BASE + 735 + 5);
     let m: Market =
         s.record(zxmr, Table::<u64, Market>::stored_key(tags::MARKET, &market)).await?.ok_or(anyhow!("no market"))?;
-    assert!(m.approvals.contains_key(&me));
+    assert!(m.approvals.contains(&me));
     assert_eq!((m.source.program, m.source.config), (*att.value(), head.config.hash()));
     let vault: Vault =
         s.record(zxmr, Table::<u64, Vault>::stored_key(tags::VAULT, &vault_id)).await?.ok_or(anyhow!("no vault"))?;

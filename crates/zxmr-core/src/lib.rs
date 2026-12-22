@@ -18,7 +18,7 @@
 //!
 //! Vaults are grouped into markets ([`Bridge::open_market`], open to anyone).
 //! Each market mints its own zXMR and has a curator, who stakes first-loss
-//! collateral, approves and caps operators, lists collateral tokens with their
+//! collateral, approves operators, lists collateral tokens with their
 //! price feeds (token program tokens, LEZ's native token ([`NATIVE_TOKEN`]),
 //! or both), and changes its rules through a timelock ([`Bridge::propose`],
 //! [`Bridge::execute`]). Operators leave ([`Bridge::leave`]) or are removed

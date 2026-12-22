@@ -160,22 +160,15 @@ pub struct MarketCollateral {
     pub retired: bool,
 }
 
-/// An operator's approval in a market.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
-pub struct Approval {
-    /// The most the operator's vault may owe, handovers it accepted included.
-    pub cap: Piconero,
-}
-
 /// A change a curator proposes that waits for the market's timelock.
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
 pub enum Change {
-    /// Approve an operator, or raise its cap.
+    /// Approve an operator: yes or no. How much its vault may owe is the
+    /// market's `max_per_operator` ([`crate::MarketParams::max_per_operator`]),
+    /// the same for every operator.
     ApproveOperator {
         /// The operator's account.
         operator: AccountId,
-        /// Its cap.
-        cap: Piconero,
     },
     /// Replace the market's parameters.
     SetParams(crate::MarketParams),
@@ -350,7 +343,7 @@ pub struct Market {
     /// The curator's first-loss stake, in that token.
     pub stake: Collateral,
     /// Approved operators.
-    pub approvals: alloc::collections::BTreeMap<AccountId, Approval>,
+    pub approvals: alloc::collections::BTreeSet<AccountId>,
     /// Changes waiting for the timelock.
     pub pending: alloc::collections::BTreeMap<ChangeId, PendingChange>,
     /// Its zXMR in circulation or about to be: issued plus deposits in

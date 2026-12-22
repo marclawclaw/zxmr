@@ -48,7 +48,7 @@ impl Bridge {
     ///
     /// The vault must be in the same market, operating and not winding down,
     /// with no spend report open and a collateral token not retired; its
-    /// operator approved with a cap that covers it; and its collateral must
+    /// operator approved and the market's cap per operator covering it; and its collateral must
     /// cover everything it is committed to plus the handover at the secure
     /// ratio. The old vault must still have the amount to hand over: from now
     /// on redemptions cannot take it. The new vault holds that capacity until
@@ -82,9 +82,11 @@ impl Bridge {
             return Err(Error::CollateralRetired);
         }
         let m = self.market_ref(v.market)?;
-        let cap = m.approvals.get(&v.operator).ok_or(Error::NotApproved)?.cap;
+        if !m.approvals.contains(&v.operator) {
+            return Err(Error::NotApproved);
+        }
         let committed = v.committed() + u128::from(h.amount);
-        if committed > u128::from(cap) {
+        if committed > u128::from(m.params.max_per_operator) {
             return Err(Error::OverCap);
         }
         let price = self.fresh_price(v.market, v.collateral_index, ctx.now)?;

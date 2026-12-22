@@ -589,7 +589,7 @@ fn stakes_collateral_and_bonds_move_through_the_token_program() {
     assert_eq!(lez.tokens.balance(&escrow), stake);
     assert_eq!(lez.tokens.balance(&mine), 1_000_000_000_000 - stake);
 
-    let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    let approve = Change::ApproveOperator { operator: me };
     lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
     lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
     lez.post(me, COLLATERAL, 300_000_000, now);
@@ -726,7 +726,7 @@ fn a_market_reads_only_its_own_attestation_program() {
     assert_eq!(other.config, choice.config, "the config is fixed; the tip moved");
     lez.execute(me, now, open).unwrap();
 
-    let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    let approve = Change::ApproveOperator { operator: me };
     lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
     lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
     lez.post(me, COLLATERAL, 300_000_000, now);
@@ -851,7 +851,7 @@ fn stakes_collateral_and_bonds_move_through_the_native_token_program() {
     assert_eq!(lez.tokens.native_balance(&escrow), stake);
     assert_eq!(lez.tokens.native_balance(&me), 1_000_000_000_000 - stake);
 
-    let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    let approve = Change::ApproveOperator { operator: me };
     lez.execute(me, now, Instruction::Propose { market, change: approve }).unwrap();
     lez.execute(me, now, Instruction::Execute { market, change: 2 }).unwrap();
     // 100 native units (10^9 each) per XMR.
@@ -1136,7 +1136,7 @@ fn priced_market(
         stake: 1_000_000_000,
     };
     lez.execute(me, now, open).unwrap();
-    let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    let approve = Change::ApproveOperator { operator: me };
     lez.execute(me, now, Instruction::Propose { market: 1, change: approve }).unwrap();
     lez.execute(me, now, Instruction::Execute { market: 1, change: 2 }).unwrap();
     post(lez);

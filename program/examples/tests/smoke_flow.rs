@@ -46,7 +46,7 @@ fn the_smoke_flow_registers_a_vault() {
         a,
     )
     .unwrap();
-    let change = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
+    let change = Change::ApproveOperator { operator: me };
     p.execute(&ctx, Instruction::Propose { market: 1, change }, None).unwrap();
     let ctx = Context { now: ctx.now + 31_000, ..ctx };
     p.execute(&ctx, Instruction::Execute { market: 1, change: 2 }, None).unwrap();

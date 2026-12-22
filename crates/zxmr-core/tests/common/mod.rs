@@ -74,7 +74,7 @@ pub const FEED2: u8 = 22;
 pub const FEED_PROGRAM: u8 = 23;
 /// The curator's first-loss stake: covers 10% of 33 XMR at `PRICE`.
 pub const STAKE: u128 = 1_000 * 1_000_000;
-/// Operators' caps.
+/// The market's cap per operator (`MarketParams::with_defaults`).
 pub const CAP: Piconero = 1_000 * XMR;
 pub const DAY: Time = 24 * 3600;
 pub const OPERATOR: u8 = 4;
@@ -138,8 +138,8 @@ impl World {
         };
         let collaterals = vec![spec(TOKEN, FEED), spec(TOKEN2, FEED2)];
         w.market = w.run(CURATOR, |b, ctx, c| b.open_market(ctx, source(c), params, collaterals, 0, STAKE)).unwrap();
-        w.approve(OPERATOR, CAP);
-        w.approve(OPERATOR2, CAP);
+        w.approve(OPERATOR);
+        w.approve(OPERATOR2);
         w.set_price(PRICE);
         let address = w.reserve_wallet.address();
         let market = w.market;
@@ -177,9 +177,15 @@ impl World {
         self.set_price(PRICE);
     }
 
-    /// Approve `operator` with `cap`, through the timelock.
-    pub fn approve(&mut self, operator: u8, cap: Piconero) {
-        self.timelocked(Change::ApproveOperator { operator: acct(operator), cap });
+    /// Approve `operator`, through the timelock.
+    pub fn approve(&mut self, operator: u8) {
+        self.timelocked(Change::ApproveOperator { operator: acct(operator) });
+    }
+
+    /// Set the market's cap per operator, through the timelock.
+    pub fn set_max_per_operator(&mut self, max: Piconero) {
+        let params = MarketParams { max_per_operator: max, ..self.params() };
+        self.timelocked(Change::SetParams(params));
     }
 
     pub fn ctx(&self, who: u8) -> Context {

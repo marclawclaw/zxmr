@@ -90,6 +90,13 @@ pub struct MarketParams {
     pub max_spend_fee: Piconero,
     /// The smallest deposit, redemption or handover.
     pub min_amount: Piconero,
+    /// The most any one operator's vault may owe in this market, handovers
+    /// it accepted included: the market's cap per operator, the same for
+    /// every approved operator. A vault past it (after the curator lowered
+    /// it) keeps what it owes but takes no deposit or handover. At least
+    /// `min_amount`. The curator changes it through the timelock
+    /// ([`crate::Change::SetParams`]).
+    pub max_per_operator: Piconero,
 }
 
 impl MarketParams {
@@ -128,6 +135,8 @@ impl MarketParams {
             max_spend_fee: 10_000_000_000,
             // 0.001 XMR.
             min_amount: 1_000_000_000,
+            // 1,000 XMR.
+            max_per_operator: 1_000_000_000_000_000,
         }
     }
 
@@ -187,6 +196,8 @@ impl MarketParams {
             && self.curator_fee_bps <= self.max_bond_bps
             // A zero amount would divide by zero when its fee is prorated.
             && self.min_amount >= 1
+            // A cap no deposit could fit under is a mistake.
+            && self.max_per_operator >= self.min_amount
             && self.redemptions_per_period >= 1
             && periods.iter().all(|&p| p <= MAX_PERIOD);
         if ok {

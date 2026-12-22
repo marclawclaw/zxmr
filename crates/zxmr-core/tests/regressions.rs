@@ -570,8 +570,7 @@ fn a_reserve_address_cannot_be_squatted() {
     p.timelock = 0;
     p.min_stake_bps = 0;
     let squat = w.run(BOB, |b, ctx, c| b.open_market(ctx, source(c), p, vec![spec(TOKEN, BOB)], 0, 0)).unwrap();
-    let id =
-        w.run(BOB, |b, ctx, _| b.propose(ctx, squat, Change::ApproveOperator { operator: acct(BOB), cap: 1 })).unwrap();
+    let id = w.run(BOB, |b, ctx, _| b.propose(ctx, squat, Change::ApproveOperator { operator: acct(BOB) })).unwrap();
     w.run(BOB, |b, ctx, _| b.execute(ctx, squat, id)).unwrap();
     let victim = SimWallet::random(&mut w.rng);
     let address = victim.address();
@@ -661,9 +660,8 @@ fn a_slash_with_a_stale_stake_price_draws_the_stake_later() {
 fn a_pending_change_expires() {
     let mut w = World::new();
     let market = w.market;
-    let id = w
-        .run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::ApproveOperator { operator: acct(BOB), cap: CAP }))
-        .unwrap();
+    let id =
+        w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::ApproveOperator { operator: acct(BOB) })).unwrap();
     w.advance(2 * w.params().timelock + 1);
     assert_eq!(w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)), Err(Error::ChangeExpired));
 }

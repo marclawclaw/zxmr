@@ -34,8 +34,9 @@ pub fn deposit_message(domain: &Hash, deposit: RequestId) -> Hash {
 impl Bridge {
     /// Step 1: hold `amount` of a vault's capacity for a deposit.
     ///
-    /// The vault must be open to deposits, its operator still approved with a
-    /// cap that covers this amount, its collateral token not retired, and its
+    /// The vault must be open to deposits, its operator still approved and
+    /// the market's cap per operator ([`crate::MarketParams::max_per_operator`])
+    /// covering this amount on top of what it is committed to, its collateral token not retired, and its
     /// collateral must cover everything it is committed to plus this amount
     /// at the secure ratio. The market's first-loss stake must cover its
     /// supply plus this amount, and the zXMR backed by the market's
@@ -73,9 +74,11 @@ impl Bridge {
         if amount < m.params.min_amount {
             return Err(Error::AmountTooSmall);
         }
-        let cap = m.approvals.get(&v.operator).ok_or(Error::NotApproved)?.cap;
+        if !m.approvals.contains(&v.operator) {
+            return Err(Error::NotApproved);
+        }
         let committed = v.committed() + u128::from(amount);
-        if committed > u128::from(cap) {
+        if committed > u128::from(m.params.max_per_operator) {
             return Err(Error::OverCap);
         }
         let c = self.collateral_of(v)?;

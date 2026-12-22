@@ -39,17 +39,8 @@ fn the_curator_pages_instructions_read_back() {
     let operator = "ab".repeat(32);
     let cases = [
         (
-            format!(
-                r#"{{"op":"propose","market":1,"change":{{"ApproveOperator":{{"operator":"{operator}","cap":10000000000000000}}}}}}"#
-            ),
-            Instruction::Propose {
-                market: 1,
-                change: Change::ApproveOperator { operator: account(0xab), cap: 10_000_000_000_000_000 },
-            },
-        ),
-        (
-            format!(r#"{{"op":"lower_cap","market":1,"operator":"{operator}","cap":500000000000000}}"#),
-            Instruction::LowerCap { market: 1, operator: account(0xab), cap: 500_000_000_000_000 },
+            format!(r#"{{"op":"propose","market":1,"change":{{"ApproveOperator":{{"operator":"{operator}"}}}}}}"#),
+            Instruction::Propose { market: 1, change: Change::ApproveOperator { operator: account(0xab) } },
         ),
         (
             r#"{"op":"raise_min_stake","market":1,"min_stake_bps":1200}"#.into(),

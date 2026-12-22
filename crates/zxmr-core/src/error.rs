@@ -115,7 +115,8 @@ pub enum Error {
     /// The operator already has a vault in the market that is not finished
     /// (closed, or liquidated and swept).
     AlreadyHasVault,
-    /// This would take the vault past its operator's cap.
+    /// This would take the vault past the market's cap per operator
+    /// ([`crate::MarketParams::max_per_operator`]).
     OverCap,
     /// The market's first-loss stake would not cover its supply.
     InsufficientStake,

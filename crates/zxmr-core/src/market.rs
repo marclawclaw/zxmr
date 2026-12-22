@@ -1,12 +1,16 @@
-use alloc::{collections::BTreeMap, vec, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    vec,
+    vec::Vec,
+};
 
 use crate::{
     market_domain,
     params::MAX_COLLATERALS,
     state::{done, value},
-    AccountId, Approval, Bridge, ChainSource, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context,
-    Effect, Error, Exit, ExitKind, Market, MarketCollateral, MarketId, MarketParams, Outcome, PendingChange, Piconero,
-    Time, VaultStatus,
+    AccountId, Bridge, ChainSource, Change, ChangeId, Collateral, CollateralIndex, CollateralSpec, Context, Effect,
+    Error, Exit, ExitKind, Market, MarketCollateral, MarketId, MarketParams, Outcome, PendingChange, Piconero, Time,
+    VaultStatus,
 };
 
 /// The changes a market may have pending at once: every instruction on the
@@ -61,7 +65,7 @@ impl Bridge {
                 collaterals: collaterals.into_iter().map(|spec| MarketCollateral { spec, retired: false }).collect(),
                 stake_index,
                 stake,
-                approvals: BTreeMap::new(),
+                approvals: BTreeSet::new(),
                 pending: BTreeMap::new(),
                 supply: 0,
                 operating_liable: 0,
@@ -76,7 +80,6 @@ impl Bridge {
     pub fn propose(&mut self, ctx: &Context, market: MarketId, change: Change) -> Result<Outcome<ChangeId>, Error> {
         let m = self.curated(ctx, market)?;
         match &change {
-            Change::ApproveOperator { cap, .. } if *cap == 0 => return Err(Error::InvalidParams),
             Change::SetParams(p) => p.validate_for(&m.source)?,
             Change::ListCollateral(c) => c.validate()?,
             Change::SetFeed { index, .. } | Change::SetMinCollateral { index, .. }
@@ -121,8 +124,8 @@ impl Bridge {
         let mut next = m.clone();
         next.pending.remove(&change);
         match p.change.clone() {
-            Change::ApproveOperator { operator, cap } => {
-                next.approvals.insert(operator, Approval { cap });
+            Change::ApproveOperator { operator } => {
+                next.approvals.insert(operator);
             }
             Change::SetParams(params) => {
                 params.validate_for(&next.source)?;
@@ -160,28 +163,6 @@ impl Bridge {
         }
         self.markets.insert(market, next);
         Ok(Outcome { value: (), effects })
-    }
-
-    /// Lower an operator's cap at once (curator only). Its vault keeps what it
-    /// owes but takes no deposits beyond the new cap.
-    pub fn lower_cap(
-        &mut self,
-        ctx: &Context,
-        market: MarketId,
-        operator: AccountId,
-        cap: Piconero,
-    ) -> Result<Outcome<()>, Error> {
-        let a = *self.curated(ctx, market)?.approvals.get(&operator).ok_or(Error::NotApproved)?;
-        if cap >= a.cap {
-            return Err(Error::InvalidParams);
-        }
-        let m = self.markets.get_mut(&market).expect("checked");
-        m.approvals.insert(operator, Approval { cap });
-        // Nor does an approval proposed before undo it.
-        m.pending.retain(
-            |_, p| !matches!(p.change, Change::ApproveOperator { operator: o, cap: c } if o == operator && c > cap),
-        );
-        Ok(done(()))
     }
 
     /// Raise the market's first-loss minimum at once (curator only); lowering
@@ -257,7 +238,7 @@ impl Bridge {
             settling: None,
         };
         let vault = self.operator_vault(market, &operator);
-        if !m.approvals.contains_key(&operator) && vault.is_none() {
+        if !m.approvals.contains(&operator) && vault.is_none() {
             return Err(Error::NotApproved);
         }
         let m = self.markets.get_mut(&market).expect("checked");

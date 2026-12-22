@@ -67,6 +67,7 @@ Checks that apply to the whole set:
 | Confirmations and sizes | Redemptions per period | [`redemptions_per_period`](#redemptions_per_period) |
 | Confirmations and sizes | Highest Monero fee on a spend | [`max_spend_fee`](#max_spend_fee) |
 | Confirmations and sizes | Smallest amount | [`min_amount`](#min_amount) |
+| Confirmations and sizes | Most one operator may back | [`max_per_operator`](#max_per_operator) |
 
 ## Fees and bonds
 
@@ -482,6 +483,25 @@ Key: `min_amount`
 
 **Where it matters.** [Deposit: RequestDeposit](flows/deposit.md#1-requestdeposit); [Redemption: RequestRedemption](flows/redemption.md#1-requestredemption); [Handover](flows/handover-and-exit.md#handover-between-vaults).
 
+<a id="max_per_operator"></a>
+### Most one operator may back
+
+Key: `max_per_operator`
+
+**What it controls.** The market's cap per operator: the most any one operator's vault may owe, counting the zXMR issued, deposits in progress, redemptions not yet paid and handovers it accepted. It is the same for every approved operator: the curator's approval of an operator is yes or no, with no amount of its own. A vault's effective limit is the least of this cap and what its collateral covers at the secure ratio; collateral beyond the cap adds safety (it keeps the vault further from liquidation if the price drops) but no capacity. It spreads the market's risk over several operators: one operator's failure can cost holders at most this much.
+
+**Default.** 1,000 XMR in the program. A market must declare one: there is no "no limit" value.
+
+**Unit.** XMR (stored in piconero).
+
+**Program checks.**
+
+* At least [`min_amount`](#min_amount) (`validate`), so a deposit can fit under it.
+* Checked at each deposit and each accepted handover (`OverCap`), together with the collateral check, on top of what the vault is committed to.
+* Like every parameter it changes through the timelock, lowering it too. A vault that is over a lowered cap keeps what it owes and keeps its collateral duties, but takes no deposit or handover until it is under the cap again. A curator who distrusts a single operator removes it (`RemoveOperator`, at once).
+
+**Where it matters.** [Deposit: RequestDeposit](flows/deposit.md#1-requestdeposit); [Markets: registering and approving an operator](flows/markets.md); [Handover](flows/handover-and-exit.md#handover-between-vaults).
+
 ## Not on this list
 
 * **The exposure cap.** The program still has an optional cap on the zXMR all
@@ -489,9 +509,11 @@ Key: `min_amount`
   The market wizard no longer sets it, so it is unused. A limit at the
   attestation level, tied to that attestation's security, is planned.
 * **Per collateral token settings** (token, price feed, secure ratio,
-  liquidation ratio, minimum collateral) and **per operator settings** (cap,
-  deposit terms) are not market parameters. They are set when a token is listed
-  or an operator approved ([markets](flows/markets.md)). The program checks that
+  liquidation ratio, minimum collateral) and **per operator settings** (deposit
+  terms) are not market parameters. They are set when a token is listed
+  or an operator registers ([markets](flows/markets.md)). An operator's approval
+  is yes or no; what each may back is the market's
+  [`max_per_operator`](#max_per_operator). The program checks that
   the liquidation ratio is at most the secure ratio, which is at most 1,000,000
   basis points.
 

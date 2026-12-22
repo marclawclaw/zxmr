@@ -202,8 +202,8 @@ The reference implementation is a prototype and is not safe for funds. In partic
 | Role | Does | Puts at risk | Cannot |
 | --- | --- | --- | --- |
 | **Holder / user** (depositor, redeemer) | Deposits XMR to mint zXMR; burns zXMR to redeem; claims defaults and liquidation shares | Its bond while a deposit is open; its zXMR's backing | Redeem against another market's vaults |
-| **Operator** | Runs one vault in one market: holds the reserve wallet; locks collateral; sets deposit terms; registers key images; pays redemptions; justifies every spend; may hand obligations over, leave and close | Collateral; the reserve's XMR is its own custody | Take deposits beyond its cap or without approval; mint zXMR (the program does); spend reserve outputs without justification and keep its collateral |
-| **Curator** | Opens a market; approves operators and caps; lists and retires collateral tokens and names their feeds; sets parameters and fees; stakes first-loss collateral; removes operators | The first-loss stake | Touch any reserve's XMR or any vault's collateral; change a rule without the timelock unless the change only lowers risk |
+| **Operator** | Runs one vault in one market: holds the reserve wallet; locks collateral; sets deposit terms; registers key images; pays redemptions; justifies every spend; may hand obligations over, leave and close | Collateral; the reserve's XMR is its own custody | Take deposits beyond the market's cap per operator or without approval; mint zXMR (the program does); spend reserve outputs without justification and keep its collateral |
+| **Curator** | Opens a market; approves operators; lists and retires collateral tokens and names their feeds; sets parameters and fees; stakes first-loss collateral; removes operators | The first-loss stake | Touch any reserve's XMR or any vault's collateral; change a rule without the timelock unless the change only lowers risk |
 | **Relayer / attestation** | Keeps the market's attestation current by submitting Monero headers; the attestation exposes the chain view the bridge reads | Its own stake in the attestation (Attestation Specification) | Nothing in the bridge: it has no bridge messages and the bridge pays it nothing |
 | **Oracle feed poster** | Writes the price account a market's collateral names | Outside the bridge | Be selected except by a curator, through the timelock |
 | **Reporter / liquidator / watcher** | Reports spends of registered outputs; slashes; flags and liquidates under-collateralised or expired vaults; cancels and claims defaults; sweeps | Its own LEZ fees | Receive anything but the reporter reward on a slash |
@@ -238,7 +238,7 @@ The numbered steps are the normal lifecycle. Each names the messages it uses (de
    gives the market's parameters, its collateral tokens with feeds and ratios, and locks the first-loss stake.
 2. **Vault registration.** An operator sends `RegisterVault` without waiting for an approval: it names a collateral token, the reserve's Monero address with a spend-key signature of a message that names the market and the operator,
    locks collateral (at least the curator's minimum for that token) and sets its deposit terms (bond and fee). Until it is approved the vault waits: it takes no deposit, and the operator may close it and take all its collateral back at once.
-3. **Operator approval.** The curator proposes `ApproveOperator { operator, cap }`; after the timelock anyone sends `Execute`. The approval may come before the registration or after it: once the operator is approved, its vault takes deposits.
+3. **Operator approval.** The curator proposes `ApproveOperator { operator }` (yes or no: every approved operator is held to the market's `max_per_operator`); after the timelock anyone sends `Execute`. The approval may come before the registration or after it: once the operator is approved, its vault takes deposits.
 4. **Deposit.** A user sends `RequestDeposit` (locking a bond); pays XMR to the reserve address on Monero; after `min_confirmations` sends `ProveDeposit`
    (a payment proof bound to this deposit); the operator sends `RegisterDepositKeyImage`; the program mints zXMR to the user and pays the fees from the bond.
 5. **Redemption.** A holder sends `RequestRedemption` (burning zXMR and naming a Monero address); the operator pays that address exactly the amount from its reserve
@@ -293,7 +293,7 @@ The records are the following. Field lists name the semantics; layouts are in `c
 
 | Record | Key | Holds |
 | --- | --- | --- |
-| Market | market id | `source` (the attestation it trusts and the Monero network, fixed), `domain`, `curator`, `params`, `collaterals[]` (token, feed, feed program, secure and liquidation ratio, retired flag), `stake_index`, `stake`, `approvals` (operator to cap), `pending` changes, `supply`, `operating_liable` |
+| Market | market id | `source` (the attestation it trusts and the Monero network, fixed), `domain`, `curator`, `params`, `collaterals[]` (token, feed, feed program, secure and liquidation ratio, retired flag), `stake_index`, `stake`, `approvals` (the set of approved operators), `pending` changes, `supply`, `operating_liable` |
 | Vault | vault id | `market`, `operator`, `collateral_index`, `reserve_address`, `collateral`, `issued`, `to_be_issued`, `unpaid`, `to_be_redeemed`, `to_be_received`, `handing_over`, `held`, `left_over`, `accepting_deposits`, `terms`, `exit`, `flagged_at`, `last_redemption_deadline`, `open_challenges`, `status` |
 | Deposit | request id | `user`, `vault`, `requested`, `bond`, `fee`, `curator_fee`, `status` |
 | Redemption | request id | `user`, `vault`, `amount`, `address`, `status` |
@@ -331,7 +331,7 @@ For a vault, with all quantities in piconero (zXMR and XMR are 1:1):
 obligations = issued + to_be_issued + to_be_redeemed       everything the vault may come to owe
 owed        = obligations - unpaid                         what it owes users now
 liable      = owed + to_be_received                        what a liquidation counts
-committed   = obligations + to_be_received                 what the cap and the secure ratio must cover
+committed   = obligations + to_be_received                 what `max_per_operator` and the secure ratio must cover
 ```
 
 Capacity checks (`RequestDeposit`, `AcceptHandover`, `WithdrawCollateral`) use `committed`; liquidation triggers and settlement use `liable`,
@@ -531,11 +531,14 @@ A liquidation draws the stake down ([Liquidation](#liquidation)): after a drawn 
 
 The stake is in a single token, possibly not the collateral of the failing vault; conversion is at the two feeds' prices at the draw.
 
-### Operators, caps and removal
+### Operators, the cap per operator and removal
 
-The curator approves an operator with `ApproveOperator { operator, cap }` through the timelock; `cap > 0`.
-The cap bounds `committed` of the operator's vault: deposits in progress and accepted handovers included.
-The curator MAY lower a cap at once (`LowerCap`; the vault keeps what it owes but takes no deposits or handovers beyond the new cap) and raises it through the timelock (a new `ApproveOperator`).
+The curator approves an operator with `ApproveOperator { operator }` through the timelock: yes or no, with no amount. Approving an operator already approved changes nothing.
+The market declares one cap for all its operators, the parameter `max_per_operator` (required, `≥ min_amount`; labelled "Most one operator may back" in the forms, with XMR as its unit).
+It bounds `committed` of every operator's vault: deposits in progress and accepted handovers included.
+A vault's effective limit is the least of that cap and what its collateral covers at the secure ratio (the collateral check, kept as it was): collateral beyond the cap adds safety, not capacity.
+The cap changes through `SetParams`, with the timelock, like every parameter: a vault that is over a lowered cap keeps what it owes but takes no deposits or handovers until it is under it again.
+A curator who distrusts one operator removes it (`RemoveOperator`, at once); it has no per-operator limit to lower.
 `RemoveOperator` takes effect at once: the approval goes, and an Active vault stops taking deposits and winds down under [Exit](#exit-and-closing).
 An operator needs no approval to register a vault, but a vault takes deposits and accepts handovers only while its operator is approved (`NotApproved`). A vault whose operator is not approved and that is not winding down **waits for approval** (`Bridge::waiting_for_approval`): it has issued nothing, and approving the operator, before or after it registered, ends the wait with no further step. A vault whose approval has been removed keeps its obligations but takes no new deposits and accepts no handovers.
 
@@ -558,7 +561,7 @@ stateDiagram-v2
 - `Propose` (curator only) validates the change (`SetParams` against the source, `ListCollateral`'s ratios, `SetFeed`'s index) and stamps `executable_at = now + timelock` using the timelock in force.
   It is validated again when executed. `Execute` is open to anyone from `executable_at` until `executable_at + timelock` (the timelock in force at execution; `TimelockNotPassed`, `ChangeExpired`):
   a change not executed in time expires, so a stale proposal cannot be sprung at a chosen moment.
-- Changes that only lower risk take effect at once and bypass the timelock: `LowerCap`, `RaiseMinStake` (which also raises `min_stake_bps` in every pending `SetParams`, so one cannot quietly undo it),
+- Changes that only lower risk take effect at once and bypass the timelock: `RaiseMinStake` (which also raises `min_stake_bps` in every pending `SetParams`, so one cannot quietly undo it),
   `RetireCollateral` (the token's vaults take no more deposits and no new vault may post it; it sets no deadline; the stake's token cannot be retired, `StakeCollateral`),
   `RemoveOperator`, and `AddStake` (anyone).
 - Every other change waits, including changes that lower holders' risk but cost operators (higher penalties, a higher curator fee), so an operator can leave before they apply.
@@ -572,7 +575,7 @@ stateDiagram-v2
 
 | The curator can | Through | Limit |
 | --- | --- | --- |
-| Admit operators and set their caps | `ApproveOperator`, timelock | Holders had the timelock to redeem |
+| Admit operators | `ApproveOperator`, timelock | Holders had the timelock to redeem; every operator is held to the market's `max_per_operator` |
 | Change every parameter and fee | `SetParams`, timelock | Same; an exiting vault is unaffected; bounds in [Parameters](#parameters) |
 | List a collateral token, replace a feed | `ListCollateral`, `SetFeed`, timelock | Same |
 | Withdraw stake | `Unstake`, timelock | Not below `min_stake_bps` of the supply (at a fresh price) |
@@ -596,14 +599,13 @@ The curator's fee and its role in liquidation are in [Economics](#incentives-and
 #### `Propose`, `CancelChange`, `Execute`
 - **Sender:** `Propose` and `CancelChange`: the curator (`Unauthorized`). `Execute`: anyone.
 - **Fields:** `market`, and the `Change` (`Propose`) or its id.
-- **Checks:** as in [Changes and the timelock](#changes-and-the-timelock). `Propose`: fewer than `MAX_PENDING_CHANGES` (16) unexpired changes are pending (`TooManyChanges`), and expired ones are dropped; `ApproveOperator.cap > 0`; `SetParams` valid for the source; `ListCollateral` valid; `SetFeed` and `SetMinCollateral` name an existing index (`UnknownCollateral`).
+- **Checks:** as in [Changes and the timelock](#changes-and-the-timelock). `Propose`: fewer than `MAX_PENDING_CHANGES` (16) unexpired changes are pending (`TooManyChanges`), and expired ones are dropped; `SetParams` valid for the source; `ListCollateral` valid; `SetFeed` and `SetMinCollateral` name an existing index (`UnknownCollateral`).
   `Execute` (`UnknownChange`, `TimelockNotPassed`, `ChangeExpired`) applies the change after re-validating it: `ListCollateral` is refused if the list is full or the token is already listed and not retired;
   `Unstake` is refused if `amount > stake` (`InsufficientStake`) or the stake after it is below `needed(0)` at a fresh price.
-- **Effects:** `ApproveOperator` sets `approvals[operator] = cap` (overwriting, so it can also lower a cap); `SetParams` replaces the market's parameters; `ListCollateral` appends; `SetFeed` replaces `feed` and `feed_program` of one entry; `SetMinCollateral` sets `min_collateral` of one entry.
+- **Effects:** `ApproveOperator` adds the operator to `approvals`; `SetParams` replaces the market's parameters; `ListCollateral` appends; `SetFeed` replaces `feed` and `feed_program` of one entry; `SetMinCollateral` sets `min_collateral` of one entry.
 - **Value flows:** `Unstake`: `amount` of the stake token from escrow to the curator.
 
-#### `LowerCap`, `RaiseMinStake`, `AddStake`, `RetireCollateral`, `RemoveOperator`
-- `LowerCap { market, operator, cap }`: curator; the operator is approved (`NotApproved`); `cap` is below the current cap (`InvalidParams`); sets it, and drops pending approvals of the operator with a larger cap. No value flow.
+#### `RaiseMinStake`, `AddStake`, `RetireCollateral`, `RemoveOperator`
 - `RaiseMinStake { market, min_stake_bps }`: curator; the new value is above the current one (`InvalidParams`) and the resulting parameters are valid; sets it and raises it in pending `SetParams` changes. No value flow.
 - `AddStake { market, amount }`: anyone; `stake += amount`. Value flow: `amount` from the caller into escrow.
 - `RetireCollateral { market, index }`: curator; the entry exists and is not the stake's (`UnknownCollateral`, `StakeCollateral`); sets `retired`. No value flow.
@@ -628,7 +630,7 @@ The curator's fee and its role in liquidation are in [Economics](#incentives-and
 
   (the wallet RPC's `sign` with the spend key). The signature names the market (through its domain: bridge, network, attestation program and config, market id) and the operator,
   so nobody can claim an address it does not control, replay another operator's claim, or have its reserve judged by an attestation it did not choose.
-- **Effects:** creates an Active vault, with nothing issued; records the spend key as in use. If the operator is not approved the vault waits for approval (see [Operators, caps and removal](#operators-caps-and-removal)): it takes no deposit until the approval is in force.
+- **Effects:** creates an Active vault, with nothing issued; records the spend key as in use. If the operator is not approved the vault waits for approval (see [Operators, the cap per operator and removal](#operators-the-cap-per-operator-and-removal)): it takes no deposit until the approval is in force.
 - **Value flows:** `collateral` of the vault's token from the operator into escrow, at least the collateral's `min_collateral`.
 - **Terms.** `terms` is valid iff `operator_fee_bps + curator_fee_bps ≤ bond_bps ≤ max_bond_bps` (`InvalidTerms`), where `curator_fee_bps` and `max_bond_bps` are the market's.
 
@@ -732,13 +734,13 @@ stateDiagram-v2
 
 A deposit reserves capacity first so that the user knows the vault can back the XMR before it sends it,
 and carries a bond so that capacity cannot be held for nothing.
-The `unpaid` part of a request counts against the vault's cap and secure ratio but is owed to nobody until the payment is proven.
+The `unpaid` part of a request counts against the market's cap per operator and the vault's secure ratio but is owed to nobody until the payment is proven.
 
 #### `RequestDeposit`
 - **Sender:** any account (the depositor, who receives the zXMR).
 - **Fields:** `vault`, `amount` (piconero), `terms` and `curator_fee_bps` as the depositor saw them.
 - **Checks, in order:** the vault is Active (`VaultNotActive`); it accepts deposits and is not exiting (`NotAcceptingDeposits`); `terms` equals the vault's and `curator_fee_bps` the market's (`TermsChanged`);
-  the vault's terms are still valid under the market's current parameters (`InvalidTerms`); `amount ≥ min_amount` (`AmountTooSmall`); the operator is approved and `committed + amount ≤ cap` (`NotApproved`, `OverCap`);
+  the vault's terms are still valid under the market's current parameters (`InvalidTerms`); `amount ≥ min_amount` (`AmountTooSmall`); the operator is approved (`NotApproved`) and `committed + amount ≤ max_per_operator` (`OverCap`);
   the vault's collateral token is not retired (`CollateralRetired`); the collateral price is fresh and `collateral ≥ required(committed + amount, secure_ratio, p)` (`InsufficientCollateral`);
   the market's stake covers `supply + amount` at `min_stake_bps` ([First-loss stake](#first-loss-stake), `InsufficientStake`);
   the zXMR backed by the market's attestation program plus `amount` is within the market's `exposure_cap` (`OverExposure`).
@@ -997,7 +999,7 @@ Value flow: `bond` from the operator into escrow.
 #### `AcceptHandover { handover, vault }`
 Operator of the accepting vault. The handover is `Requested` (`WrongStatus`) and its vault Active; the accepting vault is another vault of the same market (`WrongVault`),
 Active and not exiting (`VaultExiting`), with no open report (`OpenChallenge`); the old vault still has the amount to hand over (`ExceedsIssued`); the accepting vault's token is not retired;
-its operator is approved with `committed + amount ≤ cap` (`OverCap`) and its collateral covers `committed + amount` at the secure ratio at a fresh price (`InsufficientCollateral`).
+its operator is approved (`NotApproved`) with `committed + amount ≤ max_per_operator` (`OverCap`) and its collateral covers `committed + amount` at the secure ratio at a fresh price (`InsufficientCollateral`).
 Effects: the accepting vault's `to_be_received += amount`; the old vault's `handing_over += amount`; status `Accepted` with `deadline = now + handover_period` of the old vault's rules.
 No value flow.
 
@@ -1192,7 +1194,7 @@ One table for every transition of every state machine, with who triggers it and 
 | Redemption | Pending → Defaulted | `ClaimRedemptionDefault` | anyone | deadline passed (L) if the vault is Active; any time if liquidated |
 | Redemption | Paid → Pending | `ReportSpend` | anyone | the justifying block is shown orphaned; due `now + redemption_period` |
 | Handover | (none) → Requested | `RequestHandover` | operator | `amount` available |
-| Handover | Requested → Accepted | `AcceptHandover` | accepting operator | capacity, cap, Active, not exiting, no open report |
+| Handover | Requested → Accepted | `AcceptHandover` | accepting operator | capacity, `max_per_operator`, Active, not exiting, no open report |
 | Handover | Requested → Cancelled | `CancelHandover` | old operator; anyone if the old vault is not Active | |
 | Handover | Accepted → Paid | `JustifySpend` or `SettleJustification` | old operator | exact payment to the accepting reserve; accepting vault Active |
 | Handover | Accepted → Stranded | `JustifySpend` or `SettleJustification` | old operator | the accepting vault is no longer Active |
@@ -1227,7 +1229,7 @@ This section is the part of the program a participant observes; the account layo
 | `CreateToken { market, holding }` | anyone; once per market; `holding`, an empty account, signs | Creates the market's zXMR token (name `zXMR market <id>`, no supply, the program's own definition as mint authority), before the market's first deposit is minted. |
 | `Apply { key, expect, write }` | the root only | Writes one record after checking it holds what the root claimed. |
 
-`Execute` and `ExecuteChecked` are the carriers of the 46 instructions of this specification.
+`Execute` and `ExecuteChecked` are the carriers of the 45 instructions of this specification.
 A checked result binds everything it covers (a payment proof: transaction, output, address, message, amount; a key image proof: one-time key and key image) and replaces only that check;
 the bridge still checks inclusion, that the address is the vault's, that the message is this deposit's, and that the key image is free. Results are made only by this program's own code.
 
@@ -1304,7 +1306,7 @@ Redemption payments in XMR are made on Monero by the operator and are not LEZ to
 | I1 | **Supply.** A market's zXMR supply equals `Σ issued` over its vaults. zXMR is minted only in `RegisterDepositKeyImage`, by `credit`; it is burned only in `RequestRedemption` and `RedeemLiquidated`; handovers move `issued` between vaults of one market without minting. | The instructions; the ledger tests |
 | I2 | **No unbacked mint.** `credit ≤ paid ≤ the output's amount`; each output (one-time key) is counted at most once per attestation; a key image is registered at most once; a key image seen spent cannot be registered. A mint therefore needs a distinct Monero output paying the reserve, shown by a payment proof bound to this deposit and market. | `check_incoming`, `key_image_free`, counted and spent tables |
 | I3 | **Escrow solvency.** For each token the program's holding ≥ `Σ vault collateral + Σ stakes + Σ drawn stake left + bonds`. Every payout is a decrease of exactly that record; no flow moves collateral between markets. | Records and effects change together; the ledger |
-| I4 | **Collateralisation at entry.** At `RequestDeposit` and `AcceptHandover`: `collateral ≥ required(committed + amount, secure_ratio, p)` at a fresh price and `committed + amount ≤ cap`. At `WithdrawCollateral`: `collateral - amount ≥ required(committed, secure_ratio, p)` if `committed > 0`. The invariant is **not** maintained afterwards: the price moves, and the liquidation procedure (not an invariant) restores it. | Instructions |
+| I4 | **Collateralisation at entry.** At `RequestDeposit` and `AcceptHandover`: `collateral ≥ required(committed + amount, secure_ratio, p)` at a fresh price and `committed + amount ≤ max_per_operator`. At `WithdrawCollateral`: `collateral - amount ≥ required(committed, secure_ratio, p)` if `committed > 0`. The invariant is **not** maintained afterwards: the price moves, and the liquidation procedure (not an invariant) restores it. | Instructions |
 | I5 | **Stake at entry.** At `RequestDeposit`: `stake ≥ needed(amount)` at a fresh price (when `min_stake_bps > 0`). | `check_stake` |
 | I6 | **Exposure.** At `RequestDeposit`: `exposure(attestation program) + amount ≤ exposure_cap` when set. | `check_exposure` |
 | I7 | **Watched reserve.** Every output the vault counts as held is a registered key image; a Live registered output is spent on Monero only by a transaction the operator justifies (every output claimed, exact payments, change to the reserve with its key image registered, fee ≤ `max_spend_fee`, no `unlock_time`), or the vault is slashed after `justification_period`. | `justify_spend`, `report_spend`, `slash` |
@@ -1456,6 +1458,7 @@ The defaults are `MarketParams::with_defaults(1000)` of the reference implementa
 | `timelock` ("Market timelock" in the form) | delay before a curator's change takes effect; it expires after another `timelock`. SHOULD exceed a redemption and its justification | time | 72 h (the program's default; zxmr_module's market wizard starts from 10 min on a test network, and from other values for other fields there, never in the program: see the README's table) | `≤ 2^48` | curator | `SetParams` |
 | `max_spend_fee` | the highest Monero fee a justified spend of reserve outputs may pay | piconero | 10^10 (0.01 XMR) | any `u64` | curator | `SetParams` |
 | `min_amount` | the smallest deposit, redemption or handover (a redemption or handover of everything that is left is exempt) | piconero | 10^9 (0.001 XMR) | `≥ 1` | curator | `SetParams` |
+| `max_per_operator` ("Most one operator may back") | the most any one operator's vault may owe in the market, handovers it accepted included. Required: the market declares a cap per operator | piconero | 10^15 (1,000 XMR) | `≥ min_amount` | curator | `SetParams` (timelock; lowering it too) |
 
 **Evidence bound.** With `longest = max(deposit_period + payment_grace, redemption_period, justification_period, handover_period, removal_notice)`
 and the attestation's `retention` and the Monero block time `T` (120 s): `longest + 1440·T ≤ retention·T`. With the attestation's default retention (21,600 blocks, about 30 days) `longest` MUST be at most 20,160 blocks (28 days).
@@ -1476,7 +1479,6 @@ and the attestation's `retention` and the Monero block time `T` (120 s): `longes
 | --- | --- | --- | --- | --- | --- | --- |
 | `stake` | first-loss stake | stake token units | none | any, including zero | curator at open; anyone adds | `AddStake`; `Unstake` (timelock); drawn by liquidations |
 | `exposure_cap` | the most zXMR all markets on the attestation may have in circulation or in progress for this market to take a deposit | piconero | none (no cap) | any | curator at open | not changeable |
-| `cap` (per operator) | the most the operator's vault may owe, handovers it accepted included | piconero | none | `> 0` | curator | `ApproveOperator` (timelock), `LowerCap` (at once, lower only) |
 | `terms.bond_bps` | the bond depositors lock | bps | none | `≤ max_bond_bps` and `≥ operator_fee_bps + curator_fee_bps` | operator | `SetDepositTerms`; revalidated at each deposit |
 | `terms.operator_fee_bps` | operator's fee | bps | none | `operator_fee_bps + curator_fee_bps ≤ bond_bps` | operator | `SetDepositTerms` |
 
@@ -1561,7 +1563,7 @@ Where the design documents and the code disagree, this specification follows the
 
 ## Appendix B: Message Index
 
-The 46 instructions of `zxmr_core::Instruction`, with their sender and where they are specified. "Operator" means the operator of the vault named; "anyone" includes the party that benefits.
+The 45 instructions of `zxmr_core::Instruction`, with their sender and where they are specified. "Operator" means the operator of the vault named; "anyone" includes the party that benefits.
 
 | Message | Sender | Section |
 | --- | --- | --- |
@@ -1569,7 +1571,6 @@ The 46 instructions of `zxmr_core::Instruction`, with their sender and where the
 | `Propose` | curator | Market messages |
 | `CancelChange` | curator | Market messages |
 | `Execute` | anyone | Market messages |
-| `LowerCap` | curator | Market messages |
 | `RaiseMinStake` | curator | Market messages |
 | `AddStake` | anyone | Market messages |
 | `RetireCollateral` | curator | Market messages |

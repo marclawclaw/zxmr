@@ -56,7 +56,8 @@ The program checks that:
 
 * the vault is active, open to deposits, and not winding down;
 * the operator is approved, and the vault's total (owed plus requested) stays
-  under its cap;
+  within the market's cap per operator,
+  [`max_per_operator`](../market-parameters.md#max_per_operator);
 * the amount is at least [`min_amount`](../market-parameters.md#min_amount);
 * at a fresh price (no older than
   [`max_price_age`](../market-parameters.md#max_price_age)), the vault's

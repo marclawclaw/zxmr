@@ -66,11 +66,11 @@ proofs) are explained where they are used.
 |---|---|
 | **zXMR** | A market's token on LEZ. Each market has its own; each of its tokens is a claim on one XMR held by one of the market's vaults. |
 | **Market** | A set of vaults that mint the same zXMR, under one curator's rules: which operators, which collateral tokens and price feeds, which ratios, penalties, periods and fees. |
-| **Curator** | The LEZ account that opened a market. It approves operators and their caps, sets the market's rules, stakes first-loss collateral, starts operator removals and charges the curator fee. It cannot touch any reserve's XMR or any vault's collateral. |
+| **Curator** | The LEZ account that opened a market. It approves operators, sets the market's rules, stakes first-loss collateral, starts operator removals and charges the curator fee. It cannot touch any reserve's XMR or any vault's collateral. |
 | **Curator fee** | The curator's reward: a share of each deposit's value that it sets, kept from the depositor's bond and paid when the zXMR is minted. |
 | **First-loss stake** | Collateral the curator locks in its market. When a liquidation leaves holders short, the stake pays first. The curator sets its own minimum, and a market below it takes no deposits. |
 | **Market timelock** | The delay before a curator's change takes effect, so a holder can redeem, or an operator leave, first. Changes that only lower risk apply at once. |
-| **Cap** | The most a vault may owe, set by the curator for each operator it approves. |
+| **Cap per operator** | The most any one operator's vault may owe in a market: a parameter every market declares (`max_per_operator`), the same for each operator it approves. |
 | **Vault** | One operator's position in one market, recorded on LEZ: its collateral, its reserve's address, and what it owes. It backs the zXMR minted against it. |
 | **Reserve** | The Monero side of a vault: an ordinary Monero wallet, run by the operator, that holds the deposited XMR. Its address, outputs and spends are the **reserve address**, **reserve outputs** and **reserve spends**. |
 | **Escrow** | The program-owned LEZ accounts that hold vaults' collateral, curators' stakes and depositors' bonds until the program pays them out: a token account per token, and for LEZ's native token an account whose own native balance is the escrow. |
@@ -124,14 +124,13 @@ and someone would have to set one policy for all. Markets split both:
 * **The curator charges a fee:** a share of each deposit's value that it sets,
   beside the operator's own fee. Both come out of the depositor's bond and are
   paid when the zXMR is minted.
-* **Changes wait for the market's timelock:** approving an operator or raising
-  its cap, changing the market's parameters (penalties, periods, fees),
+* **Changes wait for the market's timelock:** approving an operator, changing the market's parameters (penalties, periods, fees),
   listing a collateral token, pointing one at a new price feed, withdrawing
   stake. Holders and operators have that long to leave. An operator that
   leaves freezes the market's rules for its vault as they are, so a change
   proposed before it left never reaches it, and it can settle what it owes at
   the price. A change not executed within a second timelock expires.
-  Changes that only lower risk apply at once: lowering a cap, raising the
+  Changes that only lower risk apply at once: raising the
   stake minimum, retiring a collateral token, removing an operator.
 
 * **LEZ's native token is a collateral option** beside tokens, under the
@@ -160,10 +159,12 @@ sit, and of each market parameter, start at the
 An operator opens a vault in a market, and the market's curator approves the
 operator, before or after:
 
-* **Approval.** The curator proposes the operator with a cap on what its vault
-  may owe. After the timelock, anyone executes the approval. The curator may
-  lower the cap at once, and raise it through the timelock. A vault takes
-  deposits only once its operator is approved.
+* **Approval.** The curator proposes the operator: yes or no, with no amount.
+  After the timelock, anyone executes the approval. What a vault may owe is the
+  market's cap per operator (`max_per_operator`, one parameter for all
+  operators, changed through the timelock like the others) and what its
+  collateral covers, whichever is less. A vault takes deposits only once its
+  operator is approved. A curator who distrusts an operator removes it.
 * **Opening.** An operator registers first and needs no approval for it: the
   vault then waits for the curator's approval, taking no deposit, and the operator
   may close it at once and take all its collateral back. The curator sets the
@@ -815,7 +816,7 @@ they do:
   program's account), the network, the market id and the attestation
   program and config.
   It implements [curated markets](docs/curated-markets.md#in-the-library):
-  anyone opens a market with a first-loss stake; its curator approves and caps
+  anyone opens a market with a first-loss stake; its curator approves
   operators, lists collateral tokens with their own price feeds, and changes
   its rules through a timelock; operators leave, are removed, hand obligations
   over and close their vaults.
@@ -914,7 +915,7 @@ logic it runs.
   paid to a reserve address, where it would look like a deposit.
 * **Handovers:** a request sets nothing aside, so redemptions go on until
   another vault accepts it. The acceptor must be operating, have no spend
-  report open, and have room under its cap and collateral; the amount is then
+  report open, and have room under the market's cap per operator and its collateral; the amount is then
   set aside on both sides. The old reserve pays within `handover_period`, and
   nobody may cancel until `payment_grace` after that, while the payment
   confirms. The old operator's bond is `handover_bond_bps` of the collateral

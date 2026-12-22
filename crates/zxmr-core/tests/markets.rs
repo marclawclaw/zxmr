@@ -44,9 +44,8 @@ fn anyone_opens_a_market_with_its_own_token() {
     assert!(w.bridge.waiting_for_approval(vault));
     w.set_price(PRICE);
     assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)), Err(Error::NotApproved));
-    let id = w
-        .run(BOB, |b, ctx, _| b.propose(ctx, other, Change::ApproveOperator { operator: acct(OPERATOR2), cap: CAP }))
-        .unwrap();
+    let id =
+        w.run(BOB, |b, ctx, _| b.propose(ctx, other, Change::ApproveOperator { operator: acct(OPERATOR2) })).unwrap();
     w.advance(w.params().timelock);
     w.run(WATCHER, |b, ctx, _| b.execute(ctx, other, id)).unwrap();
     // The vault was waiting; it takes deposits now, with no further step.
@@ -64,10 +63,10 @@ fn anyone_opens_a_market_with_its_own_token() {
 }
 
 #[test]
-fn the_curator_approves_operators_through_the_timelock_and_caps_them() {
+fn the_curator_approves_operators_through_the_timelock() {
     let mut w = World::new();
     let market = w.market;
-    let approve = Change::ApproveOperator { operator: acct(BOB), cap: CAP };
+    let approve = Change::ApproveOperator { operator: acct(BOB) };
     assert_eq!(w.run(BOB, |b, ctx, _| b.propose(ctx, market, approve.clone())), Err(Error::Unauthorized));
     let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, approve.clone())).unwrap();
     w.advance(w.params().timelock - 1);
@@ -85,17 +84,91 @@ fn the_curator_approves_operators_through_the_timelock_and_caps_them() {
         Err(Error::AlreadyHasVault)
     );
 
-    // Lowering a cap is immediate; raising it goes through the timelock.
+    // An approval is yes or no: it carries no amount, and approving again
+    // changes nothing.
+    assert!(w.bridge.market(market).unwrap().approvals.contains(&acct(OPERATOR)));
+    w.approve(OPERATOR);
+    assert_eq!(w.bridge.market(market).unwrap().approvals.len(), 2);
+    w.approve(BOB);
+    assert!(w.bridge.market(market).unwrap().approvals.contains(&acct(BOB)));
+    assert_eq!(w.bridge.market(market).unwrap().approvals.len(), 3);
+}
+
+#[test]
+fn the_market_caps_what_each_operator_may_back() {
+    let mut w = World::new();
+    let (market, vault) = (w.market, w.vault);
+    let deposit = |w: &mut World, amount| {
+        let terms = w.bridge.vault(vault).unwrap().terms;
+        w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, amount, terms, 0))
+    };
+    // The cap is a parameter of the market: changed through the timelock only.
+    assert_eq!(w.params().max_per_operator, CAP);
+    let lower = MarketParams { max_per_operator: 3 * XMR, ..w.params() };
+    assert_eq!(
+        w.run(BOB, |b, ctx, _| b.propose(ctx, market, Change::SetParams(lower.clone()))),
+        Err(Error::Unauthorized)
+    );
+    let id = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(lower))).unwrap();
+    assert_eq!(w.params().max_per_operator, CAP);
+    w.advance(w.params().timelock);
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, id)).unwrap();
     w.set_price(PRICE);
-    let vault = w.vault;
-    assert_eq!(w.run(OPERATOR, |b, ctx, _| b.lower_cap(ctx, market, acct(OPERATOR), 0)), Err(Error::Unauthorized));
-    assert_eq!(w.run(CURATOR, |b, ctx, _| b.lower_cap(ctx, market, acct(OPERATOR), CAP)), Err(Error::InvalidParams));
-    w.run(CURATOR, |b, ctx, _| b.lower_cap(ctx, market, acct(OPERATOR), 3 * XMR)).unwrap();
-    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, 4 * XMR, TERMS, 0)), Err(Error::OverCap));
+    assert_eq!(w.params().max_per_operator, 3 * XMR);
+    // Over it: refused. At exactly it: accepted.
+    assert_eq!(deposit(&mut w, 3 * XMR + 1), Err(Error::OverCap));
     w.deposit(ALICE, 3 * XMR);
-    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, XMR, TERMS, 0)), Err(Error::OverCap));
-    w.approve(OPERATOR, 4 * XMR);
+    assert_eq!(deposit(&mut w, 1_000_000_000), Err(Error::OverCap));
+    // The same cap holds for every operator: a vault of another is held to it too.
+    let (other, wallet) = w.second_vault();
+    w.deposit_at(other, &wallet, ALICE, 3 * XMR);
+    // Raising it goes through the timelock too; the vault takes deposits again.
+    w.set_max_per_operator(4 * XMR);
     w.deposit(ALICE, XMR);
+    assert_eq!(deposit(&mut w, 1_000_000_000), Err(Error::OverCap));
+    // Lowering it under what a vault owes leaves what it owes, and takes no more.
+    w.set_max_per_operator(2 * XMR);
+    assert_eq!(w.bridge.vault(vault).unwrap().issued, 4 * XMR);
+    assert_eq!(deposit(&mut w, 1_000_000_000), Err(Error::OverCap));
+    w.check_books();
+}
+
+#[test]
+fn a_vault_may_back_the_least_of_the_cap_and_what_its_collateral_covers() {
+    let mut w = World::new();
+    let market = w.market;
+    // A small vault: its collateral covers less than the cap.
+    let wallet = SimWallet::random(&mut w.rng);
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(BOB)).as_bytes(), &mut w.rng);
+    let small = w
+        .run(BOB, |b, ctx, _| b.register_vault(ctx, market, 0, wallet.address(), &sig, MIN_COLLATERAL, TERMS))
+        .unwrap();
+    w.approve(BOB);
+    let ask = |w: &mut World, vault, amount| w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, amount, TERMS, 0));
+    // The cap is far above: the collateral binds.
+    assert_eq!(ask(&mut w, small, 3 * XMR), Err(Error::InsufficientCollateral));
+    // The cap is below what the collateral covers: the cap binds, not the collateral.
+    w.set_max_per_operator(XMR);
+    assert_eq!(ask(&mut w, small, XMR + 1), Err(Error::OverCap));
+    assert!(ask(&mut w, small, XMR).is_ok());
+}
+
+#[test]
+fn the_cap_holds_for_handovers_an_operator_accepts() {
+    let mut w = World::new();
+    let (old, market) = (w.vault, w.market);
+    let (new, wallet2) = w.second_vault();
+    w.deposit(ALICE, 2 * XMR);
+    w.deposit_at(new, &wallet2, ALICE, 2 * XMR);
+    w.set_max_per_operator(3 * XMR);
+    let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, 2 * XMR)).unwrap();
+    // 2 XMR owed already plus the 2 XMR handed over is over 3 XMR.
+    assert_eq!(w.run(OPERATOR2, |b, ctx, _| b.accept_handover(ctx, h, new)), Err(Error::OverCap));
+    // At exactly the cap it is taken.
+    w.set_max_per_operator(4 * XMR);
+    w.run(OPERATOR2, |b, ctx, _| b.accept_handover(ctx, h, new)).unwrap();
+    assert_eq!(w.bridge.vault(new).unwrap().to_be_received, 2 * XMR);
+    let _ = market;
     w.check_books();
 }
 
@@ -639,7 +712,8 @@ fn approval_after_registration_activates_the_vault() {
     let mut w = World::new();
     let (vault, wallet) = register_unapproved(&mut w, COLLATERAL);
     assert!(w.bridge.waiting_for_approval(vault));
-    w.approve(BOB, 5 * XMR);
+    w.approve(BOB);
+    w.set_max_per_operator(5 * XMR);
     assert!(!w.bridge.waiting_for_approval(vault));
     // No further step: the vault takes deposits, up to the cap.
     w.deposit_at(vault, &wallet, ALICE, 2 * XMR);
@@ -652,7 +726,7 @@ fn approval_after_registration_activates_the_vault() {
 #[test]
 fn approval_before_registration_still_works() {
     let mut w = World::new();
-    w.approve(BOB, 5 * XMR);
+    w.approve(BOB);
     let (vault, wallet) = register_unapproved(&mut w, COLLATERAL);
     // Approved first: it is active from the start, never waiting.
     assert!(!w.bridge.waiting_for_approval(vault));

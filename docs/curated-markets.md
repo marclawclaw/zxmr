@@ -31,14 +31,14 @@ Monero: adding and removing operators.
 
 | Role | Does | Cannot |
 |---|---|---|
-| **Curator** | Opens a market (anyone may), approves operators and their caps, sets the market's parameters, stakes first-loss collateral, starts operator removals, charges the curator fee | Touch any reserve's XMR or any vault's collateral; change a parameter without the timelock, except to lower risk |
-| **Operator** | Runs one vault in one market: reserve wallet, collateral, deposit terms | Take deposits beyond its cap, or before the market has approved it |
+| **Curator** | Opens a market (anyone may), approves operators, sets the market's parameters, stakes first-loss collateral, starts operator removals, charges the curator fee | Touch any reserve's XMR or any vault's collateral; change a parameter without the timelock, except to lower risk |
+| **Operator** | Runs one vault in one market: reserve wallet, collateral, deposit terms | Take deposits beyond the market's cap per operator, or before the market has approved it |
 | **Holder** | Holds one market's zXMR; redeems against that market's vaults | Redeem against another market |
 | **Anyone** | Reports spends, slashes, liquidates, executes timelocked changes | |
 
 Prior art for this split: [Morpho Vaults V2](https://docs.morpho.org/curate/concepts/roles/)
 separates a curator, whose changes are timelocked except those that lower risk
-(cap decreases), from an emergency sentinel; zXMR folds the sentinel's powers
+(for instance a higher stake minimum), from an emergency sentinel; zXMR folds the sentinel's powers
 into the curator because they only ever lower risk.
 
 ## A market
@@ -55,7 +55,8 @@ Market {
                            max_bond_bps, handover_bond_bps, the periods,
                            removal_notice, max_price_age, timelock,
                            max_chain_lag, liquidation_delay,
-                           redemptions_per_period, max_spend_fee, min_amount },
+                           redemptions_per_period, max_spend_fee, min_amount,
+                           max_per_operator },
     collaterals: [ { spec: CollateralSpec { token, feed, feed_program,
                                             secure_ratio_bps,
                                             liquidation_ratio_bps,
@@ -63,7 +64,7 @@ Market {
                      retired } ],
     stake_index,      // which listed token the stake is in
     stake,                 // the curator's first-loss collateral
-    approvals: { operator -> Approval { cap } },
+    approvals: { operator },   // approved: yes or no, no amount
     pending: { id -> (change, executable_at) },  // expires a timelock later
     supply,                // its zXMR issued or being issued, over its vaults
     operating_liable,      // what its active vaults owe: the base of stake shares
@@ -177,7 +178,7 @@ never below the minimum while the market has supply.
 ### Timelock
 
 Changes that raise holders' risk wait `timelock` before anyone may execute
-them: approving an operator, raising a cap, lowering the penalty, changing a
+them: approving an operator, raising the cap per operator, lowering the penalty, changing a
 period, raising the curator fee, listing a collateral token, withdrawing
 stake. In the library every change except `raise_min_stake` goes through it,
 whether it raises risk or not. A change not executed within a second
@@ -186,8 +187,8 @@ in reserve and spring it at a moment of its choosing. A timelock longer than a r
 (`redemption_period` plus the confirmations) lets a holder who disagrees redeem
 first; the curator chooses it, and holders judge it.
 
-Changes that only lower risk take effect at once: lowering a cap (to zero
-stops an operator's deposits), starting a removal, retiring a collateral
+Changes that only lower risk take effect at once: starting a removal (it
+stops the operator's deposits),  retiring a collateral
 token, adding stake (anyone may), raising the stake minimum. Raising the
 minimum also raises it in any pending `SetParams`, which would otherwise undo
 it.
@@ -355,10 +356,10 @@ sequenceDiagram
     actor O as Operator
     O->>M: register_vault(market, collateral index, reserve address,<br/>ownership signature, collateral, terms)
     Note over M: the vault waits: no deposit yet
-    C->>M: propose(market, ApproveOperator { operator, cap })
+    C->>M: propose(market, ApproveOperator { operator })
     Note over M: pending until the timelock passes
     O->>M: execute(market, change id)
-    Note over M: deposits up to the cap
+    Note over M: deposits up to the market's cap per operator
 ```
 
 1. The operator registers its vault in the market, naming the collateral token
@@ -368,14 +369,17 @@ sequenceDiagram
    takes no deposit, and the operator may close it at once and take all its
    collateral back, since nothing was issued.
 2. The curator sees the waiting vaults, the largest collateral first, and
-   proposes `ApproveOperator { operator, cap }`. The cap bounds what the vault
-   may owe, deposits in progress and handovers accepted included. Only the
+   proposes `ApproveOperator { operator }`: yes or no, with no amount. What
+   the vault may owe, deposits in progress and handovers accepted included, is
+   bounded by the market's `max_per_operator`, the same for every operator,
+   and by what its collateral covers. Only the
    curator proposes changes, or cancels them. The approval may as well come
    before the operator registers: the vault then takes deposits at once.
 3. After the timelock, anyone executes it. Holders had the timelock to object
    by redeeming. The vault takes deposits from then on.
-4. The curator may later lower the cap at once, or raise it through the
-   timelock.
+4. The curator may change the cap per operator, for all operators, through
+   the timelock (a parameter of the market), and may remove an operator at
+   once.
 
 An operator can run vaults in several markets, each with its own reserve
 wallet: a reserve's spend key may belong to only one vault, as today.
@@ -463,7 +467,7 @@ sequenceDiagram
   request sets nothing aside: redemptions go on until someone accepts.
 * **Accept.** An operator of the same market accepts with its own vault. That
   vault must be Active and not exiting, have no spend report open, post a token
-  that is not retired, be under its cap, and hold collateral for the amount at
+  that is not retired, be under the market's cap per operator, and hold collateral for the amount at
   the secure ratio, as for a deposit. Holding that capacity is what lets the
   old vault pay without risk of the XMR landing in a vault that cannot back
   it. The amount is then set aside on the old vault, so redemptions cannot
@@ -512,7 +516,7 @@ A leaving or removed operator may announce that it settles
 (`announce_settlement`), and anyone then calls `settle_exit`: everything it owes is paid in collateral at the price, with no penalty, and it
 keeps its reserve's XMR. This makes an exit neutral for an operator that
 accepts it, which matters when the other routes are blocked: a curator could
-otherwise lower every other cap, so nobody can accept a handover, and wait to
+otherwise set the market's cap per operator low, so nobody can accept a handover, and wait to
 collect the removal penalty on zXMR it holds.
 
 The price is one observed more than an hour after the announcement, so the
@@ -554,8 +558,8 @@ liquidation into a theft liquidation, with no cap.
   as `Native` or `Token { definition }` for clients.
 * Curator: `open_market` (anyone), `propose` and `cancel_change` (the curator
   only) and `execute` (anyone, after the timelock, until it expires) for a
-  `Change`: `ApproveOperator` (also raises a
-  cap), `SetParams`, `ListCollateral`, `SetFeed`, `SetMinCollateral` and `Unstake`. Immediate: `lower_cap`,
+  `Change`: `ApproveOperator` (yes or no),
+  `SetParams` (the cap per operator included), `ListCollateral`, `SetFeed`, `SetMinCollateral` and `Unstake`. Immediate:
   `raise_min_stake`, `retire_collateral` and `remove_operator`. Anyone:
   `add_stake`. Prices are not instructions: each token's feed is read.
 * Operator: `register_vault` needs a spend-key signature of
@@ -570,7 +574,7 @@ liquidation into a theft liquidation, with no cap.
   `SpendOutputUse::Handover(id)` in `claim_spend_output`, when the
   justification goes one output per call: `open_justification`,
   `claim_spend_output`, `register_change_key_image`, `settle_justification`).
-* Enforcement: deposits check the cap (over obligations plus handovers
+* Enforcement: deposits check the market's cap per operator (over obligations plus handovers
   accepted) and the stake minimum; `liquidate_exited` after a missed exit
   deadline; `slash_handover` when the new vault does not register the key image
   within `key_image_period`; `flag_undercollateralized`, then

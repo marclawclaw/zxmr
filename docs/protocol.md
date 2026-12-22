@@ -53,7 +53,7 @@ transactions) and **costly** (the operator loses collateral).
 |---|---|---|---|
 | **User** (depositor, redeemer, holder) | Sends XMR to a vault to mint zXMR. Burns zXMR to get XMR. Claims payouts when an operator fails. | A bond while a deposit is open. The backing of its zXMR. | Anyone. |
 | **Operator** | Opens a vault. Locks collateral. Holds the reserve wallet. Registers key images, pays redemptions, justifies every spend. May hand obligations over, leave and close. | Its collateral. The XMR in the reserve is in its own custody. | Anyone may register a vault. It takes deposits once the curator approves it. |
-| **Curator** | Opens a market. Approves operators and sets their caps. Chooses collateral tokens and price feeds. Sets the market's parameters and fee. Locks the first-loss stake. May remove an operator. | The first-loss stake. | Anyone may open a market. |
+| **Curator** | Opens a market. Approves operators. Chooses collateral tokens and price feeds. Sets the market's parameters and fee. Locks the first-loss stake. May remove an operator. | The first-loss stake. | Anyone may open a market. |
 | **Relayer** | Copies Monero block headers to the attestation, as claims, on a stake. | Its stake, if it claims a false header. | Anyone who stakes. |
 | **Oracle poster** | Writes the XMR price into a feed account. | Nothing in the bridge: the bridge pays it nothing and holds it to nothing. Holders trust the curator's choice of feed. | Whoever runs the feed the curator named. |
 | **Watcher and challenger** | Checks each pending header against a real Monero node. A person then starts a dispute on a false one, with a bond. | The challenger's bond, if the header was in fact true. | Anyone. Detection is automatic, challenging is a person's decision. |

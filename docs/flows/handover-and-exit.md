@@ -46,7 +46,7 @@ it held idle.
 
 The accepting vault must be in the same market, active and not winding down,
 with no spend report open, a collateral token that is not retired, an approved
-operator whose cap covers the amount, and collateral that covers everything it
+operator whose vault stays within the market's cap per operator with the amount, and collateral that covers everything it
 owes plus the amount at the secure ratio at a fresh price.
 
 ### States and who may cancel
@@ -157,7 +157,7 @@ key image deadline.
   penalty is for operators that let the deadline pass.
 * **The curator cannot profit from a removal.** The penalty goes to holders.
   The exit rules are frozen when it starts. Settlement gives the operator a way
-  out even if the curator blocks every handover by lowering the other caps.
+  out even if the curator blocks every handover by lowering the market's cap per operator.
 * **Someone calls the permissionless steps.** Cancelling stuck handovers,
   `SlashHandover`, `SettleExit` and `LiquidateExited` need at least one honest
   holder, watcher or the curator to act. Nobody is paid for these.

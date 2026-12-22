@@ -65,10 +65,10 @@ sequenceDiagram
     participant B as Bridge
     O->>B: RegisterVault with collateral, reserve address, ownership signature, terms
     Note over B: The vault waits, nothing issued yet
-    C->>B: Propose ApproveOperator with the operator and a cap
+    C->>B: Propose ApproveOperator with the operator
     Note over B: Pending until the market timelock passes
     Any->>B: Execute the change, once it is due
-    Note over B: The operator is approved up to its cap,<br/>the vault now takes deposits
+    Note over B: The operator is approved,<br/>the vault now takes deposits up to the market's cap per operator
 ```
 
 `RegisterVault` checks, among others:
@@ -85,12 +85,16 @@ sequenceDiagram
   spend key, naming the market and the operator, so nobody can claim an
   address it does not control or replay another operator's claim.
 
-The **cap** is the most the vault may owe, counting deposits in progress and
-handovers it accepted. The curator may lower a cap at once (`LowerCap`) and
-raises it through the timelock.
+Approval is yes or no: it carries no amount. The most a vault may owe,
+counting deposits in progress and handovers it accepted, is the market's **cap
+per operator**, the same for every operator
+([`max_per_operator`](../market-parameters.md#max_per_operator)), and in any
+case what its collateral covers at the secure ratio. The curator changes the
+cap through the timelock, like any parameter. A curator who distrusts one
+operator removes it, at once.
 
 Instructions: `RegisterVault`, `Propose` with `ApproveOperator`, `Execute`,
-`CancelChange`, `LowerCap`, `SetDepositTerms`, `AddCollateral`,
+`CancelChange`, `SetDepositTerms`, `AddCollateral`,
 `WithdrawCollateral`, `SetAcceptingDeposits`, `CloseVault`.
 
 ## Changes and the market timelock
@@ -113,11 +117,11 @@ stateDiagram-v2
 
 | Waits for the timelock (`Propose`, then `Execute`) | Takes effect at once |
 |---|---|
-| `ApproveOperator`: approve an operator or change its cap | `LowerCap`: lower an operator's cap |
-| `SetParams`: replace all the parameters | `RaiseMinStake`: raise the stake minimum (also in any pending `SetParams`) |
-| `ListCollateral`: accept another collateral token | `RetireCollateral`: stop taking a collateral token (not the stake's) |
-| `SetFeed`: point a collateral at another price feed | `RemoveOperator`: start winding an operator's vault down |
-| `SetMinCollateral`: change a token's minimum collateral | `AddStake`: anyone adds to the stake |
+| `ApproveOperator`: approve an operator | `RaiseMinStake`: raise the stake minimum (also in any pending `SetParams`) |
+| `SetParams`: replace all the parameters (the cap per operator included) | `RetireCollateral`: stop taking a collateral token (not the stake's) |
+| `ListCollateral`: accept another collateral token | `RemoveOperator`: start winding an operator's vault down |
+| `SetFeed`: point a collateral at another price feed | `AddStake`: anyone adds to the stake |
+| `SetMinCollateral`: change a token's minimum collateral | |
 | `Unstake`: withdraw stake | |
 
 The rule behind the right-hand column: a change that only lowers risk applies

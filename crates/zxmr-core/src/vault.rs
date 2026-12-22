@@ -344,7 +344,7 @@ impl Bridge {
     pub(crate) fn is_waiting(&self, v: &Vault) -> bool {
         v.status == VaultStatus::Active
             && v.exit.is_none()
-            && self.markets.get(&v.market).is_some_and(|m| !m.approvals.contains_key(&v.operator))
+            && self.markets.get(&v.market).is_some_and(|m| !m.approvals.contains(&v.operator))
     }
 
     /// Whether the vault `vault` waits for its operator's approval; false for an

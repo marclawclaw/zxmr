@@ -209,7 +209,7 @@ pub fn steps() -> Vec<Step> {
     let change = id(r.run(
         None,
         operator,
-        Instruction::Propose { market, change: Change::ApproveOperator { operator, cap: 1_000 * XMR } },
+        Instruction::Propose { market, change: Change::ApproveOperator { operator } },
     ));
     r.now += 11;
     r.run(None, operator, Instruction::Execute { market, change });
