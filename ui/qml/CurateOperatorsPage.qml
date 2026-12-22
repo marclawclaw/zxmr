@@ -19,7 +19,7 @@ CuratePage {
     readonly property alias list: operators
 
     title: qsTr("Operators")
-    subtitle: market ? (canAct ? qsTr("%1: operators register a vault first, then you approve them. An approval waits out the %2 timelock; then press Execute. Nothing executes it by itself, and it does not expire.")
+    subtitle: market ? (canAct ? qsTr("%1: operators register a vault first, then you approve them. An approval waits out the %2 timelock; then press Execute.")
                                    .arg(marketName).arg(Z.duration(market.params.timelock))
                              : qsTr("%1: its operators and their vaults, as the market holds them.").arg(marketName))
                      : qsTr("The operators of the markets on this bridge.")

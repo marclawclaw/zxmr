@@ -391,7 +391,7 @@ Page {
         objectName: "lezWalletCard"
         Layout.maximumWidth: 760
         title: qsTr("Your LEZ wallet")
-        subtitle: qsTr("zXMR signs your deposits and redemptions with the wallet unlocked in the LEZ App, for the account each role selects on its page. Unlock it there (\"I already have a wallet\", then its config and storage files). This app never holds its keys.")
+        subtitle: qsTr("zXMR signs with the wallet unlocked in the LEZ App, for the account each role selects on its page. Unlock it there.")
     }
 
     LogosNotice {

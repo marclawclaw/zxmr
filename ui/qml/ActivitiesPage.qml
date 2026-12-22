@@ -95,8 +95,8 @@ Page {
                 // Access that has ended says so (zxmr_module's words), and where to renew it.
                 const e = client.expiry
                 if (e && e.state === "expired")
-                    return qsTr("%1: renew it with the button at the top of this page, then open the wallet. The app never asks for the password.").arg(e.title)
-                return qsTr("Your node signs it with the reserve wallet: allow that in the Monero wallet app and open the wallet (see the Dashboard). The app never asks for the password.")
+                    return qsTr("%1: renew it with the button at the top of this page, then open the wallet.").arg(e.title)
+                return qsTr("Your node signs it with the reserve wallet: allow that in the Monero wallet app and open the wallet (see the Dashboard).")
             }
             return ""
         }

@@ -82,7 +82,7 @@ Page {
         visible: page.market !== null && !page.canAct && client.hasRole("curator")
         severity: LogosNotice.Info
         title: qsTr("You don't curate %1").arg(page.marketName)
-        message: page.market ? qsTr("%1 does. Everything here is shown as the market holds it; the actions are greyed out because only its curator may do them.")
+        message: page.market ? qsTr("%1 does.")
                                    .arg(page.client.nameOf(page.market.curator, page.market.curatorAddress)) : ""
     }
 

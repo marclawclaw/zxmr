@@ -884,7 +884,7 @@
                     "label": "Approve",
                     "primary": true,
                     "title": "Approve reed",
-                    "intro": "The approval waits out the market's timelock (3 days); then you press Execute (anyone may, nothing does it by itself), and the vault takes deposits up to the limit. Its collateral covers up to 4.16 XMR.",
+                    "intro": "The approval waits out the market's timelock (3 days); then you press Execute, and the vault takes deposits up to the limit. Its collateral covers up to 4.16 XMR.",
                     "action": "approve",
                     "args": {
                       "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4"
@@ -1017,7 +1017,7 @@
                     "label": "Execute the approval",
                     "primary": true,
                     "title": "Execute the approval of dune",
-                    "intro": "Anyone may execute it, whenever you like: it does not expire. Nothing does it by itself.",
+                    "intro": "Anyone may execute it, whenever you like: it does not expire.",
                     "action": "execute",
                     "args": {
                       "id": 26

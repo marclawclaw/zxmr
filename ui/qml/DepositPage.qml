@@ -54,7 +54,7 @@ Page {
             return row.state === "wait" ? qsTr("Review and send it in the Monero wallet app: one transaction for exactly %1, the fee on top.").arg(page.amountText)
                  : row.state === "done" && f.txid ? qsTr("Sent in %1.").arg(Z.short(f.txid, 8)) : qsTr("Review and send it in the Monero wallet app.")
         case "txkey":
-            return row.state === "wait" ? qsTr("Share its transaction key in the Monero wallet app. It proves what this transaction paid, and spends nothing.")
+            return row.state === "wait" ? qsTr("Share its transaction key in the Monero wallet app.")
                                         : qsTr("Share the transaction's key.")
         case "prove":
             return row.state === "now" ? qsTr("Proving the payment on LEZ…") : qsTr("Prove the payment on LEZ.")

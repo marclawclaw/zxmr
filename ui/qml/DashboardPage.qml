@@ -288,17 +288,16 @@ Item {
                     objectName: "automationAsk"
                     Layout.fillWidth: true
                     visible: !auto.hot
-                    text: qsTr("Asked for: duties only. Your node signs what the market asks of an operator and sends no XMR; the Monero wallet app shows the request and you allow it there. It makes the wallet hot (testnet only).")
+                    text: qsTr("Asked for: duties only. Your node signs what the market asks of an operator. It makes the wallet hot (testnet only).")
                     color: Theme.palette.textTertiary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
                 }
                 LogosText {
                     Layout.fillWidth: true
-                    text: auto.manage && auto.manage.state === "failed"
-                          ? qsTr("The Monero wallet app did not open (%1).").arg(auto.manage.error)
-                          : qsTr("The app never grants or revokes automation itself: the Monero wallet app asks you, on the wallet you open there.")
-                    color: auto.manage && auto.manage.state === "failed" ? Theme.palette.error : Theme.palette.textTertiary
+                    visible: !!auto.manage && auto.manage.state === "failed"
+                    text: auto.manage && auto.manage.state === "failed" ? qsTr("The Monero wallet app did not open (%1).").arg(auto.manage.error) : ""
+                    color: Theme.palette.error
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
                 }

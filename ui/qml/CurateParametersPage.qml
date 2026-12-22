@@ -104,7 +104,7 @@ CuratePage {
         curatorReason: page.curatorReason
         kinds: ["SetParams", "ListCollateral", "SetFeed", "SetMinCollateral"]
         title: qsTr("Waiting on the timelock")
-        subtitle: qsTr("Proposed, not applied. Press Execute on one once it is due: nothing executes it by itself, and it stays until it is executed or cancelled. Approvals of operators are on the Operators page, stake withdrawals on Balances.")
+        subtitle: qsTr("Proposed, not applied. Press Execute on one once it is due. Approvals of operators are on the Operators page, stake withdrawals on Balances.")
         onAct: spec => page.ask(spec)
     }
 

@@ -383,8 +383,8 @@ Page {
                 visible: page.picked
                 wrapMode: Text.Wrap
                 text: page.granted
-                      ? qsTr("Your node may sign for this account: it proves the address is yours and signs the key images and spend proofs the market asks of an operator. It never sends XMR: you pay redemptions yourself.")
-                      : qsTr("Asked for: duties only. Your node proves the address is yours and signs the key images and spend proofs the market asks of an operator, with this account's keys. It does not ask to send payouts: you pay each redemption yourself, and confirm it in the wallet app.")
+                      ? qsTr("Your node may sign for this account: it proves the address is yours and signs the key images and spend proofs the market asks of an operator. You pay redemptions yourself.")
+                      : qsTr("Asked for: duties only. Your node proves the address is yours and signs the key images and spend proofs the market asks of an operator, with this account's keys. You pay each redemption yourself.")
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
             }
@@ -396,7 +396,7 @@ Page {
                 wrapMode: Text.Wrap
                 text: page.granted ? qsTr("Hot wallet while access stands: keep in it only what the reserve needs (testnet only).")
                     : page.grantedClosed ? qsTr("Your node has access to this account, but the wallet is locked: unlock it in the Monero wallet app.")
-                    : qsTr("Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only). The Monero wallet app opens the account itself and asks you once.")
+                    : qsTr("Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
                 tone: page.granted ? "info" : "wait"
             }
             // Until when the access stands, once there is one; the wallet app's answer below says it too right after a grant.
@@ -475,14 +475,7 @@ Page {
                 title: qsTr("What the reserve wallet signs")
                 LogosText {
                     Layout.fillWidth: true
-                    text: qsTr("The app never asks for a wallet password: the Monero wallet app asks you, in its own window.")
-                    color: Theme.palette.textSecondary
-                    font.pixelSize: Theme.typography.secondaryText
-                    wrapMode: Text.Wrap
-                }
-                LogosText {
-                    Layout.fillWidth: true
-                    text: qsTr("A short fixed text that names this market and this account. Signing it moves nothing and costs nothing; the bridge checks it against the reserve address.")
+                    text: qsTr("A short fixed text that names this market and this account.")
                     color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
@@ -500,7 +493,6 @@ Page {
             objectName: "confirmCard"
             visible: page.confirming && page.blocker === "" || page.flow !== null
             title: qsTr("4 · Confirm")
-            subtitle: page.flow === null ? qsTr("Nothing is sent until you open the vault.") : ""
             Field { visible: page.flow === null && page.market !== null; label: qsTr("Market"); labelWidth: 120
                     value: page.market ? qsTr("%1 · curated by %2").arg(page.market.id).arg(page.client.nameOf(page.market.curator, page.market.curatorAddress)) : "" }
             Field { visible: page.flow === null && page.option !== null; label: qsTr("Locks"); labelWidth: 120

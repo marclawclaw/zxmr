@@ -212,7 +212,7 @@ CuratePage {
         objectName: "fixedCard"
         visible: page.market !== null
         title: qsTr("Fixed for the market's life")
-        subtitle: qsTr("Which record of Monero's chain the market trusts, and its exposure cap: holders and operators rely on them, so nothing changes them. A market moves to another attestation by being replaced with a new one.")
+        subtitle: qsTr("Which record of Monero's chain the market trusts, and its exposure cap: neither can change.")
 
         readonly property var src: page.market ? page.market.source : null
 

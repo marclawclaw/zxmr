@@ -413,7 +413,7 @@ Page {
         visible: !page.unread && !page.noProgram && page.feeds.length > 0
         title: qsTr("Post a price")
         subtitle: page.myFeeds.length > 0
-            ? qsTr("Type the price of 1 XMR in the feed's token. Every market naming the feed uses it as soon as it is on LEZ. Only a feed's poster can post to it, so only your feeds are listed.")
+            ? qsTr("Type the price of 1 XMR in the feed's token. Every market naming the feed uses it as soon as it is on LEZ.")
             : qsTr("You post no feed yet. Create one above, then post its price here: only a feed's poster can post to it.")
 
         LogosText {

@@ -4878,8 +4878,8 @@ Item {
             verify(!select.primary && grant.primary && grant.possible)
             // Before the click it says which scope is asked for, and why it is that one.
             verify(/^Asked for: duties only\. Your node proves the address is yours/.test(findChild(view, "grantWhy").text), findChild(view, "grantWhy").text)
-            verify(/It does not ask to send payouts: you pay each redemption yourself, and confirm it in the wallet app\.$/.test(findChild(view, "grantWhy").text))
-            compare(findChild(view, "grantNote").text, "Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only). The Monero wallet app opens the account itself and asks you once.")
+            verify(/You pay each redemption yourself\.$/.test(findChild(view, "grantWhy").text))
+            compare(findChild(view, "grantNote").text, "Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
             press(grant)
             // The wallet app is asked for it, with the wallet, not sent to its front page.
             compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north"]])
@@ -6629,8 +6629,9 @@ Item {
             mouseClick(dlg.sendButton)
             tryVerify(() => sent.length === 1, 2000)
             closeDialog(dlg)
-            // The page says nothing does it by itself.
-            verify(page.subtitle.indexOf("Nothing executes it by itself") > 0, page.subtitle)
+            // The page says to press Execute, and no longer explains that nothing does it by itself.
+            verify(page.subtitle.indexOf("press Execute") > 0, page.subtitle)
+            verify(page.subtitle.indexOf("by itself") < 0, page.subtitle)
         }
 
         function test_a_proposed_approval_is_cancelled_by_a_click() {

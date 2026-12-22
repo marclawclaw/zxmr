@@ -160,7 +160,7 @@ Page {
                 LogosText { text: qsTr("Your node checks every header pushed"); font.weight: Theme.typography.weightBold }
                 LogosText {
                     Layout.fillWidth: true
-                    text: qsTr("It compares each pending header with your Monero node and checks its proof of work, and lists the forged ones below. Checking costs nothing; only a challenge posts a bond, and you start each challenge yourself.")
+                    text: qsTr("It compares each pending header with your Monero node and checks its proof of work, and lists the forged ones below. Only a challenge posts a bond.")
                     color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap

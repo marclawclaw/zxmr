@@ -426,7 +426,7 @@ fn row(
             "approve",
             "Approve",
             format!("Approve {name}"),
-            format!("The approval waits out the market's timelock ({timelock}); then you press Execute (anyone may, nothing does it by itself), and the vault takes deposits up to the limit.{covers}"),
+            format!("The approval waits out the market's timelock ({timelock}); then you press Execute, and the vault takes deposits up to the limit.{covers}"),
             "approve",
             operator_arg.clone(),
         ));
@@ -439,7 +439,7 @@ fn row(
                 "execute",
                 execute_label,
                 format!("Execute the {what} of {name}"),
-                "Anyone may execute it, whenever you like: it does not expire. Nothing does it by itself.".to_owned(),
+                "Anyone may execute it, whenever you like: it does not expire.".to_owned(),
                 "execute",
                 json!({ "id": p.id }),
             ));
