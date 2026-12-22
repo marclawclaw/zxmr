@@ -692,7 +692,7 @@ if [ "$LEZ" = 1 ]; then
   check "list vault" "$(zxmr list vault)" "[v['id'] for v in r] == [$VAULT, $CLOSED2, $VAULT2] and r[0]['reserve_address'] == '$RESERVE' and r[0]['operator'] == '$ME' and r[1]['status'] == 'Closed' and int(r[1]['collateral']) == 0 and r[2]['reserve_address'] == '$RESERVE2'"
   check "the depositor holds 1 zXMR-2" "$(zxmr token 2 str:)" "r['holdingExists'] and r['balance'] == '1000000000000' and r['name'] == 'zXMR market 2'"
   check "market 1's token collateral: the payer's holding and the escrow's" "$(zxmr collateral 1 0 str:)" \
-    "r['asset'] == {'kind': 'token', 'definition': '$(get "$setup" 'r["collateral"]')'} and r['holding'] == '$(get "$setup" 'r["collateralHolding"]')' and int(r['escrowBalance']) > 0"
+    "(r['asset']['kind'], r['asset']['definition']) == ('token', '$(get "$setup" 'r["collateral"]')') and r['holding'] == '$(get "$setup" 'r["collateralHolding"]')' and int(r['escrowBalance']) > 0"
   token=$(zxmr token 1 str:)
   check "the depositor holds 1.5 zXMR-1" "$token" "r['holdingExists'] and r['balance'] == '1500000000000' and r['supply'] == '1500000000000' and r['name'] == 'zXMR market 1'"
 
