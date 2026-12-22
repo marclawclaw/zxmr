@@ -1,5 +1,12 @@
 # LEZ signing grants: a module signs with the person's LEZ wallet only under a visible, expiring grant
 
+> **Parked (2026-12-22).** Grants and authorisation are left to Logos R&D: Logos Core's
+> Capability Authority module (LOGOS-MODULE-CAPABILITY-AUTHORITY, raw, in logos-lips'
+> `docs/logos-core/raw/spec-module-capability-authority.md`: grants, revocation, authenticated
+> caller context) is the place for them, and the LEZ wallet's side is in LIP 601's
+> LEZ-WALLET-INTENTS. This note stays as zXMR's requirements: what it automates, the gap in
+> lez_core v0.8.1, and what a grant would have to cover.
+
 Status: design, phase 1 (no code). Branch `wip/lez-grant`.
 
 The rule this serves: **any action that spends LEZ gas needs to be explicit from the user.** The
