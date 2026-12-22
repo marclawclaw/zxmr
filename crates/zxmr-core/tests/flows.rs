@@ -462,6 +462,49 @@ fn theft_is_slashed_and_holders_are_paid_pro_rata() {
     w.check_books();
 }
 
+/// A thief is no longer approved, and approving it again is the curator's: a new vault of it takes no
+/// deposit. An operator that closes its vault or leaves keeps its approval.
+#[test]
+fn a_slashed_operator_loses_its_approval_but_one_that_closes_keeps_it() {
+    let mut w = World::new();
+    let (vault, market) = (w.vault, w.market);
+    let (_, _, ki) = w.deposit(ALICE, 2 * XMR);
+    // An approval of it waiting on the timelock is dropped too.
+    let again = w
+        .run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::ApproveOperator { operator: acct(OPERATOR) }))
+        .unwrap();
+    let thief = SimWallet::random(&mut w.rng);
+    let theft =
+        SimTxBuilder::new().spend(ki).pay(thief.address(), 2 * XMR - 30_000_000).fee(30_000_000).build(&mut w.rng);
+    let proof = w.confirm(&theft);
+    w.run(WATCHER, |b, ctx, chain| b.report_spend(ctx, vault, chain, &theft.evidence, &proof)).unwrap();
+    assert!(w.bridge.market(market).unwrap().approvals.contains(&acct(OPERATOR)));
+    w.advance(DAY + 1);
+    w.run(WATCHER, |b, ctx, _| b.slash(ctx, vault, &theft.hash)).unwrap();
+    let m = w.bridge.market(market).unwrap();
+    assert!(!m.approvals.contains(&acct(OPERATOR)));
+    assert!(!m.pending.contains_key(&again));
+    // Another operator's approval is not touched.
+    assert!(m.approvals.contains(&acct(OPERATOR2)));
+    // After the sweep, a new vault of the thief waits for the curator and takes no deposit.
+    w.set_price(PRICE);
+    w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)).unwrap();
+    w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)).unwrap();
+    let (wallet, address) = w.user_address();
+    let sig = wallet.sign(reserve_message(&w.domain(market), &acct(OPERATOR)).as_bytes(), &mut w.rng);
+    let fresh =
+        w.run(OPERATOR, |b, ctx, _| b.register_vault(ctx, market, 0, address, &sig, COLLATERAL, TERMS)).unwrap();
+    assert!(w.bridge.waiting_for_approval(fresh));
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, fresh, XMR, TERMS, 0)), Err(Error::NotApproved));
+    w.check_books();
+
+    // Closing a vault keeps the approval.
+    let mut w = World::new();
+    let (vault, market) = (w.vault, w.market);
+    w.run(OPERATOR, |b, ctx, _| b.close_vault(ctx, vault)).unwrap();
+    assert!(w.bridge.market(market).unwrap().approvals.contains(&acct(OPERATOR)));
+}
+
 #[test]
 fn a_reported_legitimate_spend_is_justified() {
     let mut w = World::new();

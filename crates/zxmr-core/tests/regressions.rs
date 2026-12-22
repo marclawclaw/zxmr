@@ -165,6 +165,9 @@ fn an_open_theft_report_turns_a_capped_liquidation_into_a_slash() {
     w.advance(DAY / 2 + 1);
     w.set_price(PRICE);
     w.settle_exit(vault);
+    // Approved again meanwhile: the slash takes that away.
+    w.approve(OPERATOR);
+    assert!(w.bridge.market(market).unwrap().approvals.contains(&acct(OPERATOR)));
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)), Err(Error::OpenChallenge));
     assert_eq!(w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, vault)), Err(Error::ObligationsOutstanding));
     w.advance(DAY);
@@ -174,6 +177,7 @@ fn an_open_theft_report_turns_a_capped_liquidation_into_a_slash() {
     let l = *w.bridge.vault(vault).unwrap().liquidation().unwrap();
     assert!(matches!(l.reason, LiquidationReason::Theft { .. }));
     assert_eq!((l.cap_per_xmr, l.reporter), (None, Some(acct(WATCHER))));
+    assert!(!w.bridge.market(market).unwrap().approvals.contains(&acct(OPERATOR)));
     assert_eq!(w.balance(WATCHER) - watcher, COLLATERAL / 20);
     // Alice gets all the rest: 9,500 units for 2 XMR.
     assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, vault, 2 * XMR)), Ok(COLLATERAL - COLLATERAL / 20));

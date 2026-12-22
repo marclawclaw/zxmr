@@ -498,7 +498,7 @@ Key: `max_per_operator`
 
 * At least [`min_amount`](#min_amount) (`validate`), so a deposit can fit under it.
 * Checked at each deposit and each accepted handover (`OverCap`), together with the collateral check, on top of what the vault is committed to.
-* Like every parameter it changes through the timelock, lowering it too. A vault that is over a lowered cap keeps what it owes and keeps its collateral duties, but takes no deposit or handover until it is under the cap again. A curator who distrusts a single operator removes it (`RemoveOperator`, at once).
+* Raising it goes through the timelock, like every parameter. The curator can **lower** it at once (`LowerMaxPerOperator`, which also cuts it in any pending change, so one cannot quietly undo it; the value must be below the current one and at least `min_amount`), or on the timelock. A vault that is over a lowered cap keeps what it owes and keeps its collateral duties, but takes no deposit or handover until it is under the cap again. A curator who distrusts a single operator removes it (`RemoveOperator`, at once); an operator slashed for theft loses its approval.
 
 **Where it matters.** [Deposit: RequestDeposit](flows/deposit.md#1-requestdeposit); [Markets: registering and approving an operator](flows/markets.md); [Handover](flows/handover-and-exit.md#handover-between-vaults).
 

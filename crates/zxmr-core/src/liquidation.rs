@@ -131,6 +131,9 @@ impl Bridge {
             l.reporter = Some(reporter);
             l.quiet_since = now;
         }
+        // As for any theft: the operator is no longer approved.
+        let operator = self.vaults[&vault].operator;
+        self.withdraw_approval(market, &operator);
         (reward, pay(market, token, reporter, reward))
     }
 

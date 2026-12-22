@@ -252,6 +252,11 @@ pub enum Instruction {
     AnnounceSettlement {
         vault: VaultId,
     },
+    // Appended last, so the tags above stay as they were.
+    LowerMaxPerOperator {
+        market: MarketId,
+        max_per_operator: Piconero,
+    },
 }
 
 /// What an instruction returned, besides its effects.
@@ -473,6 +478,9 @@ impl Program {
             I::CancelChange { market, change } => out(b.cancel_change(ctx, market, change)?),
             I::Execute { market, change } => out(b.execute(ctx, market, change)?),
             I::RaiseMinStake { market, min_stake_bps } => out(b.raise_min_stake(ctx, market, min_stake_bps)?),
+            I::LowerMaxPerOperator { market, max_per_operator } => {
+                out(b.lower_max_per_operator(ctx, market, max_per_operator)?)
+            }
             I::AddStake { market, amount } => out(b.add_stake(ctx, market, amount)?),
             I::RetireCollateral { market, index } => out(b.retire_collateral(ctx, market, index)?),
             I::RemoveOperator { market, operator } => out(b.remove_operator(ctx, market, operator)?),
@@ -589,6 +597,7 @@ impl Bridge {
             | I::CancelChange { market, .. }
             | I::Execute { market, .. }
             | I::RaiseMinStake { market, .. }
+            | I::LowerMaxPerOperator { market, .. }
             | I::AddStake { market, .. }
             | I::RetireCollateral { market, .. }
             | I::RemoveOperator { market, .. }

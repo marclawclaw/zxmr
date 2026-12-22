@@ -110,6 +110,12 @@ paid first: [`reporter_reward_bps`](../market-parameters.md#reporter_reward_bps)
 of the vault's collateral. The collateral left pays holders pro rata at **no cap**. The
 [funds page](../funds.md#a-vaults-collateral-after-a-theft) shows the split.
 
+A liquidation for theft (`Slash`, `SlashHandover`, a capped liquidation converted by a slash) also
+takes away the operator's **approval** in the market, and drops any approval of it waiting on the
+timelock: the operator cannot register a new vault and take deposits unless the curator approves it
+again, through the timelock. A vault that closes or leaves, or is liquidated for another reason,
+leaves the approval as it was.
+
 ## Reports after a capped liquidation
 
 A spend can be reported only once its block is final and deep enough, which

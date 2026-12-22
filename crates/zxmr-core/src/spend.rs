@@ -828,6 +828,9 @@ impl Bridge {
         let drawn = self.stake_to_draw(vault, v.collateral - reward, now);
         self.vaults.get_mut(&vault).expect("checked").collateral -= reward;
         self.liquidate(now, vault, reason, None, *drawn.as_ref().unwrap_or(&0), Some(reporter));
+        // A thief takes no more deposits, here or with a new vault: the curator approves it again, or not.
+        let operator = self.vaults[&vault].operator;
+        self.withdraw_approval(market, &operator);
         if drawn.is_err() {
             if let VaultStatus::Liquidated(l) = &mut self.vaults.get_mut(&vault).expect("checked").status {
                 l.stake_pending = true;

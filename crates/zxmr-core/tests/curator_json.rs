@@ -47,6 +47,10 @@ fn the_curator_pages_instructions_read_back() {
             Instruction::RaiseMinStake { market: 1, min_stake_bps: 1200 },
         ),
         (
+            r#"{"op":"lower_max_per_operator","market":1,"max_per_operator":500000000000000}"#.into(),
+            Instruction::LowerMaxPerOperator { market: 1, max_per_operator: 500_000_000_000_000 },
+        ),
+        (
             r#"{"op":"add_stake","market":1,"amount":1250500000}"#.into(),
             Instruction::AddStake { market: 1, amount: 1_250_500_000 },
         ),

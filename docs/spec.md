@@ -537,8 +537,11 @@ The curator approves an operator with `ApproveOperator { operator }` through the
 The market declares one cap for all its operators, the parameter `max_per_operator` (required, `≥ min_amount`; labelled "Most one operator may back" in the forms, with XMR as its unit).
 It bounds `committed` of every operator's vault: deposits in progress and accepted handovers included.
 A vault's effective limit is the least of that cap and what its collateral covers at the secure ratio (the collateral check, kept as it was): collateral beyond the cap adds safety, not capacity.
-The cap changes through `SetParams`, with the timelock, like every parameter: a vault that is over a lowered cap keeps what it owes but takes no deposits or handovers until it is under it again.
+Raising the cap, or changing it any other way, goes through `SetParams` with the timelock, like every parameter. Lowering it can also be done at once with `LowerMaxPerOperator { market, max_per_operator }` (curator only), since it only lowers risk: a vault that is over the lowered cap keeps what it owes but takes no deposits or handovers until it is under it again.
+`LowerMaxPerOperator` also cuts to the new value the cap of every pending `SetParams` (the minimum of the proposed and the new), so a proposal made earlier cannot quietly undo it when executed.
+It is refused (`InvalidParams`) unless the value is below the current one and at least `min_amount`.
 A curator who distrusts one operator removes it (`RemoveOperator`, at once); it has no per-operator limit to lower.
+An operator whose vault is liquidated **for theft** (`Slash`, `SlashHandover`, including a capped liquidation converted to a theft) loses its approval, and any approval of it waiting on the timelock is dropped: a thief cannot register a new vault and take deposits unless the curator approves it again, through the timelock. A vault that closes, leaves or is liquidated for another reason (undercollateralised, expired, settled) keeps the operator's approval.
 `RemoveOperator` takes effect at once: the approval goes, and an Active vault stops taking deposits and winds down under [Exit](#exit-and-closing).
 An operator needs no approval to register a vault, but a vault takes deposits and accepts handovers only while its operator is approved (`NotApproved`). A vault whose operator is not approved and that is not winding down **waits for approval** (`Bridge::waiting_for_approval`): it has issued nothing, and approving the operator, before or after it registered, ends the wait with no further step. A vault whose approval has been removed keeps its obligations but takes no new deposits and accepts no handovers.
 
@@ -562,6 +565,7 @@ stateDiagram-v2
   It is validated again when executed. `Execute` is open to anyone from `executable_at` until `executable_at + timelock` (the timelock in force at execution; `TimelockNotPassed`, `ChangeExpired`):
   a change not executed in time expires, so a stale proposal cannot be sprung at a chosen moment.
 - Changes that only lower risk take effect at once and bypass the timelock: `RaiseMinStake` (which also raises `min_stake_bps` in every pending `SetParams`, so one cannot quietly undo it),
+  `LowerMaxPerOperator` (which also cuts `max_per_operator` in every pending `SetParams` to the new value),
   `RetireCollateral` (the token's vaults take no more deposits and no new vault may post it; it sets no deadline; the stake's token cannot be retired, `StakeCollateral`),
   `RemoveOperator`, and `AddStake` (anyone).
 - Every other change waits, including changes that lower holders' risk but cost operators (higher penalties, a higher curator fee), so an operator can leave before they apply.
@@ -605,8 +609,9 @@ The curator's fee and its role in liquidation are in [Economics](#incentives-and
 - **Effects:** `ApproveOperator` adds the operator to `approvals`; `SetParams` replaces the market's parameters; `ListCollateral` appends; `SetFeed` replaces `feed` and `feed_program` of one entry; `SetMinCollateral` sets `min_collateral` of one entry.
 - **Value flows:** `Unstake`: `amount` of the stake token from escrow to the curator.
 
-#### `RaiseMinStake`, `AddStake`, `RetireCollateral`, `RemoveOperator`
+#### `RaiseMinStake`, `LowerMaxPerOperator`, `AddStake`, `RetireCollateral`, `RemoveOperator`
 - `RaiseMinStake { market, min_stake_bps }`: curator; the new value is above the current one (`InvalidParams`) and the resulting parameters are valid; sets it and raises it in pending `SetParams` changes. No value flow.
+- `LowerMaxPerOperator { market, max_per_operator }`: curator; the new value is below the current one and at least `min_amount` (`InvalidParams`); sets it and sets `max_per_operator` of every pending `SetParams` to the lesser of its value and the new one. No value flow. It is the last variant of `Instruction`, so the tags of the others did not move.
 - `AddStake { market, amount }`: anyone; `stake += amount`. Value flow: `amount` from the caller into escrow.
 - `RetireCollateral { market, index }`: curator; the entry exists and is not the stake's (`UnknownCollateral`, `StakeCollateral`); sets `retired`. No value flow.
 - `RemoveOperator { market, operator }`: curator; the operator is approved or has a vault (`NotApproved`); removes the approval and any pending one; if the operator's vault is Active it stops accepting deposits and gets an `Exit` of kind `Removed`
@@ -1229,7 +1234,7 @@ This section is the part of the program a participant observes; the account layo
 | `CreateToken { market, holding }` | anyone; once per market; `holding`, an empty account, signs | Creates the market's zXMR token (name `zXMR market <id>`, no supply, the program's own definition as mint authority), before the market's first deposit is minted. |
 | `Apply { key, expect, write }` | the root only | Writes one record after checking it holds what the root claimed. |
 
-`Execute` and `ExecuteChecked` are the carriers of the 45 instructions of this specification.
+`Execute` and `ExecuteChecked` are the carriers of the 46 instructions of this specification.
 A checked result binds everything it covers (a payment proof: transaction, output, address, message, amount; a key image proof: one-time key and key image) and replaces only that check;
 the bridge still checks inclusion, that the address is the vault's, that the message is this deposit's, and that the key image is free. Results are made only by this program's own code.
 
@@ -1429,7 +1434,7 @@ These are measurements from the prototype on a local sequencer (`docs/gas.md`, `
 ## Parameters
 
 Each market's rules are one `MarketParams` value. They are set by the curator at `OpenMarket` and replaced as a whole by `SetParams` through the timelock
-(a change must be executed within one more timelock, and is validated again at execution), except that `min_stake_bps` may also be raised at once with `RaiseMinStake`.
+(a change must be executed within one more timelock, and is validated again at execution), except that `min_stake_bps` may also be raised at once with `RaiseMinStake` and `max_per_operator` lowered at once with `LowerMaxPerOperator`.
 A vault that is winding down is governed by the copy taken when it started.
 The defaults are `MarketParams::with_defaults(1000)` of the reference implementation: a starting point, not enforced. Times are given in hours (multiply by 3,600,000 for LEZ milliseconds).
 "Range" is what `validate` and `validate_for` accept; no other bound is imposed.
@@ -1458,7 +1463,7 @@ The defaults are `MarketParams::with_defaults(1000)` of the reference implementa
 | `timelock` ("Market timelock" in the form) | delay before a curator's change takes effect; it expires after another `timelock`. SHOULD exceed a redemption and its justification | time | 72 h (the program's default; zxmr_module's market wizard starts from 10 min on a test network, and from other values for other fields there, never in the program: see the README's table) | `≤ 2^48` | curator | `SetParams` |
 | `max_spend_fee` | the highest Monero fee a justified spend of reserve outputs may pay | piconero | 10^10 (0.01 XMR) | any `u64` | curator | `SetParams` |
 | `min_amount` | the smallest deposit, redemption or handover (a redemption or handover of everything that is left is exempt) | piconero | 10^9 (0.001 XMR) | `≥ 1` | curator | `SetParams` |
-| `max_per_operator` ("Most one operator may back") | the most any one operator's vault may owe in the market, handovers it accepted included. Required: the market declares a cap per operator | piconero | 10^15 (1,000 XMR) | `≥ min_amount` | curator | `SetParams` (timelock; lowering it too) |
+| `max_per_operator` ("Most one operator may back") | the most any one operator's vault may owe in the market, handovers it accepted included. Required: the market declares a cap per operator | piconero | 10^15 (1,000 XMR) | `≥ min_amount` | curator | `SetParams` (timelock); lower: `LowerMaxPerOperator` (at once) |
 
 **Evidence bound.** With `longest = max(deposit_period + payment_grace, redemption_period, justification_period, handover_period, removal_notice)`
 and the attestation's `retention` and the Monero block time `T` (120 s): `longest + 1440·T ≤ retention·T`. With the attestation's default retention (21,600 blocks, about 30 days) `longest` MUST be at most 20,160 blocks (28 days).
@@ -1563,7 +1568,7 @@ Where the design documents and the code disagree, this specification follows the
 
 ## Appendix B: Message Index
 
-The 45 instructions of `zxmr_core::Instruction`, with their sender and where they are specified. "Operator" means the operator of the vault named; "anyone" includes the party that benefits.
+The 46 instructions of `zxmr_core::Instruction`, with their sender and where they are specified. "Operator" means the operator of the vault named; "anyone" includes the party that benefits.
 
 | Message | Sender | Section |
 | --- | --- | --- |
@@ -1572,6 +1577,7 @@ The 45 instructions of `zxmr_core::Instruction`, with their sender and where the
 | `CancelChange` | curator | Market messages |
 | `Execute` | anyone | Market messages |
 | `RaiseMinStake` | curator | Market messages |
+| `LowerMaxPerOperator` | curator | Market messages |
 | `AddStake` | anyone | Market messages |
 | `RetireCollateral` | curator | Market messages |
 | `RemoveOperator` | curator | Market messages |

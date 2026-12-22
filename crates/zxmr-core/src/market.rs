@@ -191,6 +191,44 @@ impl Bridge {
         Ok(done(()))
     }
 
+    /// Lower the market's cap per operator at once (curator only): it only
+    /// lowers risk. A vault over the new cap keeps what it owes but takes no
+    /// deposit or handover until it is under it. Raising it, or any other
+    /// change of the parameters, goes through [`Change::SetParams`]. The value
+    /// must be below the current one and at least `min_amount`
+    /// (`InvalidParams`).
+    pub fn lower_max_per_operator(
+        &mut self,
+        ctx: &Context,
+        market: MarketId,
+        max_per_operator: Piconero,
+    ) -> Result<Outcome<()>, Error> {
+        let m = self.curated(ctx, market)?;
+        if max_per_operator >= m.params.max_per_operator {
+            return Err(Error::InvalidParams);
+        }
+        let mut params = m.params.clone();
+        params.max_per_operator = max_per_operator;
+        params.validate_for(&m.source)?;
+        let m = self.markets.get_mut(&market).expect("checked");
+        m.params = params;
+        // A pending replacement of the parameters must not quietly undo it.
+        for p in m.pending.values_mut() {
+            if let Change::SetParams(p) = &mut p.change {
+                p.max_per_operator = p.max_per_operator.min(max_per_operator);
+            }
+        }
+        Ok(done(()))
+    }
+
+    /// Take an operator's approval away, and with it every approval of it
+    /// that waits on the timelock (nobody may execute one proposed before).
+    pub(crate) fn withdraw_approval(&mut self, market: MarketId, operator: &AccountId) {
+        let m = self.markets.get_mut(&market).expect("market");
+        m.approvals.remove(operator);
+        m.pending.retain(|_, p| !matches!(p.change, Change::ApproveOperator { operator: o } if o == *operator));
+    }
+
     /// Add to a market's first-loss stake (anyone may; only the curator can
     /// withdraw it).
     pub fn add_stake(&mut self, ctx: &Context, market: MarketId, amount: Collateral) -> Result<Outcome<()>, Error> {

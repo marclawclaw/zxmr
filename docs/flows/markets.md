@@ -118,10 +118,10 @@ stateDiagram-v2
 | Waits for the timelock (`Propose`, then `Execute`) | Takes effect at once |
 |---|---|
 | `ApproveOperator`: approve an operator | `RaiseMinStake`: raise the stake minimum (also in any pending `SetParams`) |
-| `SetParams`: replace all the parameters (the cap per operator included) | `RetireCollateral`: stop taking a collateral token (not the stake's) |
-| `ListCollateral`: accept another collateral token | `RemoveOperator`: start winding an operator's vault down |
-| `SetFeed`: point a collateral at another price feed | `AddStake`: anyone adds to the stake |
-| `SetMinCollateral`: change a token's minimum collateral | |
+| `SetParams`: replace all the parameters (the cap per operator included) | `LowerMaxPerOperator`: lower the cap per operator (also in any pending `SetParams`) |
+| `ListCollateral`: accept another collateral token | `RetireCollateral`: stop taking a collateral token (not the stake's) |
+| `SetFeed`: point a collateral at another price feed | `RemoveOperator`: start winding an operator's vault down |
+| `SetMinCollateral`: change a token's minimum collateral | `AddStake`: anyone adds to the stake |
 | `Unstake`: withdraw stake | |
 
 The rule behind the right-hand column: a change that only lowers risk applies

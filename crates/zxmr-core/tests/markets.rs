@@ -134,6 +134,45 @@ fn the_market_caps_what_each_operator_may_back() {
 }
 
 #[test]
+fn the_curator_lowers_the_cap_at_once_and_a_stale_proposal_does_not_raise_it() {
+    let mut w = World::new();
+    let (market, vault) = (w.market, w.vault);
+    let lower = |w: &mut World, who, max| w.run(who, |b, ctx, _| b.lower_max_per_operator(ctx, market, max));
+    let ask = |w: &mut World, amount| {
+        let terms = w.bridge.vault(vault).unwrap().terms;
+        w.run(ALICE, |b, ctx, _| b.request_deposit(ctx, vault, amount, terms, 0))
+    };
+    // Only the curator; only lower; and a cap a deposit can fit under.
+    assert_eq!(lower(&mut w, BOB, 3 * XMR), Err(Error::Unauthorized));
+    assert_eq!(lower(&mut w, CURATOR, CAP), Err(Error::InvalidParams));
+    assert_eq!(lower(&mut w, CURATOR, CAP + 1), Err(Error::InvalidParams));
+    let under = w.params().min_amount - 1;
+    assert_eq!(lower(&mut w, CURATOR, under), Err(Error::InvalidParams));
+    assert_eq!(w.params().max_per_operator, CAP);
+    // A proposal of the whole parameters, made before, with a higher cap and one with a lower.
+    let high = MarketParams { max_per_operator: 2 * CAP, ..w.params() };
+    let low = MarketParams { max_per_operator: XMR, ..w.params() };
+    let stale = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(high))).unwrap();
+    let lower_one = w.run(CURATOR, |b, ctx, _| b.propose(ctx, market, Change::SetParams(low))).unwrap();
+    // At once, with no timelock.
+    lower(&mut w, CURATOR, 3 * XMR).unwrap();
+    assert_eq!(w.params().max_per_operator, 3 * XMR);
+    assert_eq!(ask(&mut w, 3 * XMR + 1), Err(Error::OverCap));
+    // The pending replacements cannot raise it: the higher is cut to the new cap, the lower stays.
+    let cap_of = |w: &World, id| match &w.bridge.market(market).unwrap().pending[&id].change {
+        Change::SetParams(p) => p.max_per_operator,
+        _ => unreachable!(),
+    };
+    assert_eq!((cap_of(&w, stale), cap_of(&w, lower_one)), (3 * XMR, XMR));
+    w.advance(w.params().timelock);
+    w.run(WATCHER, |b, ctx, _| b.execute(ctx, market, stale)).unwrap();
+    assert_eq!(w.params().max_per_operator, 3 * XMR);
+    // Raising it again is still the timelock's.
+    w.set_max_per_operator(5 * XMR);
+    assert_eq!(w.params().max_per_operator, 5 * XMR);
+}
+
+#[test]
 fn a_vault_may_back_the_least_of_the_cap_and_what_its_collateral_covers() {
     let mut w = World::new();
     let market = w.market;
@@ -500,6 +539,9 @@ fn an_acceptor_that_never_registers_the_key_image_is_slashed() {
     assert_eq!(w.balance(WATCHER) - watcher, reward);
     let l = *w.bridge.vault(new).unwrap().liquidation().unwrap();
     assert_eq!(l.reason, LiquidationReason::UnregisteredHandover { handover: h });
+    // Its operator is no longer approved; the other is.
+    assert!(!w.bridge.market(w.market).unwrap().approvals.contains(&acct(OPERATOR2)));
+    assert!(w.bridge.market(w.market).unwrap().approvals.contains(&acct(OPERATOR)));
     assert_eq!(l.obligations, u128::from(2 * XMR));
     // Alice's zXMR is now redeemed against the slashed vault's collateral.
     let share = (COLLATERAL - reward) / 2;

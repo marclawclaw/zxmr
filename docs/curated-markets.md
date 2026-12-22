@@ -180,7 +180,7 @@ never below the minimum while the market has supply.
 Changes that raise holders' risk wait `timelock` before anyone may execute
 them: approving an operator, raising the cap per operator, lowering the penalty, changing a
 period, raising the curator fee, listing a collateral token, withdrawing
-stake. In the library every change except `raise_min_stake` goes through it,
+stake. In the library every change except `raise_min_stake` and `lower_max_per_operator` goes through it,
 whether it raises risk or not. A change not executed within a second
 `timelock` after it became executable expires, so a curator cannot keep one
 in reserve and spring it at a moment of its choosing. A timelock longer than a redemption takes
@@ -560,7 +560,7 @@ liquidation into a theft liquidation, with no cap.
   only) and `execute` (anyone, after the timelock, until it expires) for a
   `Change`: `ApproveOperator` (yes or no),
   `SetParams` (the cap per operator included), `ListCollateral`, `SetFeed`, `SetMinCollateral` and `Unstake`. Immediate:
-  `raise_min_stake`, `retire_collateral` and `remove_operator`. Anyone:
+  `raise_min_stake`, `lower_max_per_operator`, `retire_collateral` and `remove_operator`. Anyone:
   `add_stake`. Prices are not instructions: each token's feed is read.
 * Operator: `register_vault` needs a spend-key signature of
   `reserve_message(domain, operator)` (the market's domain) and at least the
