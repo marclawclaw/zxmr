@@ -4,7 +4,7 @@
 # See README.md.
 #
 #   make guest            build the bridge's guest locally (risc0 toolchain, no Docker)
-#   make test             the program-side tests (state layout, attestation reads, token calls)
+#   make test             the program-side tests (state layout, attestation and price reads, token calls, the actors' handlers)
 #   make idl              zxmr-idl.json, with SPEL's `spel generate-idl`
 #   make smoke PAYER=..   deploy to the sequencer and drive it (needs a wallet: see README.md)
 #   make program-id       the guest's ImageID
@@ -34,7 +34,7 @@ guest:
 	@ls -l $(GUEST)
 
 test:
-	cargo test -p zxmr_program_types -p zxmr_program_core
+	cargo test -p zxmr_program_types -p zxmr_program_core -p zxmr_actors
 
 idl:
 	$(SPEL) generate-idl zxmr_program_types --message Message > zxmr-idl.json

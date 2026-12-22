@@ -209,6 +209,20 @@
           "docs": "The checks made."
         }
       ]
+    },
+    {
+      "name": "Resume",
+      "tag": 6,
+      "docs": "From the root to itself, after it asked the price feeds a message\nreads (`ReadPrice`): run `message`, the borsh of the `Execute` or\n`ExecuteChecked` it was sent, minus the feed claims\n(`split_feed_claims`), on the replies. Refused from anyone but the root,\nand while a feed has not replied. The caller's grants, and those of the\ntoken programs' actors the transaction marked, are lent to it, as the\nmessage had them.",
+      "fields": [
+        {
+          "name": "message",
+          "type": {
+            "vec": "u8"
+          },
+          "docs": "Borsh of the message to run."
+        }
+      ]
     }
   ],
   "types": [

@@ -5,6 +5,7 @@
 members = [
     "zxmr_program_types",
     "zxmr_program_core",
+    "zxmr_actors",
     "methods",
     "examples",
     "smoke",

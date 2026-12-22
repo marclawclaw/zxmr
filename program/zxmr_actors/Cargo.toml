@@ -1,0 +1,20 @@
+[package]
+name = "zxmr_actors"
+description = "The zXMR LEZ program's actors, as a library: the bridge and the manual price feed, whose guests (methods/guest) only run them."
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+# No `host` feature: this is guest code (the tests below add it).
+lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
+# LEZ's oracle standard: the price, its state and the `ReadPrice` / `PriceReply` pair.
+# The same lez-programs revision for the whole standard (docs/oracle-feeds.md).
+twap_oracle_core = { git = "https://github.com/logos-blockchain/lez-programs.git", rev = "90d121ca91a38239877d813d5c7e81cb847ef612" }
+# `devnet`: accept attestations that do not check proofs of work (the guests have it).
+zxmr_program_types = { path = "../zxmr_program_types", features = ["devnet"] }
+zxmr-core = { path = "../../crates/zxmr-core", features = ["devnet"] }
+borsh = "1.5"
+
+[dev-dependencies]
+lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["host"] }

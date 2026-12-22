@@ -54,14 +54,23 @@
 //!
 //! # Price feeds
 //!
-//! A market's collateral names its price feed: an account of an oracle
-//! program (`zxmr_core::CollateralSpec::feed` and `feed_program`). A run
-//! that needs a price reads a copy of that account from the claims, keyed
-//! [`feed::feed_key`]; the root sends the feed's actor, under that program,
-//! a [`feed::FeedMessage::Expect`] with the copy, instead of an `Apply`
-//! ([`applies`] skips them, [`feed_reads`] lists them). A client's
-//! [`dry_run`] fetches them as it does records, and declares each feed's
-//! account under its program.
+//! A market's collateral names its price feed: an actor of an oracle program
+//! (`zxmr_core::CollateralSpec::feed` and `feed_program`), which answers
+//! LEZ's standard price read ([`feed`]): the bridge sends it `ReadPrice` and
+//! takes the price from its `PriceReply`.
+//!
+//! A client's [`dry_run`] reads the account each feed holds, to learn what
+//! the run does, and its claims list the feeds the run read, keyed
+//! [`feed::feed_key`] (their values are not used on chain). The root, on a
+//! message with such claims, takes them out ([`split_feed_claims`]), keeps
+//! the message and the feeds asked in its own state ([`Root::reads`]), sends
+//! each feed's actor, under the program the claim names, a `ReadPrice`, and
+//! then itself a [`Message::Resume`] with the message. Each reply is taken
+//! only from the actor asked ([`Root::accept_reply`]); `Resume` runs the
+//! message on the replies ([`Root::take_reads`]), and a feed that did not
+//! reply fails the transaction. The run looks up a market's price at its
+//! pinned `(feed_program, feed)` and nowhere else, so a reply of any other
+//! actor, however many the client names, prices nothing.
 //!
 //! # Callers and time
 //!
@@ -111,7 +120,7 @@ use alloc::vec::Vec;
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use monero_lightclient::store::{Misses, Partial, StoreError, StoredChange, StoredKey};
-use zxmr_core::{Context, Instruction, MarketId, Outcome, Program, ProgramHead, Returned};
+use zxmr_core::{Context, Instruction, MarketId, Outcome, PriceAccount, Program, ProgramHead, Returned};
 
 pub use monero_attestation_types as attestation;
 pub use monero_attestation_types::{
@@ -218,6 +227,17 @@ pub enum Message {
         /// The checks made.
         checked: zxmr_core::Checked,
     },
+    /// From the root to itself, after it asked the price feeds a message
+    /// reads (`ReadPrice`): run `message`, the borsh of the
+    /// [`Message::Execute`] or [`Message::ExecuteChecked`] it was sent, minus
+    /// the feed claims ([`split_feed_claims`]), on the replies. Refused from
+    /// anyone but the root, and while a feed has not replied. The caller's
+    /// grants, and those of the token programs' actors the transaction
+    /// marked, are lent to it, as the message had them.
+    Resume {
+        /// Borsh of the message to run.
+        message: Vec<u8>,
+    },
 }
 
 /// The root actor's state.
@@ -229,6 +249,103 @@ pub struct Root {
     pub admin: [u8; 32],
     /// The token and ATA programs the effects call.
     pub tokens: TokenPrograms,
+    /// The price reads in flight: empty but between a message that reads
+    /// prices and its [`Message::Resume`], within one transaction.
+    pub reads: Vec<PriceRead>,
+}
+
+/// A price read in flight: the feed `account` of the oracle program
+/// `program` was sent `ReadPrice`, and its reply is `price` once it came.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct PriceRead {
+    /// The oracle program the feed's actor belongs to.
+    pub program: AccountId,
+    /// The feed's account.
+    pub account: AccountId,
+    /// The price the feed replied with, once it did.
+    pub price: Option<PriceAccount>,
+}
+
+/// Why a price read was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    /// Prices are already being read for another message.
+    Busy,
+    /// A feed is named twice.
+    Twice,
+    /// The reply is not from an actor the root asked.
+    NotAsked,
+    /// The actor replied already.
+    Answered,
+    /// A feed asked has not replied.
+    Unanswered,
+}
+
+impl core::fmt::Display for ReadError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            ReadError::Busy => "prices are already being read",
+            ReadError::Twice => "a price feed is named twice",
+            ReadError::NotAsked => "a price reply from an actor that was not asked",
+            ReadError::Answered => "a price feed replied twice",
+            ReadError::Unanswered => "a price feed did not reply",
+        })
+    }
+}
+
+impl Root {
+    /// Note that each of `feeds` (as `(program, account)`) is sent
+    /// `ReadPrice`. Only one message's reads are in flight at a time.
+    pub fn start_reads(&mut self, feeds: &[(AccountId, AccountId)]) -> Result<(), ReadError> {
+        if !self.reads.is_empty() {
+            return Err(ReadError::Busy);
+        }
+        for (i, f) in feeds.iter().enumerate() {
+            if feeds[..i].contains(f) {
+                return Err(ReadError::Twice);
+            }
+        }
+        self.reads = feeds.iter().map(|&(program, account)| PriceRead { program, account, price: None }).collect();
+        Ok(())
+    }
+
+    /// Take `price`, the reply of the actor `(account, program)`: only if the
+    /// root asked it, and it did not reply yet.
+    pub fn accept_reply(
+        &mut self,
+        program: &AccountId,
+        account: &AccountId,
+        price: PriceAccount,
+    ) -> Result<(), ReadError> {
+        let read = self
+            .reads
+            .iter_mut()
+            .find(|r| r.program == *program && r.account == *account)
+            .ok_or(ReadError::NotAsked)?;
+        if read.price.is_some() {
+            return Err(ReadError::Answered);
+        }
+        read.price = Some(price);
+        Ok(())
+    }
+
+    /// Whether the root asked the actor `(account, program)` and awaits its
+    /// reply.
+    pub fn awaits(&self, program: &AccountId, account: &AccountId) -> bool {
+        self.reads.iter().any(|r| r.program == *program && r.account == *account && r.price.is_none())
+    }
+
+    /// The replies, as `(program, account, price)`, once every feed asked
+    /// replied; the reads are over.
+    pub fn take_reads(&mut self) -> Result<Vec<(AccountId, AccountId, PriceAccount)>, ReadError> {
+        let replies = self
+            .reads
+            .iter()
+            .map(|r| r.price.map(|p| (r.program, r.account, p)).ok_or(ReadError::Unanswered))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.reads.clear();
+        Ok(replies)
+    }
 }
 
 /// The program's state: the bridge, and the attestation an instruction may
@@ -331,11 +448,26 @@ pub fn applies(claims: &[Claim], state: &State) -> Result<Vec<Apply>, StoredKey>
     monero_attestation_types::applies(&records, changes)
 }
 
-/// The price feeds a message's claims carry, as `(program, account,
-/// data)`: each is checked with a [`feed::FeedMessage::Expect`] to the
-/// actor `(account, program)`.
+/// The price feeds a client's dry run read, as `(program, account, data)`:
+/// the feed claims of a message. On chain only the `(program, account)`
+/// matter ([`split_feed_claims`]): the price is the feed's reply.
 pub fn feed_reads(claims: &[Claim]) -> Vec<(AccountId, AccountId, Option<Vec<u8>>)> {
     claims.iter().filter_map(|c| feed::parse_feed_key(&c.key).map(|(p, a)| (p, a, c.value.clone()))).collect()
+}
+
+/// A message's claims without its feed claims, and the feeds they name as
+/// `(program, account)`, in claim order: the feeds the root asks with
+/// `ReadPrice`. A feed claim's value is not used.
+pub fn split_feed_claims(claims: Vec<Claim>) -> (Vec<Claim>, Vec<(AccountId, AccountId)>) {
+    let mut feeds = Vec::new();
+    let mut records = Vec::with_capacity(claims.len());
+    for c in claims {
+        match feed::parse_feed_key(&c.key) {
+            Some(f) => feeds.push(f),
+            None => records.push(c),
+        }
+    }
+    (records, feeds)
 }
 
 /// A client's dry run: what `f` returned, and what a message running it

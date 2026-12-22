@@ -48,8 +48,9 @@ depend on SPEL.
 | --- | --- |
 | `zxmr_program_types/` | The bridge's message, the root, the state and its records, the dry run (bridge and attestation together), and the token calls of the bridge's effects (`tokens`); re-exports `monero_attestation_types` (logos-monero-attestation's: the attestation program's message, `Checkpoint`, claims, PDAs and dry run) as `attestation`. No LEZ or risc0 dependency (`no_std` + `alloc`; `std` adds the dry run), so a client such as the Logos core module builds and dry-runs messages with it alone. Its `devnet` feature (`zxmr-core/devnet`) accepts `Unchecked` attestations, as the guest does: a client must enable it to dry-run against this guest. |
 | `zxmr_program_core/` | `zxmr_program_types` re-exported, and `devnet`, a synthetic Monero chain (`monero_attestation_types::devnet`), for host tools and tests. |
-| `methods/guest/src/bin/zxmr.rs` | The bridge's guest: `lee_core::actor_entrypoint!` over `Message`. |
-| `methods/guest/src/bin/feed.rs` | The manual price feed's guest (`feed.bin`, testnet only): `FeedMessage` (`zxmr_program_types::feed`). |
+| `zxmr_actors/` | The two actors' handlers as a library, so that tests run them: `bridge` (`Message`, and the replies of price feeds) and `feed` (the manual price feed, testnet only: `FeedMessage` and the standard `ReadPrice`). Depends on lez-programs' `twap_oracle_core` at `90d121c`, LEZ's oracle standard. |
+| `methods/guest/src/bin/zxmr.rs` | The bridge's guest: `lee_core::actor_entrypoint!` over `zxmr_actors::bridge`. |
+| `methods/guest/src/bin/feed.rs` | The manual price feed's guest (`feed.bin`, testnet only): `zxmr_actors::feed`. |
 | `methods/` | Builds the guest with `risc0_build` (locally, no Docker). |
 | `smoke/` | Deploys the bridge's guest, logos-monero-attestation's attestation guest and the token and ATA programs to a sequencer and drives them end to end, dry-running each message for its claims and token accounts. |
 | `examples/` (`zxmr_devnet`) | Encodes checkpoints, headers and instructions; derives the root accounts; decodes the roots. |
@@ -171,19 +172,34 @@ market's `exposure_cap` (`OverExposure`).
 
 ### How the bridge reads a price feed
 
-A collateral's price is a feed's account, of another program: an
-`OraclePriceAccount` (`zxmr_core::PriceAccount`; [../docs/oracle-feeds.md](../docs/oracle-feeds.md)),
-which the market pins by account and program (`CollateralSpec.feed`,
-`feed_program`). As with the attestation, the bridge cannot read it: a
-message carries the feed's bytes as a claim (tag `0x1F`, keyed by program
-and account: `feed::feed_key`), loaded read-only (a run never writes it,
-and `applies` leaves it out), and after the run the root sends the actor
-`(feed, feed_program)` a synchronous `FeedMessage::Expect { data }` with
-the bytes it read (`None` for an absent account). The feed program fails the
-transaction if its account holds anything else. The dry run fetches feed
-keys from that actor's state, and the client declares the actor.
+LEZ has an oracle standard, defined in lez-programs' `twap_oracle_core` (this
+program builds on it at `90d121c`; [../docs/oracle-feeds.md](../docs/oracle-feeds.md)
+says what it is): a price is an `OraclePrice` (`zxmr_core::PriceAccount` is the
+same fields), a price actor's state is `OracleState::Price(OraclePrice)` (a tag
+byte, 2, then the price), and a program reads it by sending the actor
+`ReadPrice` (the 8 bytes `sha256("lez_oracle::ReadPrice")[..8]`), to which it
+replies in the same transaction with `PriceReply { price }`. A collateral's
+price is such a feed, of any program, which the market pins by account and
+program (`CollateralSpec.feed`, `feed_program`).
 
-The manual feed (`feed.bin`, testnet only) keeps a root (`FeedRoot`, at its
+The client's dry run finds the feeds an instruction reads: it fetches each
+feed's account, decodes it as `OracleState::Price`, and the message's claims
+name it (tag `0x1F`, keyed by program and account: `feed::feed_key`; the claim's
+value is the client's own view and is not used on chain). The root, on such a
+message: takes the feed claims out, checks the caller signed, keeps who it
+asked in `Root.reads`, sends each feed's actor `ReadPrice`, and sends itself
+`Resume` with the message, lending the grants it holds. LEZ delivers depth
+first: each reply reaches the root, which accepts it only from an actor it
+asked and only once (`Root::accept_reply`); then `Resume`, which takes the
+replies (failing if a feed did not reply: `Root::take_reads`), runs the
+instruction with them, and sends the records' `Apply`s and the token calls.
+The run finds the price by the market's pinned `(feed_program, feed)`, so
+the reply of any other actor, however many a client names, prices nothing.
+`Resume` is accepted from the root alone, and a message with no feed claim
+runs at once. The client declares the feed actors in the transaction.
+
+The manual feed (`feed.bin`, testnet only) follows the standard: its feeds
+hold `OracleState::Price` and answer `ReadPrice`. It keeps a root (`FeedRoot`, at its
 `state_seed`: every feed's account) and one account per feed, a PDA of
 `feed::feed_seed(creator, base, quote)`. `Create { creator, base, quote }`
 goes to the creator's actor (who signs), which passes it to the root by the
@@ -207,6 +223,7 @@ then the fields:
 | 3 | `Apply` | `key: Vec<u8>`, `expect: Option<Vec<u8>>`, `write: Write`: from the root to a record only |
 | 4 | `ProveChecks` | `checks: Vec<CheckRequest>`, then `Execute`'s fields: to the caller's **private** actor under this program, which makes the payment and key image proof checks and sends the root `ExecuteChecked` ([private messages](../docs/gas.md)) |
 | 5 | `ExecuteChecked` | `Execute`'s fields, then `checked: Checked`: runs the instruction with the checked results in place of the checks they name; the root takes it only from another actor of its own program; valid for `MAX_PROVING_SKEW` (1 hour) |
+| 6 | `Resume` | `message: Vec<u8>` (borsh of an `Execute` or `ExecuteChecked` without its feed claims): from the root to itself, after it asked the price feeds the message reads; runs the message on their replies (see below) |
 
 `AccountId` is 32 bytes, `Vec<u8>` a `u32` LE length then the bytes, a
 `Claim` its `key: Vec<u8>` then `value: Option<Vec<u8>>`, an

@@ -16,10 +16,9 @@ path = "src/bin/feed.rs"
 [dependencies]
 lee_core = { git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
 risc0-zkvm = { version = "3.1.0", default-features = false, features = ["std"] }
-zxmr_program_types = { path = "../../zxmr_program_types", features = ["devnet"] }
-# `devnet`: accept attestations that do not check proofs of work.
-zxmr-core = { path = "../../../crates/zxmr-core", features = ["devnet"] }
-borsh = "1.5"
+# The actors themselves, as a library whose handlers run in tests; `devnet`
+# (accept attestations that do not check proofs of work) is on in it.
+zxmr_actors = { path = "../../zxmr_actors" }
 
 [profile.release]
 overflow-checks = true

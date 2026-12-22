@@ -26,3 +26,7 @@ rand = "0.8"
 # zxmr_program_types::tokens (same commit as tokens::LEZ_PROGRAMS_REV).
 token_core = { git = "https://github.com/logos-blockchain/lez-programs.git", rev = "73b901efa04129614f659b60445b2a787d6b6e6a" }
 ata_core = { git = "https://github.com/logos-blockchain/lez-programs.git", rev = "73b901efa04129614f659b60445b2a787d6b6e6a" }
+# The bridge's handler and LEZ's oracle standard (twap_oracle's types, lez-programs at 90d121c,
+# as zxmr_actors uses them): the tests deliver messages as LEZ does and read a twap_oracle account.
+zxmr_actors = { path = "../zxmr_actors" }
+twap_oracle_core = { git = "https://github.com/logos-blockchain/lez-programs.git", rev = "90d121ca91a38239877d813d5c7e81cb847ef612" }

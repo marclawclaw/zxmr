@@ -1,33 +1,59 @@
-//! The manual price-feed program (`methods/guest/src/bin/feed.rs`): price
-//! accounts in the common format ([`PriceAccount`], RFP-019's
-//! `OraclePriceAccount`) whose prices a person types in. **Testnet only**:
-//! a feed's price is its poster's word.
+//! LEZ's standard price read, and the manual price-feed program
+//! (`methods/guest/src/bin/feed.rs`) that follows it.
 //!
-//! # Actors
+//! # The standard
+//!
+//! LEZ's oracle standard is defined in lez-programs, `twap_oracle_core`
+//! (pinned here at `90d121c`, `programs/twap_oracle/core/src/lib.rs`) and used
+//! by its stablecoin (`programs/stablecoin/src/oracle.rs`):
+//!
+//! * a price is an `OraclePrice`: `base_asset`, `quote_asset`, a Q64.64
+//!   `price`, a `timestamp`, a `source_id` and a `confidence_interval`
+//!   ([`PriceAccount`] is the same, field for field);
+//! * a price actor's state is `OracleState::Price(OraclePrice)`: the tag
+//!   byte 2, then the price ([`PriceAccount::to_state`]);
+//! * a program cannot read another's account, so it sends the price actor
+//!   `ReadPrice` (the fixed 8 bytes `sha256("lez_oracle::ReadPrice")[..8]`),
+//!   and the actor replies, in the same transaction, with a `PriceReply {
+//!   price }` (the borsh of the `OraclePrice`) to the sender. A consumer
+//!   takes the reply only from the actor it pinned, account and program.
+//!
+//! Any program that answers `ReadPrice` so is a feed, `twap_oracle` and this
+//! one alike. The bridge pins a market's feed by account and program
+//! (`zxmr_core::CollateralSpec`) and reads it with `ReadPrice`.
+//!
+//! # The manual feed
+//!
+//! Price accounts whose prices their poster types in. **Testnet only**:
+//! a feed's price is its poster's word. It answers `ReadPrice` as
+//! `twap_oracle` does, and keeps its prices as `OracleState::Price`.
 //!
 //! * the *root*, seed [`crate::STATE_SEED`] ([`crate::state_account`] of the
 //!   feed program), holds [`FeedRoot`]: every feed created, so a client lists
 //!   them without an indexer. It is created by the first [`FeedMessage::Create`].
 //! * each *feed*, seed [`feed_seed`] ([`feed_account`]): one per poster and
-//!   pair, its data exactly the borsh of a [`PriceAccount`] with
+//!   pair, holding a [`PriceAccount`] (as [`PriceAccount::to_state`]) with
 //!   `source_id` the poster. Only the poster's signature changes it
-//!   ([`FeedMessage::Post`]).
+//!   ([`FeedMessage::Post`]). The seed is the program's own: the standard
+//!   fixes none, as a consumer pins the account.
 //!
 //! # How the bridge reads a feed
 //!
-//! An actor reads only its own state, so a bridge message carries a copy of
-//! each feed it reads as a claim keyed [`feed_key`] (`zxmr_core::tags::FEED`,
-//! the feed's program and account), which the bridge loads read-only. The
-//! bridge's root then sends the feed's actor, under the program the market
-//! names, a [`FeedMessage::Expect`] with that copy, in the same transaction:
-//! the feed checks it holds exactly that, so a forged copy, or a copy of an
-//! account held by another program, fails the transaction.
+//! The bridge's root sends the feed's actor `ReadPrice` and takes the
+//! `PriceReply`, from that actor only (see the crate's docs). A client reads
+//! the feed's account only to dry-run: its claims carry the feed under
+//! [`feed_key`] (`zxmr_core::tags::FEED`, the feed's program and account),
+//! which names the actor to ask.
 
 use alloc::vec::Vec;
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use sha2::{Digest, Sha256};
 pub use zxmr_core::{feed::price_of, PriceAccount, XMR_ASSET_ID};
+
+/// `ReadPrice`, LEZ's standard price request
+/// (`twap_oracle_core::ReadPrice::BYTES`): `sha256("lez_oracle::ReadPrice")[..8]`.
+pub const READ_PRICE: [u8; 8] = [79, 122, 236, 94, 108, 240, 101, 249];
 
 use crate::AccountId;
 
@@ -72,12 +98,6 @@ pub enum FeedMessage {
         /// The band's half-width, same unit; zero for none.
         confidence: u128,
     },
-    /// From another program, in the same transaction: check this feed holds
-    /// exactly `data` (`None`: nothing). Changes nothing.
-    Expect {
-        /// What the reader read.
-        data: Option<Vec<u8>>,
-    },
 }
 
 /// The feed program's root: every feed created, in creation order.
@@ -103,9 +123,9 @@ pub fn feed_account(program: &AccountId, creator: &AccountId, base: &AccountId, 
     crate::pda(program, &feed_seed(creator, base, quote))
 }
 
-/// The claim key under which a bridge message carries the feed `account`
-/// of the oracle program `program`: `zxmr_core::tags::FEED`, then the borsh
-/// of `(program, account)`.
+/// The claim key under which a bridge message names the feed `account` of
+/// the oracle program `program`, which its run read: `zxmr_core::tags::FEED`,
+/// then the borsh of `(program, account)`.
 pub fn feed_key(program: &AccountId, account: &AccountId) -> Vec<u8> {
     let mut k = Vec::with_capacity(65);
     k.push(zxmr_core::tags::FEED);

@@ -1,8 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use lee_core::{account::AccountId, program::PdaSeed};
+use lee_core::{
+    account::{AccountId, Actor, ActorState},
+    program::{PdaSeed, ReceiveInput, Response},
+};
 use monero_lightclient::{sim::SimWallet, store::Partial, store::StoredKey};
 use rand::{rngs::StdRng, SeedableRng};
+use twap_oracle_core::{OraclePrice, OracleState, PriceReply, ReadPrice};
+use zxmr_actors::bridge;
 use zxmr_core::{
     market_domain, monero::keys::Network, reserve_message, AttestationChoice, ChainSource, Change, CollateralSpec,
     DepositTerms, Effect, Instruction, MarketParams, Outcome, Returned, NATIVE_TOKEN,
@@ -12,8 +17,8 @@ use zxmr_program_core::{
     attestation::{self, Attestation, AttestationHead, PowMode},
     devnet::{self, Header, Relay},
     dry_run,
-    feed::{self, feed_account, parse_feed_key, PriceAccount, XMR_ASSET_ID},
-    feed_reads, is_chain_key, pda, record_account, record_seed, state_account, state_seed,
+    feed::{self, feed_account, is_feed_key, parse_feed_key, PriceAccount, XMR_ASSET_ID},
+    is_chain_key, pda, record_account, record_seed, split_feed_claims, state_account, state_seed,
     tokens::{
         ata_seed, definition_seed, escrow, escrow_seed, zxmr_definition, zxmr_name, ActorId, AtaMessage, NativeMessage,
         TokenMessage, TokenPlan, TokenPrograms, NATIVE_TOKEN_PROGRAM,
@@ -348,7 +353,7 @@ impl Emulated {
     fn initialize() -> Self {
         let mut state = State::new();
         state.program.set_bridge_id(PROGRAM);
-        let root = Root { head: state.program.head(), admin: [2; 32], tokens: TOKENS };
+        let root = Root { head: state.program.head(), admin: [2; 32], tokens: TOKENS, reads: vec![] };
         let records = state.records().into_iter().map(|(k, v)| (k, v.unwrap())).collect();
         let mut tokens = TokenWorld::default();
         tokens.state.insert(COLLATERAL, Tok::Definition { supply: 0, authority: None });
@@ -365,7 +370,7 @@ impl Emulated {
             timestamp: now,
             ..PriceAccount::new_xmr(quote, poster)
         };
-        self.feeds.insert((FEEDS, account), borsh::to_vec(&data).unwrap());
+        self.feeds.insert((FEEDS, account), data.to_state());
         account
     }
 
@@ -437,8 +442,16 @@ impl Emulated {
         let plan = TOKENS.effects(&PROGRAM, &out.effects);
         let view = attestation.as_ref().map(|a| a.view().unwrap());
         let mut state = State::partial(self.root.head.clone(), view);
-        for c in &claims {
+        // The program takes the feed claims out: a price is what the feed's
+        // actor replies to `ReadPrice`, as it is now, never the client's copy.
+        let (records, feeds) = split_feed_claims(claims.clone());
+        for c in &records {
             state.load(&c.key, c.value.as_deref()).unwrap();
+        }
+        for (program, account) in feeds {
+            let held = self.feeds.get(&(program, account)).ok_or("feed: receiver is not a price actor")?;
+            let price = PriceAccount::from_state(held).ok_or("feed: receiver is not a price actor")?;
+            state.program.bridge.put_feed(program, account, price);
         }
         state.make_strict();
         let ran = f(&mut state).map_err(|e| format!("{e:?}"))?;
@@ -454,12 +467,6 @@ impl Emulated {
             (Some(_), None) => unreachable!("a run that consulted an attestation was given one"),
             (None, _) => 0,
         };
-        // Each feed read gets an Expect, to its actor under its program.
-        for (program, account, data) in feed_reads(&claims) {
-            if self.feeds.get(&(program, account)) != data.as_ref() {
-                return Err("feed: the account does not hold what was read".into());
-            }
-        }
         self.tokens.run(&plan, &[signed])?;
         for (key, expect, write) in writes {
             assert_eq!(self.records.get(&key), expect.as_ref(), "the record holds what was claimed");
@@ -1098,26 +1105,28 @@ fn an_execute_message_is_tag_caller_now_ix_claims_and_attestation() {
     assert_eq!(borsh::to_vec(&run).unwrap(), expected);
 }
 
-/// A run that needs a price reads the market's feed from the claims, and the
-/// feed's own program confirms the copy: a forged price fails, and a feed
-/// that prices XMR in another token is refused by the bridge.
-#[test]
-fn prices_are_read_from_the_named_feed_and_confirmed_by_its_program() {
-    let mut lez = Emulated::initialize();
-    let me = [7u8; 32];
+/// A market of `feed_program`'s `feed` for COLLATERAL, with an operator `me`
+/// holding vault 3 whose collateral the feed prices at `now`: what a deposit
+/// request, which reads the price, needs. `post` puts the feed's account.
+fn priced_market(
+    lez: &mut Emulated,
+    me: [u8; 32],
+    feed: [u8; 32],
+    feed_program: [u8; 32],
+    now: u64,
+    post: impl FnOnce(&mut Emulated),
+) -> Instruction {
     lez.fund(me, 1_000_000_000_000);
     let mut params = MarketParams::with_defaults(1000);
     params.timelock = 0;
-    let feed = feed_account(&FEEDS, &me, &XMR_ASSET_ID, &COLLATERAL);
     let spec = CollateralSpec {
         token: COLLATERAL,
         feed,
-        feed_program: FEEDS,
+        feed_program,
         secure_ratio_bps: 15_000,
         liquidation_ratio_bps: 12_000,
         min_collateral: 0,
     };
-    let now = 1_000;
     let open = Instruction::OpenMarket {
         attestation: lez.choice(ATT),
         network: Network::Mainnet,
@@ -1130,7 +1139,7 @@ fn prices_are_read_from_the_named_feed_and_confirmed_by_its_program() {
     let approve = Change::ApproveOperator { operator: me, cap: 1_000 * 1_000_000_000_000 };
     lez.execute(me, now, Instruction::Propose { market: 1, change: approve }).unwrap();
     lez.execute(me, now, Instruction::Execute { market: 1, change: 2 }).unwrap();
-    lez.post(me, COLLATERAL, 300_000_000, now);
+    post(lez);
     let reserve = SimWallet::random(&mut StdRng::seed_from_u64(7));
     let source = ChainSource::of(&lez.choice(ATT), &Attestation::partial(lez.att().root.clone()), 1000).unwrap();
     let ownership = reserve
@@ -1146,31 +1155,269 @@ fn prices_are_read_from_the_named_feed_and_confirmed_by_its_program() {
     };
     lez.execute(me, now, register).unwrap();
     // A deposit request reads the vault's collateral price.
-    let raise = Instruction::RequestDeposit { vault: 3, amount: 1_000_000_000_000, terms, curator_fee_bps: 0 };
+    Instruction::RequestDeposit { vault: 3, amount: 1_000_000_000_000, terms, curator_fee_bps: 0 }
+}
+
+/// A run that needs a price takes it from the market's feed: the feed that
+/// prices XMR in another token is refused by the bridge, and a missing one
+/// prices nothing.
+#[test]
+fn prices_are_read_from_the_named_feed() {
+    let mut lez = Emulated::initialize();
+    let me = [7u8; 32];
+    let feed = feed_account(&FEEDS, &me, &XMR_ASSET_ID, &COLLATERAL);
+    let now = 1_000;
+    let raise = priced_market(&mut lez, me, feed, FEEDS, now, |lez| {
+        lez.post(me, COLLATERAL, 300_000_000, now);
+    });
     let held = lez.feeds.remove(&(FEEDS, feed)).unwrap();
     assert!(lez.execute(me, now, raise.clone()).unwrap_err().contains("NoPrice"), "no feed account");
     lez.feeds.insert((FEEDS, feed), held);
-    // A client that forges the feed's copy (twice the price): the feed's
-    // program refuses it.
-    let mut forged = lez.feeds.clone();
-    let mut data: PriceAccount = borsh::from_slice(&forged[&(FEEDS, feed)]).unwrap();
-    data.price *= 2;
-    forged.insert((FEEDS, feed), borsh::to_vec(&data).unwrap());
-    let dry = {
-        let records = &lez.records;
-        let fetch = |k: &[u8]| {
-            Ok::<_, ()>(parse_feed_key(k).map_or_else(|| records.get(k).cloned(), |id| forged.get(&id).cloned()))
-        };
-        dry_run(&lez.root, None, fetch, |s| s.execute(me, now, raise.clone())).unwrap()
-    };
-    let reads = feed_reads(&dry.claims);
-    assert_eq!(reads.len(), 1, "one feed read");
-    assert_eq!((reads[0].0, reads[0].1), (FEEDS, feed), "the market's feed, under its program");
-    let refused = lez.deliver(me, dry.claims, None, |s| s.execute(me, now, raise.clone()), dry.out).unwrap_err();
-    assert!(refused.contains("does not hold what was read"), "{refused}");
     lez.execute(me, now, raise.clone()).unwrap();
     // The feed now prices XMR in another token: the bridge refuses it.
-    let wrong = PriceAccount { quote_asset: NATIVE_TOKEN, ..borsh::from_slice(&lez.feeds[&(FEEDS, feed)]).unwrap() };
-    lez.feeds.insert((FEEDS, feed), borsh::to_vec(&wrong).unwrap());
+    let wrong =
+        PriceAccount { quote_asset: NATIVE_TOKEN, ..PriceAccount::from_state(&lez.feeds[&(FEEDS, feed)]).unwrap() };
+    lez.feeds.insert((FEEDS, feed), wrong.to_state());
     assert!(lez.execute(me, now, raise).unwrap_err().contains("WrongFeed"));
+}
+
+const TWAP: [u8; 32] = [0x7a; 32];
+
+/// What a `twap_oracle` price account holds for XMR in COLLATERAL: built with
+/// lez-programs' own types (`OracleState::Price(OraclePrice)`).
+fn twap_price_account(per_xmr: u128, at: u64) -> Vec<u8> {
+    OracleState::Price(OraclePrice {
+        base_asset: AccountId::new(XMR_ASSET_ID),
+        quote_asset: AccountId::new(COLLATERAL),
+        price: feed::price_of(per_xmr).unwrap(),
+        timestamp: at,
+        source_id: AccountId::new([0x99; 32]),
+        confidence_interval: 0,
+    })
+    .encode()
+}
+
+/// How the program's handler (`zxmr_actors::bridge`) runs a message, as LEZ
+/// delivers it: the root's message, the `ReadPrice` it sends and the replies
+/// `replies` gives to each (a list of `(sender, price)`), then the root's
+/// `Resume`. What the handler panicked with is the error.
+#[derive(Debug)]
+struct Handled {
+    /// The actors the root asked.
+    asked: Vec<Actor>,
+    /// The root's state after the message.
+    root: Root,
+    /// What the last message sent.
+    resumed: Response,
+}
+
+fn through_the_handler(
+    lez: &Emulated,
+    caller: [u8; 32],
+    now: u64,
+    ix: &Instruction,
+    tamper: impl FnOnce(Vec<Claim>) -> Vec<Claim>,
+    replies: impl Fn(&Actor) -> Vec<(Actor, PriceReply)>,
+) -> Result<Handled, String> {
+    let att = Some(ATT);
+    let dry = {
+        let records = &lez.records;
+        let attested = att.map(|a| &lez.attestations[&a]);
+        let feeds = &lez.feeds;
+        let fetch = |k: &[u8]| {
+            if let Some(id) = parse_feed_key(k) {
+                return Ok::<_, ()>(feeds.get(&id).cloned());
+            }
+            Ok::<_, ()>(match (is_chain_key(k), attested) {
+                (true, Some(a)) => a.records.get(k).cloned(),
+                (true, None) => None,
+                (false, _) => records.get(k).cloned(),
+            })
+        };
+        dry_run(&lez.root, attested.map(|a| &a.root), fetch, |s| s.execute(caller, now, ix.clone())).unwrap()
+    };
+    dry.out.as_ref().map_err(|e| format!("{e:?}"))?;
+    let plan = TOKENS.effects(&PROGRAM, &dry.out.as_ref().unwrap().effects);
+    let message = Message::Execute {
+        caller,
+        now,
+        ix: borsh::to_vec(ix).unwrap(),
+        claims: tamper(dry.claims),
+        attestation: dry.attestation,
+    };
+    let program = AccountId::new(PROGRAM);
+    let root = Actor::new(AccountId::new(state_account(&PROGRAM)), program);
+    let signer = Actor::new(AccountId::new(caller), program);
+    // The grants the transaction gives the root: the caller's, and those the
+    // token calls lend (the client marks those actors as signers).
+    let grants: BTreeSet<Actor> = std::iter::once(signer)
+        .chain(
+            plan.calls
+                .iter()
+                .filter_map(|c| c.grant)
+                .map(|g| Actor::new(AccountId::new(g.account), AccountId::new(g.program))),
+        )
+        .collect();
+    let input = |from: Option<Actor>, grants: BTreeSet<Actor>, root_bytes: &Root, msg: Vec<u8>| ReceiveInput {
+        receiver: root,
+        from,
+        grants,
+        pre_state: ActorState::from(borsh::to_vec(root_bytes).unwrap()),
+        message: msg,
+    };
+    // A panic is the transaction failing.
+    let deliver = |input: ReceiveInput| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| bridge::handle_message(&input))).map_err(|e| {
+            e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap()
+        })
+    };
+    let first = deliver(input(None, grants.clone(), &lez.root, borsh::to_vec(&message).unwrap()))?;
+    let mut held: Root = borsh::from_slice(first.post_state.as_ref().expect("the root keeps the reads")).unwrap();
+    let (resume, reads) = first.sync_messages.split_last().expect("the root resumes itself");
+    assert_eq!(resume.to, root, "the last message is the root's own");
+    assert_eq!(resume.grants, grants, "with the grants the message had");
+    let asked: Vec<Actor> = reads.iter().map(|m| m.to).collect();
+    assert!(reads.iter().all(|m| ReadPrice::matches(&m.message)), "each of the others is a ReadPrice");
+    for to in &asked {
+        for (from, reply) in replies(to) {
+            let r = deliver(input(Some(from), BTreeSet::new(), &held, borsh::to_vec(&reply).unwrap()))?;
+            held = borsh::from_slice(r.post_state.as_ref().unwrap()).unwrap();
+        }
+    }
+    let resumed = deliver(input(Some(root), resume.grants.clone(), &held, resume.message.clone()))?;
+    let root_after: Root = borsh::from_slice(resumed.post_state.as_ref().unwrap()).unwrap();
+    Ok(Handled { asked, root: root_after, resumed })
+}
+
+/// The reply a price account holds, from the actor `feed` asked.
+fn reply_of(lez: &Emulated, asked: &Actor) -> Vec<(Actor, PriceReply)> {
+    let key = (*asked.program_account_id.value(), *asked.account_id.value());
+    lez.feeds
+        .get(&key)
+        .and_then(|bytes| match borsh::from_slice::<OracleState>(bytes) {
+            Ok(OracleState::Price(price)) => Some((*asked, PriceReply { price })),
+            _ => None,
+        })
+        .into_iter()
+        .collect()
+}
+
+/// A market may name any program's price account in LEZ's standard shape: a
+/// `twap_oracle` account the bridge's program has nothing to do with. The
+/// program sends it `ReadPrice` and prices from its reply, whatever the
+/// client's claim says.
+#[test]
+fn the_bridge_reads_a_twap_price_account_of_another_program_through_read_price() {
+    let mut lez = Emulated::initialize();
+    let me = [7u8; 32];
+    let account = [0x55; 32];
+    let now = 1_000;
+    let raise = priced_market(&mut lez, me, account, TWAP, now, |lez| {
+        lez.feeds.insert((TWAP, account), twap_price_account(300_000_000, now));
+    });
+    let handled = through_the_handler(&lez, me, now, &raise, |c| c, |asked| reply_of(&lez, asked)).unwrap();
+    assert_eq!(
+        handled.asked,
+        vec![Actor::new(AccountId::new(account), AccountId::new(TWAP))],
+        "the market's feed, under its program"
+    );
+    assert!(handled.root.reads.is_empty(), "the reads are over");
+    assert!(
+        handled.resumed.sync_messages.iter().any(|m| m.to.program_account_id == AccountId::new(PROGRAM)),
+        "the run applies the records it changed"
+    );
+    // The same run on the bridge's state: what the handler ends in.
+    lez.execute(me, now, raise.clone()).unwrap();
+    assert_eq!(handled.root.head, lez.root.head, "the handler ends in the state the run gives");
+    // The client's claim is not the price: whatever it holds, the reply decides.
+    let junk = |claims: Vec<Claim>| {
+        claims
+            .into_iter()
+            .map(|c| if is_feed_key(&c.key) { Claim { value: Some(vec![9; 3]), ..c } } else { c })
+            .collect()
+    };
+    let again = through_the_handler(&lez, me, now, &raise, junk, |asked| reply_of(&lez, asked)).unwrap();
+    assert_eq!(again.asked, handled.asked);
+    // A price nobody replied with is no price: the message does not run.
+    let silent = through_the_handler(&lez, me, now, &raise, |c| c, |_| vec![]).unwrap_err();
+    assert!(silent.contains("a price feed did not reply"), "{silent}");
+    // A reply that is not XMR in the market's token is refused by the bridge.
+    let other_token = OracleState::Price(OraclePrice {
+        quote_asset: AccountId::new(NATIVE_TOKEN),
+        ..match OracleState::decode(&twap_price_account(300_000_000, now)).unwrap() {
+            OracleState::Price(p) => p,
+            _ => unreachable!(),
+        }
+    })
+    .encode();
+    lez.feeds.insert((TWAP, account), other_token);
+    let wrong = through_the_handler(&lez, me, now, &raise, |c| c, |asked| reply_of(&lez, asked)).unwrap_err();
+    assert!(wrong.contains("WrongFeed"), "{wrong}");
+}
+
+/// Only the actor the market pins prices it: the reply of the same account
+/// under another program is refused, and a client that names another feed
+/// than the market's gets no price from it.
+#[test]
+fn a_reply_from_a_program_that_is_not_the_markets_is_refused() {
+    let mut lez = Emulated::initialize();
+    let me = [7u8; 32];
+    let account = [0x55; 32];
+    let now = 1_000;
+    let raise = priced_market(&mut lez, me, account, TWAP, now, |lez| {
+        lez.feeds.insert((TWAP, account), twap_price_account(300_000_000, now));
+    });
+    // The same account under another program, at a price that would let
+    // anyone's deposit through.
+    let cheap = twap_price_account(1, now);
+    lez.feeds.insert((FEEDS, account), cheap.clone());
+    let impostor = Actor::new(AccountId::new(account), AccountId::new(FEEDS));
+    let cheap = reply_of(&lez, &impostor).remove(0).1;
+    // It replies in place of the market's feed, which stays unanswered.
+    let refused = through_the_handler(&lez, me, now, &raise, |c| c, |_| vec![(impostor, cheap.clone())]).unwrap_err();
+    assert!(refused.contains("zxmr: message must decode"), "{refused}");
+    // It replies besides the market's feed: still refused, the run does not happen.
+    let refused = through_the_handler(
+        &lez,
+        me,
+        now,
+        &raise,
+        |c| c,
+        |asked| {
+            let mut r = vec![(impostor, cheap.clone())];
+            r.extend(reply_of(&lez, asked));
+            r
+        },
+    )
+    .unwrap_err();
+    assert!(refused.contains("zxmr: message must decode"), "{refused}");
+    // The market's feed replies twice: the second is refused too.
+    let refused = through_the_handler(
+        &lez,
+        me,
+        now,
+        &raise,
+        |c| c,
+        |asked| {
+            let mut r = reply_of(&lez, asked);
+            r.extend(reply_of(&lez, asked));
+            r
+        },
+    )
+    .unwrap_err();
+    assert!(refused.contains("zxmr: message must decode"), "{refused}");
+    // The client names the impostor as the feed to read, and it replies at
+    // its price: the market pins the other, whose price was not supplied.
+    let name_the_impostor = |claims: Vec<Claim>| {
+        let mut claims: Vec<Claim> = claims.into_iter().filter(|c| !is_feed_key(&c.key)).collect();
+        claims.push(Claim { key: feed::feed_key(&FEEDS, &account), value: None });
+        claims.sort_by(|a, b| a.key.cmp(&b.key));
+        claims
+    };
+    let refused =
+        through_the_handler(&lez, me, now, &raise, name_the_impostor, |asked| reply_of(&lez, asked)).unwrap_err();
+    assert!(
+        refused.contains("0x1f") && refused.contains("was not supplied"),
+        "the market's feed has no price: {refused}"
+    );
 }
