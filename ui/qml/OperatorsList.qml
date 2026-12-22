@@ -101,7 +101,7 @@ ColumnLayout {
                         anchors.margins: Theme.spacing.medium
                         spacing: Theme.spacing.small
 
-                        // The row: who, where it stands, and when.
+                        // The row: who, then where it stands and when (one line, in the tone of the status).
                         ColumnLayout {
                             id: header
                             Layout.fillWidth: true
@@ -121,13 +121,6 @@ ColumnLayout {
                                     font.family: Theme.typography.mono
                                     color: Theme.palette.textSecondary
                                     font.pixelSize: Theme.typography.secondaryText
-                                }
-                                Item { Layout.fillWidth: true }
-                                Tone {
-                                    objectName: "operatorLabel"
-                                    visible: !card.compact
-                                    text: item.row ? item.row.statusLabel : ""
-                                    tone: item.row && item.row.tone !== "" ? item.row.tone : "info"
                                 }
                             }
                             LogosText {

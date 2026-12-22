@@ -736,7 +736,7 @@
           "kind": "SetFeed",
           "state": "due",
           "executableAt": 1797066000000,
-          "line": "Point LGO (native) at the price feed 9e1a…5413",
+          "line": "Point LGO (native) at the price feed BeAYLy…FJ6E",
           "timing": "Due now: anyone may execute it.",
           "executeReason": "",
           "feedIndex": 1,
@@ -1473,7 +1473,7 @@
         {
           "id": 24,
           "kind": "change",
-          "text": "Change proposed: Point LGO (native) at the price feed 9e1a…5413, due now",
+          "text": "Change proposed: Point LGO (native) at the price feed BeAYLy…FJ6E, due now",
           "tone": "wait"
         },
         {
@@ -2907,7 +2907,7 @@
       "pretty": "{\n  \"op\": \"execute\",\n  \"market\": 1,\n  \"change\": 24\n}",
       "mode": "now",
       "title": "Execute a change",
-      "summary": "Execute change #24: Point LGO (native) at the price feed 9e1a…5413",
+      "summary": "Execute change #24: Point LGO (native) at the price feed BeAYLy…FJ6E",
       "effect": "Takes effect at once, when the transaction is on LEZ.",
       "caveats": [],
       "sections": [
@@ -3190,11 +3190,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -3466,11 +3466,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -3664,7 +3664,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [
@@ -3734,11 +3734,11 @@
           "options": [
             {
               "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-              "label": "XMR / USDL · 4611…c0ef"
+              "label": "XMR / USDL · 5iWsCM…yxZL"
             },
             {
               "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-              "label": "XMR / USDL · 3b25…ef93"
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
             }
           ]
         }
@@ -4009,7 +4009,7 @@
           "problem": "that account holds no token definition",
           "meta": null,
           "symbol": "",
-          "display": "token abab…abab"
+          "display": "token CZ8YUV…ky9t"
         }
       },
       "feedLines": {
@@ -4022,11 +4022,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         },
@@ -4080,7 +4080,7 @@
       "timelockNote": "A later change to these rules waits out the timelock (10 min), and can then be executed at any time until it is cancelled.",
       "rulesSummary": [
         "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%, a vault registers with at least 1,000 LGO",
-        "Collateral 2 (token abab…abab): secure at 150%, liquidated below 120%, a vault registers with at least 1,000 units",
+        "Collateral 2 (token CZ8YUV…ky9t): secure at 150%, liquidated below 120%, a vault registers with at least 1,000 units",
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
@@ -4106,7 +4106,7 @@
           ]
         },
         {
-          "title": "Collateral 2 · token abab…abab",
+          "title": "Collateral 2 · token CZ8YUV…ky9t",
           "rows": [
             {
               "label": "Secure at",
@@ -4312,11 +4312,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -4585,11 +4585,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -4868,7 +4868,7 @@
           "problem": "that account holds no token definition",
           "meta": null,
           "symbol": "",
-          "display": "token abab…abab"
+          "display": "token CZ8YUV…ky9t"
         }
       },
       "feedLines": {
@@ -4881,11 +4881,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         },
@@ -4939,7 +4939,7 @@
       "timelockNote": "A later change to these rules waits out the timelock (10 min), and can then be executed at any time until it is cancelled.",
       "rulesSummary": [
         "Collateral 1 (LGO (native)): secure at 150%, liquidated below 120%, a vault registers with at least 1,000 LGO",
-        "Collateral 2 (token abab…abab): secure at 150%, liquidated below 120%, a vault registers with at least 1,000 units",
+        "Collateral 2 (token CZ8YUV…ky9t): secure at 150%, liquidated below 120%, a vault registers with at least 1,000 units",
         "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
         "First-loss stake: Stake minimum 10%",
         "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
@@ -4965,7 +4965,7 @@
           ]
         },
         {
-          "title": "Collateral 2 · token abab…abab",
+          "title": "Collateral 2 · token CZ8YUV…ky9t",
           "rows": [
             {
               "label": "Secure at",
@@ -5168,7 +5168,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -5176,11 +5176,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -5388,7 +5388,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":null,\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":null,\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [
@@ -5467,7 +5467,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old",
         "2": ""
       },
       "feedOptions": {
@@ -5476,11 +5476,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         },
@@ -5489,11 +5489,11 @@
           "options": [
             {
               "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-              "label": "XMR / USDL · 4611…c0ef"
+              "label": "XMR / USDL · 5iWsCM…yxZL"
             },
             {
               "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-              "label": "XMR / USDL · 3b25…ef93"
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
             }
           ]
         }
@@ -5711,7 +5711,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"definitionAddress\":{\"address\":\"Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVi…XLQC\"},\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"authorityAddress\":{\"address\":\"HcaArL4MeGfyn7ATghBVwFAWKGcKbQf5w375FtAX7hWH\",\"name\":\"Account HcaA\",\"short\":\"HcaArL…7hWH\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"idAddress\":{\"address\":\"Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVi…XLQC\"},\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [
@@ -5781,7 +5781,7 @@
           "options": [
             {
               "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
-              "label": "XMR / USDL · 458e…da4b"
+              "label": "XMR / USDL · 5gXXgN…D2Cz"
             }
           ]
         }
@@ -6037,7 +6037,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -6045,11 +6045,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -6305,7 +6305,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -6313,11 +6313,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -6573,7 +6573,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -6581,11 +6581,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -6787,7 +6787,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":null,\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":null,\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"definitionAddress\":{\"address\":\"Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVi…XLQC\"},\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"authorityAddress\":{\"address\":\"HcaArL4MeGfyn7ATghBVwFAWKGcKbQf5w375FtAX7hWH\",\"name\":\"Account HcaA\",\"short\":\"HcaArL…7hWH\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"idAddress\":{\"address\":\"Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVi…XLQC\"},\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [
@@ -6849,7 +6849,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / USDL · 458e…da4b · 1,000,000 base units per XMR, 5 min old"
+        "1": "XMR / USDL · 5gXXgN…D2Cz · 1,000,000 base units per XMR, 5 min old"
       },
       "feedOptions": {
         "1": {
@@ -6857,7 +6857,7 @@
           "options": [
             {
               "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
-              "label": "XMR / USDL · 458e…da4b"
+              "label": "XMR / USDL · 5gXXgN…D2Cz"
             }
           ]
         }
@@ -7057,7 +7057,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [
@@ -7131,7 +7131,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old",
         "2": ""
       },
       "feedOptions": {
@@ -7140,11 +7140,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         },
@@ -7153,11 +7153,11 @@
           "options": [
             {
               "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-              "label": "XMR / USDL · 4611…c0ef"
+              "label": "XMR / USDL · 5iWsCM…yxZL"
             },
             {
               "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-              "label": "XMR / USDL · 3b25…ef93"
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
             }
           ]
         }
@@ -7369,7 +7369,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [
@@ -7443,8 +7443,8 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
-        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 5iWsCM…yxZL · 165,800,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -7452,11 +7452,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         },
@@ -7465,11 +7465,11 @@
           "options": [
             {
               "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-              "label": "XMR / USDL · 4611…c0ef"
+              "label": "XMR / USDL · 5iWsCM…yxZL"
             },
             {
               "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-              "label": "XMR / USDL · 3b25…ef93"
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
             }
           ]
         }
@@ -7766,7 +7766,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old",
         "2": ""
       },
       "feedOptions": {
@@ -7775,11 +7775,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         },
@@ -7788,11 +7788,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -8065,7 +8065,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -8073,11 +8073,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -8271,7 +8271,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":{\"code\":\"ok\",\"key\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"ok\":true,\"reason\":\"\"},\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":{\"code\":\"ok\",\"key\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"ok\":true,\"reason\":\"\"},\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"definitionAddress\":{\"address\":\"Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVi…XLQC\"},\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"authorityAddress\":{\"address\":\"HcaArL4MeGfyn7ATghBVwFAWKGcKbQf5w375FtAX7hWH\",\"name\":\"Account HcaA\",\"short\":\"HcaArL…7hWH\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"idAddress\":{\"address\":\"Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVi…XLQC\"},\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [],
@@ -8327,7 +8327,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / USDL · 458e…da4b · 1,000,000 base units per XMR, 5 min old"
+        "1": "XMR / USDL · 5gXXgN…D2Cz · 1,000,000 base units per XMR, 5 min old"
       },
       "feedOptions": {
         "1": {
@@ -8335,7 +8335,7 @@
           "options": [
             {
               "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
-              "label": "XMR / USDL · 458e…da4b"
+              "label": "XMR / USDL · 5gXXgN…D2Cz"
             }
           ]
         }
@@ -8591,7 +8591,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -8599,11 +8599,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -8853,7 +8853,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -8861,11 +8861,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -9124,7 +9124,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -9132,11 +9132,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -9386,7 +9386,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -9394,11 +9394,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -9642,7 +9642,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -9650,11 +9650,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -9910,7 +9910,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -9918,11 +9918,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -10166,7 +10166,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -10174,11 +10174,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -10422,7 +10422,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -10430,11 +10430,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -10690,7 +10690,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -10698,11 +10698,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -10958,7 +10958,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -10966,11 +10966,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -11214,7 +11214,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -11222,11 +11222,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -11420,7 +11420,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":\"40000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [],
@@ -11488,8 +11488,8 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
-        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 5iWsCM…yxZL · 165,800,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -11497,11 +11497,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         },
@@ -11510,11 +11510,11 @@
           "options": [
             {
               "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-              "label": "XMR / USDL · 4611…c0ef"
+              "label": "XMR / USDL · 5iWsCM…yxZL"
             },
             {
               "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-              "label": "XMR / USDL · 3b25…ef93"
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
             }
           ]
         }
@@ -11726,7 +11726,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"ok\":true,\"reason\":\"\"},\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"ok\":true,\"reason\":\"\"},\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [
@@ -11788,7 +11788,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / USDL · 458e…da4b · 1,000,000 base units per XMR, 5 min old"
+        "1": "XMR / USDL · 5gXXgN…D2Cz · 1,000,000 base units per XMR, 5 min old"
       },
       "feedOptions": {
         "1": {
@@ -11796,15 +11796,15 @@
           "options": [
             {
               "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-              "label": "XMR / USDL · 4611…c0ef"
+              "label": "XMR / USDL · 5iWsCM…yxZL"
             },
             {
               "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-              "label": "XMR / USDL · 3b25…ef93"
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
             },
             {
               "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
-              "label": "XMR / USDL · 458e…da4b"
+              "label": "XMR / USDL · 5gXXgN…D2Cz"
             }
           ]
         }
@@ -12048,7 +12048,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -12056,11 +12056,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -12365,7 +12365,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -12373,11 +12373,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -12633,7 +12633,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -12641,11 +12641,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -12839,7 +12839,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":2},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":2},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [],
@@ -12907,8 +12907,8 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
-        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 5iWsCM…yxZL · 165,800,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -12916,11 +12916,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         },
@@ -12929,11 +12929,11 @@
           "options": [
             {
               "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-              "label": "XMR / USDL · 4611…c0ef"
+              "label": "XMR / USDL · 5iWsCM…yxZL"
             },
             {
               "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-              "label": "XMR / USDL · 3b25…ef93"
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
             }
           ]
         }
@@ -13195,7 +13195,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -13203,11 +13203,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -13457,7 +13457,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -13465,11 +13465,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -13663,7 +13663,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"165800000\",\"stakeId\":2},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"165800000\",\"stakeId\":2},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [],
@@ -13725,8 +13725,8 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
-        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 5iWsCM…yxZL · 165,800,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -13734,11 +13734,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         },
@@ -13747,11 +13747,11 @@
           "options": [
             {
               "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-              "label": "XMR / USDL · 4611…c0ef"
+              "label": "XMR / USDL · 5iWsCM…yxZL"
             },
             {
               "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-              "label": "XMR / USDL · 3b25…ef93"
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
             }
           ]
         }
@@ -14025,7 +14025,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -14033,11 +14033,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -14231,7 +14231,7 @@
       ],
       "plan": null
     },
-    "[{\"balance\":\"1250000000\",\"choice\":{\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"exposure_cap\":null,\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"165800000\",\"stakeId\":2},\"plan\":true,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+    "[{\"balance\":\"1250000000\",\"choice\":{\"config\":\"e5f86ec0079e30c286d18535ee03ef0af9fa455db4c6b7474a4806ef616e55dc\",\"exposure_cap\":null,\"image_id\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\"},\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"\",\"check\":{\"code\":\"ok\",\"key\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572|native\",\"ok\":true,\"reason\":\"\"},\"feed\":\"462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572\",\"id\":1,\"info\":null,\"infoError\":\"\",\"kind\":0,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"},{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef|fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"ok\":true,\"reason\":\"\"},\"feed\":\"461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef\",\"id\":2,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"165800000\",\"stakeId\":2},\"plan\":true,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
       "steps": [
         {
           "problems": [],
@@ -14293,8 +14293,8 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old",
-        "2": "XMR / USDL · 4611…c0ef · 165,800,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old",
+        "2": "XMR / USDL · 5iWsCM…yxZL · 165,800,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -14302,11 +14302,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         },
@@ -14315,11 +14315,11 @@
           "options": [
             {
               "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
-              "label": "XMR / USDL · 4611…c0ef"
+              "label": "XMR / USDL · 5iWsCM…yxZL"
             },
             {
               "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
-              "label": "XMR / USDL · 3b25…ef93"
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
             }
           ]
         }
@@ -14636,7 +14636,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -14644,11 +14644,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -14898,7 +14898,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -14906,11 +14906,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -15160,7 +15160,7 @@
         }
       },
       "feedLines": {
-        "1": "XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR, 2 min old"
+        "1": "XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR, 2 min old"
       },
       "feedOptions": {
         "1": {
@@ -15168,11 +15168,11 @@
           "options": [
             {
               "account": "462d81de9ea1e15b479b8b7de09238b2232332492a50213efecf456f5daad572",
-              "label": "XMR / LGO (native) · 462d…d572"
+              "label": "XMR / LGO (native) · 5iwnaC…KJYy"
             },
             {
               "account": "9e1a2586cdd87cd6f970fc4262c4bbc49165811788825fbc1ba3366bfde45413",
-              "label": "XMR / LGO (native) · 9e1a…5413"
+              "label": "XMR / LGO (native) · BeAYLy…FJ6E"
             }
           ]
         }
@@ -15243,6 +15243,810 @@
             {
               "label": "Least collateral of a vault",
               "value": "1,000 LGO"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "10 min"
+            },
+            {
+              "label": "Payment grace",
+              "value": "24 min"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "5 min"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 min"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "5 min"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "5 min"
+            },
+            {
+              "label": "Removal notice",
+              "value": "58 min"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "5 min"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "12 min"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "5 min"
+            },
+            {
+              "label": "Market timelock",
+              "value": "10 min"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "3"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "15"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            },
+            {
+              "label": "Most one operator may back",
+              "value": "1,000 XMR"
+            }
+          ]
+        }
+      ],
+      "plan": null
+    },
+    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "price feed for collateral 1",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: price feed for collateral 1."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is a whole number of units above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 5iWsCM…yxZL"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
+            }
+          ]
+        }
+      },
+      "attestations": {
+        "mode": "one",
+        "known": [
+          {
+            "key": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2:b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+            "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+            "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo",
+            "short": "9hTN7U…DwXo",
+            "image": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+            "imageShort": "b29814…65ff72",
+            "network": "Mainnet",
+            "relayed": true,
+            "relayedText": "Your node relays for this one.",
+            "markets": [
+              1,
+              5,
+              6,
+              8
+            ],
+            "usedBy": "Named by markets 1, 5, 6 and 8.",
+            "build": "reviewed",
+            "buildText": "The reviewed build, verified on chain, immutable."
+          }
+        ],
+        "selected": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2:b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+        "back": true,
+        "pasted": "",
+        "effective": {
+          "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+          "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo",
+          "short": "9hTN7U…DwXo",
+          "image": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+          "network": "Mainnet",
+          "relayed": true
+        }
+      },
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "",
+      "stakeCovers": "",
+      "stakeBalanceText": "",
+      "stakeOverBalance": false,
+      "timelockNote": "A later change to these rules waits out the timelock (10 min), and can then be executed at any time until it is cancelled.",
+      "rulesSummary": [
+        "Collateral 1 (USDL): secure at 150%, liquidated below 120%, a vault registers with at least 1,000 USDL",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 10 min, Payment grace 24 min, Time to register a key image 5 min, Time to pay a redemption 24 min, Time to justify a spend 5 min, Time to pay a handover 5 min, Removal notice 58 min, Oldest price accepted 5 min, Monero lag allowed 12 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Confirmations and sizes: Monero confirmations 3, Redemptions per period 15, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            },
+            {
+              "label": "Least collateral of a vault",
+              "value": "1,000 USDL"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "10 min"
+            },
+            {
+              "label": "Payment grace",
+              "value": "24 min"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "5 min"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 min"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "5 min"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "5 min"
+            },
+            {
+              "label": "Removal notice",
+              "value": "58 min"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "5 min"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "12 min"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "5 min"
+            },
+            {
+              "label": "Market timelock",
+              "value": "10 min"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "3"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "15"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            },
+            {
+              "label": "Most one operator may back",
+              "value": "1,000 XMR"
+            }
+          ]
+        }
+      ],
+      "plan": null
+    },
+    "[{\"balance\":\"1250000000\",\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"check\":null,\"feed\":\"\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"definitionAddress\":{\"address\":\"Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVi…XLQC\"},\"kind\":\"token\"},\"authority\":\"f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572\",\"authorityAddress\":{\"address\":\"HcaArL4MeGfyn7ATghBVwFAWKGcKbQf5w375FtAX7hWH\",\"name\":\"Account HcaA\",\"short\":\"HcaArL…7hWH\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"idAddress\":{\"address\":\"Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVi…XLQC\"},\"name\":\"USDL\",\"totalSupply\":\"5000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "price feed for collateral 1",
+              "message": "Choose the feed that prices XMR in this token."
+            }
+          ],
+          "reason": "Needed before going on: price feed for collateral 1."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is a whole number of units above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": ""
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
+              "label": "XMR / USDL · 5gXXgN…D2Cz"
+            }
+          ]
+        }
+      },
+      "attestations": {
+        "mode": "one",
+        "known": [
+          {
+            "key": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2:b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+            "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+            "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo",
+            "short": "9hTN7U…DwXo",
+            "image": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+            "imageShort": "b29814…65ff72",
+            "network": "Mainnet",
+            "relayed": true,
+            "relayedText": "Your node relays for this one.",
+            "markets": [
+              1,
+              5,
+              6,
+              8
+            ],
+            "usedBy": "Named by markets 1, 5, 6 and 8.",
+            "build": "reviewed",
+            "buildText": "The reviewed build, verified on chain, immutable."
+          }
+        ],
+        "selected": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2:b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+        "back": true,
+        "pasted": "",
+        "effective": {
+          "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+          "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo",
+          "short": "9hTN7U…DwXo",
+          "image": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+          "network": "Mainnet",
+          "relayed": true
+        }
+      },
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "",
+      "stakeCovers": "",
+      "stakeBalanceText": "Your balance: 1,250,000,000 USDL.",
+      "stakeOverBalance": false,
+      "timelockNote": "A later change to these rules waits out the timelock (10 min), and can then be executed at any time until it is cancelled.",
+      "rulesSummary": [
+        "Collateral 1 (USDL): secure at 150%, liquidated below 120%, a vault registers with at least 1,000 USDL",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 10 min, Payment grace 24 min, Time to register a key image 5 min, Time to pay a redemption 24 min, Time to justify a spend 5 min, Time to pay a handover 5 min, Removal notice 58 min, Oldest price accepted 5 min, Monero lag allowed 12 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Confirmations and sizes: Monero confirmations 3, Redemptions per period 15, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            },
+            {
+              "label": "Least collateral of a vault",
+              "value": "1,000 USDL"
+            }
+          ]
+        },
+        {
+          "title": "Fees and bonds",
+          "rows": [
+            {
+              "label": "Curator fee",
+              "value": "0%"
+            },
+            {
+              "label": "Highest bond",
+              "value": "10%"
+            },
+            {
+              "label": "Handover bond",
+              "value": "1%"
+            }
+          ]
+        },
+        {
+          "title": "First-loss stake",
+          "rows": [
+            {
+              "label": "Stake minimum",
+              "value": "10%"
+            }
+          ]
+        },
+        {
+          "title": "Penalties",
+          "rows": [
+            {
+              "label": "Default penalty",
+              "value": "10%"
+            },
+            {
+              "label": "Removal penalty",
+              "value": "5%"
+            },
+            {
+              "label": "Reporter reward",
+              "value": "5%"
+            }
+          ]
+        },
+        {
+          "title": "Periods",
+          "rows": [
+            {
+              "label": "Time to pay a deposit",
+              "value": "10 min"
+            },
+            {
+              "label": "Payment grace",
+              "value": "24 min"
+            },
+            {
+              "label": "Time to register a key image",
+              "value": "5 min"
+            },
+            {
+              "label": "Time to pay a redemption",
+              "value": "24 min"
+            },
+            {
+              "label": "Time to justify a spend",
+              "value": "5 min"
+            },
+            {
+              "label": "Time to pay a handover",
+              "value": "5 min"
+            },
+            {
+              "label": "Removal notice",
+              "value": "58 min"
+            },
+            {
+              "label": "Oldest price accepted",
+              "value": "5 min"
+            },
+            {
+              "label": "Monero lag allowed",
+              "value": "12 min"
+            },
+            {
+              "label": "Liquidation delay",
+              "value": "5 min"
+            },
+            {
+              "label": "Market timelock",
+              "value": "10 min"
+            }
+          ]
+        },
+        {
+          "title": "Confirmations and sizes",
+          "rows": [
+            {
+              "label": "Monero confirmations",
+              "value": "3"
+            },
+            {
+              "label": "Redemptions per period",
+              "value": "15"
+            },
+            {
+              "label": "Highest Monero fee on a spend",
+              "value": "0.01 XMR"
+            },
+            {
+              "label": "Smallest amount",
+              "value": "0.001 XMR"
+            },
+            {
+              "label": "Most one operator may back",
+              "value": "1,000 XMR"
+            }
+          ]
+        }
+      ],
+      "plan": null
+    },
+    "[{\"balance\":null,\"choice\":null,\"draft\":{\"att\":{\"image\":\"\",\"network\":\"\",\"other\":false,\"pick\":\"\",\"program\":\"\"},\"params\":{\"curator_fee_bps\":\"0\",\"deposit_period\":\"10\",\"handover_bond_bps\":\"1\",\"handover_period\":\"5\",\"justification_period\":\"5\",\"key_image_period\":\"5\",\"liquidation_delay\":\"5\",\"max_bond_bps\":\"10\",\"max_chain_lag\":\"12\",\"max_per_operator\":\"1,000\",\"max_price_age\":\"5\",\"max_spend_fee\":\"0.01\",\"min_amount\":\"0.001\",\"min_confirmations\":\"3\",\"min_stake_bps\":\"10\",\"payment_grace\":\"24\",\"penalty_bps\":\"10\",\"redemption_period\":\"24\",\"redemptions_per_period\":\"15\",\"removal_notice\":\"58\",\"removal_penalty_bps\":\"5\",\"reporter_reward_bps\":\"5\",\"timelock\":\"10\"},\"rows\":[{\"address\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"check\":{\"code\":\"ok\",\"key\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b|fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d\",\"ok\":true,\"reason\":\"\"},\"feed\":\"458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b\",\"id\":1,\"info\":{\"asset\":{\"definition\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"definitionAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"kind\":\"token\"},\"authority\":\"115941ed9fd6fc71eda0dfa2172b5ee4a11a26d89d318b5600512ca2b2c67bc9\",\"authorityAddress\":{\"address\":\"2AisVxJS5CasR7xnaghDwmuNKZ8bKwTpuqcnQYohQxJU\",\"name\":\"Account 2Ais\",\"short\":\"2AisVx…QxJU\"},\"decimals\":null,\"error\":null,\"exists\":true,\"id\":\"fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a\",\"idAddress\":{\"address\":\"Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT\",\"name\":\"Account Hz8X\",\"short\":\"Hz8XVj…3dHT\"},\"name\":\"USDL\",\"totalSupply\":\"1000000000000000\"},\"infoError\":\"\",\"kind\":1,\"liq\":\"120\",\"min\":\"1000\",\"secure\":\"150\"}],\"stake\":\"\",\"stakeId\":1},\"plan\":false,\"relayed\":{\"check\":{\"allowMutable\":false,\"code\":\"ok\",\"expected\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"expectedFrom\":\"shipped\",\"imageId\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"immutable\":true,\"ok\":true,\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"reason\":\"\"},\"image\":\"b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72\",\"network\":\"Mainnet\",\"program\":\"813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2\",\"source\":{\"block_time\":120000,\"challenge_window\":null,\"max_fork_depth\":60,\"retention\":20000}}}]": {
+      "steps": [
+        {
+          "problems": [
+            {
+              "field": "feed1",
+              "short": "a price feed in the token of collateral 1",
+              "message": "That feed prices XMR in USDL, not in USDL."
+            }
+          ],
+          "reason": "Needed before going on: a price feed in the token of collateral 1."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [
+            {
+              "field": "stake",
+              "short": "stake",
+              "message": "The stake is a whole number of units above zero."
+            }
+          ],
+          "reason": "Needed before going on: stake."
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        },
+        {
+          "problems": [],
+          "reason": ""
+        }
+      ],
+      "tokens": {
+        "1": {
+          "id": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+          "fresh": true,
+          "loaded": true,
+          "problem": "",
+          "meta": {
+            "symbol": "USDL",
+            "decimals": null
+          },
+          "symbol": "USDL",
+          "display": "USDL"
+        }
+      },
+      "feedLines": {
+        "1": "XMR / USDL · 5gXXgN…D2Cz · 1,000,000 base units per XMR, 5 min old"
+      },
+      "feedOptions": {
+        "1": {
+          "none": false,
+          "options": [
+            {
+              "account": "461154709828277a4bf2f4101350f6367b084e7fda71638ef9baefc46c22c0ef",
+              "label": "XMR / USDL · 5iWsCM…yxZL"
+            },
+            {
+              "account": "3b25db11081b48e6fad4a42b1382f92767a1ce87b9b77715d187da1482dcef93",
+              "label": "XMR / USDL · 4ytXyG…Vjd4"
+            },
+            {
+              "account": "458eeb1f47085b43d754b9b583674850fa0df0d8d13d88c535ee419f0485da4b",
+              "label": "XMR / USDL · 5gXXgN…D2Cz"
+            }
+          ]
+        }
+      },
+      "attestations": {
+        "mode": "one",
+        "known": [
+          {
+            "key": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2:b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+            "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+            "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo",
+            "short": "9hTN7U…DwXo",
+            "image": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+            "imageShort": "b29814…65ff72",
+            "network": "Mainnet",
+            "relayed": true,
+            "relayedText": "Your node relays for this one.",
+            "markets": [
+              1,
+              5,
+              6,
+              8
+            ],
+            "usedBy": "Named by markets 1, 5, 6 and 8.",
+            "build": "reviewed",
+            "buildText": "The reviewed build, verified on chain, immutable."
+          }
+        ],
+        "selected": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2:b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+        "back": true,
+        "pasted": "",
+        "effective": {
+          "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+          "address": "9hTN7UeRj3DhynPdjuHxGtMSDigZyakEQvkFG6xrDwXo",
+          "short": "9hTN7U…DwXo",
+          "image": "b29814cf5792e684cd75d6a7fce7a67a11887e312f87ca2ac2496d81f365ff72",
+          "network": "Mainnet",
+          "relayed": true
+        }
+      },
+      "checkWanted": {},
+      "stakeSymbol": "USDL",
+      "stakeAsXmr": "",
+      "stakeCovers": "",
+      "stakeBalanceText": "",
+      "stakeOverBalance": false,
+      "timelockNote": "A later change to these rules waits out the timelock (10 min), and can then be executed at any time until it is cancelled.",
+      "rulesSummary": [
+        "Collateral 1 (USDL): secure at 150%, liquidated below 120%, a vault registers with at least 1,000 USDL",
+        "Fees and bonds: Curator fee 0%, Highest bond 10%, Handover bond 1%",
+        "First-loss stake: Stake minimum 10%",
+        "Penalties: Default penalty 10%, Removal penalty 5%, Reporter reward 5%",
+        "Periods: Time to pay a deposit 10 min, Payment grace 24 min, Time to register a key image 5 min, Time to pay a redemption 24 min, Time to justify a spend 5 min, Time to pay a handover 5 min, Removal notice 58 min, Oldest price accepted 5 min, Monero lag allowed 12 min, Liquidation delay 5 min, Market timelock 10 min",
+        "Confirmations and sizes: Monero confirmations 3, Redemptions per period 15, Highest Monero fee on a spend 0.01 XMR, Smallest amount 0.001 XMR, Most one operator may back 1,000 XMR"
+      ],
+      "rulesGroups": [
+        {
+          "title": "Collateral 1 · USDL",
+          "rows": [
+            {
+              "label": "Secure at",
+              "value": "150%"
+            },
+            {
+              "label": "Liquidated below",
+              "value": "120%"
+            },
+            {
+              "label": "Least collateral of a vault",
+              "value": "1,000 USDL"
             }
           ]
         },

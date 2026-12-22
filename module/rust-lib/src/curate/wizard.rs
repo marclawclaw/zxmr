@@ -145,11 +145,12 @@ pub struct TokenState {
 pub fn token_state(kind: i64, address: &str, info: &Value, info_error: &str) -> TokenState {
     let native = kind == 0;
     let addr = address.trim();
-    let addr_ok = fmt::is_account(&fmt::hex(addr));
+    let typed_id = fmt::account_hex(addr);
+    let addr_ok = fmt::is_account(&typed_id);
     let id = if native {
         fmt::NATIVE_TOKEN.to_owned()
     } else if addr_ok {
-        fmt::hex(addr)
+        typed_id
     } else {
         String::new()
     };
@@ -162,7 +163,7 @@ pub fn token_state(kind: i64, address: &str, info: &Value, info_error: &str) -> 
         if addr.is_empty() {
             problem = "Enter the token's definition account.".into();
         } else if !addr_ok {
-            problem = "A token is its definition account: 64 hexadecimal digits.".into();
+            problem = "A token is its definition account: an address of about 44 letters and digits (base58); 64 hexadecimal digits work too.".into();
         } else if !info_error.is_empty() {
             problem = info_error.to_owned();
         } else if fresh && !exists {
@@ -189,7 +190,7 @@ pub fn token_state(kind: i64, address: &str, info: &Value, info_error: &str) -> 
     } else if !symbol.is_empty() {
         symbol.clone()
     } else if !id.is_empty() {
-        format!("token {}", fmt::short(&id, 4))
+        format!("token {}", crate::address::account_short(&fmt::hex(&id)))
     } else {
         String::new()
     };
@@ -315,7 +316,7 @@ impl Draft {
 /// The key a feed's check is for: it is stale once the feed or the token
 /// changes.
 fn check_key(row: &Row, ts: &TokenState) -> String {
-    format!("{}|{}", fmt::hex(&row.feed), fmt::token_arg(&ts.id))
+    format!("{}|{}", fmt::account_hex(&row.feed), fmt::token_arg(&ts.id))
 }
 
 /// A problem: `field` names what to mark, `short` is what the button's reason
@@ -358,7 +359,7 @@ fn merged_env(ts: &[TokenState], env: &Env) -> Env {
 }
 
 fn is_hex64(v: &str) -> bool {
-    fmt::is_account(&fmt::hex(v))
+    fmt::is_account(&fmt::account_hex(v))
 }
 
 // ── Step 1: the collaterals and the attestation ─────────────────────────
@@ -388,7 +389,7 @@ fn step1(d: &Draft, ts: &[TokenState], env: &Env) -> Vec<Problem> {
             seen.push((t.id.clone(), n));
         }
         let feed_field = format!("feed{}", r.id);
-        let feed = fmt::hex(&r.feed);
+        let feed = fmt::account_hex(&r.feed);
         if feed.is_empty() {
             out.push(Problem::new(
                 feed_field,
@@ -479,7 +480,7 @@ fn att_problem(d: &Draft) -> Option<Problem> {
 /// What a row's feed check is wanted for: the feed names the row's token, and
 /// no check for this feed and token is held yet. `{ key, feed, token }`.
 fn check_wanted(r: &Row, t: &TokenState, env: &Env) -> Option<Value> {
-    let feed = fmt::hex(&r.feed);
+    let feed = fmt::account_hex(&r.feed);
     if feed.is_empty() || t.id.is_empty() {
         return None;
     }
@@ -641,7 +642,7 @@ fn feed_line(env: &Env, account: &str) -> String {
 
 /// A feed's pair and short address: "XMR / USDL · c8bc…5413".
 fn feed_label(env: &Env, f: &super::model::Feed) -> String {
-    format!("XMR / {} · {}", env.token_label(&f.quote), fmt::short(&f.account, 4))
+    format!("XMR / {} · {}", env.token_label(&f.quote), crate::address::account_short(&fmt::hex(&f.account)))
 }
 
 /// What the feed box of a row lists, `{ none, options: [{ account, label }] }`:
@@ -655,9 +656,10 @@ fn feed_options(r: &Row, t: &TokenState, env: &Env) -> Value {
         env.feeds_for(&t.id).iter().map(|f| json!({ "account": f.account, "label": feed_label(env, f) })).collect()
     };
     let none = !t.id.is_empty() && options.is_empty();
-    let chosen = fmt::hex(&r.feed);
+    let chosen = fmt::account_hex(&r.feed);
     if !chosen.is_empty() && !options.iter().any(|o| o["account"] == chosen.as_str()) {
-        let label = env.feed_at(&chosen, None).map_or_else(|| fmt::short(&chosen, 6), |f| feed_label(env, f));
+        let label =
+            env.feed_at(&chosen, None).map_or_else(|| crate::address::account_short(&chosen), |f| feed_label(env, f));
         options.push(json!({ "account": chosen, "label": label }));
     }
     json!({ "none": none, "options": options })
@@ -1108,16 +1110,20 @@ mod tests {
         assert_eq!(token_state(1, "", &Value::Null, "").problem, "Enter the token's definition account.");
         assert_eq!(
             token_state(1, "abc", &Value::Null, "").problem,
-            "A token is its definition account: 64 hexadecimal digits."
+            "A token is its definition account: an address of about 44 letters and digits (base58); 64 hexadecimal digits work too."
         );
         let waiting = token_state(1, USDL, &Value::Null, "");
         assert!(waiting.problem.is_empty() && !waiting.loaded && waiting.id == USDL);
-        assert_eq!(waiting.display, format!("token {}…{}", &USDL[..4], &USDL[60..]));
+        assert_eq!(waiting.display, "token Hz8XVj…3dHT");
         let info = json!({ "id": USDL.to_uppercase(), "exists": true, "name": "USDL", "decimals": 6 });
         let loaded = token_state(1, USDL, &info, "");
         assert!(loaded.loaded && loaded.fresh);
         assert_eq!(loaded.meta, Some(meta_of("USDL", 6)));
         assert_eq!(loaded.display, "USDL");
+        // The address as the LEZ App shows it names the same token as its hex.
+        let b58 = crate::address::encode(&hex::decode(USDL).unwrap().try_into().unwrap());
+        let typed = token_state(1, &b58, &info, "");
+        assert!(typed.loaded && typed.fresh && typed.id == USDL && typed.problem.is_empty(), "{typed:?}");
         // An answer for another address is not this one's.
         let other = token_state(1, &"ab".repeat(32), &info, "");
         assert!(!other.fresh && !other.loaded && other.problem.is_empty());
@@ -1238,7 +1244,7 @@ mod tests {
         let e = env();
         assert_eq!(feed_line(&e, "nope"), "");
         let line = feed_line(&e, NATIVE_FEED);
-        assert!(line.starts_with("XMR / LGO (native) · 462d…d572 · 412,000,000,000 base units per XMR"), "{line}");
+        assert!(line.starts_with("XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR"), "{line}");
         assert!(line.contains(" old"), "{line}");
         assert_eq!(feed_price(&e, NATIVE_FEED), Some(412_000_000_000));
         assert_eq!(feed_price(&e, USDL_FEED), Some(165_800_000));
@@ -1252,7 +1258,7 @@ mod tests {
         assert_eq!(feed_price(&e, NATIVE_FEED), None);
         assert_eq!(
             feed_line(&e, NATIVE_FEED),
-            "XMR / LGO (native) · 462d…d572 · no price yet (stale: deposits wait for a new price)"
+            "XMR / LGO (native) · 5iwnaC…KJYy · no price yet (stale: deposits wait for a new price)"
         );
     }
 
@@ -1275,7 +1281,7 @@ mod tests {
         // An account that is no feed: its short id.
         let d = draft_of(vec![row(1, &"ab".repeat(32))]);
         let opts = feed_options(&d.rows[0], &d.tokens()[0], &e)["options"].as_array().unwrap().clone();
-        assert_eq!(opts.last().unwrap()["label"], "ababab…ababab");
+        assert_eq!(opts.last().unwrap()["label"], "CZ8YUV…ky9t");
         // A token no feed prices (and none chosen): `none`.
         let mut other = row(1, "");
         other["kind"] = 1.into();

@@ -30,8 +30,8 @@ ColumnLayout {
 
     // 0: LEZ's native token; 1: a token of the token program.
     property int kind: 0
-    // The token's definition account: 64 hex digits once what is typed names one (the module reads it, `typed`),
-    // else the text as typed.
+    // The token's definition account as it was typed or chosen: an address (base58) or 64 hex digits. The module's
+    // calls and the wizard take either; `addressId` is the id it names, as the module read it.
     property string address: ""
     // What token_info said of `address` (null until asked), and why it failed.
     property var info: null
@@ -62,9 +62,15 @@ ColumnLayout {
     }
     // The field's text is being replaced by the address of the id it holds: not a new address.
     property bool showingAddress: false
+    // The id (64 hex digits) the address names: itself when it is hex, else what the module read of it, "" while it has not.
+    readonly property string addressId: {
+        const t = address.trim()
+        if (Z.isAccountId(t)) return Z.hex(t)
+        return typed.ok && typed.typed === t ? typed.hex : ""
+    }
     // `{ address, short }` of the token now chosen, as far as the module has said it.
     readonly property var tokenAddress: {
-        const id = Z.isAccountId(address) ? Z.hex(address) : ""
+        const id = addressId
         if (id === "") return null
         if (info && info.idAddress && Z.hex(info.id || "") === id) return info.idAddress
         if (typed.ok && typed.hex === id) return { address: typed.address, short: typed.shortAddress }
@@ -103,10 +109,10 @@ ColumnLayout {
         return -1
     }
     // The address is typed, not chosen from the list.
-    readonly property bool typing: !native_ && (other || knownAt(address) < 0)
+    readonly property bool typing: !native_ && (other || knownAt(addressId) < 0)
 
     readonly property bool native_: kind === 0
-    readonly property var choice: Z.tokenState(kind, address, info, infoError, tokenAddress)
+    readonly property var choice: Z.tokenState(kind, addressId !== "" ? addressId : address, info, infoError, tokenAddress)
     readonly property string tokenId: choice.id
     // The details belong to the address now typed.
     readonly property bool infoFresh: choice.fresh
@@ -116,7 +122,7 @@ ColumnLayout {
     // The token as a person reads it: "LGO (native)", its name, or its short id.
     readonly property string display: choice.display
     // Not an address at all: the module says why, in words.
-    readonly property string problem: !native_ && typed.error !== "" && !Z.isAccountId(address) ? typed.error : choice.problem
+    readonly property string problem: !native_ && typed.error !== "" && addressId === "" ? typed.error : choice.problem
     // Shown once there is something to show: after the field was left, or a try to go on.
     readonly property bool shows: problem !== "" && (showErrors || (visited && address.trim() !== "") || infoError !== "" || (infoFresh && info.exists !== true))
 
@@ -131,19 +137,17 @@ ColumnLayout {
 
     function setAddress(text) {
         addressField.text = text
-        // (a text that did not change leaves the address as it was)
-        address = Z.isAccountId(text.trim()) ? Z.hex(text.trim()) : text.trim()
+        address = text.trim()
     }
 
     // Ask token_info for the address typed.
     function load() {
-        if (native_ || !Z.isAccountId(address) || loading) return
-        // (not the bindings: this runs from onAddressChanged, maybe before they update)
-        const asked = Z.tokenState(kind, address, null, "").id
+        if (native_ || addressId === "" || loading) return
+        const asked = addressId
         loading = true
         infoError = ""
         client.tokenInfo(asked, function (err, r) {
-            if (asked !== Z.tokenState(root.kind, root.address, null, "").id) { root.loading = false; return }
+            if (asked !== root.addressId) { root.loading = false; return }
             root.loading = false
             if (err) { root.infoError = err; root.info = null }
             else { root.infoError = ""; root.info = r }
@@ -162,22 +166,20 @@ ColumnLayout {
         edited()
     }
 
-    onAddressChanged: {
+    onAddressIdChanged: {
         // Nothing of the last address's answer stays.
-        if (info !== null && Z.hex(info.id || "") !== tokenId) info = null
+        if (info !== null && Z.hex(info.id || "") !== addressId) info = null
         infoError = ""
-        if (autoLoad && !native_ && Z.isAccountId(address)
-                && !(info !== null && Z.hex(info.id || "") === Z.tokenState(kind, address, null, "").id)) load()
+        if (autoLoad && !native_ && addressId !== ""
+                && !(info !== null && Z.hex(info.id || "") === addressId)) load()
     }
 
-    // A base58 address typed names an id: the rest of the app reads the id (hex), as it always did.
+    // A token typed as hex, or restored from the form, is shown as the address the LEZ App shows (the id it names is the same).
     Connections {
         target: root.typed
         function onAnswerChanged() {
             const t = root.typed
             if (!t.ok || t.typed !== addressField.text.trim()) return
-            if (!Z.isAccountId(root.address)) root.address = t.hex
-            // A token typed as hex, or restored from the form, is shown as the address the LEZ App shows.
             if (t.address !== addressField.text.trim() && !addressField.activeFocus) {
                 root.showingAddress = true
                 addressField.text = t.address
@@ -223,10 +225,8 @@ ColumnLayout {
             Layout.fillWidth: true
             placeholderText: qsTr("The token definition's account (its address)")
             onTextChanged: {
-                // What names an id is kept as the id; anything else as typed, until the module has read it. (The text
-                // replaced by the address of the id it names is the same id.)
-                if (!root.showingAddress)
-                    root.address = Z.isAccountId(text.trim()) ? Z.hex(text.trim()) : text.trim()
+                // The address is what was typed; the text replaced by the address of the id it names is the same id.
+                if (!root.showingAddress) root.address = text.trim()
                 root.edited()
             }
             onActiveFocusChanged: if (!activeFocus && text !== "") root.visited = true
@@ -236,7 +236,7 @@ ColumnLayout {
             id: loadButton
             objectName: root.objectName + "Load"
             compact: true
-            enabled: Z.isAccountId(root.address) && !root.loading
+            enabled: root.addressId !== "" && !root.loading
             text: root.loading ? qsTr("Loading…") : root.infoFresh ? qsTr("Reload details") : qsTr("Load details")
             onClicked: root.load()
         }

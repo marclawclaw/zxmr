@@ -101,14 +101,13 @@ fn arg_number(args: &Value, key: &str) -> Option<u64> {
     }
 }
 
-/// An account (hex) as bytes, or why not.
+/// An account (an address, or hex) as bytes, or why not.
 fn account(text: &str) -> Result<[u8; 32], Refusal> {
-    let h = fmt::hex(text);
-    let bytes = if fmt::is_account(&h) { hex::decode(&h).ok() } else { None };
-    bytes.and_then(|b| b.try_into().ok()).ok_or_else(|| refuse(ACCOUNT_ERROR))
+    crate::address::parse(text).map_err(|_| refuse(ACCOUNT_ERROR))
 }
 
-const ACCOUNT_ERROR: &str = "An account is 64 hexadecimal digits.";
+const ACCOUNT_ERROR: &str =
+    "An account is an address of about 44 letters and digits (base58); 64 hexadecimal digits work too.";
 
 /// An operator's account as a person types or pastes it: its base58 address (hexadecimal digits are taken
 /// too), as bytes; or why not, in words that mark the "operator" field.
@@ -420,10 +419,13 @@ fn retire(m: &Market, index: Option<u64>, env: &Env) -> Planned {
 /// (`env.oracle` is `oracle_status`'s answer). `(feed, feed_program)` in hex,
 /// or why not; `who` begins the error.
 pub fn feed_choice(feed_text: &str, token: &str, env: &Env, who: &str) -> Result<(String, String), Refusal> {
-    let feed = fmt::hex(feed_text);
+    let feed = fmt::account_hex(feed_text);
     let no = |why: String| refuse_field("feed", format!("{who}{why}"));
     if !fmt::is_account(&feed) {
-        return Err(no("the price feed is an account of 64 hexadecimal digits.".to_owned()));
+        return Err(no(
+            "the price feed is an address of about 44 letters and digits (base58); 64 hexadecimal digits work too."
+                .to_owned(),
+        ));
     }
     let Some(f) = env.feed_at(&feed, None) else {
         return Err(no(
@@ -472,7 +474,7 @@ fn list(
 ) -> Planned {
     let token = fmt::token_id(token_text);
     if !fmt::is_account(&token) {
-        return Err(refuse_field("token", "The token is native or an account of 64 hexadecimal digits."));
+        return Err(refuse_field("token", "The token is native or an address of about 44 letters and digits (base58); 64 hexadecimal digits work too."));
     }
     let (feed, feed_program) = feed_choice(feed_text, &token, env, "")?;
     let (secure_bps, liquidation_bps) = ratios(secure, liquidation)?;
@@ -507,7 +509,7 @@ fn list(
             fmt::bps(u64::from(secure_bps)),
             fmt::bps(u64::from(liquidation_bps)),
             at_least(min_collateral, meta.as_ref()),
-            fmt::short(&feed, 4)
+            crate::address::account_short(&fmt::hex(&feed))
         ),
         vec![
             "The program checks again when it executes: the token must not be listed (unretired) by then.".to_owned(),
@@ -580,8 +582,8 @@ fn set_feed(m: &Market, index: Option<u64>, feed_text: &str, env: &Env) -> Plann
         format!(
             "Point {} at the feed {} (now {})",
             env.token_label(&c.spec.token),
-            fmt::short(&feed, 4),
-            fmt::short(&c.spec.feed, 4)
+            crate::address::account_short(&fmt::hex(&feed)),
+            crate::address::account_short(&fmt::hex(&c.spec.feed))
         ),
         vec!["The last price is not kept: the bridge reads the new feed's price at every use, so deposits wait while it holds none or an old one.".to_owned()],
     ))
@@ -790,10 +792,10 @@ pub struct Opening {
 /// order the form asks: the attestation, the collaterals, the stake, the
 /// parameters.
 pub fn check(d: &OpenDraft, env: &Env) -> Result<Opening, Refusal> {
-    let program = fmt::hex(&d.program);
+    let program = fmt::account_hex(&d.program);
     let image = fmt::hex(&d.image);
     if !fmt::is_account(&program) {
-        return Err(refuse("The attestation program is an account of 64 hexadecimal digits."));
+        return Err(refuse("The attestation program is an address of about 44 letters and digits (base58); 64 hexadecimal digits work too."));
     }
     if !fmt::is_account(&image) {
         return Err(refuse("The attestation's image id is 64 hexadecimal digits."));
@@ -813,7 +815,7 @@ pub fn check(d: &OpenDraft, env: &Env) -> Result<Opening, Refusal> {
             continue;
         }
         if !fmt::is_account(&token) {
-            return Err(refuse(format!("Collateral {n}: the token is native or an account of 64 hexadecimal digits.")));
+            return Err(refuse(format!("Collateral {n}: the token is native or an address of about 44 letters and digits (base58); 64 hexadecimal digits work too.")));
         }
         let (feed, feed_program) = feed_choice(&c.feed, &token, env, &format!("Collateral {n}: "))?;
         let (secure, liquidation) = match (
@@ -1206,7 +1208,7 @@ mod tests {
         let p = ok("execute", json!({ "id": 24 }));
         assert_eq!(p.instruction, r#"{"op":"execute","market":1,"change":24}"#);
         assert_eq!(p.mode, "now");
-        assert!(p.summary.starts_with("Execute change #24: Point LGO (native) at the price feed 9e1a"));
+        assert!(p.summary.starts_with("Execute change #24: Point LGO (native) at the price feed BeAYLy…FJ6E"));
         assert_eq!(err("execute", json!({ "id": 23 })), "Not due until 2026-12-14 10:00 UTC.");
         // Ids may be written as text.
         assert_eq!(ok("execute", json!({ "id": "24" })).instruction, p.instruction);
@@ -1427,9 +1429,8 @@ mod tests {
         assert_eq!(
             l.summary,
             format!(
-                "List USDL: secure at 160%, liquidated below 125%, a vault registers with at least 2,000 USDL, priced by {}…{}",
-                &feed[..4],
-                &feed[60..]
+                "List USDL: secure at 160%, liquidated below 125%, a vault registers with at least 2,000 USDL, priced by {}",
+                crate::address::account_short(feed)
             )
         );
         assert_eq!(l.caveats.len(), 2);
@@ -1464,7 +1465,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             (token.error.as_str(), token.field.as_deref()),
-            ("The token is native or an account of 64 hexadecimal digits.", Some("token"))
+            ("The token is native or an address of about 44 letters and digits (base58); 64 hexadecimal digits work too.", Some("token"))
         );
         // The native token is a word, not 64 zeros.
         let native = plan(
@@ -1495,7 +1496,7 @@ mod tests {
                 "list",
                 json!({ "token": SECOND_USDL, "feed": "abc", "secure": "160", "liquidation": "125", "minimum": "1" })
             ),
-            "the price feed is an account of 64 hexadecimal digits."
+            "the price feed is an address of about 44 letters and digits (base58); 64 hexadecimal digits work too."
         );
     }
 
@@ -1533,7 +1534,10 @@ mod tests {
                 }
             }
         );
-        assert_eq!(p.summary, "Point LGO (native) at the feed 9e1a…5413 (now 462d…d572)");
+        assert_eq!(p.summary, "Point LGO (native) at the feed BeAYLy…FJ6E (now 5iwnaC…KJYy)");
+        // The feed as an address (base58) is the same feed.
+        let as_address = ok("feed", json!({ "index": 1, "feed": crate::address::of_hex(OTHER_NATIVE_FEED).unwrap() }));
+        assert_eq!(ix(&as_address), ix(&p));
         assert_eq!(err("feed", json!({ "index": 1, "feed": NATIVE_FEED })), "That is its feed now.");
         // Not a feed of the program, or one that prices another token.
         assert!(err("feed", json!({ "index": 1, "feed": "22".repeat(32) }))
@@ -1541,7 +1545,7 @@ mod tests {
         assert!(err("feed", json!({ "index": 1, "feed": USDL_FEED })).contains("prices XMR in"));
         assert_eq!(
             err("feed", json!({ "index": 1, "feed": "abc" })),
-            "the price feed is an account of 64 hexadecimal digits."
+            "the price feed is an address of about 44 letters and digits (base58); 64 hexadecimal digits work too."
         );
         assert_eq!(err("feed", json!({ "index": 9, "feed": NATIVE_FEED })), "No such collateral.");
     }
@@ -1841,13 +1845,13 @@ mod tests {
         };
         assert_eq!(
             e(&|d| d.program = "abc".into()).error,
-            "The attestation program is an account of 64 hexadecimal digits."
+            "The attestation program is an address of about 44 letters and digits (base58); 64 hexadecimal digits work too."
         );
         assert_eq!(e(&|d| d.image = "abc".into()).error, "The attestation's image id is 64 hexadecimal digits.");
         assert_eq!(e(&|d| d.network = "Regtest".into()).error, "The Monero network is Mainnet, Stagenet or Testnet.");
         assert_eq!(
             e(&|d| d.collaterals[0].token = "".into()).error,
-            "Collateral 1: the token is native or an account of 64 hexadecimal digits."
+            "Collateral 1: the token is native or an address of about 44 letters and digits (base58); 64 hexadecimal digits work too."
         );
         let r = e(&|d| d.collaterals[1].feed = "22".repeat(32));
         assert!(

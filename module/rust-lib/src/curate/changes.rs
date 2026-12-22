@@ -129,7 +129,7 @@ pub fn change_line(market: &Market, p: &Pend, env: &Env) -> String {
                 Some(c) => env.token_label(&c.spec.token),
                 None => format!("collateral {index}"),
             };
-            format!("Point {what} at the price feed {}", fmt::short(feed, 4))
+            format!("Point {what} at the price feed {}", crate::address::account_short(&fmt::hex(feed)))
         }
         Change::Unstake { amount } => {
             let meta = env.stake_meta(market);
@@ -212,10 +212,10 @@ mod tests {
         // Change 22 sets the same fee as now, so nothing differs for it.
         assert_eq!(pending_param(m, "curator_fee_bps", env.now), None);
         assert!(change_line(m, by(22), &env).ends_with("no value differs from today's"));
-        assert!(change_line(m, by(24), &env).contains("price feed 9e1a"));
+        assert!(change_line(m, by(24), &env).contains("price feed BeAYLy…FJ6E"));
         assert!(change_line(m, by(25), &env).starts_with("Withdraw 5,000 USDL"));
         assert_eq!(change_line(m, by(23), &env), "Approve quarry-2 · zZeMcY…vYio");
-        assert_eq!(change_line(m, by(24), &env), "Point LGO (native) at the price feed 9e1a…5413");
+        assert_eq!(change_line(m, by(24), &env), "Point LGO (native) at the price feed BeAYLy…FJ6E");
 
         // A pending SetParams that differs: the last to execute wins.
         let mut f2 = fixture();
@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(change_line(m, &p, &env), "List LGO (native) as collateral, secure at 175%, liquidated below 130%");
         let missing = Change::SetFeed { index: 9, feed: "ab".repeat(32), feed_program: "cd".repeat(32) };
         let p = Pend { id: 1, change: &missing, executable_at: 0, state: State::Waiting };
-        assert_eq!(change_line(m, &p, &env), "Point collateral 9 at the price feed abab…abab");
+        assert_eq!(change_line(m, &p, &env), "Point collateral 9 at the price feed CZ8YUV…ky9t");
     }
 
     #[test]

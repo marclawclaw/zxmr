@@ -277,7 +277,9 @@ LogosDialog {
     // LGO from the wallet, a token a market lists from that market's collateral read.
     function stakeBalance() {
         const r = row(draft.stakeId)
-        const id = Number(r.kind) === 0 ? Z.NATIVE_TOKEN : Z.hex(String(r.address).trim())
+        // (the id the module read of the row's address, an address or hex: tokens[row id].id)
+        const ts = answer && answer.tokens ? answer.tokens[draft.stakeId] : null
+        const id = Number(r.kind) === 0 ? Z.NATIVE_TOKEN : ts ? Z.hex(ts.id) : ""
         if (id === Z.NATIVE_TOKEN) {
             for (const a of client.walletAccounts)
                 if (a.id === client.curatorAccount && a.balance !== "") return a.balance

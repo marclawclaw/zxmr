@@ -6525,6 +6525,10 @@ Item {
             compare(findChild(opRow(page, f.personas.applicant), "operatorStatus").text, "Approval proposed \u00b7 executable in 2 days")
             compare(findChild(opRow(page, f.personas.proposed), "operatorStatus").text, "Ready to execute \u00b7 executable now")
             verify(findChild(opRow(page, f.personas.leaving), "operatorStatus").text.indexOf("Leaving: 9 days") === 0)
+            // The status is said once: the line (with its times), no badge repeating it.
+            verify(!findChild(reed, "operatorLabel"))
+            const waitingTexts = allText(reed).split("Waiting for your approval").length - 1
+            compare(waitingTexts, 1, allText(reed))
             // Nothing a person reads has the account's hexadecimal digits.
             for (const op of [f.personas.waiting, f.personas.proposed, f.personas.applicant, f.personas.operate, f.personas.leaving]) {
                 const row = opRow(page, op)
@@ -7981,7 +7985,9 @@ Item {
             tryVerify(() => tf.loaded, 2000)
             compare(tf.symbol, "USDL")
             compare(tf.addressField.text, "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT")
-            compare(tf.address, id)
+            // What was typed is what is kept (the wizard and the calls take an address as they take hex); the id is the module's reading.
+            compare(tf.address, "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT")
+            compare(tf.addressId, id)
             compare(tf.problem, "")
             // As hex, it is the same token, shown as its address once the module has said it.
             tf.setAddress("ab".repeat(32))
@@ -7990,6 +7996,7 @@ Item {
             tryCompare(tf, "tokenId", id, 2000)
             tryCompare(tf.addressField, "text", "Hz8XVjMmnUjMGWcba3gWGK5CoK3boV11WUqEzhqh3dHT", 2000)
             compare(tf.address, id)
+            compare(tf.addressId, id)
         }
 
         // TokenField lists the tokens the app knows by symbol, and pasting an account is the last choice.

@@ -296,6 +296,12 @@ pub fn display_name(account: &str, names: &BTreeMap<String, String>) -> String {
     }
 }
 
+/// What `v` names as an id in lower-case hex: an address (base58, as the LEZ App shows it) or 64 hexadecimal digits
+/// are both taken; any other text is returned as `hex` leaves it, for the caller to refuse.
+pub fn account_hex(v: &str) -> String {
+    crate::address::hex_of(v).unwrap_or_else(|_| hex(v))
+}
+
 /// An account or token id as lower-case hex with no prefix.
 pub fn hex(v: &str) -> String {
     v.trim().strip_prefix("0x").unwrap_or(v.trim()).to_ascii_lowercase()
@@ -308,7 +314,7 @@ pub fn is_account(v: &str) -> bool {
 
 /// A token as an id: `native` (and `lgo`) is the all-zero id.
 pub fn token_id(token: &str) -> String {
-    let t = hex(token);
+    let t = account_hex(token);
     if t == "native" || t == "lgo" {
         NATIVE_TOKEN.to_owned()
     } else {
