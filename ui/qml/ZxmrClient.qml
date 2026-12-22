@@ -330,7 +330,17 @@ QtObject {
         property string openLezJson: ""
         property string accountSelectJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.accountSelect
                                            ? JSON.stringify(client.fixture.walletApp.accountSelect) : ""
-        function selectAccount(role, network) { client.calling("zxmr_ui.selectAccount", [role, network]); accountSelectJson = JSON.stringify({ role: role, state: "asking" }) }
+        // As the real backend does: it raises `lez.accounts.select`, and what answers decides. A fixture with a provider
+        // (`walletApp.accountSelectProvider`: `{ state }`, the selection the backend publishes once the wallet's receipt is
+        // read and its account is held) is picked at once, by the person in the wallet; with none, zXMR's own list opens
+        // (`walletApp.accountSelectOwn`), as it does when intents_module answers `unavailable`.
+        function selectAccount(role, network) {
+            client.calling("zxmr_ui.selectAccount", [role, network])
+            const wa = (client.fixtureMode && client.fixture.walletApp) || {}
+            accountSelectJson = JSON.stringify({ role: role, state: "asking", via: "wallet" })
+            const answer = wa.accountSelectProvider ? wa.accountSelectProvider : wa.accountSelectOwn
+            if (answer) Qt.callLater(() => { if (accountSelectJson !== "") accountSelectJson = JSON.stringify(Object.assign({ role: role }, answer)) })
+        }
         function pickAccount(ref) { client.calling("zxmr_ui.pickAccount", [ref]) }
         function cancelAccountSelect() { client.calling("zxmr_ui.cancelAccountSelect", []); accountSelectJson = "" }
         // What the backend answers to describeSetup: tests/fixtures/setup_states.json, found by the facts.
@@ -766,6 +776,8 @@ QtObject {
     // `accounts` holds (a role it does not name has none: the old single `account` is no role's, as the
     // module reads a config). A change is allowed unless `calls.account_change` says otherwise (by role), and `choose_account` keeps it.
     property var fixtureRoles: ({})
+    // The account each role's change was last checked for (account_change), which choose_account then names by the wallet's entry.
+    property var fixturePreview: ({})
     function roleFixtureReply(method, args) {
         const calls = fixture.calls || {}
         const base = calls.get_config || {}
@@ -784,11 +796,13 @@ QtObject {
         if (method === "role_accounts" && calls.role_accounts && calls.role_accounts.error !== undefined && Object.keys(calls.role_accounts).length === 1)
             return [calls.role_accounts.error, null]
         if (method === "role_accounts") return [null, rolesNow()]
-        const change = Object.assign({ role: args[0], from: (rolesNow()[args[0]] || {}).account || "", to: args[1], ok: true, refusal: "", warnings: [] },
+        // choose_account is given the wallet's `{ ref, kind, label }` for the account that was checked: the same account.
+        const given = String(args[1]).trim().charAt(0) === "{" ? (fixturePreview[args[0]] || "") : args[1]
+        const change = Object.assign({ role: args[0], from: (rolesNow()[args[0]] || {}).account || "", to: given, ok: true, refusal: "", warnings: [] },
                                      (calls.account_change || {})[args[0]] || {})
-        if (method === "account_change") return [null, change]
+        if (method === "account_change") { fixturePreview[args[0]] = args[1]; return [null, change] }
         if (!change.ok) return [change.refusal, null]
-        if (args[0] !== "relayer") fixtureRoles[args[0]] = { account: args[1], source: "chosen" }
+        if (args[0] !== "relayer") fixtureRoles[args[0]] = { account: given, source: "chosen" }
         return [null, { change: change, roles: rolesNow() }]
     }
 
@@ -1835,7 +1849,9 @@ QtObject {
 
     // The backend's selection (zxmr_ui.rep: accountSelectJson), in the shape of the draft LIP's
     // `lez.accounts.select`: `{ role, state: "asking" | "choosing" | "ok" | "cancelled" | "failed",
-    // request, accounts: [{ ref, kind, label }], account (hex, once picked), ref, error }`.
+    // via: "wallet" | "zxmr", request, accounts: [{ ref, kind, label }], account (hex, once picked), ref, kind, label,
+    // entry: { ref, kind, label }, note, error }`. `via`: the LEZ wallet offered the accounts (it provides the intent)
+    // or zXMR listed them (none does).
     readonly property var accountSelect: Z.parseOr(backend && backendReady ? backend.accountSelectJson : "", null)
     // The role being chosen for ("" when none): its page's dialog is open meanwhile.
     property string selectingRole: ""
@@ -1892,12 +1908,15 @@ QtObject {
     function applyChange() {
         if (!roleChange || !roleChange.ok || roleChanging && roleChangeError !== "") return
         const role = roleChange.role, to = roleChange.to
+        // What the wallet gave (`{ ref, kind, label }`) goes with the account: the module keeps the CAIP-10 ref and the label
+        // with the role's choice. The account is the same one the change was checked for.
+        const picked = accountSelect && accountSelect.role === role && accountSelect.account === to && accountSelect.entry ? accountSelect.entry : null
         // The person saw these warnings and clicked "Change anyway": zxmr_module is given them back, reads the change
         // again, and refuses if what it leaves behind is no longer what was shown.
         const shown = JSON.stringify(roleChange.warnings || [])
         roleChanging = true
         const life = client.life
-        call("choose_account", [role, to, shown], function (err) {
+        call("choose_account", [role, picked ? JSON.stringify(picked) : to, shown], function (err) {
             if (!life.alive) return
             roleChanging = false
             if (err) { roleChangeError = err; return }

@@ -56,6 +56,8 @@ protected:
 private:
     // The wallet's accounts with the names it keeps for them (lez_core's labels), for the picker.
     void nameAccounts(QVariantList rows, std::function<void(QVariantList)> done);
+    // No wallet app provides `lez.accounts.select`: zXMR lists lez_core's public accounts in the receipt's shape.
+    void listAccounts(quint64 seq, const QString &role, const QString &network);
 
     // `answered(callId, payload)`, from the event loop: never from inside the slot or an IPC read.
     void answerLater(const QString &callId, const QString &payload);
@@ -103,6 +105,9 @@ private:
     QString m_selectRole;
     QString m_selectNetwork;
     QJsonArray m_selectOffered;
+    // Who offered them ("wallet": the intent's receipt, "zxmr": the fallback's list) and the note on the receipt.
+    QString m_selectVia = QStringLiteral("wallet");
+    QString m_selectNote;
     quint64 m_selectSeq = 0;
     // Asking for access to the reserve wallet: one request at a time.
     bool m_automating = false;

@@ -670,6 +670,8 @@ impl<B: Backends> Service<B> {
         if named.get("timeZone").is_none() {
             config.time_zone = before.time_zone.clone();
         }
+        // What the wallet said of each role's account is `choose_account`'s, never a document's.
+        config.account_choices = before.account_choices.clone();
         // Each role whose account would change is checked as a choice of it is, before anything is stored
         // (the reads of LEZ are made with no lock held; the busy check is made again under the lock).
         let mut moved = Vec::new();
@@ -727,6 +729,7 @@ impl<B: Backends> Service<B> {
                 accounts.set(*role, config.accounts.get(*role).to_owned());
             }
             config.accounts = accounts;
+            config.account_choices = held.account_choices.clone();
             if named.get("oracle").is_none() {
                 config.oracle = held.oracle.clone();
             }
@@ -1243,8 +1246,10 @@ impl<B: Backends> Service<B> {
         (held, unread)
     }
 
+    /// `account`: the account as hex or base58, or the wallet's entry of `lez.accounts.select` ([`roles::read_choice`]).
     pub fn account_change(&self, role: String, account: String) -> String {
-        reply(self.change_for(&role, &account))
+        let chain = roles::chain_of(&self.config().network);
+        reply(roles::read_choice(&account, &chain).and_then(|(account, _)| self.change_for(&role, &account)))
     }
 
     /// Act as `account` in `role` from now on, if the change is allowed
@@ -1253,8 +1258,13 @@ impl<B: Backends> Service<B> {
     /// through its `configure`, the rest of its config kept. A change that leaves
     /// something behind (`warnings`) is made only when `shown` says what the person saw: the same
     /// warnings now (a JSON array of sentences), else it is refused with the new ones. Answers with the change.
+    ///
+    /// `account` is the account as hex or base58, or the entry the LEZ wallet gave (`{ ref, kind, label }`, the receipt of its
+    /// `lez.accounts.select`: a public account of this network's chain, else refused): the module signs as its id, and keeps
+    /// the CAIP-10 ref and the label with the role's choice (`role_accounts` says them while the role acts as that account).
     pub fn choose_account(&self, role: String, account: String, shown: String) -> String {
         let run = || -> Result<Value> {
+            let (account, choice) = roles::read_choice(&account, &roles::chain_of(&self.config().network))?;
             // What the person was shown: the warnings of the change (`account_change`), as a JSON array of
             // sentences; "" or [] when it had none. Not a flag: what is read again now may be more than what
             // was shown, and that is not agreed to.
@@ -1283,6 +1293,7 @@ impl<B: Backends> Service<B> {
                 let mut att = self.attestation_read("get_config", json!([]))?;
                 att["account"] = Value::String(change.to.clone());
                 self.attestation_read("configure", json!([att.to_string()]))?;
+                self.keep_choice(roles::RELAYER, &change.to, choice);
             } else {
                 let role = Role::parse(&role)?;
                 let config = self.update_config(false, |held, busy| {
@@ -1302,6 +1313,10 @@ impl<B: Backends> Service<B> {
                     }
                     let mut config = held.clone();
                     config.accounts.set(role, change.to.clone());
+                    match &choice {
+                        Some(c) => config.account_choices.insert(role.name().to_owned(), c.clone()),
+                        None => config.account_choices.remove(role.name()),
+                    };
                     Ok(config)
                 })?;
                 self.ensure_check(&config);
@@ -1309,6 +1324,22 @@ impl<B: Backends> Service<B> {
             Ok(json!({ "change": change, "roles": self.config().roles_json() }))
         };
         reply_value(run())
+    }
+
+    /// Keep what the wallet said of the relayer's account (or forget the old one), which the attestation module holds the account of.
+    /// A note that cannot be stored is not an error: the account is changed.
+    fn keep_choice(&self, role: &str, account: &str, choice: Option<roles::Choice>) {
+        let kept = self.update_config(false, |held, _| {
+            let mut config = held.clone();
+            match &choice {
+                Some(c) if c.account == account => config.account_choices.insert(role.to_owned(), c.clone()),
+                _ => config.account_choices.remove(role),
+            };
+            Ok(config)
+        });
+        if let Err(e) = kept {
+            eprintln!("zxmr_module: the wallet's name for the {role}'s account was not kept: {e}");
+        }
     }
 
     // -- the oracle ---------------------------------------------------------------
@@ -2588,6 +2619,14 @@ mod tests {
         assert_eq!(sent[0]["network"], "regtest");
         // This module's roles are untouched.
         assert_eq!(roles(&svc)["curator"]["account"], who(A));
+        // Chosen by the wallet's entry: the attestation module is given the id, and the ref and label are kept here.
+        let c = parsed(&choose(&svc, "relayer", entry("lez:regtest", C, "public", "Relay")));
+        assert_eq!(c["ok"], true, "{c}");
+        assert_eq!(locked(&world.configured).last().unwrap()["account"], who(C));
+        assert_eq!(
+            roles(&svc)["relayer"],
+            json!({ "account": who(C), "ref": crate::address::caip10("lez:regtest", &[C; 32]), "label": "Relay" })
+        );
     }
 
     #[test]
@@ -2738,6 +2777,102 @@ mod tests {
         let swap = json!({ "network": "regtest", "programId": who(0x11), "account": who(0x99), "allowMutable": true,
                            "accounts": { "curator": who(0x99) } });
         assert_eq!(parsed(&svc.configure(swap.to_string()))["ok"], false);
+    }
+
+    /// The entry the LEZ wallet's `lez.accounts.select` receipt names an account by.
+    fn entry(chain: &str, n: u8, kind: &str, label: &str) -> String {
+        json!({ "ref": crate::address::caip10(chain, &[n; 32]), "kind": kind, "label": label }).to_string()
+    }
+
+    #[test]
+    fn the_wallets_entry_is_the_choice_and_its_ref_and_label_are_kept_with_it() {
+        let (svc, _world) = setup();
+        // Before: the account alone says no ref and no label.
+        assert_eq!(roles(&svc)["user"], json!({ "account": who(A), "source": "chosen" }));
+        let given = entry("lez:regtest", B, "public", "  Main  ");
+        // What the change would do is the same for the entry as for the id.
+        let c = parsed(&svc.account_change("curator".into(), given.clone()))["result"].clone();
+        assert_eq!(c["to"], who(B), "{c}");
+        assert_eq!(c["ok"], true, "{c}");
+        assert_eq!(parsed(&choose(&svc, "curator", given))["ok"], true);
+        let r = roles(&svc);
+        assert_eq!(
+            r["curator"],
+            json!({ "account": who(B), "source": "chosen", "ref": crate::address::caip10("lez:regtest", &[B; 32]), "label": "Main" })
+        );
+        // The other roles are not touched.
+        assert_eq!(r["operator"], json!({ "account": who(A), "source": "chosen" }));
+        // It survives a save of the settings that knows nothing of it, and is the module's, never a document's.
+        let doc = json!({ "network": "regtest", "programId": who(0x11), "account": who(A), "allowMutable": true,
+                          "accountChoices": { "user": { "account": who(A), "ref": "lez:regtest:x", "label": "forged" } } });
+        assert_eq!(parsed(&svc.configure(doc.to_string()))["ok"], true);
+        assert_eq!(roles(&svc)["curator"]["label"], "Main");
+        assert!(roles(&svc)["user"].get("label").is_none());
+        // The stored config has it, and reads back.
+        let stored: Config = serde_json::from_str(&svc.get_config())
+            .map(|v: Value| serde_json::from_value(v["result"].clone()).unwrap())
+            .unwrap();
+        assert_eq!(stored.account_choices["curator"].account_ref, crate::address::caip10("lez:regtest", &[B; 32]));
+        // Choosing by the bare id forgets it: nothing says what the wallet called another account.
+        assert_eq!(parsed(&choose(&svc, "curator", who(C)))["ok"], true);
+        assert_eq!(roles(&svc)["curator"], json!({ "account": who(C), "source": "chosen" }));
+    }
+
+    #[test]
+    fn a_label_of_an_account_the_role_no_longer_acts_as_is_not_said() {
+        let (svc, _world) = setup();
+        assert_eq!(parsed(&choose(&svc, "user", entry("lez:regtest", B, "public", "Main")))["ok"], true);
+        assert_eq!(roles(&svc)["user"]["label"], "Main");
+        // The account is changed behind its back, as a settings file or a route without the guard would.
+        svc.update_config(false, |held, _| {
+            let mut c = held.clone();
+            c.accounts.set(Role::User, who(C));
+            Ok(c)
+        })
+        .unwrap();
+        assert_eq!(roles(&svc)["user"], json!({ "account": who(C), "source": "chosen" }));
+    }
+
+    #[test]
+    fn the_wallets_entry_is_refused_when_it_is_not_a_public_account_of_this_chain() {
+        let (svc, _world) = setup();
+        let refuses = |given: String, what: &str| {
+            for r in [
+                parsed(&svc.account_change("curator".into(), given.clone())),
+                parsed(&choose(&svc, "curator", given.clone())),
+            ] {
+                assert_eq!(r["ok"], false, "{given}: {r}");
+                assert!(r["error"].as_str().unwrap().contains(what), "{given}: {r}");
+            }
+            // Nothing changed.
+            assert_eq!(roles(&svc)["curator"], json!({ "account": who(A), "source": "chosen" }), "{given}");
+        };
+        // Another chain, said with both.
+        refuses(entry("lez:testnet", B, "public", "x"), "lez:testnet");
+        refuses(entry("eip155:1", B, "public", "x"), "lez:regtest");
+        // A private one: zXMR signs as public accounts only.
+        refuses(entry("lez:regtest", B, "private", "x"), "public accounts only");
+        refuses(json!({ "ref": crate::address::caip10("lez:regtest", &[B; 32]) }).to_string(), "not a public account");
+        // Malformed refs and entries.
+        refuses(json!({ "ref": "lez:regtest:0OIl", "kind": "public" }).to_string(), "not an account address");
+        refuses(json!({ "ref": hex::encode([B; 32]), "kind": "public" }).to_string(), "not a CAIP-10");
+        refuses(json!({ "kind": "public" }).to_string(), "not a CAIP-10");
+        refuses("{ not json".to_owned(), "the account the wallet gave");
+        // A public account of the right chain that the wallet does not hold is refused as any other is.
+        let stranger =
+            parsed(&svc.account_change("curator".into(), entry("lez:regtest", 0x99, "public", "x")))["result"].clone();
+        assert_eq!(stranger["ok"], false, "{stranger}");
+        assert!(
+            stranger["refusal"].as_str().unwrap().starts_with("That is not one of the LEZ wallet's accounts"),
+            "{stranger}"
+        );
+    }
+
+    #[test]
+    fn the_chain_is_the_networks_and_a_network_has_its_own() {
+        assert_eq!(roles::chain_of("regtest"), "lez:regtest");
+        assert_eq!(roles::chain_of(" Testnet "), "lez:testnet");
+        assert_eq!(roles::chain_of(""), "lez:regtest");
     }
 
     #[test]

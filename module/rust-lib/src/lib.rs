@@ -218,6 +218,10 @@ pub struct Config {
     /// does, and is the caller the program sees ([`roles`]). The relayer's is
     /// `monero_attestation_module`'s `account`.
     pub accounts: roles::RoleAccounts,
+    /// What the LEZ wallet said of the account chosen for each role (by role name, the relayer's too): its CAIP-10
+    /// `ref` and its `label`, kept with the choice ([`roles::Choice`]). Only `choose_account` writes it, and
+    /// a role's is read only while it names the role's account now.
+    pub account_choices: std::collections::BTreeMap<String, roles::Choice>,
     /// The image id the zXMR program must have, as hex, for a devnet that
     /// deploys its own build; empty for the reviewed build this module ships
     /// with ([`verify::ZXMR_IMAGE_ID`]).

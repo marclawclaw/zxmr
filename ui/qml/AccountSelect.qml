@@ -45,6 +45,8 @@ Item {
     readonly property string source: client.roleSource(role)
     readonly property bool selecting: client.selectingRole === role
     readonly property var pick: client.accountSelect && client.accountSelect.role === role ? client.accountSelect : null
+    // The accounts are zXMR's own list of the wallet's (no wallet app provides `lez.accounts.select`), not the wallet's choice.
+    readonly property bool ownList: pick !== null && pick.via === "zxmr"
     readonly property alias dialog: dlg
     readonly property alias selectButton: select
     readonly property alias expiry: access
@@ -310,17 +312,31 @@ Item {
         body: ColumnLayout {
             spacing: Theme.spacing.medium
 
+            // Who offers the accounts: the LEZ wallet itself, which asks the person (the `lez.accounts.select` intent), or,
+            // while no wallet app answers that, zXMR's own list of the wallet's public accounts.
             LogosText {
+                objectName: "selectIntro"
                 Layout.fillWidth: true
-                text: qsTr("The account the %1 acts as: it signs and pays for what the %1 does. The list is read from your LEZ wallet (its public accounts, with the names you gave them in the LEZ App; nothing is signed), and no wallet window opens. Nothing is chosen for you.").arg(root.client.roleName(root.role))
+                text: root.ownList
+                    ? qsTr("The account the %1 acts as: it signs and pays for what the %1 does. The list is read from your LEZ wallet (its public accounts, with the names you gave them in the LEZ App; nothing is signed), and no wallet window opens. Nothing is chosen for you.").arg(root.client.roleName(root.role))
+                    : qsTr("The account the %1 acts as: it signs and pays for what the %1 does. Your LEZ wallet asks you which of your accounts to use, and only that one is shared with zXMR. Nothing is chosen for you.").arg(root.client.roleName(root.role))
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }
             LogosText {
                 objectName: "selectAsking"
                 visible: root.pick !== null && root.pick.state === "asking"
-                text: qsTr("Reading your LEZ wallet's accounts…")
+                text: root.ownList ? qsTr("Reading your LEZ wallet's accounts…") : qsTr("Waiting for your LEZ wallet: choose the account there…")
                 color: Theme.palette.textTertiary
+            }
+            // What the wallet named that zXMR does not use (a private account: zXMR signs as public accounts only).
+            LogosText {
+                objectName: "selectNote"
+                Layout.fillWidth: true
+                visible: root.pick !== null && !!root.pick.note
+                text: root.pick && root.pick.note ? root.pick.note : ""
+                color: Theme.palette.textSecondary
+                wrapMode: Text.Wrap
             }
             LogosNotice {
                 objectName: "selectFailed"

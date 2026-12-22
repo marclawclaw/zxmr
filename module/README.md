@@ -60,7 +60,11 @@ their strings on the configured network. `u64`s stay numbers.
   change of the user's account says how much zXMR (of which market) stays with the old one
   (only the old account can redeem or send it; choose it again to act on it), or that the
   holdings could not be read. An account is accepted only if `lez_core` lists it among the
-  wallet's own public accounts (no wallet open: refused, say so). `choose_account(role,
+  wallet's own public accounts (no wallet open: refused, say so). `account` is a hex id or base58
+  address, or the entry the LEZ wallet gave through LIP 601's `lez.accounts.select` (`{ ref, kind: "public", label }`, `ref`
+  the CAIP-10 account `lez:<network>:<base58 id>`: another chain's, a malformed one or a private account is refused); the module
+  signs as the id and keeps the ref and label with the role's choice (`account_choices` in the config, said by `role_accounts` as
+  `ref` and `label` while the role acts as that account; only `choose_account` writes it). `choose_account(role,
   account, shown)` makes it when `account_change` allows it (`{ change, roles }`, else
   the refusal as the error); with warnings it refuses unless `shown` is those same warnings, a JSON
   array of sentences (the app sends what the person was shown and confirmed; warnings that are new

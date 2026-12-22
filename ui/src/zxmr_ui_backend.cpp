@@ -377,24 +377,72 @@ void ZxmrUiBackend::chooseReserve(QString network)
 
 // ── Selecting a LEZ account for a role ───────────────────────────────────
 //
-// The draft LIP's `lez.accounts.select` is what the LEZ wallet is to be asked; none answers it yet,
-// and the pinned wallet's `lez.choose_deposit_account` offers a deposit address (with the words and
-// the need of a deposit channel that go with it), not an account to sign as. So the same request is
-// answered here from lez_core's accounts (reads only: no password, nothing signed) and the view
-// lists what is offered. Nothing is preselected, and zxmr_module's `choose_account` is the view's
-// next call, after the person has seen what the change does.
+// The draft LIP 601's `lez.accounts.select` is what the LEZ wallet is asked: the person chooses in
+// their wallet and its receipt names the account (select_logic.h). intents_module does not say which
+// providers exist (asking would reveal what is installed), so the request is raised and its answer
+// decides: `unavailable` means no module provides it, and only then zXMR answers the same request itself
+// from lez_core's accounts (reads only: no password, nothing signed) and the view lists what is offered.
+// The pinned LEZ App (1.5.0) provides only `lez.choose_deposit_account`, a deposit address that does not
+// fit, so today that is every time. Either way the one picked goes through `picked`, so the view and the
+// module see one shape; this fallback goes when a wallet app provides the intent. Nothing is preselected,
+// and zxmr_module's `choose_account` is the view's next call, after the person has seen what the change does.
 
 void ZxmrUiBackend::selectAccount(QString role, QString network)
 {
     m_selectRole = role;
     m_selectNetwork = network;
     m_selectOffered = QJsonArray();
+    m_selectVia = QStringLiteral("wallet");
+    m_selectNote.clear();
     const quint64 seq = ++m_selectSeq;
     setAccountSelectJson(compact(zxmrselect::asking(role, network)));
     if (!isContextReady()) {
         setAccountSelectJson(compact(zxmrselect::choosing(role, network, {}, true, QStringLiteral("zXMR is not ready yet: try again in a moment."))));
         return;
     }
+    ask(zxmrselect::intent(), zxmrselect::params(role, network), [this, seq, role, network](bool ok, const QJsonObject &data, const QString &error) {
+        // A newer selection, or one cancelled, makes this answer stale.
+        if (seq != m_selectSeq) return;
+        if (zxmrselect::noProvider(ok, error)) {
+            listAccounts(seq, role, network);
+            return;
+        }
+        if (!ok) {
+            setAccountSelectJson(compact(zxmrselect::refused(role, error)));
+            return;
+        }
+        const zxmrselect::Receipt receipt = zxmrselect::readReceipt(network, data, true, true);
+        if (!receipt.error.isEmpty()) {
+            setAccountSelectJson(compact(zxmrselect::failed(role, receipt.error)));
+            return;
+        }
+        // Only an account the wallet that signs holds is one to act as: what the wallet names is checked against lez_core's.
+        modules().lez_core.list_accountsAsyncResult(
+            [this, seq, role, network, receipt](logos::AsyncResult<QVariantList> reply) {
+                if (seq != m_selectSeq) return;
+                const QString ref = receipt.accounts.at(0).toObject().value(QStringLiteral("ref")).toString();
+                QString why;
+                const QString account = zxmrselect::accountOfCaip10(network, ref, &why);
+                if (!reply.ok()) {
+                    setAccountSelectJson(compact(zxmrselect::failed(role, QStringLiteral("The LEZ wallet's accounts could not be read (%1), so zXMR cannot check the account it named.")
+                                                                              .arg(QString::fromStdString(reply.error.code)))));
+                } else if (!zxmrselect::holds(reply.value, account)) {
+                    setAccountSelectJson(compact(zxmrselect::failed(role, QStringLiteral("The LEZ wallet named an account that zXMR's wallet does not hold as a public account, so it cannot act as it. Select again."))));
+                } else {
+                    m_selectOffered = receipt.accounts;
+                    m_selectNote = receipt.note;
+                    setAccountSelectJson(compact(zxmrselect::picked(role, network, receipt.accounts, ref, m_selectVia, m_selectNote)));
+                }
+            },
+            Timeout(kLezProbeMs));
+    });
+}
+
+// No wallet app provides the intent: the same answer from lez_core's accounts, listed for the person to pick from.
+void ZxmrUiBackend::listAccounts(quint64 seq, const QString &role, const QString &network)
+{
+    m_selectVia = QStringLiteral("zxmr");
+    setAccountSelectJson(compact(zxmrselect::asking(role, network, m_selectVia)));
     modules().lez_core.list_accountsAsyncResult(
         [this, seq, role, network](logos::AsyncResult<QVariantList> reply) {
             // A newer selection, or one cancelled, makes this answer stale.
@@ -451,7 +499,8 @@ void ZxmrUiBackend::nameAccounts(QVariantList rows, std::function<void(QVariantL
 void ZxmrUiBackend::pickAccount(QString ref)
 {
     if (m_selectRole.isEmpty()) return;
-    setAccountSelectJson(compact(zxmrselect::picked(m_selectRole, m_selectNetwork, m_selectOffered, ref)));
+    // Only what the fallback listed is picked from here: a wallet's pick is made when its receipt is read.
+    setAccountSelectJson(compact(zxmrselect::picked(m_selectRole, m_selectNetwork, m_selectOffered, ref, m_selectVia, m_selectNote)));
 }
 
 void ZxmrUiBackend::cancelAccountSelect()

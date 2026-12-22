@@ -195,6 +195,50 @@ impl RoleAccounts {
     }
 }
 
+/// What the LEZ wallet said of an account when the person chose it (the entry of the intent `lez.accounts.select`'s
+/// receipt, LIP 601): the CAIP-10 account and the name the person gave it in the wallet. Kept with the role's choice.
+/// The module signs as `account`; the ref and the label are what the person recognizes it by.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    /// The account, hex: what the ref names. A choice is read only while this is the role's account.
+    pub account: String,
+    /// `<chain>:<base58 account id>`.
+    #[serde(rename = "ref")]
+    pub account_ref: String,
+    pub label: String,
+}
+
+/// The CAIP-2 chain of the LEZ network zXMR is on (the network's name stands for the zone's chain id, as it does in
+/// the app): `lez:regtest`.
+pub fn chain_of(network: &str) -> String {
+    let n = network.trim().to_ascii_lowercase();
+    format!("lez:{}", if n.is_empty() { "regtest" } else { &n })
+}
+
+/// What `choose_account` and `account_change` are given as the account: 64 hex digits or a base58 address (as ever), or the
+/// wallet's entry `{ "ref", "kind", "label"? }` of `lez.accounts.select`. The account (hex), and the wallet's words
+/// for it when it was an entry. An entry is refused unless it is a public account of `chain` (zXMR signs as public
+/// accounts only), with a sentence for the person.
+pub fn read_choice(text: &str, chain: &str) -> Result<(String, Option<Choice>)> {
+    let t = text.trim();
+    if !t.starts_with('{') {
+        return Ok((crate::address::hex_of(t)?, None));
+    }
+    let v: Value = serde_json::from_str(t).map_err(|e| format!("the account the wallet gave: {e}"))?;
+    match v["kind"].as_str() {
+        Some("public") => {}
+        Some("private") => {
+            return Err("That is a private account, and zXMR signs as public accounts only: choose a public one.".into())
+        }
+        _ => return Err("The account the wallet gave is not a public account.".into()),
+    }
+    let id = crate::address::parse_caip10(v["ref"].as_str().unwrap_or(""), chain)?;
+    let label: String = v["label"].as_str().unwrap_or("").trim().chars().take(128).collect();
+    let account = hex::encode(id);
+    Ok((account.clone(), Some(Choice { account, account_ref: crate::address::caip10(chain, &id), label })))
+}
+
 /// Where a role's account comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -271,12 +315,23 @@ impl Config {
     pub fn roles_json(&self) -> Value {
         let mut o = serde_json::Map::new();
         for role in Role::ALL {
-            o.insert(
-                role.name().to_owned(),
-                json!({ "account": self.account_hex(role), "source": self.source_of(role) }),
-            );
+            let mut entry = json!({ "account": self.account_hex(role), "source": self.source_of(role) });
+            if let Some(c) = self.choice_of(role.name(), &self.account_hex(role)) {
+                entry["ref"] = json!(c.account_ref);
+                entry["label"] = json!(c.label);
+            }
+            o.insert(role.name().to_owned(), entry);
+        }
+        // The relayer's account is the attestation module's: only what the wallet said of the one chosen here.
+        if let Some(c) = self.account_choices.get(RELAYER) {
+            o.insert(RELAYER.to_owned(), json!({ "account": c.account, "ref": c.account_ref, "label": c.label }));
         }
         Value::Object(o)
+    }
+
+    /// What the wallet said of `role`'s account (`account`, hex, the one it acts as now), while the choice kept is for that account.
+    pub fn choice_of(&self, role: &str, account: &str) -> Option<&Choice> {
+        self.account_choices.get(role).filter(|c| !account.is_empty() && c.account == account)
     }
 }
 

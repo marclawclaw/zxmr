@@ -44,6 +44,7 @@
     { "intent": "monero.wallet.tx_key" },
     { "intent": "monero.wallet.receive_address" },
     { "intent": "monero.wallet.automate" },
+    { "intent": "lez.accounts.select", "cardinality": "single" },
     { "intent": "basecamp.apps.launch" }
   ],
   "codegen": {

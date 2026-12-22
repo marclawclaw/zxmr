@@ -1,6 +1,8 @@
 #include "select_logic.h"
 
 #include <QJsonArray>
+#include <QObject>
+#include <QRegularExpression>
 #include <QVariantMap>
 #include <cstring>
 
@@ -89,12 +91,26 @@ QString chain(const QString &network)
     return QStringLiteral("lez:") + (network.trimmed().isEmpty() ? QStringLiteral("regtest") : network.trimmed().toLower());
 }
 
+QString intent() { return QStringLiteral("lez.accounts.select"); }
+
 QJsonObject request(const QString &network)
 {
     return QJsonObject{{QStringLiteral("schema"), QStringLiteral("lez.accounts.v1")},
                        {QStringLiteral("chain"), chain(network)},
                        {QStringLiteral("kinds"), QJsonArray{QStringLiteral("public")}},
                        {QStringLiteral("count"), QStringLiteral("one")}};
+}
+
+QJsonObject params(const QString &role, const QString &network)
+{
+    // At most 256 characters, in the requester's words.
+    const QString purpose = QObject::tr("Choose the LEZ account the %1 acts as in zXMR: it signs and pays for what the %1 does.").arg(role);
+    return QJsonObject{{QStringLiteral("purpose"), purpose.left(256)}, {QStringLiteral("effect"), request(network)}};
+}
+
+bool noProvider(bool ok, const QString &error)
+{
+    return !ok && (error == QLatin1String("unavailable") || error == QLatin1String("not_declared"));
 }
 
 QJsonObject answer(const QString &network, const QVariantList &rows, int limit)
@@ -112,7 +128,7 @@ QJsonObject answer(const QString &network, const QVariantList &rows, int limit)
                                     {QStringLiteral("kind"), QStringLiteral("public")},
                                     {QStringLiteral("label"), label}});
     }
-    return QJsonObject{{QStringLiteral("accounts"), accounts}};
+    return QJsonObject{{QStringLiteral("state"), QStringLiteral("done")}, {QStringLiteral("accounts"), accounts}};
 }
 
 QString address(const QString &hex)
@@ -139,19 +155,97 @@ QString accountOfRef(const QString &network, const QString &ref)
     return ok && id.size() == 32 ? QString::fromLatin1(id.toHex()) : QString();
 }
 
-QJsonObject asking(const QString &role, const QString &network)
+QString accountOfCaip10(const QString &network, const QString &ref, QString *error)
+{
+    // CAIP-10: <namespace>:<reference>:<address>, with the grammar of CAIP-2 for the first two.
+    static const QRegularExpression shape(QStringLiteral("^([-a-z0-9]{3,8}):([-_a-zA-Z0-9]{1,32}):([1-9A-HJ-NP-Za-km-z]{1,128})$"));
+    const QRegularExpressionMatch m = shape.match(ref);
+    if (!m.hasMatch() || ref.size() > 128) {
+        *error = QObject::tr("\"%1\" is not a CAIP-10 account (<chain>:<address>).").arg(ref.left(60));
+        return {};
+    }
+    const QString theirs = m.captured(1) + QLatin1Char(':') + m.captured(2);
+    if (theirs != chain(network)) {
+        *error = QObject::tr("It is an account of %1, and this is %2.").arg(theirs, chain(network));
+        return {};
+    }
+    bool ok = false;
+    const QByteArray id = unbase58(m.captured(3), &ok);
+    if (!ok || id.size() != 32) {
+        *error = QObject::tr("\"%1\" is not an account address (32 bytes in base58).").arg(m.captured(3).left(60));
+        return {};
+    }
+    error->clear();
+    return QString::fromLatin1(id.toHex());
+}
+
+Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, bool fromWallet)
+{
+    Receipt r;
+    const auto refuse = [&r](const QString &why) {
+        r.accounts = QJsonArray();
+        r.error = why;
+        return r;
+    };
+    if (fromWallet && data.value(QStringLiteral("state")).toString() != QLatin1String("done"))
+        return refuse(QObject::tr("The wallet's answer is not a finished one (state %1).").arg(data.value(QStringLiteral("state")).toString()));
+    if (!data.value(QStringLiteral("accounts")).isArray()) return refuse(QObject::tr("The wallet's answer names no accounts."));
+    int privates = 0;
+    QStringList seen;
+    for (const QJsonValue &v : data.value(QStringLiteral("accounts")).toArray()) {
+        if (!v.isObject()) return refuse(QObject::tr("The wallet's answer has an account that is not one."));
+        const QJsonObject e = v.toObject();
+        const QString kind = e.value(QStringLiteral("kind")).toString();
+        if (kind == QLatin1String("private")) {
+            ++privates;
+            continue;
+        }
+        if (kind != QLatin1String("public")) return refuse(QObject::tr("The wallet's answer has an account of a kind zXMR does not know (%1).").arg(kind.left(20)));
+        const QString ref = e.value(QStringLiteral("ref")).toString();
+        QString why;
+        const QString hex = accountOfCaip10(network, ref, &why);
+        if (hex.isEmpty()) return refuse(QObject::tr("The wallet's answer has an account zXMR cannot use. %1").arg(why));
+        if (seen.contains(hex)) return refuse(QObject::tr("The wallet's answer names the same account twice."));
+        seen.append(hex);
+        QString label = e.value(QStringLiteral("label")).toString().trimmed();
+        if (label.isEmpty()) label = defaultName(hex);
+        r.accounts.append(QJsonObject{{QStringLiteral("ref"), ref}, {QStringLiteral("kind"), QStringLiteral("public")}, {QStringLiteral("label"), label.left(128)}});
+    }
+    if (privates > 0)
+        r.note = QObject::tr("zXMR signs as public accounts only: %n private account(s) the wallet named were ignored.", nullptr, privates);
+    if (r.accounts.isEmpty())
+        return refuse(privates > 0 ? QObject::tr("The wallet named only private accounts, and zXMR signs as public accounts only: choose a public one.")
+                                   : QObject::tr("The wallet named no account."));
+    if (one && r.accounts.size() > 1)
+        return refuse(QObject::tr("One account was asked for and the wallet named %1: zXMR cannot tell which the person chose, so it takes none.").arg(r.accounts.size()));
+    return r;
+}
+
+bool holds(const QVariantList &rows, const QString &hex)
+{
+    for (const QVariant &v : rows) {
+        const QVariantMap row = v.toMap();
+        if (row.value(QStringLiteral("is_public")).toBool() && row.value(QStringLiteral("account_id")).toString().compare(hex, Qt::CaseInsensitive) == 0)
+            return true;
+    }
+    return false;
+}
+
+QJsonObject asking(const QString &role, const QString &network, const QString &via)
 {
     return QJsonObject{{QStringLiteral("role"), role},
                        {QStringLiteral("state"), QStringLiteral("asking")},
+                       {QStringLiteral("via"), via},
                        {QStringLiteral("request"), request(network)},
                        {QStringLiteral("error"), QString()}};
 }
 
 QJsonObject choosing(const QString &role, const QString &network, const QVariantList &rows, bool readFailed, const QString &error)
 {
-    QJsonObject out{{QStringLiteral("role"), role}, {QStringLiteral("request"), request(network)}};
+    QJsonObject out{{QStringLiteral("role"), role}, {QStringLiteral("via"), QStringLiteral("zxmr")}, {QStringLiteral("request"), request(network)}};
+    // The fallback's own answer is read as a wallet's receipt is.
     const QJsonObject a = answer(network, rows);
-    out.insert(QStringLiteral("accounts"), a.value(QStringLiteral("accounts")));
+    out.insert(QStringLiteral("accounts"), readReceipt(network, a, false, false).accounts);
     if (readFailed) {
         out.insert(QStringLiteral("state"), QStringLiteral("failed"));
         out.insert(QStringLiteral("error"), error.isEmpty() ? QStringLiteral("The LEZ wallet's accounts could not be read.") : error);
@@ -159,7 +253,7 @@ QJsonObject choosing(const QString &role, const QString &network, const QVariant
         // lez_core answers an empty list while no wallet is unlocked.
         out.insert(QStringLiteral("state"), QStringLiteral("failed"));
         out.insert(QStringLiteral("error"), QStringLiteral("The LEZ wallet is locked or has no account: unlock it in the LEZ App, then select again."));
-    } else if (a.value(QStringLiteral("accounts")).toArray().isEmpty()) {
+    } else if (out.value(QStringLiteral("accounts")).toArray().isEmpty()) {
         out.insert(QStringLiteral("state"), QStringLiteral("failed"));
         out.insert(QStringLiteral("error"), QStringLiteral("The LEZ wallet has no public account: make one in the LEZ App, then select again."));
     } else {
@@ -169,21 +263,31 @@ QJsonObject choosing(const QString &role, const QString &network, const QVariant
     return out;
 }
 
-QJsonObject picked(const QString &role, const QString &network, const QJsonArray &offered, const QString &ref)
+QJsonObject picked(const QString &role, const QString &network, const QJsonArray &offered, const QString &ref, const QString &via,
+                   const QString &note)
 {
-    QJsonObject out{{QStringLiteral("role"), role}};
-    bool wasOffered = false;
+    QJsonObject out{{QStringLiteral("role"), role}, {QStringLiteral("via"), via}};
+    QJsonObject entry;
     for (const QJsonValue &v : offered)
-        if (v.toObject().value(QStringLiteral("ref")).toString() == ref) wasOffered = true;
-    const QString account = wasOffered ? accountOfRef(network, ref) : QString();
+        if (v.toObject().value(QStringLiteral("ref")).toString() == ref) entry = v.toObject();
+    // Only a CAIP-10 account of this chain that was offered: the hex of an id is not a ref here.
+    QString why;
+    const QString account = entry.isEmpty() ? QString() : accountOfCaip10(network, ref, &why);
     if (account.isEmpty()) {
         out.insert(QStringLiteral("state"), QStringLiteral("failed"));
         out.insert(QStringLiteral("error"), QStringLiteral("That account was not one the LEZ wallet offered."));
         return out;
     }
+    const QJsonObject kept{{QStringLiteral("ref"), ref}, {QStringLiteral("kind"), QStringLiteral("public")},
+                           {QStringLiteral("label"), entry.value(QStringLiteral("label")).toString()}};
     out.insert(QStringLiteral("state"), QStringLiteral("ok"));
+    out.insert(QStringLiteral("accounts"), QJsonArray{kept});
     out.insert(QStringLiteral("account"), account);
     out.insert(QStringLiteral("ref"), ref);
+    out.insert(QStringLiteral("kind"), kept.value(QStringLiteral("kind")));
+    out.insert(QStringLiteral("label"), kept.value(QStringLiteral("label")));
+    out.insert(QStringLiteral("entry"), kept);
+    out.insert(QStringLiteral("note"), note);
     out.insert(QStringLiteral("error"), QString());
     return out;
 }
@@ -191,6 +295,25 @@ QJsonObject picked(const QString &role, const QString &network, const QJsonArray
 QJsonObject cancelled(const QString &role)
 {
     return QJsonObject{{QStringLiteral("role"), role}, {QStringLiteral("state"), QStringLiteral("cancelled")}, {QStringLiteral("error"), QString()}};
+}
+
+QJsonObject refused(const QString &role, const QString &error)
+{
+    if (error == QLatin1String("cancelled")) return cancelled(role);
+    QString words;
+    if (error == QLatin1String("timeout"))
+        words = QObject::tr("The LEZ wallet did not answer in time. Select the account again.");
+    else if (error == QLatin1String("bad_request"))
+        words = QObject::tr("The LEZ wallet refused the request (bad_request): it does not serve this chain, or does not take the request. Nothing was chosen.");
+    else
+        words = QObject::tr("The LEZ wallet could not offer an account (%1). Select the account again.").arg(error.isEmpty() ? QStringLiteral("failed") : error);
+    return failed(role, words);
+}
+
+QJsonObject failed(const QString &role, const QString &error)
+{
+    return QJsonObject{{QStringLiteral("role"), role}, {QStringLiteral("via"), QStringLiteral("wallet")}, {QStringLiteral("state"), QStringLiteral("failed")},
+                       {QStringLiteral("error"), error}};
 }
 
 }  // namespace zxmrselect

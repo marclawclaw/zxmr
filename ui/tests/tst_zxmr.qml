@@ -1363,6 +1363,104 @@ Item {
             compare(view.client.roleSource("operator"), "chosen")
         }
 
+        // A LEZ wallet app provides `lez.accounts.select`: Select account raises it, the person chooses in the wallet, and the
+        // account the receipt names is the choice at once. zXMR lists nothing, and the module is given the wallet's entry (the
+        // CAIP-10 ref and label) with the account.
+        function test_with_a_wallet_that_provides_the_intent_the_wallet_chooses() {
+            const f = top.loadFixture()
+            const entry = { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" }
+            f.walletApp.accountSelectProvider = { state: "ok", via: "wallet", account: acct1, ref: entry.ref, kind: "public", label: "Curator",
+                                                  entry: entry, accounts: [entry], note: "", error: "" }
+            const view = loaded(f)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.selectAccount"), 2000)
+            compare(calls.find(c => c.m === "zxmr_ui.selectAccount").a, ["curator", "regtest"])
+            tryVerify(() => bar.dialog.opened, 2000)
+            // Straight to the account the wallet named; no list to pick from was read, and nothing was asked of the module before.
+            tryVerify(() => calls.some(c => c.m === "account_change"), 2000)
+            compare(calls.find(c => c.m === "account_change").a, ["curator", acct1])
+            tryVerify(() => calls.some(c => c.m === "choose_account"), 2000)
+            const chosen = calls.find(c => c.m === "choose_account").a
+            compare(chosen[0], "curator")
+            compare(JSON.parse(chosen[1]), entry)
+            compare(chosen[2], "[]")
+            tryVerify(() => bar.account === acct1 && bar.source === "chosen", 2000)
+            tryVerify(() => !bar.dialog.visible, 2000)
+            compare(view.client.curatorAccount, acct1)
+            for (const role of ["operator", "oracle", "user"]) compare(view.client.roleAccount(role), acct0, role)
+        }
+
+        // While the wallet is asked the dialog says so, and says what the wallet named that zXMR does not use.
+        function test_the_wallets_own_choice_is_said_and_its_notes_shown() {
+            const f = top.loadFixture()
+            const entry = { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" }
+            f.walletApp.accountSelectProvider = { state: "ok", via: "wallet", account: acct1, ref: entry.ref, kind: "public", label: "Curator",
+                                                  entry: entry, accounts: [entry], error: "",
+                                                  note: "zXMR signs as public accounts only: 1 private account(s) the wallet named were ignored." }
+            f.calls.account_change = { curator: { warnings: ["Something stays behind."] } }
+            const view = loaded(f)
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened, 2000)
+            tryVerify(() => inOverlay("selectNote").visible, 2000)
+            verify(inOverlay("selectNote").text.indexOf("public accounts only") >= 0)
+            // The intro is the wallet's, not the list's.
+            verify(inOverlay("selectIntro").text.indexOf("asks you which of your accounts") >= 0)
+            verify(!inOverlay("selectAsking").visible)
+            // The account is shown as it was named; the change waits for the person.
+            tryVerify(() => bar.dialog.list.count === 1, 2000)
+            compare(bar.dialog.list.itemAt(0).text, "Curator  ·  BDrX4t…HKUz")
+            tryVerify(() => inOverlay("changeAnyway").visible, 2000)
+        }
+
+        // The wallet is being asked: say so, in the wallet's words, before anything is listed.
+        function test_while_the_wallet_is_asked_the_dialog_waits_on_it() {
+            const f = top.loadFixture()
+            const view = loaded(f)
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened, 2000)
+            tryVerify(() => inOverlay("selectAsking").visible, 2000)
+            verify(inOverlay("selectAsking").text.indexOf("Waiting for your LEZ wallet") >= 0)
+            compare(bar.dialog.list.count, 0)
+        }
+
+        // No wallet app provides the intent: zXMR's own list opens, in the same shape, and a pick is the same choice.
+        function test_without_a_provider_the_own_list_opens() {
+            const f = top.loadFixture()
+            f.walletApp.accountSelectOwn = Object.assign(JSON.parse(offered("curator")), { via: "zxmr" })
+            const view = loaded(f)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.selectAccount"), 2000)
+            tryVerify(() => bar.dialog.list.count === 2, 2000)
+            // Nothing was asked of the module, nothing preselected.
+            verify(!calls.some(c => c.m === "account_change" || c.m === "choose_account"))
+            compare(bar.dialog.list.itemAt(0).text, "Account 3eHk  ·  3eHkM3…11jV")
+            compare(bar.dialog.list.itemAt(1).text, "Curator  ·  BDrX4t…HKUz")
+            // The own list's intro is the one that says the list is read from the wallet.
+            verify(inOverlay("selectIntro").text.indexOf("list is read from your LEZ wallet") >= 0)
+            bar.dialog.list.itemAt(1).clicked()
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.pickAccount"), 2000)
+            compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
+            // What the backend answers to the pick (its `picked`): the entry goes to the module with the account.
+            const entry = { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" }
+            view.client.backend.accountSelectJson = JSON.stringify({ role: "curator", state: "ok", via: "zxmr", account: acct1, ref: entry.ref,
+                                                                     kind: "public", label: "Curator", entry: entry, accounts: [entry], note: "", error: "" })
+            tryVerify(() => calls.some(c => c.m === "choose_account"), 2000)
+            compare(JSON.parse(calls.find(c => c.m === "choose_account").a[1]), entry)
+            tryVerify(() => bar.account === acct1, 2000)
+        }
+
         // Each role's choice reaches what that role reads: its own records, and the request the module is asked with.
         function test_each_role_reads_with_its_own_account() {
             const f = top.loadFixture()

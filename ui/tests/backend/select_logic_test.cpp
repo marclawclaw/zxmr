@@ -1,5 +1,6 @@
 // Selecting a LEZ account for a role (src/select_logic.h): the request and answer are the draft
-// LIP's `lez.accounts.select`, built from lez_core's accounts.
+// LIP 601's `lez.accounts.select`; the fallback builds the answer from lez_core's accounts, and a wallet's
+// receipt is read by the same code.
 #include <QtTest>
 
 #include "select_logic.h"
@@ -14,6 +15,20 @@ QVariantMap row(const QString &id, bool isPublic, const QString &label = QString
 }
 const QString kA = QStringLiteral("2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0");
 const QString kB = QStringLiteral("97dfd460abff6c41dd15d920eec9aba883d3756c6c1a165c0a72f2f90d4fa77f");
+
+const QString kNet = QStringLiteral("regtest");
+QString refA() { return QStringLiteral("lez:regtest:") + address(kA); }
+QString refB() { return QStringLiteral("lez:regtest:") + address(kB); }
+QJsonObject entry(const QString &ref, const QString &kind = QStringLiteral("public"), const QString &label = QString()) {
+    QJsonObject e{{QStringLiteral("ref"), ref}, {QStringLiteral("kind"), kind}};
+    if (!label.isEmpty()) e.insert(QStringLiteral("label"), label);
+    return e;
+}
+// A wallet's receipt (LIP 601's action-intents: state, effect digest, disclosed, refs, and the profile's accounts).
+QJsonObject receipt(const QJsonArray &accounts, const QString &state = QStringLiteral("done")) {
+    return QJsonObject{{QStringLiteral("state"), state}, {QStringLiteral("effect"), QString(64, QLatin1Char('a'))},
+                       {QStringLiteral("accounts"), accounts}, {QStringLiteral("disclosed"), QJsonArray()}, {QStringLiteral("refs"), QJsonArray()}};
+}
 }  // namespace
 
 class SelectLogicTest : public QObject {
@@ -128,6 +143,181 @@ private slots:
     void asking_and_cancelled_carry_the_role() {
         QCOMPARE(asking(QStringLiteral("operator"), QStringLiteral("regtest")).value(QStringLiteral("state")).toString(), QStringLiteral("asking"));
         QCOMPARE(cancelled(QStringLiteral("operator")).value(QStringLiteral("role")).toString(), QStringLiteral("operator"));
+    }
+
+    // ── the intent ──────────────────────────────────────────────────────
+
+    void the_intent_carries_the_envelope_and_the_effect() {
+        QCOMPARE(intent(), QStringLiteral("lez.accounts.select"));
+        const QJsonObject p = params(QStringLiteral("operator"), kNet);
+        QCOMPARE(p.keys().size(), 2);
+        QCOMPARE(p.value(QStringLiteral("effect")).toObject(), request(kNet));
+        const QString purpose = p.value(QStringLiteral("purpose")).toString();
+        QVERIFY(!purpose.isEmpty() && purpose.size() <= 256);
+        QVERIFY(purpose.contains(QStringLiteral("operator")));
+        // The profile's effect: schema, chain, only public, one.
+        const QJsonObject e = p.value(QStringLiteral("effect")).toObject();
+        QCOMPARE(e.value(QStringLiteral("schema")).toString(), QStringLiteral("lez.accounts.v1"));
+        QCOMPARE(e.value(QStringLiteral("chain")).toString(), QStringLiteral("lez:regtest"));
+        QCOMPARE(e.value(QStringLiteral("count")).toString(), QStringLiteral("one"));
+    }
+
+    void only_no_provider_falls_back_to_zxmrs_own_list() {
+        QVERIFY(noProvider(false, QStringLiteral("unavailable")));
+        QVERIFY(noProvider(false, QStringLiteral("not_declared")));
+        // What the wallet answered is its answer, not a reason to ask around.
+        for (const QString &e : {QStringLiteral("cancelled"), QStringLiteral("timeout"), QStringLiteral("failed"), QStringLiteral("bad_request")})
+            QVERIFY(!noProvider(false, e));
+        QVERIFY(!noProvider(true, QString()));
+    }
+
+    void a_wallets_refusal_is_said_and_a_cancel_is_a_cancel() {
+        QCOMPARE(refused(QStringLiteral("user"), QStringLiteral("cancelled")), cancelled(QStringLiteral("user")));
+        for (const QString &e : {QStringLiteral("timeout"), QStringLiteral("bad_request"), QStringLiteral("failed"), QString()}) {
+            const QJsonObject f = refused(QStringLiteral("user"), e);
+            QCOMPARE(f.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
+            QVERIFY(!f.value(QStringLiteral("error")).toString().isEmpty());
+        }
+    }
+
+    // ── a wallet's receipt ──────────────────────────────────────────────
+
+    void a_valid_receipt_gives_the_public_account_with_its_label() {
+        const Receipt r = readReceipt(kNet, receipt({entry(refA(), QStringLiteral("public"), QStringLiteral("Main"))}), true, true);
+        QCOMPARE(r.error, QString());
+        QCOMPARE(r.note, QString());
+        QCOMPARE(r.accounts, (QJsonArray{entry(refA(), QStringLiteral("public"), QStringLiteral("Main"))}));
+        QString why;
+        QCOMPARE(accountOfCaip10(kNet, refA(), &why), kA);
+        QCOMPARE(why, QString());
+    }
+
+    void a_label_the_wallet_left_out_is_the_lez_apps_default() {
+        const Receipt r = readReceipt(kNet, receipt({entry(refA()), entry(refB(), QStringLiteral("public"), QStringLiteral("   "))}), false, true);
+        QCOMPARE(r.error, QString());
+        QCOMPARE(r.accounts.at(0).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("Account 3eHk"));
+        QCOMPARE(r.accounts.at(1).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("Account BDrX"));
+    }
+
+    void an_account_that_was_not_picked_is_refused() {
+        // One was asked for: several means zXMR cannot tell which was picked, and takes none.
+        const Receipt two = readReceipt(kNet, receipt({entry(refA()), entry(refB())}), true, true);
+        QVERIFY(!two.error.isEmpty());
+        QVERIFY(two.accounts.isEmpty());
+        QVERIFY(two.error.contains(QStringLiteral("which the person chose")));
+        // The same account twice is no pick either.
+        QVERIFY(!readReceipt(kNet, receipt({entry(refA()), entry(refA())}), false, true).error.isEmpty());
+        // No account is no pick.
+        QVERIFY(!readReceipt(kNet, receipt({}), true, true).error.isEmpty());
+        QVERIFY(!readReceipt(kNet, QJsonObject{{QStringLiteral("state"), QStringLiteral("done")}}, true, true).error.isEmpty());
+    }
+
+    void a_foreign_account_is_one_the_wallet_does_not_hold() {
+        const QVariantList rows{row(kA, true), row(kB, false)};
+        QVERIFY(holds(rows, kA));
+        QVERIFY(holds(rows, kA.toUpper()));
+        QVERIFY(!holds(rows, kB));  // a private account of the wallet is not a public one it holds
+        QVERIFY(!holds(rows, QStringLiteral("11").repeated(32)));
+        QVERIFY(!holds({}, kA));
+        const QJsonObject f = failed(QStringLiteral("user"), QStringLiteral("not held"));
+        QCOMPARE(f.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
+    }
+
+    void a_malformed_caip10_is_refused() {
+        const QString shortId = QStringLiteral("lez:regtest:") + address(kA).left(20);
+        for (const QString &bad : {QString(), QStringLiteral("garbage"), QStringLiteral("lez:regtest"), QStringLiteral("lez:regtest:"),
+                                   QStringLiteral("lez:regtest:0OIl0OIl"), shortId, address(kA), kA, QStringLiteral("lez:regtest:") + kA,
+                                   QStringLiteral("lez::") + address(kA), QStringLiteral("lez:regtest:") + address(kA) + QStringLiteral(":x"),
+                                   QStringLiteral("lez:reg test:") + address(kA), QStringLiteral(" ") + refA(),
+                                   QStringLiteral("lez:regtest:") + QString(129, QLatin1Char('2'))}) {
+            const Receipt r = readReceipt(kNet, receipt({entry(bad)}), true, true);
+            QVERIFY2(!r.error.isEmpty(), qPrintable(bad));
+            QVERIFY2(r.accounts.isEmpty(), qPrintable(bad));
+            QString why;
+            QCOMPARE(accountOfCaip10(kNet, bad, &why), QString());
+            QVERIFY(!why.isEmpty());
+        }
+        // A 33-byte id is no account.
+        const QString longId = QStringLiteral("lez:regtest:") + address(kA) + QStringLiteral("2");
+        QVERIFY(!readReceipt(kNet, receipt({entry(longId)}), true, true).error.isEmpty());
+    }
+
+    void a_wrong_chain_is_refused_and_says_which() {
+        for (const QString &chainOf : {QStringLiteral("lez:testnet"), QStringLiteral("eip155:1"), QStringLiteral("lez:Regtest"), QStringLiteral("bip122:regtest")}) {
+            const QString ref = chainOf + QLatin1Char(':') + address(kA);
+            const Receipt r = readReceipt(kNet, receipt({entry(ref)}), true, true);
+            QVERIFY2(!r.error.isEmpty(), qPrintable(chainOf));
+            QVERIFY2(r.error.contains(chainOf) && r.error.contains(QStringLiteral("lez:regtest")), qPrintable(r.error));
+        }
+        // The same ref is right on its own network.
+        QVERIFY(readReceipt(QStringLiteral("testnet"), receipt({entry(QStringLiteral("lez:testnet:") + address(kA))}), true, true).error.isEmpty());
+    }
+
+    void a_private_account_is_ignored_with_a_note_and_alone_is_refused() {
+        const Receipt mixed = readReceipt(kNet, receipt({entry(QStringLiteral("handle"), QStringLiteral("private")), entry(refA())}), true, true);
+        QCOMPARE(mixed.error, QString());
+        QCOMPARE(mixed.accounts.size(), 1);
+        QVERIFY(mixed.note.contains(QStringLiteral("public accounts only")));
+        const Receipt alone = readReceipt(kNet, receipt({entry(QStringLiteral("handle"), QStringLiteral("private"))}), true, true);
+        QVERIFY(alone.error.contains(QStringLiteral("only private")));
+        QVERIFY(alone.accounts.isEmpty());
+    }
+
+    void a_receipt_that_is_not_done_or_not_well_formed_is_refused() {
+        QVERIFY(!readReceipt(kNet, receipt({entry(refA())}, QStringLiteral("accepted")), true, true).error.isEmpty());
+        QVERIFY(!readReceipt(kNet, QJsonObject{{QStringLiteral("accounts"), QJsonArray{entry(refA())}}}, true, true).error.isEmpty());  // no state
+        QVERIFY(!readReceipt(kNet, QJsonObject{{QStringLiteral("state"), QStringLiteral("done")}, {QStringLiteral("accounts"), QStringLiteral("x")}}, true, true).error.isEmpty());
+        QVERIFY(!readReceipt(kNet, receipt({QJsonValue(QStringLiteral("lez:regtest:x"))}), true, true).error.isEmpty());
+        QVERIFY(!readReceipt(kNet, receipt({entry(refA(), QStringLiteral("shielded"))}), true, true).error.isEmpty());
+        QVERIFY(!readReceipt(kNet, receipt({QJsonObject{{QStringLiteral("kind"), QStringLiteral("public")}}}), true, true).error.isEmpty());  // no ref
+    }
+
+    // ── one path for both ───────────────────────────────────────────────
+
+    void the_fallbacks_answer_has_the_shape_of_a_wallets_receipt() {
+        const QJsonObject own = answer(kNet, {row(kA, true, QStringLiteral("Main")), row(kB, true)});
+        QCOMPARE(own.value(QStringLiteral("state")).toString(), QStringLiteral("done"));
+        for (const QJsonValue &v : own.value(QStringLiteral("accounts")).toArray()) {
+            QCOMPARE(v.toObject().keys(), (QStringList{QStringLiteral("kind"), QStringLiteral("label"), QStringLiteral("ref")}));
+            QCOMPARE(v.toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("public"));
+        }
+        // It is read as a wallet's receipt is: whole, with the same refs and labels.
+        const Receipt viaOwn = readReceipt(kNet, own, false, true);
+        QCOMPARE(viaOwn.error, QString());
+        QCOMPARE(viaOwn.accounts, own.value(QStringLiteral("accounts")).toArray());
+        // And a wallet that names the same account as the fallback lists gives the same entry.
+        const Receipt wallet = readReceipt(kNet, receipt({entry(refA(), QStringLiteral("public"), QStringLiteral("Main"))}), true, true);
+        QCOMPARE(wallet.accounts.at(0), own.value(QStringLiteral("accounts")).toArray().at(0));
+    }
+
+    void a_pick_is_the_same_whoever_offered_it() {
+        const QJsonObject own = answer(kNet, {row(kA, true, QStringLiteral("Main"))});
+        const QJsonObject fromOwn = picked(QStringLiteral("user"), kNet, own.value(QStringLiteral("accounts")).toArray(), refA());
+        const Receipt wallet = readReceipt(kNet, receipt({entry(refA(), QStringLiteral("public"), QStringLiteral("Main"))}), true, true);
+        QJsonObject fromWallet = picked(QStringLiteral("user"), kNet, wallet.accounts, refA(), QStringLiteral("wallet"), wallet.note);
+        QCOMPARE(fromWallet.value(QStringLiteral("state")).toString(), QStringLiteral("ok"));
+        QCOMPARE(fromWallet.value(QStringLiteral("via")).toString(), QStringLiteral("wallet"));
+        QCOMPARE(fromOwn.value(QStringLiteral("via")).toString(), QStringLiteral("zxmr"));
+        // Everything but `via` is equal.
+        fromWallet.insert(QStringLiteral("via"), QStringLiteral("zxmr"));
+        QCOMPARE(fromWallet, fromOwn);
+        // The account to sign as is the hex of the base58 id; the entry is what the module stores with the choice.
+        QCOMPARE(fromOwn.value(QStringLiteral("account")).toString(), kA);
+        QCOMPARE(fromOwn.value(QStringLiteral("ref")).toString(), refA());
+        QCOMPARE(fromOwn.value(QStringLiteral("label")).toString(), QStringLiteral("Main"));
+        QCOMPARE(fromOwn.value(QStringLiteral("entry")).toObject(), entry(refA(), QStringLiteral("public"), QStringLiteral("Main")));
+    }
+
+    void a_picks_note_is_kept_and_the_hex_is_no_ref() {
+        const QJsonArray offered{entry(refA(), QStringLiteral("public"), QStringLiteral("Main"))};
+        QCOMPARE(picked(QStringLiteral("user"), kNet, offered, refA(), QStringLiteral("wallet"), QStringLiteral("a note")).value(QStringLiteral("note")).toString(), QStringLiteral("a note"));
+        QCOMPARE(picked(QStringLiteral("user"), kNet, QJsonArray{entry(kA)}, kA).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
+    }
+
+    void asking_says_who_is_asked() {
+        QCOMPARE(asking(QStringLiteral("user"), kNet).value(QStringLiteral("via")).toString(), QStringLiteral("wallet"));
+        QCOMPARE(asking(QStringLiteral("user"), kNet, QStringLiteral("zxmr")).value(QStringLiteral("via")).toString(), QStringLiteral("zxmr"));
+        QCOMPARE(choosing(QStringLiteral("user"), kNet, {row(kA, true)}, false, QString()).value(QStringLiteral("via")).toString(), QStringLiteral("zxmr"));
     }
 };
 
