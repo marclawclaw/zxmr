@@ -778,6 +778,9 @@ if [ "$LEZ" = 1 ]; then
   log "zxmr_module: vault 2 withdraws 100 native tokens of collateral, paid back from the escrow"
   WITHDRAW=100000000000
   before=$(get "$(zxmr collateral 2 0 str:)" 'r["escrowBalance"]')
+  # A withdrawal checks the vault's ratio at a fresh price: the regtest column's max_price_age is 5
+  # minutes (docs/timing.md), and the redemptions above take longer than that since the last post.
+  zxmr feed_post "str:$FEED2" "str:$NATIVE_PRICE" > /dev/null
   zxmr submit "str:{\"op\":\"withdraw_collateral\",\"vault\":$VAULT2,\"amount\":\"$WITHDRAW\"}" > /dev/null
   check "vault 2's collateral" "$(zxmr get vault "$VAULT2")" "int(r['collateral']) == $NATIVE_COLLATERAL - $WITHDRAW"
   check "the escrow paid it out" "$(zxmr collateral 2 0 str:)" "int(r['escrowBalance']) == $before - $WITHDRAW"
