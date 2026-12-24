@@ -393,6 +393,8 @@ void ZxmrUiBackend::selectAccount(QString role, QString moneroNetwork)
     m_selectOffered = QJsonArray();
     m_selectVia = QStringLiteral("wallet");
     m_selectNote.clear();
+    m_selectRetry = nullptr;
+    m_selectRetrying = false;
     const quint64 seq = ++m_selectSeq;
     // The chain is the LEZ network's, not zXMR's Monero one (until the wallet says, its default).
     m_selectNetwork = zxmrselect::lezNetwork(QString(), moneroNetwork);
@@ -435,25 +437,56 @@ void ZxmrUiBackend::raiseSelect(quint64 seq, const QString &role, const QString 
             return;
         }
         // Only an account the wallet that signs holds is one to act as: what the wallet names is checked against lez_core's.
-        modules().lez_core.list_accountsAsyncResult(
-            [this, seq, role, network, receipt](logos::AsyncResult<QVariantList> reply) {
-                if (seq != m_selectSeq) return;
-                const QString ref = receipt.accounts.at(0).toObject().value(QStringLiteral("ref")).toString();
-                QString why;
-                const QString account = zxmrselect::accountOfCaip10(network, ref, &why);
-                if (!reply.ok()) {
-                    setAccountSelectJson(compact(zxmrselect::failed(role, QStringLiteral("The LEZ wallet's accounts could not be read (%1), so zXMR cannot check the account it named.")
-                                                                              .arg(QString::fromStdString(reply.error.code)))));
-                } else if (!zxmrselect::holds(reply.value, account)) {
-                    setAccountSelectJson(compact(zxmrselect::failed(role, QStringLiteral("The LEZ wallet named an account that zXMR's wallet does not hold as a public account, so it cannot act as it. Select again."))));
-                } else {
-                    m_selectOffered = receipt.accounts;
-                    m_selectNote = receipt.note;
-                    setAccountSelectJson(compact(zxmrselect::picked(role, network, receipt.accounts, ref, m_selectVia, m_selectNote)));
-                }
-            },
-            Timeout(kLezProbeMs));
+        checkNamed(seq, role, network, receipt);
     });
+}
+
+// The account the wallet named is one lez_core holds as a public account. When lez_core does not answer, the read is
+// kept (`m_selectRetry`) so "Check again" makes only it again, with the wallet's receipt.
+void ZxmrUiBackend::checkNamed(quint64 seq, const QString &role, const QString &network, const zxmrselect::Receipt &receipt)
+{
+    modules().lez_core.list_accountsAsyncResult(
+        [this, seq, role, network, receipt](logos::AsyncResult<QVariantList> reply) {
+            if (seq != m_selectSeq) return;
+            const QString ref = receipt.accounts.at(0).toObject().value(QStringLiteral("ref")).toString();
+            QString why;
+            const QString account = zxmrselect::accountOfCaip10(network, ref, &why);
+            if (!reply.ok()) {
+                publishFailed(zxmrselect::unreadAccounts(role, QString::fromStdString(reply.error.code)),
+                              [this, seq, role, network, receipt] { checkNamed(seq, role, network, receipt); });
+            } else if (!zxmrselect::holds(reply.value, account)) {
+                m_selectRetry = nullptr;
+                m_selectRetrying = false;
+                setAccountSelectJson(compact(zxmrselect::failed(role, QStringLiteral("The LEZ wallet named an account that zXMR's wallet does not hold as a public account, so it cannot act as it. Select again."))));
+            } else {
+                m_selectRetry = nullptr;
+                m_selectRetrying = false;
+                m_selectOffered = receipt.accounts;
+                m_selectNote = receipt.note;
+                setAccountSelectJson(compact(zxmrselect::picked(role, network, receipt.accounts, ref, m_selectVia, m_selectNote)));
+            }
+        },
+        Timeout(kLezProbeMs));
+}
+
+// A read that failed and can be made again: published as it is, with the read kept for `retryAccountSelect`.
+void ZxmrUiBackend::publishFailed(const QJsonObject &failed, std::function<void()> retry)
+{
+    m_selectFailed = failed;
+    m_selectRetry = std::move(retry);
+    m_selectRetrying = false;
+    setAccountSelectJson(compact(failed));
+}
+
+// "Check again" on a read that failed: only that read is made again, in place. The failed state stays as it is,
+// marked `retrying`, so the dialog keeps its size and its words until the answer comes.
+void ZxmrUiBackend::retryAccountSelect()
+{
+    if (m_selectRole.isEmpty() || !m_selectRetry || m_selectRetrying) return;
+    m_selectRetrying = true;
+    setAccountSelectJson(compact(zxmrselect::retrying(m_selectFailed)));
+    const std::function<void()> again = m_selectRetry;
+    again();
 }
 
 // No wallet app provides the intent, or it could not serve it: the same answer from lez_core's accounts, listed for the
@@ -462,17 +495,23 @@ void ZxmrUiBackend::listAccounts(quint64 seq, const QString &role, const QString
 {
     m_selectVia = QStringLiteral("zxmr");
     const QString note = m_selectNote;
-    setAccountSelectJson(compact(zxmrselect::asking(role, network, m_selectVia, note)));
+    // Read again in place (`retryAccountSelect`): what the dialog shows stays until the answer.
+    if (!m_selectRetrying) setAccountSelectJson(compact(zxmrselect::asking(role, network, m_selectVia, note)));
     modules().lez_core.list_accountsAsyncResult(
         [this, seq, role, network, note](logos::AsyncResult<QVariantList> reply) {
             // A newer selection, or one cancelled, makes this answer stale.
             if (seq != m_selectSeq) return;
             const auto publish = [this, seq, role, network, note, ok = reply.ok(), code = QString::fromStdString(reply.error.code)](QVariantList rows) {
                 if (seq != m_selectSeq) return;
-                const QJsonObject out = zxmrselect::choosing(role, network, ok ? rows : QVariantList(), !ok,
-                                                             ok ? QString() : QStringLiteral("The LEZ wallet's accounts could not be read (%1).").arg(code), note);
+                const QJsonObject out = zxmrselect::choosing(role, network, ok ? rows : QVariantList(), !ok, QString(), note, code);
                 m_selectOffered = out.value(QStringLiteral("accounts")).toArray();
-                setAccountSelectJson(compact(out));
+                if (out.value(QStringLiteral("state")).toString() == QLatin1String("failed")) {
+                    publishFailed(out, [this, seq, role, network] { listAccounts(seq, role, network); });
+                } else {
+                    m_selectRetry = nullptr;
+                    m_selectRetrying = false;
+                    setAccountSelectJson(compact(out));
+                }
             };
             if (reply.ok()) nameAccounts(reply.value, publish);
             else publish({});
@@ -527,6 +566,8 @@ void ZxmrUiBackend::cancelAccountSelect()
 {
     ++m_selectSeq;
     m_selectOffered = QJsonArray();
+    m_selectRetry = nullptr;
+    m_selectRetrying = false;
     if (m_selectRole.isEmpty()) return;
     setAccountSelectJson(compact(zxmrselect::cancelled(m_selectRole)));
     m_selectRole.clear();

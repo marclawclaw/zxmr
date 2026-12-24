@@ -342,7 +342,9 @@ Item {
                 Layout.fillWidth: true
                 visible: root.pick !== null && root.pick.state === "failed"
                 severity: LogosNotice.Info
-                title: qsTr("No account to choose from")
+                // What failed, as the backend says (src/select_logic.h `failed`): the wallet not answering is
+                // its own title, "No account to choose from" is only for a wallet with none.
+                title: root.pick && root.pick.title ? root.pick.title : qsTr("The account could not be selected")
                 message: root.pick ? (root.pick.error || "") : ""
             }
             Repeater {
@@ -409,11 +411,19 @@ Item {
                 visible: root.pick !== null && root.pick.state === "failed"
                 onClicked: root.client.openLezWallet()
             },
+            // Reads again only what failed, in place: the notice and the dialog stay as they are meanwhile.
             LogosButton {
+                id: again
                 objectName: "selectAgain"
-                text: qsTr("Check again")
+                readonly property bool reading: root.pick !== null && root.pick.retrying === true
+                text: reading ? qsTr("Checking…") : qsTr("Check again")
                 visible: root.pick !== null && root.pick.state === "failed"
-                onClicked: root.client.selectAccount(root.role)
+                enabled: !reading
+                // As wide for either label, so the buttons beside it do not move.
+                implicitWidth: Math.max(Theme.controls.button.minWidth, Math.max(again.measureIdle.advanceWidth, again.measureBusy.advanceWidth) + leftPadding + rightPadding)
+                readonly property TextMetrics measureIdle: TextMetrics { font: again.font; text: qsTr("Check again") }
+                readonly property TextMetrics measureBusy: TextMetrics { font: again.font; text: qsTr("Checking…") }
+                onClicked: root.client.retrySelect()
             },
             LogosButton {
                 objectName: "changeAnyway"

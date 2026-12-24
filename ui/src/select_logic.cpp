@@ -281,23 +281,54 @@ QJsonObject asking(const QString &role, const QString &network, const QString &v
                        {QStringLiteral("error"), QString()}};
 }
 
+QString titleOf(const QString &kind)
+{
+    if (kind == QLatin1String("timeout")) return QObject::tr("The LEZ wallet didn't answer");
+    if (kind == QLatin1String("unread")) return QObject::tr("The LEZ wallet's accounts could not be read");
+    if (kind == QLatin1String("empty")) return QObject::tr("No account to choose from");
+    return QObject::tr("The account could not be selected");
+}
+
+static QString readKind(const QString &code)
+{
+    return code == QLatin1String("timeout") ? QStringLiteral("timeout") : QStringLiteral("unread");
+}
+
+static QString readError(const QString &code)
+{
+    if (code == QLatin1String("timeout")) return QObject::tr("It may be busy with a transaction. Check again in a moment.");
+    if (code.isEmpty()) return QObject::tr("Check again in a moment.");
+    return QObject::tr("Error: %1. Check again in a moment.").arg(code);
+}
+
 QJsonObject choosing(const QString &role, const QString &network, const QVariantList &rows, bool readFailed, const QString &error,
-                     const QString &note)
+                     const QString &note, const QString &code)
 {
     QJsonObject out{{QStringLiteral("role"), role}, {QStringLiteral("via"), QStringLiteral("zxmr")}, {QStringLiteral("note"), note},
                     {QStringLiteral("request"), request(network)}};
     // The fallback's own answer is read as a wallet's receipt is.
     const QJsonObject a = answer(network, rows);
     out.insert(QStringLiteral("accounts"), readReceipt(network, a, false, false).accounts);
+    // A failed read is read again in place (`retry`): the failure's `kind` and `title` say which it was.
     if (readFailed) {
+        const QString kind = readKind(code);
         out.insert(QStringLiteral("state"), QStringLiteral("failed"));
-        out.insert(QStringLiteral("error"), error.isEmpty() ? QStringLiteral("The LEZ wallet's accounts could not be read.") : error);
+        out.insert(QStringLiteral("kind"), kind);
+        out.insert(QStringLiteral("title"), titleOf(kind));
+        out.insert(QStringLiteral("retry"), true);
+        out.insert(QStringLiteral("error"), error.isEmpty() ? readError(code) : error);
     } else if (rows.isEmpty()) {
         // lez_core answers an empty list while no wallet is unlocked.
         out.insert(QStringLiteral("state"), QStringLiteral("failed"));
+        out.insert(QStringLiteral("kind"), QStringLiteral("empty"));
+        out.insert(QStringLiteral("title"), titleOf(QStringLiteral("empty")));
+        out.insert(QStringLiteral("retry"), true);
         out.insert(QStringLiteral("error"), QStringLiteral("The LEZ wallet is locked or has no account: unlock it in the LEZ App, then select again."));
     } else if (out.value(QStringLiteral("accounts")).toArray().isEmpty()) {
         out.insert(QStringLiteral("state"), QStringLiteral("failed"));
+        out.insert(QStringLiteral("kind"), QStringLiteral("empty"));
+        out.insert(QStringLiteral("title"), titleOf(QStringLiteral("empty")));
+        out.insert(QStringLiteral("retry"), true);
         out.insert(QStringLiteral("error"), QStringLiteral("The LEZ wallet has no public account: make one in the LEZ App, then select again."));
     } else {
         out.insert(QStringLiteral("state"), QStringLiteral("choosing"));
@@ -344,19 +375,34 @@ QJsonObject refused(const QString &role, const QString &error)
 {
     if (error == QLatin1String("cancelled")) return cancelled(role);
     QString words;
+    const QString kind = error == QLatin1String("timeout") ? QStringLiteral("timeout") : QStringLiteral("refused");
     if (error == QLatin1String("timeout"))
-        words = QObject::tr("The LEZ wallet did not answer in time. Select the account again.");
+        words = QObject::tr("It may be busy with a transaction. Select the account again in a moment.");
     else if (error == QLatin1String("bad_request"))
         words = QObject::tr("The LEZ wallet refused the request (bad_request): it does not serve this chain, or does not take the request. Nothing was chosen.");
     else
         words = QObject::tr("The LEZ wallet could not offer an account (%1). Select the account again.").arg(error.isEmpty() ? QStringLiteral("failed") : error);
-    return failed(role, words);
+    return failed(role, words, kind);
 }
 
-QJsonObject failed(const QString &role, const QString &error)
+QJsonObject failed(const QString &role, const QString &error, const QString &kind, bool retry)
 {
     return QJsonObject{{QStringLiteral("role"), role}, {QStringLiteral("via"), QStringLiteral("wallet")}, {QStringLiteral("state"), QStringLiteral("failed")},
+                       {QStringLiteral("kind"), kind}, {QStringLiteral("title"), titleOf(kind)}, {QStringLiteral("retry"), retry},
                        {QStringLiteral("error"), error}};
+}
+
+QJsonObject unreadAccounts(const QString &role, const QString &code)
+{
+    const QString kind = readKind(code);
+    return failed(role, readError(code), kind, true);
+}
+
+QJsonObject retrying(const QJsonObject &failedState)
+{
+    QJsonObject out = failedState;
+    out.insert(QStringLiteral("retrying"), true);
+    return out;
 }
 
 }  // namespace zxmrselect

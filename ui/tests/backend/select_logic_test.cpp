@@ -137,6 +137,50 @@ private slots:
         QCOMPARE(ok.value(QStringLiteral("request")).toObject(), request(QStringLiteral("regtest")));
     }
 
+    // A read that failed is said as what it was: no answer is a timeout, never "No account to choose from", which is only
+    // for a wallet with nothing to offer. A read failure can be read again in place.
+    void a_failed_read_is_titled_by_what_failed() {
+        const QString role = QStringLiteral("curator"), net = QStringLiteral("regtest");
+        const QJsonObject slow = choosing(role, net, {}, true, QString(), QString(), QStringLiteral("timeout"));
+        QCOMPARE(slow.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
+        QCOMPARE(slow.value(QStringLiteral("kind")).toString(), QStringLiteral("timeout"));
+        QCOMPARE(slow.value(QStringLiteral("title")).toString(), QStringLiteral("The LEZ wallet didn't answer"));
+        QCOMPARE(slow.value(QStringLiteral("error")).toString(), QStringLiteral("It may be busy with a transaction. Check again in a moment."));
+        QCOMPARE(slow.value(QStringLiteral("retry")).toBool(), true);
+        const QJsonObject other = choosing(role, net, {}, true, QString(), QString(), QStringLiteral("internal"));
+        QCOMPARE(other.value(QStringLiteral("kind")).toString(), QStringLiteral("unread"));
+        QCOMPARE(other.value(QStringLiteral("title")).toString(), QStringLiteral("The LEZ wallet's accounts could not be read"));
+        QVERIFY(other.value(QStringLiteral("error")).toString().contains(QStringLiteral("internal")));
+        QCOMPARE(other.value(QStringLiteral("retry")).toBool(), true);
+        // The wallet was read and has nothing to offer: that is "no account to choose from".
+        for (const QJsonObject &none : {choosing(role, net, {}, false, QString()), choosing(role, net, {row(kA, false)}, false, QString())}) {
+            QCOMPARE(none.value(QStringLiteral("kind")).toString(), QStringLiteral("empty"));
+            QCOMPARE(none.value(QStringLiteral("title")).toString(), QStringLiteral("No account to choose from"));
+        }
+        // No title but the empty wallet's says "No account to choose from".
+        for (const QString &kind : {QStringLiteral("timeout"), QStringLiteral("unread"), QStringLiteral("refused")})
+            QVERIFY(titleOf(kind) != titleOf(QStringLiteral("empty")));
+        // The wallet's own answer: a timeout is one, and is read again by asking again, not in place.
+        const QJsonObject asked = refused(role, QStringLiteral("timeout"));
+        QCOMPARE(asked.value(QStringLiteral("kind")).toString(), QStringLiteral("timeout"));
+        QCOMPARE(asked.value(QStringLiteral("retry")).toBool(), false);
+        QCOMPARE(refused(role, QStringLiteral("failed")).value(QStringLiteral("kind")).toString(), QStringLiteral("refused"));
+        // The account it named could not be checked, as lez_core did not answer.
+        const QJsonObject unchecked = unreadAccounts(role, QStringLiteral("timeout"));
+        QCOMPARE(unchecked.value(QStringLiteral("kind")).toString(), QStringLiteral("timeout"));
+        QCOMPARE(unchecked.value(QStringLiteral("retry")).toBool(), true);
+        QCOMPARE(unchecked.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
+    }
+
+    // "Check again" keeps what the dialog shows and says only that it is reading.
+    void reading_again_keeps_the_failure_in_place() {
+        const QJsonObject slow = choosing(QStringLiteral("user"), kNet, {}, true, QString(), QString(), QStringLiteral("timeout"));
+        const QJsonObject again = retrying(slow);
+        QCOMPARE(again.value(QStringLiteral("retrying")).toBool(), true);
+        for (const QString &k : slow.keys()) QCOMPARE(again.value(k), slow.value(k));
+        QVERIFY(!slow.contains(QStringLiteral("retrying")));
+    }
+
     void only_an_offered_account_can_be_picked() {
         const QJsonArray offered = answer(QStringLiteral("regtest"), {row(kA, true)}).value(QStringLiteral("accounts")).toArray();
         const QString ref = offered.at(0).toObject().value(QStringLiteral("ref")).toString();

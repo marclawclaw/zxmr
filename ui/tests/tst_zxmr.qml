@@ -1892,6 +1892,94 @@ Item {
             tryVerify(() => !bar.dialog.visible, 2000)
         }
 
+        // The LEZ wallet did not answer in time: the dialog says that (the backend's kind and title), and never "No account to
+        // choose from", which is only for a wallet with none.
+        function test_selecting_a_wallet_that_did_not_answer_is_titled_by_the_timeout() {
+            const view = loaded(top.loadFixture())
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened, 2000)
+            view.client.backend.accountSelectJson = JSON.stringify({ role: "curator", state: "failed", via: "zxmr", kind: "timeout", retry: true,
+                title: "The LEZ wallet didn't answer", error: "It may be busy with a transaction. Check again in a moment.", accounts: [] })
+            const notice = inOverlay("selectFailed")
+            tryVerify(() => notice.visible, 2000)
+            compare(notice.title, "The LEZ wallet didn't answer")
+            compare(notice.message, "It may be busy with a transaction. Check again in a moment.")
+            verify(notice.title !== "No account to choose from")
+            // A wallet that was read and has no account is the one that says it.
+            view.client.backend.accountSelectJson = JSON.stringify({ role: "curator", state: "failed", via: "zxmr", kind: "empty", retry: true,
+                title: "No account to choose from", error: "The LEZ wallet has no public account: make one in the LEZ App, then select again.", accounts: [] })
+            tryCompare(notice, "title", "No account to choose from")
+            // A failure with no title of its own is not taken for that either.
+            view.client.backend.accountSelectJson = JSON.stringify({ role: "curator", state: "failed", via: "wallet", error: "The wallet named no account." })
+            tryVerify(() => notice.title !== "No account to choose from")
+        }
+
+        // "Check again" reads only what failed, in place: the dialog stays open on the same step, keeps its size and its
+        // words while it reads, and the accounts appear right there. The flow is not started again.
+        function test_check_again_reads_the_failed_read_in_place() {
+            const f = top.loadFixture()
+            f.walletApp.accountSelectOwn = { state: "failed", via: "zxmr", kind: "timeout", retry: true, title: "The LEZ wallet didn't answer",
+                error: "It may be busy with a transaction. Check again in a moment.", accounts: [] }
+            const view = loaded(f)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened, 2000)
+            const notice = inOverlay("selectFailed")
+            tryVerify(() => notice.visible && notice.title === "The LEZ wallet didn't answer", 2000)
+            const again = inOverlay("selectAgain")
+            compare(again.text, "Check again")
+            compare(again.enabled, true)
+            const height = bar.dialog.height, width = bar.dialog.width, buttonWidth = again.width
+            calls.length = 0
+            again.clicked()
+            // Only the read is made again: no new selection, the dialog is as it was, and says that it reads.
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.retryAccountSelect"), 2000)
+            verify(!calls.some(c => c.m === "zxmr_ui.selectAccount"))
+            tryCompare(again, "text", "Checking…")
+            compare(again.enabled, false)
+            verify(notice.visible)
+            compare(notice.title, "The LEZ wallet didn't answer")
+            verify(!inOverlay("selectAsking").visible)
+            compare(bar.dialog.opened, true)
+            compare(view.client.selectingRole, "curator")
+            compare(bar.dialog.height, height)
+            compare(bar.dialog.width, width)
+            compare(again.width, buttonWidth)
+            // The read answers: the accounts are listed in the same dialog.
+            view.client.backend.accountSelectJson = JSON.stringify(Object.assign(JSON.parse(offered("curator")), { via: "zxmr" }))
+            tryVerify(() => bar.dialog.list.count === 2, 2000)
+            verify(!notice.visible)
+            compare(bar.dialog.opened, true)
+            compare(view.client.selectingRole, "curator")
+            verify(!calls.some(c => c.m === "zxmr_ui.selectAccount"))
+            verify(!calls.some(c => c.m === "account_change" || c.m === "choose_account"))
+            // Nothing is preselected.
+            compare(view.client.roleChange, null)
+        }
+
+        // A failure that is not a read to make again (the wallet's own answer) asks again from the start, as before.
+        function test_check_again_after_the_wallets_own_refusal_asks_again() {
+            const view = loaded(top.loadFixture())
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened, 2000)
+            view.client.backend.accountSelectJson = JSON.stringify({ role: "curator", state: "failed", via: "wallet", kind: "timeout", retry: false,
+                title: "The LEZ wallet didn't answer", error: "It may be busy with a transaction. Select the account again in a moment." })
+            tryVerify(() => inOverlay("selectFailed").visible, 2000)
+            calls.length = 0
+            inOverlay("selectAgain").clicked()
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.selectAccount"), 2000)
+            verify(!calls.some(c => c.m === "zxmr_ui.retryAccountSelect"))
+        }
+
         // Settings holds what every role shares: no account, and saving keeps the one chosen.
         function test_settings_has_no_account_and_keeps_it() {
             const view = loaded(top.loadFixture(), 1280)

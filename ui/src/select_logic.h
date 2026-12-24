@@ -115,8 +115,10 @@ QString accountOfCaip10(const QString &network, const QString &ref, QString *err
 // module stores with the role's choice) and `via` says who offered it.
 QJsonObject asking(const QString &role, const QString &network, const QString &via = QStringLiteral("wallet"),
                    const QString &note = QString());
+// `readFailed`: lez_core's answer was an error with this `code` ("timeout": it did not answer, `kind` "timeout"; any other:
+// `kind` "unread"); `error` then is the words, else the module's own for the code.
 QJsonObject choosing(const QString &role, const QString &network, const QVariantList &rows, bool readFailed, const QString &error,
-                     const QString &note = QString());
+                     const QString &note = QString(), const QString &code = QString());
 // The person picked `ref` out of what was offered (`offered`: the `accounts` array). `via` and `note` as above.
 QJsonObject picked(const QString &role, const QString &network, const QJsonArray &offered, const QString &ref,
                    const QString &via = QStringLiteral("zxmr"), const QString &note = QString());
@@ -125,6 +127,19 @@ QJsonObject cancelled(const QString &role);
 // The wallet's answer was an error: the person's `cancelled` is a cancelled selection; anything else failed, in words.
 QJsonObject refused(const QString &role, const QString &error);
 // The receipt was refused, or named an account the wallet does not hold: failed, in words.
-QJsonObject failed(const QString &role, const QString &error);
+//   failed: { role, via, state: "failed", kind, title, error, retry }
+// `kind` says what failed and `title` is its headline: "timeout" (the LEZ wallet did not answer), "unread" (its accounts could
+// not be read, any other error), "empty" (it was read: no account to choose from), else "refused" (the wallet's answer or
+// the account it named is not usable). `error` is the one short line under it. `retry`: the read that failed can be
+// read again in place (retryAccountSelect), without asking the wallet again.
+QJsonObject failed(const QString &role, const QString &error, const QString &kind = QStringLiteral("refused"), bool retry = false);
+// lez_core's accounts could not be read (`code`: its error code, "timeout" for no answer) while checking the account the
+// wallet named: failed, in place to be read again.
+QJsonObject unreadAccounts(const QString &role, const QString &code);
+// The failed state while its read is made again: the same words and `kind`, and `retrying` true, so the view keeps
+// what it shows and says only that it is reading.
+QJsonObject retrying(const QJsonObject &failedState);
+// The headline of a failure's `kind`.
+QString titleOf(const QString &kind);
 
 }  // namespace zxmrselect

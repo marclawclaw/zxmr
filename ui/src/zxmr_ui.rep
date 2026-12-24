@@ -28,7 +28,8 @@ class ZxmrUi
     // monero.accounts.manage's answer: { state: "asking" | "ok" | "failed", error }.
     PROP(QString manageJson="" READONLY)
     // Selecting a LEZ account for a role (selectAccount): { role, state: "asking" | "choosing" | "ok" |
-    // "cancelled" | "failed", request, accounts, account, ref, error }. The request and the answer are
+    // "cancelled" | "failed", request, accounts, account, ref, error }; a failed one also has kind ("timeout" | "unread" |
+    // "empty" | "refused"), title, retry and, while it is read again, retrying. The request and the answer are
     // the draft LIP's `lez.accounts.select` (src/select_logic.h): request { schema: "lez.accounts.v1",
     // chain, kinds: ["public"], count: "one" }, accounts [{ ref (CAIP-10), kind, label }]. `choosing`:
     // the wallet's public accounts are listed, waiting on the person; `ok`: `account` (64 hex digits)
@@ -114,6 +115,9 @@ class ZxmrUi
     SLOT(void selectAccount(QString role, QString network))
     // The person picked `ref`, one of those listed; answers ok with its account, or failed.
     SLOT(void pickAccount(QString ref))
+    // A selection that failed on a read lez_core did not answer (`retry` in accountSelectJson): read only that again, in
+    // place. accountSelectJson stays the failed state with `retrying: true` until the answer.
+    SLOT(void retryAccountSelect())
     // Forget a selection (cancelled).
     SLOT(void cancelAccountSelect())
     // monero.accounts.manage: the wallet app, to open a wallet or grant or revoke automation.

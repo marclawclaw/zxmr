@@ -343,6 +343,16 @@ QtObject {
         }
         function pickAccount(ref) { client.calling("zxmr_ui.pickAccount", [ref]) }
         function cancelAccountSelect() { client.calling("zxmr_ui.cancelAccountSelect", []); accountSelectJson = "" }
+        // Only the read that failed is made again: its failure stays, marked `retrying`, until the answer
+        // (`walletApp.accountSelectRetry`, as selectAccount's); with none the test sets accountSelectJson itself.
+        function retryAccountSelect() {
+            client.calling("zxmr_ui.retryAccountSelect", [])
+            if (accountSelectJson === "") return
+            const wa = (client.fixtureMode && client.fixture.walletApp) || {}
+            const again = Object.assign(JSON.parse(accountSelectJson), { retrying: true })
+            accountSelectJson = JSON.stringify(again)
+            if (wa.accountSelectRetry) Qt.callLater(() => { if (accountSelectJson !== "") accountSelectJson = JSON.stringify(Object.assign({ role: again.role }, wa.accountSelectRetry)) })
+        }
         // What the backend answers to describeSetup: tests/fixtures/setup_states.json, found by the facts.
         property string setupJson: ""
         function describeSetup(role, factsJson) {
@@ -1902,6 +1912,13 @@ QtObject {
         if (backend && backendReady) backend.selectAccount(role, config.network || "")
         else roleChangeError = bridged ? qsTr("The app is not connected to your node yet: try again in a moment.")
                                        : qsTr("This view is not running in Basecamp: there is no wallet to ask.")
+    }
+    // "Check again" in the dialog: a read that failed (`retry`) is read again in place, the dialog as it is; any other
+    // failure asks again from the start.
+    function retrySelect() {
+        if (selectingRole === "") return
+        if (accountSelect && accountSelect.retry === true && backend && backendReady) backend.retryAccountSelect()
+        else selectAccount(selectingRole)
     }
     // The person picked one of the accounts listed (`ref`); what it would do is asked next.
     function pickAccount(ref) {

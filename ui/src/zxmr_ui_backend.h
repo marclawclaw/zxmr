@@ -10,6 +10,7 @@
 #include <QTimer>
 
 #include "read_logic.h"
+#include "select_logic.h"
 #include "rep_zxmr_ui_source.h"
 #include "vault_logic.h"
 #include "logos_module_context.h"
@@ -36,6 +37,7 @@ public:
     void selectAccount(QString role, QString network) override;
     void pickAccount(QString ref) override;
     void cancelAccountSelect() override;
+    void retryAccountSelect() override;
     void manageWallets() override;
     void automateWallet(QString wallet) override;
     void automateReserve(QString address, QString network) override;
@@ -60,6 +62,8 @@ private:
     void listAccounts(quint64 seq, const QString &role, const QString &network);
     // Raise `lez.accounts.select` for `network`, the LEZ network the wallet is on, and take its answer.
     void raiseSelect(quint64 seq, const QString &role, const QString &network);
+    void checkNamed(quint64 seq, const QString &role, const QString &network, const zxmrselect::Receipt &receipt);
+    void publishFailed(const QJsonObject &failed, std::function<void()> retry);
 
     // `answered(callId, payload)`, from the event loop: never from inside the slot or an IPC read.
     void answerLater(const QString &callId, const QString &payload);
@@ -111,6 +115,10 @@ private:
     QString m_selectVia = QStringLiteral("wallet");
     QString m_selectNote;
     quint64 m_selectSeq = 0;
+    // The read that failed (lez_core did not answer), as published, and how to make only it again.
+    QJsonObject m_selectFailed;
+    std::function<void()> m_selectRetry;
+    bool m_selectRetrying = false;
     // Asking for access to the reserve wallet: one request at a time.
     bool m_automating = false;
     void automate(const QString &wallet);
