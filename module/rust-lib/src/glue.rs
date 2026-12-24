@@ -37,6 +37,7 @@ use zxmr_core::monero::Hash;
 use crate::{
     forge::{NodeBlock, RelaySetup},
     headers_store::{self, Source},
+    inclusion::{self, wait_until, Wall, Watch, PACE},
     service::{err, now_ms, ok, reply_value, Backends, Service},
     wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
     Chain, Evidence, Lez, ReceivedOutput, Result, Wallet,
@@ -623,6 +624,9 @@ impl Lez for LezClient {
         message: Vec<u8>,
         actor_programs: Vec<String>,
     ) -> Result<Value> {
+        // The signers' nonces before the send: a higher one says the
+        // transaction is in a block (`inclusion`).
+        let watch = Watch::before(signing(&accounts, &signers), |id| self.account(id))?;
         // The first funded signer pays, with the wallet's default fees. The
         // wallet simulates the transaction first and refuses one that would
         // revert; it answers `{ success, tx_hash, error, … }` once the
@@ -641,17 +645,18 @@ impl Lez for LezClient {
                 LEZ_TIMEOUT,
             )
             .map_err(|e| format!("lez_core: {e}"))?;
-        landed(&r)
+        landed(&r, &watch, |id| self.account(id))
     }
 
     fn transfer(&self, from: &str, to: &str, amount: u128) -> Result<()> {
         // The wallet's own native transfer: it knows `to` may be a new
-        // account of its own and attaches what admits it.
+        // account of its own and attaches what admits it. `from` signs.
+        let watch = Watch::before([from], |id| self.account(id))?;
         let r = modules()
             .lez_core
             .transfer_public_with_timeout(from, to, &hex::encode(amount.to_le_bytes()), "", false, LEZ_TIMEOUT)
             .map_err(|e| format!("lez_core: {e}"))?;
-        landed(&r)?;
+        landed(&r, &watch, |id| self.account(id))?;
         Ok(())
     }
 
@@ -703,7 +708,12 @@ impl Lez for LezClient {
         let sent: Value = serde_json::from_str(&r).map_err(|e| format!("lez_core: bad reply {r:?}: {e}"))?;
         match (sent["success"].as_bool(), sent["tx_hash"].as_str()) {
             (Some(true), Some(hash)) if !hash.is_empty() => {
-                if lez.poll_transaction_status_with_timeout(hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))? {
+                // The wallet waits for each segment and the header inside the
+                // upload; this is a read of the header on LEZ, every `PACE`
+                // from this thread, not a wait that holds `lez_core`.
+                let header_on_lez =
+                    wait_until(&Wall::start(), PACE, LEZ_TIMEOUT, || Ok(!self.account(header)?.is_null()))?;
+                if header_on_lez {
                     Ok(())
                 } else {
                     Err(format!("Sent, but the header's transaction {hash} was not included in a LEZ block in time"))
@@ -742,14 +752,35 @@ impl Lez for LezClient {
     }
 }
 
+/// The accounts of a send that sign it.
+fn signing<'a>(accounts: &'a [String], signers: &'a [bool]) -> impl Iterator<Item = &'a str> {
+    accounts.iter().zip(signers).filter(|(_, signs)| **signs).map(|(a, _)| a.as_str())
+}
+
 /// What `lez_core` answers to a send (`{ success, tx_hash, error, … }`),
 /// once the transaction is in a block and did not fail there, with the
-/// block's id as `block_id` (the states: `jobs::included_text`).
-fn landed(r: &str) -> Result<Value> {
+/// block's id as `block_id` (the states: `jobs::included_text`). `watch`: the
+/// signers' nonces before the send; `read` reads an account.
+///
+/// The block is waited for from here, with short reads every
+/// [`inclusion::PACE`]: `lez_core`'s `poll_transaction_status` holds it, and
+/// everything that asks it something, for the whole wait.
+fn landed(r: &str, watch: &Watch, read: impl FnMut(&str) -> Result<Value>) -> Result<Value> {
     let lez = &modules().lez_core;
     crate::service::judge(
         r,
-        |hash| lez.poll_transaction_status_with_timeout(hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}")),
+        |hash| {
+            inclusion::included(
+                watch,
+                hash,
+                read,
+                |hash| {
+                    lez.poll_transaction_status_with_timeout(hash, LEZ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))
+                },
+                &Wall::start(),
+                LEZ_TIMEOUT,
+            )
+        },
         |hash| lez.get_transaction_with_timeout(hash, LEZ_READ_TIMEOUT).map_err(|e| format!("lez_core: {e}")),
     )
 }

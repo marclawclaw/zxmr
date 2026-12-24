@@ -393,12 +393,15 @@ maps the contract onto them):
   longer: they are jobs.
 
 Where the rule stops, and why it is not worked around: `lez_core` is itself a
-`single` module (one call at a time), and its wallet mutex is held while a
-transaction is sent and waited for. So a read of LEZ made while a send is in
-flight waits for that one transaction (at most one: jobs send in turn, and
-this module's reads queue behind it, not behind the jobs waiting), and during a
-program upload it waits for the whole upload, which is why a read fails at once
-with `lez_busy` then. The wallet modules likewise serve one call at a time. A
+`single` module (one call at a time). A send holds it for the time the wallet
+needs to simulate and send the transaction, a few seconds, and this module does
+not hold it longer: it does not call `poll_transaction_status`, which holds
+`lez_core`'s wallet for the whole wait for the block (15 s to 5 min), but reads
+the signers' nonces, a short call every 2 s from its own thread, and a nonce
+above what it was before the send says the transaction is in a block
+(`rust-lib/src/inclusion.rs`). During a program upload `lez_core` serves nothing
+else for the whole upload, which is why a read fails at once with `lez_busy`
+then (the upload is one call of `lez_core`'s). The wallet modules likewise serve one call at a time. A
 read that needs them waits on its own thread; what does not (`get_config`,
 `job_status`, the `curate_*` and `headers_*` calls on what the module already
 holds, `wallet_support`, `encode`) answers at once. `rust-lib/src/service.rs`'s
