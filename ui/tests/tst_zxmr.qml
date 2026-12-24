@@ -4350,12 +4350,17 @@ Item {
             const view = stakesView(f)
             const field = findChild(view, "bondBalanceField")
             compare(field.value, "20 LGO")
-            const was = view.client.standing
             const reads = []
             view.client.calling.connect((m, a) => reads.push(m))
             view.client.fixture.modules.lez_core.get_balance.answers[account] = { error: "lez_core: timed out" }
             view.client.fixture.modules.monero_attestation_module.relayer = { error: "timed out" }
-            tryVerify(() => reads.filter(m => m === "lez_core.get_balance").length >= 3, 3000)
+            const balanceReads = () => reads.filter(m => m === "lez_core.get_balance").length
+            // A read already under way when the answers turned to errors may still land:
+            // take the stake after one failing read, then check further ones keep it.
+            tryVerify(() => balanceReads() >= 1, 3000)
+            const was = view.client.standing
+            verify(was !== null, "a failed read did not clear the stake")
+            tryVerify(() => balanceReads() >= 4, 3000)
             compare(field.value, "20 LGO")
             compare(view.client.accountBalance, "20000000000")
             compare(view.client.standing, was)
