@@ -1931,6 +1931,7 @@
       "answer": {
         "action": "",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "Automatic pushing is on. What it is doing has not been read yet.",
         "tone": "wait"
       },
@@ -1947,6 +1948,7 @@
       "answer": {
         "action": "",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "Automatic pushing is on. What it is doing has not been read yet.",
         "tone": "wait"
       },
@@ -2046,6 +2048,7 @@
       "answer": {
         "action": "",
         "blocked": "Your node is catching up on its own: Cancel that, or switch automatic pushing off, to push by hand.",
+        "finalize": null,
         "line": "Catching up on its own: the attestation lacked more than a batch. 1,524 still to push. Progress and time left are below.",
         "tone": "info"
       },
@@ -2073,6 +2076,7 @@
       "answer": {
         "action": "wallet",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "Your LEZ wallet is closed, so your node cannot sign. Unlock it in the LEZ App; your node goes on by itself.",
         "tone": "wait"
       },
@@ -2100,6 +2104,7 @@
       "answer": {
         "action": "settings",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "Your node cannot reach the Monero node, so it pushes nothing. Check the Monero node in Settings; it goes on by itself when the node answers.",
         "tone": "wait"
       },
@@ -2127,6 +2132,7 @@
       "answer": {
         "action": "account",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "No account to push as: select one at the top of this page.",
         "tone": "wait"
       },
@@ -2154,6 +2160,7 @@
       "answer": {
         "action": "settings",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "The attestation program failed its check, so nothing is pushed to it. Check the attestation program in Settings.",
         "tone": "bad"
       },
@@ -2181,6 +2188,7 @@
       "answer": {
         "action": "",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "A push you started is running. Automatic pushing goes on from the tip when it has ended.",
         "tone": "info"
       },
@@ -2208,6 +2216,7 @@
       "answer": {
         "action": "",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "Level with Monero: your node pushes each new header as it is mined.",
         "tone": "ok"
       },
@@ -2235,6 +2244,7 @@
       "answer": {
         "action": "stakes",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "Waiting for your stake: your node pushes nothing until the account is staked. It starts by itself once it is.",
         "tone": "wait"
       },
@@ -2262,6 +2272,7 @@
       "answer": {
         "action": "",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "Your node pushes the next headers, a batch at a time. 12 still to go.",
         "tone": "info"
       },
@@ -2289,6 +2300,7 @@
       "answer": {
         "action": "",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "The last try failed: LEZ (lez_core) did not answer. Trying again in 42 s. 2 failures in a row: the pause grows, up to 5 min.",
         "tone": "bad"
       },
@@ -2316,6 +2328,7 @@
       "answer": {
         "action": "",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "Starting: your node is looking at where the attestation stands.",
         "tone": "wait"
       },
@@ -2343,6 +2356,7 @@
       "answer": {
         "action": "stakes",
         "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
         "line": "Waiting for your stake: your node pushes nothing until the account is staked. It starts by itself once it is.",
         "tone": "wait"
       },
@@ -2362,6 +2376,169 @@
           },
           "enabled": true,
           "fraud": false,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": {
+          "details": [
+            {
+              "label": "Error",
+              "value": "wallet FFI error 26"
+            },
+            {
+              "label": "Passes failed in a row",
+              "value": "41"
+            },
+            {
+              "label": "First failed",
+              "value": "12 Dec 2026, 08:00 UTC"
+            },
+            {
+              "label": "Headers waiting to be finalized",
+              "value": "182"
+            },
+            {
+              "label": "Sent in the next try",
+              "value": "1"
+            }
+          ],
+          "line": "Headers are not being finalized (the LEZ wallet refused it: the transaction would fail). Retrying."
+        },
+        "line": "Level with Monero: your node pushes each new header as it is mined.",
+        "tone": "ok"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "finalize": {
+              "batch": 1,
+              "error": "wallet FFI error 26",
+              "failures": 41,
+              "since": 1797062400000,
+              "waiting": 182
+            },
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "level",
+            "why": null
+          },
+          "enabled": true,
+          "fraud": true,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": {
+          "details": [
+            {
+              "label": "Error",
+              "value": "wallet FFI error 26"
+            },
+            {
+              "label": "Passes failed in a row",
+              "value": "3"
+            },
+            {
+              "label": "First failed",
+              "value": "12 Dec 2026, 08:00 UTC"
+            },
+            {
+              "label": "Headers waiting to be finalized",
+              "value": "5"
+            },
+            {
+              "label": "Sent in the next try",
+              "value": "1"
+            }
+          ],
+          "line": "Headers are not being finalized (the LEZ wallet refused it: the transaction would fail). Retrying."
+        },
+        "line": "Level with Monero: your node pushes each new header as it is mined.",
+        "tone": "ok"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "finalize": {
+              "batch": 1,
+              "error": "wallet FFI error 26",
+              "failures": 3,
+              "since": 1797062400000,
+              "waiting": 5
+            },
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "level",
+            "why": null
+          },
+          "enabled": true,
+          "fraud": true,
+          "stage": "auto"
+        }
+      ]
+    },
+    {
+      "answer": {
+        "button": "",
+        "line": "Included in LEZ: 5 headers, heights 3,412,087–3,412,091. Not final yet: finalizing is failing.",
+        "note": ""
+      },
+      "args": [
+        {
+          "finalizeFailing": true,
+          "fraud": true,
+          "from": 3412087,
+          "stage": "done",
+          "to": 3412092,
+          "windowMs": 3600000
+        }
+      ]
+    },
+    {
+      "answer": {
+        "action": "",
+        "blocked": "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand.",
+        "finalize": null,
+        "line": "Level with Monero: your node pushes each new header as it is mined.",
+        "tone": "ok"
+      },
+      "args": [
+        {
+          "autoRelay": {
+            "at": 1,
+            "behind": null,
+            "enabled": true,
+            "error": null,
+            "failures": 0,
+            "held": false,
+            "nextInMs": null,
+            "reason": null,
+            "state": "level",
+            "why": null
+          },
+          "enabled": true,
+          "fraud": true,
           "stage": "auto"
         }
       ]
@@ -11344,6 +11521,415 @@
           "pushing": true,
           "retry": false,
           "scenario": "",
+          "shown": 20,
+          "suspicious": [
+            {
+              "blockHash": "81b2230eb58f2b2e9f9c19d10e9f1481efe7e9cdc1c73981c6c0d776806b0492",
+              "challengeBond": "5200000000",
+              "challengeClaim": "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6",
+              "challengeable": true,
+              "challengers": [],
+              "claimHash": "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6",
+              "height": 3412088,
+              "kind": "header",
+              "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+              "reason": "invalid_pow",
+              "relayer": "6363636363636363636363636363636363636363636363636363636363636363",
+              "windowEndsAt": 1797072060000
+            },
+            {
+              "blockHash": "5e0a1d0c33b4e8a2f17c9d6b0a4e3f2c1b0a99887766554433221100ffeeddcc",
+              "challengeBond": "5200000000",
+              "challengeClaim": null,
+              "challengeable": false,
+              "challengers": [],
+              "claimHash": "4c7fe9e118f724e090671cf48e37ccfb2a87f8477431b4f07eb4b25d84d7dfcb",
+              "height": 3412089,
+              "kind": "header",
+              "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+              "reason": "not_on_main_chain",
+              "relayer": "6363636363636363636363636363636363636363636363636363636363636363",
+              "windowEndsAt": 1797072240000
+            },
+            {
+              "blockHash": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+              "challengeBond": "5200000000",
+              "challengeClaim": "9a3e5c7b1d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c",
+              "challengeable": true,
+              "challengers": [
+                "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0"
+              ],
+              "claimHash": "9a3e5c7b1d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c",
+              "height": 3412087,
+              "kind": "header",
+              "program": "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2",
+              "reason": "invalid_pow",
+              "relayer": "6666666666666666666666666666666666666666666666666666666666666666",
+              "windowEndsAt": null
+            }
+          ],
+          "tip": {
+            "cumulative_difficulty": "1000000000000000000",
+            "hash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397",
+            "height": 3412086,
+            "prev": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6",
+            "timestamp": 1797069340
+          },
+          "visible": true
+        }
+      ]
+    },
+    {
+      "answer": {
+        "busy": "",
+        "error": null,
+        "lez": "ok",
+        "lezError": null,
+        "lezTop": 3412090,
+        "moneroTop": {
+          "height": 3412090,
+          "timestamp": 1797069567
+        },
+        "more": true,
+        "nodeHeight": 3412091,
+        "reading": false,
+        "rows": [
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "51119b1e0120422142d2cf31ca743b52a2e25502055f234fc3e5dba3a0d7e6b1",
+            "attestedShort": "5111…e6b1",
+            "claim": "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412090,
+            "heightText": "3,412,090",
+            "hint": "Pushed 20 s ago; window over, not finalized yet",
+            "mined": 1797069567000,
+            "minedAtText": "12 Dec 2026, 09:59 UTC",
+            "minedText": "33 s ago",
+            "moneroHash": "51119b1e0120422142d2cf31ca743b52a2e25502055f234fc3e5dba3a0d7e6b1",
+            "moneroShort": "5111…e6b1",
+            "note": "",
+            "ours": true,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+            "relayerHint": "Your account, 3eHkM3mWjutxbc3EQwnVQHyymDgbZfK4EhZRectK11jV",
+            "relayerShort": "you",
+            "relayerText": "pushed by you",
+            "retry": false,
+            "state": "finalizing",
+            "stateText": "Window over, finalizing",
+            "tone": "wait"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "5e0a1d0c33b4e8a2f17c9d6b0a4e3f2c1b0a99887766554433221100ffeeddcc",
+            "attestedShort": "5e0a…ddcc",
+            "claim": "4c7fe9e118f724e090671cf48e37ccfb2a87f8477431b4f07eb4b25d84d7dfcb",
+            "detail": "It is not on Monero's chain.",
+            "extra": "its window ends in 44 min",
+            "fraud": true,
+            "height": 3412089,
+            "heightText": "3,412,089",
+            "hint": "Pushed 1 min ago; final in 44 min unless challenged",
+            "mined": 1797069510000,
+            "minedAtText": "12 Dec 2026, 09:58 UTC",
+            "minedText": "1 min ago",
+            "moneroHash": "5c8daf2988cdf4689bc2f1f2a8fe6e919ee3c60e068450f0b0bf6e44c909da37",
+            "moneroShort": "5c8d…da37",
+            "note": "",
+            "ours": false,
+            "reason": "not_on_main_chain",
+            "reasonText": "It is not on Monero's chain.",
+            "relayer": "6363636363636363636363636363636363636363636363636363636363636363",
+            "relayerHint": "7gyGAp71YXQRoxmFBaHxofQXAipvgHyBKPyxmdSJxyvz",
+            "relayerShort": "7gyGAp…xyvz",
+            "relayerText": "pushed by 7gyGAp…xyvz",
+            "retry": false,
+            "state": "false",
+            "stateText": "False header: challenge it",
+            "tone": "bad"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "81b2230eb58f2b2e9f9c19d10e9f1481efe7e9cdc1c73981c6c0d776806b0492",
+            "attestedShort": "81b2…0492",
+            "claim": "d0975590938948772dec85018bcf2ba21a9615bc0bcbad3bf8d2aa51f8c538b6",
+            "detail": "Its proof of work does not hold.",
+            "extra": "its window ends in 41 min",
+            "fraud": true,
+            "height": 3412088,
+            "heightText": "3,412,088",
+            "hint": "Pushed 1 min ago; final in 41 min unless challenged",
+            "mined": 1797069460000,
+            "minedAtText": "12 Dec 2026, 09:57 UTC",
+            "minedText": "2 min ago",
+            "moneroHash": "291e711fa35b90ad56cd00b5c82a2f8081200b33470b1b8f4db68ebe28b0dd80",
+            "moneroShort": "291e…dd80",
+            "note": "",
+            "ours": false,
+            "reason": "invalid_pow",
+            "reasonText": "Its proof of work does not hold.",
+            "relayer": "6363636363636363636363636363636363636363636363636363636363636363",
+            "relayerHint": "7gyGAp71YXQRoxmFBaHxofQXAipvgHyBKPyxmdSJxyvz",
+            "relayerShort": "7gyGAp…xyvz",
+            "relayerText": "pushed by 7gyGAp…xyvz",
+            "retry": false,
+            "state": "false",
+            "stateText": "False header: challenge it",
+            "tone": "bad"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+            "attestedShort": "0f1e…e1f0",
+            "claim": "9a3e5c7b1d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c",
+            "detail": "Its proof of work does not hold.",
+            "extra": "in dispute",
+            "fraud": true,
+            "height": 3412087,
+            "heightText": "3,412,087",
+            "hint": "Pushed 3 min ago; its window is paused by a dispute",
+            "mined": 1797069400000,
+            "minedAtText": "12 Dec 2026, 09:56 UTC",
+            "minedText": "3 min ago",
+            "moneroHash": "1ac2795d7fb21f7b11e02a43766a12a69a7669bfc220038092dfa4a0995c29ef",
+            "moneroShort": "1ac2…29ef",
+            "note": "",
+            "ours": false,
+            "reason": "invalid_pow",
+            "reasonText": "Its proof of work does not hold.",
+            "relayer": "6666666666666666666666666666666666666666666666666666666666666666",
+            "relayerHint": "7tj9biW3KRJ7EEWmVUGigHiouCTXhV2dzcyvwma7Cyu7",
+            "relayerShort": "7tj9bi…Cyu7",
+            "relayerText": "pushed by 7tj9bi…Cyu7",
+            "retry": false,
+            "state": "false",
+            "stateText": "False header: challenge it",
+            "tone": "bad"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397",
+            "attestedShort": "9738…7397",
+            "claim": "",
+            "detail": "",
+            "extra": "became final 4 min ago",
+            "fraud": true,
+            "height": 3412086,
+            "heightText": "3,412,086",
+            "hint": "Final on LEZ since 4 min ago",
+            "mined": 1797069340000,
+            "minedAtText": "12 Dec 2026, 09:55 UTC",
+            "minedText": "4 min ago",
+            "moneroHash": "97380187a878903ffe722b7bfd8d8ba92457ef77de0216cfe9261c72c2b87397",
+            "moneroShort": "9738…7397",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6",
+            "attestedShort": "1b57…04d6",
+            "claim": "",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412085,
+            "heightText": "3,412,085",
+            "hint": "Final on LEZ; when it became final is not recorded",
+            "mined": 1797069200000,
+            "minedAtText": "12 Dec 2026, 09:53 UTC",
+            "minedText": "6 min ago",
+            "moneroHash": "1b57c6e1f2341ce393abb3d49cbfbb260e4698daf40b586d89ead0ff93e304d6",
+            "moneroShort": "1b57…04d6",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "331d62974678bd779f8b94b3065a9674d06e8fabd2bad10c69b83b04414c193d",
+            "attestedShort": "331d…193d",
+            "claim": "",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412084,
+            "heightText": "3,412,084",
+            "hint": "Final on LEZ; when it became final is not recorded",
+            "mined": 1797069090000,
+            "minedAtText": "12 Dec 2026, 09:51 UTC",
+            "minedText": "8 min ago",
+            "moneroHash": "331d62974678bd779f8b94b3065a9674d06e8fabd2bad10c69b83b04414c193d",
+            "moneroShort": "331d…193d",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "b5bdff6f908a7ae229d715ffe0ade02f8c176654a49b9e5cbe693c09e2a410e2",
+            "attestedShort": "b5bd…10e2",
+            "claim": "",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412083,
+            "heightText": "3,412,083",
+            "hint": "Final on LEZ; when it became final is not recorded",
+            "mined": 1797068950000,
+            "minedAtText": "12 Dec 2026, 09:49 UTC",
+            "minedText": "10 min ago",
+            "moneroHash": "b5bdff6f908a7ae229d715ffe0ade02f8c176654a49b9e5cbe693c09e2a410e2",
+            "moneroShort": "b5bd…10e2",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "22b0cb1c8127b22b6524a698aad50cb9200de29f93c0dabb54e54616915f1d5f",
+            "attestedShort": "22b0…1d5f",
+            "claim": "",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412082,
+            "heightText": "3,412,082",
+            "hint": "Final on LEZ; when it became final is not recorded",
+            "mined": 1797068830000,
+            "minedAtText": "12 Dec 2026, 09:47 UTC",
+            "minedText": "12 min ago",
+            "moneroHash": "22b0cb1c8127b22b6524a698aad50cb9200de29f93c0dabb54e54616915f1d5f",
+            "moneroShort": "22b0…1d5f",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          },
+          {
+            "answerButton": "",
+            "answerKey": "",
+            "answerLine": "",
+            "answerTone": "",
+            "attestedHash": "327cecb75f5b864dc9dacd7f73b24861b14b3f8ea7d81a48c97d96bfee6cb2d6",
+            "attestedShort": "327c…b2d6",
+            "claim": "",
+            "detail": "",
+            "extra": "",
+            "fraud": true,
+            "height": 3412081,
+            "heightText": "3,412,081",
+            "hint": "Final on LEZ; when it became final is not recorded",
+            "mined": 1797068700000,
+            "minedAtText": "12 Dec 2026, 09:45 UTC",
+            "minedText": "15 min ago",
+            "moneroHash": "327cecb75f5b864dc9dacd7f73b24861b14b3f8ea7d81a48c97d96bfee6cb2d6",
+            "moneroShort": "327c…b2d6",
+            "note": "",
+            "ours": false,
+            "reason": "",
+            "reasonText": "",
+            "relayer": "",
+            "relayerHint": "Who relayed a final block is not kept.",
+            "relayerShort": "—",
+            "relayerText": "",
+            "retry": false,
+            "state": "final",
+            "stateText": "Final",
+            "tone": "ok"
+          }
+        ],
+        "top": 3412090,
+        "window": {
+          "from": 3412071,
+          "to": 3412090
+        }
+      },
+      "args": [
+        {
+          "advancedAt": 1797069360000,
+          "follow": "monero",
+          "fraud": true,
+          "now": 1797069600000,
+          "pushing": false,
+          "retry": false,
+          "scenario": "finalizing",
           "shown": 20,
           "suspicious": [
             {

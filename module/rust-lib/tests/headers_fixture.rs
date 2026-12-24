@@ -41,7 +41,8 @@ fn sorted(v: &Value) -> Value {
 /// fixture chain `scenario` says it: "" the chain as it is; "ahead" Monero ten blocks ahead of
 /// the newest header; "short" a chain of nine blocks; "future-times" blocks mined after the
 /// clock (regtest allows it); "lez-failed" an attestation that does not answer; "different" a
-/// final block on LEZ that is not Monero's.
+/// final block on LEZ that is not Monero's; "finalizing" every claim's challenge window over a minute ago,
+/// and the attestation holds no final block for it.
 struct Demo {
     node_height: u64,
     tip: u64,
@@ -85,6 +86,17 @@ impl Demo {
                 for e in &mut lez {
                     if e["height"] == 3_412_082 {
                         e["block"]["hash"] = json!("ab".repeat(32));
+                    }
+                }
+            }
+            "finalizing" => {
+                // Every window that runs ended a minute before the view's clock; nothing was finalized.
+                let ended = env["now"].as_u64().expect("now") - 60_000;
+                for e in &mut lez {
+                    for c in e["claims"].as_array_mut().expect("claims") {
+                        if !c["windowEndsAt"].is_null() {
+                            c["windowEndsAt"] = json!(ended);
+                        }
                     }
                 }
             }

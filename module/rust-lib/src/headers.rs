@@ -163,7 +163,9 @@ fn unreadable_text(error: &str) -> String {
 /// otherwise), for the view's Respond button.
 ///
 /// `state` is one of: `absent` (Not on LEZ), `window` (pushed, in its
-/// challenge window), `final` (past its window, Monero's block), `different`
+/// challenge window), `finalizing` (pushed, its window over, and not final: the attestation holds
+/// no final block here yet, so it is never said to be final), `final` (the attestation holds it as
+/// final: Monero's block), `different`
 /// (LEZ holds another final block), `false` (a pushed header found false),
 /// `checking` (this row's LEZ read is not in yet), `unreadable` (it could
 /// not be read). `relayerShort` is the Relayer column's word: "you", the
@@ -270,6 +272,11 @@ pub fn rows(env: &Value) -> Result<Value> {
         if state == "false" && reason.is_empty() && found.is_empty() {
             reason = String::new();
         }
+        // A window that has run does not make a header final: the finalizing does, and until the
+        // attestation holds the block as final the header is still a claim.
+        if state == "window" && window_ends > 0 && window_ends <= now {
+            state = "finalizing";
+        }
         // A dispute at this height that awaits the person's move: `answers.rs`'s item, the soonest first.
         let answer = env["answers"]
             .as_array()
@@ -280,6 +287,7 @@ pub fn rows(env: &Value) -> Result<Value> {
             "absent" => ("Not on LEZ".to_owned(), "info"),
             "window" if window_ends > 0 => (format!("Pushed, final {}", until(window_ends, now)), "wait"),
             "window" => ("Pushed, its window is paused by a dispute".to_owned(), "wait"),
+            "finalizing" => ("Window over, finalizing".to_owned(), "wait"),
             "final" => ("Final".to_owned(), "ok"),
             "different" => ("Different block on LEZ".to_owned(), "bad"),
             "false" => ("False header: challenge it".to_owned(), "bad"),
@@ -301,6 +309,11 @@ pub fn rows(env: &Value) -> Result<Value> {
                 } else {
                     format!("{pushed}; its window is paused by a dispute")
                 }
+            }
+            "finalizing" => {
+                let pushed =
+                    if claimed_at > 0 { format!("Pushed {}", ago(claimed_at, now)) } else { "Pushed".to_owned() };
+                format!("{pushed}; window over, not finalized yet")
             }
             "final" if attested_at > 0 => format!("Final on LEZ since {}", ago(attested_at, now)),
             "final" => "Final on LEZ; when it became final is not recorded".to_owned(),
@@ -360,8 +373,9 @@ pub fn rows(env: &Value) -> Result<Value> {
 
 /// Why a push's call failed, in plain words: `error` as the attestation module's `lastError` or
 /// `retry.error` says it (`lez_core: no answer within 420 s (send)`, `gave up after 3 tries in a
-/// row: …`). A module that did not answer is said so, and that what was sent stays sent; any other
-/// error (a transaction the sequencer refused, an unstaked account) is given as it is.
+/// row: …`). A module that did not answer is said so, and that what was sent stays sent; the LEZ
+/// wallet's own refusal (`wallet FFI error 26`: its simulation of the transaction failed) is said in
+/// words; any other error (a transaction the sequencer refused, an unstaked account) is given as it is.
 fn push_failure_reason(error: &str) -> String {
     let silent =
         ["no answer within", "not answering", "was lost", "in flight for over", "object_unavailable", "timed out"];
@@ -371,6 +385,15 @@ fn push_failure_reason(error: &str) -> String {
     }
     if let Some(rest) = error.strip_prefix("busy:") {
         return format!("your node was busy{}", rest.trim_end_matches('.'));
+    }
+    if let Some(at) = error.find("wallet FFI error") {
+        let code: String =
+            error[at + "wallet FFI error".len()..].trim_start().chars().take_while(char::is_ascii_digit).collect();
+        return match code.as_str() {
+            "26" => "the LEZ wallet refused it: the transaction would fail".to_owned(),
+            "" => "the LEZ wallet refused it".to_owned(),
+            n => format!("the LEZ wallet refused it (error {n})"),
+        };
     }
     error.trim().trim_end_matches('.').to_owned()
 }
@@ -436,11 +459,13 @@ fn auto_line(env: &Value) -> &'static str {
 /// but not including `to`), fraud (a fraud-proof attestation: its headers wait
 /// out a challenge window), windowMs, attempt and of (retrying: the try that failed and the tries
 /// there are), nextInMs (retrying: the pause left), error (retrying and failed: the module's
-/// reason), autoJob (the push is `autoRelay`'s own catch-up: `push_status.auto`) }`. `silent`: the view's
+/// reason), autoJob (the push is `autoRelay`'s own catch-up: `push_status.auto`), finalizeFailing (done: the module
+/// says it is not finalizing, `autoRelay.finalize` non-null: the line promises no time to final) }`. `silent`: the view's
 /// reads of the push's status have stopped being answered. Two more stages say what `autoRelay`
 /// is doing when no push is the thing to say: `auto` (env `{ autoRelay: push_status's autoRelay
 /// (null if not read), enabled: the config's switch, fraud }`: answer `{ line, tone: ok | info | wait | bad,
-/// action: stakes | settings | account | wallet | "", blocked }`) and `refused` (env `{ error }`: what
+/// action: stakes | settings | account | wallet | "", blocked, finalize }`, `finalize` null, or `{ line, details }`
+/// when `autoRelay.finalize` says the claims whose windows ran are not being finalized) and `refused` (env `{ error }`: what
 /// push_headers answered while a catch-up runs). Answer of the push stages:
 /// `{ button, line, note, auto, cancel, memo }`: the
 /// push button's words, the line under it (how many are sent, about how long
@@ -558,7 +583,10 @@ pub fn push_text(env: &Value) -> Result<Value> {
             } else {
                 format!("heights {}\u{2013}{}", group(from), group(to - 1))
             };
-            let line = if fraud {
+            let line = if fraud && env["finalizeFailing"].as_bool().unwrap_or(false) {
+                // The module's finalizing is failing: no time is promised.
+                format!("Included in LEZ: {what}, {heights}. Not final yet: finalizing is failing.")
+            } else if fraud {
                 format!("Included in LEZ: {what}, {heights}; final in about {}.", duration(whole(&env["windowMs"])))
             } else {
                 format!("Included in LEZ: {what}, {heights}.")
@@ -585,13 +613,15 @@ fn cancel_line(auto_job: bool) -> &'static str {
 fn auto_text(env: &Value) -> Value {
     let a = &env["autoRelay"];
     let enabled = a["enabled"].as_bool().or_else(|| env["enabled"].as_bool()).unwrap_or(false);
+    let finalize = finalize_text(&a["finalize"]);
     let say = |line: String, tone: &str, action: &str| {
         let blocked = if a["state"] == "catching_up" {
             "Your node is catching up on its own: Cancel that, or switch automatic pushing off, to push by hand."
         } else {
             "Automatic pushing is on: your node pushes the headers itself. Switch it off to push by hand."
         };
-        json!({ "line": line, "tone": tone, "action": action, "blocked": if enabled { blocked } else { "" } })
+        json!({ "line": line, "tone": tone, "action": action, "blocked": if enabled { blocked } else { "" },
+                "finalize": if enabled { finalize.clone() } else { Value::Null } })
     };
     if !enabled {
         // Off, though a catch-up it started ends its transaction in flight.
@@ -684,6 +714,52 @@ fn auto_text(env: &Value) -> Value {
         // "off" while the config says on: the module has not caught up with a switch.
         _ => say("Automatic pushing is on. What it is doing has not been read yet.".into(), "wait", ""),
     }
+}
+
+/// How long the first line of a reason may be before it is cut (the whole error is in the details).
+const FINALIZE_REASON_CHARS: usize = 90;
+
+/// What `autoRelay.finalize` (monero_attestation_module v0.3.14) says, in words: `null` while the claims
+/// whose windows ran are being finalized (or the module says nothing), else `{ line, details: [{ label,
+/// value }] }`: one line for the page (a warning), and the module's own facts, the raw error first, for
+/// a folded disclosure. `autoRelay.state` says nothing of it: a relayer can be level, or relaying, and
+/// finalize nothing.
+fn finalize_text(f: &Value) -> Value {
+    if !f.is_object() {
+        return Value::Null;
+    }
+    let error = f["error"].as_str().unwrap_or("").trim();
+    let reason = push_failure_reason(error);
+    let reason = reason.lines().next().unwrap_or("").trim_end_matches('.');
+    let reason = if reason.chars().count() > FINALIZE_REASON_CHARS {
+        format!("{}\u{2026}", reason.chars().take(FINALIZE_REASON_CHARS).collect::<String>().trim_end())
+    } else {
+        reason.to_owned()
+    };
+    let line = if reason.is_empty() {
+        "Headers are not being finalized. Retrying.".to_owned()
+    } else {
+        format!("Headers are not being finalized ({reason}). Retrying.")
+    };
+    let mut details = Vec::new();
+    if !error.is_empty() {
+        details.push(json!({ "label": "Error", "value": error }));
+    }
+    let failures = whole(&f["failures"]);
+    if failures > 0 {
+        details.push(json!({ "label": "Passes failed in a row", "value": group(failures) }));
+    }
+    let since = whole(&f["since"]);
+    if since > 0 {
+        details.push(json!({ "label": "First failed", "value": crate::timefmt::moment(since / 1000) }));
+    }
+    if let Some(n) = opt(&f["waiting"]) {
+        details.push(json!({ "label": "Headers waiting to be finalized", "value": group(n) }));
+    }
+    if let Some(n) = opt(&f["batch"]) {
+        details.push(json!({ "label": "Sent in the next try", "value": group(n) }));
+    }
+    json!({ "line": line, "details": details })
 }
 
 fn capital(s: &str) -> String {
@@ -949,6 +1025,35 @@ mod tests {
     }
 
     #[test]
+    fn a_header_past_its_window_that_is_not_final_says_it_is_being_finalized_never_final() {
+        let mut env = row_env();
+        env["attested"] = json!({
+            // The window ended 5 s ago, and 3 hours ago; the attestation holds no final block at either.
+            "12": { "block": null, "claims": [{ "claim": "c12", "hash": "h12", "relayer": "27".repeat(32), "ours": true, "claimedAt": 900_000, "windowEndsAt": 995_000 }] },
+            "11": { "block": null, "claims": [{ "claim": "c11", "hash": "h11", "relayer": "27".repeat(32), "ours": true, "claimedAt": 0, "windowEndsAt": 1_000_000 }] },
+        });
+        let rs = rows(&env).unwrap();
+        for r in &rs.as_array().unwrap()[..2] {
+            assert_eq!(r["state"], "finalizing");
+            assert_eq!(r["stateText"], "Window over, finalizing");
+            assert_eq!(r["tone"], "wait");
+            assert!(!r["stateText"].as_str().unwrap().to_lowercase().contains("final now"));
+        }
+        assert_eq!(rs[0]["hint"], "Pushed 1 min ago; window over, not finalized yet");
+        assert_eq!(rs[1]["hint"], "Pushed; window over, not finalized yet");
+        // A second before it ends, it is still a window; once the attestation holds the block, it is final.
+        env["now"] = json!(994_000);
+        assert_eq!(rows(&env).unwrap()[0]["stateText"], "Pushed, final in 1 s");
+        env["now"] = json!(1_000_000);
+        env["attested"]["12"] = json!({ "block": { "hash": "h12" }, "claims": [] });
+        let rs = rows(&env).unwrap();
+        assert_eq!((rs[0]["state"].as_str(), rs[0]["stateText"].as_str()), (Some("final"), Some("Final")));
+        // A window a dispute pauses has no end to pass.
+        env["attested"]["11"]["claims"][0]["windowEndsAt"] = json!(null);
+        assert_eq!(rows(&env).unwrap()[1]["stateText"], "Pushed, its window is paused by a dispute");
+    }
+
+    #[test]
     fn only_the_window_is_listed() {
         let mut env = row_env();
         env["window"] = json!({ "from": 9, "to": 11 });
@@ -1192,6 +1297,98 @@ mod tests {
         let next =
             auto(json!({ "enabled": true, "state": "retrying", "error": "refused", "failures": 1, "nextInMs": null }));
         assert_eq!(next["line"], "The last try failed: Refused. Trying again with the next pass (about 20 s).");
+    }
+
+    #[test]
+    fn headers_that_are_not_being_finalized_are_said_beside_a_healthy_state() {
+        let level = json!({ "enabled": true, "state": "level", "why": null, "behind": null, "failures": 0 });
+        // Finalizing works, or nothing is ready (null): nothing to say.
+        assert_eq!(auto(level.clone())["finalize"], Value::Null);
+        let mut failing = level.clone();
+        failing["finalize"] = json!({ "error": "wallet FFI error 26", "failures": 41, "since": 1_799_762_700_000u64,
+                                      "waiting": 182, "batch": 1 });
+        let t = crate::timefmt::with_zone("UTC", || auto(failing.clone()));
+        // `autoRelay.state` stays what it was: the state's own line is not touched.
+        assert_eq!(t["line"], "Level with Monero: your node pushes each new header as it is mined.");
+        assert_eq!(t["tone"], "ok");
+        assert_eq!(
+            t["finalize"]["line"],
+            "Headers are not being finalized (the LEZ wallet refused it: the transaction would fail). Retrying."
+        );
+        let details: Vec<String> = t["finalize"]["details"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| format!("{}: {}", d["label"].as_str().unwrap(), d["value"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            details,
+            [
+                "Error: wallet FFI error 26",
+                "Passes failed in a row: 41",
+                "First failed: 12 Jan 2027, 14:05 UTC",
+                "Headers waiting to be finalized: 182",
+                "Sent in the next try: 1",
+            ]
+        );
+        // Another error is given as it is, cut when long; the whole of it stays in the details.
+        failing["finalize"] = json!({ "error": "x".repeat(300), "failures": 1, "since": 0, "waiting": 6, "batch": 6 });
+        let t = auto(failing.clone());
+        let line = t["finalize"]["line"].as_str().unwrap();
+        assert!(
+            line.starts_with("Headers are not being finalized (xxx") && line.ends_with("\u{2026}). Retrying."),
+            "{line}"
+        );
+        assert!(line.chars().count() < 140);
+        assert_eq!(t["finalize"]["details"][0]["value"].as_str().unwrap().len(), 300);
+        // No error given: still said.
+        failing["finalize"] = json!({ "failures": 2 });
+        assert_eq!(auto(failing.clone())["finalize"]["line"], "Headers are not being finalized. Retrying.");
+        // It shows in every state that is on, and in none when automatic pushing is off.
+        failing["finalize"] = json!({ "error": "refused", "failures": 1 });
+        failing["state"] = json!("relaying");
+        assert_eq!(auto(failing.clone())["finalize"]["line"], "Headers are not being finalized (refused). Retrying.");
+        failing["enabled"] = json!(false);
+        let off = push_text(&json!({ "stage": "auto", "enabled": false, "autoRelay": failing })).unwrap();
+        assert_eq!(off["finalize"], Value::Null);
+    }
+
+    #[test]
+    fn what_a_push_did_promises_no_time_to_final_while_finalizing_fails() {
+        let done = |failing: bool| {
+            let mut env = json!({ "stage": "done", "from": 801, "to": 983, "fraud": true, "windowMs": 300_000 });
+            if failing {
+                env["finalizeFailing"] = json!(true);
+            }
+            push_text(&env).unwrap()["line"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(done(false), "Included in LEZ: 182 headers, heights 801\u{2013}982; final in about 5 min.");
+        assert_eq!(
+            done(true),
+            "Included in LEZ: 182 headers, heights 801\u{2013}982. Not final yet: finalizing is failing."
+        );
+        // A test attestation has no window to wait out.
+        let test = push_text(&json!({ "stage": "done", "from": 5, "to": 6, "fraud": false, "finalizeFailing": true }))
+            .unwrap();
+        assert_eq!(test["line"], "Included in LEZ: 1 header, height 5.");
+    }
+
+    #[test]
+    fn the_wallets_refusal_is_said_in_words() {
+        assert_eq!(push_failure_reason("wallet FFI error 26"), "the LEZ wallet refused it: the transaction would fail");
+        assert_eq!(
+            push_failure_reason("lez_core: send failed: wallet FFI error 26 (SimulatedRevert)"),
+            "the LEZ wallet refused it: the transaction would fail"
+        );
+        assert_eq!(push_failure_reason("wallet FFI error 7"), "the LEZ wallet refused it (error 7)");
+        assert_eq!(push_failure_reason("wallet FFI error"), "the LEZ wallet refused it");
+        // A push that failed with it says so too.
+        let t =
+            push_text(&json!({ "stage": "failed", "count": 10, "sent": 4, "error": "wallet FFI error 26" })).unwrap();
+        assert_eq!(
+            t["line"],
+            "The push stopped after 4 of 10 header transactions: the LEZ wallet refused it: the transaction would fail. What was sent stays sent; push again when it is back."
+        );
     }
 
     #[test]

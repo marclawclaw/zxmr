@@ -482,7 +482,7 @@ Page {
         objectName: "headersCard"
         visible: page.head !== null
         title: qsTr("Recent heights")
-        subtitle: qsTr("Monero's blocks, newest first; scroll down for older ones. The Monero block hash is the block your Monero node has at that height; the block hash on LEZ is the one the attestation program holds for that height on LEZ, which is what was pushed, and the relayer is who pushed it. Green: final, and the same block. Amber: pushed, waiting out its challenge window. Red: a different block on LEZ, or a header found false, which is what challenges are for; open it in Disputes.")
+        subtitle: qsTr("Monero's blocks, newest first; scroll down for older ones. The Monero block hash is the block your Monero node has at that height; the block hash on LEZ is the one the attestation program holds for that height on LEZ, which is what was pushed, and the relayer is who pushed it. Green: final, and the same block. Amber: pushed, waiting out its challenge window, or past it and waiting to be finalized. Red: a different block on LEZ, or a header found false, which is what challenges are for; open it in Disputes.")
 
         // The table is as wide as its columns and in the middle of the card; what is said about it (Follow, its
         // notes, the hint under it) stands on its left edge. The empty sides are the page's to scroll by.
@@ -567,7 +567,7 @@ Page {
                     function hashTint(row) {
                         return !row ? Theme.palette.text : row.state === "final" ? Theme.palette.success
                              : row.state === "different" || row.state === "false" ? Theme.palette.error
-                             : row.state === "window" ? Theme.palette.warning : Theme.palette.textTertiary
+                             : row.state === "window" || row.state === "finalizing" ? Theme.palette.warning : Theme.palette.textTertiary
                     }
                     columns: [
                         LogosTableColumn { id: colHeight; title: qsTr("Monero block height"); role: "height"; minWidth: page.fit(headHeight.implicitWidth, measure.heightWidth) },

@@ -100,6 +100,27 @@ Card {
     property var autoText: null
     readonly property string autoSignature: JSON.stringify([client.autoRelay, client.autoStatus])
     onAutoSignatureChanged: askAuto()
+    // Whether the module says the claims whose windows ran are not being finalized (push_status.autoRelay.finalize,
+    // v0.3.14: null while it works, or nothing is ready, or automatic pushing is off), and its words, which are
+    // autoText's `finalize` (`{ line, details: [{ label, value }] }`). `autoRelay.state` says nothing of it.
+    readonly property bool finalizeFailing: client.autoRelay && client.autoStatus !== null
+                                            && client.autoStatus.finalize !== undefined && client.autoStatus.finalize !== null
+    readonly property var finalizeInfo: finalizeFailing && autoText && autoText.finalize ? autoText.finalize : null
+    property bool finalizeOpen: false
+    onFinalizeFailingChanged: {
+        if (!finalizeFailing) finalizeOpen = false
+        // What the last push said of when its headers are final does not promise it while finalizing fails.
+        if (doneRun !== null && done !== "") askDone()
+    }
+    // The last push's heights and whether it was stopped, for the line that says what it did.
+    property var doneRun: null
+    function askDone() {
+        const run = card.doneRun
+        const env = { stage: "done", from: run.from, to: run.to, fraud: card.fraud !== null,
+                      windowMs: card.fraud ? client.attestationMs(card.fraud.challenge_window) : 0 }
+        if (card.finalizeFailing) env.finalizeFailing = true
+        askText(env, function (t) { if (card.doneRun === run) card.done = t ? (run.cancelled ? qsTr("Stopped. ") : "") + t.line : "" })
+    }
     Component.onCompleted: { client.readPush(); askAuto() }
     function askAuto() {
         if (!client.autoRelay && !(client.autoStatus && client.autoStatus.why === "stopping")) { card.autoText = null; return }
@@ -134,6 +155,7 @@ Card {
         card.notice = ""
         card.failedText = ""
         card.done = ""
+        card.doneRun = null
         const to = parseInt(heightField.text.replace(/,/g, ""), 10)
         if (!(to > card.attested)) { card.error = qsTr("Give a height above the attested tip (%1).").arg(Z.count(card.attested)); return }
         pushTo(to)
@@ -141,6 +163,7 @@ Card {
 
     function pushTo(to) {
         card.pushText = null
+        card.doneRun = null
         // The person sees their headers arrive: the list follows LEZ, at its newest header.
         client.headersFollow = "lez"
         askPushing()
@@ -159,15 +182,15 @@ Card {
                 return
             }
             if (r && r.cancelled && r.to <= r.from) { card.done = qsTr("Stopped: no header was sent."); return }
-            askText({ stage: "done", from: r ? Z.num(r.from) : 0, to: r ? Z.num(r.to) : 0, fraud: card.fraud !== null,
-                      windowMs: card.fraud ? client.attestationMs(card.fraud.challenge_window) : 0 },
-                    function (t) { card.done = t ? (r && r.cancelled ? qsTr("Stopped. ") : "") + t.line : "" })
+            card.doneRun = { from: r ? Z.num(r.from) : 0, to: r ? Z.num(r.to) : 0, cancelled: !!(r && r.cancelled) }
+            card.askDone()
         })
     }
 
     function setAutoRelay(on) {
         card.error = ""
         card.done = ""
+        card.doneRun = null
         autoRelay(on)
     }
 
@@ -363,6 +386,54 @@ Card {
                       : card.autoText.action === "settings" ? qsTr("Open Settings ›") : qsTr("Open the LEZ App ›")
                 onActivated: card.autoText.action === "stakes" ? card.stakesRequested()
                            : card.autoText.action === "settings" ? card.settingsRequested() : card.client.openLezWallet()
+            }
+            // Whether the headers are being finalized, whatever the line above says. One line in a slot of fixed
+            // height, kept while automatic pushing is on, so that the page below never moves as this comes and
+            // goes; the module's own words are under Details.
+            Item {
+                objectName: "finalizeSlot"
+                Layout.fillWidth: true
+                Layout.preferredHeight: finalizeProbe.implicitHeight
+                visible: card.client.autoRelay
+                LogosText { id: finalizeProbe; visible: false; text: "X"; font.pixelSize: Theme.typography.secondaryText }
+                RowLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.spacing.small
+                    LogosText {
+                        objectName: "finalizeLine"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        visible: card.finalizeInfo !== null
+                        text: card.finalizeInfo ? card.finalizeInfo.line : ""
+                        color: Theme.palette.warning
+                        font.pixelSize: Theme.typography.secondaryText
+                        elide: Text.ElideRight
+                    }
+                    LogosLink {
+                        objectName: "finalizeDetailsToggle"
+                        visible: card.finalizeInfo !== null
+                        text: qsTr("Details") + (card.finalizeOpen ? "  ⌃" : "  ⌄")
+                        underline: false
+                        onActivated: card.finalizeOpen = !card.finalizeOpen
+                        Accessible.description: card.finalizeOpen ? qsTr("Hide") : qsTr("Show")
+                    }
+                }
+            }
+            ColumnLayout {
+                objectName: "finalizeDetails"
+                Layout.fillWidth: true
+                visible: card.finalizeOpen && card.finalizeInfo !== null
+                spacing: Theme.spacing.small
+                Repeater {
+                    model: card.finalizeInfo ? card.finalizeInfo.details : []
+                    Field {
+                        required property var modelData
+                        label: modelData.label
+                        value: modelData.value
+                    }
+                }
             }
             // Only when it differs from the reason written above the button.
             Reason {

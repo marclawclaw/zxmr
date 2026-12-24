@@ -2439,6 +2439,101 @@ Item {
             verify(!findChild(view, "headersGap") || !findChild(view, "headersGap").visible)
         }
 
+        // A header whose challenge window has ended is not final until the attestation holds it as final:
+        // until then it says its window is over and it is being finalized (amber), never "final in…" or "final now".
+        function test_headers_past_their_window_are_finalizing_not_final() {
+            const f = fraudFixture()
+            f.headersScenario = "finalizing"
+            const view = loaded(f)
+            view.show("headers")
+            const rows = findChild(view, "headersTable").model
+            tryVerify(() => rows.count === 10 && rows.get(0).state === "finalizing", 2000)
+            const at = height => { for (let i = 0; i < rows.count; ++i) if (rows.get(i).height === Z.group(String(height))) return rows.get(i) }
+            compare(at(3412090).state, "finalizing")
+            compare(at(3412090).stateText, "Window over, finalizing")
+            compare(at(3412090).tone, "wait")
+            verify(at(3412090).ours)
+            verify(at(3412090).attestedAt.indexOf("window over, not finalized yet") > 0, at(3412090).attestedAt)
+            // What the attestation holds as final still says so, and nothing past its window says "final in" or "final now".
+            compare(at(3412086).stateText, "Final")
+            for (let i = 0; i < rows.count; ++i) verify(!/final (in|now)/i.test(rows.get(i).stateText), rows.get(i).stateText)
+        }
+
+        // The module says headers are not being finalized (push_status.autoRelay.finalize, v0.3.14): one line in
+        // the warning colour beside automatic pushing's state, with the module's own facts under Details. It takes
+        // a slot of its own: the table below does not move when it comes or goes.
+        function test_finalize_failure_line_comes_and_goes_without_moving_the_table() {
+            const finalize = { error: "wallet FFI error 26", failures: 41, since: 1797062400000, waiting: 182, batch: 1 }
+            const view = autoView(fraudFixture(), autoStatus("level"))
+            const table = findChild(view, "headersTable")
+            tryVerify(() => table.visible && table.model.count === 10, 2000)
+            tryVerify(() => findChild(view, "autoRelayState").visible, 2000)
+            const line = findChild(view, "finalizeLine")
+            const slot = findChild(view, "finalizeSlot")
+            const details = findChild(view, "finalizeDetails")
+            const toggle = findChild(view, "finalizeDetailsToggle")
+            verify(slot.visible, "the slot is kept while automatic pushing is on")
+            verify(!line.visible)
+            verify(!toggle.visible)
+            const slotHeight = slot.height
+            const y = table.mapToItem(null, 0, 0).y
+            verify(slotHeight > 0)
+            view.client.pushStatus = autoStatus("level", null, { autoRelay: { finalize: finalize } })
+            tryVerify(() => line.visible, 2000)
+            compare(line.text, "Headers are not being finalized (the LEZ wallet refused it: the transaction would fail). Retrying.")
+            compare(line.color.toString(), Theme.palette.warning.toString())
+            // The state's own line is not touched: the page is level, and still not finalizing.
+            compare(findChild(view, "autoRelayState").text, "Level with Monero: your node pushes each new header as it is mined.")
+            compare(slot.height, slotHeight)
+            compare(table.mapToItem(null, 0, 0).y, y)
+            // The module's own words, folded.
+            verify(toggle.visible)
+            verify(!details.visible)
+            toggle.activated("")
+            verify(details.visible)
+            const values = []
+            const walk = item => { if (item.objectName === "fieldValue") values.push(item.text); for (const c of item.children) walk(c) }
+            walk(details)
+            compare(values, ["wallet FFI error 26", "41", "12 Dec 2026, 08:00 UTC", "182", "1"])
+            toggle.activated("")
+            verify(!details.visible)
+            // It is not failing now: the line goes, and the table stays where it was.
+            toggle.activated("")
+            view.client.pushStatus = autoStatus("level")
+            tryVerify(() => !line.visible, 2000)
+            verify(!toggle.visible)
+            verify(!details.visible, "Details close with the line")
+            verify(slot.visible)
+            compare(slot.height, slotHeight)
+            compare(table.mapToItem(null, 0, 0).y, y)
+            // Automatic pushing off: nothing to say, whatever the module last said.
+            view.client.pushStatus = autoStatus("level", null, { autoRelay: { finalize: finalize } })
+            tryVerify(() => line.visible, 2000)
+            view.client.attestationConfig = Object.assign({}, view.client.attestationConfig, { autoRelay: false })
+            tryVerify(() => !line.visible, 2000)
+            verify(!slot.visible)
+        }
+
+        // What a push said of when its headers are final promises no time while the module fails to finalize.
+        function test_push_summary_promises_no_time_to_final_while_finalizing_fails() {
+            const f = fraudFixture()
+            f.modules.monero_attestation_module.relayer = { relayer: "27", staked: true, amount: "3200000000", status: "active", pending: 0, claimed: 5, finalized: 3, actsFor: null }
+            const view = loaded(f)
+            view.show("headers")
+            tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090" && view.client.standing !== null, 2000)
+            findChild(view, "pushButton").clicked()
+            tryVerify(() => findChild(view, "pushDone").visible, 2000)
+            const done = findChild(view, "pushDone")
+            compare(done.text, "Included in LEZ: 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
+            view.client.attestationConfig = Object.assign({}, view.client.attestationConfig, { autoRelay: true })
+            view.client.pushStatus = autoStatus("level", null, { autoRelay: { finalize: { error: "wallet FFI error 26", failures: 3, since: 1797062400000, waiting: 5, batch: 1 } } })
+            tryVerify(() => done.text === "Included in LEZ: 5 headers, heights 3,412,087\u20133,412,091. Not final yet: finalizing is failing.", 2000)
+            verify(done.visible)
+            // Working again: the time to final is promised again.
+            view.client.pushStatus = autoStatus("level")
+            tryVerify(() => done.text === "Included in LEZ: 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.", 2000)
+        }
+
         // While your push is sending, the attestation module answers "busy" or times out: that is not a
         // failure of the rows. The page says LEZ is busy with the push, and the rows wait.
         function test_headers_busy_with_your_push_is_not_a_failure() {
