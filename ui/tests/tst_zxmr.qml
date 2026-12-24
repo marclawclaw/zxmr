@@ -3650,7 +3650,8 @@ Item {
             compare(page.ageText(f[0]), "2 min ago")
             compare(page.ageText(f[2]), "never set")
             compare(page.stateText(f[0]), "Fresh")
-            compare(page.stateText(f[2]), "No price: deposits refused")
+            compare(page.stateText(f[2]), "No price yet")
+            compare(page.stateTone(f[2]), "info")
             compare(page.pairName(f[0]), "XMR / USDL")
             compare(page.pairName(f[1]), "XMR / LGO (native)")
             compare(page.posterText(f[0]), "You")
@@ -3698,8 +3699,8 @@ Item {
             const page = findChild(view, "oraclePage")
             tryVerify(() => page.feeds.length === 5, 2000)
             compare(page.ageText(page.feeds[0]), "3 h ago")
-            compare(page.stateText(page.feeds[0]), "Stale: deposits refused")
-            compare(page.stateTone(page.feeds[0]), "bad")
+            compare(page.stateText(page.feeds[0]), "Stale")
+            compare(page.stateTone(page.feeds[0]), "wait")
             compare(page.stateTone(page.feeds[1]), "ok")
         }
 

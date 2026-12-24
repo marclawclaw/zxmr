@@ -103,11 +103,11 @@ Page {
     }
     function stateText(feed) {
         return feed.state === "fresh" ? qsTr("Fresh")
-             : feed.state === "stale" ? qsTr("Stale: deposits refused")
-             : qsTr("No price: deposits refused")
+             : feed.state === "stale" ? qsTr("Stale")
+             : qsTr("No price yet")
     }
     function stateTone(feed) {
-        return feed.state === "fresh" ? "ok" : "bad"
+        return feed.state === "fresh" ? "ok" : feed.state === "stale" ? "wait" : "info"
     }
     // Who posts it: you, or the account (named when the view knows it).
     function posterText(feed) {
