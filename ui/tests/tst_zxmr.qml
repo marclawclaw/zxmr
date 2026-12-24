@@ -2607,7 +2607,7 @@ Item {
         }
 
         // The wheel scrolls the page wherever it is over the page: in the margins, in the gaps between the
-        // cards, in a card; over the list it scrolls the list, and the page once the list is at its end.
+        // cards, in a card; over the list it scrolls the list only, and stops at the list's top and end.
         function test_headers_page_scrolls_wherever_the_wheel_is() {
             const view = loaded(top.loadFixture())
             view.show("headers")
@@ -2639,21 +2639,32 @@ Item {
             const start = flick.contentY
             mouseWheel(page, inCard.x, inCard.y, 0, -240)
             tryVerify(() => flick.contentY > start, 1000, "in the headers card, above the list: the page did not scroll")
-            // Over the list, from its top: the list scrolls first, the page stays.
+            // Over the list, at its top: the wheel upwards stops there, the page stays.
             // The page a little above its end, the list well in view.
             flick.contentY = Math.max(0, Math.min(table.mapToItem(flick.contentItem, 0, 0).y - 100, flick.contentHeight - flick.height - 150))
             const before = flick.contentY
             table.view.contentY = 0
             wait(20)
             const over = at(table, table.width / 2, table.height / 2)
-            mouseWheel(page, over.x, over.y, 0, -120)
-            tryVerify(() => table.view.contentY > 0, 1000, "the list did not scroll")
+            mouseWheel(page, over.x, over.y, 0, 240)
+            wait(100)
+            compare(flick.contentY, before, "the page scrolled at the list's top")
+            compare(table.view.contentY, 0)
+            // Downwards: the list scrolls, all the way to its end in one turn, the page stays.
+            // (Any move of this list near its end asks for older heights, of which the fixture has one page.)
+            const end = table.view.contentHeight - table.view.height
+            mouseWheel(page, over.x, over.y, 0, -2400)
+            tryVerify(() => table.view.contentY === end, 1000, "the list did not scroll to its end")
             compare(flick.contentY, before)
-            // At the list's end, the page takes the wheel.
-            table.view.contentY = table.view.contentHeight - table.view.height
-            wait(20)
+            // At the list's end, the wheel stops: the page stays, the list stays.
             mouseWheel(page, over.x, over.y, 0, -240)
-            tryVerify(() => flick.contentY > before, 1000, "the page did not scroll at the list's end")
+            wait(100)
+            compare(flick.contentY, before, "the page scrolled at the list's end")
+            compare(table.view.contentY, end)
+            // Beside the list the page scrolls again.
+            const side = at(table, -30, table.height / 2)
+            mouseWheel(page, side.x, side.y, 0, -240)
+            tryVerify(() => flick.contentY > before, 1000, "beside the list the page did not scroll")
         }
 
         // The words a cell of the table shows, as wide as the cell sets them.

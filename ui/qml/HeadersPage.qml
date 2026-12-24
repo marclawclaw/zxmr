@@ -263,12 +263,12 @@ Page {
         if (view.contentHeight > view.height && view.contentY + view.height >= view.contentHeight - view.height / 2)
             page.client.moreHeaders()
     }
-    // The wheel over a list scrolls the list, and the page once the list is at the end it was turned
-    // towards: a list that took every turn of the wheel would hold the page still under the pointer.
+    // The wheel over a list scrolls the list and stops at its top and its end: it does not go on to the
+    // page, which would move under the pointer. A list with nothing to scroll leaves the wheel to the page.
     function wheelList(list, event) {
         const dy = (event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y / 2)
-        const room = dy > 0 ? list.contentY > 0 : list.contentY < list.contentHeight - list.height
-        const target = room ? list : page.flickable.contentItem
+        const overflows = list.contentHeight > list.height
+        const target = overflows ? list : page.flickable.contentItem
         const max = Math.max(0, target.contentHeight - target.height)
         target.contentY = Math.max(0, Math.min(max, target.contentY - dy))
     }
