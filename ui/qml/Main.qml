@@ -63,6 +63,11 @@ Rectangle {
         ? qsTr("Stakes and Disputes are for an attestation that checks headers with fraud proofs. This one is a test attestation.") : ""
     readonly property int page: role === 0 ? useView.section : role === 1 ? operatePage : role === 2 ? curatePage : relayView.section
 
+    // The balances a page shows are read again when it is switched to (not more than once in 5 s; they
+    // are also read by themselves, ZxmrClient.readBalances).
+    onPageChanged: client.readBalances(5000)
+    onRoleChanged: client.readBalances(5000)
+
     // Nothing but Settings until the module knows which bridge and account.
     readonly property bool navEnabled: client.configured
     readonly property bool needsSetup: !client.configured && !client.loading && client.refreshedAt > 0

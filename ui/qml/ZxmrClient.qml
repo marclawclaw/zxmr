@@ -1023,15 +1023,52 @@ QtObject {
     // null until read.
     property var standing: null
     property var accountBalance: null
-    function readStanding(then) {
+    // `quiet` (the periodic read, readBalances): a read that fails leaves what was read last, and an
+    // account changed meanwhile drops the answer, so nothing flips to "not read" or shows another account's.
+    function readStanding(then, quiet) {
         if (!fraudProof || !attestationConfig.account) { client.standing = null; client.accountBalance = null; then(); return }
+        const account = attestationConfig.account
         callModule(attestationModule, "relayer", ["", ""], function (err, r) {
-            client.standing = err ? null : r
-            callModule("lez_core", "get_balance", [attestationConfig.account, true], function (err2, b) {
-                client.accountBalance = err2 || b === null || b === undefined ? null : String(b)
+            const stale = quiet && attestationConfig.account !== account
+            if (!stale && !(quiet && err)) client.standing = err ? null : r
+            callModule("lez_core", "get_balance", [account, true], function (err2, b) {
+                const bad = err2 || b === null || b === undefined
+                if (!stale && !(quiet && bad)) client.accountBalance = bad ? null : String(b)
                 then()
             })
         })
+    }
+
+    // ── The balances, read again by themselves ──────────────────────────
+
+    // What changes on chain without this app acting (a transfer into the account, a stake that settles)
+    // is read again every `autoReadMs`, and when a page is switched to: the relayer's stake and balance,
+    // every market's zXMR balance, the roles' collateral balances and the wallet's accounts' balances.
+    // A quiet read: no loading state, nothing cleared, a failed read keeps the last value. Only one is
+    // under way at a time (lez_core answers one call at a time and can stall), none while the full
+    // `refresh()` runs or the LEZ wallet is locked. A fixture is read only if it sets `autoReadMs`.
+    readonly property int autoReadMs: fixtureMode ? (fixture.autoReadMs || 0) : 15000
+    property bool balancesReading: false
+    property real balancesStartedAt: 0
+    function readBalances(minGapMs) {
+        if (autoReadMs <= 0 || balancesReading || loading || refreshedAt === 0 || setup === "wallet_closed") return
+        const started = Date.now()
+        if (minGapMs && started - balancesStartedAt < minGapMs) return
+        balancesReading = true
+        balancesStartedAt = started
+        const life = client.life
+        const end = function () { if (life.alive) client.balancesReading = false }
+        readStanding(function () {
+            readTokens(function () {
+                readCollaterals(function () { readWalletAccounts(end, true) }, true)
+            }, true)
+        }, true)
+    }
+    readonly property Timer balancesPoll: Timer {
+        interval: Math.max(client.autoReadMs, 1)
+        repeat: true
+        running: client.autoReadMs > 0 && client.refreshedAt > 0 && client.setup !== "wallet_closed"
+        onTriggered: client.readBalances()
     }
 
     // The stake and the readiness the Relay pages share (Stakes.js).
@@ -1361,19 +1398,28 @@ QtObject {
     // The markets as the bridge holds them (no prices: they are the feeds').
     property var rawMarkets: []
 
-    function readTokens() {
+    // `quiet` (readBalances): `then` follows in place of the next step of the refresh; what could not be
+    // read keeps the value it had.
+    function readTokens(then, quiet) {
         const found = ({})
         const ids = markets.map(m => Z.num(m.id))
         let left = ids.length, failed = ""
-        if (left === 0) { client.tokens = found; client.tokensError = ""; readOperatorWallet(); return }
+        const done = then || function () { readCollaterals() }
+        if (left === 0) {
+            if (quiet) { done(); return }
+            client.tokens = found
+            client.tokensError = ""
+            readOperatorWallet()
+            return
+        }
         for (const id of ids) {
             call("token", [id, ""], function (err, t) {
                 if (err) failed = failed || err
                 else found[String(id)] = t
                 if (--left === 0) {
-                    client.tokens = found
-                    client.tokensError = failed
-                    readCollaterals()
+                    client.tokens = quiet ? Object.assign({}, client.tokens, found) : found
+                    if (!quiet || failed === "") client.tokensError = failed
+                    done()
                 }
             })
         }
@@ -1383,7 +1429,7 @@ QtObject {
     // Operate pages), the curator's (`curatorCollaterals`, for the wizard's stake) and the market's
     // escrow. A collateral that cannot be read is left out; a role with no account reads none.
     property var curatorCollaterals: ({})
-    function readCollaterals() {
+    function readCollaterals(then, quiet) {
         const found = ({}), foundCurator = ({})
         const wanted = []
         for (const m of markets)
@@ -1392,9 +1438,12 @@ QtObject {
         const askOperator = op !== "", askCurator = cur !== "" && cur !== op
         let left = wanted.length * ((askOperator ? 1 : 0) + (askCurator ? 1 : 0))
         const done = function () {
-            client.collaterals = found
-            client.curatorCollaterals = op === cur ? found : foundCurator
-            readOperatorWallet()
+            // A quiet read keeps the balance of a collateral it could not read.
+            const keepOp = quiet ? Object.assign({}, client.collaterals, found) : found
+            const keepCur = quiet ? Object.assign({}, client.curatorCollaterals, foundCurator) : foundCurator
+            client.collaterals = keepOp
+            client.curatorCollaterals = op === cur ? keepOp : keepCur
+            if (then) then(); else readOperatorWallet()
         }
         if (left === 0) { done(); return }
         for (const w of wanted) {
@@ -1857,22 +1906,28 @@ QtObject {
     property bool walletAccountsRead: false
     readonly property string noAccount: "0".repeat(64)
 
-    function readWalletAccounts(then) {
-        if (walletAccountsReading) return
-        walletAccountsReading = true
+    // `quiet` (readBalances): only once the list has been read, a failed read keeps it, and an account
+    // whose balance could not be read keeps the balance it had.
+    function readWalletAccounts(then, quiet) {
+        if (walletAccountsReading) { if (quiet && then) then(); return }
+        if (quiet && !walletAccountsRead) { if (then) then(); return }
+        if (!quiet) walletAccountsReading = true
         const life = client.life
         const finish = function (accounts, err) {
             if (!life.alive) return
+            if (quiet && err) { if (then) then(); return }
             walletAccounts = accounts
             // No wallet open is no failure: the picker says to open one.
             walletAccountsError = Z.setupCode(err) === "wallet_closed" ? "" : err
-            walletAccountsReading = false
+            if (!quiet) walletAccountsReading = false
             walletAccountsRead = true
             if (then) then()
         }
         callModule("lez_core", "list_accounts", [], function (err, list) {
             if (err) { finish([], err); return }
-            const found = (list || []).filter(a => a.is_public).map(a => ({ id: Z.hex(a.account_id), balance: "" })).slice(0, 24)
+            const had = ({})
+            if (quiet) for (const w of walletAccounts) had[w.id] = w.balance
+            const found = (list || []).filter(a => a.is_public).map(a => ({ id: Z.hex(a.account_id), balance: had[Z.hex(a.account_id)] || "" })).slice(0, 24)
             let left = found.length
             if (left === 0) { finish([], ""); return }
             found.forEach(function (a) {

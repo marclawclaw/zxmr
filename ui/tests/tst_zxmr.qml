@@ -4315,6 +4315,143 @@ Item {
             verify(!findChild(view, "withdrawButton").possible)
         }
 
+        // The account is funded on chain while the page shows: its balance follows by itself, with no
+        // "not read" and no empty value in between, and Stake becomes possible.
+        function test_stakes_balance_follows_the_chain() {
+            const f = fraudFixture()
+            const account = f.modules.monero_attestation_module.get_config.account
+            f.modules.lez_core.get_balance.answers[account] = "0"
+            f.autoReadMs = 100
+            const view = stakesView(f)
+            const field = findChild(view, "bondBalanceField")
+            compare(field.value, "0 LGO")
+            verify(!findChild(view, "stakeButton").possible)
+            const seen = []
+            const note = () => seen.push([view.client.accountBalance, view.client.standing === null, field.value, view.client.balancesReading])
+            view.client.accountBalanceChanged.connect(note)
+            view.client.standingChanged.connect(note)
+            field.valueChanged.connect(note)
+            view.client.fixture.modules.lez_core.get_balance.answers[account] = "1000000000000"
+            tryVerify(() => field.value === "1,000 LGO", 3000)
+            tryVerify(() => findChild(view, "stakeButton").possible, 3000)
+            for (const row of seen) {
+                verify(row[0] !== null, "the balance was never cleared")
+                verify(!row[1], "the stake was never cleared")
+                verify(row[2] !== "not read", "never 'not read'")
+            }
+            view.destroy()
+        }
+
+        // A read that fails keeps what was read before.
+        function test_stakes_failed_periodic_read_keeps_the_last_value() {
+            const f = fraudFixture()
+            const account = f.modules.monero_attestation_module.get_config.account
+            f.autoReadMs = 100
+            const view = stakesView(f)
+            const field = findChild(view, "bondBalanceField")
+            compare(field.value, "20 LGO")
+            const was = view.client.standing
+            const reads = []
+            view.client.calling.connect((m, a) => reads.push(m))
+            view.client.fixture.modules.lez_core.get_balance.answers[account] = { error: "lez_core: timed out" }
+            view.client.fixture.modules.monero_attestation_module.relayer = { error: "timed out" }
+            tryVerify(() => reads.filter(m => m === "lez_core.get_balance").length >= 3, 3000)
+            compare(field.value, "20 LGO")
+            compare(view.client.accountBalance, "20000000000")
+            compare(view.client.standing, was)
+            // And once it answers again, it is read.
+            view.client.fixture.modules.lez_core.get_balance.answers[account] = "7000000000"
+            tryVerify(() => field.value === "7 LGO", 3000)
+            view.destroy()
+        }
+
+        // A zXMR balance the user receives shows on Use · zXMR Balances without pressing refresh.
+        function test_balances_poll_reads_zxmr_and_collateral_balances() {
+            const f = top.loadFixture()
+            f.autoReadMs = 100
+            const view = loaded(f)
+            const before = view.client.tokens["1"].balance
+            const next = String(Number(before) + 12345)
+            view.client.fixture.calls.token["1"].balance = next
+            tryVerify(() => view.client.tokens["1"].balance === next, 3000)
+            const key = Object.keys(view.client.collaterals)[0]
+            if (key !== undefined) {
+                const [m, i] = key.split("/")
+                const c = view.client.fixture.calls.collateral[m][i]
+                const had = c.balance
+                c.balance = String(Number(had) + 777)
+                tryVerify(() => view.client.collaterals[key].balance === c.balance, 3000)
+                // One that cannot be read keeps its last balance.
+                view.client.fixture.calls.collateral[m][i] = undefined
+                const reads = []
+                view.client.calling.connect((mm, a) => reads.push(mm))
+                tryVerify(() => reads.filter(mm => mm === "collateral").length >= 2, 3000)
+                compare(view.client.collaterals[key].balance, c.balance)
+            }
+            view.destroy()
+        }
+
+        // A fixture that does not ask for it is not read by itself, so the other tests' calls stay as they are.
+        function test_balances_poll_is_off_in_a_fixture_by_default() {
+            const view = loaded(fraudFixture())
+            const reads = []
+            view.client.calling.connect((m, a) => reads.push(m))
+            view.show("stakes")
+            wait(400)
+            compare(reads.length, 0)
+            verify(!view.client.balancesPoll.running)
+            view.destroy()
+        }
+
+        // The periodic read is one at a time, off while the wallet is locked or while the full read runs,
+        // and off in a fixture that does not ask for it.
+        function test_balances_poll_conditions() {
+            const f = fraudFixture()
+            f.autoReadMs = 600000
+            const view = loaded(f)
+            const reads = []
+            view.client.calling.connect((m, a) => reads.push(m))
+            // Only one is under way at a time.
+            view.client.readBalances()
+            view.client.readBalances()
+            verify(view.client.balancesReading)
+            tryVerify(() => !view.client.balancesReading, 3000)
+            compare(reads.filter(m => m === "monero_attestation_module.relayer").length, 1)
+            // The wallet is locked: nothing is read.
+            view.client.setup = "wallet_closed"
+            reads.length = 0
+            view.client.readBalances()
+            verify(!view.client.balancesReading)
+            compare(reads.length, 0)
+            view.client.setup = ""
+            // The full read runs: nothing is read beside it.
+            view.client.loading = true
+            view.client.readBalances()
+            verify(!view.client.balancesReading)
+            compare(reads.length, 0)
+            view.client.loading = false
+            view.destroy()
+        }
+
+        // Switching to a page that shows a balance reads it again at once, not more than once in 5 s.
+        function test_balances_read_when_a_page_is_switched_to() {
+            const f = fraudFixture()
+            const account = f.modules.monero_attestation_module.get_config.account
+            f.autoReadMs = 600000
+            const view = loaded(f)
+            view.show("stakes")
+            tryVerify(() => view.client.accountBalance === "20000000000", 3000)
+            tryVerify(() => !view.client.balancesReading, 3000)
+            view.client.fixture.modules.lez_core.get_balance.answers[account] = "9000000000"
+            view.show("markets")
+            wait(200)
+            compare(view.client.accountBalance, "20000000000", "a second switch within 5 s reads nothing")
+            view.client.balancesStartedAt = 0
+            view.show("stakes")
+            tryVerify(() => view.client.accountBalance === "9000000000", 3000)
+            view.destroy()
+        }
+
         // Stake asks first, and then sends one `stake`.
         function test_stakes_stake() {
             const view = stakesView(fraudFixture())
