@@ -23,6 +23,7 @@ ColumnLayout {
     readonly property alias field: input
     readonly property alias messageItem: note
     readonly property alias docLink: docLink
+    readonly property alias copyLink: copyLink
 
     signal edited(string text)
     signal blurred()
@@ -67,11 +68,27 @@ ColumnLayout {
         font.pixelSize: Theme.typography.secondaryText
         wrapMode: Text.Wrap
     }
-    LogosLink {
-        id: docLink
-        objectName: root.objectName + "Doc"
+    RowLayout {
         visible: root.doc !== ""
-        text: qsTr("How this works ›")
-        onActivated: Qt.openUrlExternally(root.doc)
+        spacing: Theme.spacing.medium
+        LogosLink {
+            id: docLink
+            objectName: root.objectName + "Doc"
+            text: qsTr("How this works ›")
+            onActivated: Qt.openUrlExternally(root.doc)
+        }
+        // For where the browser can't be opened: the link's address on the clipboard, for two seconds "Copied".
+        LogosCopyButton { id: urlCopy; visible: false; value: root.doc; feedbackDuration: 2000 }
+        TextMetrics { id: copyIdle; font: copyLink.labelItem.font; text: qsTr("Copy link") }
+        TextMetrics { id: copyDone; font: copyLink.labelItem.font; text: qsTr("Copied") }
+        LogosLink {
+            id: copyLink
+            objectName: root.objectName + "CopyDoc"
+            text: urlCopy.recentlyCopied ? qsTr("Copied") : qsTr("Copy link")
+            underline: false
+            linkColor: Theme.palette.textTertiary
+            Layout.preferredWidth: Math.max(copyIdle.width, copyDone.width) + leftPadding + rightPadding
+            onActivated: urlCopy.copy()
+        }
     }
 }

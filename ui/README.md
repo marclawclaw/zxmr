@@ -659,7 +659,7 @@ decimals, a token's definition carries none: base units). **5 Penalties**.
 **6 Amounts (XMR)**: the smallest amount and the highest Monero fee of a spend.
 **7 Time periods**: every period, the redemptions per period and the market timelock;
 a time under an hour is typed in minutes. **8 Monero confirmations**. Each parameter
-has a "How this works" link to its page (`docs/market-parameters.md#<key>`). Then
+has a "How this works" link to its page (`docs/market-parameters.md#<key>`) and, beside it, "Copy link" (the address on the clipboard, "Copied" for two seconds; for where the browser cannot be opened). Then
 the review (every collateral and every group of parameters as set; what
 `create_token` and `open_market` will send, with `feed` and `feed_program` per
 collateral) and Send. There is no exposure cap in the wizard: a market opens with

@@ -8629,6 +8629,34 @@ Item {
             verify(!/\b(UseView|OperateView|CurateView|RelayView|MarketsPage|MarketPage|DepositPage|RedeemPage|TokensPage|SettingsPage)\b/.test(code))
         }
 
+        // ---- the wizard's "Copy link" next to "How this works" ----
+        Component { id: wizFieldComp; WizField { objectName: "cl"; label: "x"; doc: "https://example.org/docs/p.md#k" } }
+        TextEdit { id: pasteHelper; visible: false }
+
+        function test_wiz_field_copy_link_copies_the_doc_url_and_says_copied() {
+            const f = createTemporaryObject(wizFieldComp, top, { width: 400 })
+            verify(f)
+            const copy = findChild(f, "clCopyDoc")
+            verify(copy && copy.visible)
+            compare(copy.text, "Copy link")
+            verify(f.docLink.visible)
+            compare(f.docLink.text.indexOf("How this works"), 0)
+            const w = copy.width
+            copy.activate()
+            compare(copy.text, "Copied")
+            compare(copy.width, w)
+            pasteHelper.text = ""
+            pasteHelper.paste()
+            if (pasteHelper.text !== "") compare(pasteHelper.text, "https://example.org/docs/p.md#k")
+            tryVerify(() => copy.text === "Copy link", 4000)
+            compare(copy.width, w)
+        }
+
+        function test_wiz_field_without_a_doc_has_no_copy_link() {
+            const f = createTemporaryObject(wizFieldComp, top, { width: 400, doc: "" })
+            verify(!findChild(f, "clCopyDoc").visible)
+        }
+
         function init() {
             failOnWarning(/.*/)
         }
