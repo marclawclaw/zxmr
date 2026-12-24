@@ -12,7 +12,7 @@
   "max_workers": 16,
   "dependencies": [
     { "name": "monero_wallet_core_module", "version": ">=0.0.1 <0.4.0" },
-    { "name": "monero_attestation_module", "version": "~0.3.12" },
+    { "name": "monero_attestation_module", "version": "~0.3.13" },
     { "name": "lez_core", "version": "~0.8.1" }
   ],
   "include": [],
