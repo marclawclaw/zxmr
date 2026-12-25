@@ -24,7 +24,13 @@ tools/demo-up.sh [--dir DIR] [--fresh] [--bare] [--interval SECONDS]   # build, 
 tools/demo-forge.sh [--dir DIR]                               # one false header claim, to challenge
 tools/demo-mine.sh [--dir DIR] [N] [ADDRESS]                  # mine N regtest blocks (confirmations)
 tools/demo-down.sh [--dir DIR]                                # stop it all (by PID file)
+tools/demo-accounts.sh WALLET_HOME PAYER_BASE58 [AMOUNT]      # one funded, labelled LEZ account per role
 ```
+
+`demo-accounts.sh` adds an Oracle, Relayer, Curator, Operator and User
+account to a LEZ wallet (run it on the copy Basecamp opens), each labelled
+with its role, which the LEZ App shows as its name, and sent 1000 LGO by
+default. zXMR is not told about them: you pick each in the app.
 
 `DIR` defaults to `${TMPDIR:-/tmp}/zxmr-demo`. `build/` in it keeps what was
 built between runs; `run/` is the running demo's state and logs
