@@ -38,13 +38,13 @@
     };
     # The Monero wallet app, opened next to zXMR by `nix run`: it answers the
     # intents the backend raises (unlock, review_send, tx_key,
-    # receive_address, accounts.manage, automate). marclawclaw's branch zxmr-intents-automate at
-    # bc436ba (zxmr-intents-primary at 2938bd0 is receive_address's `primary`, which the reserve
-    # account's pick asks for; this adds monero.wallet.automate, which asks the person to let
-    # zxmr_module use the reserve wallet in one review): its source only, built below on
-    # this app's monero_wallet_backend, so the run has one backend.
+    # addresses.share, accounts.manage, automate). marclawclaw's branch zxmr-addresses-share at
+    # f0b3d37: monero.addresses.share (the Monero profile of LIP 601, new subaddresses only) and
+    # monero.wallet.automate, which asks the person to let zxmr_module use the reserve wallet in one
+    # review and answers its main address: its source only, built below on this app's
+    # monero_wallet_backend, so the run has one backend.
     monero_wallet_ui = {
-      url = "github:marclawclaw/logos-monero-wallet-ui/d17984ba35678ffe60e0114c9eefe2c162314cd8";
+      url = "github:marclawclaw/logos-monero-wallet-ui/f0b3d37f9bd30da5d65eee82b79ccf7c721f66e0";
       flake = false;
     };
     # contracts/intents.lidl, for the backend's modules().bind_intents(): the
@@ -79,7 +79,7 @@
           src = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
-              ./src/pay_logic.h ./src/pay_logic.cpp ./src/relay_logic.h ./src/relay_logic.cpp ./src/vault_logic.h ./src/vault_logic.cpp ./src/read_logic.h ./src/read_logic.cpp ./src/open_logic.h ./src/open_logic.cpp ./src/job_logic.h ./src/job_logic.cpp ./src/select_logic.h ./src/select_logic.cpp ./src/grant_logic.h ./src/grant_logic.cpp ./src/setup_logic.h ./src/setup_logic.cpp ./src/time_logic.h ./src/time_logic.cpp ./src/zxmr_ui_backend.cpp ./tests/backend ./tests/fixtures/setup_states.json
+              ./src/pay_logic.h ./src/pay_logic.cpp ./src/relay_logic.h ./src/relay_logic.cpp ./src/vault_logic.h ./src/vault_logic.cpp ./src/read_logic.h ./src/read_logic.cpp ./src/open_logic.h ./src/open_logic.cpp ./src/job_logic.h ./src/job_logic.cpp ./src/select_logic.h ./src/select_logic.cpp ./src/grant_logic.h ./src/grant_logic.cpp ./src/setup_logic.h ./src/setup_logic.cpp ./src/time_logic.h ./src/time_logic.cpp ./src/effect_logic.h ./src/effect_logic.cpp ./src/share_logic.h ./src/share_logic.cpp ./src/zxmr_ui_backend.cpp ./tests/backend ./tests/fixtures/setup_states.json
             ];
           };
           nativeBuildInputs = [ pkgs.cmake pkgs.qt6.qtbase ];
@@ -89,7 +89,7 @@
           dontWrapQtApps = true;
           cmakeDir = "../tests/backend";
           doCheck = true;
-          checkPhase = "QT_QPA_PLATFORM=offscreen ./pay_logic_test && QT_QPA_PLATFORM=offscreen ./relay_logic_test && QT_QPA_PLATFORM=offscreen ./vault_logic_test && QT_QPA_PLATFORM=offscreen ./read_logic_test && QT_QPA_PLATFORM=offscreen ./open_logic_test && QT_QPA_PLATFORM=offscreen ./job_logic_test && QT_QPA_PLATFORM=offscreen ./select_logic_test && QT_QPA_PLATFORM=offscreen ./grant_logic_test && QT_QPA_PLATFORM=offscreen ./setup_logic_test && QT_QPA_PLATFORM=offscreen ./time_logic_test && QT_QPA_PLATFORM=offscreen ./dispatch_test";
+          checkPhase = "QT_QPA_PLATFORM=offscreen ./pay_logic_test && QT_QPA_PLATFORM=offscreen ./relay_logic_test && QT_QPA_PLATFORM=offscreen ./vault_logic_test && QT_QPA_PLATFORM=offscreen ./read_logic_test && QT_QPA_PLATFORM=offscreen ./open_logic_test && QT_QPA_PLATFORM=offscreen ./job_logic_test && QT_QPA_PLATFORM=offscreen ./select_logic_test && QT_QPA_PLATFORM=offscreen ./share_logic_test && QT_QPA_PLATFORM=offscreen ./grant_logic_test && QT_QPA_PLATFORM=offscreen ./setup_logic_test && QT_QPA_PLATFORM=offscreen ./time_logic_test && QT_QPA_PLATFORM=offscreen ./dispatch_test";
           installPhase = "mkdir -p $out && echo passed > $out/pay-logic";
         };
 

@@ -4790,10 +4790,12 @@ Item {
             return { view: view, calls: calls }
         }
 
-        // The reserve account the person picked in the Monero wallet app (the backend's reservePick).
+        // The reserve wallet the person picked on the page, with its main address as monero.wallet.automate
+        // answered it (the backend's reservePick).
         function picked(fx, wallet) {
             const w = fx.walletApp.reserve.wallets.find(x => x.name === (wallet || "reserve-north"))
             fx.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
+            fx.extras.reserveWallet = w.name
         }
 
         function press(item) {
@@ -4977,10 +4979,14 @@ Item {
                 { tag: "bond too small", persona: "approved", market: 6, amount: "100", fee: "9", text: /The bond must cover your fee/ },
                 { tag: "bond too big", persona: "approved", market: 6, amount: "100", bond: "11", text: /The bond is at most 10%/ },
                 { tag: "fraction of a unit", persona: "approved", market: 6, amount: "0.0000000001", text: /Give the collateral to lock/ },
-                { tag: "no account picked", persona: "approved", market: 6, amount: "100", text: /^Select the reserve account in the Monero wallet app\.$/,
+                { tag: "no wallet picked", persona: "approved", market: 6, amount: "100", text: /^Choose the reserve wallet\.$/,
+                  tweak: fx => { delete fx.extras.reserveWallet } },
+                { tag: "no address yet", persona: "approved", market: 6, amount: "100", text: /^Renew your node's access to reserve-north/,
                   tweak: fx => { delete fx.walletApp.reservePick } },
-                { tag: "waiting for the pick", persona: "approved", market: 6, amount: "100", text: /^Waiting for you to pick the reserve account/,
-                  tweak: fx => { fx.walletApp.reservePick = { state: "asking" } } },
+                { tag: "not granted, no address", persona: "approved", market: 6, amount: "100", text: /^Grant your node signing access to reserve-north/,
+                  tweak: fx => { delete fx.walletApp.reservePick; fx.calls.wallet_automation.grants = [] } },
+                { tag: "waiting for the wallet app", persona: "approved", market: 6, amount: "100", text: /^Waiting for you in the Monero wallet app\.$/,
+                  tweak: fx => { delete fx.walletApp.reservePick; fx.walletApp.automate = { state: "asking", wallet: "reserve-north", canAsk: false, text: "" } } },
                 { tag: "account closed", persona: "approved", market: 6, amount: "100", text: /^Open reserve-north in the Monero wallet app\.$/,
                   tweak: fx => { fx.walletApp.reserve.wallets[0].open = false } },
                 { tag: "market unverified", persona: "approved", market: 6, amount: "100", text: /Market 6 is not verified/,
@@ -5164,62 +5170,46 @@ Item {
             tryVerify(() => !note.visible, 1000)
         }
 
-        // The reserve account is what the person picks in the Monero wallet app: however many wallets the app
-        // lists, none is preselected, and no address is shown, before the pick.
+        // The reserve wallet is what the person picks: however many wallets the app lists, none is
+        // preselected, and no address is shown, even one the wallet app answered before.
         function test_no_reserve_account_is_preselected() {
-            const { view, calls } = loadedRecording("approved", 1280, "operate/open")
+            const { view, calls } = loadedRecording("approved", 1280, "operate/open", fx => {
+                picked(fx)
+                delete fx.extras.reserveWallet
+            })
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.listReserveWallets"), 1000)
-            // Two wallets are listed, one of them open: the page still names none.
+            tryVerify(() => findChild(view, "walletOption_reserve-north") !== null, 1000)
             compare(view.client.reserves.wallets.length, 2)
-            compare(view.client.reservePick, null)
+            for (const w of view.client.reserves.wallets) verify(!findChild(view, "walletOption_" + w.name).checked, w.name)
             verify(!findChild(view, "reserveFieldAddress").visible)
-            verify(!findChild(view, "reserveFieldWallet").visible)
             verify(!findChild(view, "grantNote").visible)
             verify(!findChild(view, "grantWhy").visible)
-            verify(findChild(view, "unlockWalletButton") !== null && !findChild(view, "unlockWalletButton").visible)
-            // Nothing to choose from on the page: no radio button for a wallet.
-            compare(findAll(view, i => String(i.objectName).indexOf("walletOption") === 0, []).length, 0)
-            // The one action is Select; granting access waits for it, with why.
-            const select = findChild(view, "selectReserveButton"), grant = findChild(view, "grantAccessButton")
-            compare(select.text, "Select reserve account in Monero wallet")
-            verify(select.primary && select.possible)
-            verify(!grant.possible && !grant.primary)
+            verify(!findChild(view, "unlockWalletButton").visible)
+            const grant = findChild(view, "grantAccessButton")
             compare(grant.text, "Grant your node signing access")
-            compare(grant.reason, "Select the reserve account first.")
+            verify(!grant.possible && !grant.primary)
+            compare(grant.reason, "Choose the reserve wallet first.")
             findChild(view, "vaultAmountField").text = "100"
-            tryVerify(() => /^Select the reserve account in the Monero wallet app\.$/.test(blocker(view)), 1000)
+            tryVerify(() => /^Choose the reserve wallet\.$/.test(blocker(view)), 1000)
             verify(!findChild(view, "reviewButton").possible)
         }
 
-        // Select, then grant, then the form: one next action at a time.
+        // Pick a wallet, grant, and the wallet app's answer gives the reserve address.
         function test_reserve_account_pick_and_grant() {
             const { view, calls } = loadedRecording("approved", 1280, "operate/open", fx => {
                 fx.calls.wallet_automation.grants = []
             })
-            const select = findChild(view, "selectReserveButton"), grant = findChild(view, "grantAccessButton")
-            tryVerify(() => select.possible, 1000)
-            press(select)
-            compare(calls.filter(c => c.m === "zxmr_ui.chooseReserve").map(c => c.a), [["regtest"]])
-            // In the wallet app: asked, then picked.
-            tryCompare(view.client.reservePick, "state", "asking")
-            compare(findChild(view, "pickNote").text, "Waiting for you to pick an account in the Monero wallet app…")
-            verify(!select.possible)
-            compare(select.reason, "Waiting for the Monero wallet app.")
-            view.client.backend.reservePickJson = JSON.stringify({ state: "ok", wallet: "reserve-north", network: "regtest", error: "",
-                                                                    address: view.client.reserves.wallets[0].address })
-            tryVerify(() => findChild(view, "reserveFieldAddress").visible, 1000)
-            compare(findChild(findChild(view, "reserveFieldWallet"), "fieldValue").text, "reserve-north")
-            verify(!findChild(view, "pickNote").visible)
-            // Not granted: granting is the next action, and the warning comes with it, once.
-            compare(select.text, "Select another account")
-            verify(!select.primary && grant.primary && grant.possible)
+            const grant = findChild(view, "grantAccessButton")
+            tryVerify(() => findChild(view, "walletOption_reserve-north") !== null, 1000)
+            press(findChild(view, "walletOption_reserve-north"))
+            tryVerify(() => grant.possible && grant.primary, 1000)
             // Before the click it says which scope is asked for, and why it is that one.
             verify(/^Asked for: duties only\. Your node proves the address is yours/.test(findChild(view, "grantWhy").text), findChild(view, "grantWhy").text)
             verify(/You pay each redemption yourself\.$/.test(findChild(view, "grantWhy").text))
             compare(findChild(view, "grantNote").text, "Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
+            verify(!findChild(view, "reserveFieldAddress").visible)
             press(grant)
-            // The wallet app is asked for it, with the wallet, not sent to its front page.
-            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north"]])
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north", "regtest"]])
             compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 0)
             verify(!grant.possible)
             compare(grant.reason, "Waiting for you in the Monero wallet app.")
@@ -5228,7 +5218,10 @@ Item {
             verify(findChild(view, "openVaultPage").refresher.running)
             const before = calls.filter(c => c.m === "wallet_automation").length
             tryVerify(() => calls.filter(c => c.m === "wallet_automation").length > before, 5000)
-            // The grant is made: the page reads it, and nothing is asked any more.
+            // The answer: the address. The grant is read, and nothing is asked any more.
+            view.client.backend.reservePickJson = JSON.stringify({ state: "ok", wallet: "reserve-north", network: "regtest", error: "",
+                                                                    address: view.client.reserves.wallets[0].address })
+            tryVerify(() => findChild(view, "reserveFieldAddress").visible, 1000)
             view.client.automation = { available: true, module: "zxmr_module", wallet: "reserve-north", error: null,
                 grants: [{ wallet: "reserve-north", module: "zxmr_module", scope: "duties", hot: true, open: true }] }
             tryVerify(() => /^Your node may sign for this account/.test(findChild(view, "grantWhy").text), 1000)
@@ -5236,6 +5229,18 @@ Item {
             compare(grant.text, "Manage access in the Monero wallet app")
             verify(!grant.primary)
             tryVerify(() => !findChild(view, "openVaultPage").refresher.running, 1000)
+        }
+
+        // Access already given, with no answer in hand: only the wallet app's answer has the address.
+        function test_a_granted_wallet_is_asked_again_for_its_address() {
+            const { view, calls } = loadedRecording("approved", 1280, "operate/open", fx => {
+                picked(fx)
+                delete fx.walletApp.reservePick
+            })
+            const grant = findChild(view, "grantAccessButton")
+            tryVerify(() => grant.text === "Renew access to get the address" && grant.primary && grant.possible, 1000)
+            press(grant)
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north", "regtest"]])
         }
 
         // Every answer of the wallet app to "let my node use this wallet", in the backend's words: allowed (only when the
@@ -5253,13 +5258,14 @@ Item {
                   button: "Ask again", possible: false, reason: "Check first whether the last request went through.", check: true, bad: true },
                 { tag: "unconfirmed", state: Object.assign({}, asked, { state: "unconfirmed", checked: true, text: "The wallet app said access was allowed, but its status does not show your node's access to reserve-north, so it is not counted. Check again in a moment." }),
                   button: "Ask again", possible: true, check: true, bad: false },
-                { tag: "no such intent", state: Object.assign({}, asked, { state: "failed", error: "not_declared", checked: true, fallback: true, text: "The request failed: this Monero wallet app does not offer monero.wallet.automate (it needs the zxmr-intents-automate build). Nothing was granted." }),
-                  button: "Grant in the Monero wallet app", possible: true, check: true, bad: true, manual: true }
+                { tag: "no such intent", state: Object.assign({}, asked, { state: "failed", error: "not_declared", checked: true, fallback: true, text: "The request failed: this Monero wallet app does not offer monero.wallet.automate (it needs the zxmr-addresses-share build). Nothing was granted." }),
+                  button: "Ask again", possible: true, check: true, bad: true }
             ]
         }
         function test_grant_answers(row) {
             const { view, calls } = loadedRecording("approved", 1280, "operate/open", fx => {
                 picked(fx)
+                delete fx.walletApp.reservePick
                 fx.calls.wallet_automation.grants = []
             })
             const grant = findChild(view, "grantAccessButton")
@@ -5283,8 +5289,8 @@ Item {
             calls.length = 0
             if (row.possible) {
                 press(grant)
-                compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, row.manual ? 1 : 0)
-                compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").length, row.manual ? 0 : 1)
+                compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 0)
+                compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").length, 1)
             }
         }
 
@@ -5316,22 +5322,17 @@ Item {
             compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").length, 0)
         }
 
-        // A pick the page cannot use says why, and picks nothing.
-        function test_reserve_account_pick_refused_or_declined_data() {
-            return [
-                { tag: "declined", pick: { state: "cancelled", error: "cancelled" }, text: "No account was picked." },
-                { tag: "a subaddress", pick: { state: "failed", error: "That was a subaddress. The reserve is the wallet's primary address: choose it again and take the primary address (address 0)." },
-                  text: "The account was not picked: That was a subaddress. The reserve is the wallet's primary address: choose it again and take the primary address (address 0)." }
-            ]
-        }
-        function test_reserve_account_pick_refused_or_declined(row) {
-            const view = loaded("approved", 1280, "operate/open", fx => { fx.walletApp.reservePick = row.pick })
+        // An answer the page cannot use says why, and gives no reserve.
+        function test_reserve_address_not_given() {
+            const view = loaded("approved", 1280, "operate/open", fx => {
+                picked(fx)
+                fx.walletApp.reservePick = { state: "failed", wallet: "reserve-north", address: "", error: "reserve-north is on stagenet; this bridge is on regtest" }
+            })
             const note = findChild(view, "pickNote")
             tryVerify(() => note.visible, 1000)
-            compare(note.text, row.text)
+            compare(note.text, "The reserve address was not given: reserve-north is on stagenet; this bridge is on regtest.")
             verify(!findChild(view, "reserveFieldAddress").visible)
-            verify(findChild(view, "selectReserveButton").primary)
-            verify(!findChild(view, "grantAccessButton").possible)
+            verify(!findChild(view, "reviewButton").possible)
         }
 
         // The picked account is closed: opening it is the next action, and granting waits.
@@ -5358,7 +5359,6 @@ Item {
             view.client.backendReady = false
             tryVerify(() => /cannot reach the Monero wallet app/.test(blocker(view)), 1000)
             verify(!findChild(view, "reviewButton").possible)
-            verify(!findChild(view, "selectReserveButton").possible)
             verify(!findChild(view, "grantAccessButton").possible)
         }
 
@@ -5882,17 +5882,16 @@ Item {
             compare(proved[0].a, [17, paidTx, view.client.vault(4).reserve_address, "ab".repeat(32), ""])
         }
 
-        // Redeem: the wallet app's address fills the field when its network is
-        // the bridge's; another network's, a decline or a failure leave it.
+        // Redeem: the address the backend took from the wallet app's receipt fills the field; a refused
+        // receipt, a decline or a failure leave it, with the backend's words.
         function test_choose_address_data() {
             const rows = [
-                { tag: "ok", answer: { state: "ok", address: regtestSub, wallet: "main", network: "regtest", accountIndex: 0, addressIndex: 3, label: "zXMR redemption" },
-                  filled: true, error: false, note: "From main, subaddress 3 (\"zXMR redemption\")." },
-                { tag: "other network", answer: { state: "ok", address: regtestSub, wallet: "main", network: "stagenet", accountIndex: 0, addressIndex: 3, label: "" },
-                  filled: false, error: true, note: "That address is on stagenet; this bridge is on regtest. Choose one in a regtest wallet." },
-                { tag: "declined", answer: { state: "cancelled", error: "cancelled" }, filled: false, error: false, note: "Declined in the Monero wallet app." },
-                { tag: "failed", answer: { state: "failed", error: "unavailable" }, filled: false, error: true,
-                  note: "The Monero wallet app did not give an address (unavailable)." }
+                { tag: "ok", answer: { state: "ok", address: regtestSub, note: "A new address from your Monero wallet.", isError: false },
+                  filled: true, note: "A new address from your Monero wallet." },
+                { tag: "refused", answer: { state: "failed", address: "", note: "The Monero wallet app's answer cannot be used: it answers another request.", isError: true },
+                  filled: false, note: "The Monero wallet app's answer cannot be used: it answers another request." },
+                { tag: "declined", answer: { state: "cancelled", address: "", note: "Declined in the Monero wallet app.", isError: false },
+                  filled: false, note: "Declined in the Monero wallet app." }
             ]
             const out = []
             for (const w of widths_data())
@@ -5910,7 +5909,7 @@ Item {
             press(button)
             const asked = calls.filter(c => c.m === "zxmr_ui.chooseAddress")
             compare(asked.length, 1)
-            compare(asked[0].a, ["zXMR redemption"])
+            compare(asked[0].a, ["zXMR redemption", "regtest"])
             verify(!button.possible)
             view.client.backend.addressJson = JSON.stringify(row.answer)
             const note = findChild(view, "walletAddressNote")
@@ -5920,7 +5919,7 @@ Item {
             verify(button.possible)
             // Pasting stays possible, and an answer nobody asked for here is not used.
             findChild(view, "addressField").text = "pasted"
-            view.client.backend.addressJson = JSON.stringify({ state: "ok", address: regtestSub, network: "regtest", wallet: "w" })
+            view.client.backend.addressJson = JSON.stringify({ state: "ok", address: regtestSub, note: "x", isError: false })
             compare(findChild(view, "addressField").text, "pasted")
         }
 
@@ -6404,7 +6403,7 @@ Item {
             tryVerify(() => banner.visible, 2000)
             verify(renew.possible)
             press(renew)
-            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north"]])
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north", "regtest"]])
             // Waiting on the person: greyed, the reason written, and a second press asks nothing.
             tryVerify(() => !renew.possible, 1000)
             compare(renew.reason, "Waiting for you in the Monero wallet app.")
@@ -6450,7 +6449,7 @@ Item {
             tryVerify(() => renew.visible, 2000)
             press(renew)
             view.client.backend.automateJson = JSON.stringify({ wallet: "reserve-north", state: "failed", checked: true, canAsk: true, fallback: true,
-                text: "The request failed: this Monero wallet app does not offer monero.wallet.automate (it needs the zxmr-intents-automate build). Nothing was granted." })
+                text: "The request failed: this Monero wallet app does not offer monero.wallet.automate (it needs the zxmr-addresses-share build). Nothing was granted." })
             tryVerify(() => renew.text === "Renew in the Monero wallet app", 1000)
             verify(renew.possible)
             press(renew)
@@ -6612,7 +6611,7 @@ Item {
             compare(revoke.text, "Revoke in the Monero wallet app")
             verify(renew.parent === revoke.parent, "next to Revoke")
             press(renew)
-            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north"]])
+            compare(calls.filter(c => c.m === "zxmr_ui.automateWallet").map(c => c.a), [["reserve-north", "regtest"]])
             tryVerify(() => !renew.possible, 1000)
             compare(renew.reason, "Waiting for you in the Monero wallet app.")
             // The grant's end reads as zxmr_module says it, the same on every machine.
@@ -6652,6 +6651,7 @@ Item {
             top.asAll(fx, fx.personas.approved)
             const w = fx.walletApp.reserve.wallets.find(x => x.name === "reserve-north")
             fx.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
+            fx.extras.reserveWallet = w.name
             fx.calls.wallet_automation.grants[0].until = "until 10 Feb 2027, 10:00 UTC (in 60 days)"
             const view = createTemporaryObject(mainComponent, top, { fixture: fx, width: 1280, height: 1600 })
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)

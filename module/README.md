@@ -499,7 +499,7 @@ on, then the earlier end), and the others that ended or end within 14 days are n
 allow-list are as they were). This module never grants
 or revokes: only the wallet app (the backend's custodian) can, and the zXMR
 app asks it with `monero.wallet.automate { wallet, module: "zxmr_module", scope: "duties", purpose }`
-(one review, one click; `monero.accounts.manage` for revoking). The scope is `duties`: nothing in
+(one review, one click, answered with the wallet's main address, the reserve; `monero.accounts.manage` for revoking). The scope is `duties`: nothing in
 this module builds or sends a payout, so it never needs `duties+payouts`. Payouts
 (`prepare_payout`, then `confirm_send` with `duties+payouts`) are not used:
 this module sends no XMR.

@@ -98,22 +98,6 @@ function payNext(p) {
     return "pay"
 }
 
-// monero.wallet.receive_address's answer `a` for a redemption on `network`
-// (the bridge's: mainnet, stagenet, testnet or regtest; `addressNetwork`
-// what its addresses use): `{ address, note, error }`, the address "" when
-// it cannot be used.
-function walletAddress(a, network, addressNetwork) {
-    if (!a) return { address: "", note: "", error: false }
-    if (a.state === "cancelled") return { address: "", note: "Declined in the Monero wallet app.", error: false }
-    if (a.state !== "ok") return { address: "", note: "The Monero wallet app did not give an address (" + (a.error || "failed") + ").", error: true }
-    if (a.network !== network)
-        return { address: "", note: "That address is on " + a.network + "; this bridge is on " + network + ". Choose one in a " + network + " wallet.", error: true }
-    var parsed = parseAddress(a.address || "", addressNetwork)
-    if (parsed.error !== undefined) return { address: "", note: "The wallet's address cannot be used: " + parsed.error + ".", error: true }
-    var where = a.wallet ? a.wallet + (a.addressIndex > 0 ? ", subaddress " + a.addressIndex : ", primary address") : ""
-    return { address: a.address, note: "From " + where + (a.label ? " (\"" + a.label + "\")" : "") + ".", error: false }
-}
-
 function errorText(e) {
     if (e === undefined || e === null) return "failed"
     return typeof e === "string" ? e : JSON.stringify(e)

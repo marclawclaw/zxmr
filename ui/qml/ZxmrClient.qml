@@ -267,7 +267,7 @@ QtObject {
     // { deposit, step, state, wallet, requestId, txid, error, keyHeld }: the
     // pay-and-prove flow (zxmr_ui.rep).
     readonly property var pay: Z.parseOr(backend && backendReady ? backend.payJson : "", null)
-    // monero.wallet.receive_address's answer.
+    // monero.addresses.share's answer: { state, address, note, isError }.
     readonly property var chosenAddress: Z.parseOr(backend && backendReady ? backend.addressJson : "", null)
     // monero.accounts.manage's answer.
     readonly property var walletApp: Z.parseOr(backend && backendReady ? backend.manageJson : "", null)
@@ -295,8 +295,8 @@ QtObject {
     // The Monero wallets a vault's reserve may come from, and the flow that opens
     // a vault with one (zxmr_ui.rep: reserveJson, vaultJson).
     readonly property var reserves: Z.parseOr(backend && backendReady ? backend.reserveJson : "", null)
-    // The reserve account the person picked in the Monero wallet app: `{ state: "asking" | "ok" |
-    // "cancelled" | "failed", wallet, address, network, error }`, null until asked. Nothing is preselected.
+    // The reserve wallet's main address, as monero.wallet.automate answered it: `{ state: "ok" | "failed",
+    // wallet, address, network, error }`, null before that answer. No wallet is preselected.
     readonly property var reservePick: Z.parseOr(backend && backendReady ? backend.reservePickJson : "", null)
     readonly property var reserveBalance: Z.parseOr(backend && backendReady ? backend.reserveBalanceJson : "", null)
     readonly property var vaultFlow: Z.parseOr(backend && backendReady ? backend.vaultJson : "", null)
@@ -379,12 +379,11 @@ QtObject {
         function prove() { client.calling("zxmr_ui.prove", []) }
         function checkSend() { client.calling("zxmr_ui.checkSend", []) }
         function dismissPay() { client.calling("zxmr_ui.dismissPay", []); payJson = "" }
-        function chooseAddress(label) { client.calling("zxmr_ui.chooseAddress", [label]); addressJson = JSON.stringify({ state: "asking" }) }
-        function chooseReserve(network) { client.calling("zxmr_ui.chooseReserve", [network]); reservePickJson = JSON.stringify({ state: "asking" }) }
+        function chooseAddress(label, network) { client.calling("zxmr_ui.chooseAddress", [label, network]); addressJson = JSON.stringify({ state: "asking" }) }
         function manageWallets() { client.calling("zxmr_ui.manageWallets", []); manageJson = JSON.stringify({ state: "asking" }) }
         property string automateJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.automate
                                       ? JSON.stringify(client.fixture.walletApp.automate) : ""
-        function automateWallet(wallet) { client.calling("zxmr_ui.automateWallet", [wallet]); automateJson = JSON.stringify({ state: "asking", wallet: wallet, canAsk: false, text: "" }) }
+        function automateWallet(wallet, network) { client.calling("zxmr_ui.automateWallet", [wallet, network]); automateJson = JSON.stringify({ state: "asking", wallet: wallet, canAsk: false, text: "" }) }
         function automateReserve(address, network) { client.calling("zxmr_ui.automateReserve", [address, network]); automateJson = JSON.stringify({ state: "asking", wallet: "", canAsk: false, text: "" }) }
         function checkAutomation(wallet) { client.calling("zxmr_ui.checkAutomation", [wallet]) }
         function listReserveWallets(network) { client.calling("zxmr_ui.listReserveWallets", [network]) }
@@ -496,13 +495,7 @@ QtObject {
     function dismissPay() { if (backend && backendReady) backend.dismissPay() }
     function chooseAddress(label) {
         if (!backend || !backendReady) return false
-        backend.chooseAddress(label)
-        return true
-    }
-    // The person picks the reserve account in the Monero wallet app (reservePick answers).
-    function chooseReserve() {
-        if (!backend || !backendReady) return false
-        backend.chooseReserve(config.network || "")
+        backend.chooseAddress(label, config.network || "")
         return true
     }
     function manageWallets() {
@@ -514,7 +507,7 @@ QtObject {
     // opens the wallet itself if it is closed): `automate` answers. The scope and the words are the backend's.
     function automateWallet(wallet) {
         if (!backend || !backendReady) return false
-        backend.automateWallet(wallet)
+        backend.automateWallet(wallet, config.network || "")
         return true
     }
     // The same for the wallet that holds the reserve address `address` (the backend finds it).

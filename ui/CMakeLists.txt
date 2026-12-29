@@ -40,6 +40,10 @@ logos_module(
         src/job_logic.cpp
         src/time_logic.h
         src/time_logic.cpp
+        src/effect_logic.h
+        src/effect_logic.cpp
+        src/share_logic.h
+        src/share_logic.cpp
     INCLUDE_DIRS
         src
 )

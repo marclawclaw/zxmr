@@ -43,7 +43,7 @@ Page {
     property string sendError: ""
     property bool busy: false
 
-    // Choosing the address in the Monero wallet app (monero.wallet.receive_address,
+    // Choosing the address in the Monero wallet app (monero.addresses.share,
     // through zxmr_ui's backend): its answer is used once, if it was asked here.
     property bool askedWallet: false
     property string walletNote: ""
@@ -52,10 +52,9 @@ Page {
     onChosenChanged: {
         if (!askedWallet || !chosen || chosen.state === "asking") return
         askedWallet = false
-        const r = Z.walletAddress(chosen, client.config.network || "", market ? market.source.network : client.config.network)
-        walletNote = r.note
-        walletNoteIsError = r.error
-        if (r.address !== "") addressField.text = r.address
+        walletNote = chosen.note || ""
+        walletNoteIsError = chosen.isError === true
+        if (chosen.address) addressField.text = chosen.address
     }
 
     // The liquidated vaults a holder may redeem from, with when payouts start (use_view, exits.rs): the

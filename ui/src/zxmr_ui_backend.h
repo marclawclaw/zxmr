@@ -32,14 +32,13 @@ public:
     void prove() override;
     void checkSend() override;
     void dismissPay() override;
-    void chooseAddress(QString label) override;
-    void chooseReserve(QString network) override;
+    void chooseAddress(QString label, QString network) override;
     void selectAccount(QString role, QString network) override;
     void pickAccount(QString ref) override;
     void cancelAccountSelect() override;
     void retryAccountSelect() override;
     void manageWallets() override;
-    void automateWallet(QString wallet) override;
+    void automateWallet(QString wallet, QString network) override;
     void automateReserve(QString address, QString network) override;
     void checkAutomation(QString wallet) override;
     void listReserveWallets(QString network) override;
@@ -121,7 +120,7 @@ private:
     bool m_selectRetrying = false;
     // Asking for access to the reserve wallet: one request at a time.
     bool m_automating = false;
-    void automate(const QString &wallet);
+    void automate(const QString &wallet, const QString &network);
     // The time zone Settings holds (zxmr_module's config `timeZone`), read before a time is worded, so a
     // change shows in the next text with no restart (src/time_logic.h).
     void refreshTimeZone();

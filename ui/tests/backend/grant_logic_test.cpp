@@ -181,7 +181,7 @@ private slots:
             QCOMPARE(o.value("fallback").toBool(), true);
         }
         QCOMPARE(outcome("reserve", false, {}, "failed", true, kNone).value("fallback").toBool(), false);
-        QVERIFY(outcome("reserve", false, {}, "not_declared", true, kNone).value("text").toString().contains(QStringLiteral("zxmr-intents-automate")));
+        QVERIFY(outcome("reserve", false, {}, "not_declared", true, kNone).value("text").toString().contains(QStringLiteral("zxmr-addresses-share")));
     }
 
     void checking_again_follows_the_status() {

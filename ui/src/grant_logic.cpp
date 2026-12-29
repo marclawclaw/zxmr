@@ -115,7 +115,7 @@ QString wordsOf(const QString &error)
     if (error == QStringLiteral("unavailable") || error == QStringLiteral("timeout"))
         return QStringLiteral("the Monero wallet app did not answer: is it installed and running?");
     if (error == QStringLiteral("not_declared"))
-        return QStringLiteral("this Monero wallet app does not offer monero.wallet.automate (it needs the zxmr-intents-automate build)");
+        return QStringLiteral("this Monero wallet app does not offer monero.wallet.automate (it needs the zxmr-addresses-share build)");
     return error.isEmpty() ? QStringLiteral("it gave no reason") : error;
 }
 

@@ -3537,17 +3537,17 @@
     "monero_wallet_ui": {
       "flake": false,
       "locked": {
-        "lastModified": 1797749364,
-        "narHash": "sha256-n9CQ277KNhUnUPz7cSfYQpNX4PC5G0FoYE56l1kp/vY=",
+        "lastModified": 1798522705,
+        "narHash": "sha256-O0ZZioGledDOjCyeE4aIB7T6p0X0nPWNSkWyMiXAGgA=",
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-ui",
-        "rev": "d17984ba35678ffe60e0114c9eefe2c162314cd8",
+        "rev": "f0b3d37f9bd30da5d65eee82b79ccf7c721f66e0",
         "type": "github"
       },
       "original": {
         "owner": "marclawclaw",
         "repo": "logos-monero-wallet-ui",
-        "rev": "d17984ba35678ffe60e0114c9eefe2c162314cd8",
+        "rev": "f0b3d37f9bd30da5d65eee82b79ccf7c721f66e0",
         "type": "github"
       }
     },

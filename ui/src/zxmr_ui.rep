@@ -22,8 +22,8 @@ class ZxmrUi
     // ("Proving the deposit: ... (12 s)"); "" otherwise. prove_deposit is a job the backend follows
     // with job_status (src/job_logic.h).
     PROP(QString payJson="" READONLY)
-    // monero.wallet.receive_address's answer: { state: "asking" | "ok" | "cancelled" | "failed",
-    //   address, wallet, network, label, error }.
+    // monero.addresses.share's answer (src/share_logic.h): { state: "asking" | "ok" | "cancelled" |
+    //   "failed", address, note, isError }.
     PROP(QString addressJson="" READONLY)
     // monero.accounts.manage's answer: { state: "asking" | "ok" | "failed", error }.
     PROP(QString manageJson="" READONLY)
@@ -44,9 +44,9 @@ class ZxmrUi
     // path), shown ({ scope, open }: the grant the status shows) }. "" until asked. `granted` is only
     // ever what the status shows.
     PROP(QString automateJson="" READONLY)
-    // The reserve account the person picked in the Monero wallet app (chooseReserve):
-    // { state: "asking" | "ok" | "cancelled" | "failed", wallet, address (its primary one), network, error }.
-    // "" until asked. Nothing is preselected: no wallet is the reserve until this says ok.
+    // The main address of the reserve wallet, as monero.wallet.automate answered it (automateWallet,
+    // automateReserve; src/vault_logic.h): { state: "ok" | "failed", wallet, address, network, error }.
+    // "" until an answer of ok: no wallet has a reserve address before that.
     PROP(QString reservePickJson="" READONLY)
 
     // The Monero wallets a vault's reserve may be chosen from, on the bridge's network:
@@ -102,11 +102,9 @@ class ZxmrUi
     // The facts the page of `role` read (src/setup_logic.h): answered in setupJson[role].
     SLOT(void describeSetup(QString role, QString factsJson))
 
-    // monero.wallet.receive_address { label, fresh: true }.
-    SLOT(void chooseAddress(QString label))
-    // monero.wallet.receive_address { label, primary: true }: the person picks the reserve account in the
-    // Monero wallet app, which answers its primary address (reservePickJson).
-    SLOT(void chooseReserve(QString network))
+    // monero.addresses.share (src/share_logic.h): the wallet app makes a new subaddress on `network` (the
+    // bridge's Monero network), labelled `label` (addressJson).
+    SLOT(void chooseAddress(QString label, QString network))
     // The person picks the LEZ account `role` (curator, operator, oracle, user or relayer) acts as. No LEZ
     // wallet app that provides `lez.accounts.select` is asked first, for the chain of the LEZ network the wallet
     // is on (read from lez_core's sequencer); when none provides it or it answers failed, the backend lists
@@ -124,8 +122,8 @@ class ZxmrUi
     SLOT(void manageWallets())
     // monero.wallet.automate { wallet, module: "zxmr_module", scope: "duties", purpose }: the wallet app
     // opens the wallet itself if it is closed, shows one review, and the person allows or declines
-    // (automateJson). Whatever it answers, the wallet backend's automation_status is read after.
-    SLOT(void automateWallet(QString wallet))
+    // (automateJson); an ok also says the wallet's main address (reservePickJson). Whatever it answers, the wallet backend's automation_status is read after.
+    SLOT(void automateWallet(QString wallet, QString network))
     // The same for the wallet whose primary address is `address` (a vault's reserve) on `network`;
     // automateJson says unknown_wallet when no wallet of the wallet app is known to hold it.
     SLOT(void automateReserve(QString address, QString network))

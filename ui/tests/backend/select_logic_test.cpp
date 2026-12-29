@@ -3,6 +3,7 @@
 // receipt is read by the same code.
 #include <QtTest>
 
+#include "effect_logic.h"
 #include "select_logic.h"
 
 using namespace zxmrselect;
@@ -34,8 +35,8 @@ QJsonObject entry(const QString &ref, const QString &kind = QStringLiteral("publ
     return e;
 }
 // A wallet's receipt (LIP 601's action-intents: state, effect digest, disclosed, refs, and the profile's accounts).
-QJsonObject receipt(const QJsonArray &accounts, const QString &state = QStringLiteral("done")) {
-    return QJsonObject{{QStringLiteral("state"), state}, {QStringLiteral("effect"), QString(64, QLatin1Char('a'))},
+QJsonObject receipt(const QJsonArray &accounts, const QString &state = QStringLiteral("done"), const QString &net = kNet) {
+    return QJsonObject{{QStringLiteral("state"), state}, {QStringLiteral("effect"), zxmreffect::digest(intent(), request(net))},
                        {QStringLiteral("accounts"), accounts}, {QStringLiteral("disclosed"), QJsonArray()}, {QStringLiteral("refs"), QJsonArray()}};
 }
 }  // namespace
@@ -312,7 +313,13 @@ private slots:
             QVERIFY2(r.error.contains(chainOf) && r.error.contains(QStringLiteral("lez:regtest")), qPrintable(r.error));
         }
         // The same ref is right on its own network.
-        QVERIFY(readReceipt(QStringLiteral("testnet"), receipt({entry(QStringLiteral("lez:testnet:") + address(kA))}), true, true).error.isEmpty());
+        QVERIFY(readReceipt(QStringLiteral("testnet"), receipt({entry(QStringLiteral("lez:testnet:") + address(kA))}, QStringLiteral("done"), QStringLiteral("testnet")), true, true).error.isEmpty());
+        // A receipt whose effect digest is not the request's is another request's: refused.
+        QJsonObject other = receipt({entry(refA())});
+        other.insert(QStringLiteral("effect"), QString(64, QLatin1Char('a')));
+        QVERIFY(!readReceipt(kNet, other, true, true).error.isEmpty());
+        other.remove(QStringLiteral("effect"));
+        QVERIFY(!readReceipt(kNet, other, true, true).error.isEmpty());
     }
 
     void a_private_account_is_ignored_with_a_note_and_alone_is_refused() {
@@ -358,9 +365,9 @@ private slots:
         QCOMPARE(request(net).value(QStringLiteral("chain")).toString(), QStringLiteral("lez:local"));
         QCOMPARE(params(QStringLiteral("user"), net).value(QStringLiteral("effect")).toObject().value(QStringLiteral("chain")).toString(), QStringLiteral("lez:local"));
         // A receipt of the LEZ App's network is read; the alias `lez:regtest` the LEZ App also serves is another chain here.
-        QJsonObject r = receipt({entry(QStringLiteral("lez:local:") + address(kA))});
+        QJsonObject r = receipt({entry(QStringLiteral("lez:local:") + address(kA))}, QStringLiteral("done"), net);
         QCOMPARE(readReceipt(net, r, true, true).error, QString());
-        QVERIFY(!readReceipt(net, receipt({entry(refA())}), true, true).error.isEmpty());
+        QVERIFY(!readReceipt(net, receipt({entry(refA())}, QStringLiteral("done"), net), true, true).error.isEmpty());
     }
 
     // ── when the wallet could not serve ────────────────────────────────
@@ -408,8 +415,8 @@ private slots:
             QCOMPARE(v.toObject().keys(), (QStringList{QStringLiteral("kind"), QStringLiteral("label"), QStringLiteral("ref"), QStringLiteral("short")}));
             QCOMPARE(v.toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("public"));
         }
-        // It is read as a wallet's receipt is: whole, with the same refs and labels.
-        const Receipt viaOwn = readReceipt(kNet, own, false, true);
+        // Its accounts are read as a wallet's are: whole, with the same refs and labels.
+        const Receipt viaOwn = readReceipt(kNet, own, false, false);
         QCOMPARE(viaOwn.error, QString());
         QCOMPARE(viaOwn.accounts, own.value(QStringLiteral("accounts")).toArray());
         // And a wallet that names the same account as the fallback lists gives the same entry.

@@ -42,7 +42,7 @@
     { "intent": "monero.accounts.manage" },
     { "intent": "monero.wallet.review_send" },
     { "intent": "monero.wallet.tx_key" },
-    { "intent": "monero.wallet.receive_address" },
+    { "intent": "monero.addresses.share", "cardinality": "single" },
     { "intent": "monero.wallet.automate" },
     { "intent": "lez.accounts.select", "cardinality": "single" },
     { "intent": "basecamp.apps.launch" }

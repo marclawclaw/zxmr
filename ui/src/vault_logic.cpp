@@ -116,32 +116,22 @@ QJsonObject reserveBalance(const QJsonObject &status, const QJsonObject &balance
                balances.value(QStringLiteral("unlockedXmr")).toString());
 }
 
-QJsonObject reservePick(bool ok, const QJsonObject &data, const QString &error, const QString &network)
+QJsonObject reservePick(const QString &wallet, const QJsonObject &data, const QString &network)
 {
-    auto out = [](const QString &state, const QString &wallet = QString(), const QString &address = QString(),
-                  const QString &on = QString(), const QString &why = QString()) {
-        return QJsonObject{{QStringLiteral("state"), state}, {QStringLiteral("wallet"), wallet},
-                           {QStringLiteral("address"), address}, {QStringLiteral("network"), on},
-                           {QStringLiteral("error"), why}};
-    };
-    if (!ok)
-        return out(error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"),
-                   QString(), QString(), QString(), error);
-    const QString wallet = data.value(QStringLiteral("wallet")).toString();
     const QString address = data.value(QStringLiteral("address")).toString();
     const QString on = data.value(QStringLiteral("network")).toString();
-    const QString failed = QStringLiteral("failed");
-    if (wallet.isEmpty() || address.isEmpty())
-        return out(failed, QString(), QString(), on, QStringLiteral("the Monero wallet app named no wallet or address"));
-    if (!on.isEmpty() && on != network)
-        return out(failed, wallet, QString(), on,
-                   QStringLiteral("%1 is on %2; this bridge is on %3").arg(wallet, on, network));
-    // An answer that does not say its index cannot be told from a subaddress's.
-    if (data.value(QStringLiteral("addressIndex")).toInt(-1) != 0)
-        return out(failed, wallet, QString(), on,
-                   QStringLiteral("That was a subaddress. The reserve is the wallet's primary address: choose it again "
-                                  "and take the primary address (address 0)."));
-    return out(QStringLiteral("ok"), wallet, address, on);
+    auto out = [&](const QString &why) {
+        return QJsonObject{{QStringLiteral("state"), why.isEmpty() ? QStringLiteral("ok") : QStringLiteral("failed")},
+                           {QStringLiteral("wallet"), wallet},
+                           {QStringLiteral("address"), why.isEmpty() ? address : QString()},
+                           {QStringLiteral("network"), on}, {QStringLiteral("error"), why}};
+    };
+    if (data.value(QStringLiteral("wallet")).toString() != wallet)
+        return out(QStringLiteral("the Monero wallet app answered for another wallet"));
+    if (on != network) return out(QStringLiteral("%1 is on %2; this bridge is on %3").arg(wallet, on, network));
+    if (address.isEmpty())
+        return out(QStringLiteral("the Monero wallet app did not say %1's main address: it may need an update").arg(wallet));
+    return out(QString());
 }
 
 QString openProblem(const QJsonObject &status, const QString &wallet, const QString &network)

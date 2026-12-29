@@ -1,5 +1,7 @@
 #include "select_logic.h"
 
+#include "effect_logic.h"
+
 #include <QJsonArray>
 #include <QObject>
 #include <QRegularExpression>
@@ -228,6 +230,9 @@ Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, b
     };
     if (fromWallet && data.value(QStringLiteral("state")).toString() != QLatin1String("done"))
         return refuse(QObject::tr("The wallet's answer is not a finished one (state %1).").arg(data.value(QStringLiteral("state")).toString()));
+    // The receipt's effect digest is the request's (action-intents.md, rules for requesters).
+    if (fromWallet && data.value(QStringLiteral("effect")).toString() != zxmreffect::digest(intent(), request(network)))
+        return refuse(QObject::tr("The wallet's answer is for another request."));
     if (!data.value(QStringLiteral("accounts")).isArray()) return refuse(QObject::tr("The wallet's answer names no accounts."));
     int privates = 0;
     QStringList seen;

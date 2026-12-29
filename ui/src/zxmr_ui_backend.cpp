@@ -7,6 +7,7 @@
 #include "pay_logic.h"
 #include "relay_logic.h"
 #include "select_logic.h"
+#include "share_logic.h"
 #include "setup_logic.h"
 #include "time_logic.h"
 #include "vault_logic.h"
@@ -25,7 +26,6 @@ const QString kUnlock = QStringLiteral("monero.wallet.unlock");
 const QString kManage = QStringLiteral("monero.accounts.manage");
 const QString kReview = QStringLiteral("monero.wallet.review_send");
 const QString kTxKey = QStringLiteral("monero.wallet.tx_key");
-const QString kReceive = QStringLiteral("monero.wallet.receive_address");
 const QString kAutomate = QStringLiteral("monero.wallet.automate");
 
 // intents_module answers request/result at once; the person's answer comes with `settled`.
@@ -349,30 +349,18 @@ void ZxmrUiBackend::dismissPay()
 
 // ── Choosing an address; the wallet app ──────────────────────────────────
 
-void ZxmrUiBackend::chooseAddress(QString label)
+void ZxmrUiBackend::chooseAddress(QString label, QString network)
 {
+    if (zxmrshare::chain(network).isEmpty()) {
+        setAddressJson(compact(zxmrshare::unknownNetwork()));
+        return;
+    }
     setAddressJson(compact(QJsonObject{{QStringLiteral("state"), QStringLiteral("asking")}}));
-    ask(kReceive, QJsonObject{{QStringLiteral("label"), label.left(64)}, {QStringLiteral("fresh"), true}},
-        [this](bool ok, const QJsonObject &data, const QString &error) {
-            QJsonObject out = ok ? data : QJsonObject{{QStringLiteral("error"), error}};
-            out.insert(QStringLiteral("state"), ok ? QStringLiteral("ok")
-                                                   : error == QStringLiteral("cancelled") ? QStringLiteral("cancelled")
-                                                                                          : QStringLiteral("failed"));
-            setAddressJson(compact(out));
-        });
-}
-
-void ZxmrUiBackend::chooseReserve(QString network)
-{
-    setReservePickJson(compact(QJsonObject{{QStringLiteral("state"), QStringLiteral("asking")}}));
-    // The reserve is a wallet's primary address (its spend key signs for it): the wallet app is told so.
-    ask(kReceive, QJsonObject{{QStringLiteral("label"), QStringLiteral("zXMR reserve")}, {QStringLiteral("primary"), true}},
-        [this, network](bool ok, const QJsonObject &data, const QString &error) {
-            const QJsonObject pick = zxmrvault::reservePick(ok, data, error, network);
-            setReservePickJson(compact(pick));
-            // The wallets and their addresses as the wallet app has them now.
-            if (pick.value(QStringLiteral("state")).toString() == QLatin1String("ok")) listReserveWallets(network);
-        });
+    const QJsonObject params = zxmrshare::params(label, network);
+    ask(zxmrshare::intent(), params, [this, network, effect = params.value(QStringLiteral("effect")).toObject()](
+                                         bool ok, const QJsonObject &data, const QString &error) {
+        setAddressJson(compact(zxmrshare::answer(effect, network, ok, data, error)));
+    });
 }
 
 // ── Selecting a LEZ account for a role ───────────────────────────────────
@@ -598,7 +586,7 @@ void ZxmrUiBackend::refreshTimeZone()
     if (config.contains(QStringLiteral("timeZone"))) zxmrtime::setZone(config.value(QStringLiteral("timeZone")).toString());
 }
 
-void ZxmrUiBackend::automate(const QString &wallet)
+void ZxmrUiBackend::automate(const QString &wallet, const QString &network)
 {
     if (m_automating) return;
     refreshTimeZone();
@@ -612,18 +600,21 @@ void ZxmrUiBackend::automate(const QString &wallet)
     }
     m_automating = true;
     setAutomateJson(compact(zxmrgrant::asking(wallet)));
-    ask(kAutomate, zxmrgrant::request(wallet), [this, wallet](bool ok, const QJsonObject &data, const QString &error) {
+    ask(kAutomate, zxmrgrant::request(wallet), [this, wallet, network](bool ok, const QJsonObject &data, const QString &error) {
         m_automating = false;
         refreshTimeZone();
+        // The wallet's main address, a reserve's, is what only this answer gives. Before automateJson,
+        // so the view has it when it reads the outcome.
+        if (ok) setReservePickJson(compact(zxmrvault::reservePick(wallet, data, network)));
         // The status decides what is said, also after an ok: nothing is claimed that it does not show.
         const QJsonObject status = parse(modules().monero_wallet_backend.automation_status());
         setAutomateJson(compact(zxmrgrant::outcome(wallet, ok, data, error, !status.isEmpty(), status)));
     });
 }
 
-void ZxmrUiBackend::automateWallet(QString wallet)
+void ZxmrUiBackend::automateWallet(QString wallet, QString network)
 {
-    automate(wallet);
+    automate(wallet, network);
 }
 
 void ZxmrUiBackend::automateReserve(QString address, QString network)
@@ -644,7 +635,7 @@ void ZxmrUiBackend::automateReserve(QString address, QString network)
         setAutomateJson(compact(zxmrgrant::unknownWallet(address)));
         return;
     }
-    automate(wallet);
+    automate(wallet, network);
 }
 
 void ZxmrUiBackend::checkAutomation(QString wallet)

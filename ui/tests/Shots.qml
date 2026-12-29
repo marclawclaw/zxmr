@@ -215,7 +215,9 @@ Window {
     // The reserve account's card: the wallet picked and not yet allowed, allowed (the status shows it), or declined.
     function reserve(f, how) {
         const w = f.walletApp.reserve.wallets.find(x => x.name === "reserve-north")
-        f.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
+        f.extras.reserveWallet = w.name
+        // The address is known once the wallet app has answered the grant.
+        if (how === "after") f.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
         const asked = { wallet: w.name, module: "zxmr_module", scope: "duties", purpose: "p", error: "", checked: true, canAsk: true, fallback: false, shown: null }
         if (how !== "after") f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null, error: "zxmr_module has no automation grant in monero_wallet_backend" }
         if (how === "after")

@@ -82,8 +82,8 @@ account a page shows is the account its action signs.
   `lez.accounts.select`, `{ schema: "lez.accounts.v1", chain: "lez:<network>", kinds:
   ["public"], count: "one" }`, and answers it from `lez_core`'s accounts (reads only), as
   `{ accounts: [{ ref (CAIP-10: lez:<network>:<base58 id>), kind, label }] }`, which the view
-  lists. When a wallet answers that intent, the request goes to it as it is. The intent is not
-  declared in `metadata.json` because nothing asks it yet.
+  lists. When a wallet answers that intent, the request goes to it as it is, and its receipt is
+  read only if its effect digest is that of the request (`src/effect_logic.*`).
 * **Changing an account** is checked by the module before it happens (`account_change`), and
   a refusal is said, with why: a relayer account that has a stake, headers in their challenge
   window, a push running, disputes open or either automation on; an oracle account whose
@@ -241,12 +241,15 @@ above every page (Main.qml), and under the setup block's buttons.
 | Intent | Raised from | Params | Its answer, used for |
 |---|---|---|---|
 | `monero.wallet.unlock` | Pay from my Monero wallet, with no wallet open and one on the bridge's network to open | `{ wallet }` | paying on |
-| `monero.accounts.manage` | the same, with none or several to choose from; Operate's Revoke and Manage access, and Grant when the wallet app has no `monero.wallet.automate` | `{}` (a hand-off) | the person opens a wallet, or grants or revokes automation, there |
-| `monero.wallet.automate` | Open a vault's **Grant your node signing access**, and the Dashboard's **Let your node use the reserve wallet** | `{ wallet, module: "zxmr_module", scope: "duties", purpose }` (all four, filled in by the backend: `src/grant_logic.*`) | `{ wallet, module, scope, network }`; `cancelled` (declined), `bad_request`, `failed`. Whatever it answers, `monero_wallet_backend.automation_status()` is read after it, and only what that shows is called granted |
+| `monero.accounts.manage` | the same, with none or several to choose from; Operate's Revoke and Manage access, Renew by hand when the wallet app has no `monero.wallet.automate`, and Open the Monero wallet app when it has no wallet for a reserve | `{}` (a hand-off) | the person opens a wallet, or grants or revokes automation, there |
+| `monero.wallet.automate` | Open a vault's **Grant your node signing access**, and the Dashboard's **Let your node use the reserve wallet** | `{ wallet, module: "zxmr_module", scope: "duties", purpose }` (all four, filled in by the backend: `src/grant_logic.*`) | `{ wallet, module, scope, network, address }` (`address` the reserve); `cancelled` (declined), `bad_request`, `failed`. Whatever it answers, `monero_wallet_backend.automation_status()` is read after it, and only what that shows is called granted |
 | `monero.wallet.review_send` | right after `prepare_send({ address: reserve, amount })` | `{ requestId, exactAmount }` (the deposit's amount: one transaction, the fee on top) | `{ requestId, txids }`: the payment's txid |
 | `monero.wallet.tx_key` | once sent, or Ask my Monero wallet for its key (a txid alone) | `{ txid, wallet? }` | `{ txKey }`, to `prove_deposit(deposit, txid, reserve, txKey, "")` |
-| `monero.wallet.receive_address` | Redeem's Choose in my Monero wallet | `{ label: "zXMR redemption", fresh: true }` | `{ address, network, … }`: filled in if `network` is the bridge's |
-| `monero.wallet.receive_address` | Open a vault's Select reserve account in Monero wallet | `{ label: "zXMR reserve", primary: true }` | `{ address, wallet, network, addressIndex: 0, … }`: the reserve is that wallet's main address, `wallet` the one to grant (`primary` is the wallet app's, on marclawclaw/logos-monero-wallet-ui `zxmr-intents-primary`, and `monero.wallet.automate` is `zxmr-intents-automate` at bc436ba, which the flake pins; an older app ignores it, and a subaddress, another network or no index is refused here: `reservePick`, `src/vault_logic.*`) |
+| `monero.addresses.share` | Redeem's Choose in my Monero wallet | `{ purpose, effect: { schema: "monero.address.v1", chain, label: "zXMR redemption", reuse: "never" } }`, `uses` with `"cardinality": "single"` | the receipt `{ state, effect, address, fresh, … }`: filled in only if `effect` is the digest of what was sent, `address` is on the bridge's chain and `fresh` is true (`src/share_logic.*`) |
+
+The wallet app is marclawclaw/logos-monero-wallet-ui `zxmr-addresses-share`, which the flake pins. `monero.addresses.share`
+is the Monero profile of the draft LIP 601 (logos-co/logos-lips#601) and hands out new subaddresses only. `chain` names a
+Monero network by its genesis hash, except regtest, `monero:regtest`: it starts from mainnet's genesis block.
 
 **Pay and prove a deposit** (Mint, a deposit awaiting payment) shows a
 row per step (unlock, prepare, review, key, prove), each done, now, yours
@@ -287,14 +290,13 @@ waits (all the collateral back at once, no exit delay). Each of the other reason
 the form cannot send yet (a vault there already, an amount over your balance,
 terms the program refuses, the wallet closed or not granted, the market
 unverified) is the text under the button.
-The reserve account is picked in the Monero wallet app, never preselected: nothing is
-shown (no wallet, no address) and nothing is chosen, whatever wallets the backend
-lists, until the person raises `monero.wallet.receive_address { primary: true }` with
-**Select reserve account in Monero wallet** (`chooseReserve`, answered into
-`reservePickJson`). One next action shows at a time, the others greyed with a
-reason: select, then **Grant your node signing access** (what the node signs: the
-reserve-ownership message, key images and spends of that wallet; it sends no XMR,
-you pay redemptions yourself), then the Review. **Grant** raises `monero.wallet.automate`
+The person picks the reserve wallet on the page, from the wallets on the bridge's network that can spend
+(`list_wallets`), never preselected: no address or grant is shown before the pick. One next action shows at a
+time, the others greyed with a reason: choose, then **Grant your node signing access** (what the node signs: the
+reserve-ownership message, key images and spends of that wallet; it sends no XMR, you pay redemptions yourself),
+then the Review. The reserve is the wallet's main address (Monero sends change there), and only the answer of
+`monero.wallet.automate` gives it (`reservePick`, `src/vault_logic.*`); so a wallet already granted is asked for
+again (**Renew access to get the address**). **Grant** raises `monero.wallet.automate`
 with the wallet picked, `zxmr_module`, the scope and a one-line purpose, and the wallet app
 opens the account itself if it is closed, so nothing says "open it first". **The scope is
 `duties`**: zxmr_module's duties on a reserve wallet are its view key, a transaction's key,
@@ -306,7 +308,7 @@ allowed (called granted only when `automation_status` shows the grant, with the 
 declined (what that leaves), refused (`bad_request`: nothing granted), failed (the status is
 read first: a grant that went through is shown as granted, one that did not as "nothing was
 granted, ask again", and when the status cannot be read, asking again waits for **Check access
-again**), and a wallet app without the intent (the manual **Grant in the Monero wallet app**). The hot-wallet warning shows once
+again**), and a wallet app without the intent (it says which build it needs). The hot-wallet warning shows once
 access is asked for or in force. The wallet list is read again when the app
 comes back to the front, so there is no button for it. `monero.wallet.unlock` opens the wallet
 if it is not (its password is asked there), and
@@ -578,7 +580,7 @@ instruction it names.
 | Use · Markets | a market: whether it reads the verified attestation, choose an operator, mint | `records`, `verification` (its market check, under the title); `collateral` (your balance of the vault's collateral, beside the bond); `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
 | Use · zXMR Balances | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
 | Use · Mint | the list, and a deposit's tracker: Pay from my Monero wallet and its steps, or a payment from another wallet | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`, then `prove_deposit` with the key); `prove_deposit` (txid, tx key, no password) for another wallet; `submit` `claim_deposit_default` once the operator is late | — |
-| Use · Redeem | burn for XMR, redeem from a liquidated vault, settle a vault whose operator announced its settlement | `records`, `use_view` (`liquidations`, `settlements`), `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
+| Use · Redeem | burn for XMR, redeem from a liquidated vault, settle a vault whose operator announced its settlement | `records`, `use_view` (`liquidations`, `settlements`), `token` (your balance); `monero.addresses.share` (Choose in my Monero wallet, its receipt checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
 | Operate · Dashboard | your vaults and where each one's approval stands (Withdraw and close while it waits), Open a vault (the markets' minimums, form, reserve wallet, confirmation, steps), and whether its reserve wallet is automated | `records` (vaults, markets: approvals and pending changes), `operate_view` (the approval's words, the minimums, what may be registered), `collateral` (your balance of each collateral), `wallet_automation`, `reserve_message`; the backend: `listReserveWallets`, `unlockReserve`, `openVault` (`monero.wallet.unlock`, `register_vault`); `monero.accounts.manage` (Grant / Revoke) |
 | Operate · Activities | what is due and its deadline; what happened | `records` (deposits, redemptions, handovers); `register_deposit_key_image(deposit, "")` (greyed out without an open grant; paying a redemption and justifying a spend need the operator node) | the node's log |
 | Operate · Parameters | the vault's settings and exits: Leave, **Announce settlement** (for good; says it cannot be taken back), **Settle the vault** (greyed until a price observed 30 blocks' time after the announcement can exist), what happens next and when, and for a liquidated vault when payouts start, "do not move or spend the reserve until reports end" and Finish the vault | `records`, `operate_view` (`vaults[id].exit`, `liquidated[id]`); `submit` `set_deposit_terms`, `set_accepting_deposits`, `leave`, `announce_settlement`, `settle_exit`, `sweep_liquidated`, `close_vault` | requested cap (the program keeps none) |

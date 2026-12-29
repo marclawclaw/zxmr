@@ -28,8 +28,8 @@
 // `lezNetwork` reads from the wallet's sequencer as the LEZ App does. It is the LEZ network, not zXMR's
 // Monero network: the LEZ App serves `lez:<its network>` and `lez:regtest` only as an alias of `local`.
 // Everywhere below `network` is that LEZ network name. zXMR signs as public accounts only, so only public ones are asked for; a private one
-// in an answer is ignored, with a note. The effect digest the LIP's rule 4 has a requester check is not
-// (zXMR sends no `expect`, so nothing is bound to it), and `id` is not asked: a handle is never needed.
+// in an answer is ignored, with a note. A wallet's receipt must carry the effect digest of the request
+// (src/effect_logic.h); zXMR sends no `expect`, and `id` is not asked: a handle is never needed.
 // Qt Core alone: tests/backend/select_logic_test.cpp.
 namespace zxmrselect {
 
@@ -75,10 +75,10 @@ QJsonObject answer(const QString &network, const QVariantList &rows, int limit =
 // A receipt (or an `answer`, which is the same shape) read: its public accounts, each `{ ref, kind, label }`, or
 // why it is refused. `one`: one account was asked for, so a receipt of more is refused (the wallet was to return only
 // what the person picked, and zXMR cannot tell which of several that was). Refused too: a receipt that is
-// not `done`, no `accounts` array, an entry that is no object or has no ref, a `kind` that is neither
+// not `done`, an effect digest that is not the request's, no `accounts` array, an entry that is no object or has no ref, a `kind` that is neither
 // public nor private, a ref that is not a CAIP-10 account (`lez:<reference>:<base58 id of 32 bytes>`) or is
 // another chain's, none public. A private account is ignored, said in `note`. An empty `label` is the LEZ
-// App's default name. `fromWallet` false (the fallback's own answer) does not look for `state`.
+// App's default name. `fromWallet` false (the fallback's own answer) does not look for `state` or `effect`.
 struct Receipt {
     QJsonArray accounts;
     QString note;
