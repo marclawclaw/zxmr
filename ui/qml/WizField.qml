@@ -79,6 +79,7 @@ ColumnLayout {
         }
         // For where the browser can't be opened: the link's address on the clipboard, for two seconds "Copied".
         LogosCopyButton { id: urlCopy; visible: false; value: root.doc; feedbackDuration: 2000 }
+        // The link is as wide as the wider of its two texts, so that nothing moves when it changes.
         TextMetrics { id: copyIdle; font: copyLink.labelItem.font; text: qsTr("Copy link") }
         TextMetrics { id: copyDone; font: copyLink.labelItem.font; text: qsTr("Copied") }
         LogosLink {
@@ -87,7 +88,10 @@ ColumnLayout {
             text: urlCopy.recentlyCopied ? qsTr("Copied") : qsTr("Copy link")
             underline: false
             linkColor: Theme.palette.textTertiary
-            Layout.preferredWidth: Math.max(copyIdle.width, copyDone.width) + leftPadding + rightPadding
+            // (LogosLink's own width and touch padding follow the text of the moment: both are set here)
+            readonly property real widest: Math.max(copyIdle.advanceWidth, copyDone.advanceWidth)
+            leftPadding: Theme.touch ? Math.max(0, (Theme.size.touchTarget - widest) / 2) : 0
+            implicitWidth: widest + leftPadding + rightPadding
             onActivated: urlCopy.copy()
         }
     }

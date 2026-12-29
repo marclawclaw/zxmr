@@ -22,6 +22,9 @@ ColumnLayout {
     id: root
 
     property string text: ""
+    // Another text the button shows for a while ("Copied"), or its usual one while it
+    // does: the button is never narrower than with it, so that nothing moves.
+    property string holdText: ""
     property string reason: ""
     property string linkText: ""
     // Set by an ActionRow: the reason of the whole group.
@@ -45,8 +48,12 @@ ColumnLayout {
 
     spacing: Theme.spacing.tiny
 
+    TextMetrics { id: held; font: button.labelItem.font; text: root.holdText }
     LogosButton {
         id: button
+        // LogosButton's own width, with holdText's as a floor.
+        implicitWidth: Math.max(compact ? Theme.controls.button.compactMinWidth : Theme.controls.button.minWidth,
+                                Math.max(implicitContentWidth, held.advanceWidth) + leftPadding + rightPadding)
         text: root.text
         compact: root.compact
         variant: root.variant

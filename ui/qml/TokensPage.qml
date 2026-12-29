@@ -115,7 +115,8 @@ Page {
                 ActionRow {
                     ActionButton {
                         objectName: "copyJson"
-                        text: jsonCopy.recentlyCopied ? qsTr("Copied") : qsTr("Copy details as JSON")
+                        text: jsonCopy.recentlyCopied ? qsTr("Copied") : holdText
+                        holdText: qsTr("Copy details as JSON")
                         onClicked: jsonCopy.copy()
                     }
                 }
