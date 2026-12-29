@@ -6023,6 +6023,14 @@ Item {
             more.expanded = true
             verify(copy.visible)
             compare(copy.text, "Copy details as JSON")
+            // "Copied" is shorter: the button keeps its width.
+            const w = copy.button.width
+            verify(w > 0)
+            copy.clicked()
+            compare(copy.text, "Copied")
+            compare(copy.button.width, w)
+            wait(50)
+            compare(copy.button.width, w)
         }
 
         // Redeem: the best vault is chosen for you (it can pay, the shortest queue, the best-backed),
@@ -8745,6 +8753,23 @@ Item {
             if (pasteHelper.text !== "") compare(pasteHelper.text, "https://example.org/docs/p.md#k")
             tryVerify(() => copy.text === "Copy link", 4000)
             compare(copy.width, w)
+        }
+
+        // At touch density LogosLink pads by the width of its text: the width holds there too.
+        function test_wiz_field_copy_link_keeps_its_width_at_touch() {
+            Theme.viewWidth = 390
+            const f = createTemporaryObject(wizFieldComp, top, { width: 390 })
+            const copy = findChild(f, "clCopyDoc")
+            const touch = Theme.touch
+            const w = copy.width
+            copy.activate()
+            const after = copy.width
+            wait(50)
+            const settled = copy.width
+            Theme.viewWidth = 0
+            verify(touch)
+            verify(w >= Theme.size.touchTarget)
+            compare([after, settled], [w, w])
         }
 
         function test_wiz_field_without_a_doc_has_no_copy_link() {
