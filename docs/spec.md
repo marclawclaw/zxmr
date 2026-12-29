@@ -184,6 +184,19 @@ The trust model is part of the design. The protocol is safe for a holder under t
    payment proofs for outputs it sends), and meets every deadline in [Duties and deadlines](#duties-and-deadlines).
 9. **Curators are judged, not trusted.** A curator that admits careless operators, names a bad feed, or sets bad parameters puts its market's holders at risk.
    The timelock, the stake and the immutability of an exiting vault's rules limit what it can do after the fact ([Curator powers](#curator-powers-and-their-limits)).
+10. **The modules beside a Monero wallet are trusted with it.** A user's or operator's wallet is safe on a test network
+    when its owner would trust every module installed beside it with that wallet. The bridge cannot check this.
+    - Upstream `monero_wallet_backend` "answers reads, address minting and other requesters' send previews to any module without asking the person, and its role configuration is ungated"
+      ([logos-lips#601, "What ships today"](https://github.com/logos-co/logos-lips/blob/2477e2bd1740974eb23ec151dad01bb2726ae636/docs/identity/raw/monero-wallet-intents.md#what-ships-today), against `monero_wallet_ui` 0.2.1). So any module can read the open wallet and mint addresses in it.
+    - zXMR pins forks of the [engine](https://github.com/marclawclaw/logos-monero-wallet-core-module/blob/f40ff07cec415c668cd11f183dd12cc7c150d4e3/src/caller_gate.h) and [backend](https://github.com/marclawclaw/logos-monero-wallet-backend/blob/b67f2d8b282c131ebab21d1f1d829b8241ada17b/docs/automation.md).
+      The engine builds, broadcasts and drops transactions, and deletes wallets, for the backend only; its password-free key and signing calls also answer only the backend,
+      which serves them to a custodian or to a module granted automation on that one wallet. An engine without the fork's gate does not give this.
+    - Reads, subaddress minting and send previews stay open to any module, in the backend and, for reads and minting, in the engine (every received output and its key image included).
+      [`configure` stays ungated](https://github.com/marclawclaw/logos-monero-wallet-backend/blob/b67f2d8b282c131ebab21d1f1d829b8241ada17b/docs/automation.md#the-testnet-trust-model-plainly): a module can name itself approver and send from the open wallet through the backend,
+      or custodian and use the password-free key and signing calls or grant itself automation. **The approval step and the per-wallet grants hold only while only the wallet app sets the roles.**
+    - Host-enforced per-method grants close the engine's direct calls and the role setting
+      ([the backend's mainnet section](https://github.com/marclawclaw/logos-monero-wallet-backend/blob/b67f2d8b282c131ebab21d1f1d829b8241ada17b/docs/automation.md#mainnet-per-method-capability-grants)); it does not cover the backend's own open reads, minting and previews.
+      No mainnet funds before then.
 
 ### Prototype status
 
