@@ -2523,6 +2523,9 @@ Item {
             tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090" && view.client.standing !== null, 2000)
             findChild(view, "pushButton").clicked()
             tryVerify(() => findChild(view, "pushDone").visible, 2000)
+            // A push that ends reads everything again, the module's config too: set over that read, the config
+            // below would be replaced by it.
+            tryVerify(() => !view.client.loading, 5000)
             const done = findChild(view, "pushDone")
             compare(done.text, "Included in LEZ: 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
             view.client.attestationConfig = Object.assign({}, view.client.attestationConfig, { autoRelay: true })
