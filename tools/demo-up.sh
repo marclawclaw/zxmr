@@ -119,7 +119,7 @@ ZXMR_E2E_LEZ=1 ZXMR_E2E_DEMO=1 ZXMR_E2E_BARE=$bare ZXMR_E2E_DIR=$run \
   MONEROD_PORT=${MONEROD_PORT:-18081} SEQ_PORT=${SEQ_PORT:-3040} \
   CHALLENGE_WINDOW_MS=${CHALLENGE_WINDOW_MS:-300000} RESPONSE_WINDOW_MS=${RESPONSE_WINDOW_MS:-60000} \
   CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
-  CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1 marclawclaw-modules:lez_core:0.8.1" \
+  CATALOG_DOWNLOADS="marclawclaw-modules:phi_monero_wallet_core_module:0.3.0 marclawclaw-modules:lez_core:0.8.1" \
   PACKAGES="" ZXMR_LGX=$ZXMR_LGX ATTESTATION_LGX=$ATTESTATION_LGX \
   SEQUENCER=$b/lez-bin/bin/sequencer_service LEZ_WALLET=$b/lez-bin/bin/wallet LEZ_SRC=$b/lez-bin/src \
   SMOKE=$b/smoke/zxmr_smoke ZXMR_BIN=$b/guests/zxmr.bin ATTESTATION_BIN=$b/guests/attestation.bin \
@@ -149,7 +149,7 @@ zXMR devnet (bare) up in {sys.argv[2]} s ({d['dir']}): the chains and the progra
   token / ata        {d['programs']['token']} / {d['programs']['ata']}
   price feed         {d['programs'].get('feed')}  (image id {d.get('feedImageId')}; manual, testnet only; no feed yet)
   monerod (regtest)  {d['monerod']}, a block every {interval} s (--interval)
-  Monero wallets     password "{w['password']}", in {d['logosctlConfigDir']}/data/monero_wallet_core_module/<id>/wallets/
+  Monero wallets     password "{w['password']}", in {d['logosctlConfigDir']}/data/phi_monero_wallet_core_module/<id>/wallets/
                      depositor {w['depositor']['address']}
                      reserve   {w['reserve']['address']}
 

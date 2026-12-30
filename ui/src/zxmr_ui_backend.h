@@ -16,9 +16,9 @@
 #include "vault_logic.h"
 #include "logos_module_context.h"
 
-// zxmr_ui's backend module. It asks the Monero wallet app (monero_wallet_ui, through
+// zxmr_ui's backend module. It asks the Monero wallet app (phi_monero_wallet_ui, through
 // intents_module) to unlock a wallet, review a payment, share its transaction key, choose a receive
-// address or come forward; it prepares the payment at monero_wallet_backend itself, since only the
+// address or come forward; it prepares the payment at phi_monero_wallet_backend itself, since only the
 // module that prepared a send may hand it over for review; and it proves the payment with
 // zxmr_module, handing it the key, which never reaches the view. And it relays the view's calls to
 // the core modules (callModule), from an allow-list (relay_logic.h): Basecamp sandboxes a view with

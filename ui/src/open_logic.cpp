@@ -4,7 +4,7 @@
 
 namespace zxmropen {
 
-QString appName() { return QStringLiteral("lez_wallet_ui"); }
+QString appName() { return QStringLiteral("phi_lez_wallet_ui"); }
 
 QString intent() { return QStringLiteral("basecamp.apps.launch"); }
 

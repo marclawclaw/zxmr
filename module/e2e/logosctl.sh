@@ -2,7 +2,7 @@
 # zxmr_module end to end inside a real Logos core: every step is a `logosctl`
 # call into a daemon that loads zxmr_module with monero_attestation_module
 # (logos-monero-attestation v0.3.7; it brings monero_node_module and
-# tor_module), monero_wallet_core_module (marclawclaw's fork) and lez_core,
+# tor_module), phi_monero_wallet_core_module (marclawclaw's fork) and lez_core,
 # against a regtest monerod and, with ZXMR_E2E_LEZ=1, a local LEZ v0.4.1
 # sequencer.
 #
@@ -63,13 +63,13 @@
 #               then CATALOG_DOWNLOADS, `catalog:name:version` entries fetched with `package
 #               download` from a repository in CATALOGS (logos-repo.json URLs) and installed
 #               (`install` does not pick a catalogue, and the official one has its own
-#               lez_core and monero_wallet_core_module); then the .lgx files in PACKAGES;
+#               lez_core and phi_monero_wallet_core_module); then the .lgx files in PACKAGES;
 #               then ATTESTATION_LGX (monero_attestation_module, built with
 #               `nix build "$ATTESTATION_MODULE#lgx-portable"` if unset, ATTESTATION_MODULE
 #               defaulting to github:marclawclaw/logos-monero-attestation/v0.3.7?dir=module);
 #               then ZXMR_LGX (built with `nix build ./module#lgx-portable` if unset).
 #               CI: CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json
-#               CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1
+#               CATALOG_DOWNLOADS="marclawclaw-modules:phi_monero_wallet_core_module:0.3.0
 #               marclawclaw-modules:lez_core:0.8.1" PACKAGES=
 #   With neither MODULES nor PACKAGES set, `nix build ./module#e2e` provides MODULES.
 #   LOGOSCTL    a portable logosctl (the 0.4.0 release is fetched and checked if unset)
@@ -363,7 +363,7 @@ for p in json.load(sys.stdin):
 daemon_up
 "$C" --json module load zxmr_module
 loaded=$("$C" --json module ls --loaded)
-for m in zxmr_module monero_attestation_module monero_node_module monero_wallet_core_module lez_core tor_module; do
+for m in zxmr_module monero_attestation_module monero_node_module phi_monero_wallet_core_module lez_core tor_module; do
   check "$m loaded" "$loaded" "any(x.get('name') == '$m' for x in r)"
 done
 
@@ -382,31 +382,31 @@ check "attestation module config stored" "$(att get_config)" 'r["network"] == "r
 
 log "wallet module: the reserve wallet"
 job create_wallet "{\"name\":\"reserve\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
-RESERVE=$(get "$(call monero_wallet_core_module status)" 'r["address"]')
+RESERVE=$(get "$(call phi_monero_wallet_core_module status)" 'r["address"]')
 echo "reserve $RESERVE" >&2
-vk=$(call monero_wallet_core_module revealViewKey "$PW")
+vk=$(call phi_monero_wallet_core_module revealViewKey "$PW")
 check "view key revealed" "$vk" 'len(r["value"]["viewKey"]) == 64'
-sig=$(call monero_wallet_core_module signMessage "$PW" "zxmr e2e" "$RESERVE")
+sig=$(call phi_monero_wallet_core_module signMessage "$PW" "zxmr e2e" "$RESERVE")
 check "spend-key signature" "$sig" 'r["value"]["signature"].startswith("SigV2")'
-bad=$("$C" --json call monero_wallet_core_module revealViewKey wrong 2>&1 || true)
+bad=$("$C" --json call phi_monero_wallet_core_module revealViewKey wrong 2>&1 || true)
 check "a wrong password is refused" "$bad" 'r["result"]["success"] is False'
 wallet_close
 
 if [ "$LEZ" = 1 ]; then
   log "wallet module: reserve2, the native-collateral vault's reserve"
   job create_wallet "{\"name\":\"reserve2\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
-  RESERVE2=$(get "$(call monero_wallet_core_module status)" 'r["address"]')
+  RESERVE2=$(get "$(call phi_monero_wallet_core_module status)" 'r["address"]')
   echo "reserve2 $RESERVE2" >&2
   wallet_close
 fi
 
 log "wallet module: the depositor wallet, mined to"
 job create_wallet "{\"name\":\"depositor\",\"password\":\"$PW\",\"network\":\"regtest\"}" > /dev/null
-DEPOSITOR=$(get "$(call monero_wallet_core_module status)" 'r["address"]')
+DEPOSITOR=$(get "$(call phi_monero_wallet_core_module status)" 'r["address"]')
 # The chain's first blocks, stamped two minutes apart in the past.
 python3 "$root/tools/regtest-history.py" "http://127.0.0.1:$MONEROD_PORT" 800 "$DEPOSITOR" > /dev/null
 wallet_synced
-unlocked=$(call monero_wallet_core_module unlockedBalance 0)
+unlocked=$(call phi_monero_wallet_core_module unlockedBalance 0)
 check "depositor has unlocked coinbase" "$unlocked" 'int(r) > 10**12'
 
 log "monero_attestation_module: a light-client checkpoint read through the node module"
@@ -625,7 +625,7 @@ handle=$(get "$tx" 'r["txHandle"]')
 sent=$(job commit_transaction "{\"txHandle\":\"$handle\"}")
 TXID=$(get "$sent" 'r["txids"]')
 echo "txid $TXID" >&2
-txkey=$(call monero_wallet_core_module revealTxKey "$PW" "$TXID")
+txkey=$(call phi_monero_wallet_core_module revealTxKey "$PW" "$TXID")
 check "transaction key revealed" "$txkey" 'len(r["value"]["txKey"]) >= 64'
 if [ "$LEZ" = 1 ]; then
   log "wallet module: the depositor pays reserve2 1 XMR (market 2's deposit)"
@@ -662,9 +662,9 @@ fi
 log "wallet module: the reserve wallet received it"
 wallet_close
 wallet_open reserve
-outs=$(call monero_wallet_core_module receivedOutputs)
+outs=$(call phi_monero_wallet_core_module receivedOutputs)
 check "reserve output" "$outs" 'any(o["amount"] == "1500000000000" and o["txid"] == "'"$TXID"'" for o in r["value"])'
-ki=$(CALL_TIMEOUT=120000 call monero_wallet_core_module exportSignedKeyImages "$PW" true)
+ki=$(CALL_TIMEOUT=120000 call phi_monero_wallet_core_module exportSignedKeyImages "$PW" true)
 check "signed key image" "$ki" 'len(r["value"]["signedKeyImages"]) >= 1 and len(r["value"]["signedKeyImages"][0]["signature"]) == 128'
 
 if [ "$LEZ" = 1 ]; then
@@ -679,7 +679,7 @@ if [ "$LEZ" = 1 ]; then
   log "zxmr_module: market 2's key image, signed by reserve2: zXMR-2 minted"
   wallet_close
   wallet_open reserve2
-  check "reserve2 output" "$(call monero_wallet_core_module receivedOutputs)" \
+  check "reserve2 output" "$(call phi_monero_wallet_core_module receivedOutputs)" \
     'any(o["amount"] == "1000000000000" and o["txid"] == "'"$TXID2"'" for o in r["value"])'
   zxmr register_deposit_key_image "$DEPOSIT2" "$PW" > /dev/null
   check "vault 2 issued 1 zXMR-2" "$(zxmr get vault "$VAULT2")" 'int(r["issued"]) == 1000000000000'
@@ -788,7 +788,7 @@ if [ "$LEZ" = 1 ]; then
   log "wallet module: the depositor wallet received the redemption"
   wallet_close
   wallet_open depositor
-  outs=$(call monero_wallet_core_module receivedOutputs)
+  outs=$(call phi_monero_wallet_core_module receivedOutputs)
   check "depositor output of 0.5 XMR" "$outs" 'any(o["amount"] == "'"$REDEEM"'" and o["txid"] == "'"$PAYTX"'" for o in r["value"])'
   check "depositor output of 0.5 XMR from reserve2" "$outs" 'any(o["amount"] == "'"$REDEEM"'" and o["txid"] == "'"$PAYTX2"'" for o in r["value"])'
 

@@ -14,7 +14,7 @@
 #
 # The daemon is a TEST daemon: module/e2e/logosctl.sh starts it with MONERO_WALLET_CORE_ALLOW_HOST=1 (the wallet
 # engine answers create_transaction and commit_transaction to the command line only then, otherwise to
-# monero_wallet_backend alone), ZXMR_MODULE_ALLOW_HOST=1 (zxmr_module lets the host sign and send) and
+# phi_monero_wallet_backend alone), ZXMR_MODULE_ALLOW_HOST=1 (zxmr_module lets the host sign and send) and
 # MONERO_ATTESTATION_ALLOW_HOST=1 (monero_attestation_module lets the host configure, stake and relay). Never
 # set any of them in an app's own run.
 #
@@ -82,7 +82,7 @@ state_del() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d.pop
 # The reserve wallet open in the wallet module and synced.
 reserve_open() {
   local st
-  st=$( (call monero_wallet_core_module status) 2> /dev/null) || st='{}'
+  st=$( (call phi_monero_wallet_core_module status) 2> /dev/null) || st='{}'
   if [ "$(get "$st" 'r.get("address") or ""')" != "$OPERATOR_RESERVE" ]; then
     [ "$(get "$st" 'r.get("address") or ""')" = "" ] || wallet_close
     wallet_open "$WALLET"

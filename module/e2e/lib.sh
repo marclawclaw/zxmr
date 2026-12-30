@@ -79,15 +79,15 @@ att() { get "$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} call monero_attestation_modu
 # job <kind> <params json>: run a wallet module job to the end; its result.
 job() {
   local j id rc s
-  j=$(call monero_wallet_core_module startJob "$1" "json:$2")
+  j=$(call phi_monero_wallet_core_module startJob "$1" "json:$2")
   id=$(get "$j" 'r["value"]["jobId"]'); rc=$(get "$j" 'r["value"]["receipt"]')
   for _ in $(seq 300); do
-    s=$(call monero_wallet_core_module jobStatus "$id" "$rc")
+    s=$(call phi_monero_wallet_core_module jobStatus "$id" "$rc")
     case $(get "$s" 'r["state"]') in done) break ;; failed) die "job $1: $s" ;; esac
     sleep 1
   done
   [ "$(get "$s" 'r["state"]')" = done ] || die "job $1 did not finish: $s"
-  get "$(call monero_wallet_core_module jobResult "$id" "$rc")" 'r.get("value")'
+  get "$(call phi_monero_wallet_core_module jobResult "$id" "$rc")" 'r.get("value")'
 }
 
 wallet_open() { # wallet_open <name>, waiting until it has synced to the node's height
@@ -99,7 +99,7 @@ wallet_synced() {
   local h st
   h=$(get "$(call monero_node_module get_info regtest)" 'r["result"]["height"]')
   for _ in $(seq 120); do
-    st=$(call monero_wallet_core_module status)
+    st=$(call phi_monero_wallet_core_module status)
     if [ "$(get "$st" 'r.get("synchronized", False) and r.get("walletHeight", 0) >= '"$h")" = true ]; then
       return 0
     fi

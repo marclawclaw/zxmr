@@ -30,7 +30,7 @@ struct WalletChoice {
         Unlock,        // raise monero.wallet.unlock { wallet }
         Manage,        // none or several to choose from: raise monero.accounts.manage
         WrongNetwork,  // the open wallet is on another network
-        Unavailable    // monero_wallet_backend did not answer
+        Unavailable    // phi_monero_wallet_backend did not answer
     };
     Kind kind;
     QString wallet;  // the open one (Ready, WrongNetwork) or the one to unlock (Unlock)

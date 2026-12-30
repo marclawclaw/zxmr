@@ -4,7 +4,7 @@
       "inputs": {
         "logos-blockchain": "logos-blockchain",
         "logos-module-builder": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder"
         ]
       },
@@ -97,32 +97,6 @@
         "type": "github"
       }
     },
-    "lez_wallet_ui": {
-      "inputs": {
-        "blockchain_module": "blockchain_module",
-        "lez_core": [
-          "zxmr_module",
-          "lez_core"
-        ],
-        "logos-intents-module": "logos-intents-module",
-        "logos-module-builder": "logos-module-builder",
-        "nix-bundle-lgx": "nix-bundle-lgx_2"
-      },
-      "locked": {
-        "lastModified": 1797918610,
-        "narHash": "sha256-x8wi7GS4eY7USAQ+fsCMe8HcEpQgwMzhUh4boOBPkis=",
-        "owner": "marclawclaw",
-        "repo": "logos-execution-zone-wallet-ui",
-        "rev": "7eb953eb59bd3942246b225d8dbc0a895a44bceb",
-        "type": "github"
-      },
-      "original": {
-        "owner": "marclawclaw",
-        "repo": "logos-execution-zone-wallet-ui",
-        "rev": "7eb953eb59bd3942246b225d8dbc0a895a44bceb",
-        "type": "github"
-      }
-    },
     "logos-blockchain": {
       "inputs": {
         "crane": "crane",
@@ -188,17 +162,17 @@
       "inputs": {
         "logos-lidl": "logos-lidl",
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-nix"
         ],
         "logos-protocol": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-protocol"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-cpp-sdk",
           "logos-nix",
@@ -223,19 +197,19 @@
       "inputs": {
         "logos-lidl": "logos-lidl_8",
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-nix"
         ],
         "logos-protocol": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-protocol"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-cpp-sdk",
@@ -384,7 +358,6 @@
     "logos-intents-module": {
       "inputs": {
         "logos-module-builder": [
-          "lez_wallet_ui",
           "logos-module-builder"
         ]
       },
@@ -399,12 +372,14 @@
       "original": {
         "owner": "logos-co",
         "repo": "logos-intents-module",
+        "rev": "76b1901b9dd6d76991ba58c1bdae78708354a8b8",
         "type": "github"
       }
     },
     "logos-intents-module_2": {
       "inputs": {
         "logos-module-builder": [
+          "phi_lez_wallet_ui",
           "logos-module-builder"
         ]
       },
@@ -419,20 +394,19 @@
       "original": {
         "owner": "logos-co",
         "repo": "logos-intents-module",
-        "rev": "76b1901b9dd6d76991ba58c1bdae78708354a8b8",
         "type": "github"
       }
     },
     "logos-lidl": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-cpp-sdk",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-cpp-sdk",
           "logos-lidl",
@@ -744,13 +718,13 @@
     "logos-lidl_2": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-plugin-core",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-plugin-core",
           "logos-lidl",
@@ -775,13 +749,13 @@
     "logos-lidl_3": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-plugin-qt",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-plugin-qt",
           "logos-lidl",
@@ -806,13 +780,13 @@
     "logos-lidl_4": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-qt-sdk",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-qt-sdk",
           "logos-lidl",
@@ -837,13 +811,13 @@
     "logos-lidl_5": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-rust-sdk",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-rust-sdk",
           "logos-lidl",
@@ -868,14 +842,14 @@
     "logos-lidl_6": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-plugin-qt",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-plugin-qt",
@@ -901,14 +875,14 @@
     "logos-lidl_7": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-qt-sdk",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-qt-sdk",
@@ -934,14 +908,14 @@
     "logos-lidl_8": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-cpp-sdk",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-cpp-sdk",
@@ -967,14 +941,14 @@
     "logos-lidl_9": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-plugin-qt",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-plugin-qt",
@@ -1001,7 +975,7 @@
       "inputs": {
         "logos-nix": "logos-nix",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-module",
           "logos-nix",
@@ -1038,7 +1012,7 @@
         "nix-bundle-lgx": "nix-bundle-lgx",
         "nix-bundle-logos-module-install": "nix-bundle-logos-module-install",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-nix",
           "nixpkgs"
@@ -1127,7 +1101,7 @@
       "inputs": {
         "logos-nix": "logos-nix_3",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-plugin-core",
           "logos-module",
@@ -1153,7 +1127,7 @@
       "inputs": {
         "logos-nix": "logos-nix_5",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-plugin-qt",
           "logos-module",
@@ -1179,7 +1153,7 @@
       "inputs": {
         "logos-nix": "logos-nix_8",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-plugin-qt",
@@ -1206,7 +1180,7 @@
       "inputs": {
         "logos-nix": "logos-nix_10",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-plugin-qt",
@@ -1336,14 +1310,14 @@
     "logos-monero-nix": {
       "inputs": {
         "logos-nix": [
-          "monero_wallet_backend",
-          "monero_wallet_core_module",
+          "phi_monero_wallet_backend",
+          "phi_monero_wallet_core_module",
           "logos-module-builder",
           "logos-nix"
         ],
         "nixpkgs": [
-          "monero_wallet_backend",
-          "monero_wallet_core_module",
+          "phi_monero_wallet_backend",
+          "phi_monero_wallet_core_module",
           "logos-module-builder",
           "nixpkgs"
         ]
@@ -2249,7 +2223,7 @@
       "inputs": {
         "logos-nix": "logos-nix_12",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nix-bundle-lgx",
           "logos-package",
@@ -2278,7 +2252,7 @@
         "nix-bundle-appimage": "nix-bundle-appimage",
         "nix-bundle-dir": "nix-bundle-dir_3",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nix-bundle-logos-module-install",
           "logos-package-manager",
@@ -2333,7 +2307,7 @@
       "inputs": {
         "logos-nix": "logos-nix_16",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nix-bundle-logos-module-install",
           "logos-package-manager",
@@ -2360,7 +2334,7 @@
       "inputs": {
         "logos-nix": "logos-nix_21",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "nix-bundle-lgx",
           "logos-package",
           "logos-nix",
@@ -2466,12 +2440,12 @@
         "logos-module": "logos-module_2",
         "logos-nix": "logos-nix_4",
         "logos-protocol": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-protocol"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-plugin-core",
           "logos-nix",
@@ -2529,17 +2503,17 @@
         "logos-lidl": "logos-lidl_3",
         "logos-module": "logos-module_3",
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-nix"
         ],
         "logos-protocol": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-protocol"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-plugin-qt",
           "logos-nix",
@@ -2565,19 +2539,19 @@
         "logos-lidl": "logos-lidl_6",
         "logos-module": "logos-module_4",
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-nix"
         ],
         "logos-protocol": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-protocol"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "nixpkgs"
@@ -2602,19 +2576,19 @@
         "logos-lidl": "logos-lidl_9",
         "logos-module": "logos-module_5",
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-nix"
         ],
         "logos-protocol": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-protocol"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "nixpkgs"
@@ -2747,12 +2721,12 @@
     "logos-protocol": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-protocol",
           "logos-nix",
@@ -2776,13 +2750,13 @@
     "logos-protocol_2": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-rust-sdk",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-rust-sdk",
           "logos-protocol",
@@ -2807,13 +2781,13 @@
     "logos-protocol_3": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "nixpkgs"
@@ -2836,13 +2810,13 @@
     "logos-protocol_4": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "nixpkgs"
@@ -2983,24 +2957,24 @@
     "logos-qt-sdk": {
       "inputs": {
         "logos-cpp-sdk": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-cpp-sdk"
         ],
         "logos-lidl": "logos-lidl_4",
         "logos-nix": "logos-nix_6",
         "logos-plugin-qt": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-plugin-qt"
         ],
         "logos-protocol": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-protocol"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-qt-sdk",
           "logos-nix",
@@ -3024,32 +2998,32 @@
     "logos-qt-sdk_2": {
       "inputs": {
         "logos-cpp-sdk": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-cpp-sdk"
         ],
         "logos-lidl": "logos-lidl_7",
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-nix"
         ],
         "logos-plugin-qt": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-plugin-qt"
         ],
         "logos-protocol": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-protocol"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "nixpkgs"
@@ -3162,23 +3136,23 @@
       "inputs": {
         "logos-lidl": "logos-lidl_5",
         "logos-logoscore-cli": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-cpp-sdk"
         ],
         "logos-module-builder": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-cpp-sdk"
         ],
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-nix"
         ],
         "logos-protocol": "logos-protocol_2",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-rust-sdk",
           "logos-nix",
@@ -3243,7 +3217,7 @@
     "logos-test-framework": {
       "inputs": {
         "logos-cpp-sdk": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-cpp-sdk"
         ],
@@ -3252,7 +3226,7 @@
         "logos-protocol": "logos-protocol_3",
         "logos-qt-sdk": "logos-qt-sdk_2",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-test-framework",
           "logos-nix",
@@ -3309,12 +3283,12 @@
     "logos-view-module": {
       "inputs": {
         "logos-nix": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-nix"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module",
           "logos-nix",
@@ -3342,7 +3316,7 @@
         "logos-plugin-qt": "logos-plugin-qt_3",
         "logos-protocol": "logos-protocol_4",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "logos-view-module-runtime",
           "logos-nix",
@@ -3481,76 +3455,6 @@
         "type": "github"
       }
     },
-    "monero_wallet_backend": {
-      "inputs": {
-        "logos-module-builder": [
-          "logos-module-builder"
-        ],
-        "monero_node_module": [
-          "zxmr_module",
-          "monero_node_module"
-        ],
-        "monero_wallet_core_module": "monero_wallet_core_module"
-      },
-      "locked": {
-        "lastModified": 1797747939,
-        "narHash": "sha256-HN5bfgV2mnhIe6guuJMeFTOlDHCuD+ngfMGTIa41ovE=",
-        "owner": "marclawclaw",
-        "repo": "logos-monero-wallet-backend",
-        "rev": "395ae8347258a18da0df1569c43bc253e2ba0611",
-        "type": "github"
-      },
-      "original": {
-        "owner": "marclawclaw",
-        "repo": "logos-monero-wallet-backend",
-        "rev": "395ae8347258a18da0df1569c43bc253e2ba0611",
-        "type": "github"
-      }
-    },
-    "monero_wallet_core_module": {
-      "inputs": {
-        "logos-module-builder": [
-          "monero_wallet_backend",
-          "logos-module-builder"
-        ],
-        "logos-monero-nix": "logos-monero-nix",
-        "monero_node_module": [
-          "monero_wallet_backend",
-          "monero_node_module"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797736723,
-        "narHash": "sha256-OF6HngCl5dTExFDQxL1rWq9TYfmcCPxZr7zjpYICv7E=",
-        "owner": "marclawclaw",
-        "repo": "logos-monero-wallet-core-module",
-        "rev": "b71cccfbba93ffce55dd9ab091440fbb35c167aa",
-        "type": "github"
-      },
-      "original": {
-        "owner": "marclawclaw",
-        "repo": "logos-monero-wallet-core-module",
-        "rev": "b71cccfbba93ffce55dd9ab091440fbb35c167aa",
-        "type": "github"
-      }
-    },
-    "monero_wallet_ui": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797749364,
-        "narHash": "sha256-n9CQ277KNhUnUPz7cSfYQpNX4PC5G0FoYE56l1kp/vY=",
-        "owner": "marclawclaw",
-        "repo": "logos-monero-wallet-ui",
-        "rev": "b788d32e203c13d6fbb1009b916278e3f20faa55",
-        "type": "github"
-      },
-      "original": {
-        "owner": "marclawclaw",
-        "repo": "logos-monero-wallet-ui",
-        "rev": "b788d32e203c13d6fbb1009b916278e3f20faa55",
-        "type": "github"
-      }
-    },
     "monerod_module": {
       "inputs": {
         "logos-module-builder": [
@@ -3579,7 +3483,7 @@
         "logos-nix": "logos-nix_17",
         "nix-bundle-dir": "nix-bundle-dir_2",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nix-bundle-logos-module-install",
           "logos-package-manager",
@@ -3634,7 +3538,7 @@
       "inputs": {
         "logos-nix": "logos-nix_13",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nix-bundle-lgx",
           "nix-bundle-dir",
@@ -3660,7 +3564,7 @@
       "inputs": {
         "logos-nix": "logos-nix_18",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nix-bundle-logos-module-install",
           "logos-package-manager",
@@ -3686,7 +3590,7 @@
       "inputs": {
         "logos-nix": "logos-nix_19",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nix-bundle-logos-module-install",
           "logos-package-manager",
@@ -3713,7 +3617,7 @@
       "inputs": {
         "logos-nix": "logos-nix_22",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "nix-bundle-lgx",
           "nix-bundle-dir",
           "logos-nix",
@@ -3845,7 +3749,7 @@
         "logos-package": "logos-package",
         "nix-bundle-dir": "nix-bundle-dir",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nix-bundle-lgx",
           "logos-nix",
@@ -3872,7 +3776,7 @@
         "logos-package": "logos-package_3",
         "nix-bundle-dir": "nix-bundle-dir_4",
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "nix-bundle-lgx",
           "logos-nix",
           "nixpkgs"
@@ -3952,12 +3856,12 @@
         "logos-nix": "logos-nix_14",
         "logos-package-manager": "logos-package-manager",
         "nix-bundle-lgx": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nix-bundle-lgx"
         ],
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nix-bundle-logos-module-install",
           "logos-nix",
@@ -5481,15 +5385,110 @@
         "type": "github"
       }
     },
+    "phi_lez_wallet_ui": {
+      "inputs": {
+        "blockchain_module": "blockchain_module",
+        "lez_core": [
+          "zxmr_module",
+          "lez_core"
+        ],
+        "logos-intents-module": "logos-intents-module_2",
+        "logos-module-builder": "logos-module-builder",
+        "nix-bundle-lgx": "nix-bundle-lgx_2"
+      },
+      "locked": {
+        "lastModified": 1798623147,
+        "narHash": "sha256-Ckide17HkpNFOzzhuoQFThpond0wzldg5YPpPoqxZRE=",
+        "owner": "marclawclaw",
+        "repo": "logos-execution-zone-wallet-ui",
+        "rev": "b2d7b18afbea4978e3d5ee940303a1203b626686",
+        "type": "github"
+      },
+      "original": {
+        "owner": "marclawclaw",
+        "repo": "logos-execution-zone-wallet-ui",
+        "rev": "b2d7b18afbea4978e3d5ee940303a1203b626686",
+        "type": "github"
+      }
+    },
+    "phi_monero_wallet_backend": {
+      "inputs": {
+        "logos-module-builder": [
+          "logos-module-builder"
+        ],
+        "monero_node_module": [
+          "zxmr_module",
+          "monero_node_module"
+        ],
+        "phi_monero_wallet_core_module": "phi_monero_wallet_core_module"
+      },
+      "locked": {
+        "lastModified": 1798626273,
+        "narHash": "sha256-RK2DSZSLoJe7Ysl/e7Vmi0PoOBbOyGp33IY370tzEx4=",
+        "owner": "marclawclaw",
+        "repo": "logos-monero-wallet-backend",
+        "rev": "5d6f2ca6f61d59fdcb7b972843d8307ef719ba10",
+        "type": "github"
+      },
+      "original": {
+        "owner": "marclawclaw",
+        "repo": "logos-monero-wallet-backend",
+        "rev": "5d6f2ca6f61d59fdcb7b972843d8307ef719ba10",
+        "type": "github"
+      }
+    },
+    "phi_monero_wallet_core_module": {
+      "inputs": {
+        "logos-module-builder": [
+          "phi_monero_wallet_backend",
+          "logos-module-builder"
+        ],
+        "logos-monero-nix": "logos-monero-nix",
+        "monero_node_module": [
+          "phi_monero_wallet_backend",
+          "monero_node_module"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798623145,
+        "narHash": "sha256-Rt6JGL8f1vyACNrBEIpq0zuYpfBWWejUiIn8vKQsxE4=",
+        "owner": "marclawclaw",
+        "repo": "logos-monero-wallet-core-module",
+        "rev": "d3317d8beadf138665ed7d6d7623fa9da1a4ec33",
+        "type": "github"
+      },
+      "original": {
+        "owner": "marclawclaw",
+        "repo": "logos-monero-wallet-core-module",
+        "rev": "d3317d8beadf138665ed7d6d7623fa9da1a4ec33",
+        "type": "github"
+      }
+    },
+    "phi_monero_wallet_ui": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798626395,
+        "narHash": "sha256-nWLccKrzmJ0I4zDvDEk4ndTMLwCAfCHjxKGXWq61YiE=",
+        "owner": "marclawclaw",
+        "repo": "logos-monero-wallet-ui",
+        "rev": "a9b03dc1101a62c6d26cd806436c43f867590312",
+        "type": "github"
+      },
+      "original": {
+        "owner": "marclawclaw",
+        "repo": "logos-monero-wallet-ui",
+        "rev": "a9b03dc1101a62c6d26cd806436c43f867590312",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "lez_core": [
           "zxmr_module",
           "lez_core"
         ],
-        "lez_wallet_ui": "lez_wallet_ui",
         "logos-design-system": "logos-design-system",
-        "logos-intents-module": "logos-intents-module_2",
+        "logos-intents-module": "logos-intents-module",
         "logos-module-builder": [
           "zxmr_module",
           "logos-module-builder"
@@ -5502,15 +5501,16 @@
           "zxmr_module",
           "monero_node_module"
         ],
-        "monero_wallet_backend": "monero_wallet_backend",
-        "monero_wallet_ui": "monero_wallet_ui",
+        "phi_lez_wallet_ui": "phi_lez_wallet_ui",
+        "phi_monero_wallet_backend": "phi_monero_wallet_backend",
+        "phi_monero_wallet_ui": "phi_monero_wallet_ui",
         "zxmr_module": "zxmr_module"
       }
     },
     "rust-overlay": {
       "inputs": {
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "blockchain_module",
           "logos-blockchain",
           "nixpkgs"
@@ -5534,7 +5534,7 @@
     "rust-overlay_2": {
       "inputs": {
         "nixpkgs": [
-          "lez_wallet_ui",
+          "phi_lez_wallet_ui",
           "logos-module-builder",
           "nixpkgs"
         ]
@@ -5641,9 +5641,9 @@
         "logos-module-builder": "logos-module-builder_2",
         "monero_attestation_module": "monero_attestation_module",
         "monero_node_module": "monero_node_module",
-        "monero_wallet_core_module": [
-          "monero_wallet_backend",
-          "monero_wallet_core_module"
+        "phi_monero_wallet_core_module": [
+          "phi_monero_wallet_backend",
+          "phi_monero_wallet_core_module"
         ],
         "tor_module": [
           "zxmr_module",

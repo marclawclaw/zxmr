@@ -77,7 +77,7 @@ QJsonObject reserveWallets(const QJsonObject &status, const QJsonObject &wallets
     if (wallets.isEmpty() || wallets.value(QStringLiteral("ok")).toBool(true) == false)
         return {{QStringLiteral("state"), QStringLiteral("failed")},
                 {QStringLiteral("error"), wallets.value(QStringLiteral("error"))
-                                              .toString(QStringLiteral("monero_wallet_backend did not answer"))},
+                                              .toString(QStringLiteral("phi_monero_wallet_backend did not answer"))},
                 {QStringLiteral("open"), QString()},
                 {QStringLiteral("wallets"), QJsonArray()}};
     const QString open = isOpen(status) ? status.value(QStringLiteral("wallet")).toString() : QString();
@@ -111,7 +111,7 @@ QJsonObject reserveBalance(const QJsonObject &status, const QJsonObject &balance
     if (balances.value(QStringLiteral("busy")).toBool())
         return out(QStringLiteral("busy"), QStringLiteral("the wallet is building or sending a transaction"));
     if (!balances.value(QStringLiteral("ok")).toBool())
-        return out(QStringLiteral("failed"), balances.value(QStringLiteral("error")).toString(QStringLiteral("monero_wallet_backend did not answer")));
+        return out(QStringLiteral("failed"), balances.value(QStringLiteral("error")).toString(QStringLiteral("phi_monero_wallet_backend did not answer")));
     return out(QStringLiteral("ok"), QString(), balances.value(QStringLiteral("balanceXmr")).toString(),
                balances.value(QStringLiteral("unlockedXmr")).toString());
 }
@@ -147,7 +147,7 @@ QJsonObject reservePick(bool ok, const QJsonObject &data, const QString &error, 
 QString openProblem(const QJsonObject &status, const QString &wallet, const QString &network)
 {
     if (status.isEmpty() || status.value(QStringLiteral("ok")).toBool(true) == false)
-        return status.value(QStringLiteral("error")).toString(QStringLiteral("monero_wallet_backend did not answer"));
+        return status.value(QStringLiteral("error")).toString(QStringLiteral("phi_monero_wallet_backend did not answer"));
     if (!isOpen(status)) return QStringLiteral("the wallet did not open");
     const QString open = status.value(QStringLiteral("wallet")).toString();
     if (open != wallet) return QStringLiteral("the open wallet is %1, not %2").arg(open, wallet);
@@ -177,7 +177,7 @@ GrantCheck grantOn(const QJsonObject &automation, const QString &module, const Q
     if (automation.isEmpty() || automation.value(QStringLiteral("ok")).toBool(true) == false)
         return {GrantCheck::Unavailable,
                 automation.value(QStringLiteral("error")).toString(
-                    QStringLiteral("monero_wallet_backend offers no automation (it needs marclawclaw's fork, branch automation)"))};
+                    QStringLiteral("phi_monero_wallet_backend offers no automation (it needs marclawclaw's fork, branch automation)"))};
     bool granted = false;
     for (const QJsonValue &v : automation.value(QStringLiteral("grants")).toArray()) {
         const QJsonObject g = v.toObject();

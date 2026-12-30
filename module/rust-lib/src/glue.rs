@@ -9,12 +9,12 @@
 //!
 //! The adapters below implement [`Chain`], [`Wallet`] and [`Lez`] with the
 //! generated clients of `monero_attestation_module` (logos-monero-attestation's:
-//! transactions' inclusion evidence, from its node), `monero_wallet_core_module`
+//! transactions' inclusion evidence, from its node), `phi_monero_wallet_core_module`
 //! (marclawclaw's fork, which adds the transaction key, received outputs,
 //! signed key images and spend-key signatures) and `lez_core`. Checkpoints,
 //! relaying and attestation reads are `monero_attestation_module`'s own calls. The wallet's sensitive calls
 //! take its password, which a method passes as `wallet_password`. With none
-//! given, the wallet calls go to `monero_wallet_backend`'s automation (its
+//! given, the wallet calls go to `phi_monero_wallet_backend`'s automation (its
 //! owner's grant to this module on the reserve wallet, made in the Monero
 //! wallet app) when that backend offers `automation_status`. The payment
 //! builders also take a transaction key as an argument (`tx_key`, for a
@@ -73,10 +73,10 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// otherwise.
     fn verification(&self) -> String;
     /// Which wallet calls the wallet module offers (all, from marclawclaw's
-    /// fork 0.0.1), and whether they can go through `monero_wallet_backend`'s
+    /// fork 0.0.1), and whether they can go through `phi_monero_wallet_backend`'s
     /// automation.
     fn wallet_support(&self) -> String;
-    /// The reserve wallet's automation in `monero_wallet_backend`
+    /// The reserve wallet's automation in `phi_monero_wallet_backend`
     /// (marclawclaw's fork, branch `automation`; testnet only):
     /// `{ available, module, grants, expired, wallet, error, expiry }`. `available`: the
     /// backend answers `automation_status`; `grants`: this module's, each
@@ -456,16 +456,16 @@ impl Chain for ChainClient {
     }
 }
 
-/// How long `monero_wallet_backend` may take for a duty call (one engine
+/// How long `phi_monero_wallet_backend` may take for a duty call (one engine
 /// call), and to say whether it has automation at all: a core without the
 /// backend should not hold a proof up for long.
 const BACKEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 const BACKEND_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// `monero_wallet_backend`, called by name. This module does not list it as a
+/// `phi_monero_wallet_backend`, called by name. This module does not list it as a
 /// dependency (module/README.md, "Automation": the backend's fork is in no
 /// catalogue yet), so a core without it loads this module as before, and the
-/// wallet calls go to `monero_wallet_core_module` with the password.
+/// wallet calls go to `phi_monero_wallet_core_module` with the password.
 struct BackendClient {
     timeout: std::time::Duration,
 }
@@ -487,7 +487,7 @@ impl Backend for BackendClient {
     }
 }
 
-/// `monero_wallet_backend.automation_status()`, if it has automation.
+/// `phi_monero_wallet_backend.automation_status()`, if it has automation.
 fn automation_status() -> Result<wallet::Automation> {
     let r = BackendClient { timeout: BACKEND_PROBE_TIMEOUT }.call("automation_status", &[])?;
     wallet::parse_automation(&wallet::backend_reply("automation_status", r)?)
@@ -495,15 +495,15 @@ fn automation_status() -> Result<wallet::Automation> {
 
 /// Where the wallet calls go, chosen at the first one.
 enum Chosen {
-    /// `monero_wallet_core_module`, with the password if one was given.
+    /// `phi_monero_wallet_core_module`, with the password if one was given.
     Core,
-    /// `monero_wallet_backend`'s automation, on the wallet granted to this
+    /// `phi_monero_wallet_backend`'s automation, on the wallet granted to this
     /// module that is open.
     Backend(BackendWallet<BackendClient>),
 }
 
-/// The wallet: `monero_wallet_core_module` (marclawclaw's fork) when the
-/// caller gave the password; otherwise `monero_wallet_backend`'s automation
+/// The wallet: `phi_monero_wallet_core_module` (marclawclaw's fork) when the
+/// caller gave the password; otherwise `phi_monero_wallet_backend`'s automation
 /// when the backend offers `automation_status`, and the core without a
 /// password (which refuses the secrets) when it does not. Chosen at the first
 /// wallet call, so reads and submissions that need no wallet never ask the
@@ -548,8 +548,8 @@ impl WalletClient {
 
 /// A wallet module reply: its result, or its error.
 fn wallet_reply(r: std::result::Result<Value, impl std::fmt::Display>) -> Result<Value> {
-    unwrap_ok(&r.map_err(|e| format!("monero_wallet_core_module: {e}"))?.to_string())
-        .map_err(|e| format!("monero_wallet_core_module: {e}"))
+    unwrap_ok(&r.map_err(|e| format!("phi_monero_wallet_core_module: {e}"))?.to_string())
+        .map_err(|e| format!("phi_monero_wallet_core_module: {e}"))
 }
 
 impl Wallet for WalletClient {
@@ -558,14 +558,14 @@ impl Wallet for WalletClient {
             return b.tx_key(txid);
         }
         let password = self.password("the transaction key")?;
-        wallet::parse_tx_key(&wallet_reply(modules().monero_wallet_core_module.reveal_tx_key(password, txid))?)
+        wallet::parse_tx_key(&wallet_reply(modules().phi_monero_wallet_core_module.reveal_tx_key(password, txid))?)
     }
 
     fn received_outputs(&self) -> Result<Vec<ReceivedOutput>> {
         if let Chosen::Backend(b) = self.chosen()? {
             return b.received_outputs();
         }
-        wallet::parse_received_outputs(&wallet_reply(modules().monero_wallet_core_module.received_outputs())?)
+        wallet::parse_received_outputs(&wallet_reply(modules().phi_monero_wallet_core_module.received_outputs())?)
     }
 
     fn signed_key_images(&self) -> Result<Vec<(Hash, [u8; 64])>> {
@@ -573,7 +573,7 @@ impl Wallet for WalletClient {
             return b.signed_key_images();
         }
         let password = self.password("the signed key images")?;
-        let r = modules().monero_wallet_core_module.export_signed_key_images(password, true);
+        let r = modules().phi_monero_wallet_core_module.export_signed_key_images(password, true);
         wallet::parse_signed_key_images(&wallet_reply(r)?)
     }
 
@@ -582,7 +582,7 @@ impl Wallet for WalletClient {
             return b.sign_with_spend_key(address, message);
         }
         let password = self.password("a spend-key signature")?;
-        let r = modules().monero_wallet_core_module.sign_message(password, message, address);
+        let r = modules().phi_monero_wallet_core_module.sign_message(password, message, address);
         wallet::parse_signature(&wallet_reply(r)?)
     }
 
@@ -591,7 +591,7 @@ impl Wallet for WalletClient {
             return b.view_secret();
         }
         let password = self.password("the view key")?;
-        let r = wallet_reply(modules().monero_wallet_core_module.reveal_view_key(password))?;
+        let r = wallet_reply(modules().phi_monero_wallet_core_module.reveal_view_key(password))?;
         crate::hash(r["viewKey"].as_str().ok_or("no viewKey")?)
     }
 }

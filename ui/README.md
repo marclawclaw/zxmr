@@ -222,7 +222,7 @@ app has a backend module, `zxmr_ui_backend` (`"backend": "module"`,
 
 * asks `intents_module` (`request`, then `result` once `settled`) for the
   six intents in `metadata.json`'s `uses` (five of the Monero wallet's, and the shell's own, below);
-* calls `monero_wallet_backend` itself: `wallet_status`, `list_wallets`,
+* calls `phi_monero_wallet_backend` itself: `wallet_status`, `list_wallets`,
   `prepare_send`, `send_status`, `cancel_send`;
 * hands the transaction key `monero.wallet.tx_key` shares straight to
   `zxmr_module.prove_deposit`: the key is never a PROP, so the view never
@@ -233,7 +233,7 @@ The view reads the backend's state as JSON PROPs (`payJson`, `addressJson`,
 
 The sixth intent in `uses` is not the wallet's: `basecamp.apps.launch`, which the shell itself
 provides (no chooser, no consent: it is navigation), brings an app forward by its name. zXMR raises
-it for the LEZ App (`lez_wallet_ui`), where the person unlocks the
+it for the LEZ App (`phi_lez_wallet_ui`), where the person unlocks the
 LEZ wallet: see the setup block below. It exists in Basecamp since its `basecamp://` links
 (2fabc3c, September 2026); the Basecamp `nix run` builds (a1a7fca, December 2026) has it.
 
@@ -252,7 +252,7 @@ above every page (Main.qml), and under the setup block's buttons.
 |---|---|---|---|
 | `monero.wallet.unlock` | Pay from my Monero wallet, with no wallet open and one on the bridge's network to open | `{ wallet }` | paying on |
 | `monero.accounts.manage` | the same, with none or several to choose from; Operate's Revoke and Manage access, and Grant when the wallet app has no `monero.wallet.automate` | `{}` (a hand-off) | the person opens a wallet, or grants or revokes automation, there |
-| `monero.wallet.automate` | Open a vault's **Grant your node signing access**, and the Dashboard's **Let your node use the reserve wallet** | `{ wallet, module: "zxmr_module", scope: "duties", purpose }` (all four, filled in by the backend: `src/grant_logic.*`) | `{ wallet, module, scope, network }`; `cancelled` (declined), `bad_request`, `failed`. Whatever it answers, `monero_wallet_backend.automation_status()` is read after it, and only what that shows is called granted |
+| `monero.wallet.automate` | Open a vault's **Grant your node signing access**, and the Dashboard's **Let your node use the reserve wallet** | `{ wallet, module: "zxmr_module", scope: "duties", purpose }` (all four, filled in by the backend: `src/grant_logic.*`) | `{ wallet, module, scope, network }`; `cancelled` (declined), `bad_request`, `failed`. Whatever it answers, `phi_monero_wallet_backend.automation_status()` is read after it, and only what that shows is called granted |
 | `monero.wallet.review_send` | right after `prepare_send({ address: reserve, amount })` | `{ requestId, exactAmount }` (the deposit's amount: one transaction, the fee on top) | `{ requestId, txids }`: the payment's txid |
 | `monero.wallet.tx_key` | once sent, or Ask my Monero wallet for its key (a txid alone) | `{ txid, wallet? }` | `{ txKey }`, to `prove_deposit(deposit, txid, reserve, txKey, "")` |
 | `monero.wallet.receive_address` | Redeem's Choose in my Monero wallet | `{ label: "zXMR redemption", fresh: true }` | `{ address, network, … }`: filled in if `network` is the bridge's |
@@ -637,7 +637,7 @@ banner: the program Settings names (short), *Deploy and start* (primary) and *Op
 **zXMR never opens the LEZ wallet and never asks for its password**: no code path of the app reaches
 `lez_core`'s `open` or `create_new` (not on `callModule`'s allow-list, and the backend makes no such
 call), so there is no password field. *Open LEZ App* asks Basecamp to bring the app forward with the
-shell's `basecamp.apps.launch` intent (`{ "app": "lez_wallet_ui" }`; declared in `metadata.json`'s
+shell's `basecamp.apps.launch` intent (`{ "app": "phi_lez_wallet_ui" }`; declared in `metadata.json`'s
 `uses`, raised by the backend like the Monero wallet's intents: `openLezWallet`, `src/open_logic.*`,
 answer in `openLezJson`). Basecamp answers `ok` whether or not the app exists (by design, so an app
 cannot probe what is installed), so a refusal (`not_deployed`, `unavailable`, `timeout`) is the only
@@ -729,7 +729,7 @@ column or the line out, or says one plain line; the fixture
 6. **History.** Fees earned over time and past duties need events or an
    indexer.
 7. **The wallet's side, packaged.** The backend module depends on
-   marclawclaw's `monero_wallet_backend` fork (branch `automation`), in no
+   marclawclaw's `phi_monero_wallet_backend` fork (branch `automation`), in no
    catalogue yet, and the intents need the Monero wallet app from
    marclawclaw's `zxmr-intents` branch, installed beside this app (`nix run
    ./ui` opens it). Without them, pay from any wallet and prove it with the
@@ -847,18 +847,18 @@ needs: `monero_attestation_module` (logos-monero-attestation v0.3.7, a
 `monero_node_module`, whose flake does not publish its dependencies). It also
 opens two wallet apps beside it:
 
-- the **LEZ App** (logos-execution-zone-wallet-ui 1.5.0, built on
+- the **φ LEZ App** (logos-execution-zone-wallet-ui 1.5.0, built on
   `zxmr_module`'s `lez_core`): `zxmr_module` signs through `lez_core`, which
   signs with the wallet that app opens;
-- the **Monero Wallet** app (marclawclaw/logos-monero-wallet-ui, branch
-  `zxmr-intents` at 4c8d9fd), which answers the backend's intents (pay a
-  deposit, Choose in my Monero wallet, a transaction key). It is built here
-  from its source on this app's `monero_wallet_backend` (the fork's
-  `automation` branch, 0.2.1), so the run has one backend and one wallet
-  core. Its metadata asks for `monero_wallet_core_module` `~0.2.1`
-  (logos-co's numbering) and Basecamp refuses its backend on that range, so
-  `flake.nix` sets the range to the fork's core version (0.0.2); the app
-  calls only `monero_wallet_backend`, never the core.
+- the **φ Monero Wallet** app (marclawclaw/logos-monero-wallet-ui), which
+  answers the backend's intents (pay a deposit, Choose in my Monero wallet, a
+  transaction key). It is built here from its source on this app's
+  `phi_monero_wallet_backend`, so the run has one backend and one wallet core.
+
+φ in front of a name marks our apps. A fork also has its own package ID
+(`phi_…`): published Basecamp builds refuse a package that takes the name of
+one in the Logos catalogue unless Logos signed it, and with its own ID the fork
+sits beside the original.
 
 A local nix build needs a working host store.
 
@@ -888,7 +888,7 @@ With a LEZ sequencer, the bridge deployed and a regtest monerod (as
 5. **Monero Wallet** tab: the devnet's wallets (`depositor`, which pays
    deposits, and `reserve`, the operator's) are files to copy, with their
    `.keys`, into
-   `<data dir>/module_data/monero_wallet_core_module/<id>/wallets/` (`<id>`
+   `<data dir>/module_data/phi_monero_wallet_core_module/<id>/wallets/` (`<id>`
    is the one directory there, made when Basecamp first starts; restart
    Basecamp or reopen the app after copying). In the app, pick **regtest**
    in the network chip while no wallet is open, then *Open* on `depositor`,

@@ -26,7 +26,7 @@ QString readOrder(const QString &json, Order *out);
 // The deposit terms register_vault takes, as JSON.
 QString termsJson(const Order &order);
 
-// The wallets the person may choose a reserve from, as the view shows them: monero_wallet_backend's
+// The wallets the person may choose a reserve from, as the view shows them: phi_monero_wallet_backend's
 // wallet_status and list_wallets, and receive_info for the open wallet's primary address when the
 // registry has none. Only wallets that can spend, on `network`.
 //   { state: "ok" | "failed", error, open, wallets: [{ name, label, address, open }] }
@@ -49,14 +49,14 @@ QString openProblem(const QJsonObject &status, const QString &wallet, const QStr
 QString primaryAddress(const QJsonObject &wallets, const QJsonObject &status, const QJsonObject &receiveInfo,
                        const QString &wallet);
 
-// The XMR a wallet reports, for the Balances page: monero_wallet_backend's balances(0), which is of
+// The XMR a wallet reports, for the Balances page: phi_monero_wallet_backend's balances(0), which is of
 // the open wallet only.
 //   { state: "ok" | "closed" | "busy" | "failed", wallet, balanceXmr, unlockedXmr, error }
 // `closed`: `wallet` is not the open one, so its balance cannot be read.
 QJsonObject reserveBalance(const QJsonObject &status, const QJsonObject &balances, const QString &wallet);
 
 // Has `module` an automation grant on `wallet`, and is the grant in force (its wallet open)?
-// monero_wallet_backend's automation_status: { ok, grants: [{ wallet, module, scope, open, ... }] }.
+// phi_monero_wallet_backend's automation_status: { ok, grants: [{ wallet, module, scope, open, ... }] }.
 struct GrantCheck {
     enum Kind { Open, NotOpen, None, Unavailable } kind = None;
     QString why;

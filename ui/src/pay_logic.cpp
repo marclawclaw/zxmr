@@ -43,7 +43,7 @@ WalletChoice chooseWallet(const QJsonObject &status, const QJsonObject &wallets,
                           const QString &preferred) {
     if (status.isEmpty() || status.value(QStringLiteral("ok")).toBool(true) == false)
         return {WalletChoice::Unavailable, {},
-                status.value(QStringLiteral("error")).toString(QStringLiteral("monero_wallet_backend did not answer"))};
+                status.value(QStringLiteral("error")).toString(QStringLiteral("phi_monero_wallet_backend did not answer"))};
     const QString state = status.value(QStringLiteral("state")).toString();
     const QString open = status.value(QStringLiteral("wallet")).toString();
     if (state == QStringLiteral("ready") || state == QStringLiteral("syncing")) {

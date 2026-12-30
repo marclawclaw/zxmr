@@ -61,7 +61,7 @@ pub trait Backends: Send + Sync + 'static {
     fn attestation_request(&self, _method: &str, _args: Value) -> Result<Value> {
         Err("this module has no attestation module to ask".into())
     }
-    /// The grants this module has in `monero_wallet_backend` (and those that ended, if it lists them), if
+    /// The grants this module has in `phi_monero_wallet_backend` (and those that ended, if it lists them), if
     /// it has automation.
     fn automation_grants(&self) -> Result<wallet::Automation>;
 }
@@ -819,7 +819,7 @@ impl<B: Backends> Service<B> {
             "receivedOutputs": true,
             "signedKeyImages": true,
             "signWithSpendKey": true,
-            // Without the password, through monero_wallet_backend's automation
+            // Without the password, through phi_monero_wallet_backend's automation
             // when it has it (wallet_automation).
             "backendAutomation": true,
         }))
@@ -1966,7 +1966,7 @@ mod tests {
         configured: Mutex<Vec<Value>>,
         /// The LEZ wallet's own accounts (`lez_core`'s `list_accounts`).
         own: Mutex<Vec<String>>,
-        /// What `monero_wallet_backend`'s `automation_status` says; none: no backend.
+        /// What `phi_monero_wallet_backend`'s `automation_status` says; none: no backend.
         automation: Mutex<Option<wallet::Automation>>,
     }
 

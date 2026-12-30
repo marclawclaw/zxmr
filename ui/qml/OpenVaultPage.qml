@@ -17,7 +17,7 @@ import "Zxmr.js" as Z
 //
 // The reserve wallet is a wallet of the Monero wallet app. No intent of that
 // app signs a message yet, so zxmr_module makes the signature through
-// monero_wallet_backend's automation: the wallet is granted to zxmr_module in
+// phi_monero_wallet_backend's automation: the wallet is granted to zxmr_module in
 // the wallet app (it is then hot), and zXMR never asks for a password. The
 // calls to the wallet app go through zxmr_ui's backend (openVault).
 //

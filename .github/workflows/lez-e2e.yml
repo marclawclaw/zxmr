@@ -231,7 +231,7 @@ jobs:
         env:
           CATALOGS: https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json
           CATALOG_DOWNLOADS: >-
-            marclawclaw-modules:monero_wallet_core_module:0.0.1
+            marclawclaw-modules:phi_monero_wallet_core_module:0.3.0
             marclawclaw-modules:lez_core:0.8.1
           PACKAGES: ""
           ZXMR_E2E_LEZ: "1"
