@@ -3443,17 +3443,17 @@
       },
       "locked": {
         "dir": "module",
-        "lastModified": 1798107344,
-        "narHash": "sha256-ja6QrZzc/V8yJz77vm71BDvMaLVTv3avWPDvxHIpVXM=",
+        "lastModified": 1798621213,
+        "narHash": "sha256-hl+DXDoiIPGeguTHPJv2+THBZrSD5AmGQOnzfApZGxo=",
         "owner": "marclawclaw",
         "repo": "logos-monero-attestation",
-        "rev": "8d7e8c58f12e6b3eadbbf5fb677e7291c0f6d0ad",
+        "rev": "819ea2292eff19514bdb0379d5b4172f83f726b0",
         "type": "github"
       },
       "original": {
         "dir": "module",
         "owner": "marclawclaw",
-        "ref": "v0.3.14",
+        "ref": "v0.3.15",
         "repo": "logos-monero-attestation",
         "type": "github"
       }
