@@ -11,7 +11,7 @@
     # marclawclaw's fork: the transaction key, received outputs, signed key
     # images and spend-key signatures (logos-co/logos-monero-wallet-core-module#25).
     monero_wallet_core_module = {
-      url = "github:marclawclaw/logos-monero-wallet-core-module/f40ff07cec415c668cd11f183dd12cc7c150d4e3";
+      url = "github:marclawclaw/logos-monero-wallet-core-module/b71cccfbba93ffce55dd9ab091440fbb35c167aa";
       inputs.logos-module-builder.follows = "logos-module-builder";
     };
     lez_core = {
@@ -21,7 +21,7 @@
     # The Monero light client's module: relaying, attestation reads and
     # inclusion evidence, which this module calls for its proofs.
     monero_attestation_module = {
-      url = "github:marclawclaw/logos-monero-attestation/v0.3.14?dir=module";
+      url = "github:marclawclaw/logos-monero-attestation/v0.3.15?dir=module";
       inputs.logos-module-builder.follows = "logos-module-builder";
       inputs.monero_node_module.follows = "monero_node_module";
       inputs.lez_core.follows = "lez_core";
