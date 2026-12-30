@@ -22,6 +22,15 @@ class ZxmrUi
     // ("Proving the deposit: ... (12 s)"); "" otherwise. prove_deposit is a job the backend follows
     // with job_status (src/job_logic.h).
     PROP(QString payJson="" READONLY)
+    // Paying a redemption from the reserve wallet (payRedemption; src/payout_logic.h):
+    // { redemption, step: "unlock" | "prepare" | "review" | "done",
+    //   state: "working" | "waiting" | "ok" | "cancelled" | "failed" | "uncertain" | "needs_wallet",
+    //   wallet, txid, error }. `uncertain`: it may have gone out. "" until asked.
+    PROP(QString payoutJson="" READONLY)
+    // The payments this backend knows of, for the bridge readPayouts named: { state: "ok" | "failed",
+    // error, program, payouts: { "<redemption>": { state: "asked" | "paid", txid } } }. `asked`: the
+    // wallet was asked to send, and never said how it ended. Kept in this module's own directory.
+    PROP(QString payoutsJson="" READONLY)
     // monero.wallet.receive_address's answer: { state: "asking" | "ok" | "cancelled" | "failed",
     //   address, wallet, network, label, error }.
     PROP(QString addressJson="" READONLY)
@@ -94,6 +103,21 @@ class ZxmrUi
     SLOT(void checkSend())
     // Forget a flow that has ended (not one waiting on the person or a call).
     SLOT(void dismissPay())
+
+    // `orderJson`: { redemption, program, reserve, address, amount (piconero, decimal), network }.
+    // Open the wallet whose primary address is the reserve, prepare_send the exact amount to the
+    // address, note the payment, then review_send: the person confirms it in the wallet app. Refused
+    // when the record says it was paid, or may have been. One at a time, and not while a deposit is
+    // being paid. Proving it is the view's (justify_spend).
+    SLOT(void payRedemption(QString orderJson))
+    // The person paid it by hand, or found the payment in the wallet's activity: note its `txid`.
+    SLOT(void notePayout(QString orderJson, QString txid))
+    // The person checked the wallet: the payment never went out. Forget it, so it can be paid.
+    SLOT(void forgetPayout(QString orderJson))
+    // An uncertain payment: read send_status again.
+    SLOT(void checkPayout())
+    // Read the records of the bridge `program` (payoutsJson).
+    SLOT(void readPayouts(QString program))
 
     // Ask Basecamp to bring the LEZ App forward (the shell's basecamp.apps.launch intent).
     SLOT(void openLezWallet())

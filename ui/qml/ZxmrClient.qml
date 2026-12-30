@@ -131,6 +131,8 @@ QtObject {
     property string setup: ""
     property string setupDetail: ""
     property real refreshedAt: 0
+    // When the deposits, redemptions and vaults were last read; an error leaves it.
+    property real recordsAt: 0
     // The program's clock is milliseconds, as Date.now(). A fixture fixes it.
     property real now: fixtureMode && fixture.now ? fixture.now : Date.now()
 
@@ -318,7 +320,27 @@ QtObject {
         onTriggered: client.readAutomation()
     }
 
+    // Paying a redemption from the reserve wallet (zxmr_ui.rep, payoutJson), and the payments the
+    // backend has a record of for this bridge (payoutsJson); null until read.
+    readonly property var payout: Z.parseOr(backend && backendReady ? backend.payoutJson : "", null)
+    readonly property var payouts: Z.parseOr(backend && backendReady ? backend.payoutsJson : "", null)
+    readonly property bool payoutBusy: payout !== null && (payout.state === "working" || payout.state === "waiting")
+    readonly property bool payBusy: pay !== null && (pay.state === "working" || pay.state === "waiting")
+
     readonly property QtObject fakeBackend: QtObject {
+        property string payoutJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.payout
+                                    ? JSON.stringify(client.fixture.walletApp.payout) : ""
+        property string payoutsJson: ""
+        function payRedemption(order) { client.calling("zxmr_ui.payRedemption", [order]) }
+        function notePayout(order, txid) { client.calling("zxmr_ui.notePayout", [order, txid]) }
+        function forgetPayout(order) { client.calling("zxmr_ui.forgetPayout", [order]) }
+        function checkPayout() { client.calling("zxmr_ui.checkPayout", []) }
+        // `walletApp.payouts`: the records, by redemption.
+        function readPayouts(program) {
+            client.calling("zxmr_ui.readPayouts", [program])
+            const wa = (client.fixtureMode && client.fixture.walletApp) || {}
+            payoutsJson = JSON.stringify({ state: "ok", error: "", program: program, payouts: wa.payouts || {} })
+        }
         property string payJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.pay
                                  ? JSON.stringify(client.fixture.walletApp.pay) : ""
         property string addressJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.address
@@ -494,6 +516,37 @@ QtObject {
     function proveAgain() { if (backend && backendReady) backend.prove() }
     function checkSend() { if (backend && backendReady) backend.checkSend() }
     function dismissPay() { if (backend && backendReady) backend.dismissPay() }
+    // Paying a redemption of the operator's: an order is `{ redemption, reserve, address, amount }`
+    // (piconero, decimal); the bridge's program and network are added here.
+    function payoutOrder(order) {
+        return JSON.stringify(Object.assign({ program: config.programId || "", network: config.network || "" }, order))
+    }
+    function payRedemption(order) { if (backend && backendReady) backend.payRedemption(payoutOrder(order)) }
+    function notePayout(order, txid) { if (backend && backendReady) backend.notePayout(payoutOrder(order), txid) }
+    function forgetPayout(order) { if (backend && backendReady) backend.forgetPayout(payoutOrder(order)) }
+    function checkPayout() { if (backend && backendReady) backend.checkPayout() }
+    function readPayouts() { if (backend && backendReady && config.programId) backend.readPayouts(config.programId) }
+    // How deep the attestation has transaction `txid`: `done(error, { attested: { confirmations } | null })`.
+    function evidence(txid, done) { callModule("monero_attestation_module", "evidence", [txid], done) }
+    // Proofs of payments, by transaction: `{ "<txid>": { working, note, error } }`. Kept here, as a page's rows
+    // come and go with what is due.
+    property var proofs: ({})
+    function setProof(txid, proof) { client.proofs = Object.assign({}, proofs, { [txid]: proof }) }
+    // Prove what `txid` paid from the reserve of `vault`: a job. A transaction is accounted for once, so every
+    // redemption noted as paid by it goes in the one proof. No key and no password: the reserve wallet's
+    // grant gives them.
+    function proveRedemption(vault, txid) {
+        if (proofs[txid] && proofs[txid].working) return
+        const noted = payouts && payouts.payouts ? payouts.payouts : {}
+        const paid = redemptions.filter(r => Z.num(r.vault) === vault && ["Pending", "Defaulted"].indexOf(Z.tag(r.status)) >= 0
+                                             && noted[String(r.id)] && noted[String(r.id)].txid === txid)
+                                .map(r => ({ redemption: Z.num(r.id) }))
+        setProof(txid, { working: true, note: "", error: "" })
+        callJob("justify_spend", [vault, txid, JSON.stringify(paid), "", ""], function (err) {
+            setProof(txid, { working: false, note: "", error: err || "" })
+            if (!err) refresh()
+        }, function (text) { setProof(txid, { working: true, note: text, error: "" }) })
+    }
     function chooseAddress(label) {
         if (!backend || !backendReady) return false
         backend.chooseAddress(label)
@@ -1387,6 +1440,7 @@ QtObject {
             client.vaults = r.vault || []
             client.deposits = r.deposit || []
             client.redemptions = r.redemption || []
+            client.recordsAt = Date.now()
             client.handovers = r.handover || []
             // The records carry no prices: each collateral's is its feed's, so the
             // feeds are read before the markets are shown.

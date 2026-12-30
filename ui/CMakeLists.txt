@@ -22,6 +22,8 @@ logos_module(
         src/zxmr_ui_backend.cpp
         src/pay_logic.h
         src/pay_logic.cpp
+        src/payout_logic.h
+        src/payout_logic.cpp
         src/relay_logic.h
         src/relay_logic.cpp
         src/vault_logic.h

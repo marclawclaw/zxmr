@@ -65,6 +65,9 @@ QList<Method> core()
         // The operator's duty the person may do by hand: register a deposit's key image, signed by
         // the reserve wallet through its automation grant (the password stays empty).
         {kZxmr, QStringLiteral("register_deposit_key_image"), {A::Count, A::Text}},
+        // Proving a redemption's payment (vault, txid, payments, transaction key, wallet password): signed
+        // through the same grant, so the last two stay empty.
+        {kZxmr, QStringLiteral("justify_spend"), {A::Count, A::Text, A::Text, A::Text, A::Text}},
         // A market's zXMR token, made before its OpenMarket (Curate · Dashboard, Open a market).
         {kZxmr, QStringLiteral("create_token"), {A::Count}},
         // monero_attestation_module (logos-monero-attestation v0.3.x, module/rust-lib/src/glue.rs).
@@ -72,6 +75,8 @@ QList<Method> core()
         {kAttestation, QStringLiteral("attestation"), {A::Text}},
         {kAttestation, QStringLiteral("suspicious_headers"), {A::Text}},
         {kAttestation, QStringLiteral("disputes"), {}},
+        // How deep the attestation places a transaction (`attested`), a read: when a payment can be proven.
+        {kAttestation, QStringLiteral("evidence"), {A::Text}},
         {kAttestation, QStringLiteral("configure"), {A::Text}},
         {kAttestation, QStringLiteral("challenge"), {A::Text, A::Text}},
         // v0.3.7: no transaction for a dispute without the person's agreement. `awaiting` lists the
@@ -440,6 +445,12 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
     }
     if (module == kZxmr && method == QStringLiteral("register_deposit_key_image") && !call.args[1].toString().isEmpty()) {
         call.error = QStringLiteral("%1: no wallet password crosses zXMR's view").arg(name);
+        call.args.clear();
+        return call;
+    }
+    if (module == kZxmr && method == QStringLiteral("justify_spend")
+        && (!call.args[3].toString().isEmpty() || !call.args[4].toString().isEmpty())) {
+        call.error = QStringLiteral("%1: no transaction key and no wallet password crosses zXMR's view").arg(name);
         call.args.clear();
         return call;
     }
