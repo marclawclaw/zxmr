@@ -8,8 +8,8 @@ import "Zxmr.js" as Z
 
 // Operate · Activities: what the program waits for from the vault, each with
 // its deadline and what can be done about it from here; then what happened to
-// it. Your node does each duty; an action this app does not make itself is
-// greyed out and says who does it.
+// it. The person starts each duty and the node signs it with the reserve
+// wallet; an action this app does not make itself is greyed out and says why.
 Page {
     id: page
 
@@ -28,7 +28,20 @@ Page {
     property string actionError: ""
     property string busyDeposit: ""
 
-    onVisibleChanged: if (visible) client.readAutomation()
+    onVisibleChanged: if (visible) { client.readAutomation(); client.readPayouts() }
+    readonly property bool payoutsReadable: visible && client.backendReady && (client.config.programId || "") !== ""
+    onPayoutsReadableChanged: if (payoutsReadable) client.readPayouts()
+
+    // Why your node cannot sign with the reserve wallet; "" when it can.
+    readonly property string signReason: {
+        if (client.automation === null) return qsTr("Checking whether your node may sign for the reserve wallet…")
+        if (signs) return ""
+        // Access that has ended says so (zxmr_module's words), and where to renew it.
+        const e = client.expiry
+        if (e && e.state === "expired")
+            return qsTr("%1: renew it with the button at the top of this page, then open the wallet.").arg(e.title)
+        return qsTr("Your node signs it with the reserve wallet: allow that in the Monero wallet app and open the wallet (see the Dashboard).")
+    }
 
     VaultPicker { objectName: "activitiesPicker"; vaults: page.vaults; current: page.vault; onPicked: id => page.vaultPicked(id) }
 
@@ -46,11 +59,17 @@ Page {
         const out = []
         const id = Z.num(vault.id)
         for (const r of client.redemptions) {
-            if (Z.num(r.vault) !== id || Z.tag(r.status) !== "Pending") continue
+            if (Z.num(r.vault) !== id) continue
+            // Paid too late to count, the payment still has to account for the vault's XMR it spent.
+            if (Z.tag(r.status) === "Defaulted" && paidRecord(r.id))
+                out.push({ tag: qsTr("Late"), tone: "bad", title: qsTr("Redemption #%1 · %2 XMR, paid late").arg(r.id).arg(Z.xmr(r.amount, 4)),
+                           detail: qsTr("The redeemer was paid from your collateral. Prove your payment all the same: a spend of the reserve that is not accounted for can be reported, and the vault slashed."),
+                           deadline: null, act: "pay", id: r.id, redemption: r })
+            if (Z.tag(r.status) !== "Pending") continue
             const b = Z.body(r.status)
             out.push({ tag: client.now > Z.num(b.deadline) ? qsTr("Overdue") : qsTr("Pay"), tone: client.now > Z.num(b.deadline) ? "bad" : "wait",
                        title: qsTr("Redemption #%1 · %2 XMR to %3").arg(r.id).arg(Z.xmr(r.amount, 4)).arg(Z.short(Z.addressString(r.address, market.source.network), 4)),
-                       detail: qsTr("Pay it, then justify the spend."), deadline: b.deadline, act: "pay", id: r.id })
+                       detail: qsTr("Pay it from the reserve wallet, then prove the payment on LEZ, both before the deadline."), deadline: b.deadline, act: "pay", id: r.id, redemption: r })
         }
         for (const d of client.deposits) {
             if (Z.num(d.vault) !== id) continue
@@ -78,6 +97,26 @@ Page {
         return out
     }
 
+    function paidRecord(id) {
+        const p = client.payouts
+        return p !== null && p.program === (client.config.programId || "") && p.payouts !== undefined && p.payouts[String(id)] !== undefined
+    }
+
+    // The rows by name, a value that changes only when a row comes or goes: a refresh then updates the rows
+    // in place, and does not close what the person has open in one.
+    readonly property string rowNames: items.map(it => it.act + "_" + it.id).join(",")
+    readonly property var rows: rowNames === "" ? [] : rowNames.split(",")
+    readonly property var noItem: ({ tag: "", tone: "", title: "", detail: "", deadline: null, act: "none", id: 0 })
+    function itemOf(name) { return items.find(it => it.act + "_" + it.id === name) || noItem }
+
+    // A redemption is paid only on what the bridge holds now: another may have settled it meanwhile.
+    Timer {
+        interval: 20000
+        repeat: true
+        running: page.visible && !page.client.fixtureMode && page.items.some(it => it.act === "pay")
+        onTriggered: page.client.refresh()
+    }
+
     readonly property string firstAction: {
         for (const it of items) if (it.act !== "none" && reasonFor(it) === "") return it.act + "_" + it.id
         for (const it of items) if (it.act !== "none") return it.act + "_" + it.id
@@ -90,17 +129,10 @@ Page {
         if (it.act === "keyimage") {
             if (!client.backendReady) return qsTr("The app cannot reach the Monero wallet app right now.")
             if (busyDeposit !== "") return qsTr("A key image is being registered.")
-            if (client.automation === null) return qsTr("Checking whether your node may sign for the reserve wallet…")
-            if (!signs) {
-                // Access that has ended says so (zxmr_module's words), and where to renew it.
-                const e = client.expiry
-                if (e && e.state === "expired")
-                    return qsTr("%1: renew it with the button at the top of this page, then open the wallet.").arg(e.title)
-                return qsTr("Your node signs it with the reserve wallet: allow that in the Monero wallet app and open the wallet (see the Dashboard).")
-            }
-            return ""
+            return signReason
         }
-        if (it.act === "pay") return qsTr("Your node pays this from the reserve wallet and justifies the spend; this page shows when it is due.")
+        // A redemption says it itself (RedemptionDue).
+        if (it.act === "pay") return ""
         return qsTr("Your node builds the proofs for a reported spend and justifies it; this page shows when one is due.")
     }
 
@@ -116,43 +148,58 @@ Page {
             color: Theme.palette.textTertiary
         }
         Repeater {
-            model: page.items
+            model: page.rows
             delegate: ColumnLayout {
-                required property var modelData
+                id: row
+                required property string modelData
+                readonly property var item: page.itemOf(modelData)
                 Layout.fillWidth: true
                 spacing: Theme.spacing.small
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacing.medium
-                    Tone { Layout.alignment: Qt.AlignTop; visible: modelData.tone === "bad"; text: modelData.tag; tone: modelData.tone }
+                    Tone { Layout.alignment: Qt.AlignTop; visible: row.item.tone === "bad"; text: row.item.tag; tone: row.item.tone }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        LogosText { Layout.fillWidth: true; text: modelData.title; wrapMode: Text.Wrap }
-                        LogosText { Layout.fillWidth: true; text: modelData.detail; wrapMode: Text.Wrap; color: Theme.palette.textSecondary; font.pixelSize: Theme.typography.secondaryText }
+                        LogosText { Layout.fillWidth: true; text: row.item.title; wrapMode: Text.Wrap }
+                        LogosText { Layout.fillWidth: true; text: row.item.detail; wrapMode: Text.Wrap; color: Theme.palette.textSecondary; font.pixelSize: Theme.typography.secondaryText }
                     }
                     LogosText {
                         Layout.alignment: Qt.AlignTop
-                        visible: modelData.deadline !== null
-                        text: modelData.deadline !== null ? Z.relative(modelData.deadline, page.client.now) : ""
+                        visible: row.item.deadline !== null
+                        text: row.item.deadline !== null ? Z.relative(row.item.deadline, page.client.now) : ""
                         color: Theme.palette.textTertiary
                         font.pixelSize: Theme.typography.secondaryText
                     }
                 }
+                Loader {
+                    Layout.fillWidth: true
+                    active: row.item.act === "pay" && row.item.redemption !== undefined
+                    visible: active
+                    sourceComponent: RedemptionDue {
+                        client: page.client
+                        redemption: row.item.redemption
+                        vault: page.vault
+                        market: page.market
+                        signReason: page.signReason
+                        primary: page.firstAction === "pay_" + row.item.id
+                    }
+                }
                 ConfirmButton {
-                    objectName: "act_" + modelData.act + "_" + modelData.id
-                    visible: modelData.act !== "none"
-                    text: modelData.act === "keyimage" ? qsTr("Register the key image") : modelData.act === "pay" ? qsTr("Pay it") : qsTr("Justify the spends")
+                    objectName: "act_" + row.item.act + "_" + row.item.id
+                    visible: row.item.act !== "none" && row.item.act !== "pay"
+                    text: row.item.act === "keyimage" ? qsTr("Register the key image") : qsTr("Justify the spends")
                     confirmText: qsTr("Sign and register")
-                    detail: qsTr("Your node signs the key image of deposit #%1 with the reserve wallet's spend key and sends it to LEZ.").arg(modelData.id)
-                    reason: page.reasonFor(modelData)
+                    detail: qsTr("Your node signs the key image of deposit #%1 with the reserve wallet's spend key and sends it to LEZ.").arg(row.item.id)
+                    reason: page.reasonFor(row.item)
                     busy: page.busyDeposit !== ""
                     // One primary: the first thing that can be done.
-                    primary: page.firstAction === modelData.act + "_" + modelData.id
+                    primary: page.firstAction === row.item.act + "_" + row.item.id
                     onConfirmed: {
                         page.actionError = ""
-                        page.busyDeposit = String(modelData.id)
-                        page.client.callJob("register_deposit_key_image", [Z.num(modelData.id), ""], function (err) {
+                        page.busyDeposit = String(row.item.id)
+                        page.client.callJob("register_deposit_key_image", [Z.num(row.item.id), ""], function (err) {
                             page.busyDeposit = ""
                             if (err) page.actionError = err
                             else page.client.refresh()

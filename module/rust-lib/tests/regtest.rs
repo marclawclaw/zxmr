@@ -729,11 +729,33 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     assert!(matches!(justify.last(), Some(Instruction::SettleJustification { .. })));
     assert_eq!(justify.iter().filter(|i| matches!(i, Instruction::ClaimSpendOutput { .. })).count(), 2);
     assert_eq!(justify.iter().filter(|i| matches!(i, Instruction::RegisterChangeKeyImage { .. })).count(), 1);
-    operator.submit_all(&justify).unwrap();
+    // Stopped after the first claim, it goes on from there: no second opening, no second claim.
+    operator.submit_all(&justify[..2]).unwrap();
+    let rest = operator.justify_spend(vault, &spend, &[Payment::Redemption(redemption)], None).unwrap();
+    assert!(!rest.iter().any(|i| matches!(i, Instruction::OpenJustification { .. })));
+    assert_eq!(rest.len(), justify.len() - 2);
+    // And after the change's key image, only the settling is left.
+    operator.submit_all(&rest[..rest.len() - 1]).unwrap();
+    let last = operator.justify_spend(vault, &spend, &[Payment::Redemption(redemption)], None).unwrap();
+    assert!(matches!(last[..], [Instruction::SettleJustification { .. }]));
+    operator.submit_all(&last).unwrap();
     lez.with(|p| {
         assert!(matches!(p.bridge.redemption(redemption).unwrap().status, RedemptionStatus::Paid { .. }));
         assert_eq!(p.bridge.vault(vault).unwrap().issued, amount - XMR);
     });
+    // A payment that spends none of the vault's registered outputs claims the payment alone: its change
+    // is not the reserve's to register.
+    let part = XMR / 4;
+    let small = id(alice.submit(&Instruction::RequestRedemption { vault, amount: part, address }).unwrap());
+    let (other, other_key) = user.transfer(&[(&to, part)]);
+    node.mine(12, &miner.address);
+    relay(&node, &lez);
+    let steps =
+        operator.justify_spend(vault, &other, &[Payment::Redemption(small)], Some(&hex::encode(&other_key))).unwrap();
+    assert_eq!(steps.len(), 3, "open, the payment, settle");
+    operator.submit_all(&steps).unwrap();
+    assert!(lez.with(|p| matches!(p.bridge.redemption(small).unwrap().status, RedemptionStatus::Paid { .. })));
+
     // Collateral was locked, zXMR minted and burned: token calls were made.
     assert!(lez.0.borrow().token_actors > 0);
     // The deposit's and the spend's evidence was read from the attestation.

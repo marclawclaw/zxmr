@@ -395,7 +395,6 @@ private slots:
     void unknown_calls_are_refused() {
         const QList<QPair<QString, QString>> calls{
             {kZxmr, QStringLiteral("register_vault")},          // a password-taking duty
-            {kZxmr, QStringLiteral("justify_spend")},
             {kZxmr, QStringLiteral("get")},                     // real, but not one the view makes
             {kAtt, QStringLiteral("relay")},
             {kAtt, QStringLiteral("set_acts_for")},             // not offered yet
@@ -503,6 +502,16 @@ private slots:
         const Call pw = read(kZxmr, QStringLiteral("register_deposit_key_image"), QStringLiteral("[17, \"pw\"]"));
         QVERIFY(pw.error.contains(QStringLiteral("password")));
         QVERIFY(pw.args.isEmpty());
+    }
+
+    // A payment is proven with no key and no password from the view: the reserve wallet's grant gives both.
+    void justify_spend_takes_no_secret() {
+        const QString args = QStringLiteral("[2, \"%1\", \"[{\\\"redemption\\\":5}]\", \"%2\", \"%3\"]");
+        const Call ok = read(kZxmr, QStringLiteral("justify_spend"), args.arg(kTx, QString(), QString()));
+        QVERIFY2(ok.error.isEmpty(), qPrintable(ok.error));
+        QCOMPARE(ok.args.at(2).toString(), QStringLiteral("[{\"redemption\":5}]"));
+        QVERIFY(!read(kZxmr, QStringLiteral("justify_spend"), args.arg(kTx, kTx, QString())).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("justify_spend"), args.arg(kTx, QString(), QStringLiteral("pw"))).error.isEmpty());
     }
 
     // register_vault is the backend's own (openVault, after its checks of the wallet): the view

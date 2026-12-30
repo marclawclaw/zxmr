@@ -9,6 +9,7 @@
 #include <QString>
 #include <QTimer>
 
+#include "payout_logic.h"
 #include "read_logic.h"
 #include "select_logic.h"
 #include "rep_zxmr_ui_source.h"
@@ -32,6 +33,11 @@ public:
     void prove() override;
     void checkSend() override;
     void dismissPay() override;
+    void payRedemption(QString orderJson) override;
+    void notePayout(QString orderJson, QString txid) override;
+    void forgetPayout(QString orderJson) override;
+    void checkPayout() override;
+    void readPayouts(QString program) override;
     void chooseAddress(QString label) override;
     void chooseReserve(QString network) override;
     void selectAccount(QString role, QString network) override;
@@ -99,6 +105,18 @@ private:
     void reviewed(bool ok, const QJsonObject &data, const QString &error);
     void askKey();
     void proveNow();
+
+    // Paying a redemption, one at a time.
+    bool payoutBusy() const;
+    void publishPayout(const QString &step, const QString &state, const QString &error = QString());
+    void preparePayout();
+    void payoutReviewed(bool ok, const QJsonObject &data, const QString &error, bool again = false);
+    QString payoutsPath() const;
+    zxmrpayout::Records loadPayouts() const;
+    bool savePayouts(const QJsonObject &all);
+    zxmrpayout::Order m_payout;
+    QString m_payoutWallet, m_payoutState, m_payoutRequest, m_payoutTxid;
+    quint64 m_payoutFlow = 0;
 
     // Opening a vault, one at a time.
     bool vaultBusy() const;
