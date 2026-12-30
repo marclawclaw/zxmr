@@ -17,7 +17,7 @@
     # marclawclaw's fork, branch automation (automation_status and the duty
     # calls zxmr_module makes by name).
     phi_monero_wallet_backend = {
-      url = "github:marclawclaw/logos-monero-wallet-backend/b48df2f43aaccc8e4a18fc3265f23e936b85b91c";
+      url = "github:marclawclaw/logos-monero-wallet-backend/5d6f2ca6f61d59fdcb7b972843d8307ef719ba10";
       inputs.logos-module-builder.follows = "logos-module-builder";
       inputs.monero_node_module.follows = "zxmr_module/monero_node_module";
     };
@@ -44,7 +44,7 @@
     # zxmr_module use the reserve wallet in one review): its source only, built below on
     # this app's phi_monero_wallet_backend, so the run has one backend.
     phi_monero_wallet_ui = {
-      url = "github:marclawclaw/logos-monero-wallet-ui/9849b4123df0c6e2a3b1610594d8ca1dba9257dd";
+      url = "github:marclawclaw/logos-monero-wallet-ui/a9b03dc1101a62c6d26cd806436c43f867590312";
       flake = false;
     };
     # contracts/intents.lidl, for the backend's modules().bind_intents(): the
