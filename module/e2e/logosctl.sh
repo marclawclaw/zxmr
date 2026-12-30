@@ -354,10 +354,10 @@ daemon_up() {
       "$C" --json install "$f" -y > "$work/install.json" || die "install $f: $(cat "$work/install.json")"
     done
     "$C" --json package ls | python3 -c '
-  import json, sys
-  for p in json.load(sys.stdin):
-      if p.get("installType") == "user":
-          print("installed %s %s" % (p["name"], p["version"]), file=sys.stderr)'
+import json, sys
+for p in json.load(sys.stdin):
+    if p.get("installType") == "user":
+        print("installed %s %s" % (p["name"], p["version"]), file=sys.stderr)'
   fi
 }
 daemon_up
