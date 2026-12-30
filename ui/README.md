@@ -824,7 +824,7 @@ The section reads on refresh; the module's `fraud_detected` and
 
 Every night `.github/workflows/nightly.yml` builds zXMR's default branch for
 Linux (x86_64 and aarch64) and publishes a catalogue a released Basecamp
-installs from. In Basecamp's Settings, Repositories, add
+installs from. In Basecamp's Settings, Package Repositories, add
 
 ```
 https://github.com/marclawclaw/zxmr/releases/download/nightly/logos-repo.json
