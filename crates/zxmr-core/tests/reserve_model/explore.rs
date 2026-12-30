@@ -43,7 +43,6 @@ pub fn explore(s: &Scenario) -> Option<Found> {
     // For each state, by number: the one before it and the step between.
     let mut came: Vec<Option<(usize, Step)>> = vec![None];
     let mut taken = BTreeMap::<String, u64>::new();
-    let mut known = BTreeMap::<&str, u64>::new();
     let (mut level, mut depth, mut tried) = (vec![(0usize, first)], 0, 0u64);
     while !level.is_empty() {
         let mut next = Vec::new();
@@ -62,13 +61,7 @@ pub fn explore(s: &Scenario) -> Option<Found> {
                     }
                     Ok(accepted.then_some(key))
                 }))
-                .unwrap_or_else(|_| match state.known_panic(&step) {
-                    Some(finding) => {
-                        *known.entry(finding).or_default() += 1;
-                        Ok(None)
-                    }
-                    None => Err("panic: the bridge panicked, so the step can never be taken".into()),
-                });
+                .unwrap_or_else(|_| Err("panic: the bridge panicked, so the step can never be taken".into()));
                 match result {
                     Err(property) => {
                         came.push(Some((*from, step)));
@@ -95,10 +88,6 @@ pub fn explore(s: &Scenario) -> Option<Found> {
         seen.len(),
         began.elapsed()
     );
-    for (finding, times) in &known {
-        println!("  KNOWN FINDING, still there ({times} times): {finding}");
-    }
-    assert_eq!(!known.is_empty(), s.known_panic, "{}: update `known_panic` in the scenario and in State", s.name);
     None
 }
 
