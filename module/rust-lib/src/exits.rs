@@ -366,7 +366,8 @@ pub fn settlements(records: &Records, env: &Env) -> Value {
 
 /// What a holder of a market's zXMR sees of the liquidated vaults it may redeem from: for each vault not
 /// finished that still has zXMR issued, when payouts start and whether redeeming is open. A market's zXMR is
-/// fungible: any holder may redeem against any of its liquidated vaults.
+/// fungible: any holder may redeem against any of its liquidated vaults. What a vault set aside for a handover
+/// that another accepted cannot be redeemed (`Bridge::redeem_liquidated`): `redeemable` leaves it out.
 pub fn liquidations(records: &Records, env: &Env) -> Value {
     let mut out = serde_json::Map::new();
     for v in &records.vaults {
@@ -376,10 +377,23 @@ pub fn liquidations(records: &Records, env: &Env) -> Value {
         }
         let Some(m) = records.market(v.market) else { continue };
         let p = payouts(m, v, env.now);
-        let open = matches!(p["state"].as_str(), Some("open" | "now" | "may_start"));
+        let redeemable = v.issued.saturating_sub(v.handing_over);
         let reason_no = match p["state"].as_str() {
             Some("reports_open") => p["text"].as_str().unwrap_or_default().to_owned(),
+            _ if redeemable == 0 => {
+                "All of this vault's zXMR is set aside for handovers to other vaults: nothing can be redeemed from it until one is cancelled.".to_owned()
+            }
             _ => String::new(),
+        };
+        let open = matches!(p["state"].as_str(), Some("open" | "now" | "may_start")) && redeemable > 0;
+        let aside = if redeemable < v.issued {
+            format!(
+                " {} of it is set aside for handovers to other vaults, so {} can be redeemed now.",
+                fmt::xmr(u128::from(v.issued - redeemable), 4),
+                fmt::xmr(u128::from(redeemable), 4)
+            )
+        } else {
+            String::new()
         };
         out.insert(
             v.id.to_string(),
@@ -387,9 +401,10 @@ pub fn liquidations(records: &Records, env: &Env) -> Value {
                 "vault": v.id,
                 "market": v.market,
                 "issued": v.issued.to_string(),
+                "redeemable": redeemable.to_string(),
                 "line": format!(
-                    "Vault {} of market {} was liquidated {}: {}. It still holds {} zXMR of its holders'. Redeem at the vault's own rate: its collateral shared out, not at par.",
-                    v.id, v.market, ago(at, env.now), reason_words(&reason), fmt::xmr(u128::from(v.issued), 4)
+                    "Vault {} of market {} was liquidated {}: {}. It still holds {} zXMR of its holders'.{} Redeem at the vault's own rate: its collateral shared out, not at par.",
+                    v.id, v.market, ago(at, env.now), reason_words(&reason), fmt::xmr(u128::from(v.issued), 4), aside
                 ),
                 "payouts": p,
                 "redeem": {
@@ -473,6 +488,45 @@ mod tests {
         later.now += 365 * 24 * 3600 * 1000;
         assert_eq!(liquidations(&records, &later)["4"]["redeem"]["open"], true);
         assert_eq!(liquidated(&records, &operator, &later)["4"]["warning"], "");
+    }
+
+    #[test]
+    fn a_holder_is_told_what_a_liquidated_vault_set_aside_for_handovers() {
+        let f = fixture();
+        let mut env = env_of(&f);
+        let mut records = liquidated_fixture("Settled", true, env.now);
+        env.now += 365 * 24 * 3600 * 1000;
+        let set = |records: &mut Records, handing_over| {
+            let v = records.vaults.iter_mut().find(|v| v.id == 4).unwrap();
+            (v.issued, v.handing_over) = (5_000_000_000_000, handing_over);
+        };
+        // Nothing set aside: all of it, and no word of handovers.
+        set(&mut records, 0);
+        let h = &liquidations(&records, &env)["4"];
+        assert_eq!(
+            (h["redeemable"].as_str(), h["redeem"]["open"].as_bool()),
+            (Some("5000000000000"), Some(true)),
+            "{h}"
+        );
+        assert!(!h["line"].as_str().unwrap().contains("set aside"), "{h}");
+        // Some of it: the rest can be redeemed.
+        set(&mut records, 2_000_000_000_000);
+        let h = &liquidations(&records, &env)["4"];
+        assert_eq!(
+            (h["redeemable"].as_str(), h["redeem"]["open"].as_bool()),
+            (Some("3000000000000"), Some(true)),
+            "{h}"
+        );
+        let line = h["line"].as_str().unwrap();
+        assert!(
+            line.contains(" 2 of it is set aside for handovers to other vaults, so 3 can be redeemed now."),
+            "{line}"
+        );
+        // All of it: redeeming is greyed, with why.
+        set(&mut records, 5_000_000_000_000);
+        let h = &liquidations(&records, &env)["4"];
+        assert_eq!((h["redeemable"].as_str(), h["redeem"]["open"].as_bool()), (Some("0"), Some(false)), "{h}");
+        assert!(h["redeem"]["reason"].as_str().unwrap().starts_with("All of this vault's zXMR is set aside"), "{h}");
     }
 
     #[test]

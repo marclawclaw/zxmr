@@ -264,6 +264,9 @@ pub struct Vault {
     pub to_be_redeemed: u64,
     #[serde(default, deserialize_with = "u64_any")]
     pub to_be_received: u64,
+    /// The part of `issued` set aside for handovers that other vaults accepted.
+    #[serde(default, deserialize_with = "u64_any")]
+    pub handing_over: u64,
     #[serde(default)]
     pub exit: Option<Exit>,
     #[serde(default, deserialize_with = "opt_u64")]
