@@ -20,7 +20,8 @@
 #
 # Needs jq; lgx (logos-co/logos-package) for merge and index; INDEX_PY
 # (logos-co/logos-modules-release-tool's index.py) for index; gh for index
-# and publish. GH_REPO is owner/name.
+# and publish. GH_REPO is owner/name. REUSE is the published index.json, whose
+# entries for the older builds are kept as they are.
 set -euo pipefail
 
 KEEP=${KEEP:-7}
@@ -92,7 +93,7 @@ index() {
       | while IFS=$'\t' read -r f digest; do [ -e "$1/$f" ] || printf '%s %s/%s\n' "$digest" "$(base)" "$f"; done \
       | awk -v k="$KEEP" 'NR < k' >> "$urls"
   done
-  python3 "$INDEX_PY" build "$urls" -o "$2/index.json" --name zxmr-nightly
+  python3 "$INDEX_PY" build "$urls" -o "$2/index.json" --name zxmr-nightly --reuse "${REUSE:-$(base)/index.json}"
   python3 "$INDEX_PY" validate "$2/index.json"
   python3 "$INDEX_PY" validate-repo "$2/logos-repo.json" --self-url "$(base)/logos-repo.json"
   { grep -o '[^/ ]*\.lgx' <(grep -oE "https://[^ ]+" "$urls"); echo index.json; echo logos-repo.json; } | sort -u > "$2/keep"
