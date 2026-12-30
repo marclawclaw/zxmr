@@ -843,7 +843,7 @@ opens two wallet apps beside it:
   `zxmr_module`'s `lez_core`): `zxmr_module` signs through `lez_core`, which
   signs with the wallet that app opens;
 - the **Monero Wallet** app (marclawclaw/logos-monero-wallet-ui, branch
-  `zxmr-intents` at 2cfcdc0), which answers the backend's intents (pay a
+  `zxmr-intents` at 4c8d9fd), which answers the backend's intents (pay a
   deposit, Choose in my Monero wallet, a transaction key). It is built here
   from its source on this app's `monero_wallet_backend` (the fork's
   `automation` branch, 0.2.1), so the run has one backend and one wallet

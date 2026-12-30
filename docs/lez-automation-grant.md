@@ -112,7 +112,7 @@ Two places outside lez_core need checking, because the gate treats the LEZ App a
 
 | piece | Monero (read) | LEZ equivalent |
 |---|---|---|
-| identity of the caller | engine fork `logos-monero-wallet-core-module` f40ff07, `src/caller_gate.h`: `admits(logos::currentCaller(), hostAllowed)`, a pure function; `monero_wallet_core_impl.cpp:28-41` | `signing_gate.h` in lez_core, same shape, tested without a wallet. The SDK that zXMR builds with (`logos-cpp-sdk` 3bf5365, in both lez_core's and zXMR's lock) already has `logos_caller.h` (dbe1d63) |
+| identity of the caller | engine fork `logos-monero-wallet-core-module` b71cccf, `src/caller_gate.h`: `admits(logos::currentCaller(), hostAllowed)`, a pure function; `monero_wallet_core_impl.cpp:28-41` | `signing_gate.h` in lez_core, same shape, tested without a wallet. The SDK that zXMR builds with (`logos-cpp-sdk` 3bf5365, in both lez_core's and zXMR's lock) already has `logos_caller.h` (dbe1d63) |
 | the grant | backend `rust-lib/src/gate.rs:191-256`: `{ wallet, module, scope, grantedAt, expiresAt? }`, `AUTOMATION_METHODS`, one per (wallet, module), saved in `automation.json`, expired ones kept (20) | grant per (module, account), scoped to methods, programs, instruction tags, fee budget; `grants.json` beside the wallet |
 | enforcement | `glue.rs:334-344` `may_automate`, drops mismatched grants, reactor drops expired | one `admit()` at the top of each send |
 | intent | ADR-0016 `monero.wallet.automate { wallet, module, scope, purpose? }`; requester attested by `intents_module`, module a claimed param, shown both | `lez.signing.grant` (name provisional) |

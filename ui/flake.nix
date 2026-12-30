@@ -17,7 +17,7 @@
     # marclawclaw's fork, branch automation (automation_status and the duty
     # calls zxmr_module makes by name).
     monero_wallet_backend = {
-      url = "github:marclawclaw/logos-monero-wallet-backend/b67f2d8b282c131ebab21d1f1d829b8241ada17b";
+      url = "github:marclawclaw/logos-monero-wallet-backend/395ae8347258a18da0df1569c43bc253e2ba0611";
       inputs.logos-module-builder.follows = "logos-module-builder";
       inputs.monero_node_module.follows = "zxmr_module/monero_node_module";
     };
@@ -39,12 +39,12 @@
     # The Monero wallet app, opened next to zXMR by `nix run`: it answers the
     # intents the backend raises (unlock, review_send, tx_key,
     # addresses.share, accounts.manage, automate). marclawclaw's branch zxmr-addresses-share at
-    # f0b3d37: monero.addresses.share (the Monero profile of LIP 601, new subaddresses only) and
+    # 6de2a0d: monero.addresses.share (the Monero profile of LIP 601, new subaddresses only) and
     # monero.wallet.automate, which asks the person to let zxmr_module use the reserve wallet in one
     # review and answers its main address: its source only, built below on this app's
     # monero_wallet_backend, so the run has one backend.
     monero_wallet_ui = {
-      url = "github:marclawclaw/logos-monero-wallet-ui/f0b3d37f9bd30da5d65eee82b79ccf7c721f66e0";
+      url = "github:marclawclaw/logos-monero-wallet-ui/6de2a0d562a041a0a1f4c23f6c98c3ca7d6c6cbb";
       flake = false;
     };
     # contracts/intents.lidl, for the backend's modules().bind_intents(): the
@@ -131,8 +131,8 @@
         '';
       linux = lib.filterAttrs (system: _: lib.hasSuffix "-linux" system) module.packages;
 
-      # The Monero wallet app on this app's backend (b67f2d8, 0.3.0) and so on its wallet core, marclawclaw's
-      # fork (f40ff07, 0.3.0, which answers its spending calls to monero_wallet_backend only). The app's
+      # The Monero wallet app on this app's backend (395ae83, 0.3.0) and so on its wallet core, marclawclaw's
+      # fork (b71cccf, 0.3.0, which answers its spending calls to monero_wallet_backend only). The app's
       # metadata asks for the backend and the core at ~0.2.1 (logos-co's), and Basecamp refuses its backend
       # module on that range; the app never calls the core itself (only monero_wallet_backend), so both
       # ranges are the forks' here, read from the pinned inputs' own metadata.
