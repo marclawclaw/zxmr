@@ -1203,6 +1203,9 @@ native, wherever collateral is shown. Operators, curators and
 relayers are meant to run nodes that do their duties; their pages show
 status only.
 
+To install the app in Basecamp without building anything, use the
+[nightly](ui/README.md#install-the-nightly-without-building).
+
 `nix run ./ui` starts Basecamp's dev build with the app, `zxmr_module` and
 every module they need. CI builds the package, runs the QML tests and
 renders a screenshot of every screen against a fixture. Without a sequencer

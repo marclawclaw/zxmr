@@ -820,6 +820,27 @@ and the app says so and greys the switch out.
 The section reads on refresh; the module's `fraud_detected` and
 `dispute_changed` events are not subscribed to yet.
 
+## Install the nightly, without building
+
+Every night `.github/workflows/nightly.yml` builds zXMR's default branch for
+Linux (x86_64 and aarch64) and publishes a catalogue a released Basecamp
+installs from. In Basecamp's Settings, Repositories, add
+
+```
+https://github.com/marclawclaw/zxmr/releases/download/nightly/logos-repo.json
+```
+
+then install **φ zXMR**, **φ Monero Wallet** and **φ LEZ App**. Keep Logos's
+own repository on: `lez_core`, `monero_node_module` and `tor_module` come from
+it. The packages are unsigned, so Basecamp asks before it installs them. A new
+nightly shows as an update; the last seven versions of zXMR stay installable.
+
+The version is `<next patch>-nightly.<date>.<run>`. Our forks and
+`monero_attestation_module` keep their own version, so a fork that changed
+without a new version is offered as a reinstall, not as an update.
+
+`gh workflow run nightly.yml` publishes one at once.
+
 ## Build, test, screenshots
 
 ```sh
