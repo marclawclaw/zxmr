@@ -217,7 +217,7 @@ Window {
         const w = f.walletApp.reserve.wallets.find(x => x.name === "reserve-north")
         f.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
         const asked = { wallet: w.name, module: "zxmr_module", scope: "duties", purpose: "p", error: "", checked: true, canAsk: true, fallback: false, shown: null }
-        if (how !== "after") f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null, error: "zxmr_module has no automation grant in monero_wallet_backend" }
+        if (how !== "after") f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null, error: "zxmr_module has no automation grant in phi_monero_wallet_backend" }
         if (how === "after")
             f.walletApp.automate = Object.assign(asked, { state: "granted", shown: { scope: "duties", open: true },
                 text: "Your node may use reserve-north to do the reserve's duties (it sends no Monero), without your password. reserve-north is a hot wallet while this stands." })
@@ -254,7 +254,7 @@ Window {
         if (s.reserve) reserve(f, s.reserve)
         if (s.pay) f.walletApp = { pay: pays[s.pay] }
         if (s.manual) f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null,
-                                                    error: "zxmr_module has no automation grant in monero_wallet_backend" }
+                                                    error: "zxmr_module has no automation grant in phi_monero_wallet_backend" }
         if (gaps) delete f.extras
         return f
     }

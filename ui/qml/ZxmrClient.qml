@@ -302,7 +302,7 @@ QtObject {
     readonly property var vaultFlow: Z.parseOr(backend && backendReady ? backend.vaultJson : "", null)
 
     // zxmr_module's wallet_automation(): the reserve wallet's grant in
-    // monero_wallet_backend. null until read.
+    // phi_monero_wallet_backend. null until read.
     property var automation: null
     property string automationError: ""
     // What the banner says of when this node's access to the reserve wallet ends (wallet_automation's

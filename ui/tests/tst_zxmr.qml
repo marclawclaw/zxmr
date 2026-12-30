@@ -6118,7 +6118,7 @@ Item {
                   unavailable: false, button: "Revoke in the Monero wallet app" },
                 { tag: "not granted", a: { available: true, module: "zxmr_module", grants: [], wallet: null, error: "no grant" },
                   hot: false, lead: "Not automated: duties need you.", unavailable: false, button: "Let your node use the reserve wallet" },
-                { tag: "no automation", a: { available: false, module: "zxmr_module", grants: [], wallet: null, error: "monero_wallet_backend: not loaded" },
+                { tag: "no automation", a: { available: false, module: "zxmr_module", grants: [], wallet: null, error: "phi_monero_wallet_backend: not loaded" },
                   hot: false, lead: "Not automated: duties need you.", unavailable: true, button: "Let your node use the reserve wallet" },
                 { tag: "granted, closed", a: { available: true, module: "zxmr_module", wallet: null, error: "not open",
                                                grants: [{ wallet: "reserve-north", module: "zxmr_module", scope: "duties+payouts", grantedAt: 1, expiresAt: null, hot: true, open: false }] },
@@ -6142,7 +6142,7 @@ Item {
             compare(findChild(view, "automationLead").text, row.lead)
             // A hot wallet is a plain sentence, with no module name.
             if (row.hot) verify(/^This is a hot wallet: your node can sign with its keys/.test(findChild(view, "automationText").text))
-            verify(!/zxmr_module|monero_wallet_backend/.test(findChild(view, "automationText").text + findChild(view, "automationLead").text))
+            verify(!/zxmr_module|phi_monero_wallet_backend/.test(findChild(view, "automationText").text + findChild(view, "automationLead").text))
             compare(findChild(view, "automationUnavailable").visible, row.unavailable)
             if (row.tag.startsWith("not granted"))
                 verify(/key image is due 12 h after a deposit is proven, each redemption 24 h/.test(findChild(view, "automationText").text))
@@ -6336,7 +6336,7 @@ Item {
             const title = findChild(view, row.banner + "Title")
             compare(title.text, e.title)
             compare(findChild(view, row.banner + "Text").text, e.text)
-            verify(!/zxmr_module|monero_wallet_backend/.test(e.title + e.text))
+            verify(!/zxmr_module|phi_monero_wallet_backend/.test(e.title + e.text))
             // Relay and Curate say whose wallet it is; Operate is the operator's own.
             const kicker = findChild(view, row.banner + "Kicker")
             compare(kicker.visible, row.named)
@@ -6548,11 +6548,11 @@ Item {
             compare(changed, 0, "the same answer does not replace the last")
             // A read that fails leaves it, and shows no error.
             const good = view.client.fixture.calls.wallet_automation
-            view.client.fixture.calls.wallet_automation = { error: "monero_wallet_backend did not answer" }
+            view.client.fixture.calls.wallet_automation = { error: "phi_monero_wallet_backend did not answer" }
             let done = false
             view.client.readAutomation(() => done = true)
             tryVerify(() => done, 1000)
-            compare(view.client.automationError, "monero_wallet_backend did not answer")
+            compare(view.client.automationError, "phi_monero_wallet_backend did not answer")
             compare(changed, 0)
             sample()
             compare(view.client.error, "")
@@ -6577,7 +6577,7 @@ Item {
         function test_the_read_does_not_hold_the_screens(row) {
             const fx = top.loadFixture()
             if (row.persona) top.asAll(fx, fx.personas[row.persona])
-            fx.calls.wallet_automation = { error: "monero_wallet_backend is not loaded" }
+            fx.calls.wallet_automation = { error: "phi_monero_wallet_backend is not loaded" }
             const c = createTemporaryObject(clientComponent, top, { fixture: fx })
             const loadingWhenAsked = []
             c.calling.connect(m => { if (m === "wallet_automation") loadingWhenAsked.push(c.loading) })

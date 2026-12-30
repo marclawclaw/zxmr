@@ -273,7 +273,7 @@ Then, with the values `demo-up` printed:
    the wallet module the demo's wallets: copy `reserve`, `reserve.keys`,
    `reserve2`, `reserve2.keys`, `depositor` and `depositor.keys` from the
    demo daemon's wallets directory,
-   `DIR/run/session/data/monero_wallet_core_module/<id>/wallets/`, into
+   `DIR/run/session/data/phi_monero_wallet_core_module/<id>/wallets/`, into
    Basecamp's, or create new ones and mine to them with
    `tools/demo-mine.sh N <address>`.
 3. zXMR's Settings: network `regtest`, the bridge program (`zxmrModuleConfig`;

@@ -8,7 +8,7 @@
 //!   inclusion proof. That module also relays headers to attestation
 //!   programs, reads them and builds the checkpoints that start them; this
 //!   one only reads attestations' roots and records, for its dry runs;
-//! * from the wallet ([`Wallet`], the `monero_wallet_core_module`, in
+//! * from the wallet ([`Wallet`], the `phi_monero_wallet_core_module`, in
 //!   marclawclaw's fork that adds what logos-co/logos-monero-wallet-core-module#25
 //!   asks for): transaction keys for payment proofs, received outputs and their
 //!   signed key images, the view key for change, and the reserve's spend-key

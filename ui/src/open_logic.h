@@ -11,7 +11,7 @@
 // Qt Core alone: tests/backend/open_logic_test.cpp.
 namespace zxmropen {
 
-// The app's name in Basecamp: lez_wallet_ui's metadata.json.
+// The app's name in Basecamp: phi_lez_wallet_ui's metadata.json.
 QString appName();
 
 // The intent and its params.

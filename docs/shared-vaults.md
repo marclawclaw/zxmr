@@ -108,7 +108,7 @@ back one vault together.
   - margin is added to deadlines for the coordination rounds.
 - **The wallet:** the wallet backend has no multisig support today. Either go
   through `monero-wallet-rpc`, as Muster does, or add multisig calls to
-  `monero_wallet_backend`. Each member's reserve share is a hot wallet, as
+  `phi_monero_wallet_backend`. Each member's reserve share is a hot wallet, as
   every reserve is (see the hot-wallet rule for node automation).
 - **The app:** Operate shows the vault's members, their shares and the
   threshold, and every member's view of a pending spend.

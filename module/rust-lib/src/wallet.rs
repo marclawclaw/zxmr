@@ -1,6 +1,6 @@
 //! What the module needs from a Monero wallet.
 //!
-//! `monero_wallet_core_module` keeps the keys. Upstream it offers transfers,
+//! `phi_monero_wallet_core_module` keeps the keys. Upstream it offers transfers,
 //! balances, addresses and the secret view key ([`Wallet::view_secret`]);
 //! the transaction key, received outputs and signed key images were asked for
 //! in logos-co/logos-monero-wallet-core-module#25, and marclawclaw's fork of
@@ -10,7 +10,7 @@
 //!
 //! The engine asks for the wallet's password for every secret. A wallet's
 //! owner can instead grant this module **automation** on one wallet in the
-//! Monero wallet app: `monero_wallet_backend` (marclawclaw's fork, branch
+//! Monero wallet app: `phi_monero_wallet_backend` (marclawclaw's fork, branch
 //! `automation`, `docs/automation.md`) then answers the same duties for that
 //! wallet, while it is open, without the password ([`BackendWallet`], over a
 //! [`Backend`]). Testnet only: a granted wallet is hot.
@@ -77,10 +77,10 @@ impl<W: Wallet + ?Sized> Wallet for Box<W> {
 
 /// The module the automation calls go to, and the name this module holds
 /// grants under.
-pub const BACKEND_MODULE: &str = "monero_wallet_backend";
+pub const BACKEND_MODULE: &str = "phi_monero_wallet_backend";
 pub const THIS_MODULE: &str = "zxmr_module";
 
-/// `monero_wallet_backend`, as a call taking strings and answering its flat
+/// `phi_monero_wallet_backend`, as a call taking strings and answering its flat
 /// JSON (`{ ok: true, … }` or `{ ok: false, error }`). The glue calls the
 /// module; the tests, a fake.
 pub trait Backend {
@@ -382,7 +382,7 @@ pub fn duty_wallet(grants: &[Grant], module: &str) -> Result<String> {
     }
 }
 
-/// The wallet calls through `monero_wallet_backend`'s automation, on wallet
+/// The wallet calls through `phi_monero_wallet_backend`'s automation, on wallet
 /// `wallet`: no password, only the grant its owner made in the wallet app.
 pub struct BackendWallet<B> {
     pub backend: B,
@@ -560,7 +560,7 @@ mod tests {
         assert!(parse_signature(&json!({ "signature": "SigV1abc" })).is_err());
     }
 
-    /// `monero_wallet_backend` as docs/automation.md describes it: grants per
+    /// `phi_monero_wallet_backend` as docs/automation.md describes it: grants per
     /// (wallet, module), one open wallet, the gate's `not authorized`, flat
     /// replies. Its duty answers are the regtest wallet's export.
     struct FakeBackend {
@@ -702,7 +702,7 @@ mod tests {
 
         let closed = FakeBackend::new(&[("reserve", THIS_MODULE)], "savings");
         let e = BackendWallet { backend: &closed, wallet: "reserve".to_owned() }.view_secret().unwrap_err();
-        assert_eq!(e, "monero_wallet_backend.view_secret: wallet reserve is not open");
+        assert_eq!(e, "phi_monero_wallet_backend.view_secret: wallet reserve is not open");
         let grants = parse_automation_status(&closed.call("automation_status", &[]).unwrap()).unwrap();
         assert!(duty_wallet(&grants, THIS_MODULE).unwrap_err().contains("not open"));
 

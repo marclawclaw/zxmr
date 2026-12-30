@@ -1,6 +1,6 @@
 {
   "name": "zxmr_ui",
-  "display_name": "zXMR",
+  "display_name": "φ zXMR",
   "version": "0.1.0",
   "type": "ui_qml",
   "interface": "universal",
@@ -17,7 +17,7 @@
       "version": "~0.1.0"
     },
     {
-      "name": "monero_wallet_backend",
+      "name": "phi_monero_wallet_backend",
       "version": "~0.3.0"
     },
     {

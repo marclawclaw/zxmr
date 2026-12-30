@@ -10,9 +10,9 @@ through `monero_attestation_module`
 | Depends on | For |
 |---|---|
 | `monero_attestation_module` (logos-monero-attestation v0.3.15) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); for `forge_header`, its `get_config`, `program_check`, `height` and `block(height)`; it brings `monero_node_module` and `tor_module` |
-| `monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
+| `phi_monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
 | `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records; `transfer_public` to pay `forge_header`'s throwaway account |
-| `monero_wallet_backend` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation), optional, called by name: not listed) | the same wallet calls without the password, on the reserve wallet its owner granted `zxmr_module` automation on (see Automation) |
+| `phi_monero_wallet_backend` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation), optional, called by name: not listed) | the same wallet calls without the password, on the reserve wallet its owner granted `zxmr_module` automation on (see Automation) |
 
 ## Contract
 
@@ -450,7 +450,7 @@ take `tx_key` too, for a payment made from another wallet (a depositor's own
 ## Automation: the duties without the password (testnet)
 
 The wallet password is a person's: an operator's node should not hold it.
-[marclawclaw's fork of `monero_wallet_backend`](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation)
+[marclawclaw's fork of `phi_monero_wallet_backend`](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation)
 (branch `automation`, `docs/automation.md`) lets the wallet's owner grant a
 named module **automation** on one wallet, in the Monero wallet app
 ([marclawclaw/logos-monero-wallet-ui](https://github.com/marclawclaw/logos-monero-wallet-ui/tree/zxmr-intents),
@@ -460,7 +460,7 @@ made through the wallet app lasts 90 days by default, with "no end date" as the 
 with an `expiresAt` admits nothing after it, and the backend lists it in `automation_status`'s `expired` once it
 has ended (an older backend lists none). The wallet is **hot** meanwhile: testnet only.
 
-| `Wallet` (the seam, `rust-lib/src/wallet.rs`) | `monero_wallet_backend` duty call | its reply |
+| `Wallet` (the seam, `rust-lib/src/wallet.rs`) | `phi_monero_wallet_backend` duty call | its reply |
 |---|---|---|
 | `tx_key(txid)` | `tx_key(wallet, txid)` | `{ ok, txid, txKey }` |
 | `received_outputs()` | `received_outputs(wallet)` | `{ ok, outputs: [...] }` |
@@ -474,12 +474,12 @@ tests drive it against a fake backend that keeps grants per (wallet, module),
 one open wallet and the gate's `not authorized`. In the module, the wallet a
 method uses is chosen at its first wallet call:
 
-1. a `wallet_password` given: `monero_wallet_core_module` with it, as before;
-2. none, and `monero_wallet_backend` answers `automation_status()`: its duty
+1. a `wallet_password` given: `phi_monero_wallet_core_module` with it, as before;
+2. none, and `phi_monero_wallet_backend` answers `automation_status()`: its duty
    calls, on the wallet granted to `zxmr_module` that is open (the engine
    holds one open wallet at a time). Granted but closed, or not granted, is
    an error that says so;
-3. none, and no backend with automation: `monero_wallet_core_module`, which
+3. none, and no backend with automation: `phi_monero_wallet_core_module`, which
    refuses the secrets without the password.
 
 `wallet_automation()` reports it for the app: `{ available, module,
@@ -505,23 +505,16 @@ this module builds or sends a payout, so it never needs `duties+payouts`. Payout
 this module sends no XMR.
 
 **What is not packaged yet.** The module calls the backend by name
-(`LogosModuleSDK::plugin("monero_wallet_backend")`), not through a typed
+(`LogosModuleSDK::plugin("phi_monero_wallet_backend")`), not through a typed
 client: `metadata.json` does not list it, because a dependency must be
 installable where the module is, and
 
-* the backend's fork is in no catalogue: CI's `logosctl` job installs
-  `monero_wallet_core_module` 0.0.1 and `lez_core` from the
-  marclawclaw-modules catalogue, which has no `monero_wallet_backend`, so
-  listing it would stop that core from loading this module;
-* the backend's fork needs `monero_wallet_core_module` at the fork's
-  `automation` branch (`b698d00`, version 0.0.2, which adds the
-  `…Unlocked` calls), while this module and that catalogue are on `24092d2` (the app now pins `b71cccf`, 0.3.0)
-  (0.0.1). One core can load one of them. `metadata.json` asks the core for `>=0.0.1 <0.4.0`, so that CI (0.0.1, from
-  the catalogue) and the app (the engine `b71cccf`, 0.3.0, which only `monero_wallet_backend` may ask to build,
-  commit or dispose a transaction, or to delete a wallet) both resolve; the app's run has one engine and one backend.
+* the backend (`phi_monero_wallet_backend`) and the core this module needs
+  (`phi_monero_wallet_core_module` 0.3.0, which only that backend may ask to
+  build, commit or dispose a transaction, or to delete a wallet) are not in
+  the marclawclaw-modules catalogue under these names until it releases them.
 
-With both published (the backend and core 0.0.2 in a catalogue, this module
-moved to core 0.0.2), the backend becomes a dependency and the by-name
+With both published, the backend becomes a dependency and the by-name
 calls a typed client. Until then a core without the backend runs this
 module as before. Whether a core lets a module call one it does not list
 has not been tried in Basecamp: the unit tests cover the client, not the
@@ -619,19 +612,18 @@ ZXMR_E2E_LEZ=1 SEQUENCER=... LEZ_WALLET=... LEZ_SRC=... SMOKE=... \
 
 Or, as CI's `logosctl` job does, with only this module and
 `monero_attestation_module` built: the script installs `monero_node_module`
-and `tor_module` from the official catalogue, the wallet fork (0.0.1) and
+and `tor_module` from the official catalogue, the wallet fork (0.3.0) and
 `lez_core` 0.8.1 from
 [marclawclaw's catalogue](https://github.com/marclawclaw/logos-modules)
 (downloaded with `logosctl package download --catalog marclawclaw-modules`,
-since the official catalogue has upstream's wallet module and `lez_core`
-0.8.0 under the same names), then those two (no catalogue has
+since the official catalogue does not have the fork), then those two (no catalogue has
 `monero_attestation_module` yet):
 
 ```sh
 nix build .#lgx-portable -o zxmr-lgx
 nix build 'github:marclawclaw/logos-monero-attestation/v0.3.15?dir=module#lgx-portable' -o att-lgx
 CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
-CATALOG_DOWNLOADS="marclawclaw-modules:monero_wallet_core_module:0.0.1 marclawclaw-modules:lez_core:0.8.1" \
+CATALOG_DOWNLOADS="marclawclaw-modules:phi_monero_wallet_core_module:0.3.0 marclawclaw-modules:lez_core:0.8.1" \
 PACKAGES= ATTESTATION_LGX=$(echo att-lgx/*.lgx) ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
 ```
 

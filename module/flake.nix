@@ -10,8 +10,8 @@
     };
     # marclawclaw's fork: the transaction key, received outputs, signed key
     # images and spend-key signatures (logos-co/logos-monero-wallet-core-module#25).
-    monero_wallet_core_module = {
-      url = "github:marclawclaw/logos-monero-wallet-core-module/b71cccfbba93ffce55dd9ab091440fbb35c167aa";
+    phi_monero_wallet_core_module = {
+      url = "github:marclawclaw/logos-monero-wallet-core-module/d3317d8beadf138665ed7d6d7623fa9da1a4ec33";
       inputs.logos-module-builder.follows = "logos-module-builder";
     };
     lez_core = {
@@ -56,7 +56,7 @@
       deps = system: [
         inputs.monero_node_module.packages.${system}.install-portable
         inputs.tor_module.packages.${system}.install-portable
-        inputs.monero_wallet_core_module.packages.${system}.install-portable
+        inputs.phi_monero_wallet_core_module.packages.${system}.install-portable
         inputs.monero_attestation_module.packages.${system}.install-portable
         inputs.lez_core.packages.${system}.install-portable
       ];

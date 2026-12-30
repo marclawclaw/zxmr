@@ -11,8 +11,8 @@ class OpenLogicTest : public QObject {
 private slots:
     void asks_basecamp_to_launch_the_lez_wallet_app() {
         QCOMPARE(intent(), QStringLiteral("basecamp.apps.launch"));
-        QCOMPARE(appName(), QStringLiteral("lez_wallet_ui"));
-        QCOMPARE(params(), (QJsonObject{{QStringLiteral("app"), QStringLiteral("lez_wallet_ui")}}));
+        QCOMPARE(appName(), QStringLiteral("phi_lez_wallet_ui"));
+        QCOMPARE(params(), (QJsonObject{{QStringLiteral("app"), QStringLiteral("phi_lez_wallet_ui")}}));
     }
 
     void the_request_is_asking_until_basecamp_answers() {
