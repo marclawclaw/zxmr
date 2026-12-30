@@ -168,6 +168,10 @@ at the same rate. Claims are made with:
 | A depositor whose proven payment awaits its key image | `ClaimDepositDefault` |
 | A depositor who proves a payment after the liquidation | `ProveDeposit` (whole bond back, and a share paid from what would go to the operator) |
 
+`RedeemLiquidated` leaves out what the vault set aside for an accepted
+handover, which may be paid already: it is free once somebody sends
+`CancelHandover`, which anyone may at once on a liquidated vault.
+
 When everything is settled, `SweepLiquidated` (anyone) pays out the rest:
 collateral to the operator (to the reporter after a theft), unused stake back
 to the market's stake, outputs released, the reserve's spend key freed. The

@@ -50,6 +50,11 @@ BROKEN = {
         'self.vaults.get_mut(&h.from).expect("checked").handing_over -= h.amount;',
         "",
         "handovers", "counters"),
+    "holders burning what a paid handover needs": (
+        "liquidation.rs",
+        "if amount > v.issued - v.handing_over {",
+        "if amount > v.issued {",
+        "liquidated_while_handing_over", "counters"),
     "a slash that keeps the capped rate's stake": (
         "liquidation.rs",
         'self.markets.get_mut(&market).expect("market").stake += l.stake_left;',

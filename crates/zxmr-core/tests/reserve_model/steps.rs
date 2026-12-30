@@ -3,7 +3,7 @@
 use monero_lightclient::{attestation::StallHistory, block::InclusionProof, sim::SimWallet, Hash};
 use zxmr_core::{
     AccountId, Bridge, ChainClock, Checked, Context, DepositStatus, DepositTerms, Error, HandoverStatus, Outcome,
-    OutputClaim, OutputUse, Piconero, ProvenUse, RedemptionStatus, SpendOutputUse, Time,
+    OutputClaim, OutputUse, Piconero, RedemptionStatus, SpendOutputUse, Time,
 };
 
 use super::{
@@ -49,8 +49,6 @@ pub struct Scenario {
     pub days: u8,
     /// Whether backing must hold for the outputs that exist on Monero too.
     pub on_monero: bool,
-    /// Whether the search must meet the known panic ([`State::known_panic`]).
-    pub known_panic: bool,
 }
 
 impl Scenario {
@@ -68,7 +66,6 @@ impl Scenario {
         hours: 0,
         days: 0,
         on_monero: false,
-        known_panic: false,
     };
 }
 
@@ -301,9 +298,9 @@ impl State<'_> {
             let vault = b.vault(*id).expect("vault");
             if vault.liquidation().is_some() {
                 out.extend([Step::RedeemLiquidated(v, vault.issued), Step::Sweep(v)]);
-                // What is left may then be less than a handover under way.
-                if s.handovers > 0 && vault.issued > 2 * XMR {
-                    out.push(Step::RedeemLiquidated(v, 2 * XMR));
+                // With a handover under way: all but what it set aside.
+                if vault.handing_over > 0 {
+                    out.push(Step::RedeemLiquidated(v, vault.issued - vault.handing_over));
                 }
             }
         }
@@ -492,41 +489,6 @@ impl State<'_> {
             Step::Sweep(v) => effects(b.sweep_liquidated(&anyone, vaults[v])),
             Step::Close(v) => effects(b.close_vault(&by(operator(v)), vaults[v])),
         }
-    }
-
-    /// The finding that `step` panicking here is, if it is one already known.
-    /// Anything else that panics is new.
-    ///
-    /// `apply_spend` takes a paid handover off the paying vault's `issued`. In
-    /// a liquidated vault, holders may have burned that zXMR already
-    /// (`redeem_liquidated` does not look at `handing_over`), and the
-    /// subtraction underflows.
-    pub fn known_panic(&self, step: &Step) -> Option<&'static str> {
-        let (t, uses): (usize, Vec<ProvenUse>) = match step {
-            Step::Justify(t, ways) => {
-                let handover = |w: &SpendOutputUse| match *w {
-                    SpendOutputUse::Handover(id) => Some(ProvenUse::Handover { id, to: self.chain.menu.vaults[1] }),
-                    _ => None,
-                };
-                (*t, ways.iter().flatten().filter_map(handover).collect())
-            }
-            Step::Settle(t) => {
-                let tx = &self.chain.menu.txs[*t];
-                let p = self.bridge.pending_justification(self.chain.menu.vaults[tx.vault], &tx.sim.hash)?;
-                (*t, p.proven.iter().map(|p| p.used_for).collect())
-            }
-            _ => return None,
-        };
-        let handed: Piconero = uses
-            .iter()
-            .filter_map(|u| match u {
-                ProvenUse::Handover { id, .. } => self.bridge.handover(*id).map(|h| h.amount),
-                _ => None,
-            })
-            .sum();
-        let v = self.bridge.vault(self.chain.menu.vaults[self.chain.menu.txs[t].vault])?;
-        (v.liquidation().is_some() && handed > v.issued)
-            .then_some("justifying a paid handover panics once holders burned the liquidated payer's zXMR")
     }
 
     /// What tells this state from others. The tokens follow from the records
