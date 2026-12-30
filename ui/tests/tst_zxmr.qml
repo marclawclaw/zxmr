@@ -1635,8 +1635,9 @@ Item {
             const bar = barShown(view, "relayer")
             tryVerify(() => bar.step === "unreadable", 2000)
             compare(lineOf(bar), "Relayer account: can't tell")
-            // The other roles are the bridge's own and stay known.
-            compare(barShown(view, "user").step, "ready")
+            // The other roles are the bridge's own and stay known, each once its own answer is in.
+            const user = barShown(view, "user")
+            tryVerify(() => user.step === "ready", 5000)
         }
 
         // Reading, before anything is known: neither "none" nor an account.
@@ -1670,8 +1671,9 @@ Item {
             compare(facts.choice, "none")
             compare(facts.wallet, "open")
             compare(view.client.setupFacts("relayer", {}).choice, "chosen")
-            compare(barShown(view, "relayer").step, "ready")
-            verify(!stepOf(barShown(view, "relayer")).visible)
+            const relayer = barShown(view, "relayer")
+            tryVerify(() => relayer.step === "ready", 5000)
+            verify(!stepOf(relayer).visible)
         }
 
         // Selecting is greyed, with why, while another account is being chosen.
