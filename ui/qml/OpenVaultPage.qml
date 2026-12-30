@@ -592,8 +592,8 @@ Page {
         if (f.state === "ok")
             // The LEZ transaction's state first (the module says it: "Included in LEZ block 1234").
             return { severity: LogosNotice.Success, title: qsTr("Vault opened"),
-                     text: f.note ? qsTr("%1: it is in the list of your vaults. The Dashboard says whether it waits for the curator's approval, or takes deposits at your terms. Your node does its duties from here.").arg(f.note)
-                                  : qsTr("It is in the list of your vaults. The Dashboard says whether it waits for the curator's approval, or takes deposits at your terms. Your node does its duties from here.") }
+                     text: f.note ? qsTr("%1: it is in the list of your vaults. The Dashboard says whether it waits for the curator's approval, or takes deposits at your terms. Activities shows what the vault owes and by when: look there often.").arg(f.note)
+                                  : qsTr("It is in the list of your vaults. The Dashboard says whether it waits for the curator's approval, or takes deposits at your terms. Activities shows what the vault owes and by when: look there often.") }
         if (f.state === "needs_grant")
             return { severity: LogosNotice.Warning, title: qsTr("Nothing was signed or sent"),
                      text: qsTr("%1. Grant it in the Monero wallet app, then open the vault again.").arg(err) }

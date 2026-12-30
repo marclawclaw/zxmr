@@ -5383,7 +5383,6 @@ Item {
                   tweak: fx => { fx.calls.wallet_automation.grants = [] } },
                 { tag: "granted, closed", persona: "keyimage", name: "act_keyimage_15", text: /allow that in the Monero wallet app/,
                   tweak: fx => { fx.calls.wallet_automation.grants[0].open = false } },
-                { tag: "paying", persona: "operate", name: "act_pay_19", text: /Your node pays this from the reserve wallet/ },
                 { tag: "waiting on the depositor", persona: "operate", name: "act_none_17", text: null }
             ]
         }
@@ -5397,6 +5396,140 @@ Item {
             press(ask)
             verify(!findChild(view, row.name + "Confirm").visible)
             verify(!calls.some(c => c.m === "register_deposit_key_image"))
+        }
+
+        readonly property string payTx: "a48ad8fbf39b22f1640cf39f8d73640ccdef1ab8089770aa5969e910b8809f47"
+        // The attestation has the payment `placed` blocks deep (null: not at all).
+        function withEvidence(fx, placed) {
+            fx.modules.monero_attestation_module.evidence = { attested: placed === null ? null : { confirmations: placed } }
+        }
+
+        // A redemption is paid from the reserve wallet: the exact amount, to its address, in the wallet app.
+        function test_activities_pay_a_redemption() {
+            const { view, calls } = loadedRecording("operate", 1280, "operate/activities")
+            tryVerify(() => findChild(view, "act_pay_19") !== null, 1000)
+            tryVerify(() => reason(view, "act_pay_19") === "", 2000)
+            confirm(view, "act_pay_19")
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.payRedemption"), 1000)
+            const order = JSON.parse(calls.find(c => c.m === "zxmr_ui.payRedemption").a[0])
+            const r = view.client.redemptions.find(x => Number(x.id) === 19), v = view.client.vault(r.vault)
+            const net = view.client.market(v.market).source.network
+            compare(order.redemption, 19)
+            compare(order.amount, String(r.amount))
+            compare(order.address, Z.addressString(r.address, net))
+            compare(order.reserve, Z.addressString(v.reserve_address, net))
+            compare(order.program, view.client.config.programId)
+            compare(order.network, view.client.config.network)
+            verify(!findChild(view, "act_prove_19").visible)
+        }
+
+        // Paid, it is proven once the attestation has it deep enough, and never offered for payment again.
+        function test_activities_prove_a_redemption_data() {
+            return [ { tag: "not there yet", placed: null, text: /has 0 of the/ }, { tag: "deep enough", placed: 1000, text: null } ]
+        }
+        function test_activities_prove_a_redemption(row) {
+            const { view, calls } = loadedRecording("operate", 1280, "operate/activities", fx => {
+                fx.walletApp.payouts = { "19": { state: "paid", txid: payTx } }
+                fx.calls.wallet_automation.grants[0].open = true
+                withEvidence(fx, row.placed)
+            })
+            tryVerify(() => findChild(view, "act_prove_19") !== null && findChild(view, "act_prove_19").visible, 2000)
+            verify(!findChild(view, "act_pay_19").visible)
+            verify(!findChild(view, "act_byhand_19").visible)
+            if (row.text !== null) {
+                tryVerify(() => row.text.test(reason(view, "act_prove_19")), 2000)
+                verify(!findChild(view, "act_prove_19Ask").enabled)
+                return
+            }
+            tryVerify(() => reason(view, "act_prove_19") === "", 2000)
+            confirm(view, "act_prove_19")
+            tryVerify(() => calls.some(c => c.m === "justify_spend"), 1000)
+            const vault = Number(view.client.redemptions.find(x => Number(x.id) === 19).vault)
+            compare(calls.find(c => c.m === "justify_spend").a, [vault, payTx, '[{"redemption":19}]', "", ""])
+        }
+
+        // The wallet app still shows an earlier payment, and refuses this one: what to do about it.
+        function test_activities_the_wallet_app_is_showing_another_payment() {
+            const view = loaded("operate", 1280, "operate/activities", fx => {
+                fx.walletApp.payout = { redemption: 19, step: "review", state: "failed", error: "failed", wallet: "reserve-north" }
+            })
+            tryVerify(() => findChild(view, "payoutFlow_19") !== null && /still shows an earlier one/.test(findChild(view, "payoutFlow_19").text), 2000)
+            tryVerify(() => reason(view, "act_pay_19") === "", 2000)
+        }
+
+        // Not in a block yet: what the wallet just sent is not offered to be forgotten, what the person entered is.
+        function test_activities_a_payment_not_found_data() {
+            return [ { tag: "just sent", ago: 60000, wrong: false }, { tag: "sent long ago", ago: 3600000, wrong: true }, { tag: "entered", ago: -1, wrong: true } ]
+        }
+        function test_activities_a_payment_not_found(row) {
+            const view = loaded("operate", 1280, "operate/activities", fx => {
+                const now = fx.now || Date.now()
+                fx.walletApp.payouts = { "19": { state: "paid", txid: payTx, at: row.ago < 0 ? 0 : now - row.ago } }
+                fx.calls.wallet_automation.grants[0].open = true
+                fx.modules.monero_attestation_module.evidence = { error: "transaction not found" }
+            })
+            tryVerify(() => findChild(view, "act_prove_19") !== null && /does not find/.test(reason(view, "act_prove_19")) , 2000)
+            compare(findChild(view, "act_wrong_19").visible, row.wrong)
+        }
+
+        // Paid, but the redeemer was paid from collateral meanwhile: the spend is still proven, never paid again.
+        function test_activities_a_payment_that_came_too_late() {
+            const { view, calls } = loadedRecording("operate", 1280, "operate/activities", fx => {
+                fx.walletApp.payouts = { "19": { state: "paid", txid: payTx } }
+                fx.calls.wallet_automation.grants[0].open = true
+                fx.calls.records.redemption.find(r => Number(r.id) === 19).status = "Defaulted"
+                withEvidence(fx, 1000)
+            })
+            tryVerify(() => findChild(view, "act_prove_19") !== null && reason(view, "act_prove_19") === "", 2000)
+            verify(!findChild(view, "act_pay_19").visible)
+            confirm(view, "act_prove_19")
+            tryVerify(() => calls.some(c => c.m === "justify_spend"), 1000)
+        }
+
+        // One transaction is accounted for once: its proof names every redemption it paid.
+        function test_activities_one_payment_for_two_redemptions() {
+            const { view, calls } = loadedRecording("operate", 1280, "operate/activities", fx => {
+                fx.walletApp.payouts = { "19": { state: "paid", txid: payTx }, "900": { state: "paid", txid: payTx } }
+                fx.calls.wallet_automation.grants[0].open = true
+                const all = fx.calls.records.redemption
+                all.push(Object.assign({}, all.find(r => Number(r.id) === 19), { id: 900 }))
+                withEvidence(fx, 1000)
+            })
+            tryVerify(() => findChild(view, "act_prove_900") !== null && reason(view, "act_prove_900") === "", 2000)
+            confirm(view, "act_prove_900")
+            tryVerify(() => calls.some(c => c.m === "justify_spend"), 1000)
+            compare(JSON.parse(calls.find(c => c.m === "justify_spend").a[2]).map(p => p.redemption).sort(), [19, 900])
+        }
+
+        // A refresh leaves what the person typed.
+        function test_activities_a_refresh_keeps_the_row() {
+            const view = loaded("operate", 1280, "operate/activities")
+            tryVerify(() => findChild(view, "act_byhand_19") !== null, 1000)
+            findChild(view, "act_byhand_19").clicked()
+            findChild(view, "payoutTxid_19").text = payTx
+            view.client.redemptions = view.client.redemptions.map(r => Object.assign({}, r))
+            wait(50)
+            compare(findChild(view, "payoutTxid_19").text, payTx)
+            verify(findChild(view, "payoutTxid_19").visible)
+        }
+
+        // The wallet never said how the payment ended: it is not offered again until the person says.
+        function test_activities_a_payment_that_may_have_gone_out() {
+            const { view, calls } = loadedRecording("operate", 1280, "operate/activities", fx => {
+                fx.walletApp.payouts = { "19": { state: "asked", txid: "" } }
+            })
+            tryVerify(() => findChild(view, "payoutUnsure_19") !== null && findChild(view, "payoutUnsure_19").visible, 2000)
+            verify(!findChild(view, "act_pay_19").visible)
+            verify(!findChild(view, "act_prove_19").visible)
+            // Found in the wallet's activity: its id is enough.
+            verify(/64 hexadecimal/.test(reason(view, "act_note_19")))
+            findChild(view, "payoutTxid_19").text = payTx
+            tryVerify(() => reason(view, "act_note_19") === "", 1000)
+            findChild(view, "act_note_19").clicked()
+            compare(calls.find(c => c.m === "zxmr_ui.notePayout").a[1], payTx)
+            // Or it was not sent: said twice.
+            confirm(view, "act_unsent_19")
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.forgetPayout"), 1000)
         }
 
         // A reported spend is a duty to justify while the vault can still be slashed for it: active, or liquidated at a

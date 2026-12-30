@@ -13,6 +13,10 @@
 
 #include <memory>
 
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QSaveFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -148,6 +152,10 @@ void ZxmrUiBackend::publish(const QString &step, const QString &state, const QSt
 void ZxmrUiBackend::payDeposit(QString orderJson)
 {
     if (busy()) return;
+    if (payoutBusy()) {
+        publish(QStringLiteral("unlock"), QStringLiteral("failed"), QStringLiteral("a redemption is being paid from the wallet"));
+        return;
+    }
     if (!readOrder(orderJson)) {
         publish(QStringLiteral("unlock"), QStringLiteral("failed"), QStringLiteral("bad order"));
         return;
@@ -345,6 +353,234 @@ void ZxmrUiBackend::dismissPay()
     m_step.clear();
     m_state.clear();
     setPayJson(QString());
+}
+
+// ── Paying a redemption ──────────────────────────────────────────────────
+//
+// The operator owes the redeemer XMR from the vault's reserve. The wallet app shows the payment and
+// the person confirms it there, as for a deposit; zxmr_module then proves it (justify_spend, which
+// the view calls). The program learns of a payment only from its proof, minutes later, so this
+// backend keeps its own record of what it asked the wallet to send (payout_logic.h).
+
+bool ZxmrUiBackend::payoutBusy() const
+{
+    return m_payoutState == QStringLiteral("working") || m_payoutState == QStringLiteral("waiting");
+}
+
+void ZxmrUiBackend::publishPayout(const QString &step, const QString &state, const QString &error)
+{
+    m_payoutState = state;
+    setPayoutJson(compact(QJsonObject{
+        {QStringLiteral("redemption"), static_cast<double>(m_payout.redemption)},
+        {QStringLiteral("step"), step},
+        {QStringLiteral("state"), state},
+        {QStringLiteral("wallet"), m_payoutWallet},
+        {QStringLiteral("txid"), m_payoutTxid},
+        {QStringLiteral("error"), error},
+    }));
+}
+
+QString ZxmrUiBackend::payoutsPath() const
+{
+    const QString dir = QString::fromStdString(instancePersistencePath());
+    return dir.isEmpty() ? QString() : QDir(dir).filePath(QStringLiteral("payouts.json"));
+}
+
+zxmrpayout::Records ZxmrUiBackend::loadPayouts() const
+{
+    const QString path = payoutsPath();
+    if (path.isEmpty()) return {false, {}};
+    QFile file(path);
+    if (!file.exists()) return zxmrpayout::readRecords(false, {});
+    if (!file.open(QIODevice::ReadOnly)) return {false, {}};
+    return zxmrpayout::readRecords(true, file.readAll());
+}
+
+bool ZxmrUiBackend::savePayouts(const QJsonObject &all)
+{
+    const QString path = payoutsPath();
+    if (path.isEmpty()) return false;
+    QSaveFile file(path);
+    const QByteArray bytes = zxmrpayout::writeRecords(all);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+}
+
+void ZxmrUiBackend::readPayouts(QString program)
+{
+    const auto records = loadPayouts();
+    setPayoutsJson(compact(QJsonObject{
+        {QStringLiteral("state"), records.ok ? QStringLiteral("ok") : QStringLiteral("failed")},
+        {QStringLiteral("error"), records.ok ? QString() : QStringLiteral("zXMR's record of the payments made cannot be read")},
+        {QStringLiteral("program"), program},
+        {QStringLiteral("payouts"), zxmrpayout::ofProgram(records.all, program)},
+    }));
+}
+
+void ZxmrUiBackend::payRedemption(QString orderJson)
+{
+    if (payoutBusy()) return;
+    zxmrpayout::Order order;
+    QString why = zxmrpayout::readOrder(orderJson, &order);
+    ++m_payoutFlow;
+    m_payout = order;
+    m_payoutWallet.clear();
+    m_payoutRequest.clear();
+    m_payoutTxid.clear();
+    if (why.isEmpty() && busy()) why = QStringLiteral("a deposit is being paid from the wallet");
+    if (why.isEmpty() && !isContextReady()) why = QStringLiteral("zXMR's backend is not connected yet: try again");
+    if (why.isEmpty()) why = zxmrpayout::payProblem(loadPayouts(), order);
+    if (!why.isEmpty()) {
+        publishPayout(QStringLiteral("unlock"), QStringLiteral("failed"), why);
+        return;
+    }
+    // Only the reserve wallet: another wallet's payment could not be told from a gift.
+    auto &b = modules().monero_wallet_backend;
+    const QJsonObject status = parse(b.wallet_status());
+    QJsonObject receive;
+    if (zxmrvault::openProblem(status, status.value(QStringLiteral("wallet")).toString(), order.network).isEmpty())
+        receive = parse(b.receive_info(0));
+    m_payoutWallet = zxmrgrant::walletOfReserve(
+        zxmrvault::reserveWallets(status, parse(b.list_wallets()), receive, order.network), order.reserve);
+    if (m_payoutWallet.isEmpty()) {
+        publishPayout(QStringLiteral("unlock"), QStringLiteral("needs_wallet"),
+                      QStringLiteral("zXMR cannot tell which Monero wallet holds the vault's reserve"));
+        return;
+    }
+    if (zxmrvault::openProblem(status, m_payoutWallet, order.network).isEmpty()) {
+        preparePayout();
+        return;
+    }
+    publishPayout(QStringLiteral("unlock"), QStringLiteral("waiting"));
+    const quint64 flow = m_payoutFlow;
+    ask(kUnlock, QJsonObject{{QStringLiteral("wallet"), m_payoutWallet}},
+        [this, flow](bool ok, const QJsonObject &, const QString &error) {
+            if (flow != m_payoutFlow) return;
+            if (!ok) {
+                publishPayout(QStringLiteral("unlock"),
+                              error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"), error);
+                return;
+            }
+            const QString problem = zxmrvault::openProblem(parse(modules().monero_wallet_backend.wallet_status()),
+                                                          m_payoutWallet, m_payout.network);
+            if (!problem.isEmpty()) {
+                publishPayout(QStringLiteral("unlock"), QStringLiteral("failed"), problem);
+                return;
+            }
+            preparePayout();
+        });
+}
+
+void ZxmrUiBackend::preparePayout()
+{
+    publishPayout(QStringLiteral("prepare"), QStringLiteral("working"));
+    const QJsonObject r = parse(modules().monero_wallet_backend.prepare_send(compact(QJsonObject{
+        {QStringLiteral("address"), m_payout.address},
+        {QStringLiteral("amount"), m_payout.amount},
+    })));
+    if (!r.value(QStringLiteral("ok")).toBool()) {
+        const QString why = r.value(QStringLiteral("code")).toString() == QStringLiteral("waiting_for_tor")
+                                ? QStringLiteral("the wallet is moving to Tor: pay again in a moment")
+                                : errorOf(r, QStringLiteral("monero_wallet_backend did not answer"));
+        publishPayout(QStringLiteral("prepare"), QStringLiteral("failed"), why);
+        return;
+    }
+    m_payoutRequest = r.value(QStringLiteral("requestId")).toString();
+    // Noted before the wallet can send: from here on, a restart must not offer to pay it again.
+    const auto records = loadPayouts();
+    if (!records.ok || !savePayouts(zxmrpayout::withAsked(records.all, m_payout))) {
+        modules().monero_wallet_backend.cancel_send(m_payoutRequest);
+        publishPayout(QStringLiteral("prepare"), QStringLiteral("failed"),
+                      QStringLiteral("zXMR could not note the payment on this computer, so it did not ask the wallet to send it"));
+        return;
+    }
+    publishPayout(QStringLiteral("review"), QStringLiteral("waiting"));
+    const quint64 flow = m_payoutFlow;
+    ask(kReview, QJsonObject{{QStringLiteral("requestId"), m_payoutRequest},
+                             {QStringLiteral("exactAmount"), zxmrpay::xmrOf(m_payout.amount)}},
+        [this, flow](bool ok, const QJsonObject &data, const QString &error) {
+            if (flow == m_payoutFlow) payoutReviewed(ok, data, error);
+        });
+}
+
+void ZxmrUiBackend::payoutReviewed(bool ok, const QJsonObject &data, const QString &error, bool again)
+{
+    QJsonObject status = ok ? QJsonObject{} : parse(modules().monero_wallet_backend.send_status(m_payoutRequest));
+    if (!zxmrpayout::sameSend(status, m_payout, again)) status = {};
+    auto outcome = zxmrpay::afterReview(ok, data.value(QStringLiteral("txids")), error, status);
+    // A send the wallet would not cancel is on its way out.
+    if (outcome.cancel
+        && !parse(modules().monero_wallet_backend.cancel_send(m_payoutRequest)).value(QStringLiteral("ok")).toBool())
+        outcome = {zxmrpay::ReviewOutcome::Uncertain, {}, QStringLiteral("the wallet did not cancel the send"), false};
+    // A record that cannot be read is left alone: writing over it would forget the other payments.
+    const auto records = loadPayouts();
+    const QString step = QStringLiteral("review");
+    switch (outcome.kind) {
+    case zxmrpay::ReviewOutcome::Sent: {
+        m_payoutTxid = outcome.txid;
+        const bool noted = records.ok && savePayouts(zxmrpayout::withPaid(records.all, m_payout, m_payoutTxid, QDateTime::currentMSecsSinceEpoch()));
+        readPayouts(m_payout.program);
+        // Not noted, the record still says "asked", so it is not offered again: the person enters the id.
+        if (noted) publishPayout(QStringLiteral("done"), QStringLiteral("ok"));
+        else
+            publishPayout(QStringLiteral("done"), QStringLiteral("failed"),
+                          QStringLiteral("paid in %1, but zXMR could not note it on this computer: keep this transaction id").arg(m_payoutTxid));
+        return;
+    }
+    case zxmrpay::ReviewOutcome::NotSent:
+        if (records.ok) savePayouts(zxmrpayout::without(records.all, m_payout));
+        readPayouts(m_payout.program);
+        publishPayout(step, error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"), outcome.why);
+        return;
+    case zxmrpay::ReviewOutcome::Uncertain:
+        readPayouts(m_payout.program);
+        publishPayout(step, QStringLiteral("uncertain"), outcome.why);
+        return;
+    }
+}
+
+void ZxmrUiBackend::checkPayout()
+{
+    if (m_payoutState != QStringLiteral("uncertain") || m_payoutRequest.isEmpty()) return;
+    payoutReviewed(false, {}, QStringLiteral("failed"), true);
+}
+
+void ZxmrUiBackend::notePayout(QString orderJson, QString txid)
+{
+    if (payoutBusy()) return;
+    zxmrpayout::Order order;
+    QString why = zxmrpayout::readOrder(orderJson, &order);
+    const QString t = zxmrpay::txidOf(txid);
+    if (why.isEmpty() && t.isEmpty()) why = QStringLiteral("a transaction id is 64 hexadecimal digits");
+    const auto records = loadPayouts();
+    if (why.isEmpty() && !records.ok) why = zxmrpayout::payProblem(records, order);
+    if (why.isEmpty() && !savePayouts(zxmrpayout::withPaid(records.all, order, t, 0)))
+        why = QStringLiteral("zXMR could not note the payment on this computer");
+    ++m_payoutFlow;
+    m_payout = order;
+    m_payoutTxid = why.isEmpty() ? t : QString();
+    if (why.isEmpty()) readPayouts(order.program);
+    publishPayout(QStringLiteral("done"), why.isEmpty() ? QStringLiteral("ok") : QStringLiteral("failed"), why);
+}
+
+void ZxmrUiBackend::forgetPayout(QString orderJson)
+{
+    if (payoutBusy()) return;
+    zxmrpayout::Order order;
+    QString why = zxmrpayout::readOrder(orderJson, &order);
+    const auto records = loadPayouts();
+    if (why.isEmpty() && !records.ok) why = zxmrpayout::payProblem(records, order);
+    if (why.isEmpty() && !savePayouts(zxmrpayout::without(records.all, order)))
+        why = QStringLiteral("zXMR could not change its record of the payment");
+    ++m_payoutFlow;
+    m_payout = order;
+    m_payoutTxid.clear();
+    if (!why.isEmpty()) {
+        publishPayout(QStringLiteral("done"), QStringLiteral("failed"), why);
+        return;
+    }
+    m_payoutState.clear();
+    setPayoutJson(QString());
+    readPayouts(order.program);
 }
 
 // ── Choosing an address; the wallet app ──────────────────────────────────
@@ -948,6 +1184,9 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("reserve_message")) return z.reserve_messageAsyncResult(count(0), done, timeout);
         if (method == QStringLiteral("register_deposit_key_image"))
             return z.register_deposit_key_imageAsyncResult(count(0), text(1), done, timeout);
+        // Proving a redemption's payment: (vault, txid, payments, tx key, wallet password).
+        if (method == QStringLiteral("justify_spend"))
+            return z.justify_spendAsyncResult(count(0), text(1), text(2), text(3), text(4), done, timeout);
         if (method == QStringLiteral("deploy_status")) return z.deploy_statusAsyncResult(done, timeout);
         if (method == QStringLiteral("deploy")) return z.deployAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("initialize")) return z.initializeAsyncResult(text(0), text(1), done, timeout);
@@ -993,6 +1232,7 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("get_config")) return m.get_configAsyncResult(done, timeout);
         if (method == QStringLiteral("attestation")) return m.attestationAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("suspicious_headers")) return m.suspicious_headersAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("evidence")) return m.evidenceAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("disputes")) return m.disputesAsyncResult(done, timeout);
         if (method == QStringLiteral("configure")) return m.configureAsyncResult(text(0), done, timeout);
         if (method == QStringLiteral("challenge")) return m.challengeAsyncResult(text(0), text(1), done, timeout);
