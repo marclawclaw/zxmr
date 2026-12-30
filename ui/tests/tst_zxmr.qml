@@ -572,7 +572,8 @@ Item {
             compare(c.collaterals["1/1"].asset.kind, "native")
             // Ids are unique, one answer each.
             compare(new Set(relay.sent.map(s => s.id)).size, relay.sent.length)
-            compare(Object.keys(c.relayed).length, 0)
+            // The account labels are read once `loading` ends, so their answers land after it.
+            tryVerify(() => Object.keys(c.relayed).length === 0, 5000)
         }
 
         // A submission is a job: the start call has a short deadline (it answers at once), the job is
