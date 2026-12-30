@@ -2523,6 +2523,9 @@ Item {
             tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090" && view.client.standing !== null, 2000)
             findChild(view, "pushButton").clicked()
             tryVerify(() => findChild(view, "pushDone").visible, 2000)
+            // A push that ends reads everything again, the module's config too: set over that read, the config
+            // below would be replaced by it.
+            tryVerify(() => !view.client.loading, 5000)
             const done = findChild(view, "pushDone")
             compare(done.text, "Included in LEZ: 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
             view.client.attestationConfig = Object.assign({}, view.client.attestationConfig, { autoRelay: true })
@@ -6052,12 +6055,19 @@ Item {
             verify(!findChild(view, "redeemLiquidated4Ask").enabled)
             // Open: the amount is burned for the vault's collateral, after the second click.
             line.redeem = { text: "Redeem from this vault", reason: "", open: true }
+            line.redeemable = "2000000000000"
             const g = top.loadFixture()
             g.curateCalls.use_view[Z.canonicalJson([{}])] = { liquidations: { "4": line } }
             const open = loaded(g, 1280, "redeem")
             const sent = []
             open.client.calling.connect((m, a) => { if (m === "submit") sent.push(a[0]) })
             tryVerify(() => findChild(open, "liquidatedAmount4") !== null, 3000)
+            findChild(open, "liquidatedAmount4").text = "1"
+            tryVerify(() => findChild(open, "redeemLiquidated4Ask").enabled, 2000)
+            // More than the vault can pay out (the rest is set aside for a handover): greyed, with how much it can.
+            findChild(open, "liquidatedAmount4").text = "3"
+            tryVerify(() => /^Only 2 .* can be redeemed from this vault now\.$/.test(String(findChild(open, "redeemLiquidated4Reason").text)), 1000)
+            verify(!findChild(open, "redeemLiquidated4Ask").enabled)
             findChild(open, "liquidatedAmount4").text = "1"
             tryVerify(() => findChild(open, "redeemLiquidated4Ask").enabled, 2000)
             findChild(open, "redeemLiquidated4Ask").clicked()

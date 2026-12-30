@@ -58,7 +58,6 @@ fn handovers() {
         txs: &["hand over 2", "pay 1 and hand over 2", "steal", "hand over 2 from outside", "steal the handover"],
         redemptions: 1,
         handovers: 1,
-        known_panic: true,
         days: 2,
         ..Scenario::NONE
     });
@@ -89,7 +88,6 @@ fn justified_in_steps() {
         txs: &["pay 1", "pay 1 and hand over 2", "pay 1 from outside"],
         redemptions: 1,
         handovers: 1,
-        known_panic: true,
         in_steps: true,
         release: true,
         days: 1,
@@ -122,7 +120,6 @@ fn liquidated_while_handing_over() {
         txs: &["hand over 2", "pay 1 and hand over 2", "steal"],
         redemptions: 1,
         handovers: 1,
-        known_panic: true,
         price_jump: true,
         hours: 1,
         days: 1,

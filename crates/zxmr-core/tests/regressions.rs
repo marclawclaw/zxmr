@@ -48,6 +48,58 @@ fn a_handover_paid_to_a_vault_liquidated_since_is_still_justified() {
     w.check_books();
 }
 
+/// The same when it is the payer that is liquidated, by a price move: holders
+/// cannot burn what it set aside, so the payment is still justified after
+/// their payouts, and the accepting vault owes it.
+#[test]
+fn a_handover_paid_by_a_vault_liquidated_since_is_still_justified() {
+    let mut w = World::new();
+    let old = w.vault;
+    let (new, wallet2) = w.second_vault();
+    let (_, _, ki) = w.deposit(ALICE, 22 * XMR);
+    let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, 2 * XMR)).unwrap();
+    w.run(OPERATOR2, |b, ctx, _| b.accept_handover(ctx, h, new)).unwrap();
+    let own = w.reserve_wallet.clone();
+    let change = 20 * XMR - FEE;
+    let tx =
+        SimTxBuilder::new().spend(ki).pay(wallet2.address(), 2 * XMR).change(&own, change).fee(FEE).build(&mut w.rng);
+    let p = w.confirm(&tx);
+    w.set_price(450_000_000);
+    w.liquidate(old, 450_000_000).unwrap();
+    w.await_payouts();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, old, 20 * XMR + 1)), Err(Error::ExceedsIssued));
+    w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, old, 20 * XMR)).unwrap();
+    let (key_image, proof) = own.key_image_proof(&tx, 1, &mut w.rng);
+    let claims = [
+        OutputClaim { output: w.spend_proof(&tx, 0, old), used_for: OutputUse::Handover(h) },
+        OutputClaim { output: w.spend_proof(&tx, 1, old), used_for: OutputUse::Change { key_image, proof } },
+    ];
+    w.run(OPERATOR, |b, ctx, chain| b.justify_spend(ctx, old, chain, &tx.evidence, &p, &claims)).unwrap();
+    let vault = |v| w.bridge.vault(v).unwrap();
+    assert_eq!((vault(old).issued, vault(old).handing_over, vault(new).issued), (0, 0, 2 * XMR));
+    w.run(WATCHER, |b, ctx, _| b.sweep_liquidated(ctx, old)).unwrap();
+    w.check_books();
+}
+
+/// A handover never paid does not hold up a liquidated payer's holders:
+/// anyone cancels it at once, and they burn the rest.
+#[test]
+fn an_unpaid_handover_does_not_block_a_liquidated_payers_holders() {
+    let mut w = World::new();
+    let old = w.vault;
+    let (new, _) = w.second_vault();
+    w.deposit(ALICE, 22 * XMR);
+    let h = w.run(OPERATOR, |b, ctx, _| b.request_handover(ctx, old, 2 * XMR)).unwrap();
+    w.run(OPERATOR2, |b, ctx, _| b.accept_handover(ctx, h, new)).unwrap();
+    w.set_price(450_000_000);
+    w.liquidate(old, 450_000_000).unwrap();
+    w.await_payouts();
+    assert_eq!(w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, old, 22 * XMR)), Err(Error::ExceedsIssued));
+    w.run(ALICE, |b, ctx, _| b.cancel_handover(ctx, h)).unwrap();
+    w.run(ALICE, |b, ctx, _| b.redeem_liquidated(ctx, old, 22 * XMR)).unwrap();
+    w.check_books();
+}
+
 /// If the handover is cancelled instead, the liquidated acceptor's holders
 /// share its collateral without it.
 #[test]
