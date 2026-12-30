@@ -340,6 +340,8 @@ Page {
                                     .arg(Z.xmr(liq.amountPico, 12)).arg(page.symbol).arg(liq.modelData.vault)
                         reason: liq.modelData.redeem.reason !== "" ? liq.modelData.redeem.reason
                               : liq.amountPico === "" || liq.amountPico === "0" ? qsTr("Enter an amount of %1 to burn.").arg(page.symbol)
+                              : liq.modelData.redeemable !== undefined && Z.num(liq.amountPico) > Z.num(liq.modelData.redeemable)
+                                ? qsTr("Only %1 can be redeemed from this vault now.").arg(Z.xmr(liq.modelData.redeemable, 6) + " " + page.symbol)
                               : page.held !== null && Z.num(liq.amountPico) > page.held ? qsTr("You hold %1, less than that.").arg(Z.xmr(page.held, 6) + " " + page.symbol)
                               : ""
                         onConfirmed: {
