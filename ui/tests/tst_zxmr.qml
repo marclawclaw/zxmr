@@ -2247,6 +2247,20 @@ Item {
             compare(before.length, 0)
         }
 
+        // Before setup a read that failed (the default Monero node, which nobody runs yet) is not a red
+        // line above Settings: the node's own card says it. An error of the settings themselves still shows.
+        function test_setup_shows_no_failed_read() {
+            const f = top.loadFixture()
+            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
+            const failed = JSON.stringify({ state: "failed", text: "Could not read your Monero node: http: error sending request" })
+            const view = loaded(f)
+            view.client.backend.readingJson = failed
+            compare(view.client.readingState, "failed")
+            verify(!findChild(view, "readingLine").visible)
+            view.client.error = "zxmr_module.get_config did not answer (timeout)"
+            verify(findChild(view, "errorNotice").visible)
+        }
+
         // No attestation configured: a plain empty state, never the spinner,
         // even while the rest of the bridge is being read.
         function test_relay_without_attestation() {
