@@ -13,9 +13,9 @@
 #   tools/nightly.sh index <packages> <out>
 #       The catalogue of <packages> and the last KEEP builds of zXMR's own two
 #       modules still on the release. Writes <out>/{index,logos-repo}.json
-#       and <out>/keep, the release's assets once published. Reads only.
+#       (with the apps' icons) and <out>/keep, the release's assets once published. Reads only.
 #   tools/nightly.sh publish <packages> <out> <commit>
-#       Uploads the packages, then the catalogue, then deletes the assets it
+#       Uploads the packages and their icons, then the catalogue, then deletes the assets it
 #       no longer lists, and moves the `nightly` tag to <commit>.
 #
 # Needs jq; lgx (logos-co/logos-package) for merge and index; INDEX_PY
@@ -93,10 +93,12 @@ index() {
       | while IFS=$'\t' read -r f digest; do [ -e "$1/$f" ] || printf '%s %s/%s\n' "$digest" "$(base)" "$f"; done \
       | awk -v k="$KEEP" 'NR < k' >> "$urls"
   done
-  python3 "$INDEX_PY" build "$urls" -o "$2/index.json" --name zxmr-nightly --reuse "${REUSE:-$(base)/index.json}"
+  # Icons beside index.json: a release's assets have no directories.
+  python3 "$INDEX_PY" build "$urls" --icons-dir "" -o "$2/index.json" --name zxmr-nightly --reuse "${REUSE:-$(base)/index.json}"
   python3 "$INDEX_PY" validate "$2/index.json"
   python3 "$INDEX_PY" validate-repo "$2/logos-repo.json" --self-url "$(base)/logos-repo.json"
-  { grep -o '[^/ ]*\.lgx' <(grep -oE "https://[^ ]+" "$urls"); echo index.json; echo logos-repo.json; } | sort -u > "$2/keep"
+  jq -r '"index.json", "logos-repo.json", (.packages[].versions[] | (.url | split("/") | last), (.icon.path // empty))' \
+    "$2/index.json" | sort -u > "$2/keep"
 }
 
 publish() {
@@ -117,7 +119,7 @@ publish() {
   gh release view "$TAG" > /dev/null 2>&1 \
     || gh release create "$TAG" --prerelease --target "$3" --title "Nightly" --notes-file "$notes"
   have=$(assets | cut -f 1)
-  for f in "$1"/*.lgx; do
+  for f in "$1"/*.lgx "$2"/*.png; do
     grep -qxF "$(basename "$f")" <<< "$have" || gh release upload "$TAG" "$f"
   done
   # The catalogue last: until here the old one still names files that exist.
