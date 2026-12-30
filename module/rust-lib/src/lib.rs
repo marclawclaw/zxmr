@@ -41,8 +41,8 @@ use zxmr_core::{
         Hash,
     },
     reserve_message, spend_message, AccountId, AttestationChoice, CollateralAsset, CollateralIndex, Deposit,
-    DepositTerms, Handover, HandoverId, Instruction, Market, MarketId, Program, Redemption, RequestId, Returned,
-    SpendOutputUse, Vault, VaultId,
+    DepositTerms, Handover, HandoverId, Instruction, Market, MarketId, OutputStatus, Program, ProvenUse, Redemption,
+    RequestId, Returned, SpendOutputUse, Vault, VaultId,
 };
 pub use zxmr_program_types::{attestation::AttestationHead, state_account, DryRun, Root};
 use zxmr_program_types::{
@@ -690,8 +690,32 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             None => self.wallet.tx_key(txid)?,
         };
         let message = spend_message(&domain, vault, &tx.hash);
-        let mut steps =
-            vec![Instruction::OpenJustification { vault, tx: evidence.tx.clone(), inclusion: evidence.inclusion }];
+        // What the program holds of it already: a justification that stopped half way goes on from
+        // there, and a transaction that spends none of the vault's registered outputs (the reserve
+        // holds other XMR too) claims its payments only, as the program asks.
+        let (pending, spends) = self.read(|p| {
+            let live = |k: &Hash| {
+                p.bridge.registered_output(k).is_some_and(|o| o.vault == vault && o.status == OutputStatus::Live)
+            };
+            // Every key image is read, so the records are fetched in one run.
+            let live = tx.key_images.iter().filter(|k| live(k)).count();
+            (p.bridge.pending_justification(vault, &tx.hash).cloned(), live > 0)
+        })?;
+        let mut steps = Vec::new();
+        // Opened on a block Monero has since dropped, it can never be settled: start over.
+        let dropped = pending.as_ref().is_some_and(|p| p.block != evidence.block_hash);
+        if dropped {
+            steps.push(Instruction::CancelJustification { vault, tx_hash: tx.hash });
+        }
+        let pending = pending.filter(|_| !dropped);
+        if pending.is_none() {
+            steps.push(Instruction::OpenJustification {
+                vault,
+                tx: evidence.tx.clone(),
+                inclusion: evidence.inclusion,
+            });
+        }
+        let proven = pending.map(|p| p.proven).unwrap_or_default();
         let mut change = Vec::new();
         let mut view: Option<Result<Hash>> = None;
         for index in 0..tx.outputs.len() as u32 {
@@ -701,6 +725,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
                 .map(|i| targets.swap_remove(i));
             let (output, used_for) = match paid {
                 Some((to, used_for)) => (prove_at(&tx, index, &key, &to, &message)?, used_for),
+                None if !spends => continue,
                 None => {
                     // With the view key: the transaction key cannot prove the
                     // change of a payment to a single subaddress.
@@ -712,7 +737,12 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
                     (output, SpendOutputUse::Change)
                 }
             };
-            steps.push(Instruction::ClaimSpendOutput { vault, tx: evidence.tx.clone(), output, used_for });
+            match proven.iter().find(|p| p.index == index) {
+                // Claimed already; its key image, once registered, is not registered again.
+                Some(p) if p.used_for != (ProvenUse::Change { key_image: None }) => change.retain(|i| *i != index),
+                Some(_) => {}
+                None => steps.push(Instruction::ClaimSpendOutput { vault, tx: evidence.tx.clone(), output, used_for }),
+            }
         }
         if let Some((_, used_for)) = targets.first() {
             return Err(format!("no output pays {used_for:?}"));
