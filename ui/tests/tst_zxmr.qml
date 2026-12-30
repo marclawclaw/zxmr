@@ -2229,6 +2229,24 @@ Item {
             }
         }
 
+        // Before setup the liquidated vaults are not asked for: the question could only fail, in red on
+        // Settings. With a program set they are.
+        function test_setup_does_not_ask_for_the_liquidated_vaults() {
+            function asks(f) {
+                const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+                const calls = []
+                view.client.calling.connect(m => { if (m === "use_view") calls.push(m) })
+                tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+                return calls
+            }
+            const f = top.loadFixture()
+            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
+            const before = asks(f)
+            const after = asks(top.loadFixture())
+            tryVerify(() => after.length > 0, 5000)
+            compare(before.length, 0)
+        }
+
         // No attestation configured: a plain empty state, never the spinner,
         // even while the rest of the bridge is being read.
         function test_relay_without_attestation() {
