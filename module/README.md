@@ -514,10 +514,10 @@ installable where the module is, and
   marclawclaw-modules catalogue, which has no `monero_wallet_backend`, so
   listing it would stop that core from loading this module;
 * the backend's fork needs `monero_wallet_core_module` at the fork's
-  `automation` branch (`0e0664f`, version 0.0.2, which adds the
-  `…Unlocked` calls), while this module and that catalogue are on `fa82d5b` (the app now pins `f40ff07`, 0.3.0)
+  `automation` branch (`b698d00`, version 0.0.2, which adds the
+  `…Unlocked` calls), while this module and that catalogue are on `24092d2` (the app now pins `b71cccf`, 0.3.0)
   (0.0.1). One core can load one of them. `metadata.json` asks the core for `>=0.0.1 <0.4.0`, so that CI (0.0.1, from
-  the catalogue) and the app (the engine `f40ff07`, 0.3.0, which only `monero_wallet_backend` may ask to build,
+  the catalogue) and the app (the engine `b71cccf`, 0.3.0, which only `monero_wallet_backend` may ask to build,
   commit or dispose a transaction, or to delete a wallet) both resolve; the app's run has one engine and one backend.
 
 With both published (the backend and core 0.0.2 in a catalogue, this module

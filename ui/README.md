@@ -246,7 +246,7 @@ above every page (Main.qml), and under the setup block's buttons.
 | `monero.wallet.review_send` | right after `prepare_send({ address: reserve, amount })` | `{ requestId, exactAmount }` (the deposit's amount: one transaction, the fee on top) | `{ requestId, txids }`: the payment's txid |
 | `monero.wallet.tx_key` | once sent, or Ask my Monero wallet for its key (a txid alone) | `{ txid, wallet? }` | `{ txKey }`, to `prove_deposit(deposit, txid, reserve, txKey, "")` |
 | `monero.wallet.receive_address` | Redeem's Choose in my Monero wallet | `{ label: "zXMR redemption", fresh: true }` | `{ address, network, … }`: filled in if `network` is the bridge's |
-| `monero.wallet.receive_address` | Open a vault's Select reserve account in Monero wallet | `{ label: "zXMR reserve", primary: true }` | `{ address, wallet, network, addressIndex: 0, … }`: the reserve is that wallet's main address, `wallet` the one to grant (`primary` is the wallet app's, on marclawclaw/logos-monero-wallet-ui `zxmr-intents-primary`, and `monero.wallet.automate` is `zxmr-intents-automate` at bc436ba, which the flake pins; an older app ignores it, and a subaddress, another network or no index is refused here: `reservePick`, `src/vault_logic.*`) |
+| `monero.wallet.receive_address` | Open a vault's Select reserve account in Monero wallet | `{ label: "zXMR reserve", primary: true }` | `{ address, wallet, network, addressIndex: 0, … }`: the reserve is that wallet's main address, `wallet` the one to grant (`primary` is the wallet app's, on marclawclaw/logos-monero-wallet-ui `zxmr-intents-primary`, and `monero.wallet.automate` is `zxmr-intents-automate` at 5e98b67, which the flake pins; an older app ignores it, and a subaddress, another network or no index is refused here: `reservePick`, `src/vault_logic.*`) |
 
 **Pay and prove a deposit** (Mint, a deposit awaiting payment) shows a
 row per step (unlock, prepare, review, key, prove), each done, now, yours
@@ -841,7 +841,7 @@ opens two wallet apps beside it:
   `zxmr_module`'s `lez_core`): `zxmr_module` signs through `lez_core`, which
   signs with the wallet that app opens;
 - the **Monero Wallet** app (marclawclaw/logos-monero-wallet-ui, branch
-  `zxmr-intents` at 2cfcdc0), which answers the backend's intents (pay a
+  `zxmr-intents` at 4c8d9fd), which answers the backend's intents (pay a
   deposit, Choose in my Monero wallet, a transaction key). It is built here
   from its source on this app's `monero_wallet_backend` (the fork's
   `automation` branch, 0.2.1), so the run has one backend and one wallet
