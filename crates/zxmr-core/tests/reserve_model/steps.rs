@@ -237,8 +237,8 @@ impl State<'_> {
                 out.push(Step::Mine(t));
             }
             let vault = menu.vaults[tx.vault];
-            for v in 0..2 {
-                if b.challenge(menu.vaults[v], &tx.sim.hash).is_some() {
+            for (v, id) in menu.vaults.iter().enumerate() {
+                if b.challenge(*id, &tx.sim.hash).is_some() {
                     out.push(Step::Slash(v, t));
                 }
             }
@@ -293,12 +293,12 @@ impl State<'_> {
         if s.exit {
             out.extend([Step::Leave(0), Step::AnnounceSettlement(0), Step::SettleExit(0), Step::LiquidateExited(0)]);
         }
-        for v in 0..2 {
+        for (v, id) in menu.vaults.iter().enumerate() {
             // Vault 1 does nothing but take handovers.
             if v == 0 || s.handovers > 0 {
                 out.push(Step::Close(v));
             }
-            let vault = b.vault(menu.vaults[v]).expect("vault");
+            let vault = b.vault(*id).expect("vault");
             if vault.liquidation().is_some() {
                 out.extend([Step::RedeemLiquidated(v, vault.issued), Step::Sweep(v)]);
                 // What is left may then be less than a handover under way.
