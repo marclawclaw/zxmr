@@ -159,8 +159,8 @@ fn counters(b: &Bridge, chain: &ModelChain) -> Result<(), String> {
         let open = chain.menu.txs.iter().filter_map(|t| b.challenge(*id, &t.sim.hash));
         let open = open.filter(|c| c.status == ChallengeStatus::Open).count();
         is("open_challenges", v.open_challenges.into(), open as u64)?;
-        // Once liquidated, holders burn `issued` whatever was being handed over.
-        if v.status == VaultStatus::Active && v.handing_over > v.issued {
+        // Or a handover paid already can no longer be justified.
+        if v.handing_over > v.issued {
             return Err(format!("counters: vault {i} hands over more than it issued"));
         }
         if v.is_finished() && (v.obligations() > 0 || v.to_be_received > 0) {

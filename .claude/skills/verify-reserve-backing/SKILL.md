@@ -59,11 +59,10 @@ Then decide which it is:
 
 Never make a failure go away by dropping a step, a transaction or a property. If you are not sure which case it is, treat it as a bug and ask.
 
-## Known findings
+## Known finding
 
-The check expects both of these, and fails when one disappears so that its exception gets removed.
+The check expects this one, and fails when it disappears so that its exception gets removed.
 
-* **A panic when a paid handover is justified late.** Vault 0 pays an accepted handover on Monero, but is liquidated before it justifies the payment; a price move is enough, no theft is needed. Holders then burn its zXMR with `redeem_liquidated`, which ignores `handing_over`. `justify_spend` or `settle_justification` now underflows at `v.issued -= plan.handed_amount` in `apply_spend`. The operator cannot show that it paid, so it loses the handover bond, and the accepting vault keeps the XMR without the obligation. When it is fixed, delete `State::known_panic`, `Scenario::known_panic` and their uses.
 * **Release after a reorganisation.** `docs/spec.md` (`ReportSpend`, Effects) documents it: change from an orphaned spend still counts in `held`, so `release_output` can let real XMR go unwatched. It takes a reorganisation deeper than `min_confirmations`. `known_gap_release_after_a_reorganisation` prints the steps. When it is fixed, delete that test and set `on_monero: true` in `reorganisations`.
 
 ## What a pass does not say
@@ -93,6 +92,6 @@ After changing the check itself, prove that it can still fail (about 5 minutes):
 .claude/skills/verify-reserve-backing/broken.py
 ```
 
-It breaks the bridge in 11 ways in a copy, and every line must say `caught`. Add a variant for each check you add to the bridge.
+It breaks the bridge in 12 ways in a copy, and every line must say `caught`. Add a variant for each check you add to the bridge.
 
 Move the commit above forward only when `check.sh` passes and you have confirmed that the table, the steps and the properties describe the code at the new commit.

@@ -1154,7 +1154,7 @@ The operator keeps the reserve's XMR: in effect it is bought out at a premium.
 Anyone. The vault is liquidated with `stake_pending` and not swept (`WrongStatus`, `VaultNotLiquidated`); no report is open; draws as above at current prices.
 
 #### `RedeemLiquidated { vault, amount }`
-Any holder of the vault's **market's** zXMR. `amount > 0` (`AmountTooSmall`), `amount ≤ vault.issued` (`ExceedsIssued`), no open report. The market's zXMR is fungible, so any holder may burn it against any liquidated vault with issued left.
+Any holder of the vault's **market's** zXMR. `amount > 0` (`AmountTooSmall`), `amount ≤ vault.issued - vault.handing_over` (`ExceedsIssued`), no open report. What is set aside for an accepted handover stays until the handover is justified as paid (the accepting vault then owes it) or cancelled, which anyone may do at once on a liquidated vault (`CancelHandover`). The market's zXMR is fungible, so any holder may burn it against any liquidated vault with issued left.
 Value flows: `amount` zXMR burned from the caller; `coll(amount)` of collateral and `stake(amount)` of the stake token from escrow to the caller; `issued -= amount`.
 
 #### `SweepLiquidated { vault }`
