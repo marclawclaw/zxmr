@@ -434,7 +434,7 @@ void ZxmrUiBackend::payRedemption(QString orderJson)
         return;
     }
     // Only the reserve wallet: another wallet's payment could not be told from a gift.
-    auto &b = modules().monero_wallet_backend;
+    auto &b = modules().phi_monero_wallet_backend;
     const QJsonObject status = parse(b.wallet_status());
     QJsonObject receive;
     if (zxmrvault::openProblem(status, status.value(QStringLiteral("wallet")).toString(), order.network).isEmpty())
@@ -460,7 +460,7 @@ void ZxmrUiBackend::payRedemption(QString orderJson)
                               error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"), error);
                 return;
             }
-            const QString problem = zxmrvault::openProblem(parse(modules().monero_wallet_backend.wallet_status()),
+            const QString problem = zxmrvault::openProblem(parse(modules().phi_monero_wallet_backend.wallet_status()),
                                                           m_payoutWallet, m_payout.network);
             if (!problem.isEmpty()) {
                 publishPayout(QStringLiteral("unlock"), QStringLiteral("failed"), problem);
@@ -473,14 +473,14 @@ void ZxmrUiBackend::payRedemption(QString orderJson)
 void ZxmrUiBackend::preparePayout()
 {
     publishPayout(QStringLiteral("prepare"), QStringLiteral("working"));
-    const QJsonObject r = parse(modules().monero_wallet_backend.prepare_send(compact(QJsonObject{
+    const QJsonObject r = parse(modules().phi_monero_wallet_backend.prepare_send(compact(QJsonObject{
         {QStringLiteral("address"), m_payout.address},
         {QStringLiteral("amount"), m_payout.amount},
     })));
     if (!r.value(QStringLiteral("ok")).toBool()) {
         const QString why = r.value(QStringLiteral("code")).toString() == QStringLiteral("waiting_for_tor")
                                 ? QStringLiteral("the wallet is moving to Tor: pay again in a moment")
-                                : errorOf(r, QStringLiteral("monero_wallet_backend did not answer"));
+                                : errorOf(r, QStringLiteral("phi_monero_wallet_backend did not answer"));
         publishPayout(QStringLiteral("prepare"), QStringLiteral("failed"), why);
         return;
     }
@@ -488,7 +488,7 @@ void ZxmrUiBackend::preparePayout()
     // Noted before the wallet can send: from here on, a restart must not offer to pay it again.
     const auto records = loadPayouts();
     if (!records.ok || !savePayouts(zxmrpayout::withAsked(records.all, m_payout))) {
-        modules().monero_wallet_backend.cancel_send(m_payoutRequest);
+        modules().phi_monero_wallet_backend.cancel_send(m_payoutRequest);
         publishPayout(QStringLiteral("prepare"), QStringLiteral("failed"),
                       QStringLiteral("zXMR could not note the payment on this computer, so it did not ask the wallet to send it"));
         return;
@@ -504,12 +504,12 @@ void ZxmrUiBackend::preparePayout()
 
 void ZxmrUiBackend::payoutReviewed(bool ok, const QJsonObject &data, const QString &error, bool again)
 {
-    QJsonObject status = ok ? QJsonObject{} : parse(modules().monero_wallet_backend.send_status(m_payoutRequest));
+    QJsonObject status = ok ? QJsonObject{} : parse(modules().phi_monero_wallet_backend.send_status(m_payoutRequest));
     if (!zxmrpayout::sameSend(status, m_payout, again)) status = {};
     auto outcome = zxmrpay::afterReview(ok, data.value(QStringLiteral("txids")), error, status);
     // A send the wallet would not cancel is on its way out.
     if (outcome.cancel
-        && !parse(modules().monero_wallet_backend.cancel_send(m_payoutRequest)).value(QStringLiteral("ok")).toBool())
+        && !parse(modules().phi_monero_wallet_backend.cancel_send(m_payoutRequest)).value(QStringLiteral("ok")).toBool())
         outcome = {zxmrpay::ReviewOutcome::Uncertain, {}, QStringLiteral("the wallet did not cancel the send"), false};
     // A record that cannot be read is left alone: writing over it would forget the other payments.
     const auto records = loadPayouts();
