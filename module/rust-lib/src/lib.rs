@@ -129,6 +129,58 @@ pub trait Chain {
     }
 }
 
+/// How many times a transaction is built and sent while the attestation's
+/// root keeps changing under it.
+const ATTESTATION_ATTEMPTS: u32 = 3;
+
+/// What the person is told while a transaction is built again.
+const ATTESTATION_MOVED: &str = "The attestation moved on; trying again with its new state";
+
+/// A transaction that runs an instruction, and what it was built from.
+struct Execution {
+    actors: Vec<(AccountId, AccountId, bool)>,
+    message: Message,
+    /// The attestation it read, if it read one, and the root bytes it claims.
+    claimed: Option<(AccountId, Vec<u8>)>,
+    /// What the instruction returns.
+    value: Returned,
+}
+
+/// Whether `error` is the wallet refusing a transaction because its
+/// simulation reverted: nothing was sent and nothing was paid.
+fn simulation_refused(error: &str) -> bool {
+    error.starts_with("Refused by LEZ, nothing was sent")
+        && error
+            .split("wallet FFI error ")
+            .skip(1)
+            .any(|rest| rest.split(|c: char| !c.is_ascii_digit()).next() == Some("26"))
+}
+
+/// Build a transaction and send it. The attestation program accepts only the
+/// exact root a transaction claims, and every header pushed changes it, so one
+/// the wallet's simulation refused is built again from fresh reads if `moved`
+/// finds another root than it claims, [`ATTESTATION_ATTEMPTS`] times in all.
+/// Any other refusal is returned as it is.
+fn resend_while_attestation_moves<B, T>(
+    mut build: impl FnMut() -> Result<B>,
+    mut send: impl FnMut(&B) -> Result<T>,
+    mut moved: impl FnMut(&B) -> bool,
+    mut again: impl FnMut(),
+) -> Result<(B, T)> {
+    let mut attempt = 1;
+    loop {
+        let built = build()?;
+        match send(&built) {
+            Ok(sent) => return Ok((built, sent)),
+            Err(e) if attempt < ATTESTATION_ATTEMPTS && simulation_refused(&e) && moved(&built) => {
+                again();
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// LEZ, through the `lez_core` module.
 pub trait Lez {
     /// Send a public transaction: `message` delivered to the actor at
@@ -175,6 +227,9 @@ pub trait Lez {
     fn persist(&self) -> Result<()> {
         Ok(())
     }
+    /// A send that was refused is about to be built again: say `why` to
+    /// whoever waits. A client nobody waits on says nothing.
+    fn trying_again(&self, _why: &str) {}
     /// Deploy `binary` (a RISC Zero program binary) as an immutable program
     /// at `header`, its segments at `segments` (accounts made with
     /// [`Lez::new_account`]), `payer` (hex) paying: the whole upload, one
@@ -696,9 +751,21 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// [`submit`](Self::submit), as the role `role` names when the instruction may be sent as it
     /// ([`roles::roles_of`]: only a settlement may), else as its own.
     pub fn submit_as(&self, instruction: &Instruction, role: Option<roles::Role>) -> Result<Returned> {
-        let c = &self.config;
-        let program = c.program()?;
+        let program = self.config.program()?;
         let caller = self.caller_as(instruction, role)?;
+        let (execution, _) = resend_while_attestation_moves(
+            || self.execution(&program, caller, instruction),
+            |x| self.send(x.actors.clone(), &x.message),
+            |x| self.attestation_moved(x),
+            || self.lez.trying_again(ATTESTATION_MOVED),
+        )?;
+        Ok(execution.value)
+    }
+
+    /// The transaction that runs `instruction` as `caller`, built from what
+    /// LEZ holds now.
+    fn execution(&self, program: &AccountId, caller: AccountId, instruction: &Instruction) -> Result<Execution> {
+        let program = *program;
         let now = self.lez.now_ms()?;
         let root = self.root()?;
         // Which attestation the instruction may read, then its state.
@@ -724,6 +791,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             actors.extend(read.claims.iter().map(|cl| (record_account(&consulted, &cl.key), consulted, false)));
         }
         actors.extend(plan.actors().into_iter().map(|d| (d.actor.account, d.actor.program, d.signer)));
+        let claimed = run.consulted.zip(run.attestation.as_ref().map(|read| read.root.clone()));
         let message = Message::Execute {
             caller,
             now,
@@ -731,8 +799,15 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             claims: run.claims,
             attestation: run.attestation,
         };
-        self.send(actors, &message)?;
-        Ok(out.value)
+        Ok(Execution { actors, message, claimed, value: out.value })
+    }
+
+    /// Whether the attestation's root is no longer the one `execution` claims.
+    /// One that cannot be read again counts as unchanged.
+    fn attestation_moved(&self, execution: &Execution) -> bool {
+        execution.claimed.as_ref().is_some_and(|(attestation, claimed)| {
+            self.attestation_head(attestation).is_ok_and(|head| borsh::to_vec(&head).is_ok_and(|now| now != *claimed))
+        })
     }
 
     /// The account `instruction` is sent as: that of the role it belongs to
@@ -1400,6 +1475,51 @@ mod tests {
         assert_eq!(instruction_from_json(&viewed.to_string(), Network::Mainnet).unwrap(), native);
         let json = r#"{"op":"propose","market":1,"change":{"ListCollateral":{"token":"native","feed":"0202020202020202020202020202020202020202020202020202020202020202","feed_program":"0303030303030303030303030303030303030303030303030303030303030303","secure_ratio_bps":15000,"liquidation_ratio_bps":12000,"min_collateral":"0"}}}"#;
         assert_eq!(instruction_from_json(json, Network::Mainnet).unwrap(), native);
+    }
+
+    /// Sends a transaction that fails with each of `errors` in turn, then
+    /// succeeds: what came of it, how often it was built and how often the
+    /// person was told it is being tried again.
+    fn resend(errors: &[&str], moved: bool) -> (Result<u32>, u32, u32) {
+        let (mut built, mut told) = (0, 0);
+        let mut errors = errors.iter();
+        let sent = resend_while_attestation_moves(
+            || {
+                built += 1;
+                Ok(built)
+            },
+            |_| errors.next().map_or(Ok(()), |e| Err((*e).to_owned())),
+            |_| moved,
+            || told += 1,
+        );
+        (sent.map(|(from, ())| from), built, told)
+    }
+
+    const REVERTED: &str = "Refused by LEZ, nothing was sent: send_generic_public_transaction: wallet FFI error 26";
+
+    #[test]
+    fn a_refused_send_is_built_again_only_while_the_attestation_moves() {
+        assert_eq!(resend(&[], true), (Ok(1), 1, 0));
+        // The root changed under it: built again, and what is sent is the new build.
+        assert_eq!(resend(&[REVERTED], true), (Ok(2), 2, 1));
+        assert_eq!(resend(&[REVERTED, REVERTED], true), (Ok(3), 3, 2));
+        // The same root: a real refusal.
+        assert_eq!(resend(&[REVERTED], false), (Err(REVERTED.to_owned()), 1, 0));
+        // Three tries in all.
+        assert_eq!(resend(&[REVERTED, REVERTED, REVERTED], true), (Err(REVERTED.to_owned()), 3, 2));
+    }
+
+    #[test]
+    fn a_send_that_may_have_gone_out_is_never_sent_again() {
+        for e in [
+            "Refused by LEZ, nothing was sent: send_generic_public_transaction: wallet FFI error 260",
+            "Refused by LEZ, nothing was sent: send_generic_public_transaction: wallet FFI error 7",
+            "lez_core: no answer within 180 s (send)",
+            "Sent, but not included in a LEZ block in time (transaction ab). wallet FFI error 26",
+            "Failed: included in LEZ block 4, but the program refused it there (ab): wallet FFI error 26",
+        ] {
+            assert_eq!(resend(&[e], true), (Err(e.to_owned()), 1, 0), "{e}");
+        }
     }
 
     #[test]

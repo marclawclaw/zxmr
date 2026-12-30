@@ -200,6 +200,10 @@ impl<L: Lez> Lez for Guarded<L> {
         self.inner.persist()
     }
 
+    fn trying_again(&self, why: &str) {
+        self.progress.say(why);
+    }
+
     fn upload(&self, header: &str, segments: &[String], binary: &[u8], payer: &str) -> Result<()> {
         self.inner.upload(header, segments, binary, payer)
     }
