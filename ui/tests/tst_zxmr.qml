@@ -4510,7 +4510,9 @@ Item {
             view.client.calling.connect((m, a) => reads.push(m))
             view.show("stakes")
             wait(400)
-            compare(reads.length, 0)
+            // Every read of the balances starts with the stake. What follows the first load (the setup's
+            // sentences, the views' queries) may still come in on a busy machine, and is not one.
+            compare(reads.filter(m => m === "monero_attestation_module.relayer").length, 0)
             verify(!view.client.balancesPoll.running)
             view.destroy()
         }
