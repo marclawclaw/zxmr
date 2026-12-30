@@ -1,0 +1,96 @@
+name: Nightly
+
+# zXMR's modules for Linux (x86_64, aarch64) as a catalogue Basecamp installs
+# from, on the rolling `nightly` prerelease: tools/nightly.sh. A night with no
+# new commit publishes nothing. A pull request that changes how the nightly is
+# built builds it all and publishes nothing.
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nightly.yml
+      - tools/nightly.sh
+      - ui/flake.nix
+      - ui/flake.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+
+env:
+  GH_REPO: ${{ github.repository }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      date: ${{ steps.check.outputs.date }}
+    steps:
+      - id: check
+        run: |
+          echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          last=$(gh api "repos/$GH_REPO/git/matching-refs/tags/nightly" --jq '.[] | select(.ref == "refs/tags/nightly") | .object.sha')
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then
+            echo "::notice::the nightly is already $GITHUB_SHA"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    strategy:
+      matrix:
+        include:
+          - { platform: linux-amd64, runner: ubuntu-latest }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      # Nix, reading Logos's binary caches.
+      - uses: logos-co/setup-nix-cache-action@781f072122f4df6af0e33a7d355ebd20283e019e # v1.2.0
+      - run: tools/nightly.sh stamp ${{ needs.check.outputs.date }} ${{ github.run_number }}
+      - run: nix build ./ui#nightly -L -o out && mkdir packages && cp out/*.lgx packages/ && ls -l packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-${{ matrix.platform }}
+          path: packages/
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: logos-co/logos-modules-release-tool
+          ref: 565d5b3b99ace628784ac7ffc159840a08d7ede5
+          path: release-tool
+      - uses: logos-co/setup-nix-cache-action@781f072122f4df6af0e33a7d355ebd20283e019e # v1.2.0
+      - name: lgx
+        run: |
+          nix build github:logos-co/logos-package/4bdd9041ebfbd06c2b22134afdcd27fce8a43f3c#lgx -o "$RUNNER_TEMP/lgx"
+          echo "$RUNNER_TEMP/lgx/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nightly-*
+          path: built
+      - run: tools/nightly.sh merge built packages
+      - run: tools/nightly.sh index packages catalogue
+        env:
+          INDEX_PY: release-tool/index.py
+      - if: github.event_name != 'pull_request'
+        run: tools/nightly.sh publish packages catalogue "$GITHUB_SHA"

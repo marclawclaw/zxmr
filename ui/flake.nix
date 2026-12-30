@@ -142,7 +142,25 @@
             inherit (inputs) phi_monero_wallet_backend monero_node_module logos-intents-module;
             phi_monero_wallet_core_module = inputs.phi_monero_wallet_backend.inputs.phi_monero_wallet_core_module;
           };
-        }).packages.${system}.install;
+        }).packages.${system};
+
+      # `nightly`: the portable package (.lgx) of every module zXMR needs that Logos's own catalogue does
+      # not have, at the revisions this flake pins, for the nightly catalogue (.github/workflows/nightly.yml).
+      # monero_node_module, tor_module and lez_core come from Logos's catalogue: Basecamp refuses anyone
+      # else's build of them.
+      nightly = system:
+        logos-module-builder.inputs.nixpkgs.legacyPackages.${system}.runCommand "zxmr-nightly-lgx" { } ''
+          mkdir -p $out
+          ${lib.concatMapStrings (p: "cp ${p.lgx-portable}/*.lgx $out/\n") [
+            module.packages.${system}
+            inputs.zxmr_module.packages.${system}
+            inputs.monero_attestation_module.packages.${system}
+            inputs.phi_monero_wallet_backend.packages.${system}
+            inputs.phi_monero_wallet_backend.inputs.phi_monero_wallet_core_module.packages.${system}
+            (moneroWalletUi system)
+            phi_lez_wallet_ui.packages.${system}
+          ]}
+        '';
 
       # `nix run`: Basecamp with zXMR, as the builder runs it, and the LEZ
       # and Monero wallet apps next to it (Basecamp's `--module`, repeatable).
@@ -153,7 +171,7 @@
           program = "${pkgs.writeShellScript "zxmr-basecamp" ''
             exec ${module.apps.${system}.default.program} \
               --module ${phi_lez_wallet_ui.packages.${system}.install} \
-              --module ${moneroWalletUi system} "$@"
+              --module ${(moneroWalletUi system).install} "$@"
           ''}";
         };
     in
@@ -162,7 +180,7 @@
         (system: apps: apps // lib.optionalAttrs (lib.hasSuffix "-linux" system) { default = run system; })
         module.apps;
       packages = lib.mapAttrs
-        (system: pkgs: pkgs // lib.optionalAttrs (lib.hasSuffix "-linux" system) { screenshots = view system; })
+        (system: pkgs: pkgs // lib.optionalAttrs (lib.hasSuffix "-linux" system) { screenshots = view system; nightly = nightly system; })
         module.packages;
       checks = lib.mapAttrs
         (system: checks: checks // lib.optionalAttrs (linux ? ${system}) { view = view system; })
