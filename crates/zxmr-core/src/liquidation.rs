@@ -342,7 +342,10 @@ impl Bridge {
     /// for its pro-rata collateral and stake.
     ///
     /// A market's zXMR is fungible, so any holder may do this, up to what the
-    /// vault issued. Returns the collateral paid; the share of the stake, in
+    /// vault issued, less what is set aside for accepted handovers: such a
+    /// handover may be paid already, and once that is justified the accepting
+    /// vault owes it. Anyone may cancel one at once
+    /// ([`Bridge::cancel_handover`]), which frees what it set aside. Returns the collateral paid; the share of the stake, in
     /// the stake's token, is paid beside it.
     pub fn redeem_liquidated(
         &mut self,
@@ -355,7 +358,7 @@ impl Bridge {
         if amount == 0 {
             return Err(Error::AmountTooSmall);
         }
-        if amount > v.issued {
+        if amount > v.issued - v.handing_over {
             return Err(Error::ExceedsIssued);
         }
         self.check_payouts(v, ctx.now)?;
