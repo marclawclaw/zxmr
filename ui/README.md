@@ -729,11 +729,11 @@ column or the line out, or says one plain line; the fixture
 6. **History.** Fees earned over time and past duties need events or an
    indexer.
 7. **The wallet's side, packaged.** The backend module depends on
-   marclawclaw's `phi_monero_wallet_backend` fork (branch `automation`), in no
-   catalogue yet, and the intents need the Monero wallet app from
-   marclawclaw's `zxmr-intents` branch, installed beside this app (`nix run
-   ./ui` opens it). Without them, pay from any wallet and prove it with the
-   txid and its key.
+   `phi_monero_wallet_backend` and the intents need the φ Monero Wallet app,
+   both [our forks](../README.md#why-we-use-forks). Logos's catalogue has
+   neither: they come from the [nightly's catalogue](#install-the-nightly-without-building),
+   and `nix run ./ui` opens the wallet app beside this one. Without the wallet
+   app, pay from any wallet and prove it with the txid and its key.
 8. **Adding the token to a LEZ wallet.** No intent for it: Copy all as JSON
    instead.
 9. **Operator actions** (deposit terms, collateral, closing, leaving) exist
@@ -879,7 +879,8 @@ opens two wallet apps beside it:
 φ in front of a name marks our apps. A fork also has its own package ID
 (`phi_…`): published Basecamp builds refuse a package that takes the name of
 one in the Logos catalogue unless Logos signed it, and with its own ID the fork
-sits beside the original.
+sits beside the original. [Why we use forks](../README.md#why-we-use-forks) says
+what each one adds and when we can drop it.
 
 A local nix build needs a working host store.
 
