@@ -26,6 +26,8 @@ Page {
     // Shown once it is unlocked, without being asked: this page has no account to select, so no setup block.
     readonly property bool watching: visible && locked
     onWatchingChanged: client.watchLezWallet(page, watching)
+    Component.onDestruction: client.watchLezWallet(page, false)
+    readonly property string openError: client.openLez && client.openLez.state === "failed" ? client.openLez.error : ""
     // The feeds are read after the records: shown before, it would say that no token has a price.
     readonly property bool pricesToCome: client.loading && client.oracle === null && client.oracleError === ""
     readonly property bool empty: client.setup !== "" || pricesToCome || answer === null || answer.empty !== ""
@@ -48,7 +50,7 @@ Page {
         readonly property bool failed: page.answer === null && query.error !== "" && page.client.setup === ""
         kind: reading ? LogosStateView.Loading : failed ? LogosStateView.Error : LogosStateView.Empty
         title: page.locked ? qsTr("Unlock your LEZ wallet") : reading ? qsTr("Reading the bridge") : failed ? qsTr("The overview could not be read") : qsTr("Nothing to show yet")
-        message: page.locked ? qsTr("Unlock it in the LEZ App: LEZ is read through it. No account is needed.") : reading ? "" : page.answer && page.client.setup === "" ? page.answer.empty : failed ? query.error : ""
+        message: page.locked ? qsTr("Unlock it in the LEZ App: LEZ is read through it. No account is needed.") + (page.openError !== "" ? "\n" + page.openError : "") : reading ? "" : page.answer && page.client.setup === "" ? page.answer.empty : failed ? query.error : ""
         rightActions: [
             LogosButton {
                 objectName: "overviewOpenLez"

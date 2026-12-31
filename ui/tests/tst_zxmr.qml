@@ -2330,6 +2330,20 @@ Item {
             verify(!findChild(view, "supplyCard").visible)
         }
 
+        // Basecamp did not open the LEZ App: the page says so. Closed while it watches, it stops the watch.
+        function test_overview_locked_says_a_refusal_and_stops_its_watch() {
+            const { view, calls } = locked()
+            view.show("overview")
+            const state = findChild(view, "overviewEmpty")
+            tryVerify(() => state.visible, 2000)
+            view.client.backend.openLezJson = JSON.stringify({ state: "failed", error: "Basecamp did not answer in time." })
+            tryVerify(() => state.message.indexOf("Basecamp did not answer in time.") > 0, 1000)
+            const watch = () => calls.filter(c => c.m === "zxmr_ui.watchLezWallet").pop().a[0]
+            compare(watch(), true)
+            view.destroy()
+            tryVerify(() => watch() === false, 1000)
+        }
+
         // Overview needs no account: that a role's read wants one is said on the role's pages, not here.
         function test_overview_asks_for_no_account() {
             const f = top.loadFixture()

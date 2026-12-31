@@ -457,6 +457,7 @@ QtObject {
             const calls = held
             client.held = []
             for (const c of calls) relay(c)
+            if (lezWatchers.length > 0) backend.watchLezWallet(true)
         } else {
             const calls = held
             client.held = []

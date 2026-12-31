@@ -654,7 +654,7 @@ shell's `basecamp.apps.launch` intent (`{ "app": "phi_lez_wallet_ui" }`; declare
 `uses`, raised by the backend like the Monero wallet's intents: `openLezWallet`, `src/open_logic.*`,
 answer in `openLezJson`). Basecamp answers `ok` whether or not the app exists (by design, so an app
 cannot probe what is installed), so a refusal (`not_deployed`, `unavailable`, `timeout`) is the only
-failure the block can say: "…Open LEZ App in the sidebar." While the unlock step shows, the backend reads
+failure the block can say: "…Open LEZ App in the sidebar." While the unlock step (or a locked Overview) shows, the backend reads
 `lez_core.list_accounts` every 3 s (`watchLezWallet`, `lezWalletOpen`: an empty list is a locked wallet),
 and the client reads LEZ again by itself once the wallet is unlocked; *Check again* is the fallback. The
 bridge's card is above every page, which show their empty states; the attestation's is on Relay · Headers
