@@ -2456,6 +2456,50 @@ Item {
             }
         }
 
+        // Before setup the liquidated vaults are not asked for: the question could only fail, in red on
+        // Settings. With a program set they are.
+        function test_setup_does_not_ask_for_the_liquidated_vaults() {
+            function asks(f) {
+                const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+                const calls = []
+                view.client.calling.connect(m => { if (m === "use_view") calls.push(m) })
+                tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+                return calls
+            }
+            const f = top.loadFixture()
+            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
+            const before = asks(f)
+            const after = asks(top.loadFixture())
+            tryVerify(() => after.length > 0, 5000)
+            compare(before.length, 0)
+        }
+
+        // Before setup a read that failed (the default Monero node, which nobody runs yet) is not a red
+        // line above Settings: the node's own card says it. An error of the settings themselves still shows.
+        function test_setup_shows_no_failed_read() {
+            const f = top.loadFixture()
+            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
+            const failed = JSON.stringify({ state: "failed", text: "Could not read your Monero node: http: error sending request" })
+            const view = loaded(f)
+            view.client.backend.readingJson = failed
+            compare(view.client.readingState, "failed")
+            verify(!findChild(view, "readingLine").visible)
+            verify(!findChild(view, "errorNotice").visible)
+            view.client.error = "zxmr_module.get_config did not answer (timeout)"
+            verify(findChild(view, "errorNotice").visible)
+        }
+
+        // Settings writes the attestation's settings: before setup too, it says when they were not read.
+        function test_setup_says_when_the_attestations_settings_are_not_read() {
+            const f = top.loadFixture()
+            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
+            f.modules.monero_attestation_module.get_config = { error: "monero_attestation_module did not answer" }
+            const view = loaded(f)
+            const notice = findChild(view, "errorNotice")
+            tryVerify(() => notice.visible, 2000)
+            compare(notice.message, "Could not read the attestation's settings: monero_attestation_module did not answer")
+        }
+
         // No attestation configured: a plain empty state, never the spinner,
         // even while the rest of the bridge is being read.
         function test_relay_without_attestation() {

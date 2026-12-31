@@ -1319,6 +1319,124 @@ MSRV builds, the module's tests (regtest included), the `logosctl` run (with
 `monero_attestation_module` built from the revision `module/flake.lock` pins)
 and the app's tests and screenshots.
 
+## Why we use forks
+
+zXMR needs Monero wallet calls that the official Logos modules do not have.
+We asked for most of them upstream, and use our own forks until they arrive.
+The official modules cannot replace the forks today: an operator could not
+open a vault, register a deposit or prove a redemption.
+
+Published Basecamp builds
+[refuse a package that takes a name from Logos's catalogue](https://github.com/logos-co/logos-basecamp/pull/643)
+unless Logos signed it. So each fork that Basecamp installs has its own
+package ID (`phi_…`) and a φ in its display name, and sits beside the
+official app.
+
+[`ui/flake.nix`](ui/flake.nix) and [`module/flake.nix`](module/flake.nix) pin
+the exact commits, except `logos-monero-nix`'s, which the wallet core pins. The links below go to the branches that hold them, because
+most of the forks' default branches do not have all of these changes.
+
+### Monero wallet core: `phi_monero_wallet_core_module`
+
+[Our branch](https://github.com/marclawclaw/logos-monero-wallet-core-module/tree/automation)
+of [logos-monero-wallet-core-module](https://github.com/logos-co/logos-monero-wallet-core-module).
+
+* **What we added.** Calls for the transaction key, the received outputs, the
+  signed key images and a signature by the reserve's spend key. The wallet
+  backend can make them without the password, for automation. A regtest
+  wallet can sync, which our tests and local demo need.
+* **Without it.** Operators are blocked. Nothing signs the proof that the
+  operator owns the reserve, so no vault opens. Nothing gives the signed key
+  images that register a deposit or prove a redemption's change. An operator
+  could pay a redemption and still lose collateral, because it could not
+  prove the payment.
+* **Upstream.** [#25](https://github.com/logos-co/logos-monero-wallet-core-module/issues/25)
+  asks for the keys, outputs and key images. The signature is only described in
+  a comment there, not requested. [#26](https://github.com/logos-co/logos-monero-wallet-core-module/issues/26)
+  asks for regtest.
+* **We can drop it when** upstream has all four calls, regtest sync, and a way
+  for an operator's node to use the calls without the wallet password.
+
+### Monero libraries: `logos-monero-nix`
+
+[Our fork](https://github.com/marclawclaw/logos-monero-nix) of
+[logos-monero-nix](https://github.com/logos-co/logos-monero-nix), the library
+that our wallet core is built on. It is not a Basecamp package.
+
+* **What we added.** Two functions: one exports signed key images
+  unencrypted, the other lets a regtest wallet sync.
+* **Without it.** The wallet core cannot give signed key images, so operators
+  are blocked as above.
+* **Upstream.** [#5](https://github.com/logos-co/logos-monero-nix/issues/5)
+  (key images) and [#4](https://github.com/logos-co/logos-monero-nix/issues/4)
+  (regtest).
+* **We can drop it when** upstream has both functions.
+
+### Monero wallet backend: `phi_monero_wallet_backend`
+
+[Our branch](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation)
+of [logos-monero-wallet-backend](https://github.com/logos-co/logos-monero-wallet-backend).
+
+* **What we added.** Automation: the owner of a wallet lets a named module
+  make the calls above on that wallet, and read its secret view key, without
+  the password. The grant lasts until it ends or is revoked, but a module can
+  keep a view key it has read. Automation is for test networks only, because
+  the wallet is hot meanwhile. A grant can also allow payouts, which zXMR does
+  not ask for. The fork also has a call that gives the wallet app one
+  transaction's key.
+* **Without it.** The app cannot open a vault or do an operator's duties,
+  because it never asks for the Monero wallet password. The wallet app cannot
+  share a deposit's transaction key.
+* **Upstream.** [Wallet app #26](https://github.com/logos-co/logos-monero-wallet-ui/issues/26)
+  covers the transaction key. We have not opened an issue for automation.
+* **We can drop it when** upstream has the transaction key call, and either
+  automation or a way for the operator to approve each proof.
+
+### Monero wallet app: `phi_monero_wallet_ui`
+
+[Our branch](https://github.com/marclawclaw/logos-monero-wallet-ui/tree/zxmr-intents-automate)
+of [logos-monero-wallet-ui](https://github.com/logos-co/logos-monero-wallet-ui).
+
+* **What we added.** Requests that zXMR can make and the person approves in
+  the wallet: share a transaction key, choose an address, and let a module
+  use a wallet. A payment under review can also be required to be one
+  transaction of an exact amount.
+* **Without it.** Operators cannot grant automation. Users can still mint and
+  redeem, with more manual steps. To mint, they pay from a wallet that shows
+  the transaction key, such as Monero's own GUI, and paste the transaction ID
+  and key. Nothing checks that the deposit goes out as one exact payment. To
+  redeem, they paste their Monero address.
+* **Upstream.** [#26](https://github.com/logos-co/logos-monero-wallet-ui/issues/26)
+  asks for the address, the transaction key and the exact amount. We have not
+  opened an issue for automation.
+* **We can drop it when** upstream has those three, and the backend fork can
+  go too.
+
+### LEZ App: `phi_lez_wallet_ui`
+
+[Our branch](https://github.com/marclawclaw/logos-execution-zone-wallet-ui/tree/zxmr-accounts-select)
+of [logos-execution-zone-wallet-ui](https://github.com/logos-blockchain/logos-execution-zone-wallet-ui).
+
+* **What we added.** `lez.accounts.select`, drafted in
+  [LIP 601](https://github.com/logos-co/logos-lips/pull/601): the person
+  chooses in the LEZ App which account zXMR acts as.
+* **Without it.** Very little changes. zXMR shows its own list of the
+  wallet's accounts instead. The button that opens the LEZ App looks for
+  `phi_lez_wallet_ui`, so it would need the official name.
+* **Upstream.** We have not opened an issue yet.
+* **We can drop it when** the official LEZ App answers `lez.accounts.select`,
+  or sooner if we accept zXMR's own list.
+
+### What the forks cost
+
+Logos's Monero node module accepts some calls only from the official wallet,
+by name. With our forks, you cannot change **Use Tor for**, or whether
+payments go out through your own node or a public one (**Sending payments**).
+The node module is also not told when a wallet is open, so it does not lock
+its settings then. Our backend still refuses changes made through it.
+[Node module #20](https://github.com/logos-co/logos-monero-node-module/issues/20)
+asks for a way to admit other wallets.
+
 ## Related repositories
 
 * [logos-monero-attestation](https://github.com/marclawclaw/logos-monero-attestation):
@@ -1338,7 +1456,7 @@ and the app's tests and screenshots.
 * [marclawclaw/logos-monero-wallet-core-module](https://github.com/marclawclaw/logos-monero-wallet-core-module):
   the fork of the Monero wallet module with the calls the bridge needs
   (transaction keys, received outputs, signed key images, the reserve's
-  signature).
+  signature). [Why we use forks](#why-we-use-forks) covers it and the others.
 * [lez-xmr-swap-poc](https://github.com/marclawclaw/lez-xmr-swap-poc): an
   atomic swap demo between LEZ and XMR.
 * marclawclaw's module catalogue,

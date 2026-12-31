@@ -59,11 +59,11 @@ Page {
     }
 
     // The liquidated vaults a holder may redeem from, with when payouts start (use_view, exits.rs): the
-    // module's words. null until read.
+    // module's words. null until read. Not asked before setup: without a program there is nothing to read.
     OperateQuery {
         id: use
         client: page.client
-        request: ({ method: "use_view", args: [{}] })
+        request: page.client.configured ? { method: "use_view", args: [{}] } : null
     }
     readonly property var liquidations: use.result && use.result.liquidations
         ? Object.keys(use.result.liquidations).map(k => use.result.liquidations[k]).filter(l => !page.market || Z.num(l.market) === Z.num(page.market.id)) : []
