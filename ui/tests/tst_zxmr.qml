@@ -2249,7 +2249,7 @@ Item {
             for (const key in tiles)
                 compare(findChild(view, "tile_" + key).value, tiles[key], key)
             verify(!findChild(view, "overviewEmpty").visible)
-            compare(findChild(view, "supplyNote").text, "In the order they were requested, oldest first. LEZ keeps no date for a mint or a burn.")
+            compare(findChild(view, "supplyNote").text, "In the order they were requested, oldest first: LEZ keeps no date for a mint or a burn. So only the latest totals are exact.")
             compare(findChild(view, "chartEnd_minted").text, "1,462 zXMR")
             // The vault under its liquidation ratio says so in words, not only in red.
             compare(findChild(findChild(view, "vaultBar19"), "vaultRatio").text, "112% · below its 120% liquidation ratio")
@@ -2280,7 +2280,7 @@ Item {
             const plot = findChild(chart, "chartPlot")
             mouseMove(plot, plot.width - 2, 20)
             tryVerify(() => tip.visible, 1000)
-            compare(findChild(tip, "chartTipText").text, "55 zXMR burned against liquidated vaults, at times LEZ keeps no record of")
+            compare(findChild(tip, "chartTipText").text, "55 zXMR burned against liquidated or settled vaults, at times LEZ keeps no record of")
             mouseMove(plot, plot.xOf(14) + 1, 20)
             compare(findChild(tip, "chartTipText").text, "Deposit 30 minted 58 zXMR")
             verify(tip.x >= 0 && tip.x + tip.width <= chart.width)
@@ -2295,6 +2295,49 @@ Item {
             verify(!findChild(rows, "vaultBar48"))
             findChild(view, "vaultRowsAll").activated("")
             tryVerify(() => findChild(rows, "vaultBar48") !== null, 1000)
+        }
+
+        // LEZ is read through its wallet: locked, the page says so, on opening and in place of what it showed.
+        function test_overview_wallet_locked() {
+            const { view } = locked()
+            view.show("overview")
+            const state = findChild(view, "overviewEmpty")
+            tryCompare(state, "title", "Unlock your LEZ wallet", 2000)
+            verify(state.visible)
+            verify(!findChild(view, "overviewTiles").visible)
+            view.client.fixture.calls.state = top.loadFixture().calls.state
+            view.client.refresh()
+            tryVerify(() => findChild(view, "overviewTiles").visible, 5000)
+            verify(!state.visible)
+            compare(findChild(view, "tile_collateral").value, "2,034.33 XMR")
+            view.client.fixture.calls.state = { error: lockedError }
+            view.client.refresh()
+            tryVerify(() => state.visible && state.title === "Unlock your LEZ wallet", 5000)
+            verify(!findChild(view, "overviewTiles").visible)
+            verify(!findChild(view, "supplyCard").visible)
+        }
+
+        // Feeds that could not be read are not feeds with no price: the page says which it is.
+        function test_overview_feeds_unread() {
+            const f = top.loadFixture()
+            f.calls.oracle_status = { error: "the feeds did not answer" }
+            const view = loaded(f)
+            view.show("overview")
+            const notice = findChild(view, "overviewPrices")
+            tryVerify(() => notice.visible, 2000)
+            verify(notice.message.indexOf("the feeds did not answer") >= 0)
+            compare(findChild(view, "tile_minted").value, "1,462 zXMR")
+        }
+
+        // The module's own error is shown, and is no empty bridge.
+        function test_overview_unreadable() {
+            const f = top.loadFixture()
+            delete f.curateCalls.overview
+            const view = loaded(f)
+            view.show("overview")
+            const state = findChild(view, "overviewEmpty")
+            tryCompare(state, "title", "The overview could not be read", 2000)
+            compare(state.message, "Fixture mode: zxmr_module.overview is not called.")
         }
 
         // A bridge with nothing in it says so, and draws no card.

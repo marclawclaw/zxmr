@@ -6,7 +6,9 @@
 //! What was minted is the sum of the minted deposits' credits, what circulates the sum of what the vaults
 //! issued (a handover moves it from one vault to another, so the sum holds). What was burned is the rest: a
 //! redemption burns its amount when it is requested, whatever becomes of it, and what no redemption burned
-//! was burned against a liquidated vault (`RedeemLiquidated`), which leaves no record.
+//! was burned against a liquidated vault (`RedeemLiquidated`), which leaves no record. The records are read one
+//! by one while the chain moves, so a mint and its vault may disagree for one read: only a liquidated vault
+//! makes the difference a burn.
 //!
 //! **Time.** Every request takes its id from one counter, so the ids order them, but LEZ keeps no date for a
 //! mint, a burn, or a vault's opening or closing. Nothing here makes one up: the history is in the order of
@@ -58,7 +60,7 @@ pub fn view(records: &Records, env: &Env) -> Value {
     let reserves: u128 = operating.iter().map(|v| u128::from(v.held)).sum();
     let burned_by = match total.liquidated() {
         0 => counted(total.redemptions, "redemption", "redemptions"),
-        _ => "Redeemed or liquidated".to_owned(),
+        _ => "For XMR or for collateral".to_owned(),
     };
     let mut answer = json!({
         "empty": if records.markets.is_empty() {
@@ -72,13 +74,13 @@ pub fn view(records: &Records, env: &Env) -> Value {
             tile("circulating", "In circulation", coins(total.circulating, "zXMR"), counted(records.markets.len(), "market", "markets")),
             tile("collateral", "Collateral", held.value_text(), held.caption()),
             tile("reserves", "XMR in reserves", coins(reserves, "XMR"), counted(operating.len(), "operating vault", "operating vaults")),
-            tile("operators", "Operators", format!("{} active", operators.active), format!("{} joined in all", fmt::count(operators.joined as u128))),
+            tile("operators", "Operators", format!("{} active", operators.active), format!("{} in all", fmt::count(operators.joined as u128))),
         ],
         "supply": supply(records, &total),
         "collateral": collateral(records, &live, &held, env),
         "operators": operators.json,
-        "deposits": deposits(&records.deposits),
-        "redemptions": redemptions(&records.redemptions),
+        "deposits": deposits(records),
+        "redemptions": redemptions(records),
         "markets": records.markets.iter().map(|m| market(m, records, &live)).collect::<Vec<_>>(),
     });
     let (rows, axis) = vaults(live, env);
@@ -171,6 +173,8 @@ struct Supply {
     redeemed: u128,
     redemptions: usize,
     circulating: u128,
+    /// Whether any of its vaults was liquidated: without one, only a redemption burns.
+    any_liquidated: bool,
 }
 
 impl Supply {
@@ -186,19 +190,30 @@ impl Supply {
             s.redeemed += burned(r);
             s.redemptions += 1;
         }
-        s.circulating = records.vaults.iter().filter(|v| wanted(v.market)).map(|v| u128::from(v.issued)).sum();
+        for v in records.vaults.iter().filter(|v| wanted(v.market)) {
+            s.circulating += u128::from(v.issued);
+            s.any_liquidated |= matches!(v.status, Status::Liquidated(_));
+        }
         s
     }
 
     fn burned(&self) -> u128 {
-        self.minted.saturating_sub(self.circulating)
+        self.redeemed + self.liquidated()
     }
 
     /// Burned against liquidated vaults: what is gone that no redemption burned.
     fn liquidated(&self) -> u128 {
-        self.burned().saturating_sub(self.redeemed)
+        if self.any_liquidated {
+            self.minted.saturating_sub(self.circulating).saturating_sub(self.redeemed)
+        } else {
+            0
+        }
     }
 }
+
+/// Under the history: a mint stands where its deposit was requested, and burns against liquidated vaults last.
+const NOTE: &str = "In the order they were requested, oldest first: LEZ keeps no date for a mint or a burn. \
+                    So only the latest totals are exact.";
 
 /// The totals, and the running ones after each mint and burn, in the order of their requests.
 fn supply(records: &Records, total: &Supply) -> Value {
@@ -215,7 +230,7 @@ fn supply(records: &Records, total: &Supply) -> Value {
     steps.sort_by_key(|(id, ..)| *id);
     if total.liquidated() > 0 {
         let text = format!(
-            "{} burned against liquidated vaults, at times LEZ keeps no record of",
+            "{} burned against liquidated or settled vaults, at times LEZ keeps no record of",
             coins(total.liquidated(), "zXMR")
         );
         steps.push((None, "liquidated", total.liquidated(), text));
@@ -238,10 +253,10 @@ fn supply(records: &Records, total: &Supply) -> Value {
     let line = match (total.redeemed, total.liquidated()) {
         (0, 0) => "None has been burned.".to_owned(),
         (r, 0) => format!("Redemptions burned {}.", coins(r, "zXMR")),
-        (0, l) => format!("Holders burned {} against liquidated vaults.", coins(l, "zXMR")),
+        (0, l) => format!("Holders burned {} against liquidated or settled vaults.", coins(l, "zXMR")),
         (r, l) => {
             format!(
-                "Redemptions burned {}, and holders burned {} against liquidated vaults.",
+                "Redemptions burned {}, and holders burned {} against liquidated or settled vaults.",
                 coins(r, "zXMR"),
                 coins(l, "zXMR")
             )
@@ -252,7 +267,7 @@ fn supply(records: &Records, total: &Supply) -> Value {
         "minted": zxmr(total.minted), "redeemed": zxmr(total.redeemed), "liquidated": zxmr(total.liquidated()),
         "burned": zxmr(total.burned()), "circulating": zxmr(total.circulating),
         "line": line,
-        "note": "In the order they were requested, oldest first. LEZ keeps no date for a mint or a burn.",
+        "note": NOTE,
         "empty": if points.is_empty() { "Nothing has been minted yet." } else { "" },
         "points": points, "axis": ticks,
     })
@@ -301,7 +316,8 @@ struct Held {
     /// The collateral that has a price, in piconero, and what the vaults that hold it owe.
     value: u128,
     against: u128,
-    /// What all of them owe.
+    /// What all of them owe. Not [`Vault::liable`], which a vault's own ratio counts: that adds a handover its
+    /// receiver accepted, which the vault it comes from still owes, so a sum would count it twice.
     owed: u128,
     priced: usize,
     unpriced: usize,
@@ -311,11 +327,11 @@ impl Held {
     fn of<'a>(vaults: impl IntoIterator<Item = &'a Backing<'a>>) -> Held {
         let mut h = Held::default();
         for b in vaults {
-            h.owed += b.vault.liable();
+            h.owed += b.vault.owed();
             match b.value {
                 Some(v) => {
                     h.value = h.value.saturating_add(v);
-                    h.against += b.vault.liable();
+                    h.against += b.vault.owed();
                     h.priced += 1;
                 }
                 None => h.unpriced += 1,
@@ -411,19 +427,21 @@ fn vaults(mut live: Vec<Backing>, env: &Env) -> (Value, Value) {
         // A vault that operates needs no word for it.
         let (state, state_tone) = match Standing::of(v, b.market) {
             Standing::Active => ("", ""),
+            Standing::Out if settled(v) => ("Settled", ""),
             Standing::Out => ("Liquidated", "bad"),
             s => (s.text(), "wait"),
         };
         let ratio = v.ratio(b.price.as_ref());
         let spec = b.market.and_then(|m| m.collaterals.get(v.collateral_index)).map(|c| &c.spec);
         let below = |bps: u32| v.is_active() && v.below(bps, b.price.as_ref());
+        // 149.67% reads 150%: "just" below 150%, not at odds with it.
+        let under = |bps: u32, what: &str| {
+            let just = matches!(ratio, Ratio::Percent(p) if p * 100 >= u128::from(bps));
+            format!("{}below its {} {what} ratio", if just { "just " } else { "" }, fmt::bps(bps.into()))
+        };
         let (rule, ratio_tone) = match spec {
-            Some(s) if below(s.liquidation_ratio_bps) => {
-                (format!("below its {} liquidation ratio", fmt::bps(s.liquidation_ratio_bps.into())), "bad")
-            }
-            Some(s) if below(s.secure_ratio_bps) => {
-                (format!("below its {} secure ratio", fmt::bps(s.secure_ratio_bps.into())), "wait")
-            }
+            Some(s) if below(s.liquidation_ratio_bps) => (under(s.liquidation_ratio_bps, "liquidation"), "bad"),
+            Some(s) if below(s.secure_ratio_bps) => (under(s.secure_ratio_bps, "secure"), "wait"),
             Some(s) if v.is_active() => (format!("secure ratio {}", fmt::bps(s.secure_ratio_bps.into())), ""),
             _ => (String::new(), ""),
         };
@@ -558,6 +576,12 @@ fn operators(records: &Records, env: &Env) -> Operators {
     Operators { joined, active: count(Standing::Active), json }
 }
 
+/// Whether `v` settled what it owed in collateral, as its operator announced: LEZ records it as a liquidation,
+/// but nothing went wrong.
+fn settled(v: &Vault) -> bool {
+    matches!(&v.status, Status::Liquidated(l) if crate::curate::model::tag(&l["reason"]) == "Settled")
+}
+
 /// When and how a vault's operator went, if it did or is on its way: `(at, text, tone)`.
 fn departure(v: &Vault) -> Option<(Option<u64>, String, &'static str)> {
     let id = v.id;
@@ -568,6 +592,10 @@ fn departure(v: &Vault) -> Option<(Option<u64>, String, &'static str)> {
                 at => Some(at),
             };
             let on = at.map(|at| format!(" on {}", fmt::when_text(at))).unwrap_or_default();
+            if settled(v) {
+                let text = format!("settled what vault {id} owed in collateral{on}, as announced");
+                return Some((at, text, ""));
+            }
             let why = crate::exits::reason_words(&crate::curate::model::tag(&l["reason"]));
             Some((at, format!("had vault {id} liquidated{on}, for {why}"), "bad"))
         }
@@ -575,12 +603,15 @@ fn departure(v: &Vault) -> Option<(Option<u64>, String, &'static str)> {
         (Status::Active, Some(exit)) => {
             // The notice starts when it leaves or is removed (`Bridge::leave`, `Bridge::remove_operator`).
             let at = exit.deadline.saturating_sub(exit.params.removal_notice);
-            let (since, by) = (fmt::when_text(at), fmt::when_text(exit.deadline));
+            let since = fmt::when_text(at);
+            // Once its settlement is announced the deadline no longer applies (`exits::exit`).
+            let then = match exit.settling {
+                Some(_) => format!("vault {id} is to settle what it owes in collateral"),
+                None => format!("vault {id} must owe nothing by {}", fmt::when_text(exit.deadline)),
+            };
             let text = match exit.kind.as_str() {
-                "Removed" => {
-                    format!("was removed from market {} on {since}: vault {id} must owe nothing by {by}", v.market)
-                }
-                _ => format!("has been leaving market {} since {since}: vault {id} must owe nothing by {by}", v.market),
+                "Removed" => format!("was removed from market {} on {since}: {then}", v.market),
+                _ => format!("has been leaving market {} since {since}: {then}", v.market),
             };
             Some((Some(at), text, "wait"))
         }
@@ -595,9 +626,23 @@ fn outcome(key: &str, text: &str, tone: &str, count: usize, whole: usize) -> Val
     json!({ "key": key, "text": text, "tone": tone, "count": count, "share": part(count as u128, whole as u128) })
 }
 
-/// `requests` by how each ended: `kinds` are `(key, text, tone, the statuses it holds)`.
+/// The status of a request that is paid or burned for, when its vault was liquidated before it was served: only
+/// collateral can settle it now, and its owner has to claim it.
+const TO_CLAIM: &str = "ToClaim";
+
+fn stage(r: &Request, records: &Records) -> String {
+    let tag = r.tag();
+    let served_by_its_operator = matches!(tag.as_str(), "AwaitingKeyImage" | "Pending");
+    if served_by_its_operator && records.vault(r.vault).is_some_and(|v| matches!(v.status, Status::Liquidated(_))) {
+        return TO_CLAIM.to_owned();
+    }
+    tag
+}
+
+/// `requests` by how each ended: `kinds` are `(key, text, tone, the stages it holds)`.
 fn outcomes(
     requests: &[Request],
+    records: &Records,
     kinds: &[(&str, &str, &str, &[&str])],
     asked: impl Fn(&Request) -> u128,
     nouns: (&str, &str),
@@ -605,7 +650,7 @@ fn outcomes(
     let parts: Vec<Value> = kinds
         .iter()
         .map(|(key, text, tone, tags)| {
-            let of: Vec<&Request> = requests.iter().filter(|r| tags.contains(&r.tag().as_str())).collect();
+            let of: Vec<&Request> = requests.iter().filter(|r| tags.contains(&stage(r, records).as_str())).collect();
             let sum = of.iter().map(|r| asked(r)).sum();
             let mut o = outcome(key, text, tone, of.len(), requests.len());
             o["amount"] = amount(sum, coins(sum, "XMR"));
@@ -620,14 +665,15 @@ fn outcomes(
     json!({ "count": requests.len(), "line": line, "outcomes": parts })
 }
 
-fn deposits(list: &[Request]) -> Value {
+fn deposits(records: &Records) -> Value {
     outcomes(
-        list,
+        &records.deposits,
+        records,
         &[
             ("minted", "Minted", "", &["Minted"]),
             ("payment", "Waiting for the payment", "", &["AwaitingPayment"]),
             ("keyImage", "Paid, waiting for the operator", "", &["AwaitingKeyImage"]),
-            ("defaulted", "Not minted in time, paid in collateral", "bad", &["Defaulted"]),
+            ("defaulted", "Not minted, owed or paid collateral", "bad", &["Defaulted", TO_CLAIM]),
             ("cancelled", "Never paid, cancelled", "", &["Cancelled"]),
         ],
         // What it minted or is to mint, once the payment is proven; what was asked for before, and where the
@@ -640,13 +686,14 @@ fn deposits(list: &[Request]) -> Value {
     )
 }
 
-fn redemptions(list: &[Request]) -> Value {
+fn redemptions(records: &Records) -> Value {
     outcomes(
-        list,
+        &records.redemptions,
+        records,
         &[
             ("paid", "Paid in XMR", "", &["Paid"]),
             ("pending", "Waiting to be paid", "", &["Pending"]),
-            ("defaulted", "Not paid in time, paid in collateral", "bad", &["Defaulted", "LateSettled"]),
+            ("defaulted", "Not paid in XMR, owed or paid collateral", "bad", &["Defaulted", "LateSettled", TO_CLAIM]),
         ],
         burned,
         ("redemption", "redemptions"),
@@ -787,7 +834,10 @@ mod tests {
             ["28 zXMR", "5 zXMR", "4 zXMR", "9 zXMR", "19 zXMR"]
         );
         assert_eq!(s["minted"]["amount"], "28000000000000");
-        assert_eq!(s["line"], "Redemptions burned 5 zXMR, and holders burned 4 zXMR against liquidated vaults.");
+        assert_eq!(
+            s["line"],
+            "Redemptions burned 5 zXMR, and holders burned 4 zXMR against liquidated or settled vaults."
+        );
         let tiles: Vec<_> = a["tiles"]
             .as_array()
             .unwrap()
@@ -798,12 +848,12 @@ mod tests {
             tiles,
             [
                 ("28 zXMR", "5 deposits"),
-                ("9 zXMR", "Redeemed or liquidated"),
+                ("9 zXMR", "For XMR or for collateral"),
                 ("19 zXMR", "3 markets"),
                 ("34.34 XMR", "178% of what is owed"),
                 // Not the 9 XMR the liquidated vault 7 still has on record: it pays in collateral.
                 ("21 XMR", "6 operating vaults"),
-                ("2 active", "6 joined in all"),
+                ("2 active", "6 in all"),
             ]
         );
     }
@@ -931,6 +981,10 @@ mod tests {
             (&v7["state"], &v7["ratioLine"], &v7["ratioTone"]),
             (&json!("Liquidated"), &json!("120%"), &json!(""))
         );
+        // 149.67%, which reads 150%.
+        let mut b = bridge();
+        b["vault"][0]["collateral"] = "1796040000".into();
+        assert_eq!(vault_row(&ask(&b, &context()), 4)["ratioLine"], "150% · just below its 150% secure ratio");
         // Below the ratio it is liquidated at.
         let mut b = bridge();
         b["vault"][0]["collateral"] = "1200000000".into();
@@ -1009,6 +1063,100 @@ mod tests {
     }
 
     #[test]
+    fn what_a_liquidated_vault_did_not_serve_is_to_be_claimed() {
+        let mut b = bridge();
+        b["deposit"][6]["vault"] = 7.into();
+        b["redemption"][1]["vault"] = 7.into();
+        let a = ask(&b, &context());
+        let count = |k: &str, key: &str| {
+            let o = a[k]["outcomes"].as_array().unwrap();
+            o.iter().find(|o| o["key"] == key).unwrap()["count"].as_u64().unwrap()
+        };
+        assert_eq!((count("deposits", "keyImage"), count("deposits", "defaulted")), (0, 2));
+        assert_eq!((count("redemptions", "pending"), count("redemptions", "defaulted")), (0, 3));
+    }
+
+    #[test]
+    fn a_handover_in_flight_is_owed_once() {
+        let mut b = bridge();
+        b["vault"][0]["handing_over"] = xmr(25).into();
+        b["vault"][1]["to_be_received"] = xmr(25).into();
+        let (before, after) = (answer(), ask(&b, &context()));
+        assert_eq!(after["collateral"]["owed"]["text"], "22.25 XMR");
+        assert_eq!(after["collateral"], before["collateral"]);
+        assert_eq!(after["markets"], before["markets"]);
+        // The receiver's own ratio counts it, as the program does: 5.84375 for 6.75.
+        assert_eq!(vault_row(&after, 5)["ratio"], "87%");
+    }
+
+    #[test]
+    fn records_read_apart_claim_no_burn_of_a_liquidated_vault() {
+        // A deposit is minted on record and its vault was read before: no vault is liquidated, so nothing says
+        // that the difference was burned.
+        let mut b = bridge();
+        b["vault"][3]["status"] = "Active".into();
+        let s = &ask(&b, &context())["supply"];
+        assert_eq!(texts(s, &["minted", "liquidated", "burned"]), ["28 zXMR", "0 zXMR", "5 zXMR"]);
+        assert_eq!(s["line"], "Redemptions burned 5 zXMR.");
+        assert!(s["points"].as_array().unwrap().iter().all(|p| p["kind"] != "liquidated"));
+        // The other way round, the vaults are ahead of the deposits: what was redeemed stays burned.
+        let mut b = bridge();
+        b["vault"][0]["issued"] = xmr(200).into();
+        assert_eq!(texts(&ask(&b, &context())["supply"], &["redeemed", "burned"]), ["5 zXMR", "5 zXMR"]);
+        // And in one market whose vaults are all well, beside another with a liquidated one.
+        let mut b = bridge();
+        b["vault"][2]["issued"] = xmr(40).into();
+        assert_eq!(ask(&b, &context())["markets"][1]["burned"]["text"], "0 zXMR");
+    }
+
+    #[test]
+    fn a_settlement_is_not_a_failure() {
+        let mut b = bridge();
+        b["vault"][1]["exit"]["settling"] = (NOW - DAY).into();
+        b["vault"][3]["status"]["Liquidated"]["reason"] = "Settled".into();
+        let a = ask(&b, &context());
+        let (leaving, out) = (&a["operators"]["went"][0], &a["operators"]["went"][1]);
+        assert_eq!(
+            (&leaving["text"], &leaving["tone"]),
+            (
+                &json!("has been leaving market 1 since 2027-01-12 08:00 UTC: vault 5 is to settle what it owes in collateral"),
+                &json!("wait")
+            )
+        );
+        assert_eq!(
+            (&out["text"], &out["tone"]),
+            (&json!("settled what vault 7 owed in collateral on 2027-01-10 08:00 UTC, as announced"), &json!(""))
+        );
+        let v7 = vault_row(&a, 7);
+        assert_eq!((&v7["state"], &v7["stateTone"]), (&json!("Settled"), &json!("")));
+        // A removed operator, and one whose theft was proven.
+        b["vault"][1]["exit"] = bridge()["vault"][1]["exit"].clone();
+        b["vault"][1]["exit"]["kind"] = "Removed".into();
+        b["vault"][3]["status"]["Liquidated"]["reason"] = json!({ "Theft": { "tx_hash": id("dd") } });
+        let a = ask(&b, &context());
+        assert_eq!(
+            a["operators"]["went"][0]["text"],
+            "was removed from market 1 on 2027-01-12 08:00 UTC: vault 5 must owe nothing by 2027-01-16 08:00 UTC"
+        );
+        assert_eq!(
+            a["operators"]["went"][1]["text"],
+            "had vault 7 liquidated on 2027-01-10 08:00 UTC, for a spend of its reserve that was not justified"
+        );
+    }
+
+    #[test]
+    fn a_swept_vault_is_gone_from_the_list_and_stays_in_the_history() {
+        let mut b = bridge();
+        b["vault"][3]["issued"] = 0.into();
+        b["vault"][3]["status"]["Liquidated"]["swept"] = true.into();
+        let a = ask(&b, &context());
+        assert!(a["vaults"].as_array().unwrap().iter().all(|v| v["vault"] != 7));
+        // The 2.5 it had left were burned for its collateral too.
+        assert_eq!(texts(&a["supply"], &["liquidated", "circulating"]), ["6.5 zXMR", "16.5 zXMR"]);
+        assert_eq!(a["operators"]["went"][1]["vault"], 7);
+    }
+
+    #[test]
     fn a_row_for_each_market() {
         let a = answer();
         let rows: Vec<Vec<String>> = a["markets"]
@@ -1040,12 +1188,16 @@ mod tests {
         assert_eq!(a["operators"]["states"][0]["share"], 0.0);
     }
 
-    /// The demo's vaults issued more than its few deposits minted: nothing goes below zero for it.
+    /// The demo's vaults issued more than its few deposits minted: nothing goes below zero for it, and what its
+    /// redemptions burned stays burned.
     #[test]
     fn records_that_do_not_add_up_are_clamped() {
         let f = fixture();
         let a = view(&records_of(&f), &env_of(&f));
-        assert_eq!(texts(&a["supply"], &["minted", "burned", "circulating"]), ["4.75 zXMR", "0 zXMR", "1,958.4 zXMR"]);
+        assert_eq!(
+            texts(&a["supply"], &["minted", "burned", "circulating"]),
+            ["4.75 zXMR", "7.05 zXMR", "1,958.4 zXMR"]
+        );
         assert_eq!(a["supply"]["points"].as_array().unwrap().last().unwrap()["circulating"]["text"], "0 zXMR");
     }
 

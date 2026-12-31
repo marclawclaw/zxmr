@@ -21,7 +21,11 @@ Page {
     onVisibleChanged: if (visible) opened = true
     Component.onCompleted: if (visible) opened = true
     readonly property var answer: query.result
-    readonly property bool empty: answer === null || answer.empty !== ""
+    // LEZ answers nothing while its wallet is locked, whatever was read before.
+    readonly property bool locked: client.setup === "wallet_closed"
+    // The feeds are read after the records: asked before, it would say that no token has a price.
+    readonly property bool pricesRead: client.oracle !== null || client.oracleError !== ""
+    readonly property bool empty: locked || answer === null || answer.empty !== ""
 
     title: qsTr("Overview")
     subtitle: qsTr("zXMR across every market, vault and operator.")
@@ -29,7 +33,7 @@ Page {
     CurateQuery {
         id: query
         client: page.client
-        request: page.opened ? { method: "overview", args: [] } : null
+        request: page.opened && page.pricesRead ? { method: "overview", args: [] } : null
     }
 
     LogosStateView {
@@ -37,11 +41,20 @@ Page {
         Layout.fillWidth: true
         Layout.preferredHeight: 240
         visible: page.empty
-        readonly property bool reading: page.answer === null && (query.pending || page.client.loading)
+        readonly property bool reading: !page.locked && page.answer === null && (query.pending || page.client.loading)
         readonly property bool failed: page.answer === null && query.error !== "" && page.client.setup === ""
         kind: reading ? LogosStateView.Loading : failed ? LogosStateView.Error : LogosStateView.Empty
-        title: reading ? qsTr("Reading the bridge") : failed ? qsTr("The overview could not be read") : qsTr("Nothing to show yet")
-        message: reading ? "" : page.answer ? page.answer.empty : failed ? query.error : ""
+        title: page.locked ? qsTr("Unlock your LEZ wallet") : reading ? qsTr("Reading the bridge") : failed ? qsTr("The overview could not be read") : qsTr("Nothing to show yet")
+        message: page.locked ? qsTr("Unlock it in the LEZ App: LEZ is read through it. No account is needed.") : reading ? "" : page.answer ? page.answer.empty : failed ? query.error : ""
+    }
+
+    LogosNotice {
+        objectName: "overviewPrices"
+        Layout.fillWidth: true
+        visible: !page.empty && page.client.oracleError !== ""
+        severity: LogosNotice.Warning
+        title: qsTr("The price feeds could not be read")
+        message: qsTr("Collateral is shown with no price until they are. %1").arg(page.client.oracleError)
     }
 
     LogosCardGrid {
@@ -108,7 +121,7 @@ Page {
                 delegate: LogosText {
                     required property var modelData
                     Layout.fillWidth: true
-                    text: qsTr("%1: %2 in circulation").arg(modelData.text).arg(modelData.circulating.text)
+                    text: modelData.text
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
                 }

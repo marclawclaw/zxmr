@@ -18791,7 +18791,7 @@
           "key": "burned",
           "label": "Burned",
           "value": "254.45 zXMR",
-          "caption": "Redeemed or liquidated"
+          "caption": "For XMR or for collateral"
         },
         {
           "key": "circulating",
@@ -18815,7 +18815,7 @@
           "key": "operators",
           "label": "Operators",
           "value": "8 active",
-          "caption": "13 joined in all"
+          "caption": "13 in all"
         }
       ],
       "supply": {
@@ -18839,8 +18839,8 @@
           "amount": "1207550000000000",
           "text": "1,207.55 zXMR"
         },
-        "line": "Redemptions burned 199.45 zXMR, and holders burned 55 zXMR against liquidated vaults.",
-        "note": "In the order they were requested, oldest first. LEZ keeps no date for a mint or a burn.",
+        "line": "Redemptions burned 199.45 zXMR, and holders burned 55 zXMR against liquidated or settled vaults.",
+        "note": "In the order they were requested, oldest first: LEZ keeps no date for a mint or a burn. So only the latest totals are exact.",
         "empty": "",
         "points": [
           {
@@ -19546,7 +19546,7 @@
           {
             "id": null,
             "kind": "liquidated",
-            "text": "55 zXMR burned against liquidated vaults, at times LEZ keeps no record of",
+            "text": "55 zXMR burned against liquidated or settled vaults, at times LEZ keeps no record of",
             "minted": {
               "amount": "1462000000000000",
               "text": "1,462 zXMR",
@@ -19833,7 +19833,7 @@
           },
           {
             "key": "defaulted",
-            "text": "Not minted in time, paid in collateral",
+            "text": "Not minted, owed or paid collateral",
             "tone": "bad",
             "count": 1,
             "share": 0.03333333333333333,
@@ -19883,7 +19883,7 @@
           },
           {
             "key": "defaulted",
-            "text": "Not paid in time, paid in collateral",
+            "text": "Not paid in XMR, owed or paid collateral",
             "tone": "bad",
             "count": 2,
             "share": 0.18181818181818182,
