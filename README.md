@@ -1332,7 +1332,7 @@ package ID (`phi_…`) and a φ in its display name, and sits beside the
 official app.
 
 [`ui/flake.nix`](ui/flake.nix) and [`module/flake.nix`](module/flake.nix) pin
-the exact commits. The links below go to the branches that hold them, because
+the exact commits, except `logos-monero-nix`'s, which the wallet core pins. The links below go to the branches that hold them, because
 most of the forks' default branches do not have all of these changes.
 
 ### Monero wallet core: `phi_monero_wallet_core_module`
@@ -1350,11 +1350,11 @@ of [logos-monero-wallet-core-module](https://github.com/logos-co/logos-monero-wa
   could pay a redemption and still lose collateral, because it could not
   prove the payment.
 * **Upstream.** [#25](https://github.com/logos-co/logos-monero-wallet-core-module/issues/25)
-  asks for the keys, outputs and key images, and a comment there describes
-  the signature. [#26](https://github.com/logos-co/logos-monero-wallet-core-module/issues/26)
+  asks for the keys, outputs and key images. The signature is only described in
+  a comment there, not requested. [#26](https://github.com/logos-co/logos-monero-wallet-core-module/issues/26)
   asks for regtest.
-* **We can drop it when** upstream has all four calls, and a way for an
-  operator's node to use them without the wallet password.
+* **We can drop it when** upstream has all four calls, regtest sync, and a way
+  for an operator's node to use the calls without the wallet password.
 
 ### Monero libraries: `logos-monero-nix`
 
@@ -1377,9 +1377,12 @@ that our wallet core is built on. It is not a Basecamp package.
 of [logos-monero-wallet-backend](https://github.com/logos-co/logos-monero-wallet-backend).
 
 * **What we added.** Automation: the owner of a wallet lets a named module
-  make the calls above on that wallet, without the password, until the grant
-  ends or is revoked (testnet only). Also a call that gives the wallet app
-  one transaction's key.
+  make the calls above on that wallet, and read its secret view key, without
+  the password. The grant lasts until it ends or is revoked, but a module can
+  keep a view key it has read. Automation is for test networks only, because
+  the wallet is hot meanwhile. A grant can also allow payouts, which zXMR does
+  not ask for. The fork also has a call that gives the wallet app one
+  transaction's key.
 * **Without it.** The app cannot open a vault or do an operator's duties,
   because it never asks for the Monero wallet password. The wallet app cannot
   share a deposit's transaction key.
@@ -1426,9 +1429,10 @@ of [logos-execution-zone-wallet-ui](https://github.com/logos-blockchain/logos-ex
 ### What the forks cost
 
 Logos's Monero node module accepts some calls only from the official wallet,
-by name. With our forks, you cannot change **Use Tor for** or where payments
-are sent. The node module is also not told when a wallet is open, so it does
-not lock its settings then.
+by name. With our forks, you cannot change **Use Tor for**, or whether
+payments go out through your own node or a public one (**Sending payments**).
+The node module is also not told when a wallet is open, so it does not lock
+its settings then. Our backend still refuses changes made through it.
 [Node module #20](https://github.com/logos-co/logos-monero-node-module/issues/20)
 asks for a way to admit other wallets.
 
