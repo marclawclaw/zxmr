@@ -362,6 +362,12 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// the liquidated vaults with zXMR left to redeem from, each with when payouts start (`payouts.text`) and, when
     /// redeeming is not open yet, why (`redeem.reason`). `request_json` is `{}`; `env_json` as for `curate_view`.
     fn use_view(&self, request_json: String, env_json: String) -> String;
+    /// The whole bridge at a glance (`overview.rs`), from the records last read, over every market, vault and
+    /// operator: zXMR minted, burned and in circulation with its history in the order of the requests, the
+    /// collateral in XMR against what the vaults owe, the operators that came and went, how deposits and
+    /// redemptions ended, and a row a market. Every sentence is the page's. `env_json` as for `curate_view`; no
+    /// account is read. Answer: `overview.rs`.
+    fn overview(&self, env_json: String) -> String;
     /// The id a text names (`address.rs`): LEZ's base58 text of an account or program id, or 64 hexadecimal digits
     /// (an older config): `{ text, ok, hex, address, short, error }`. A pure function: nothing is read. `env_json`
     /// is the context the pages' questions carry and is not read.
@@ -1258,6 +1264,11 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn use_view(&self, request_json: String, env_json: String) -> String {
         gate!("use_view");
         self.svc.use_view(request_json, env_json)
+    }
+
+    fn overview(&self, env_json: String) -> String {
+        gate!("overview");
+        self.svc.overview(env_json)
     }
 
     fn address_of(&self, text: String, env_json: String) -> String {

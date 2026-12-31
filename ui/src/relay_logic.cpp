@@ -178,6 +178,8 @@ QList<Method> operateCalls()
         {kZxmr, QStringLiteral("operate_view"), {A::Text, A::Text}},
         // The holder's side (exits.rs): the liquidated vaults a holder may redeem from and when payouts start.
         {kZxmr, QStringLiteral("use_view"), {A::Text, A::Text}},
+        // The Overview page (overview.rs): the whole bridge at a glance, for anyone. `overview(env)`.
+        {kZxmr, QStringLiteral("overview"), {A::Text}},
     };
 }
 
@@ -400,13 +402,13 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
             return call;
         }
     }
-    if (module == kZxmr && (method == QStringLiteral("operate_view") || method == QStringLiteral("use_view"))) {
-        // The request is a JSON object (or nothing), and so is the context.
+    if (module == kZxmr && (method == QStringLiteral("operate_view") || method == QStringLiteral("use_view") || method == QStringLiteral("overview"))) {
+        // The request is a JSON object (or nothing), and so is the context, which is overview's only argument.
         auto isObject = [](const QString &text) {
             return text.trimmed().isEmpty() || QJsonDocument::fromJson(text.toUtf8()).isObject();
         };
-        const QString bad = !isObject(call.args[0].toString()) ? QStringLiteral("the request is not a JSON object")
-                          : !isObject(call.args[1].toString()) ? QStringLiteral("the context is not a JSON object")
+        const QString bad = call.args.size() > 1 && !isObject(call.args.first().toString()) ? QStringLiteral("the request is not a JSON object")
+                          : !isObject(call.args.last().toString()) ? QStringLiteral("the context is not a JSON object")
                                                                : QString();
         if (!bad.isEmpty()) {
             call.error = QStringLiteral("%1: %2").arg(name, bad);

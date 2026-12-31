@@ -1,7 +1,7 @@
 //! The answers of `ui/tests/fixtures/curate_calls.json`: what the view's
 //! fixture (tests and screenshots, in place of zxmr_module) says to the
 //! curator's calls (and the operator's `operate_view`), made by this crate's own code from the fixture's records
-//! (`demo.json`). The questions are `curate_requests.json`; each is the
+//! (`demo.json`; `overview`'s from `overview_records.json` too). The questions are `curate_requests.json`; each is the
 //! call's arguments but its context, as the view asks them (`Z.canonicalJson`
 //! of them is the key). A view test that asks something not listed gets an
 //! error and a `curate fixture miss:` line naming the question to add.
@@ -44,6 +44,14 @@ fn canonical(v: &Value) -> String {
         }
         other => other.to_string(),
     }
+}
+
+/// The demo's markets with `overview_records.json`'s vaults and requests: the demo's own vaults issued far more
+/// than its few deposits minted, which no bridge can, and Overview adds them all up.
+fn overview_records(demo: &Value) -> Records {
+    let mut records = read("overview_records.json");
+    records["market"] = demo["calls"]["records"]["market"].clone();
+    Records::from_json(&records).expect("the overview's records")
 }
 
 fn answers() -> Value {
@@ -105,6 +113,14 @@ fn answers() -> Value {
         uses.insert(canonical(&q), json!({ "liquidations": zxmr_module::exits::liquidations(&records, &env) }));
     }
     out.insert("use_view".into(), uses.into());
+
+    // The Overview page (overview): it takes no argument but its context.
+    let bridge = overview_records(&demo);
+    let mut overviews = Map::new();
+    for q in questions("overview") {
+        overviews.insert(canonical(&q), zxmr_module::overview::view(&bridge, &env));
+    }
+    out.insert("overview".into(), overviews.into());
     Value::Object(out)
 }
 

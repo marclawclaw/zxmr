@@ -267,6 +267,9 @@ pub struct Vault {
     /// The part of `issued` set aside for handovers that other vaults accepted.
     #[serde(default, deserialize_with = "u64_any")]
     pub handing_over: u64,
+    /// The XMR in its reserve: its registered, unspent outputs.
+    #[serde(default, deserialize_with = "u64_any")]
+    pub held: u64,
     #[serde(default)]
     pub exit: Option<Exit>,
     #[serde(default, deserialize_with = "opt_u64")]
@@ -294,6 +297,15 @@ impl Vault {
 
     pub fn is_active(&self) -> bool {
         matches!(self.status, Status::Active)
+    }
+
+    /// Closed, or liquidated and swept: it holds nothing and owes nothing.
+    pub fn is_finished(&self) -> bool {
+        match &self.status {
+            Status::Active => false,
+            Status::Closed => true,
+            Status::Liquidated(l) => l["swept"].as_bool().unwrap_or(false),
+        }
     }
 
     /// Whether it waits for its operator's approval: operating, not winding

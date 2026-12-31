@@ -1012,7 +1012,7 @@ Item {
             verify(view.settingsShown)
             verify(!view.deployShown)
             tryVerify(() => !card.visible, 2000)
-            view.settingsOpen = false
+            view.place = ""
             tryVerify(() => card.visible, 2000)
             // Deploy and start.
             mouseClick(findChild(card, "setupDeploy"))
@@ -1254,7 +1254,7 @@ Item {
                     compare(view.sideShown, width === 1280)
                     compare(findChild(view, "sidebar").visible, width === 1280)
                     compare(findChild(view, "switcher").visible, width !== 1280)
-                    for (const s of ["markets", "market/1", "market/8", "deposits", "deposit/14", "deposit/15", "redeem", "tokens", "operate", "curate", "relay", "disputes", "stakes", "oracle", "settings"]) {
+                    for (const s of ["markets", "market/1", "market/8", "deposits", "deposit/14", "deposit/15", "redeem", "tokens", "operate", "curate", "relay", "disputes", "stakes", "oracle", "overview", "settings"]) {
                         view.show(s)
                         wait(20)
                     }
@@ -2204,6 +2204,113 @@ Item {
             compare(screens.currentIndex, 2)
         }
 
+        // Overview opens in place of the role's page, as Settings does: no role and no page stays lit, and a
+        // role opens its own page again. The start page is still the role's.
+        function test_overview_opens_data() {
+            return [{ tag: "sidebar", width: 1280, prefix: "side" }, { tag: "phone", width: 390, prefix: "top" }]
+        }
+
+        function test_overview_opens(row) {
+            const view = loaded(top.loadFixture(), row.width)
+            const screens = findChild(view, "screens")
+            const lit = () => ["Role0", "Role1", "Role2", "Role3", "Page0", "Page1", "Page2", "Page3"]
+                                  .filter(name => { const item = findChild(view, row.prefix + name); return item && item.current })
+            compare(screens.currentIndex, 0)
+            compare(lit(), ["Role0", "Page0"])
+            clickPage(view, row.prefix + "Overview")
+            compare(screens.currentIndex, 6)
+            verify(findChild(view, "overviewPage").visible)
+            compare(lit(), [])
+            tryVerify(() => findChild(view, "supplyChart").visible, 2000)
+            clickPage(view, row.prefix + "Settings")
+            compare(screens.currentIndex, 4)
+            clickPage(view, row.prefix + "Overview")
+            compare(screens.currentIndex, 6)
+            clickPage(view, row.prefix + "Role1")
+            compare(screens.currentIndex, 1)
+            verify(!view.overviewShown)
+            compare(lit()[0], "Role1")
+        }
+
+        // The whole bridge in numbers (fixtures/overview_records.json, through the module), for a reader with
+        // no account as for anyone.
+        function test_overview_numbers_data() {
+            return [{ tag: "desktop", width: 1280 }, { tag: "phone", width: 390 }, { tag: "no account", width: 1280, account: "" }]
+        }
+
+        function test_overview_numbers(row) {
+            const f = top.loadFixture()
+            if (row.account !== undefined) top.asAll(f, row.account)
+            const view = loaded(f, row.width)
+            view.show("overview")
+            tryVerify(() => findChild(view, "tile_minted") !== null, 2000)
+            const tiles = { minted: "1,462 zXMR", burned: "254.45 zXMR", circulating: "1,207.55 zXMR",
+                            collateral: "2,034.33 XMR", reserves: "1,185.5 XMR", operators: "8 active" }
+            for (const key in tiles)
+                compare(findChild(view, "tile_" + key).value, tiles[key], key)
+            verify(!findChild(view, "overviewEmpty").visible)
+            compare(findChild(view, "supplyNote").text, "In the order they were requested, oldest first. LEZ keeps no date for a mint or a burn.")
+            compare(findChild(view, "chartEnd_minted").text, "1,462 zXMR")
+            // The vault under its liquidation ratio says so in words, not only in red.
+            compare(findChild(findChild(view, "vaultBar19"), "vaultRatio").text, "112% · below its 120% liquidation ratio")
+            const count = (bar, part) => findChild(findChild(findChild(view, bar), "part_" + part), "partCount").text
+            compare(["active", "waiting", "leaving", "out"].map(part => count("operatorStates", part)), ["8", "2", "1", "2"])
+            compare(count("depositOutcomes", "minted"), "24")
+            compare(count("redemptionOutcomes", "defaulted"), "2")
+            compare(findChild(findChild(view, "wentRows"), "event11").text,
+                    "cinder had vault 11 liquidated on 2026-12-06 05:00 UTC, for falling below its liquidation ratio")
+            const table = findChild(view, "overviewMarkets")
+            verify(table.visible)
+            compare(table.model.count, 4)
+            compare(table.model.get(0).name, "zXMR-EMB (market 1)")
+            compare(table.model.get(0).circulating, "649.3 zXMR")
+        }
+
+        // The last values stand beside their lines, none over another, and the lists open.
+        function test_overview_chart() {
+            const view = loaded(top.loadFixture(), 390)
+            view.show("overview")
+            const chart = findChild(view, "supplyChart")
+            tryVerify(() => chart.visible && chart.plot.width > 0, 2000)
+            const ends = chart.ends.map(e => e.y)
+            verify(ends[1] - ends[0] >= Theme.typography.secondaryText && ends[2] - ends[1] >= Theme.typography.secondaryText, ends)
+            // The point under the pointer says what it was, and every total after it.
+            const tip = findChild(chart, "chartTip")
+            verify(!tip.visible)
+            const plot = findChild(chart, "chartPlot")
+            mouseMove(plot, plot.width - 2, 20)
+            tryVerify(() => tip.visible, 1000)
+            compare(findChild(tip, "chartTipText").text, "55 zXMR burned against liquidated vaults, at times LEZ keeps no record of")
+            mouseMove(plot, plot.xOf(14) + 1, 20)
+            compare(findChild(tip, "chartTipText").text, "Deposit 30 minted 58 zXMR")
+            verify(tip.x >= 0 && tip.x + tip.width <= chart.width)
+            // The arrows do the same from the keyboard.
+            plot.forceActiveFocus()
+            keyClick(Qt.Key_Left)
+            compare(chart.shown, 13)
+            keyClick(Qt.Key_Escape)
+            verify(!tip.visible)
+            const rows = findChild(view, "vaultRows")
+            compare(rows.rows.length, 12)
+            verify(!findChild(rows, "vaultBar48"))
+            findChild(view, "vaultRowsAll").activated("")
+            tryVerify(() => findChild(rows, "vaultBar48") !== null, 1000)
+        }
+
+        // A bridge with nothing in it says so, and draws no card.
+        function test_overview_empty() {
+            const f = top.loadFixture()
+            const said = "No market has been opened yet: nothing is minted, held or owed."
+            f.curateCalls.overview["[]"].empty = said
+            const view = loaded(f)
+            view.show("overview")
+            const state = findChild(view, "overviewEmpty")
+            tryCompare(state, "message", said, 2000)
+            verify(state.visible)
+            for (const name of ["overviewTiles", "supplyCard", "backingCard", "operatorsCard", "overviewMarkets"])
+                verify(!findChild(view, name).visible, name)
+        }
+
         // Before setup the roles and pages are disabled and say why; a click
         // on one leaves Settings open (it used to move the highlight alone).
         function test_setup_disables_navigation_data() {
@@ -2221,6 +2328,10 @@ Item {
             verify(!operate.current)
             mouseClick(operate)
             compare(view.role, 0)
+            compare(screens.currentIndex, 4)
+            const overview = findChild(view, row.prefix + "Overview")
+            verify(!overview.enabled)
+            mouseClick(overview)
             compare(screens.currentIndex, 4)
             verify(findChild(view, row.prefix + "SetupNote").visible)
             if (row.prefix === "side") {

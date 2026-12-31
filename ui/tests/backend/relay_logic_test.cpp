@@ -325,6 +325,10 @@ private slots:
         // The holder's side is the same kind of read.
         QVERIFY(read(kZxmr, QStringLiteral("use_view"), QStringLiteral("[\"{}\", \"{}\"]")).error.isEmpty());
         QVERIFY(!read(kZxmr, QStringLiteral("use_view"), QStringLiteral("[\"[1]\", \"{}\"]")).error.isEmpty());
+        // The overview takes the context alone.
+        QVERIFY(read(kZxmr, QStringLiteral("overview"), QStringLiteral("[\"{\\\"now\\\":5}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("overview"), QStringLiteral("[\"[1]\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("overview"), QStringLiteral("[\"{}\", \"{}\"]")).error.isEmpty());
         // The minimum is an action a curator may plan.
         const Call plan = read(kZxmr, QStringLiteral("curate_plan"),
                                QStringLiteral("[\"minimum\", 1, \"{\\\"index\\\":0,\\\"amount\\\":\\\"500\\\"}\", \"{}\"]"));

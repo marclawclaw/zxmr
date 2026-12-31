@@ -1124,6 +1124,16 @@ impl<B: Backends> Service<B> {
         reply_value(run())
     }
 
+    /// The whole bridge at a glance (`overview.rs`), over every market, vault and operator. `env_json` as for
+    /// `curate_view`; no role's account is read.
+    pub fn overview(&self, env_json: String) -> String {
+        let run = || -> Result<Value> {
+            let env = curate::model::Env::from_json(&env_json)?;
+            Ok(crate::overview::view(&*self.curate_records()?, &env))
+        };
+        reply_value(run())
+    }
+
     // -- the accounts of the roles --------------------------------------------------
 
     /// What each role acts as: `{ curator, operator, oracle, user }`, each

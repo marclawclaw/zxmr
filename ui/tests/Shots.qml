@@ -53,6 +53,8 @@ Window {
     // `pay` with that step of paying from the Monero wallet app, `manual`
     // with the reserve wallet not automated.
     readonly property var screens: [
+        { name: "overview", screen: "overview", height: 2250 },
+        { name: "overview-phone", screen: "overview", height: 4000, width: 390 },
         { name: "use-markets", screen: "markets", height: 900 },
         { name: "use-market", screen: "market/1", height: 1000 },
         { name: "use-deposit", screen: "deposit/17", height: 1100 },
