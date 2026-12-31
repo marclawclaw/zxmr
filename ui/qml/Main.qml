@@ -196,8 +196,9 @@ Rectangle {
                 Layout.leftMargin: Theme.pageMargin(width)
                 Layout.rightMargin: Theme.pageMargin(width)
                 Layout.topMargin: Theme.spacing.medium
-                // The banner below says an error; this says a read that failed without one.
-                failures: client.error === ""
+                // The banner below says an error; this says a read that failed without one. Overview says
+                // its own: what failed is often a role's ("choose the account"), and it has none.
+                failures: client.error === "" && !root.overviewShown
             }
 
             // What the module's background jobs (a send to LEZ, a proof) are doing, on every page.

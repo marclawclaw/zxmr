@@ -70,8 +70,8 @@ Item {
 
     // While the wallet is locked the backend reads whether it was unlocked (the person does it in the LEZ App).
     readonly property bool watching: visible && step === "unlock"
-    onWatchingChanged: client.watchLezWallet(watching)
-    Component.onDestruction: client.watchLezWallet(false)
+    onWatchingChanged: client.watchLezWallet(root, watching)
+    Component.onDestruction: client.watchLezWallet(root, false)
 
     // Words for the reasons a button is greyed (the backend's codes).
     function why(code) {
@@ -85,7 +85,7 @@ Item {
     onSelectingChanged: if (selecting) dlg.open(); else dlg.close()
     Component.onCompleted: {
         if (selecting) dlg.open()
-        if (watching) client.watchLezWallet(true)
+        if (watching) client.watchLezWallet(root, true)
         ask()
     }
 

@@ -288,7 +288,7 @@ QtObject {
 
     // The LEZ App, where the person unlocks the wallet (open_logic.h): the request's answer
     // { state: "asking" | "ok" | "failed", error }, and whether the wallet is unlocked now, which
-    // the backend reads every few seconds while the setup card watches (watchLezWallet).
+    // the backend reads every few seconds while a page that says it is locked watches (watchLezWallet).
     readonly property var openLez: Z.parseOr(backend && backendReady ? backend.openLezJson : "", null)
     readonly property bool lezWalletOpen: backend && backendReady ? backend.lezWalletOpen === true : false
     // The wallet was unlocked while the card said it is locked: read LEZ again.
@@ -612,7 +612,13 @@ QtObject {
         backend.openLezWallet()
         return true
     }
-    function watchLezWallet(on) { if (backend && backendReady) backend.watchLezWallet(on) }
+    // `who` (an item that says the wallet is locked) wants the wallet watched, or no longer does. The backend
+    // has one watch, on while anyone wants it: a page that closes does not stop the one that opens.
+    property var lezWatchers: []
+    function watchLezWallet(who, on) {
+        lezWatchers = lezWatchers.filter(w => w !== who).concat(on ? [who] : [])
+        if (backend && backendReady) backend.watchLezWallet(lezWatchers.length > 0)
+    }
     function readReserveBalance(wallet) { if (backend && backendReady) backend.readReserveBalance(wallet) }
     // The text the reserve wallet signs to open a vault in `marketId`:
     // `done(error, text)`.

@@ -23,6 +23,9 @@ Page {
     readonly property var answer: query.result
     // LEZ answers nothing while its wallet is locked, whatever was read before.
     readonly property bool locked: client.setup === "wallet_closed"
+    // Shown once it is unlocked, without being asked: this page has no account to select, so no setup block.
+    readonly property bool watching: visible && locked
+    onWatchingChanged: client.watchLezWallet(page, watching)
     // The feeds are read after the records: shown before, it would say that no token has a price.
     readonly property bool pricesToCome: client.loading && client.oracle === null && client.oracleError === ""
     readonly property bool empty: client.setup !== "" || pricesToCome || answer === null || answer.empty !== ""
@@ -46,6 +49,15 @@ Page {
         kind: reading ? LogosStateView.Loading : failed ? LogosStateView.Error : LogosStateView.Empty
         title: page.locked ? qsTr("Unlock your LEZ wallet") : reading ? qsTr("Reading the bridge") : failed ? qsTr("The overview could not be read") : qsTr("Nothing to show yet")
         message: page.locked ? qsTr("Unlock it in the LEZ App: LEZ is read through it. No account is needed.") : reading ? "" : page.answer && page.client.setup === "" ? page.answer.empty : failed ? query.error : ""
+        rightActions: [
+            LogosButton {
+                objectName: "overviewOpenLez"
+                visible: page.locked
+                text: qsTr("Open LEZ App")
+                variant: LogosButton.Variant.Primary
+                onClicked: page.client.openLezWallet()
+            }
+        ]
     }
 
     LogosNotice {

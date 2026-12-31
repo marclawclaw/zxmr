@@ -2299,22 +2299,48 @@ Item {
 
         // LEZ is read through its wallet: locked, the page says so, on opening and in place of what it showed.
         function test_overview_wallet_locked() {
-            const { view } = locked()
+            const { view, calls } = locked()
+            const watched = () => calls.filter(c => c.m === "zxmr_ui.watchLezWallet").pop().a[0]
             view.show("overview")
             const state = findChild(view, "overviewEmpty")
             tryCompare(state, "title", "Unlock your LEZ wallet", 2000)
             verify(state.visible)
             verify(!findChild(view, "overviewTiles").visible)
+            findChild(view, "overviewOpenLez").clicked()
+            view.client.backend.openLezJson = JSON.stringify({ state: "ok", error: "" })
+            verify(calls.some(c => c.m === "zxmr_ui.openLezWallet"))
+            // The wallet is watched on this page, and still on the role's after it and back.
+            for (const s of ["overview", "markets", "overview"]) {
+                view.show(s)
+                wait(50)
+                compare(watched(), true, s)
+            }
+            // Unlocked in the LEZ App: the page reads LEZ by itself, and the watch ends.
             view.client.fixture.calls.state = top.loadFixture().calls.state
-            view.client.refresh()
+            view.client.backend.lezWalletOpen = true
             tryVerify(() => findChild(view, "overviewTiles").visible, 5000)
             verify(!state.visible)
+            verify(!findChild(view, "overviewOpenLez").visible)
+            compare(watched(), false)
             compare(findChild(view, "tile_collateral").value, "2,034.33 XMR")
             view.client.fixture.calls.state = { error: lockedError }
             view.client.refresh()
             tryVerify(() => state.visible && state.title === "Unlock your LEZ wallet", 5000)
             verify(!findChild(view, "overviewTiles").visible)
             verify(!findChild(view, "supplyCard").visible)
+        }
+
+        // Overview needs no account: that a role's read wants one is said on the role's pages, not here.
+        function test_overview_asks_for_no_account() {
+            const f = top.loadFixture()
+            top.asAll(f, "")
+            const view = loaded(f)
+            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "Could not read markets: no_account" })
+            const line = findChild(view, "readingLine")
+            tryVerify(() => line.visible, 1000)
+            view.show("overview")
+            tryVerify(() => findChild(view, "overviewTiles").visible, 2000)
+            verify(!line.visible)
         }
 
         // Feeds that could not be read are not feeds with no price: the page says which it is.
