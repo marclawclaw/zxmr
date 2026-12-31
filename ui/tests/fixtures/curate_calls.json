@@ -19883,7 +19883,7 @@
           },
           {
             "key": "defaulted",
-            "text": "Not paid in XMR, owed or paid collateral",
+            "text": "Defaulted, owed or paid collateral",
             "tone": "bad",
             "count": 2,
             "share": 0.18181818181818182,

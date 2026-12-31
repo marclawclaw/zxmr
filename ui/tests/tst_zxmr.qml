@@ -2329,6 +2329,19 @@ Item {
             compare(findChild(view, "tile_minted").value, "1,462 zXMR")
         }
 
+        // Records that could not be read are an error too, though the feeds after them are then never asked.
+        function test_overview_records_unread() {
+            const f = top.loadFixture()
+            f.calls.records = { error: "LEZ did not answer" }
+            delete f.curateCalls.overview
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            view.show("overview")
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            const state = findChild(view, "overviewEmpty")
+            tryCompare(state, "title", "The overview could not be read", 2000)
+            verify(state.visible)
+        }
+
         // The module's own error is shown, and is no empty bridge.
         function test_overview_unreadable() {
             const f = top.loadFixture()

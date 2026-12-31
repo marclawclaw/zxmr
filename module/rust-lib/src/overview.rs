@@ -427,7 +427,8 @@ fn vaults(mut live: Vec<Backing>, env: &Env) -> (Value, Value) {
         // A vault that operates needs no word for it.
         let (state, state_tone) = match Standing::of(v, b.market) {
             Standing::Active => ("", ""),
-            Standing::Out if settled(v) => ("Settled", ""),
+            // Its rate is fixed; it is listed until its holders have claimed and it is swept.
+            Standing::Out if settled(v) => ("Settling", ""),
             Standing::Out => ("Liquidated", "bad"),
             s => (s.text(), "wait"),
         };
@@ -593,7 +594,7 @@ fn departure(v: &Vault) -> Option<(Option<u64>, String, &'static str)> {
             };
             let on = at.map(|at| format!(" on {}", fmt::when_text(at))).unwrap_or_default();
             if settled(v) {
-                let text = format!("settled what vault {id} owed in collateral{on}, as announced");
+                let text = format!("had vault {id} settled in collateral{on}, as announced");
                 return Some((at, text, ""));
             }
             let why = crate::exits::reason_words(&crate::curate::model::tag(&l["reason"]));
@@ -626,8 +627,8 @@ fn outcome(key: &str, text: &str, tone: &str, count: usize, whole: usize) -> Val
     json!({ "key": key, "text": text, "tone": tone, "count": count, "share": part(count as u128, whole as u128) })
 }
 
-/// The status of a request that is paid or burned for, when its vault was liquidated before it was served: only
-/// collateral can settle it now, and its owner has to claim it.
+/// The status of a request that is paid or burned for, when its vault was liquidated before it was served: its
+/// owner can claim collateral now, rather than wait for the operator.
 const TO_CLAIM: &str = "ToClaim";
 
 fn stage(r: &Request, records: &Records) -> String {
@@ -693,7 +694,7 @@ fn redemptions(records: &Records) -> Value {
         &[
             ("paid", "Paid in XMR", "", &["Paid"]),
             ("pending", "Waiting to be paid", "", &["Pending"]),
-            ("defaulted", "Not paid in XMR, owed or paid collateral", "bad", &["Defaulted", "LateSettled", TO_CLAIM]),
+            ("defaulted", "Defaulted, owed or paid collateral", "bad", &["Defaulted", "LateSettled", TO_CLAIM]),
         ],
         burned,
         ("redemption", "redemptions"),
@@ -1125,10 +1126,10 @@ mod tests {
         );
         assert_eq!(
             (&out["text"], &out["tone"]),
-            (&json!("settled what vault 7 owed in collateral on 2027-01-10 08:00 UTC, as announced"), &json!(""))
+            (&json!("had vault 7 settled in collateral on 2027-01-10 08:00 UTC, as announced"), &json!(""))
         );
         let v7 = vault_row(&a, 7);
-        assert_eq!((&v7["state"], &v7["stateTone"]), (&json!("Settled"), &json!("")));
+        assert_eq!((&v7["state"], &v7["stateTone"]), (&json!("Settling"), &json!("")));
         // A removed operator, and one whose theft was proven.
         b["vault"][1]["exit"] = bridge()["vault"][1]["exit"].clone();
         b["vault"][1]["exit"]["kind"] = "Removed".into();
