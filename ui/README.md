@@ -246,7 +246,7 @@ node modules), the backend sees every call the view relays, and `readingJson` sa
 read has taken 2 s), and after a failure what was not read and why ("LEZ did not answer: the bridge
 program on LEZ was not read (waited 60 s)", "Could not read your account: …"; a state to set up is
 not a failure). The words are C++'s; `ReadingLine.qml` is the one place that lays them out: a strip
-above every page (Main.qml), and under the setup block's buttons.
+above every page once a bridge is set up (Main.qml), and under the setup block's buttons.
 
 | Intent | Raised from | Params | Its answer, used for |
 |---|---|---|---|

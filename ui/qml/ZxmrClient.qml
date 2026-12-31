@@ -1027,7 +1027,12 @@ QtObject {
             // first, whether or not the bridge is set up and whether or not the LEZ wallet is open.
             readRoles(function () {
                 readRelayerConfig(function () {
-                    if (!configured) { client.head = null; finish(""); return }
+                    // Not set up: Settings writes the attestation's settings too, so a failure to read them shows.
+                    if (!configured) {
+                        client.head = null
+                        finish(attestationConfigError === "" ? "" : qsTr("Could not read the attestation's settings: %1").arg(attestationConfigError))
+                        return
+                    }
                     call("state", [], function (err2, st) {
                         // Not set up: the attestation is still read, for Relay.
                         if (err2 && Z.setupCode(err2) !== "") { readAttestation(function () { finish(err2) }); return }
