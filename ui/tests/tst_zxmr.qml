@@ -2257,8 +2257,20 @@ Item {
             view.client.backend.readingJson = failed
             compare(view.client.readingState, "failed")
             verify(!findChild(view, "readingLine").visible)
+            verify(!findChild(view, "errorNotice").visible)
             view.client.error = "zxmr_module.get_config did not answer (timeout)"
             verify(findChild(view, "errorNotice").visible)
+        }
+
+        // Settings writes the attestation's settings: before setup too, it says when they were not read.
+        function test_setup_says_when_the_attestations_settings_are_not_read() {
+            const f = top.loadFixture()
+            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
+            f.modules.monero_attestation_module.get_config = { error: "monero_attestation_module did not answer" }
+            const view = loaded(f)
+            const notice = findChild(view, "errorNotice")
+            tryVerify(() => notice.visible, 2000)
+            compare(notice.message, "Could not read the attestation's settings: monero_attestation_module did not answer")
         }
 
         // No attestation configured: a plain empty state, never the spinner,

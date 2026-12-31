@@ -181,8 +181,8 @@ Rectangle {
             ReadingLine {
                 objectName: "readingLine"
                 client: client
-                // Before setup only Settings is open: it says itself when the Monero node is not reached,
-                // and nothing else read then is for the person to act on.
+                // Before setup Settings says itself when the Monero node is not reached, Deploy what it
+                // could not read, and the banner below when a module's settings were not read.
                 suppressed: setupCard.visible || client.setup === "wallet_closed" || !client.configured
                 reading: false
                 Layout.leftMargin: Theme.pageMargin(width)
