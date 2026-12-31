@@ -7,11 +7,11 @@ import Logos.Icons
 
 import "Zxmr.js" as Z
 
-// The app's sidebar: the four roles as a 2×2 grid, the role's pages under it,
+// The app's sidebar: Overview, the four roles as a 2×2 grid, the role's pages under it,
 // then "Your account" (with the Monero network: the one place it is shown) and
-// Settings. Settings, and Deploy under it, are the current place while open:
+// Settings. Overview, and Settings with Deploy under it, are the current place while open:
 // no role or page stays lit. Before setup
-// the roles and pages are disabled, with a line saying why.
+// Overview, the roles and pages are disabled, with a line saying why.
 Rectangle {
     id: bar
     objectName: "sidebar"
@@ -72,6 +72,16 @@ Rectangle {
             }
         }
 
+        NavButton {
+            objectName: "sideOverview"
+            Layout.fillWidth: true
+            Layout.bottomMargin: Theme.spacing.small
+            text: qsTr("Overview")
+            enabled: bar.app.navEnabled
+            current: bar.app.navEnabled && bar.app.overviewShown
+            onClicked: bar.app.openOverview()
+        }
+
         // The roles.
         Rectangle {
             Layout.fillWidth: true
@@ -98,7 +108,7 @@ Rectangle {
                         text: modelData
                         centered: true
                         enabled: bar.app.navEnabled
-                        current: bar.app.navEnabled && !bar.app.settingsShown && bar.app.role === index
+                        current: bar.app.roleShown && bar.app.role === index
                         onClicked: bar.app.openRole(index)
                     }
                 }
@@ -116,7 +126,7 @@ Rectangle {
                 text: modelData.title
                 // A page can be greyed out with a `reason` (Relay's, on a test attestation).
                 enabled: bar.app.navEnabled && !modelData.reason
-                current: bar.app.navEnabled && !bar.app.settingsShown && bar.app.page === index
+                current: bar.app.roleShown && bar.app.page === index
                 onClicked: bar.app.openPage(index)
             }
         }

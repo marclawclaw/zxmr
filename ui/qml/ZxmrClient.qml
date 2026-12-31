@@ -288,7 +288,7 @@ QtObject {
 
     // The LEZ App, where the person unlocks the wallet (open_logic.h): the request's answer
     // { state: "asking" | "ok" | "failed", error }, and whether the wallet is unlocked now, which
-    // the backend reads every few seconds while the setup card watches (watchLezWallet).
+    // the backend reads every few seconds while a page that says it is locked watches (watchLezWallet).
     readonly property var openLez: Z.parseOr(backend && backendReady ? backend.openLezJson : "", null)
     readonly property bool lezWalletOpen: backend && backendReady ? backend.lezWalletOpen === true : false
     // The wallet was unlocked while the card said it is locked: read LEZ again.
@@ -457,6 +457,7 @@ QtObject {
             const calls = held
             client.held = []
             for (const c of calls) relay(c)
+            if (lezWatchers.length > 0) backend.watchLezWallet(true)
         } else {
             const calls = held
             client.held = []
@@ -612,7 +613,13 @@ QtObject {
         backend.openLezWallet()
         return true
     }
-    function watchLezWallet(on) { if (backend && backendReady) backend.watchLezWallet(on) }
+    // `who` (an item that says the wallet is locked) wants the wallet watched, or no longer does. The backend
+    // has one watch, on while anyone wants it: a page that closes does not stop the one that opens.
+    property var lezWatchers: []
+    function watchLezWallet(who, on) {
+        lezWatchers = lezWatchers.filter(w => w !== who).concat(on ? [who] : [])
+        if (backend && backendReady) backend.watchLezWallet(lezWatchers.length > 0)
+    }
     function readReserveBalance(wallet) { if (backend && backendReady) backend.readReserveBalance(wallet) }
     // The text the reserve wallet signs to open a vault in `marketId`:
     // `done(error, text)`.
@@ -792,7 +799,7 @@ QtObject {
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
         if (method === "role_accounts" || method === "account_change" || method === "choose_account") return roleFixtureReply(method, args)
-        if (method.indexOf("curate_") === 0 || method === "operate_view" || method === "use_view" || method === "address_of") return curateFixtureReply(method, args)
+        if (method.indexOf("curate_") === 0 || method === "operate_view" || method === "use_view" || method === "overview" || method === "address_of") return curateFixtureReply(method, args)
         if (method.indexOf("headers_") === 0) return headersFixtureReply(method, args)
         const calls = fixture.calls || {}
         // A job a fixture scripts (`calls.jobs[method]`, the replies job_status gives in turn).
@@ -1685,9 +1692,11 @@ QtObject {
 
     function readOracle(then) {
         call("oracle_status", [], function (err, st) {
-            client.oracle = err ? null : st
+            // The error before the feeds go, so that there is always one or the other.
+            if (!err) client.oracle = st
             // Not set up: the setup card says so, not an error here.
             client.oracleError = Z.setupCode(err) !== "" ? "" : (err || "")
+            if (err) client.oracle = null
             // Each collateral's price is its feed's.
             const priced = Z.withFeedPrices(client.rawMarkets, client.oracle)
             if (JSON.stringify(priced) !== JSON.stringify(client.markets)) client.markets = priced

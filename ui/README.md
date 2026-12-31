@@ -20,6 +20,9 @@ One app, a role for each kind of user, chosen in a sidebar:
 | **Curate** | Dashboard, Operators, Parameters, Balances (a picker for each market, the account's own first) | a curator | **Dashboard**: supply, backing, the stake, the fees earned, the market's activity newest first, health, what is fixed for its life, and Open a market. **Operators**: one list of the operators by status (waiting for approval, approval proposed, ready to execute, approved, ended), each row with only the actions possible now. **Parameters**: the rules (the cap per operator also has "Lower it now", at once), the collateral, changes on the timelock. **Balances**: the stake, fees earned | every curator instruction (`open_market`, `propose`, `cancel_change`, `execute`, `raise_min_stake`, `lower_max_per_operator`, `add_stake`, `retire_collateral`, `remove_operator`, the vault duties `flag_undercollateralized`, `liquidate_undercollateralized`, `liquidate_exited`): each an action button, a small form, a confirmation of what will be sent, then `submit`. For an account that is not the market's curator each is greyed out, with why |
 | **Relay** | Stakes, Headers, Disputes, Oracle | a relayer, or anyone watching | **Stakes** (a `FraudProof` attestation's; Relay opens on it until the account is staked): what the account can do (push headers, challenge) or what is missing, the relayer stake (held, free to withdraw, the unstaking wait; Stake, Unstake, Withdraw), a challenger's bond per challenge against the account's balance and what open disputes hold; **Headers**: Monero's chain tip beside the attested one, the challenge window, pushing headers (by hand up to a height, or automatically; greyed out, with one reason above the button, until the account is staked or while level with Monero), the heights side by side in a list that scrolls and follows Monero or LEZ (cards on a phone), the attestation's program check with its details folded; **Disputes** (a `FraudProof` attestation's): the headers the module finds forged (always watched for: not a setting), ongoing disputes (whose move, by when), past outcomes in words; **Oracle** (testnet only): every price feed (pair, price per XMR, age and state, who posts it, which markets use it), a form to create one, and Post price / Keep fresh for the feeds this account posts. On a test attestation Stakes and Disputes are greyed out in the menu, with the reason written under it | a stake (`stake`), leaving (`unstake`) and `withdraw`, the first two after a confirmation; a challenge (`challenge`), after a warning; a feed made (`feed_create`) or a price posted (`feed_post`), after a confirmation, or kept fresh by the module (`oracle_keep_fresh`) |
 
+**Overview**, above the roles, is for everyone and signs nothing (LEZ is read through its wallet, so that has to be unlocked, but no account is needed): zXMR minted, burned and in circulation, the
+collateral against what is owed, the operators in and out, deposits and redemptions, and each market.
+
 Operators, curators and relayers run nodes on their own servers that do their
 duties; the UI shows status and, later, only what the owner's key signs. Remote
 control of a server's Logos core is planned by Logos and not built here.
@@ -100,14 +103,15 @@ As the design canvas has it (the zXMR app design, one board per screen):
 a sidebar (`qml/Sidebar.qml`), in a `LogosSidebarLayout`, with
 
 1. the app's name and ⟳ (refresh);
-2. the four roles as a 2×2 grid: Use, Operate, Curate, Relay;
-3. the role's pages, as above;
-4. the Monero network (the one place the app shows the network; no account is chosen here: each role selects its own at the top of its pages, see "The account of each role"), and **Settings**. Settings is the current place while it (or Deploy, under its Advanced) is open: no role or page stays lit.
+2. **Overview**: the whole bridge in numbers and charts, no role's page; the LEZ wallet has to be unlocked, no account is needed. While it is open no role or page stays lit;
+3. the four roles as a 2×2 grid: Use, Operate, Curate, Relay;
+4. the role's pages, as above;
+5. the Monero network (the one place the app shows the network; no account is chosen here: each role selects its own at the top of its pages, see "The account of each role"), and **Settings**. Settings is the current place while it (or Deploy, under its Advanced) is open: no role or page stays lit.
 
 Where the content would get narrower than the layout's minimum (560) beside
 it, that is under 792 wide (a phone, a tablet, a narrow pane), the same
 choices are a switcher over the content (`qml/Switcher.qml`): name, network,
-⟳ and Settings; the roles in a row; the role's pages in a row when it has more
+⟳, Overview and Settings; the roles in a row; the role's pages in a row when it has more
 than one (short labels where a name is long: Balances, Redeem). There is no ☰ drawer: the design
 system keeps navigation out of drawers on a phone (its `mobile-ready-ui`
 skill also asks hosted apps not to draw a sidebar; the design chose one, so
@@ -115,7 +119,7 @@ it is the layout component's, and goes at narrow widths). Each page's own
 header puts what it holds beside the title (the chain's status, a vault's
 state) under it below desktop width.
 
-Until `zxmr_module` has a config, the roles and pages are disabled, with a
+Until `zxmr_module` has a config, Overview, the roles and pages are disabled, with a
 line under them, "Set up the bridge first", and Settings is the page: a click
 on a role then changes nothing, visibly. Colours are the design system's
 (`Theme.palette`), not the canvas's.
@@ -506,6 +510,7 @@ allow-list like every call; each answers `{ ok, result | error }`):
 |---|---|---|
 | `curate_meta()` | none | the constants: `params` (the parameter groups: key, label, help, kind, suffix), `maxCollaterals`, and the wizard's `wizardSteps` (names), `wizardStepDefs` (each step: `name`, `intro`, `kind` collaterals, ratios or params, `extra` stake or none, `id`, `items`: its parameters), `networks`, `wizardRatios`, `wizardParams` (default texts), for the network `zxmr_module` is set to: the form starts from that network's values, each time typed in the unit of its value (minutes under an hour, hours, days where the field is in days; each item has `unit`, and `doc`, the link to its page by its key). The Parameters page reads each market's own `params.<key>.suffix`: a market opened with 3 days reads `3 days` on any network. Read once (`client.readCurateMeta()`, again when the network changes), kept in `client.curateMeta` |
 | `use_view(request, env)` | `{}` | `liquidations`: each liquidated vault with zXMR left, when payouts start (`payouts.text`) and `redeem` (`open`, `reason`) |
+| `overview(env)` | none | Overview's numbers, over every market, vault and operator: `tiles`, `supply` (its history as points on an axis from 0 to 1, in the order of the requests), `collateral`, `vaults` (each one's collateral and what it owes, on one axis), `operators` (`states`, `came`, `went`), `deposits` and `redemptions` by outcome, `markets`; `empty` says why there is nothing. Shapes: the doc comment of `overview.rs` |
 | `operate_view(request, env)` | `{ account?, market?, collateral?, amount? }` | `markets` (each market's minimum collateral for every token, in words, and where the account stands), `vaults` (the account's active vaults: the approval's words, `stage`, and whether it closes at once, with why not), `register` (the minimum for the collateral picked, and why what is typed may not be registered). Shapes: `operate.rs` |
 | `curate_view(market, env)` | a market id | `operatorList` (the operators by status: groups, rows with their words, times, facts and the actions possible now), `minimum` and `collateralPending` (the least collateral of each token), `params` (text, input, pending line, by key), `pending` (every change, with its line, timing and why it cannot be executed), `health`, `activity`, `fees`, with every sentence the pages show. Shapes: the doc comment of `view::build` |
 | `curate_plan(action, market, args, env)` | `action` `param` `{key,text}`, `approve` `{operator}`, `remove`, `add_stake`/`unstake` `{amount}`, `retire`, `list` `{token,feed,secure,liquidation,minimum}`, `minimum` `{index,amount}`, `feed`, `cancel`/`execute` `{id}`, `flag`/`liquidate`/`liquidate_exited` `{vault}`; amounts are the text as typed | a plan `{ instruction (what `submit` takes), pretty, mode (now or timelock), title, summary, effect, caveats, sections, outcome, outcomeWithId?, createToken? }`, or `{ error, field? }`. `sections` is the review's body, each `{ title, lead?, items, numbered }`: What happens (numbered), What is fixed for good, What comes next, Good to know, Who signs. `outcome` ("the market is open") is what the send did, for the result line: "Included in LEZ block 1234: market 1 is open." |
@@ -528,7 +533,9 @@ Tests: the logic is Rust unit tests (`cargo test` in `module/rust-lib`: the
 parameters, plans, changes, duties, health, view, wizard, and the big
 numbers); the QML tests only check what is on screen. The fixture (tests,
 screenshots) answers the `curate_*` calls from `tests/fixtures/curate_calls.json`,
-made by the real Rust from `demo.json`: `tests/fixtures/curate_requests.json`
+made by the real Rust from `demo.json` (`overview`'s vaults, deposits and redemptions are
+`overview_records.json`'s: a bridge whose supply adds up, which the demo's, made for its screens, does not):
+`tests/fixtures/curate_requests.json`
 lists what the screens ask, and
 `UPDATE_CURATE_FIXTURE=1 cargo test --no-default-features --test curate_fixture`
 (in `module/rust-lib`) rewrites the answers. Without the variable that test
@@ -559,6 +566,11 @@ the button and reason components, `Details`, `StepRow`, `ErrorFrame` (the red
 outline of a value that cannot be used), `TokenField` (below), `WizField`,
 `ZxmrClient` and `Zxmr.js`. The next two sections say how to use them.
 
+`OverviewPage` is no role's either: it names none of their views, asks one read-only call (`overview`) and
+draws the answer. Its charts are plain QML: `StepChart` (running totals, with the values of a point on hover,
+press or the arrow keys), `SegmentBar` (how a whole splits), `ShortList` (a list's first rows, then all), and
+`Chart.js`, the one place that holds the charts' colours.
+
 `DeployPage` is a page of its own, under Settings → Advanced ("Deploy programs…" opens it):
 outside the four roles, it names none of their views and calls only
 `zxmr_module` and `monero_attestation_module` through the client. Deploying
@@ -584,6 +596,7 @@ instruction it names.
 
 | Role · page | Screen | zxmr_module calls | From the fixture only (Gaps) |
 |---|---|---|---|
+| Overview | zXMR minted, burned and in circulation, now and step by step; the collateral against what each vault owes; the operators in and out; deposits and redemptions by outcome; a row a market | `overview` | — |
 | Use · Markets | every market | `state`, `records` (markets, vaults); `monero_attestation_module.attestation("")` for the header status | relaying column |
 | Use · Markets | a market: whether it reads the verified attestation, choose an operator, mint | `records`, `verification` (its market check, under the title); `collateral` (your balance of the vault's collateral, beside the bond); `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
 | Use · zXMR Balances | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
@@ -641,7 +654,7 @@ shell's `basecamp.apps.launch` intent (`{ "app": "phi_lez_wallet_ui" }`; declare
 `uses`, raised by the backend like the Monero wallet's intents: `openLezWallet`, `src/open_logic.*`,
 answer in `openLezJson`). Basecamp answers `ok` whether or not the app exists (by design, so an app
 cannot probe what is installed), so a refusal (`not_deployed`, `unavailable`, `timeout`) is the only
-failure the block can say: "…Open LEZ App in the sidebar." While the unlock step shows, the backend reads
+failure the block can say: "…Open LEZ App in the sidebar." While the unlock step (or a locked Overview) shows, the backend reads
 `lez_core.list_accounts` every 3 s (`watchLezWallet`, `lezWalletOpen`: an empty list is a locked wallet),
 and the client reads LEZ again by itself once the wallet is unlocked; *Check again* is the fallback. The
 bridge's card is above every page, which show their empty states; the attestation's is on Relay · Headers
@@ -960,7 +973,7 @@ as the real build shows it today. Every screen has a phone render
 (`<screen>-phone.png`, 390 wide, the switcher over the content) besides the
 desktop one (1280, with the sidebar); `use-markets-tablet.png` and
 `operate-tablet.png` are 700 wide. `setup.png` is the app with no config
-stored, `relay-unset.png` Relay with no attestation configured,
+stored, `overview.png` the whole Overview page on one tall render, `relay-unset.png` Relay with no attestation configured,
 `relay.png` Headers on the fixture's `Unchecked` attestation,
 `relay-headers-fraud.png` (and `-phone`) Headers on a `FraudProof` one with
 its forged headers flagged, `relay-disputes.png` (and `-phone`) Disputes on it:
@@ -1003,9 +1016,9 @@ package (`lib/qml` holds only `qml/`).
 
 `nix run ./ui` starts Basecamp with the QML inspector (logos-qt-mcp) on port
 3768. Find items by `objectName`: `sideRole0`–`sideRole3` and `sidePage0`… in
-the sidebar, `topRole…`, `topPage…` and `topSettings` in the switcher,
-`sideSettings`, `refreshButton`, `screens` (the page shown: 0–3 the roles, 4
-Settings), `relayState`, `programIdField`, `nodeUrlField`, `saveNodeButton`,
+the sidebar, `topRole…`, `topPage…`, `topOverview` and `topSettings` in the switcher,
+`sideOverview`, `sideSettings`, `refreshButton`, `screens` (the page shown: 0–3 the roles, 4
+Settings, 5 Deploy, 6 Overview), `relayState`, `programIdField`, `nodeUrlField`, `saveNodeButton`,
 `nodeStatus`. Another Basecamp beside it takes `--user-dir <dir>` and
 `QML_INSPECTOR_PORT=<port>`.
 

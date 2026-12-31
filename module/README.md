@@ -125,6 +125,14 @@ their strings on the configured network. `u64`s stay numbers.
   `curate_view` offers it in `vaults[id].actions.settleExit` and `curate_plan("settle_exit")` plans it as the
   curator's. Program refusals are sentences (`refusal.rs`, no wildcard), e.g. `DeadlineNotPassed` while
   reports are open, `TooManyChanges`, `WouldUnderback`, a payment proof that is the receiver's.
+* **The whole bridge at a glance** (`rust-lib/src/overview.rs`). `overview(env)` answers, over every market,
+  vault and operator: zXMR minted, burned (by redemptions, and by holders of liquidated vaults) and in
+  circulation, with the history step by step; the collateral valued in XMR at each market's feed against what
+  is owed; the operators by where they stand, and who came and went; how deposits and redemptions ended; a
+  row a market. It reads the records this module last read, needs no account and sends nothing. LEZ keeps no
+  date for a mint, a burn, or a vault's opening or closing, so the history is in the order of the requests'
+  ids and only a liquidation or a leaving has a time. A redemption against a liquidated vault leaves no record
+  of its own: what the records do not explain is the history's last step. Shape: the file's doc comment.
 * Price feeds (`rust-lib/src/oracle.rs`; [docs/oracle-feeds.md](../docs/oracle-feeds.md)):
   a market's collateral names a price feed, an account of a feed program in
   LEZ's oracle standard (an `OracleState::Price` account, answered to `ReadPrice`; XMR's

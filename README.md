@@ -1184,7 +1184,8 @@ so, and `tools/demo-up.sh` leaves it running as a local demo
 
 `ui/` is zXMR's app for Logos Basecamp, a QML module over `zxmr_module` and,
 for Monero's chain, `monero_attestation_module`. A sidebar, as the design
-canvas has it, holds the app's name and refresh, four roles (Use, Operate,
+canvas has it, holds the app's name and refresh, Overview (the whole bridge in
+numbers and charts; the LEZ wallet unlocked, no account needed), four roles (Use, Operate,
 Curate, Relay), the chosen role's pages, the LEZ account (chosen there, from the open wallet's
 public accounts) and network the app acts as, and Settings; below 792 pixels wide it becomes a switcher over the
 content. Use has Markets (with each market's operators and the mint form),

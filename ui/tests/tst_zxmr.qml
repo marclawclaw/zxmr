@@ -1012,7 +1012,7 @@ Item {
             verify(view.settingsShown)
             verify(!view.deployShown)
             tryVerify(() => !card.visible, 2000)
-            view.settingsOpen = false
+            view.place = ""
             tryVerify(() => card.visible, 2000)
             // Deploy and start.
             mouseClick(findChild(card, "setupDeploy"))
@@ -1254,7 +1254,7 @@ Item {
                     compare(view.sideShown, width === 1280)
                     compare(findChild(view, "sidebar").visible, width === 1280)
                     compare(findChild(view, "switcher").visible, width !== 1280)
-                    for (const s of ["markets", "market/1", "market/8", "deposits", "deposit/14", "deposit/15", "redeem", "tokens", "operate", "curate", "relay", "disputes", "stakes", "oracle", "settings"]) {
+                    for (const s of ["markets", "market/1", "market/8", "deposits", "deposit/14", "deposit/15", "redeem", "tokens", "operate", "curate", "relay", "disputes", "stakes", "oracle", "overview", "settings"]) {
                         view.show(s)
                         wait(20)
                     }
@@ -2204,6 +2204,229 @@ Item {
             compare(screens.currentIndex, 2)
         }
 
+        // Overview opens in place of the role's page, as Settings does: no role and no page stays lit, and a
+        // role opens its own page again. The start page is still the role's.
+        function test_overview_opens_data() {
+            return [{ tag: "sidebar", width: 1280, prefix: "side" }, { tag: "phone", width: 390, prefix: "top" }]
+        }
+
+        function test_overview_opens(row) {
+            const view = loaded(top.loadFixture(), row.width)
+            const screens = findChild(view, "screens")
+            const lit = () => ["Role0", "Role1", "Role2", "Role3", "Page0", "Page1", "Page2", "Page3"]
+                                  .filter(name => { const item = findChild(view, row.prefix + name); return item && item.current })
+            compare(screens.currentIndex, 0)
+            compare(lit(), ["Role0", "Page0"])
+            clickPage(view, row.prefix + "Overview")
+            compare(screens.currentIndex, 6)
+            verify(findChild(view, "overviewPage").visible)
+            compare(lit(), [])
+            tryVerify(() => findChild(view, "supplyChart").visible, 2000)
+            clickPage(view, row.prefix + "Settings")
+            compare(screens.currentIndex, 4)
+            clickPage(view, row.prefix + "Overview")
+            compare(screens.currentIndex, 6)
+            clickPage(view, row.prefix + "Role1")
+            compare(screens.currentIndex, 1)
+            verify(!view.overviewShown)
+            compare(lit()[0], "Role1")
+        }
+
+        // The whole bridge in numbers (fixtures/overview_records.json, through the module), for a reader with
+        // no account as for anyone.
+        function test_overview_numbers_data() {
+            return [{ tag: "desktop", width: 1280 }, { tag: "phone", width: 390 }, { tag: "no account", width: 1280, account: "" }]
+        }
+
+        function test_overview_numbers(row) {
+            const f = top.loadFixture()
+            if (row.account !== undefined) top.asAll(f, row.account)
+            const view = loaded(f, row.width)
+            view.show("overview")
+            tryVerify(() => findChild(view, "tile_minted") !== null, 2000)
+            const tiles = { minted: "1,462 zXMR", burned: "254.45 zXMR", circulating: "1,207.55 zXMR",
+                            collateral: "2,034.33 XMR", reserves: "1,185.5 XMR", operators: "8 active" }
+            for (const key in tiles)
+                compare(findChild(view, "tile_" + key).value, tiles[key], key)
+            verify(!findChild(view, "overviewEmpty").visible)
+            compare(findChild(view, "supplyNote").text, "In the order they were requested, oldest first: LEZ keeps no date for a mint or a burn. So only the latest totals are exact.")
+            compare(findChild(view, "chartEnd_minted").text, "1,462 zXMR")
+            // The vault under its liquidation ratio says so in words, not only in red.
+            compare(findChild(findChild(view, "vaultBar19"), "vaultRatio").text, "112% · below its 120% liquidation ratio")
+            const count = (bar, part) => findChild(findChild(findChild(view, bar), "part_" + part), "partCount").text
+            compare(["active", "waiting", "leaving", "out"].map(part => count("operatorStates", part)), ["8", "2", "1", "2"])
+            compare(count("depositOutcomes", "minted"), "24")
+            compare(count("redemptionOutcomes", "defaulted"), "2")
+            compare(findChild(findChild(view, "wentRows"), "event11").text,
+                    "cinder had vault 11 liquidated on 2026-12-06 05:00 UTC, for falling below its liquidation ratio")
+            const table = findChild(view, "overviewMarkets")
+            verify(table.visible)
+            compare(table.model.count, 4)
+            compare(table.model.get(0).name, "zXMR-EMB (market 1)")
+            compare(table.model.get(0).circulating, "649.3 zXMR")
+        }
+
+        // The last values stand beside their lines, none over another, and the lists open.
+        function test_overview_chart() {
+            const view = loaded(top.loadFixture(), 390)
+            view.show("overview")
+            const chart = findChild(view, "supplyChart")
+            tryVerify(() => chart.visible && chart.plot.width > 0, 2000)
+            const ends = chart.ends.map(e => e.y)
+            verify(ends[1] - ends[0] >= Theme.typography.secondaryText && ends[2] - ends[1] >= Theme.typography.secondaryText, ends)
+            // The point under the pointer says what it was, and every total after it.
+            const tip = findChild(chart, "chartTip")
+            verify(!tip.visible)
+            const plot = findChild(chart, "chartPlot")
+            mouseMove(plot, plot.width - 2, 20)
+            tryVerify(() => tip.visible, 1000)
+            compare(findChild(tip, "chartTipText").text, "55 zXMR burned against liquidated or settled vaults, at times LEZ keeps no record of")
+            mouseMove(plot, plot.xOf(14) + 1, 20)
+            compare(findChild(tip, "chartTipText").text, "Deposit 30 minted 58 zXMR")
+            verify(tip.x >= 0 && tip.x + tip.width <= chart.width)
+            // The arrows do the same from the keyboard.
+            plot.forceActiveFocus()
+            keyClick(Qt.Key_Left)
+            compare(chart.shown, 13)
+            keyClick(Qt.Key_Escape)
+            verify(!tip.visible)
+            const rows = findChild(view, "vaultRows")
+            compare(rows.rows.length, 12)
+            verify(!findChild(rows, "vaultBar48"))
+            findChild(view, "vaultRowsAll").activated("")
+            tryVerify(() => findChild(rows, "vaultBar48") !== null, 1000)
+        }
+
+        // LEZ is read through its wallet: locked, the page says so, on opening and in place of what it showed.
+        function test_overview_wallet_locked() {
+            const { view, calls } = locked()
+            const watched = () => calls.filter(c => c.m === "zxmr_ui.watchLezWallet").pop().a[0]
+            view.show("overview")
+            const state = findChild(view, "overviewEmpty")
+            tryCompare(state, "title", "Unlock your LEZ wallet", 2000)
+            verify(state.visible)
+            verify(!findChild(view, "overviewTiles").visible)
+            findChild(view, "overviewOpenLez").clicked()
+            view.client.backend.openLezJson = JSON.stringify({ state: "ok", error: "" })
+            verify(calls.some(c => c.m === "zxmr_ui.openLezWallet"))
+            // The wallet is watched on this page, and still on the role's after it and back.
+            for (const s of ["overview", "markets", "overview"]) {
+                view.show(s)
+                wait(50)
+                compare(watched(), true, s)
+            }
+            // Unlocked in the LEZ App: the page reads LEZ by itself, and the watch ends.
+            view.client.fixture.calls.state = top.loadFixture().calls.state
+            view.client.backend.lezWalletOpen = true
+            tryVerify(() => findChild(view, "overviewTiles").visible, 5000)
+            verify(!state.visible)
+            verify(!findChild(view, "overviewOpenLez").visible)
+            compare(watched(), false)
+            compare(findChild(view, "tile_collateral").value, "2,034.33 XMR")
+            view.client.fixture.calls.state = { error: lockedError }
+            view.client.refresh()
+            tryVerify(() => state.visible && state.title === "Unlock your LEZ wallet", 5000)
+            verify(!findChild(view, "overviewTiles").visible)
+            verify(!findChild(view, "supplyCard").visible)
+        }
+
+        // Basecamp did not open the LEZ App: the page says so. Closed while it watches, it stops the watch.
+        function test_overview_locked_says_a_refusal_and_stops_its_watch() {
+            const { view, calls } = locked()
+            view.show("overview")
+            const state = findChild(view, "overviewEmpty")
+            tryVerify(() => state.visible, 2000)
+            view.client.backend.openLezJson = JSON.stringify({ state: "failed", error: "Basecamp did not answer in time." })
+            tryVerify(() => state.message.indexOf("Basecamp did not answer in time.") > 0, 1000)
+            const watch = () => calls.filter(c => c.m === "zxmr_ui.watchLezWallet").pop().a[0]
+            compare(watch(), true)
+            view.destroy()
+            tryVerify(() => watch() === false, 1000)
+        }
+
+        // Overview needs no account: that a role's read wants one is said on the role's pages, not here.
+        function test_overview_asks_for_no_account() {
+            const f = top.loadFixture()
+            top.asAll(f, "")
+            const view = loaded(f)
+            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "Could not read markets: no_account" })
+            const line = findChild(view, "readingLine")
+            tryVerify(() => line.visible, 1000)
+            view.show("overview")
+            tryVerify(() => findChild(view, "overviewTiles").visible, 2000)
+            verify(!line.visible)
+        }
+
+        // Feeds that could not be read are not feeds with no price: the page says which it is.
+        function test_overview_feeds_unread() {
+            const f = top.loadFixture()
+            f.calls.oracle_status = { error: "the feeds did not answer" }
+            const view = loaded(f)
+            view.show("overview")
+            const notice = findChild(view, "overviewPrices")
+            tryVerify(() => notice.visible, 2000)
+            verify(notice.message.indexOf("the feeds did not answer") >= 0)
+            compare(findChild(view, "tile_minted").value, "1,462 zXMR")
+        }
+
+        // Records that could not be read are an error too, though the feeds after them are then never asked.
+        function test_overview_records_unread() {
+            const f = top.loadFixture()
+            f.calls.records = { error: "LEZ did not answer" }
+            delete f.curateCalls.overview
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            view.show("overview")
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            const state = findChild(view, "overviewEmpty")
+            tryCompare(state, "title", "The overview could not be read", 2000)
+            verify(state.visible)
+        }
+
+        // The module may still answer then, from its own read: its numbers show, and why there is no price.
+        function test_overview_records_unread_by_the_app() {
+            const f = top.loadFixture()
+            f.calls.records = { error: "LEZ did not answer" }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            view.show("overview")
+            tryVerify(() => findChild(view, "overviewPrices").visible, 5000)
+            verify(findChild(view, "overviewTiles").visible)
+        }
+
+        // Opened before the feeds are read, it asks once they are: it never says there is no price meanwhile.
+        function test_overview_waits_for_the_feeds() {
+            const view = createTemporaryObject(mainComponent, top, { fixture: top.loadFixture(), width: 1280, height: 1000 })
+            const asked = []
+            view.client.calling.connect((m, a) => { if (m === "overview") asked.push(view.client.oracle !== null) })
+            view.show("overview")
+            tryVerify(() => findChild(view, "overviewTiles").visible, 5000)
+            verify(asked.length > 0 && asked.every(read => read), asked)
+        }
+
+        // The module's own error is shown, and is no empty bridge.
+        function test_overview_unreadable() {
+            const f = top.loadFixture()
+            delete f.curateCalls.overview
+            const view = loaded(f)
+            view.show("overview")
+            const state = findChild(view, "overviewEmpty")
+            tryCompare(state, "title", "The overview could not be read", 2000)
+            compare(state.message, "Fixture mode: zxmr_module.overview is not called.")
+        }
+
+        // A bridge with nothing in it says so, and draws no card.
+        function test_overview_empty() {
+            const f = top.loadFixture()
+            const said = "No market has been opened yet: nothing is minted, held or owed."
+            f.curateCalls.overview["[]"].empty = said
+            const view = loaded(f)
+            view.show("overview")
+            const state = findChild(view, "overviewEmpty")
+            tryCompare(state, "message", said, 2000)
+            verify(state.visible)
+            for (const name of ["overviewTiles", "supplyCard", "backingCard", "operatorsCard", "overviewMarkets"])
+                verify(!findChild(view, name).visible, name)
+        }
+
         // Before setup the roles and pages are disabled and say why; a click
         // on one leaves Settings open (it used to move the highlight alone).
         function test_setup_disables_navigation_data() {
@@ -2221,6 +2444,10 @@ Item {
             verify(!operate.current)
             mouseClick(operate)
             compare(view.role, 0)
+            compare(screens.currentIndex, 4)
+            const overview = findChild(view, row.prefix + "Overview")
+            verify(!overview.enabled)
+            mouseClick(overview)
             compare(screens.currentIndex, 4)
             verify(findChild(view, row.prefix + "SetupNote").visible)
             if (row.prefix === "side") {

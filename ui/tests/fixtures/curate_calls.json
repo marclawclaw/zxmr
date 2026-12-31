@@ -18776,5 +18776,1546 @@
     "[{}]": {
       "liquidations": {}
     }
+  },
+  "overview": {
+    "[]": {
+      "empty": "",
+      "tiles": [
+        {
+          "key": "minted",
+          "label": "Minted",
+          "value": "1,462 zXMR",
+          "caption": "24 deposits"
+        },
+        {
+          "key": "burned",
+          "label": "Burned",
+          "value": "254.45 zXMR",
+          "caption": "For XMR or for collateral"
+        },
+        {
+          "key": "circulating",
+          "label": "In circulation",
+          "value": "1,207.55 zXMR",
+          "caption": "4 markets"
+        },
+        {
+          "key": "collateral",
+          "label": "Collateral",
+          "value": "2,034.33 XMR",
+          "caption": "167% of what is owed"
+        },
+        {
+          "key": "reserves",
+          "label": "XMR in reserves",
+          "value": "1,185.5 XMR",
+          "caption": "11 operating vaults"
+        },
+        {
+          "key": "operators",
+          "label": "Operators",
+          "value": "8 active",
+          "caption": "13 in all"
+        }
+      ],
+      "supply": {
+        "minted": {
+          "amount": "1462000000000000",
+          "text": "1,462 zXMR"
+        },
+        "redeemed": {
+          "amount": "199450000000000",
+          "text": "199.45 zXMR"
+        },
+        "liquidated": {
+          "amount": "55000000000000",
+          "text": "55 zXMR"
+        },
+        "burned": {
+          "amount": "254450000000000",
+          "text": "254.45 zXMR"
+        },
+        "circulating": {
+          "amount": "1207550000000000",
+          "text": "1,207.55 zXMR"
+        },
+        "line": "Redemptions burned 199.45 zXMR, and holders burned 55 zXMR against liquidated or settled vaults.",
+        "note": "In the order they were requested, oldest first: LEZ keeps no date for a mint or a burn. So only the latest totals are exact.",
+        "empty": "",
+        "points": [
+          {
+            "id": 12,
+            "kind": "mint",
+            "text": "Deposit 12 minted 40 zXMR",
+            "minted": {
+              "amount": "40000000000000",
+              "text": "40 zXMR",
+              "at": 0.02666666666666667
+            },
+            "burned": {
+              "amount": "0",
+              "text": "0 zXMR",
+              "at": 0.0
+            },
+            "circulating": {
+              "amount": "40000000000000",
+              "text": "40 zXMR",
+              "at": 0.02666666666666667
+            }
+          },
+          {
+            "id": 13,
+            "kind": "mint",
+            "text": "Deposit 13 minted 25 zXMR",
+            "minted": {
+              "amount": "65000000000000",
+              "text": "65 zXMR",
+              "at": 0.043333333333333335
+            },
+            "burned": {
+              "amount": "0",
+              "text": "0 zXMR",
+              "at": 0.0
+            },
+            "circulating": {
+              "amount": "65000000000000",
+              "text": "65 zXMR",
+              "at": 0.043333333333333335
+            }
+          },
+          {
+            "id": 14,
+            "kind": "mint",
+            "text": "Deposit 14 minted 60 zXMR",
+            "minted": {
+              "amount": "125000000000000",
+              "text": "125 zXMR",
+              "at": 0.08333333333333333
+            },
+            "burned": {
+              "amount": "0",
+              "text": "0 zXMR",
+              "at": 0.0
+            },
+            "circulating": {
+              "amount": "125000000000000",
+              "text": "125 zXMR",
+              "at": 0.08333333333333333
+            }
+          },
+          {
+            "id": 15,
+            "kind": "mint",
+            "text": "Deposit 15 minted 80 zXMR",
+            "minted": {
+              "amount": "205000000000000",
+              "text": "205 zXMR",
+              "at": 0.13666666666666666
+            },
+            "burned": {
+              "amount": "0",
+              "text": "0 zXMR",
+              "at": 0.0
+            },
+            "circulating": {
+              "amount": "205000000000000",
+              "text": "205 zXMR",
+              "at": 0.13666666666666666
+            }
+          },
+          {
+            "id": 16,
+            "kind": "burn",
+            "text": "Redemption 16 burned 5 zXMR",
+            "minted": {
+              "amount": "205000000000000",
+              "text": "205 zXMR",
+              "at": 0.13666666666666666
+            },
+            "burned": {
+              "amount": "5000000000000",
+              "text": "5 zXMR",
+              "at": 0.0033333333333333335
+            },
+            "circulating": {
+              "amount": "200000000000000",
+              "text": "200 zXMR",
+              "at": 0.13333333333333333
+            }
+          },
+          {
+            "id": 17,
+            "kind": "mint",
+            "text": "Deposit 17 minted 75.5 zXMR",
+            "minted": {
+              "amount": "280500000000000",
+              "text": "280.5 zXMR",
+              "at": 0.187
+            },
+            "burned": {
+              "amount": "5000000000000",
+              "text": "5 zXMR",
+              "at": 0.0033333333333333335
+            },
+            "circulating": {
+              "amount": "275500000000000",
+              "text": "275.5 zXMR",
+              "at": 0.18366666666666667
+            }
+          },
+          {
+            "id": 20,
+            "kind": "mint",
+            "text": "Deposit 20 minted 32 zXMR",
+            "minted": {
+              "amount": "312500000000000",
+              "text": "312.5 zXMR",
+              "at": 0.20833333333333334
+            },
+            "burned": {
+              "amount": "5000000000000",
+              "text": "5 zXMR",
+              "at": 0.0033333333333333335
+            },
+            "circulating": {
+              "amount": "307500000000000",
+              "text": "307.5 zXMR",
+              "at": 0.205
+            }
+          },
+          {
+            "id": 21,
+            "kind": "mint",
+            "text": "Deposit 21 minted 90 zXMR",
+            "minted": {
+              "amount": "402500000000000",
+              "text": "402.5 zXMR",
+              "at": 0.2683333333333333
+            },
+            "burned": {
+              "amount": "5000000000000",
+              "text": "5 zXMR",
+              "at": 0.0033333333333333335
+            },
+            "circulating": {
+              "amount": "397500000000000",
+              "text": "397.5 zXMR",
+              "at": 0.265
+            }
+          },
+          {
+            "id": 22,
+            "kind": "mint",
+            "text": "Deposit 22 minted 48.25 zXMR",
+            "minted": {
+              "amount": "450750000000000",
+              "text": "450.75 zXMR",
+              "at": 0.3005
+            },
+            "burned": {
+              "amount": "5000000000000",
+              "text": "5 zXMR",
+              "at": 0.0033333333333333335
+            },
+            "circulating": {
+              "amount": "445750000000000",
+              "text": "445.75 zXMR",
+              "at": 0.2971666666666667
+            }
+          },
+          {
+            "id": 23,
+            "kind": "burn",
+            "text": "Redemption 23 burned 12 zXMR",
+            "minted": {
+              "amount": "450750000000000",
+              "text": "450.75 zXMR",
+              "at": 0.3005
+            },
+            "burned": {
+              "amount": "17000000000000",
+              "text": "17 zXMR",
+              "at": 0.011333333333333334
+            },
+            "circulating": {
+              "amount": "433750000000000",
+              "text": "433.75 zXMR",
+              "at": 0.2891666666666667
+            }
+          },
+          {
+            "id": 24,
+            "kind": "mint",
+            "text": "Deposit 24 minted 110 zXMR",
+            "minted": {
+              "amount": "560750000000000",
+              "text": "560.75 zXMR",
+              "at": 0.37383333333333335
+            },
+            "burned": {
+              "amount": "17000000000000",
+              "text": "17 zXMR",
+              "at": 0.011333333333333334
+            },
+            "circulating": {
+              "amount": "543750000000000",
+              "text": "543.75 zXMR",
+              "at": 0.3625
+            }
+          },
+          {
+            "id": 26,
+            "kind": "mint",
+            "text": "Deposit 26 minted 120 zXMR",
+            "minted": {
+              "amount": "680750000000000",
+              "text": "680.75 zXMR",
+              "at": 0.4538333333333333
+            },
+            "burned": {
+              "amount": "17000000000000",
+              "text": "17 zXMR",
+              "at": 0.011333333333333334
+            },
+            "circulating": {
+              "amount": "663750000000000",
+              "text": "663.75 zXMR",
+              "at": 0.4425
+            }
+          },
+          {
+            "id": 27,
+            "kind": "mint",
+            "text": "Deposit 27 minted 64 zXMR",
+            "minted": {
+              "amount": "744750000000000",
+              "text": "744.75 zXMR",
+              "at": 0.4965
+            },
+            "burned": {
+              "amount": "17000000000000",
+              "text": "17 zXMR",
+              "at": 0.011333333333333334
+            },
+            "circulating": {
+              "amount": "727750000000000",
+              "text": "727.75 zXMR",
+              "at": 0.4851666666666667
+            }
+          },
+          {
+            "id": 28,
+            "kind": "burn",
+            "text": "Redemption 28 burned 20 zXMR",
+            "minted": {
+              "amount": "744750000000000",
+              "text": "744.75 zXMR",
+              "at": 0.4965
+            },
+            "burned": {
+              "amount": "37000000000000",
+              "text": "37 zXMR",
+              "at": 0.024666666666666667
+            },
+            "circulating": {
+              "amount": "707750000000000",
+              "text": "707.75 zXMR",
+              "at": 0.4718333333333333
+            }
+          },
+          {
+            "id": 30,
+            "kind": "mint",
+            "text": "Deposit 30 minted 58 zXMR",
+            "minted": {
+              "amount": "802750000000000",
+              "text": "802.75 zXMR",
+              "at": 0.5351666666666667
+            },
+            "burned": {
+              "amount": "37000000000000",
+              "text": "37 zXMR",
+              "at": 0.024666666666666667
+            },
+            "circulating": {
+              "amount": "765750000000000",
+              "text": "765.75 zXMR",
+              "at": 0.5105
+            }
+          },
+          {
+            "id": 31,
+            "kind": "mint",
+            "text": "Deposit 31 minted 95 zXMR",
+            "minted": {
+              "amount": "897750000000000",
+              "text": "897.75 zXMR",
+              "at": 0.5985
+            },
+            "burned": {
+              "amount": "37000000000000",
+              "text": "37 zXMR",
+              "at": 0.024666666666666667
+            },
+            "circulating": {
+              "amount": "860750000000000",
+              "text": "860.75 zXMR",
+              "at": 0.5738333333333333
+            }
+          },
+          {
+            "id": 32,
+            "kind": "burn",
+            "text": "Redemption 32 burned 15 zXMR",
+            "minted": {
+              "amount": "897750000000000",
+              "text": "897.75 zXMR",
+              "at": 0.5985
+            },
+            "burned": {
+              "amount": "52000000000000",
+              "text": "52 zXMR",
+              "at": 0.034666666666666665
+            },
+            "circulating": {
+              "amount": "845750000000000",
+              "text": "845.75 zXMR",
+              "at": 0.5638333333333333
+            }
+          },
+          {
+            "id": 33,
+            "kind": "burn",
+            "text": "Redemption 33 burned 30 zXMR",
+            "minted": {
+              "amount": "897750000000000",
+              "text": "897.75 zXMR",
+              "at": 0.5985
+            },
+            "burned": {
+              "amount": "82000000000000",
+              "text": "82 zXMR",
+              "at": 0.05466666666666667
+            },
+            "circulating": {
+              "amount": "815750000000000",
+              "text": "815.75 zXMR",
+              "at": 0.5438333333333333
+            }
+          },
+          {
+            "id": 34,
+            "kind": "mint",
+            "text": "Deposit 34 minted 130 zXMR",
+            "minted": {
+              "amount": "1027750000000000",
+              "text": "1,027.75 zXMR",
+              "at": 0.6851666666666667
+            },
+            "burned": {
+              "amount": "82000000000000",
+              "text": "82 zXMR",
+              "at": 0.05466666666666667
+            },
+            "circulating": {
+              "amount": "945750000000000",
+              "text": "945.75 zXMR",
+              "at": 0.6305
+            }
+          },
+          {
+            "id": 35,
+            "kind": "burn",
+            "text": "Redemption 35 burned 8 zXMR",
+            "minted": {
+              "amount": "1027750000000000",
+              "text": "1,027.75 zXMR",
+              "at": 0.6851666666666667
+            },
+            "burned": {
+              "amount": "90000000000000",
+              "text": "90 zXMR",
+              "at": 0.06
+            },
+            "circulating": {
+              "amount": "937750000000000",
+              "text": "937.75 zXMR",
+              "at": 0.6251666666666666
+            }
+          },
+          {
+            "id": 38,
+            "kind": "mint",
+            "text": "Deposit 38 minted 18 zXMR",
+            "minted": {
+              "amount": "1045750000000000",
+              "text": "1,045.75 zXMR",
+              "at": 0.6971666666666667
+            },
+            "burned": {
+              "amount": "90000000000000",
+              "text": "90 zXMR",
+              "at": 0.06
+            },
+            "circulating": {
+              "amount": "955750000000000",
+              "text": "955.75 zXMR",
+              "at": 0.6371666666666667
+            }
+          },
+          {
+            "id": 39,
+            "kind": "mint",
+            "text": "Deposit 39 minted 42.5 zXMR",
+            "minted": {
+              "amount": "1088250000000000",
+              "text": "1,088.25 zXMR",
+              "at": 0.7255
+            },
+            "burned": {
+              "amount": "90000000000000",
+              "text": "90 zXMR",
+              "at": 0.06
+            },
+            "circulating": {
+              "amount": "998250000000000",
+              "text": "998.25 zXMR",
+              "at": 0.6655
+            }
+          },
+          {
+            "id": 41,
+            "kind": "mint",
+            "text": "Deposit 41 minted 27 zXMR",
+            "minted": {
+              "amount": "1115250000000000",
+              "text": "1,115.25 zXMR",
+              "at": 0.7435
+            },
+            "burned": {
+              "amount": "90000000000000",
+              "text": "90 zXMR",
+              "at": 0.06
+            },
+            "circulating": {
+              "amount": "1025250000000000",
+              "text": "1,025.25 zXMR",
+              "at": 0.6835
+            }
+          },
+          {
+            "id": 42,
+            "kind": "burn",
+            "text": "Redemption 42 burned 26 zXMR",
+            "minted": {
+              "amount": "1115250000000000",
+              "text": "1,115.25 zXMR",
+              "at": 0.7435
+            },
+            "burned": {
+              "amount": "116000000000000",
+              "text": "116 zXMR",
+              "at": 0.07733333333333334
+            },
+            "circulating": {
+              "amount": "999250000000000",
+              "text": "999.25 zXMR",
+              "at": 0.6661666666666667
+            }
+          },
+          {
+            "id": 43,
+            "kind": "mint",
+            "text": "Deposit 43 minted 88 zXMR",
+            "minted": {
+              "amount": "1203250000000000",
+              "text": "1,203.25 zXMR",
+              "at": 0.8021666666666667
+            },
+            "burned": {
+              "amount": "116000000000000",
+              "text": "116 zXMR",
+              "at": 0.07733333333333334
+            },
+            "circulating": {
+              "amount": "1087250000000000",
+              "text": "1,087.25 zXMR",
+              "at": 0.7248333333333333
+            }
+          },
+          {
+            "id": 44,
+            "kind": "mint",
+            "text": "Deposit 44 minted 76.4 zXMR",
+            "minted": {
+              "amount": "1279650000000000",
+              "text": "1,279.65 zXMR",
+              "at": 0.8531
+            },
+            "burned": {
+              "amount": "116000000000000",
+              "text": "116 zXMR",
+              "at": 0.07733333333333334
+            },
+            "circulating": {
+              "amount": "1163650000000000",
+              "text": "1,163.65 zXMR",
+              "at": 0.7757666666666667
+            }
+          },
+          {
+            "id": 45,
+            "kind": "burn",
+            "text": "Redemption 45 burned 45 zXMR",
+            "minted": {
+              "amount": "1279650000000000",
+              "text": "1,279.65 zXMR",
+              "at": 0.8531
+            },
+            "burned": {
+              "amount": "161000000000000",
+              "text": "161 zXMR",
+              "at": 0.10733333333333334
+            },
+            "circulating": {
+              "amount": "1118650000000000",
+              "text": "1,118.65 zXMR",
+              "at": 0.7457666666666667
+            }
+          },
+          {
+            "id": 46,
+            "kind": "mint",
+            "text": "Deposit 46 minted 33.6 zXMR",
+            "minted": {
+              "amount": "1313250000000000",
+              "text": "1,313.25 zXMR",
+              "at": 0.8755
+            },
+            "burned": {
+              "amount": "161000000000000",
+              "text": "161 zXMR",
+              "at": 0.10733333333333334
+            },
+            "circulating": {
+              "amount": "1152250000000000",
+              "text": "1,152.25 zXMR",
+              "at": 0.7681666666666667
+            }
+          },
+          {
+            "id": 49,
+            "kind": "burn",
+            "text": "Redemption 49 burned 16.5 zXMR",
+            "minted": {
+              "amount": "1313250000000000",
+              "text": "1,313.25 zXMR",
+              "at": 0.8755
+            },
+            "burned": {
+              "amount": "177500000000000",
+              "text": "177.5 zXMR",
+              "at": 0.11833333333333333
+            },
+            "circulating": {
+              "amount": "1135750000000000",
+              "text": "1,135.75 zXMR",
+              "at": 0.7571666666666667
+            }
+          },
+          {
+            "id": 50,
+            "kind": "mint",
+            "text": "Deposit 50 minted 60 zXMR",
+            "minted": {
+              "amount": "1373250000000000",
+              "text": "1,373.25 zXMR",
+              "at": 0.9155
+            },
+            "burned": {
+              "amount": "177500000000000",
+              "text": "177.5 zXMR",
+              "at": 0.11833333333333333
+            },
+            "circulating": {
+              "amount": "1195750000000000",
+              "text": "1,195.75 zXMR",
+              "at": 0.7971666666666667
+            }
+          },
+          {
+            "id": 51,
+            "kind": "mint",
+            "text": "Deposit 51 minted 21.75 zXMR",
+            "minted": {
+              "amount": "1395000000000000",
+              "text": "1,395 zXMR",
+              "at": 0.93
+            },
+            "burned": {
+              "amount": "177500000000000",
+              "text": "177.5 zXMR",
+              "at": 0.11833333333333333
+            },
+            "circulating": {
+              "amount": "1217500000000000",
+              "text": "1,217.5 zXMR",
+              "at": 0.8116666666666666
+            }
+          },
+          {
+            "id": 52,
+            "kind": "burn",
+            "text": "Redemption 52 burned 3.75 zXMR",
+            "minted": {
+              "amount": "1395000000000000",
+              "text": "1,395 zXMR",
+              "at": 0.93
+            },
+            "burned": {
+              "amount": "181250000000000",
+              "text": "181.25 zXMR",
+              "at": 0.12083333333333333
+            },
+            "circulating": {
+              "amount": "1213750000000000",
+              "text": "1,213.75 zXMR",
+              "at": 0.8091666666666667
+            }
+          },
+          {
+            "id": 54,
+            "kind": "mint",
+            "text": "Deposit 54 minted 52 zXMR",
+            "minted": {
+              "amount": "1447000000000000",
+              "text": "1,447 zXMR",
+              "at": 0.9646666666666667
+            },
+            "burned": {
+              "amount": "181250000000000",
+              "text": "181.25 zXMR",
+              "at": 0.12083333333333333
+            },
+            "circulating": {
+              "amount": "1265750000000000",
+              "text": "1,265.75 zXMR",
+              "at": 0.8438333333333333
+            }
+          },
+          {
+            "id": 56,
+            "kind": "burn",
+            "text": "Redemption 56 burned 18.2 zXMR",
+            "minted": {
+              "amount": "1447000000000000",
+              "text": "1,447 zXMR",
+              "at": 0.9646666666666667
+            },
+            "burned": {
+              "amount": "199450000000000",
+              "text": "199.45 zXMR",
+              "at": 0.13296666666666668
+            },
+            "circulating": {
+              "amount": "1247550000000000",
+              "text": "1,247.55 zXMR",
+              "at": 0.8317
+            }
+          },
+          {
+            "id": 58,
+            "kind": "mint",
+            "text": "Deposit 58 minted 15 zXMR",
+            "minted": {
+              "amount": "1462000000000000",
+              "text": "1,462 zXMR",
+              "at": 0.9746666666666667
+            },
+            "burned": {
+              "amount": "199450000000000",
+              "text": "199.45 zXMR",
+              "at": 0.13296666666666668
+            },
+            "circulating": {
+              "amount": "1262550000000000",
+              "text": "1,262.55 zXMR",
+              "at": 0.8417
+            }
+          },
+          {
+            "id": null,
+            "kind": "liquidated",
+            "text": "55 zXMR burned against liquidated or settled vaults, at times LEZ keeps no record of",
+            "minted": {
+              "amount": "1462000000000000",
+              "text": "1,462 zXMR",
+              "at": 0.9746666666666667
+            },
+            "burned": {
+              "amount": "254450000000000",
+              "text": "254.45 zXMR",
+              "at": 0.16963333333333333
+            },
+            "circulating": {
+              "amount": "1207550000000000",
+              "text": "1,207.55 zXMR",
+              "at": 0.8050333333333334
+            }
+          }
+        ],
+        "axis": [
+          {
+            "at": 0.0,
+            "text": "0"
+          },
+          {
+            "at": 0.3333333333333333,
+            "text": "500"
+          },
+          {
+            "at": 0.6666666666666666,
+            "text": "1,000"
+          },
+          {
+            "at": 1.0,
+            "text": "1,500"
+          }
+        ]
+      },
+      "collateral": {
+        "value": {
+          "amount": "2034325482801828",
+          "text": "2,034.33 XMR"
+        },
+        "owed": {
+          "amount": "1239000000000000",
+          "text": "1,239 XMR"
+        },
+        "stake": {
+          "amount": "386080433789686",
+          "text": "386.08 XMR"
+        },
+        "ratio": "167%",
+        "tokens": [
+          {
+            "token": "0000000000000000000000000000000000000000000000000000000000000000",
+            "name": "LGO (native)",
+            "amount": "128200000000000",
+            "text": "128,200 LGO",
+            "value": "311.17 XMR",
+            "vaults": 3
+          },
+          {
+            "token": "fc5d9b3ae8d9074cd4a182f4b5ece4d766044fe0f43a2b5adfbbc3e8eb8fbb1a",
+            "name": "USDL",
+            "amount": "292700000000",
+            "text": "292,700 USDL",
+            "value": "1,723.16 XMR",
+            "vaults": 9
+          }
+        ],
+        "notes": [
+          "2 vaults have collateral with no price: the value and the ratio leave it out.",
+          "1 market's stake has no price: the first-loss stake leaves it out."
+        ]
+      },
+      "operators": {
+        "joined": 13,
+        "line": "13 operators have opened a vault.",
+        "states": [
+          {
+            "key": "active",
+            "text": "Active",
+            "tone": "",
+            "count": 8,
+            "share": 0.6153846153846154
+          },
+          {
+            "key": "waiting",
+            "text": "Waiting for approval",
+            "tone": "",
+            "count": 2,
+            "share": 0.15384615384615385
+          },
+          {
+            "key": "leaving",
+            "text": "Leaving",
+            "tone": "",
+            "count": 1,
+            "share": 0.07692307692307693
+          },
+          {
+            "key": "out",
+            "text": "Out",
+            "tone": "",
+            "count": 2,
+            "share": 0.15384615384615385
+          }
+        ],
+        "came": [
+          {
+            "vault": 53,
+            "market": 1,
+            "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
+            "name": "reed",
+            "text": "opened vault 53 in market 1"
+          },
+          {
+            "vault": 48,
+            "market": 8,
+            "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+            "name": "quarry-2",
+            "text": "opened vault 48 in market 8"
+          },
+          {
+            "vault": 40,
+            "market": 6,
+            "operator": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+            "name": "newcomer",
+            "text": "opened vault 40 in market 6"
+          },
+          {
+            "vault": 37,
+            "market": 8,
+            "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
+            "name": "slate",
+            "text": "opened vault 37 in market 8"
+          },
+          {
+            "vault": 29,
+            "market": 1,
+            "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+            "name": "mesa",
+            "text": "opened vault 29 in market 1"
+          },
+          {
+            "vault": 19,
+            "market": 5,
+            "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
+            "name": "keel",
+            "text": "opened vault 19 in market 5"
+          },
+          {
+            "vault": 18,
+            "market": 1,
+            "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+            "name": "fjord",
+            "text": "opened vault 18 in market 1"
+          },
+          {
+            "vault": 11,
+            "market": 1,
+            "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+            "name": "cinder",
+            "text": "opened vault 11 in market 1"
+          },
+          {
+            "vault": 10,
+            "market": 6,
+            "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+            "name": "lumen",
+            "text": "opened vault 10 in market 6"
+          },
+          {
+            "vault": 9,
+            "market": 5,
+            "operator": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+            "name": "harbor.lez",
+            "text": "opened vault 9 in market 5"
+          },
+          {
+            "vault": 7,
+            "market": 5,
+            "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+            "name": "tide",
+            "text": "opened vault 7 in market 5"
+          },
+          {
+            "vault": 4,
+            "market": 1,
+            "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+            "name": "basalt",
+            "text": "opened vault 4 in market 1"
+          },
+          {
+            "vault": 3,
+            "market": 1,
+            "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+            "name": "quarry-2",
+            "text": "opened vault 3 in market 1"
+          },
+          {
+            "vault": 2,
+            "market": 1,
+            "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+            "name": "north-1",
+            "text": "opened vault 2 in market 1"
+          }
+        ],
+        "cameNote": "Newest vault first. LEZ keeps no date for the opening of a vault.",
+        "went": [
+          {
+            "vault": 29,
+            "market": 1,
+            "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+            "name": "mesa",
+            "text": "has been leaving market 1 since 2026-12-10 13:00 UTC: vault 29 must owe nothing by 2026-12-14 13:00 UTC",
+            "at": 1796907600000,
+            "tone": "wait"
+          },
+          {
+            "vault": 11,
+            "market": 1,
+            "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+            "name": "cinder",
+            "text": "had vault 11 liquidated on 2026-12-06 05:00 UTC, for falling below its liquidation ratio",
+            "at": 1796533200000,
+            "tone": "bad"
+          },
+          {
+            "vault": 9,
+            "market": 5,
+            "operator": "f6d7d30b62e9ebdb52f73b82933a0c0ce5b9d26cba03c0ebae8f08c516a9e572",
+            "name": "harbor.lez",
+            "text": "had vault 9 liquidated on 2026-11-21 10:00 UTC, for falling below its liquidation ratio",
+            "at": 1795255200000,
+            "tone": "bad"
+          },
+          {
+            "vault": 3,
+            "market": 1,
+            "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+            "name": "quarry-2",
+            "text": "closed vault 3 in market 1",
+            "at": null,
+            "tone": ""
+          }
+        ],
+        "wentNote": "LEZ keeps no date for a vault its operator closed."
+      },
+      "deposits": {
+        "count": 30,
+        "line": "30 deposits, for 1,525.5 XMR.",
+        "outcomes": [
+          {
+            "key": "minted",
+            "text": "Minted",
+            "tone": "",
+            "count": 24,
+            "share": 0.8,
+            "amount": {
+              "amount": "1462000000000000",
+              "text": "1,462 XMR"
+            }
+          },
+          {
+            "key": "payment",
+            "text": "Waiting for the payment",
+            "tone": "",
+            "count": 2,
+            "share": 0.06666666666666667,
+            "amount": {
+              "amount": "15000000000000",
+              "text": "15 XMR"
+            }
+          },
+          {
+            "key": "keyImage",
+            "text": "Paid, waiting for the operator",
+            "tone": "",
+            "count": 1,
+            "share": 0.03333333333333333,
+            "amount": {
+              "amount": "9500000000000",
+              "text": "9.5 XMR"
+            }
+          },
+          {
+            "key": "defaulted",
+            "text": "Not minted, owed or paid collateral",
+            "tone": "bad",
+            "count": 1,
+            "share": 0.03333333333333333,
+            "amount": {
+              "amount": "14000000000000",
+              "text": "14 XMR"
+            }
+          },
+          {
+            "key": "cancelled",
+            "text": "Never paid, cancelled",
+            "tone": "",
+            "count": 2,
+            "share": 0.06666666666666667,
+            "amount": {
+              "amount": "25000000000000",
+              "text": "25 XMR"
+            }
+          }
+        ]
+      },
+      "redemptions": {
+        "count": 11,
+        "line": "11 redemptions, for 199.45 XMR.",
+        "outcomes": [
+          {
+            "key": "paid",
+            "text": "Paid in XMR",
+            "tone": "",
+            "count": 7,
+            "share": 0.6363636363636364,
+            "amount": {
+              "amount": "154500000000000",
+              "text": "154.5 XMR"
+            }
+          },
+          {
+            "key": "pending",
+            "text": "Waiting to be paid",
+            "tone": "",
+            "count": 2,
+            "share": 0.18181818181818182,
+            "amount": {
+              "amount": "21950000000000",
+              "text": "21.95 XMR"
+            }
+          },
+          {
+            "key": "defaulted",
+            "text": "Defaulted, owed or paid collateral",
+            "tone": "bad",
+            "count": 2,
+            "share": 0.18181818181818182,
+            "amount": {
+              "amount": "23000000000000",
+              "text": "23 XMR"
+            }
+          }
+        ]
+      },
+      "markets": [
+        {
+          "market": 1,
+          "minted": {
+            "amount": "838000000000000",
+            "text": "838 zXMR"
+          },
+          "burned": {
+            "amount": "188700000000000",
+            "text": "188.7 zXMR"
+          },
+          "circulating": {
+            "amount": "649300000000000",
+            "text": "649.3 zXMR"
+          },
+          "vaults": 6,
+          "value": {
+            "amount": "1154931078501410",
+            "text": "1,154.93 XMR"
+          },
+          "ratio": "171%"
+        },
+        {
+          "market": 5,
+          "minted": {
+            "amount": "475400000000000",
+            "text": "475.4 zXMR"
+          },
+          "burned": {
+            "amount": "65750000000000",
+            "text": "65.75 zXMR"
+          },
+          "circulating": {
+            "amount": "409650000000000",
+            "text": "409.65 zXMR"
+          },
+          "vaults": 2,
+          "value": {
+            "amount": "615802171290710",
+            "text": "615.8 XMR"
+          },
+          "ratio": "149%"
+        },
+        {
+          "market": 6,
+          "minted": {
+            "amount": "130600000000000",
+            "text": "130.6 zXMR"
+          },
+          "burned": {
+            "amount": "0",
+            "text": "0 zXMR"
+          },
+          "circulating": {
+            "amount": "130600000000000",
+            "text": "130.6 zXMR"
+          },
+          "vaults": 2,
+          "value": {
+            "amount": "263592233009708",
+            "text": "263.59 XMR"
+          },
+          "ratio": "202%"
+        },
+        {
+          "market": 8,
+          "minted": {
+            "amount": "18000000000000",
+            "text": "18 zXMR"
+          },
+          "burned": {
+            "amount": "0",
+            "text": "0 zXMR"
+          },
+          "circulating": {
+            "amount": "18000000000000",
+            "text": "18 zXMR"
+          },
+          "vaults": 2,
+          "value": {
+            "amount": "0",
+            "text": "No price"
+          },
+          "ratio": "—"
+        }
+      ],
+      "vaults": [
+        {
+          "vault": 2,
+          "market": 1,
+          "operator": "7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba",
+          "name": "north-1",
+          "state": "",
+          "stateTone": "",
+          "ratio": "182%",
+          "ratioTone": "",
+          "ratioLine": "182% · secure ratio 150%",
+          "collateral": {
+            "amount": "88600000000",
+            "text": "88,600 USDL"
+          },
+          "value": {
+            "amount": "534378769601930",
+            "text": "534.38 XMR",
+            "at": 0.8906312826698833
+          },
+          "owed": {
+            "amount": "293500000000000",
+            "text": "293.5 XMR",
+            "at": 0.4891666666666667
+          },
+          "detail": "88,600 USDL, worth 534.38 XMR, for 293.5 XMR owed",
+          "price": "165.80 USDL for 1 XMR, posted 2 min ago"
+        },
+        {
+          "vault": 7,
+          "market": 5,
+          "operator": "8a28929ac7f9a17e97a421ac2cd63ac73568ebe87bc0cee641a193d91c761577",
+          "name": "tide",
+          "state": "",
+          "stateTone": "",
+          "ratio": "174%",
+          "ratioTone": "",
+          "ratioLine": "174% · secure ratio 150%",
+          "collateral": {
+            "amount": "71100000000",
+            "text": "71,100 USDL"
+          },
+          "value": {
+            "amount": "428829915560916",
+            "text": "428.83 XMR",
+            "at": 0.71471652593486
+          },
+          "owed": {
+            "amount": "246400000000000",
+            "text": "246.4 XMR",
+            "at": 0.4106666666666667
+          },
+          "detail": "71,100 USDL, worth 428.83 XMR, for 246.4 XMR owed",
+          "price": "165.80 USDL for 1 XMR, posted 2 min ago"
+        },
+        {
+          "vault": 19,
+          "market": 5,
+          "operator": "d6dba7e8a54d32d2cf8eef5b0e648c5c388079827039a1e56a9bfb282fc883ab",
+          "name": "keel",
+          "state": "",
+          "stateTone": "",
+          "ratio": "112%",
+          "ratioTone": "bad",
+          "ratioLine": "112% · below its 120% liquidation ratio",
+          "collateral": {
+            "amount": "31000000000",
+            "text": "31,000 USDL"
+          },
+          "value": {
+            "amount": "186972255729794",
+            "text": "186.97 XMR",
+            "at": 0.31162042621632335
+          },
+          "owed": {
+            "amount": "167000000000000",
+            "text": "167 XMR",
+            "at": 0.2783333333333333
+          },
+          "detail": "31,000 USDL, worth 186.97 XMR, for 167 XMR owed",
+          "price": "165.80 USDL for 1 XMR, posted 2 min ago"
+        },
+        {
+          "vault": 4,
+          "market": 1,
+          "operator": "8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3",
+          "name": "basalt",
+          "state": "",
+          "stateTone": "",
+          "ratio": "161%",
+          "ratioTone": "",
+          "ratioLine": "161% · secure ratio 150%",
+          "collateral": {
+            "amount": "43200000000",
+            "text": "43,200 USDL"
+          },
+          "value": {
+            "amount": "260554885404101",
+            "text": "260.55 XMR",
+            "at": 0.43425814234016835
+          },
+          "owed": {
+            "amount": "162000000000000",
+            "text": "162 XMR",
+            "at": 0.27
+          },
+          "detail": "43,200 USDL, worth 260.55 XMR, for 162 XMR owed",
+          "price": "165.80 USDL for 1 XMR, posted 2 min ago"
+        },
+        {
+          "vault": 18,
+          "market": 1,
+          "operator": "3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c",
+          "name": "fjord",
+          "state": "",
+          "stateTone": "",
+          "ratio": "138%",
+          "ratioTone": "wait",
+          "ratioLine": "138% · below its 150% secure ratio",
+          "collateral": {
+            "amount": "35700000000",
+            "text": "35,700 USDL"
+          },
+          "value": {
+            "amount": "215319662243667",
+            "text": "215.32 XMR",
+            "at": 0.358866103739445
+          },
+          "owed": {
+            "amount": "156000000000000",
+            "text": "156 XMR",
+            "at": 0.26
+          },
+          "detail": "35,700 USDL, worth 215.32 XMR, for 156 XMR owed",
+          "price": "165.80 USDL for 1 XMR, posted 2 min ago"
+        },
+        {
+          "vault": 10,
+          "market": 6,
+          "operator": "456f45fddc2e725c2948d03317e2262c2ec8e86745af28dc7b2221987b858b50",
+          "name": "lumen",
+          "state": "",
+          "stateTone": "",
+          "ratio": "195%",
+          "ratioTone": "",
+          "ratioLine": "195% · secure ratio 175%",
+          "collateral": {
+            "amount": "56200000000000",
+            "text": "56,200 LGO"
+          },
+          "value": {
+            "amount": "136407766990291",
+            "text": "136.41 XMR",
+            "at": 0.22734627831715168
+          },
+          "owed": {
+            "amount": "70000000000000",
+            "text": "70 XMR",
+            "at": 0.11666666666666667
+          },
+          "detail": "56,200 LGO, worth 136.41 XMR, for 70 XMR owed",
+          "price": "412.00 LGO for 1 XMR, posted 2 min ago"
+        },
+        {
+          "vault": 40,
+          "market": 6,
+          "operator": "5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+          "name": "newcomer",
+          "state": "",
+          "stateTone": "",
+          "ratio": "210%",
+          "ratioTone": "",
+          "ratioLine": "210% · secure ratio 175%",
+          "collateral": {
+            "amount": "52400000000000",
+            "text": "52,400 LGO"
+          },
+          "value": {
+            "amount": "127184466019417",
+            "text": "127.18 XMR",
+            "at": 0.21197411003236166
+          },
+          "owed": {
+            "amount": "60600000000000",
+            "text": "60.6 XMR",
+            "at": 0.101
+          },
+          "detail": "52,400 LGO, worth 127.18 XMR, for 60.6 XMR owed",
+          "price": "412.00 LGO for 1 XMR, posted 2 min ago"
+        },
+        {
+          "vault": 29,
+          "market": 1,
+          "operator": "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720",
+          "name": "mesa",
+          "state": "Leaving",
+          "stateTone": "wait",
+          "ratio": "171%",
+          "ratioTone": "",
+          "ratioLine": "171% · secure ratio 150%",
+          "collateral": {
+            "amount": "6100000000",
+            "text": "6,100 USDL"
+          },
+          "value": {
+            "amount": "36791314837153",
+            "text": "36.79 XMR",
+            "at": 0.061318858061921666
+          },
+          "owed": {
+            "amount": "21500000000000",
+            "text": "21.5 XMR",
+            "at": 0.035833333333333335
+          },
+          "detail": "6,100 USDL, worth 36.79 XMR, for 21.5 XMR owed",
+          "price": "165.80 USDL for 1 XMR, posted 2 min ago"
+        },
+        {
+          "vault": 37,
+          "market": 8,
+          "operator": "b62f3b3b1b40cb86438bf4d2affd121f9518814e713d3df7d4c193b2168f28fc",
+          "name": "slate",
+          "state": "",
+          "stateTone": "",
+          "ratio": "—",
+          "ratioTone": "",
+          "ratioLine": "No price · secure ratio 150%",
+          "collateral": {
+            "amount": "5000000000",
+            "text": "5,000 USDL"
+          },
+          "value": null,
+          "owed": {
+            "amount": "18000000000000",
+            "text": "18 XMR",
+            "at": 0.03
+          },
+          "detail": "5,000 USDL, for 18 XMR owed",
+          "price": "Its collateral has no price yet"
+        },
+        {
+          "vault": 48,
+          "market": 8,
+          "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
+          "name": "quarry-2",
+          "state": "Waiting for approval",
+          "stateTone": "wait",
+          "ratio": "—",
+          "ratioTone": "",
+          "ratioLine": "No price · secure ratio 150%",
+          "collateral": {
+            "amount": "2000000000",
+            "text": "2,000 USDL"
+          },
+          "value": null,
+          "owed": {
+            "amount": "0",
+            "text": "0 XMR",
+            "at": 0.0
+          },
+          "detail": "2,000 USDL, for nothing owed",
+          "price": "Its collateral has no price yet"
+        },
+        {
+          "vault": 53,
+          "market": 1,
+          "operator": "42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4",
+          "name": "reed",
+          "state": "Waiting for approval",
+          "stateTone": "wait",
+          "ratio": "—",
+          "ratioTone": "",
+          "ratioLine": "Owes nothing · secure ratio 150%",
+          "collateral": {
+            "amount": "10000000000",
+            "text": "10,000 USDL"
+          },
+          "value": {
+            "amount": "60313630880579",
+            "text": "60.31 XMR",
+            "at": 0.10052271813429833
+          },
+          "owed": {
+            "amount": "0",
+            "text": "0 XMR",
+            "at": 0.0
+          },
+          "detail": "10,000 USDL, worth 60.31 XMR, for nothing owed",
+          "price": "165.80 USDL for 1 XMR, posted 2 min ago"
+        },
+        {
+          "vault": 11,
+          "market": 1,
+          "operator": "0bc26e0941de568a4e56061688bbad799ffe3d6e53437a071c2436aac119230d",
+          "name": "cinder",
+          "state": "Liquidated",
+          "stateTone": "bad",
+          "ratio": "108%",
+          "ratioTone": "",
+          "ratioLine": "108%",
+          "collateral": {
+            "amount": "19600000000000",
+            "text": "19,600 LGO"
+          },
+          "value": {
+            "amount": "47572815533980",
+            "text": "47.57 XMR",
+            "at": 0.07928802588996667
+          },
+          "owed": {
+            "amount": "44000000000000",
+            "text": "44 XMR",
+            "at": 0.07333333333333333
+          },
+          "detail": "19,600 LGO, worth 47.57 XMR, for 44 XMR owed",
+          "price": "412.00 LGO for 1 XMR, posted 2 min ago"
+        }
+      ],
+      "vaultAxis": [
+        {
+          "at": 0.0,
+          "text": "0"
+        },
+        {
+          "at": 0.3333333333333333,
+          "text": "200"
+        },
+        {
+          "at": 0.6666666666666666,
+          "text": "400"
+        },
+        {
+          "at": 1.0,
+          "text": "600"
+        }
+      ]
+    }
   }
 }

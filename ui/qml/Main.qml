@@ -12,7 +12,7 @@ import Logos.Layouts
 // on its own server; what only an owner's key may sign stays on this device.
 // Operate also opens a vault, its reserve wallet signing in the Monero wallet app.
 //
-// The sidebar (Sidebar.qml) holds the roles, the role's pages, the account
+// The sidebar (Sidebar.qml) holds Overview, the roles, the role's pages, the account
 // and Settings. Where the content would get narrower than
 // LogosSidebarLayout's minimum beside it (a phone, a narrow pane), the same
 // choices are a switcher over the content (Switcher.qml): no drawer, which
@@ -29,9 +29,11 @@ Rectangle {
 
     // 0 Use, 1 Operate, 2 Curate, 3 Relay.
     property int role: 0
-    property bool settingsOpen: false
+    // The page that is open in place of the role's: "settings", "overview" (the whole bridge at a glance,
+    // no role's), or "" for none.
+    property string place: ""
     // The Deploy page (DeployPage.qml), reached from Settings: a page of its
-    // own, not one of a role's.
+    // own, not one of a role's, over whichever was open.
     property bool deployOpen: false
     property int operatePage: 0
     property int curatePage: 0
@@ -73,7 +75,10 @@ Rectangle {
     readonly property bool needsSetup: !client.configured && !client.loading && client.refreshedAt > 0
     readonly property bool deployShown: deployOpen
     // Deploy is under Settings: the sidebar keeps Settings current there.
-    readonly property bool settingsShown: settingsOpen || needsSetup || deployOpen
+    readonly property bool settingsShown: place === "settings" || needsSetup || deployOpen
+    readonly property bool overviewShown: place === "overview" && !settingsShown
+    // A role's page is the one shown: it and its role are lit.
+    readonly property bool roleShown: navEnabled && !settingsShown && !overviewShown
     readonly property bool sideShown: body.sideShown
 
     color: Theme.palette.background
@@ -89,14 +94,14 @@ Rectangle {
 
     function openRole(i) {
         if (!navEnabled) return
-        settingsOpen = false
+        place = ""
         deployOpen = false
         role = i
     }
 
     function openPage(i) {
         if (!navEnabled) return
-        settingsOpen = false
+        place = ""
         deployOpen = false
         if (role === 0) useView.show(useKeys[i], -1)
         else if (role === 1) operatePage = i
@@ -106,7 +111,13 @@ Rectangle {
 
     function openSettings() {
         deployOpen = false
-        settingsOpen = true
+        place = "settings"
+    }
+
+    function openOverview() {
+        if (!navEnabled) return
+        deployOpen = false
+        place = "overview"
     }
 
     function openDeploy() {
@@ -119,13 +130,12 @@ Rectangle {
     // "curate/operators", "curate/parameters", "curate/balances", "relay" (its default page: Stakes
     // until the account is staked, else Headers), "headers", "disputes" (or
     // "disputes/<claim>", that claim first), "stakes", "oracle",
-    // "settings". For the harness, and for links between screens.
+    // "overview", "settings". For the harness, and for links between screens.
     function show(screen) {
         const parts = String(screen).split("/")
         deployOpen = parts[0] === "deploy"
-        if (deployOpen) { settingsOpen = false; return }
-        settingsOpen = parts[0] === "settings"
-        if (settingsOpen) return
+        place = ["settings", "overview"].indexOf(parts[0]) >= 0 ? parts[0] : ""
+        if (deployOpen || place !== "") return
         const use = ["markets", "market", "tokens", "deposits", "deposit", "redeem"]
         if (use.indexOf(parts[0]) >= 0) {
             role = 0
@@ -188,8 +198,9 @@ Rectangle {
                 Layout.leftMargin: Theme.pageMargin(width)
                 Layout.rightMargin: Theme.pageMargin(width)
                 Layout.topMargin: Theme.spacing.medium
-                // The banner below says an error; this says a read that failed without one.
-                failures: client.error === ""
+                // The banner below says an error; this says a read that failed without one. Overview says
+                // its own: what failed is often a role's ("choose the account"), and it has none.
+                failures: client.error === "" && !root.overviewShown
             }
 
             // What the module's background jobs (a send to LEZ, a proof) are doing, on every page.
@@ -238,7 +249,7 @@ Rectangle {
                 objectName: "screens"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: root.deployShown ? 5 : root.settingsShown ? 4 : root.role
+                currentIndex: root.deployShown ? 5 : root.settingsShown ? 4 : root.overviewShown ? 6 : root.role
 
                 UseView { id: useView; client: client }
                 OperateView { id: operateView; client: client; picked: root.operatePage }
@@ -246,13 +257,14 @@ Rectangle {
                 RelayView { id: relayView; objectName: "relayView"; client: client; onSettingsRequested: root.openSettings(); onDeployRequested: root.openDeploy() }
                 SettingsPage {
                     client: client
-                    onDone: root.settingsOpen = false
+                    onDone: root.place = ""
                     onDeployRequested: root.openDeploy()
                 }
                 DeployPage {
                     client: client
                     onDone: root.deployOpen = false
                 }
+                OverviewPage { objectName: "overviewPage"; client: client }
             }
         }
     }

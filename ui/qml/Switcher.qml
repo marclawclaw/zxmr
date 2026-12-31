@@ -8,7 +8,7 @@ import Logos.Icons
 import "Zxmr.js" as Z
 
 // The sidebar's choices over the content, where there is no room beside it
-// (a phone, a narrow pane): the app's name, refresh and Settings; the roles
+// (a phone, a narrow pane): the app's name, refresh, Overview and Settings; the roles
 // in a row; the role's pages in a row when it has more than one.
 Rectangle {
     id: bar
@@ -51,7 +51,8 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.leftMargin: Theme.spacing.small
                 visible: bar.client.configured
-                text: qsTr("Monero %1").arg(bar.client.config.network || "")
+                // The network's name alone on a phone, where the two together would be cut.
+                text: Theme.windowClass(bar.width) === "phone" ? bar.client.config.network || "" : qsTr("Monero %1").arg(bar.client.config.network || "")
                 color: Theme.palette.textTertiary
                 font.family: Theme.typography.mono
                 font.pixelSize: Theme.typography.secondaryText
@@ -82,12 +83,20 @@ Rectangle {
                 onClicked: bar.client.refresh()
             }
             LogosButton {
+                objectName: "topOverview"
+                text: qsTr("Overview")
+                compact: true
+                enabled: bar.app.navEnabled
+                variant: bar.app.overviewShown ? LogosButton.Variant.Primary : LogosButton.Variant.Secondary
+                onClicked: bar.app.openOverview()
+            }
+            LogosButton {
                 objectName: "topSettings"
                 text: qsTr("Settings")
                 compact: true
                 variant: bar.app.settingsShown ? LogosButton.Variant.Primary : LogosButton.Variant.Secondary
                 onClicked: {
-                    if (bar.app.settingsShown && bar.app.navEnabled) { bar.app.settingsOpen = false; bar.app.deployOpen = false }
+                    if (bar.app.settingsShown && bar.app.navEnabled) { bar.app.place = ""; bar.app.deployOpen = false }
                     else bar.app.openSettings()
                 }
             }
@@ -116,7 +125,7 @@ Rectangle {
                         text: modelData
                         centered: true
                         enabled: bar.app.navEnabled
-                        current: bar.app.navEnabled && !bar.app.settingsShown && bar.app.role === index
+                        current: bar.app.roleShown && bar.app.role === index
                         onClicked: bar.app.openRole(index)
                     }
                 }
@@ -140,7 +149,7 @@ Rectangle {
                     font.pixelSize: Theme.typography.secondaryText
                     centered: true
                     enabled: !modelData.reason
-                    current: !bar.app.settingsShown && bar.app.page === index
+                    current: bar.app.roleShown && bar.app.page === index
                     onClicked: bar.app.openPage(index)
                 }
             }
