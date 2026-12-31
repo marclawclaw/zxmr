@@ -33,7 +33,7 @@ Page {
     CurateQuery {
         id: query
         client: page.client
-        request: page.opened ? { method: "overview", args: [] } : null
+        request: page.opened && !page.pricesToCome ? { method: "overview", args: [] } : null
     }
 
     LogosStateView {
@@ -51,10 +51,10 @@ Page {
     LogosNotice {
         objectName: "overviewPrices"
         Layout.fillWidth: true
-        visible: !page.empty && page.client.oracleError !== ""
+        visible: !page.empty && page.client.oracle === null
         severity: LogosNotice.Warning
         title: qsTr("The price feeds could not be read")
-        message: qsTr("Collateral is shown with no price until they are. %1").arg(page.client.oracleError)
+        message: qsTr("Collateral is shown with no price until they are.") + (page.client.oracleError !== "" ? " " + page.client.oracleError : "")
     }
 
     LogosCardGrid {

@@ -2342,6 +2342,26 @@ Item {
             verify(state.visible)
         }
 
+        // The module may still answer then, from its own read: its numbers show, and why there is no price.
+        function test_overview_records_unread_by_the_app() {
+            const f = top.loadFixture()
+            f.calls.records = { error: "LEZ did not answer" }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            view.show("overview")
+            tryVerify(() => findChild(view, "overviewPrices").visible, 5000)
+            verify(findChild(view, "overviewTiles").visible)
+        }
+
+        // Opened before the feeds are read, it asks once they are: it never says there is no price meanwhile.
+        function test_overview_waits_for_the_feeds() {
+            const view = createTemporaryObject(mainComponent, top, { fixture: top.loadFixture(), width: 1280, height: 1000 })
+            const asked = []
+            view.client.calling.connect((m, a) => { if (m === "overview") asked.push(view.client.oracle !== null) })
+            view.show("overview")
+            tryVerify(() => findChild(view, "overviewTiles").visible, 5000)
+            verify(asked.length > 0 && asked.every(read => read), asked)
+        }
+
         // The module's own error is shown, and is no empty bridge.
         function test_overview_unreadable() {
             const f = top.loadFixture()

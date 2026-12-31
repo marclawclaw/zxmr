@@ -1680,9 +1680,11 @@ QtObject {
 
     function readOracle(then) {
         call("oracle_status", [], function (err, st) {
-            client.oracle = err ? null : st
+            // The error before the feeds go, so that there is always one or the other.
+            if (!err) client.oracle = st
             // Not set up: the setup card says so, not an error here.
             client.oracleError = Z.setupCode(err) !== "" ? "" : (err || "")
+            if (err) client.oracle = null
             // Each collateral's price is its feed's.
             const priced = Z.withFeedPrices(client.rawMarkets, client.oracle)
             if (JSON.stringify(priced) !== JSON.stringify(client.markets)) client.markets = priced
