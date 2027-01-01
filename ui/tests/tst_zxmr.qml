@@ -6368,6 +6368,7 @@ Item {
             setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: 0, needed: 30 }))
             tryVerify(() => findChild(view, "paidTxid").visible, 1000)
             verify(!forget.visible && !pay.visible, "a payment on its way is not replaced")
+            verify(!findChild(view, "payAnywhere").visible, "nor paid twice from elsewhere")
             setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: -1, needed: 30, note: "monero: transaction not found" }))
             tryVerify(() => forget.visible, 1000)
             press(findChild(view, "forgetProofAsk"))

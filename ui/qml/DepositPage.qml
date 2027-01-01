@@ -37,6 +37,14 @@ Page {
         onTriggered: page.client.refresh()
     }
 
+    // The time left counts down while the person pays or waits for confirmations.
+    Timer {
+        interval: 15000
+        repeat: true
+        running: page.visible && !page.client.fixtureMode && page.state === "AwaitingPayment"
+        onTriggered: page.client.now = Date.now()
+    }
+
     // Paying from the Monero wallet app (zxmr_ui's backend): its flow, if
     // it is this deposit's.
     readonly property var flow: deposit ? client.payFlow(deposit.id) : null
@@ -45,7 +53,6 @@ Page {
     readonly property string payNext: Z.payNext(flow)
     readonly property bool txidValid: /^[0-9a-fA-F]{64}$/.test(txid.text.trim())
     readonly property string amountText: deposit ? Z.xmrExact(deposit.requested).replace(/,/g, "").replace(/\.?0+$/, "") + " XMR" : ""
-    // A proof read again once it landed.
     // A proof that ended, either way, may have changed the deposit: read it once.
     readonly property string proofEnd: flow && (flow.state === "ok" || (flow.step === "prove" && flow.state === "failed")) ? flow.state + flow.txid : ""
     onProofEndChanged: if (proofEnd !== "") client.refresh()
@@ -312,7 +319,7 @@ Page {
                     objectName: "payWaiting"
                     Layout.fillWidth: true
                     visible: page.flow !== null && page.flow.step === "confirm"
-                    text: qsTr("Keep Basecamp open: zXMR then sends the proof by itself, from your LEZ account, which pays its fee. If Basecamp closes, do not pay again: give the transaction above below.")
+                    text: qsTr("Keep Basecamp open: zXMR then sends the proof by itself, from your LEZ account, which pays its fee. If Basecamp closes, do not pay again: give this transaction under \"Paid from another wallet?\".")
                     color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
@@ -365,6 +372,9 @@ Page {
                 }
 
                 LogosText {
+                    objectName: "payAnywhere"
+                    // Not once something may have been sent: it would be paid twice.
+                    visible: page.payNext === "pay" || page.payNext === "manage"
                     Layout.fillWidth: true
                     text: qsTr("Or pay from any wallet: send exactly the amount above to the reserve address, then prove it below with the transaction id and key.")
                     color: Theme.palette.textTertiary
