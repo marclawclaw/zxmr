@@ -9298,6 +9298,17 @@ Item {
                       [{ spend: "claim_batch", count: 1 }, { spend: "claim_header", count: 4 }])
         }
 
+        // The card's own Cancel stops a push that runs: it is not beside the question's.
+        function test_one_cancel_at_a_time() {
+            const o = opened(top.loadFixture(), "headers")
+            tryVerify(() => find(o.view, "pushButtonAsk").enabled, 2000)
+            verify(find(o.view, "pushCancelButton").visible)
+            find(o.view, "pushButtonAsk").clicked()
+            verify(!find(o.view, "pushCancelButton").visible)
+            find(o.view, "pushButtonCancel").clicked()
+            verify(find(o.view, "pushCancelButton").visible)
+        }
+
         // On an Unchecked attestation each header is a transaction, and final at once.
         function test_push_missing_headers_unchecked() {
             const o = opened(top.loadFixture(), "headers")

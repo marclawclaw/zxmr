@@ -338,6 +338,7 @@ Card {
         linkText: card.pointer === "stakes" ? qsTr("Go to Stakes ›") : card.pointer === "settings" ? qsTr("Open Settings ›") : ""
         onLinked: card.pointer === "stakes" ? card.stakesRequested() : card.settingsRequested()
         ConfirmButton {
+            id: pushButton
             objectName: "pushButton"
             width: asking ? parent.width : Math.min(implicitWidth, parent.width)
             primary: true
@@ -356,6 +357,7 @@ Card {
     }
     // The headers pushed by hand whose challenge windows have passed: your node finalizes them when asked.
     ConfirmButton {
+        id: finalizeButton
         objectName: "finalizeButton"
         visible: card.finalizable !== null
         client: card.client
@@ -376,9 +378,11 @@ Card {
                  && card.finalizable !== null && card.finalizable.nextAt !== null
         onTriggered: card.readFinalizable()
     }
-    // Stops the push after the transaction in flight; what was sent stays sent. Greyed out when nothing runs.
+    // Stops the push after the transaction in flight; what was sent stays sent. Greyed out when nothing runs,
+    // and away while a question above shows a Cancel of its own.
     ActionRow {
         objectName: "cancelRow"
+        visible: !pushButton.asking && !finalizeButton.asking
         ActionButton {
             objectName: "pushCancelButton"
             text: qsTr("Cancel")
