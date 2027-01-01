@@ -32,7 +32,9 @@ pages) and the attestation program `monero_attestation_module` relays to and
 reads (its config, shared with other apps that read Monero through it; its
 relaying account is kept, or none), the Monero node of
 the chosen network (`monero_node_module`'s, shared too) and where the LEZ
-wallet that signs is opened (the LEZ App); with no `zxmr_module`
+wallet that signs is opened (the LEZ App). Under Advanced are the bridge's state account, a
+price-feed program deployed already (test networks; empty uses the one the Deploy page deployed) and
+the build ids; with no `zxmr_module`
 config stored the app opens there.
 
 ## The account of each role
@@ -537,7 +539,10 @@ allow-list like every call; each answers `{ ok, result | error }`):
 | `address_of(text, env)` | an address as typed: LEZ's base58 text of an account or program id (the Bitcoin alphabet, as the LEZ App shows it), or 64 hexadecimal digits | `{ text, ok, hex, address, short, name, error }`: the id as the module's calls take it (hex) and as it is shown (base58, `short` is the first 6 and the last 4 characters, `name` the LEZ App's default name). Settings' program fields, the token field and the client's `addressBook` ask it |
 
 `env` is `{ now, names, meta, oracle, account, network }`, what the client knows and the module
-does not (the clock, local names, token metadata, the feeds): `client.curateEnv`.
+does not (the clock, local names, token metadata, the feeds): `client.now` and `client.curateEnv`.
+The clock moves every 15 s. `CurateQuery` and `OperateQuery` with `followsClock` ask again as it
+does, quietly (nothing greys, a failed answer keeps the last one), for the views whose words or
+actions depend on the time.
 The module answers from the records it last read (the cache is dropped by
 `submit`), so no number goes through JavaScript: a refusal names its `field`.
 

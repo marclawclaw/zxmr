@@ -37,6 +37,7 @@ Page {
     OperateQuery {
         id: operate
         client: page.client
+        followsClock: true
         request: page.vault ? { method: "operate_view", args: [{ account: page.client.operatorAccount }] } : null
     }
     readonly property var exitView: page.vault && operate.result && operate.result.vaults && operate.result.vaults[page.vault.id]

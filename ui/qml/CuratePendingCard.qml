@@ -36,6 +36,7 @@ Card {
 
     // (each carries the page's reason: a delegate that is being replaced does not look it up)
     readonly property var items: view ? view.pending.filter(c => kinds.indexOf(c.kind) >= 0 && (!extrasOnly || c.extra === true)).map(c => Object.assign({ curatorReason: curatorReason }, c)) : []
+    readonly property string itemIds: items.map(c => c.id).join(",")
 
     // More than one replacement of the parameters: only one can apply.
     LogosText {
@@ -52,11 +53,13 @@ Card {
         color: Theme.palette.textTertiary
     }
     Repeater {
-        model: card.items
+        // By id: new words for a change (the time left) leave its row as it is.
+        model: card.itemIds === "" ? [] : card.itemIds.split(",")
         delegate: GridLayout {
             id: item
-            required property var modelData
-            objectName: "pending" + modelData.id
+            required property string modelData
+            readonly property var change: card.items.find(c => String(c.id) === modelData) || ({ state: "", line: "", timing: "", executeReason: "", curatorReason: "" })
+            objectName: "pending" + modelData
             Layout.fillWidth: true
             columns: card.width < 560 ? 1 : 2
             columnSpacing: Theme.spacing.medium
@@ -68,35 +71,35 @@ Card {
                 LogosText {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: item.modelData.line
+                    text: item.change.line
                 }
                 LogosText {
                     objectName: "pendingTiming"
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    color: item.modelData.state === "due" ? Theme.palette.warning
-                         : item.modelData.state === "stale" ? Theme.palette.error : Theme.palette.textSecondary
+                    color: item.change.state === "due" ? Theme.palette.warning
+                         : item.change.state === "stale" ? Theme.palette.error : Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
-                    text: item.modelData.timing
+                    text: item.change.timing
                 }
             }
             ActionRow {
                 Layout.alignment: Qt.AlignTop
                 Layout.fillWidth: card.width < 560
                 // Said once, by the page: the buttons are greyed out for it.
-                reason: item.modelData.curatorReason
+                reason: item.change.curatorReason
                 showReason: false
                 ActionButton {
-                    objectName: "executeChange" + item.modelData.id
+                    objectName: "executeChange" + item.change.id
                     text: qsTr("Execute")
-                    primary: item.modelData.state === "due"
-                    reason: item.modelData.executeReason
-                    onClicked: card.act({ title: qsTr("Execute this change"), fields: [], request: v => card.planRequest("execute", item.modelData.id) })
+                    primary: item.change.state === "due"
+                    reason: item.change.executeReason
+                    onClicked: card.act({ title: qsTr("Execute this change"), fields: [], request: v => card.planRequest("execute", item.change.id) })
                 }
                 ActionButton {
-                    objectName: "cancelChange" + item.modelData.id
+                    objectName: "cancelChange" + item.change.id
                     text: qsTr("Cancel")
-                    onClicked: card.act({ title: qsTr("Cancel this change"), fields: [], request: v => card.planRequest("cancel", item.modelData.id) })
+                    onClicked: card.act({ title: qsTr("Cancel this change"), fields: [], request: v => card.planRequest("cancel", item.change.id) })
                 }
             }
         }

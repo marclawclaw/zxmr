@@ -64,13 +64,14 @@ Page {
             Repeater {
                 model: page.markets
                 delegate: LogosListRow {
+                    objectName: "marketBalance" + index
                     required property var modelData
                     required property int index
                     readonly property var t: page.client.tokenOfMarket(modelData.id)
                     Layout.fillWidth: true
                     title: page.client.symbolOf(modelData.id)
                     subtitle: qsTr("Market %1 · %2").arg(modelData.id).arg(page.client.nameOf(modelData.curator, modelData.curatorAddress))
-                    value: t && t.balance !== undefined ? Z.xmr(t.balance, 6) : "—"
+                    value: t && typeof t.balance === "string" ? Z.xmr(t.balance, 6) : "—"
                     selected: index === page.picked
                     onClicked: page.picked = index
                 }
@@ -100,10 +101,10 @@ Page {
                         value: page.token ? page.shortOf("tokenProgram") : page.unknown
                         copyValue: page.fullOf("tokenProgram") || ""
                         valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
-                Field { label: qsTr("Your holding account"); mono: !!(page.token && page.token.holding); copyable: !!(page.token && page.token.holding)
-                        value: page.token ? (page.token.holdingExists ? page.shortOf("holding") : qsTr("%1 (created on your first zXMR)").arg(page.shortOf("holding"))) : page.unknown
+                Field { objectName: "holdingField"; label: qsTr("Your holding account"); mono: !!(page.token && page.token.holding); copyable: !!(page.token && page.token.holding)
+                        value: page.token && !page.token.holding ? qsTr("no account selected") : page.token ? (page.token.holdingExists ? page.shortOf("holding") : qsTr("%1 (created on your first zXMR)").arg(page.shortOf("holding"))) : page.unknown
                         copyValue: page.fullOf("holding") || ""
-                        valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
+                        valueColor: page.token && page.token.holding ? Theme.palette.text : Theme.palette.textTertiary }
                 Field { label: qsTr("Bridge program"); mono: true; copyable: true; value: page.client.config.programIdAddress ? page.client.config.programIdAddress.short : ""; copyValue: page.client.config.programIdAddress ? page.client.config.programIdAddress.address : "" }
             }
 

@@ -76,6 +76,8 @@ Page {
     function checkLine(p) {
         const c = p.check
         if (!c || p.state !== "deployed") return null
+        // It passes too under the image id Settings name, which vouches for no review.
+        if (c.code === "ok" && c.expectedFrom === "override") return { text: qsTr("This network's own build, not the reviewed one"), tone: "wait" }
         if (c.code === "ok") return { text: qsTr("The reviewed build"), tone: "ok" }
         if (c.code === "unchecked") return { text: qsTr("Immutable; no reviewed build to compare with"), tone: "info" }
         if (c.code === "wrong_image_id")

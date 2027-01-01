@@ -712,15 +712,22 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     let token = alice.token(market, None).unwrap();
     let definition = zxmr_definition(&PROGRAM, market);
     assert_eq!((token.definition, token.token_program, token.ata_program), (definition, TOKENS.token, TOKENS.ata));
-    assert_eq!(token.holding, TOKENS.ata_holding(&account(ALICE), &definition));
-    assert_eq!((token.holding_exists, token.balance, token.supply), (false, 0, None));
+    let holding = TOKENS.ata_holding(&account(ALICE), &definition);
+    assert_eq!((token.holder, token.holding), (Some(account(ALICE)), Some(holding)));
+    assert_eq!((token.holding_exists, token.balance, token.supply), (false, Some(0), None));
     lez.0.borrow_mut().tokens.insert(
-        token.holding,
+        holding,
         borsh::to_vec(&TokenState::Holding { definition_id: definition, balance: amount.into() }).unwrap(),
     );
     let token = alice.token(market, None).unwrap();
-    assert_eq!((token.holding_exists, token.balance), (true, u128::from(amount)));
-    assert_eq!(curator.token(market, Some(account(ALICE))).unwrap().balance, u128::from(amount));
+    assert_eq!((token.holding_exists, token.balance), (true, Some(u128::from(amount))));
+    assert_eq!(curator.token(market, Some(account(ALICE))).unwrap().balance, Some(u128::from(amount)));
+    // With no depositor's account chosen and no holder named, the token is read all the same.
+    let mut roleless = module(&node, Box::new(NoWallet), &lez, CURATOR);
+    roleless.config.accounts.user = String::new();
+    let token = roleless.token(market, None).unwrap();
+    assert_eq!((token.definition, token.holder, token.holding), (definition, None, None));
+    assert_eq!((token.holding_exists, token.balance), (false, None));
 
     // She redeems 1 XMR; the operator pays from the reserve and justifies.
     let to = user.subaddress();

@@ -28,6 +28,8 @@ ColumnLayout {
     property string sharedReason: ""
     property bool primary: false
     property bool busy: false
+    // Set by an ActionRow: the width of the row, which what it will do wraps to (elsewhere a layout sets the width).
+    property real holdWidth: 0
     property bool asking: false
     readonly property string why: reason !== "" ? reason : sharedReason
     readonly property bool possible: why === ""
@@ -37,6 +39,8 @@ ColumnLayout {
 
     Layout.fillWidth: true
     spacing: Theme.spacing.small
+
+    Binding on width { when: root.holdWidth > 0; value: Math.min(root.implicitWidth, root.holdWidth) }
 
     onWhyChanged: if (why !== "") asking = false
 

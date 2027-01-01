@@ -193,7 +193,8 @@ pub trait ZxmrModule: Send + Sync + 'static {
     fn records(&self) -> String;
     /// Market `market`'s zXMR token: `{ market, name, definition (the token
     /// id), tokenProgram, ataProgram, supply, holder, holding, holdingExists,
-    /// balance }`, for `holder` (hex) or, if empty, the configured account.
+    /// balance }`, for `holder` (hex) or, if empty, the depositor's account; with none chosen
+    /// `holder`, `holding` and `balance` are null.
     fn token(&self, market: u64, holder: String) -> String;
     /// Collateral `index` of market `market`: `{ market, index, asset
     /// ({ kind: "native" } or { kind: "token", definition }), holder,
