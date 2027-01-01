@@ -5,8 +5,9 @@
 //! The gas is measured, not simulated: the bridge's is `docs/gas.md`'s and `program/README.md`'s
 //! tables (where those give a message's bytes, its transaction adds about 1.2 KB), the attestation's
 //! is logos-monero-attestation's README ("What relaying costs") and the measurements above its
-//! `FINALIZE_BATCH`. A row marked `to measure` has no measurement of its own: it takes `docs/gas.md`'s
-//! estimate, or the nearest measured message's figure.
+//! `FINALIZE_BATCH`; a deploy's, a feed's, a redemption's and its proof's are the receipts of a
+//! `tools/demo-up.sh` devnet. A row marked `to measure` has no measurement of its own: it takes
+//! `docs/gas.md`'s estimate, or the nearest measured message's figure.
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -116,8 +117,9 @@ impl Spend {
             RegisterDepositKeyImage => gas(3_435_543, 2_468),
             CancelDeposit => gas(320_368, 2_650),
             WithdrawCollateral => gas(199_771, 2_100),
-            RequestRedemption => gas(2_400_000, 2_200), // to measure
-            JustifySpend => gas(11_000_000, 14_000),    // to measure
+            RequestRedemption => gas(2_265_475, 2_363),
+            JustifySpend => gas(10_000_000, 14_800),
+            CloseVault => gas(162_732, 1_961),
             // One record changed, as `Propose`.
             CancelChange
             | RaiseMinStake
@@ -130,7 +132,7 @@ impl Spend {
             | Leave
             | AnnounceSettlement => gas(110_901, 1_800), // to measure
             // One payment in or out, as `WithdrawCollateral`.
-            AddStake | DrawStake | AddCollateral | CloseVault => gas(199_771, 2_100), // to measure
+            AddStake | DrawStake | AddCollateral => gas(199_771, 2_100), // to measure
             // Several records and payments: "small to ~0.6M".
             LiquidateUndercollateralized
             | LiquidateExited
@@ -139,9 +141,8 @@ impl Spend {
             | ClaimDepositDefault
             | ClaimRedemptionDefault
             | RedeemLiquidated => gas(600_000, 2_500), // to measure
-            // One small record made or written, as `Stake`; the post reads the clock too.
-            FeedCreate => gas(60_000, 1_100), // to measure
-            FeedPost => gas(60_000, 1_100),   // to measure
+            FeedCreate => gas(50_929, 667),
+            FeedPost => gas(15_098, 578),
             DeploySegment => gas(196_700, 99_100),
         }
     }
