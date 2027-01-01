@@ -8976,6 +8976,9 @@ Item {
         function row(o, name) { return findChild(o.page, "deployRow_" + name) }
         function button(o, name, which) { return findChild(row(o, name), which) }
 
+        // The button's two clicks: what it asks, and its confirmation.
+        function press(o, name, which) { top.confirmClick(row(o, name), which) }
+
         function record(o) {
             const calls = []
             o.view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
@@ -9047,7 +9050,7 @@ Item {
             findChild(o.page, "deployFolderField").text = "/guests/"
             const b = button(o, "ata", "deployButton")
             verify(b.possible)
-            b.clicked()
+            press(o, "ata", "deployButton")
             tryVerify(() => calls.some(c => c.m === "deploy"), 2000)
             const d = calls.find(c => c.m === "deploy")
             compare(d.a, ["ata", "/guests/ata.bin"])
@@ -9067,7 +9070,7 @@ Item {
             f.calls.deploy = { error: "ata: cannot read /guests/ata.bin: No such file or directory" }
             const o = opened(f)
             findChild(o.page, "deployFolderField").text = "/guests"
-            button(o, "ata", "deployButton").clicked()
+            press(o, "ata", "deployButton")
             tryVerify(() => findChild(o.page, "deployError").visible, 2000)
             compare(findChild(o.page, "deployError").message, "ata: cannot read /guests/ata.bin: No such file or directory")
             verify(!findChild(o.page, "deployMessage").visible)
@@ -9088,7 +9091,7 @@ Item {
             const calls = record(q)
             compare(button(q, "zxmr", "initializeButton").reason, "")
             compare(button(q, "zxmr", "useButton").reason, "Settings already hold it.")
-            button(q, "zxmr", "initializeButton").clicked()
+            press(q, "zxmr", "initializeButton")
             tryVerify(() => calls.some(c => c.m === "initialize"), 2000)
             compare(calls.find(c => c.m === "initialize").a, ["", ""])
             tryVerify(() => findChild(q.page, "deployMessage").visible, 2000)
@@ -9106,7 +9109,7 @@ Item {
             const card = findChild(o.page, "attestationStart")
             verify(card.visible)
             compare(button(o, "attestation", "initializeButton").reason, "")
-            button(o, "attestation", "initializeButton").clicked()
+            press(o, "attestation", "initializeButton")
             tryVerify(() => calls.some(c => c.m === "monero_attestation_module.initialize"), 2000)
             compare(calls.find(c => c.m === "monero_attestation_module.initialize").a, ["", "unchecked"])
             tryVerify(() => findChild(o.page, "deployMessage").visible, 2000)
@@ -9116,7 +9119,7 @@ Item {
             findChild(o.page, "powJson").text = "{ \"FraudProof\": {} }"
             compare(button(o, "attestation", "initializeButton").reason, "")
             findChild(o.page, "checkpointField").text = " 0a0b "
-            button(o, "attestation", "initializeButton").clicked()
+            press(o, "attestation", "initializeButton")
             tryVerify(() => calls.filter(c => c.m === "monero_attestation_module.initialize").length === 2, 2000)
             compare(calls.filter(c => c.m === "monero_attestation_module.initialize")[1].a, ["0a0b", "{ \"FraudProof\": {} }"])
             // Started: no card.
@@ -9460,6 +9463,52 @@ Item {
             tryVerify(() => find(o.view, "oracleAutoPosted1").visible, 2000)
             compare(find(o.view, "oracleAutoPosted1").text, said)
             verify(!find(o.view, "oracleAutoPosted0").visible)
+        }
+
+        // The Deploy page with the four programs in `states`, the rest of each as the demo has it.
+        function deploying(states) {
+            const f = top.loadFixture()
+            f.calls.deploy_status.ready = { ok: true, reason: "" }
+            f.calls.deploy_status.programs = ["zxmr", "attestation", "token", "ata"].map(n => Object.assign({
+                name: n, label: n, state: "not_deployed", program: null, segments: null, path: null,
+                elapsedMs: null, error: null, readError: null, check: null, initialized: null }, states[n] || {}))
+            const o = opened(f, "deploy")
+            tryVerify(() => find(o.view, "deployPage").status !== null, 2000)
+            return o
+        }
+
+        // How much a deploy costs is not known, so it says how many transactions it is.
+        function test_deploy() {
+            const o = deploying({})
+            find(o.view, "deployFolderField").text = "/guests"
+            const row = find(o.view, "deployRow_ata")
+            tryVerify(() => find(row, "deployButtonAsk").enabled, 2000)
+            compare(o.count("deploy_plan"), 0)
+            find(row, "deployButtonAsk").clicked()
+            const detail = find(row, "deployButtonDetail")
+            tryVerify(() => detail.text.indexOf("in 3 LEZ transactions: one for each part and one that finishes it") >= 0, 2000, detail.text)
+            verify(detail.text.indexOf("signed by " + you) >= 0, detail.text)
+            compare(o.args("deploy_plan"), ["/guests/ata.bin"])
+            find(row, "deployButtonCancel").clicked()
+            verify(!detail.visible)
+            compare(o.count("deploy"), 0, "nothing is sent before it is confirmed")
+            top.confirmClick(row, "deployButton")
+            tryVerify(() => o.count("deploy") === 1, 2000)
+        }
+
+        function test_start_a_program_data() {
+            return [
+                { tag: "zxmr", send: "initialize", spend: "start_bridge" },
+                { tag: "attestation", send: "monero_attestation_module.initialize", spend: "start_attestation" }
+            ]
+        }
+
+        function test_start_a_program(data) {
+            const f = top.loadFixture(), on = id => ({ state: "deployed", program: id, check: { ok: true, code: "ok" }, initialized: false })
+            const o = deploying({ zxmr: on(f.calls.get_config.programId), attestation: on(f.modules.monero_attestation_module.get_config.attestation),
+                                  token: on("b1".repeat(32)), ata: on("b2".repeat(32)) })
+            asksFirst({ view: find(o.view, "deployRow_" + data.tag), calls: o.calls, count: o.count }, "initializeButton", data.send,
+                      ["one LEZ transaction", "signed by " + you], [{ spend: data.spend }])
         }
 
         function init() { failOnWarning(/.*/) }
