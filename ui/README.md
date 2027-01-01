@@ -855,7 +855,9 @@ https://github.com/marclawclaw/zxmr/releases/download/nightly/logos-repo.json
 
 then install **φ zXMR**, **φ Monero Wallet** and **φ LEZ App**. Keep Logos's
 own repository on: `lez_core`, `monero_node_module` and `tor_module` come from
-it. The packages are unsigned, so Basecamp asks before it installs them. A new
+it. Its `lez_core` 0.8.1 cannot sign zXMR's program calls
+([why](../README.md#lez-core-lez_core-our-own-build-not-a-fork)).
+The packages are unsigned, so Basecamp asks before it installs them. A new
 nightly shows as an update; the last seven versions of zXMR stay installable.
 
 The version is `<next patch>-nightly.<date>.<run>`. Our forks and
@@ -863,6 +865,10 @@ The version is `<next patch>-nightly.<date>.<run>`. Our forks and
 without a new version is offered as a reinstall, not as an update.
 
 `gh workflow run nightly.yml` publishes one at once.
+
+To get a released Basecamp with the nightly installed and set up for a
+local devnet in one step, run `tools/demo-basecamp.sh --start` after
+`tools/demo-up.sh` (see [docs/demo.md](../docs/demo.md#basecamp-from-the-nightly-set-up-for-the-devnet)).
 
 ## Build, test, screenshots
 

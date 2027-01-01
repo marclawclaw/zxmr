@@ -597,9 +597,10 @@ fraud-proof watcher lands), and markets can name it only in a devnet build of
 the bridge.
 
 Versions: LEZ v0.4.1, SPEL v0.8.1 and `lez_core` 0.8.1 (`5abb440`): 0.8.0
-sends no account as authorizing, so no transaction of the module's has a
-signer or a fee payer. The LEZ 0.2 `lez_core` cannot be built by the
-current module builder.
+and the 0.8.1 in Logos's catalogue send no account as authorizing, so no
+program call of the module's has a signer or a fee payer
+([why we build our own](../README.md#lez-core-lez_core-our-own-build-not-a-fork)).
+The LEZ 0.2 `lez_core` cannot be built by the current module builder.
 
 ## In a Logos core
 

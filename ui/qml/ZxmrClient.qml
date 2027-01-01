@@ -123,6 +123,8 @@ QtObject {
     property var collaterals: ({})
 
     property bool loading: false
+    // Settings were saved during a refresh, which may have read the old ones: refresh again when it ends.
+    property bool refreshAgain: false
     property string error: ""
     // Why the bridge cannot be read yet, when that is a state to set up and
     // not a failure (`error` stays empty then): "not_deployed",
@@ -1052,13 +1054,14 @@ QtObject {
         call("get_config", [], function (err, cfg) {
             if (err) { finish(err); return }
             client.config = cfg || {}
+            // Nothing is kept of a bridge that was set before: its markets would be read on.
+            if (!configured) forgetBridge()
             // The roles' accounts are the module's config, and the relayer's the attestation module's: read
             // first, whether or not the bridge is set up and whether or not the LEZ wallet is open.
             readRoles(function () {
                 readRelayerConfig(function () {
                     // Not set up: Settings writes the attestation's settings too, so a failure to read them shows.
                     if (!configured) {
-                        client.head = null
                         finish(attestationConfigError === "" ? "" : qsTr("Could not read the attestation's settings: %1").arg(attestationConfigError))
                         return
                     }
@@ -1429,8 +1432,8 @@ QtObject {
         client.attestationError = code === "" ? (err || "") : ""
     }
 
-    // What the bridge held, once it cannot be read (its program is not set
-    // up): nothing stale stays on screen.
+    // What the bridge held, once it cannot be read (no program is set, or it
+    // is not set up): nothing stale stays on screen.
     function forgetBridge() {
         client.head = null
         client.markets = []
@@ -1464,6 +1467,10 @@ QtObject {
         client.refreshedAt = Date.now()
         if (!fixtureMode) client.now = Date.now()
         readAccountLabels()
+        if (refreshAgain) {
+            client.refreshAgain = false
+            refresh()
+        }
     }
 
     // Every record, by kind, in one call; then each market's token.
@@ -1927,7 +1934,8 @@ QtObject {
             })
             if (attestationImageId !== undefined) att.expectedImageId = attestationImageId
             callModule(attestationModule, "configure", [JSON.stringify(att)], function (err2) {
-                refresh()
+                if (loading) client.refreshAgain = true
+                else refresh()
                 done(err2 ? qsTr("Your node: %1").arg(err2) : "")
             })
         })

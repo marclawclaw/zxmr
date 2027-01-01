@@ -25,6 +25,7 @@ tools/demo-forge.sh [--dir DIR]                               # one false header
 tools/demo-mine.sh [--dir DIR] [N] [ADDRESS]                  # mine N regtest blocks (confirmations)
 tools/demo-down.sh [--dir DIR]                                # stop it all (by PID file)
 tools/demo-accounts.sh WALLET_HOME PAYER_BASE58 [AMOUNT]      # one funded, labelled LEZ account per role
+tools/demo-basecamp.sh [--dir DIR] [--demo DIR] [--start]      # released Basecamp + the nightly, set up for it
 ```
 
 `demo-accounts.sh` adds an Oracle, Relayer, Curator, Operator and User
@@ -249,7 +250,71 @@ daemon stop`), the sequencer and monerod, each by the PID in `run/*.pid`,
 after checking the PID is still that program. A run cannot be resumed: the
 next `demo-up --fresh` replaces `run/` (the builds stay).
 
-## Basecamp against it
+## Basecamp from the nightly, set up for the devnet
+
+To dogfood without building anything: a released Basecamp, zXMR's
+[nightly](../ui/README.md#install-the-nightly-without-building) installed in
+it, and every setting the devnet needs already made. Start the devnet first,
+bare or not:
+
+```sh
+tools/demo-up.sh --fresh --bare --interval 60     # the devnet (DIR: ${TMPDIR:-/tmp}/zxmr-demo)
+tools/demo-basecamp.sh --start                    # Basecamp, set up for it
+```
+
+`demo-basecamp.sh` downloads Basecamp's release (0.4.2; `BASECAMP_VERSION`)
+and checks it against the release's sha256, then runs it extracted, so no
+FUSE is needed. It installs **φ zXMR**, **φ Monero Wallet** and **φ LEZ App**
+from the nightly catalogue with `logosctl`, with the same dependency
+resolution Basecamp's installer uses: `lez_core`, `monero_node_module` and
+`tor_module` come from Logos's catalogue. It keeps its own data directory,
+`${TMPDIR:-/tmp}/zxmr-basecamp/data` (`--user-dir`). From the devnet's
+`run/demo.json` it writes:
+
+- **zXMR**: regtest, the bridge and feed programs and the devnet's image ids
+  (`expectedImageId`: the devnet deploys its own builds). No account is
+  chosen for any role.
+- **The attestation**: the devnet's, with no account, automatic watching on,
+  and automatic relaying and defending off.
+- **Monero**: the devnet's `monerod` as your own regtest node, the Monero
+  Wallet on regtest, and the `depositor` and `reserve` wallets (password `pw`).
+- **LEZ**: a copy of the devnet's LEZ wallet (empty password) with an Oracle,
+  Relayer, Curator, Operator and User account, labelled and funded
+  (`demo-accounts.sh`; `ROLE_AMOUNT`), and the LEZ App pointed at it. The
+  LEZ App's settings file is per user, not per data directory:
+  `~/.config/Logos/ExecutionZoneWalletUI.conf`, the previous one kept as
+  `.bak`.
+
+Then in Basecamp, do three things:
+1. Unlock the LEZ App.
+2. In zXMR, use *Select account* on each role's pages.
+3. Open `depositor` or `reserve` in the Monero Wallet.
+
+On a bare devnet, continue as in [`--bare`](#--bare-the-chains-and-the-programs-only).
+
+Notes:
+
+- **Run it again** after a `demo-up --fresh`, once you have deleted
+  `data/lez-wallet` (or all of `data/`). The release and the installed apps
+  are kept. Delete `data/plugins` to install a newer nightly, or update it from
+  Basecamp.
+- **The role accounts are made before the wallet copy is trimmed** to the few
+  accounts worth listing. A LEZ wallet derives a new account at the first chain
+  index it does not hold, and in the devnet's wallet index 0 is the bridge
+  program's own id. An account made after trimming would take that index, and
+  could not sign: "wallet FFI error 99", "no signing account". For the same
+  reason, **do not make new accounts in this copy** in the LEZ App. The copy
+  derives the same role accounts each time from the same devnet.
+- **A module's data folder.** A module keeps its data in
+  `data/module_data/<module>/<instance id>/`, and reuses the folder it finds
+  there. So the script makes that folder before the module's first start,
+  and the module uses it.
+- **The first start is slow.** When Basecamp first starts, `lez_core` syncs the
+  wallet copy with the devnet, and blocks every call while it does
+  (logos-execution-zone-module#96). zXMR may report "did not answer" until the
+  sync is done.
+
+## Basecamp against it (the dev build)
 
 Basecamp runs its own Logos core, so it loads its own copies of the modules
 and points them at the demo's services. Once nix works (in this pod it
