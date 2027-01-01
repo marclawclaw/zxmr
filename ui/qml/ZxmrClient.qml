@@ -1036,7 +1036,8 @@ QtObject {
                 readRelayerConfig(function () {
                     // Not set up: Settings writes the attestation's settings too, so a failure to read them shows.
                     if (!configured) {
-                        client.head = null
+                        // Nor is anything kept of a bridge that was set before: its markets would be read on.
+                        forgetBridge()
                         finish(attestationConfigError === "" ? "" : qsTr("Could not read the attestation's settings: %1").arg(attestationConfigError))
                         return
                     }
@@ -1407,8 +1408,8 @@ QtObject {
         client.attestationError = code === "" ? (err || "") : ""
     }
 
-    // What the bridge held, once it cannot be read (its program is not set
-    // up): nothing stale stays on screen.
+    // What the bridge held, once it cannot be read (no program is set, or it
+    // is not set up): nothing stale stays on screen.
     function forgetBridge() {
         client.head = null
         client.markets = []
