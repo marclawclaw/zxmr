@@ -186,8 +186,8 @@ queuedAt, startedAt, finishedAt, elapsedMs, result, error }`; arguments that do 
 fail at once as `{ ok: false, error }`. `job_status(job)` answers the same shape: `result` is what
 the call used to return once the state is `done`, `error` why once it is `failed`; an unknown job
 is `{ ok: false, error: "no job N: …" }`. A done job also has `sent` ("Included in LEZ block 1234, fee
-0.0268 LGO", "" until it is in a block; the fee is what the receipts of all its transactions say, left
-out when one could not be read): the pages say a send as that, then what it did ("Included in LEZ block
+0.0268 LGO", "" until it is in a block; the fee is what the receipts of all its transactions say, or
+"fee at most …", the most offered, where LEZ gives the wallet no receipt): the pages say a send as that, then what it did ("Included in LEZ block
 1234, fee 0.0268 LGO: market 1 is open."; `Z.sentNote`), and the backend's flows put it in their `note` once `ok`. `deploy`, `configure`, the oracle's keep-fresh calls and
 every read are unchanged.
 
