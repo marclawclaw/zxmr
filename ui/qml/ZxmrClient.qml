@@ -827,11 +827,11 @@ QtObject {
             return [null, held === undefined ? c : Object.assign({}, c, { holder: Z.hex(args[2]), balance: held })]
         }
         if (method === "token") {
-            // As the module: with no holder named it is the depositor's.
-            if (!args[1] && !(roleFixtureReply("role_accounts", [])[1] || {}).user.account)
-                return ["no_account: choose the account the depositor acts as (Use: Select account)", null]
             const t = (calls.token || {})[String(args[0])]
-            return t === undefined ? [qsTr("unknown market %1").arg(args[0]), null] : [null, t]
+            if (t === undefined) return [qsTr("unknown market %1").arg(args[0]), null]
+            // As the module: with no holder named and no depositor's account, the token alone.
+            const held = args[1] || (roleFixtureReply("role_accounts", [])[1] || {}).user.account
+            return [null, held ? t : Object.assign({}, t, { holder: null, holding: null, holdingAddress: null, holdingExists: false, balance: null })]
         }
         // The feeds are the chain's; which one this account posts (`mine`, and what it keeps fresh) is its own.
         if (method === "oracle_status" && calls.oracle_status && calls.oracle_status.feeds) {
@@ -1484,8 +1484,7 @@ QtObject {
     // read keeps the value it had.
     function readTokens(then, quiet) {
         const found = ({})
-        // The balance is the depositor's: with no account chosen there is none to read.
-        const ids = hasRole("user") ? markets.map(m => Z.num(m.id)) : []
+        const ids = markets.map(m => Z.num(m.id))
         let left = ids.length, failed = ""
         const done = then || function () { readCollaterals() }
         if (left === 0) {

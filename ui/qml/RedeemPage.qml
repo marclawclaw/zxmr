@@ -84,13 +84,13 @@ Page {
 
     function balanceOf(m) {
         const t = balances ? balances[String(m.id)] : null
-        return t && t.balance !== undefined ? Z.xmr(t.balance, 6) : ""
+        return t && typeof t.balance === "string" ? Z.xmr(t.balance, 6) : ""
     }
 
     // What the person holds of this market's zXMR, in piconero; null if unread.
     readonly property var held: {
         const t = market && balances ? balances[String(market.id)] : null
-        return t && t.balance !== undefined ? Z.num(t.balance) : null
+        return t && typeof t.balance === "string" ? Z.num(t.balance) : null
     }
 
     // Why Burn is greyed out; "" when it can be pressed.

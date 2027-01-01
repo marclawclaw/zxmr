@@ -227,6 +227,7 @@ Item {
 
     Component { id: clientComponent; ZxmrClient {} }
     Component { id: mainComponent; Main {} }
+    Component { id: tokensPageComponent; TokensPage {} }
     Component { id: curateQueryComponent; CurateQuery {} }
     Component { id: operateQueryComponent; OperateQuery {} }
     Component { id: tokenFieldComponent; TokenField { width: 600 } }
@@ -351,19 +352,34 @@ Item {
             compare(c.curatorCollaterals["1/1"].balance, "7000000000")
         }
 
-        // With no Use account there is no zXMR balance to read, which is no failure: nothing is asked.
-        function test_no_user_account_reads_no_token_balance() {
+        // With no Use account each market's token is read all the same, without a balance, and nothing fails.
+        function test_no_user_account_reads_the_tokens_without_a_balance() {
             const f = top.loadFixture()
             f.calls.get_config.accounts.user = ""
             const c = createTemporaryObject(clientComponent, top, { fixture: f })
-            const asked = []
-            c.calling.connect((m, a) => asked.push(m))
             c.refresh()
             tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
-            compare(asked.filter(m => m === "token").length, 0)
+            const t = c.tokenOfMarket(1)
+            verify(t.definition && t.supply)
+            compare([t.holder, t.holding, t.balance], [null, null, null])
             compare(c.tokensError, "")
             compare(c.error, "")
             verify(c.collaterals["1/0"] !== undefined, "the operator's balances are read all the same")
+        }
+
+        function test_no_user_account_says_so_on_use() {
+            const f = top.loadFixture()
+            f.calls.get_config.accounts.user = ""
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            const tokens = createTemporaryObject(tokensPageComponent, top, { client: c, width: 1280, height: 1000 })
+            const ids = findChild(tokens, "tokenIds")
+            compare(tokens.token.holding, null)
+            compare(findChild(ids, "holdingField").value, "no account selected")
+            compare(findChild(tokens, "marketBalance0").value, "—")
+            tokens.destroy()
+            wait(0)
         }
 
         // Time passes without a refresh.
