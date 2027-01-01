@@ -391,6 +391,10 @@ fn push_failure_reason(error: &str) -> String {
             error[at + "wallet FFI error".len()..].trim_start().chars().take_while(char::is_ascii_digit).collect();
         return match code.as_str() {
             "26" => "the LEZ wallet refused it: the transaction would fail".to_owned(),
+            // The attestation module's own send: nothing checked its account's key, so both causes are said.
+            "99" => "the LEZ wallet refused it (error 99), likely because it has no key for this account or because \
+                     the installed lez_core is Logos's 0.8.1, which cannot sign (update it to 0.8.2 once released)"
+                .to_owned(),
             "" => "the LEZ wallet refused it".to_owned(),
             n => format!("the LEZ wallet refused it (error {n})"),
         };

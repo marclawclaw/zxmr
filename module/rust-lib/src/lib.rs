@@ -148,14 +148,15 @@ struct Execution {
     value: Returned,
 }
 
+/// Whether `error` carries the LEZ wallet's `wallet FFI error <code>`.
+fn wallet_refused_with(error: &str, code: &str) -> bool {
+    error.split("wallet FFI error ").skip(1).any(|rest| rest.split(|c: char| !c.is_ascii_digit()).next() == Some(code))
+}
+
 /// Whether `error` is the wallet refusing a transaction because its
 /// simulation reverted: nothing was sent and nothing was paid.
 fn simulation_refused(error: &str) -> bool {
-    error.starts_with("Refused by LEZ, nothing was sent")
-        && error
-            .split("wallet FFI error ")
-            .skip(1)
-            .any(|rest| rest.split(|c: char| !c.is_ascii_digit()).next() == Some("26"))
+    error.starts_with("Refused by LEZ, nothing was sent") && wallet_refused_with(error, "26")
 }
 
 /// Build a transaction and send it. The attestation program accepts only the

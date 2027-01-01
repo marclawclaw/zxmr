@@ -167,7 +167,7 @@ impl<L: Lez> Lez for Guarded<L> {
             &self.inner,
             accounts.iter().zip(&signers).filter(|(_, signs)| **signs).map(|(a, _)| a.as_str()),
         )?;
-        let sent = self.inner.send(accounts, root, signers, message, actor_programs)?;
+        let sent = self.inner.send(accounts, root, signers, message, actor_programs).map_err(signer::explained)?;
         self.progress.included(sent["tx_hash"].as_str().unwrap_or_default(), sent["block_id"].as_u64());
         Ok(sent)
     }
@@ -3029,8 +3029,9 @@ mod tests {
         // The wallet has the key and still finds no signer: #46's `lez_core`.
         *locked(&world.refusal) = format!("{refused}99");
         let said = send();
-        assert!(said.starts_with("Refused by LEZ, nothing was sent: "), "{said}");
-        assert!(said.contains("lez_core") && said.contains("0.8.1") && said.contains("error 99"), "{said}");
+        // 99 is the wallet's general error: it stays, and the cause is said as likely.
+        assert!(said.starts_with(&format!("{refused}99. ")) && said.contains("likely"), "{said}");
+        assert!(said.contains("lez_core") && said.contains("0.8.1"), "{said}");
         assert!(!said.contains("Choose another account"), "{said}");
         // Any other refusal is passed on as it is.
         for other in ["26", "21", "990"] {

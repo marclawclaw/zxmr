@@ -64,8 +64,8 @@ their strings on the configured network. `u64`s stay numbers.
   address, above all the bridge's own, and an account the wallet has no key for are refused with why.
   `unusable_accounts(accounts_json)` says the same of a list, for the app to grey them out. The signers of
   every send are checked too, so a role left on such an account gets a sentence, not the wallet's
-  `wallet FFI error 99` (which has other causes, such as the `lez_core` build, #46: then it is passed on as it
-  is). `account` is a hex id or base58
+  `wallet FFI error 99`. When the wallet has the keys and still answers 99, the error names `lez_core` as the likely cause:
+  Logos's 0.8.1 marks no account as signing (#46), and its version number does not tell it from the build that does. `account` is a hex id or base58
   address, or the entry the LEZ wallet gave through LIP 601's `lez.accounts.select` (`{ ref, kind: "public", label }`, `ref`
   the CAIP-10 account `lez:<LEZ network>:<base58 id>`, the network (testnet, devnet, local, custom) as the app matched it with the wallet's sequencer: another namespace's, a malformed one or a private account is refused); the module
   signs as the id and keeps the ref and label with the role's choice (`account_choices` in the config, said by `role_accounts` as
