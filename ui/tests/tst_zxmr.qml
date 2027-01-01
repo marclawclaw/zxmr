@@ -2520,20 +2520,37 @@ Item {
             view.client.calling.connect(m => calls.push(m))
             view.show("overview")
             tryVerify(() => calls.includes("overview") && calls.includes("token") && calls.includes("collateral"), 5000)
+            // Counted from the moment the settings are read without a program.
+            view.client.configuredChanged.connect(() => calls.length = 0)
             view.client.fixture.calls.get_config.programId = ""
             tryVerify(() => { view.client.refresh(); return !view.client.configured }, 5000)
-            tryVerify(() => !view.client.loading && !view.client.balancesReading, 5000)
-            wait(50)
-            calls.length = 0
-            view.client.refresh()
             // Long enough for the balances' clock to come round.
             wait(400)
-            verify(calls.includes("get_config"))
+            verify(!view.client.loading)
+            verify(calls.includes("role_accounts"))
             const needProgram = ["state", "records", "token", "collateral", "oracle_status", "overview", "use_view", "operate_view", "curate_view"]
             compare(calls.filter(m => needProgram.includes(m)), [])
             compare(view.client.markets.length, 0)
             verify(!findChild(view, "errorNotice").visible)
             verify(!findChild(view, "readingLine").visible)
+        }
+
+        // Settings saved while the bridge is being read: what was saved is read once that read ends.
+        function test_settings_saved_during_a_read_are_read_after_it() {
+            const view = loaded(top.loadFixture())
+            const c = view.client
+            let saved = false
+            c.calling.connect(m => {
+                if (m !== "state" || saved) return
+                saved = true
+                c.fixture.calls.get_config.programId = ""
+                c.configure({ network: "regtest", programId: "" }, "", () => {})
+            })
+            c.refresh()
+            tryVerify(() => saved && !c.loading, 5000)
+            tryVerify(() => !c.configured, 2000)
+            compare(c.markets.length, 0)
+            verify(!findChild(view, "errorNotice").visible)
         }
 
         // No attestation configured: a plain empty state, never the spinner,
@@ -4740,7 +4757,6 @@ Item {
             const f = fraudFixture()
             const account = f.modules.monero_attestation_module.get_config.account
             f.modules.lez_core.get_balance.answers[account] = "0"
-            top.asAll(f, f.personas.operate)
             f.autoReadMs = 100
             const view = stakesView(f)
             const field = findChild(view, "bondBalanceField")
@@ -4766,7 +4782,6 @@ Item {
         function test_stakes_failed_periodic_read_keeps_the_last_value() {
             const f = fraudFixture()
             const account = f.modules.monero_attestation_module.get_config.account
-            top.asAll(f, f.personas.operate)
             f.autoReadMs = 100
             const view = stakesView(f)
             const field = findChild(view, "bondBalanceField")
@@ -4794,7 +4809,6 @@ Item {
         // A zXMR balance the user receives shows on Use · zXMR Balances without pressing refresh.
         function test_balances_poll_reads_zxmr_and_collateral_balances() {
             const f = top.loadFixture()
-            top.asAll(f, f.personas.operate)
             f.autoReadMs = 100
             const view = loaded(f)
             const before = view.client.tokens["1"].balance
