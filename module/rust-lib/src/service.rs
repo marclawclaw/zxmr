@@ -307,6 +307,8 @@ struct Shared {
     problem: Mutex<Option<String>>,
     /// The feeds the oracle's own posts failed for, by feed (hex), until one succeeds.
     feed_errors: Mutex<BTreeMap<String, FeedFailure>>,
+    /// The posts the oracle made on its own since the module started, by feed (hex).
+    auto_posts: Mutex<BTreeMap<String, AutoPosts>>,
     /// The zXMR program's check, for the config it was made under.
     check: Mutex<Option<ProgramCheck>>,
     deploys: Mutex<DeployState>,
@@ -324,6 +326,15 @@ struct FeedFailure {
     failures: u32,
     at: u64,
     next: u64,
+}
+
+/// A feed's own posts: how many, when the last was made, and what LEZ charged for them, while it said so for
+/// each.
+#[derive(Clone, Copy, Debug)]
+struct AutoPosts {
+    count: u64,
+    last: u64,
+    fee: Option<u128>,
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -455,6 +466,7 @@ impl<B: Backends> Service<B> {
                 path: Mutex::new(None),
                 problem: Mutex::new(None),
                 feed_errors: Mutex::new(BTreeMap::new()),
+                auto_posts: Mutex::new(BTreeMap::new()),
                 check: Mutex::new(None),
                 deploys: Mutex::new(DeployState::default()),
                 records: Mutex::new(RecordsCache::default()),
@@ -1010,14 +1022,18 @@ impl<B: Backends> Service<B> {
         self.view_reply(&self.config(), status)
     }
 
-    /// Say, on each feed, what its last post failed with, if the module's own post did.
+    /// Say, on each feed, what its last post failed with, if the module's own post did, and what the module
+    /// posted of it on its own.
     fn annotate_feeds(&self, status: &mut crate::oracle::OracleStatus) {
         let errors = locked(&self.s.feed_errors).clone();
+        let posts = locked(&self.s.auto_posts).clone();
         let now = now_ms();
         for f in &mut status.feeds {
             f.error = errors.get(&hex::encode(f.account)).map(|e| {
                 crate::oracle::FeedError::new(e.message.clone(), e.failures, e.at, e.next.saturating_sub(now))
             });
+            f.auto_posted =
+                posts.get(&hex::encode(f.account)).map(|p| crate::oracle::AutoPosted::new(p.count, p.last, p.fee, now));
         }
     }
 
@@ -1475,8 +1491,9 @@ impl<B: Backends> Service<B> {
         *said = line;
     }
 
-    /// Keep what each post of the oracle's own came to: an error stays (and is said on the feed, in
-    /// `oracle_status`) until a post of that feed succeeds, and the feed waits longer each time.
+    /// Keep what each post of the oracle's own came to: one that went through is counted, with its fee; an
+    /// error stays (and is said on the feed, in `oracle_status`) until a post of that feed succeeds, and the
+    /// feed waits longer each time.
     fn record_posts(&self, posted: &[crate::oracle::Posted]) {
         let now = now_ms();
         let mut errors = locked(&self.s.feed_errors);
@@ -1486,6 +1503,13 @@ impl<B: Backends> Service<B> {
                 None => {
                     eprintln!("zxmr_module: oracle posted {} to {key}", q.price);
                     errors.remove(&key);
+                    let mut posts = locked(&self.s.auto_posts);
+                    let p = posts.entry(key).or_insert(AutoPosts { count: 0, last: now, fee: Some(0) });
+                    *p = AutoPosts {
+                        count: p.count + 1,
+                        last: now,
+                        fee: p.fee.zip(q.fee).map(|(a, b)| a.saturating_add(b)),
+                    };
                 }
                 Some(e) => {
                     let failures = errors.get(&key).map_or(1, |f| f.failures.saturating_add(1));
@@ -3174,18 +3198,9 @@ mod tests {
         assert_eq!(over["sent"], "Included in LEZ block 1234, fee 0.0268 LGO");
     }
 
-    #[test]
-    fn a_feed_the_oracle_cannot_post_says_so_and_waits_longer_each_time() {
-        let (svc, _world) = setup();
-        let feed = [0x77u8; 32];
-        let failed = |e: &str| vec![crate::oracle::Posted { feed, price: 5, error: Some(e.to_owned()) }];
-        svc.record_posts(&failed("no gas"));
-        svc.record_posts(&failed("no gas again"));
-        let held = locked(&svc.s.feed_errors).get(&hex::encode(feed)).cloned().unwrap();
-        assert_eq!((held.failures, held.message.as_str()), (2, "no gas again"));
-        assert!(held.next >= held.at + 60_000, "the second wait is a minute");
-        // Says so on the feed.
-        let mut status = crate::oracle::OracleStatus {
+    /// `oracle_status` of one feed the module keeps fresh, as LEZ gives it.
+    fn status_of(feed: [u8; 32]) -> crate::oracle::OracleStatus {
+        crate::oracle::OracleStatus {
             program: None,
             account: [0; 32],
             now: 0,
@@ -3213,8 +3228,23 @@ mod tests {
                 keep_fresh: true,
                 refresh_after_ms: 0,
                 error: None,
+                auto_posted: None,
             }],
-        };
+        }
+    }
+
+    #[test]
+    fn a_feed_the_oracle_cannot_post_says_so_and_waits_longer_each_time() {
+        let (svc, _world) = setup();
+        let feed = [0x77u8; 32];
+        let failed = |e: &str| vec![crate::oracle::Posted { feed, price: 5, fee: None, error: Some(e.to_owned()) }];
+        svc.record_posts(&failed("no gas"));
+        svc.record_posts(&failed("no gas again"));
+        let held = locked(&svc.s.feed_errors).get(&hex::encode(feed)).cloned().unwrap();
+        assert_eq!((held.failures, held.message.as_str()), (2, "no gas again"));
+        assert!(held.next >= held.at + 60_000, "the second wait is a minute");
+        // Says so on the feed.
+        let mut status = status_of(feed);
         svc.annotate_feeds(&mut status);
         let e = status.feeds[0].error.clone().unwrap();
         assert_eq!((e.message.as_str(), e.failures), ("no gas again", 2));
@@ -3225,10 +3255,40 @@ mod tests {
             e.text
         );
         // A post that goes through ends it.
-        svc.record_posts(&[crate::oracle::Posted { feed, price: 5, error: None }]);
+        svc.record_posts(&[crate::oracle::Posted { feed, price: 5, fee: None, error: None }]);
         svc.annotate_feeds(&mut status);
         assert!(status.feeds[0].error.is_none());
     }
+
+    #[test]
+    fn the_posts_the_oracle_made_on_its_own_are_counted_with_their_fees() {
+        let (svc, _world) = setup();
+        let feed = [0x77u8; 32];
+        let post = |fee: Option<u128>, error: Option<&str>| {
+            svc.record_posts(&[crate::oracle::Posted { feed, price: 5, fee, error: error.map(str::to_owned) }]);
+            let mut status = status_of(feed);
+            svc.annotate_feeds(&mut status);
+            status.feeds.remove(0).auto_posted
+        };
+        // A post that failed is none.
+        assert_eq!(post(None, Some("no gas")), None);
+        let one = post(Some(500_000), None).unwrap();
+        assert_eq!((one.count, one.fee.as_deref()), (1, Some("500000")));
+        assert_eq!(one.text, "Posted once since your node started, 0 s ago. Fees: 0.0005 LGO.");
+        let two = post(Some(700_000), None).unwrap();
+        assert_eq!((two.count, two.fee.as_deref()), (2, Some("1200000")));
+        assert_eq!(two.text, "Posted 2 times since your node started, last 0 s ago. Fees: 0.0012 LGO.");
+        // LEZ did not say what one cost: the others' sum is not the cost.
+        let three = post(None, None).unwrap();
+        assert_eq!((three.count, three.fee), (3, None));
+        // Another feed has its own count.
+        let mut other = status_of([0x78; 32]);
+        svc.annotate_feeds(&mut other);
+        assert_eq!(other.feeds[0].auto_posted, None);
+        let text = crate::oracle::AutoPosted::new(14, 1_000, Some(21_000_000), 1_000 + 12 * 60_000).text;
+        assert_eq!(text, "Posted 14 times since your node started, last 12 min ago. Fees: 0.021 LGO.");
+    }
+
     /// `wallet_automation` with the clock passed in: each grant with its end in words, the ended grants of this
     /// module only, and the banner's decision. Without a backend it is unavailable, and says nothing to renew.
     #[test]

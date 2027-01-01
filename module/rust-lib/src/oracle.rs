@@ -232,6 +232,8 @@ pub struct Feed {
     /// The last time the module's own post of it failed, until one succeeds; the service fills it in
     /// ([`FeedError`]).
     pub error: Option<FeedError>,
+    /// What the module posted of it on its own since it started; the service fills it in.
+    pub auto_posted: Option<AutoPosted>,
 }
 
 /// A feed the module could not post, and when it tries again.
@@ -265,6 +267,34 @@ impl FeedError {
         };
         let text = format!("{times}: {message} {again}");
         FeedError { message, failures, at, retry_in_ms, text }
+    }
+}
+
+/// A feed's posts made by the module on its own since it started.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoPosted {
+    pub count: u64,
+    /// When the last was made (wall clock, milliseconds).
+    pub last_at: u64,
+    /// What LEZ charged for them, in base units of LGO; none when it did not say for each.
+    pub fee: Option<String>,
+    /// The sentence for the person.
+    pub text: String,
+}
+
+impl AutoPosted {
+    pub fn new(count: u64, last_at: u64, fee: Option<u128>, now: u64) -> AutoPosted {
+        let last = crate::curate::fmt::relative(last_at.min(now.saturating_sub(1)), now);
+        let mut text = if count == 1 {
+            format!("Posted once since your node started, {last}.")
+        } else {
+            format!("Posted {} times since your node started, last {last}.", crate::curate::fmt::count(count.into()))
+        };
+        if let Some(fee) = fee {
+            text += &format!(" Fees: {}.", crate::spending::paid(fee));
+        }
+        AutoPosted { count, last_at, fee: fee.map(|f| f.to_string()), text }
     }
 }
 
@@ -347,6 +377,7 @@ pub fn feed_of(
         keep_fresh: config.keeps(&account),
         refresh_after_ms: config.refresh_ms(max),
         error: None,
+        auto_posted: None,
     }
 }
 
@@ -383,6 +414,9 @@ pub struct Posted {
     pub feed: AccountId,
     /// The price, in the quote's base units per XMR.
     pub price: u128,
+    /// What LEZ charged for it, in base units of LGO, when it says.
+    #[serde(skip)]
+    pub fee: Option<u128>,
     /// The error, if the post failed (only in [`Zxmr::oracle_refresh`]'s list).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -560,8 +594,8 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         let q = feed_types::price_of(price).ok_or("the price is too large")?;
         let now = self.lez.now_ms()?;
         let post = FeedMessage::Post { poster: me, now, price: q, confidence: 0 };
-        self.send(vec![(*feed, program, false), (me, program, true)], &post)?;
-        Ok(Posted { feed: *feed, price, error: None })
+        let sent = self.send(vec![(*feed, program, false), (me, program, true)], &post)?;
+        Ok(Posted { feed: *feed, price, fee: crate::spending::noted(&sent), error: None })
     }
 
     /// The oracle config with a feed kept fresh (`keep`, at `price`: the one
@@ -612,7 +646,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         due.into_iter()
             .map(|(feed, price)| match self.feed_post(&feed, price) {
                 Ok(p) => p,
-                Err(e) => Posted { feed, price, error: Some(e) },
+                Err(e) => Posted { feed, price, fee: None, error: Some(e) },
             })
             .collect()
     }
