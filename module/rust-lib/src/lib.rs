@@ -68,6 +68,7 @@ pub mod overview;
 pub mod refusal;
 pub mod roles;
 pub mod service;
+pub mod signer;
 pub mod timefmt;
 pub mod verify;
 pub mod view;

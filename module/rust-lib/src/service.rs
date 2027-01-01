@@ -38,7 +38,7 @@ use crate::{
     deploy::{self, Program},
     forge::{NodeBlock, RelaySetup},
     roles::{self, Role},
-    view, Chain, Config, Evidence, Kind, Lez, Payment, Result, Wallet, Zxmr,
+    signer, view, Chain, Config, Evidence, Kind, Lez, Payment, Result, Wallet, Zxmr,
 };
 use zxmr_core::monero::Hash;
 
@@ -163,6 +163,10 @@ impl<L: Lez> Lez for Guarded<L> {
         self.refused()?;
         self.free()?;
         self.progress.say("Sending to LEZ: the wallet checks the transaction, then it waits to be included in a block");
+        signer::check(
+            &self.inner,
+            accounts.iter().zip(&signers).filter(|(_, signs)| **signs).map(|(a, _)| a.as_str()),
+        )?;
         let sent = self.inner.send(accounts, root, signers, message, actor_programs)?;
         self.progress.included(sent["tx_hash"].as_str().unwrap_or_default(), sent["block_id"].as_u64());
         Ok(sent)
@@ -176,6 +180,11 @@ impl<L: Lez> Lez for Guarded<L> {
     fn native_balance(&self, id: &str) -> Result<u128> {
         self.free()?;
         self.inner.native_balance(id)
+    }
+
+    fn holds_key(&self, id: &str) -> Result<bool> {
+        self.free()?;
+        self.inner.holds_key(id)
     }
 
     fn own_accounts(&self) -> Result<Vec<String>> {
@@ -192,6 +201,7 @@ impl<L: Lez> Lez for Guarded<L> {
         self.refused()?;
         self.free()?;
         self.progress.say("Paying from the account: sent to LEZ, then waiting to be included in a block");
+        signer::check(&self.inner, [from])?;
         self.inner.transfer(from, to, amount)
     }
 
@@ -205,6 +215,7 @@ impl<L: Lez> Lez for Guarded<L> {
     }
 
     fn upload(&self, header: &str, segments: &[String], binary: &[u8], payer: &str) -> Result<()> {
+        signer::check(&self.inner, [payer])?;
         self.inner.upload(header, segments, binary, payer)
     }
 
@@ -1233,15 +1244,21 @@ impl<B: Backends> Service<B> {
     }
 
     /// Refuse the change unless `lez_core` lists the account as one of the wallet's own (its public
-    /// accounts): the node would otherwise sign as a name nobody holds the key of, or as someone
-    /// else's account, and every send as it would fail.
+    /// accounts) and it can sign ([`signer::unusable`]): the node would otherwise sign as a name nobody
+    /// holds the key of, as someone else's account or as a program, and every send as it would fail.
     fn must_be_the_wallets(&self, change: &mut roles::Change) {
         let refuse = |change: &mut roles::Change, why: String| {
             change.ok = false;
             change.refusal = why;
         };
         match self.b.lez().own_accounts() {
-            Ok(list) if list.iter().any(|a| a.eq_ignore_ascii_case(&change.to)) => {}
+            Ok(list) if list.iter().any(|a| a.eq_ignore_ascii_case(&change.to)) => {
+                let why = crate::hash(&change.to)
+                    .map_or_else(Some, |a| signer::unusable(&self.b.lez(), &self.config().program_id, &a));
+                if let Some(why) = why {
+                    refuse(change, format!("{why} Choose another one."));
+                }
+            }
             Ok(list) if list.is_empty() => refuse(
                 change,
                 "The LEZ wallet lists no accounts: open and unlock it (the LEZ App), then choose one of its accounts."
@@ -1283,8 +1300,21 @@ impl<B: Backends> Service<B> {
         reply(roles::read_choice(&account).and_then(|(account, _)| self.change_for(&role, &account)))
     }
 
-    pub fn unusable_accounts(&self, _accounts_json: String) -> String {
-        ok(json!({}))
+    /// Which of `accounts_json` (a JSON array of ids, hex) no role can act as: `{ "<id>": why }`, the others not in it.
+    /// For a list to choose from; `account_change` refuses them whatever was listed.
+    pub fn unusable_accounts(&self, accounts_json: String) -> String {
+        let run = || -> Result<Value> {
+            let accounts: Vec<String> = serde_json::from_str(&accounts_json).map_err(|e| format!("accounts: {e}"))?;
+            let (lez, bridge) = (self.reader().lez, self.config().program_id);
+            let mut said = serde_json::Map::new();
+            for id in accounts {
+                if let Some(why) = signer::unusable(&lez, &bridge, &crate::hash(&id)?) {
+                    said.insert(id, Value::String(why));
+                }
+            }
+            Ok(Value::Object(said))
+        };
+        reply_value(run())
     }
 
     /// Act as `account` in `role` from now on, if the change is allowed

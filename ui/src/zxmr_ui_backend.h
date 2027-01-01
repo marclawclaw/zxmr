@@ -64,6 +64,7 @@ protected:
 private:
     // The wallet's accounts with the names it keeps for them (lez_core's labels), for the picker.
     void nameAccounts(QVariantList rows, std::function<void(QVariantList)> done);
+    void markUnusable(QVariantList rows, std::function<void(QVariantList)> done);
     // No wallet app provides `lez.accounts.select`: zXMR lists lez_core's public accounts in the receipt's shape.
     void listAccounts(quint64 seq, const QString &role, const QString &network);
     // Raise `lez.accounts.select` for `network`, the LEZ network the wallet is on, and take its answer.

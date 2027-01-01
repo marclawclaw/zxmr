@@ -749,7 +749,7 @@ void ZxmrUiBackend::listAccounts(quint64 seq, const QString &role, const QString
                     setAccountSelectJson(compact(out));
                 }
             };
-            if (reply.ok()) nameAccounts(reply.value, publish);
+            if (reply.ok()) nameAccounts(reply.value, [this, publish](QVariantList rows) { markUnusable(rows, publish); });
             else publish({});
         },
         Timeout(kLezProbeMs));
@@ -789,6 +789,24 @@ void ZxmrUiBackend::nameAccounts(QVariantList rows, std::function<void(QVariantL
             },
             Timeout(kLezProbeMs));
     }
+}
+
+// The accounts that cannot sign (a program's, or one the wallet has no key for) are said by zxmr_module, in the
+// row's `unusable`. Without its answer in time the accounts are listed as they are: account_change refuses them too.
+void ZxmrUiBackend::markUnusable(QVariantList rows, std::function<void(QVariantList)> done)
+{
+    const QStringList ids = zxmrselect::publicIds(rows);
+    if (ids.isEmpty()) {
+        done(rows);
+        return;
+    }
+    modules().zxmr_module.unusable_accountsAsyncResult(
+        QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(ids)).toJson(QJsonDocument::Compact)),
+        [rows, done](logos::AsyncResult<QString> reply) {
+            const QJsonObject answer = reply.ok() ? zxmrvault::decodeReply(reply.value) : QJsonObject();
+            done(zxmrselect::withUnusable(rows, answer.value(QStringLiteral("result")).toObject()));
+        },
+        Timeout(kLezProbeMs));
 }
 
 void ZxmrUiBackend::pickAccount(QString ref)
