@@ -132,7 +132,7 @@
   "deploy_plan": {
    "segments": 2,
    "transactions": 3,
-   "text": "It goes up in 2 parts, in 3 LEZ transactions: one for each part and one that finishes it. LEZ charges a fee for each."
+   "text": "It goes up in 2 parts, in 3 LEZ transactions: one for each part and one that finishes it."
   },
   "deploy": {
    "program": "ata",

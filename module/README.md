@@ -228,8 +228,8 @@ their strings on the configured network. `u64`s stay numbers.
   current price." `spend` is a name of the table there (`prove_deposit`, `claim_header`, …), each with
   the cycles and bytes measured in [docs/gas.md](../docs/gas.md) and `program/README.md`, priced at the
   fees `lez_core` gives now; `fee` is null, and the text says so, when they cannot be read. What a send
-  did cost is LEZ's receipt's (base fee and tip), in the job's `sent` and `txs`. A deploy is not
-  estimated, as no one measured the loader's cycles: `deploy_plan(path)` says how many transactions it is.
+  did cost is LEZ's receipt's (base fee and tip), in the job's `sent` and `txs`. For a deploy,
+  `deploy_plan(path)` says how many segments and transactions the file is.
 * Calls that send are **jobs** (below): `register_vault`, `prove_deposit`,
   `register_deposit_key_image`, `register_handover_key_image`, `justify_spend`
   (finds which output pays each listed redemption or handover; the rest must be

@@ -175,15 +175,14 @@ fn binary_at(path: &str) -> Result<(Vec<u8>, usize)> {
     Ok((binary, segments))
 }
 
-/// What deploying the file at `path` sends, before it is confirmed: `{ segments, transactions, text }`.
-/// The cycles LEZ's loader takes for a segment are not measured, so no amount is said.
+/// What deploying the file at `path` sends, before it is confirmed: `{ segments, transactions, text }`
+/// (its fee: `segments` of `spending::Spend::DeploySegment`).
 pub fn plan(path: &str) -> Result<Value> {
     let (_, segments) = binary_at(path)?;
     let transactions = segments + 1;
     let parts = if segments == 1 { "1 part".to_owned() } else { format!("{segments} parts") };
     let text = format!(
-        "It goes up in {parts}, in {transactions} LEZ transactions: one for each part and one that finishes it. \
-         LEZ charges a fee for each."
+        "It goes up in {parts}, in {transactions} LEZ transactions: one for each part and one that finishes it."
     );
     Ok(json!({ "segments": segments, "transactions": transactions, "text": text }))
 }
@@ -488,8 +487,7 @@ mod tests {
         assert_eq!((p["segments"].clone(), p["transactions"].clone()), (3.into(), 4.into()));
         assert_eq!(
             p["text"],
-            "It goes up in 3 parts, in 4 LEZ transactions: one for each part and one that finishes it. \
-             LEZ charges a fee for each."
+            "It goes up in 3 parts, in 4 LEZ transactions: one for each part and one that finishes it."
         );
         assert!(plan("/nowhere/zxmr.bin").unwrap_err().starts_with("/nowhere/zxmr.bin: "));
     }

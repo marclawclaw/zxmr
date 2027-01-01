@@ -84,6 +84,9 @@ pub enum Spend {
     // The price feed.
     FeedCreate,
     FeedPost,
+    /// A program's upload, for each of its segments: writing it, and its share of the transaction that
+    /// finishes the program.
+    DeploySegment,
 }
 
 impl Spend {
@@ -139,6 +142,7 @@ impl Spend {
             // One small record made or written, as `Stake`; the post reads the clock too.
             FeedCreate => gas(60_000, 1_100), // to measure
             FeedPost => gas(60_000, 1_100),   // to measure
+            DeploySegment => gas(196_700, 99_100),
         }
     }
 }

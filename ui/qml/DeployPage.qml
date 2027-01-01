@@ -257,12 +257,16 @@ Page {
             // What Settings can hold of it: the bridge's and the attestation's ids, and the price-feed program's.
             readonly property bool hasUse: hasState || p.name === "feed"
             readonly property var check: page.checkLine(p)
-            // What deploying the file would send, read as the person is asked (zxmr_module's deploy_plan):
-            // the fee of a program this size is not known, so its transactions are counted instead.
+            // What deploying the file would send, read as the person is asked (zxmr_module's deploy_plan).
             property string plan: ""
+            property int segments: 0
             function readPlan() {
                 plan = qsTr("Reading the file…")
-                page.client.call("deploy_plan", [page.pathOf(p.name)], function (err, r) { row.plan = err ? err : r.text })
+                segments = 0
+                page.client.call("deploy_plan", [page.pathOf(p.name)], function (err, r) {
+                    row.plan = err ? err : r.text
+                    row.segments = err ? 0 : Z.num(r.segments)
+                })
             }
             objectName: "deployRow_" + p.name
             Layout.maximumWidth: 760
@@ -335,6 +339,8 @@ Page {
                     reason: page.deployReason(p)
                     detail: qsTr("Your node puts this program on LEZ for good, signed by %1, which pays for it.").arg(page.client.nameOf(page.client.curatorAccount))
                             + " " + row.plan
+                    client: page.client
+                    spend: row.segments > 0 ? [{ spend: "deploy_segment", count: row.segments }] : []
                     onAskingChanged: if (asking) row.readPlan()
                     onConfirmed: page.deploy(p)
                 }

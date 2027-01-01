@@ -9556,7 +9556,7 @@ Item {
             return o
         }
 
-        // How much a deploy costs is not known, so it says how many transactions it is.
+        // It says how many transactions the file is, and prices its segments.
         function test_deploy() {
             const o = deploying({})
             find(o.view, "deployFolderField").text = "/guests"
@@ -9568,6 +9568,9 @@ Item {
             tryVerify(() => detail.text.indexOf("in 3 LEZ transactions: one for each part and one that finishes it") >= 0, 2000, detail.text)
             verify(detail.text.indexOf("signed by " + you) >= 0, detail.text)
             compare(o.args("deploy_plan"), ["/guests/ata.bin"])
+            tryVerify(() => o.count("spend_estimate") > 0, 2000)
+            compare(JSON.parse(o.args("spend_estimate")[0]).items, [{ spend: "deploy_segment", count: 2 }])
+            verify(find(row, "deployButtonFee").visible)
             find(row, "deployButtonCancel").clicked()
             verify(!detail.visible)
             compare(o.count("deploy"), 0, "nothing is sent before it is confirmed")
