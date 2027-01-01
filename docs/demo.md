@@ -29,7 +29,7 @@ tools/demo-basecamp.sh [--dir DIR] [--demo DIR] [--start]      # released Baseca
 ```
 
 `demo-accounts.sh` adds an Oracle, Relayer, Curator, Operator and User
-account to a LEZ wallet (run it on the copy Basecamp opens), each labelled
+account to a LEZ wallet (run it on the wallet Basecamp opens), each labelled
 with its role, which the LEZ App shows as its name, and sent 1000 LGO by
 default. zXMR is not told about them: you pick each in the app.
 
@@ -278,12 +278,12 @@ resolution Basecamp's installer uses: `lez_core`, `monero_node_module` and
   and automatic relaying and defending off.
 - **Monero**: the devnet's `monerod` as your own regtest node, the Monero
   Wallet on regtest, and the `depositor` and `reserve` wallets (password `pw`).
-- **LEZ**: a copy of the devnet's LEZ wallet (empty password) with an Oracle,
-  Relayer, Curator, Operator and User account, labelled and funded
-  (`demo-accounts.sh`; `ROLE_AMOUNT`), and the LEZ App pointed at it. The
-  LEZ App's settings file is per user, not per data directory:
-  `~/.config/Logos/ExecutionZoneWalletUI.conf`, the previous one kept as
-  `.bak`.
+- **LEZ**: a new LEZ wallet (empty password) with the devnet's funded account
+  imported, and an Oracle, Relayer, Curator, Operator and User account,
+  labelled and funded from it (`demo-accounts.sh`; `ROLE_AMOUNT`), and the LEZ
+  App pointed at it. The LEZ App's settings file is per user, not per data
+  directory: `~/.config/Logos/ExecutionZoneWalletUI.conf`, the previous one
+  kept as `.bak`.
 
 Then in Basecamp, do three things:
 1. Unlock the LEZ App.
@@ -298,19 +298,27 @@ Notes:
   `data/lez-wallet` (or all of `data/`). The release and the installed apps
   are kept. Delete `data/plugins` to install a newer nightly, or update it from
   Basecamp.
-- **The role accounts are made before the wallet copy is trimmed** to the few
-  accounts worth listing. A LEZ wallet derives a new account at the first chain
-  index it does not hold, and in the devnet's wallet index 0 is the bridge
-  program's own id. An account made after trimming would take that index, and
-  could not sign: "wallet FFI error 99", "no signing account". For the same
-  reason, **do not make new accounts in this copy** in the LEZ App. The copy
-  derives the same role accounts each time from the same devnet.
+- **The LEZ wallet is new, not a copy of the devnet's.** The devnet's wallet
+  lists dozens of accounts. In a copy trimmed to a few, the next account you make
+  takes the id of the bridge program, because a wallet derives a new account at
+  the first index it does not hold. The new wallet has its own seed, so you can
+  make more accounts in it. It lists 7 public accounts: its root, the devnet's
+  funded account and the five roles. If `data/lez-wallet` comes from an earlier
+  version of the script, delete it and run the script again.
+- **`lez_core` is replaced.** Logos's catalogue has a `lez_core` 0.8.1 that
+  cannot sign zXMR's program calls, so every send fails with "wallet FFI error
+  99" ([#46](https://github.com/marclawclaw/zxmr/issues/46)). The script puts the
+  devnet's own build of 0.8.1 in its place. It leaves any later version as it is.
+- **Each new wallet costs the devnet 5,000 LGO**, 1,000 for each role. The
+  devnet's account starts with 10,000 and the setup spends some, so it cannot
+  fund a second wallet on the same devnet. The script checks the balance first
+  and says so. Set `ROLE_AMOUNT` lower, or start a new devnet.
 - **A module's data folder.** A module keeps its data in
   `data/module_data/<module>/<instance id>/`, and reuses the folder it finds
   there. So the script makes that folder before the module's first start,
   and the module uses it.
 - **The first start is slow.** When Basecamp first starts, `lez_core` syncs the
-  wallet copy with the devnet, and blocks every call while it does
+  new wallet with the devnet, and blocks every call while it does
   (logos-execution-zone-module#96). zXMR may report "did not answer" until the
   sync is done.
 
