@@ -119,6 +119,8 @@ pub const METHODS: &[(&str, Access)] = &[
     ("feed_post", Person),
     ("oracle_keep_fresh", Person),
     ("oracle_stop_keeping", Person),
+    // Holds the oracle's own posts back while a person waits for LEZ's wallet.
+    ("step_aside", Person),
     // Relay · Headers: what the pages say, and the throwaway forger.
     ("headers_view", Open),
     ("headers_times", Open),
@@ -251,6 +253,7 @@ mod tests {
             "feed_post",
             "oracle_keep_fresh",
             "oracle_stop_keeping",
+            "step_aside",
             "forge_header",
             "finalize_headers",
             "deploy",
@@ -281,7 +284,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(person.len(), 19, "a new Person method is a decision: {person:?}");
+        assert_eq!(person.len(), 20, "a new Person method is a decision: {person:?}");
     }
 
     #[test]

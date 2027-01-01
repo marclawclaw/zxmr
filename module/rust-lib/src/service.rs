@@ -332,6 +332,8 @@ struct Shared {
     jobs: Jobs,
     /// The worker of the oracle and the key images runs.
     worker: AtomicBool,
+    /// Until when the oracle queues nothing ([`Service::step_aside`]).
+    aside: Mutex<Option<std::time::Instant>>,
 }
 
 /// A send of the module's own that failed (a feed's post, a deposit's key image): what it said, how many in
@@ -423,6 +425,9 @@ pub fn now_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
+/// The longest one [`Service::step_aside`] holds: an app that is gone cannot stop the oracle.
+pub const MAX_ASIDE: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// How often the oracle's worker looks at the feeds it keeps fresh. Prices
 /// are re-posted at half of `max_price_age` (an hour by default), so this is
 /// fine-grained enough.
@@ -503,6 +508,7 @@ impl<B: Backends> Service<B> {
                 records: Mutex::new(RecordsCache::default()),
                 jobs: Jobs::new(),
                 worker: AtomicBool::new(false),
+                aside: Mutex::new(None),
             }),
         }
     }
@@ -547,11 +553,27 @@ impl<B: Backends> Service<B> {
                 let mut said = String::new();
                 loop {
                     std::thread::sleep(ORACLE_TICK);
-                    svc.oracle_tick(&mut said);
+                    // A price waits for a person; a key image has a deadline and does not.
+                    if !svc.stands_aside() {
+                        svc.oracle_tick(&mut said);
+                    }
                     svc.key_image_tick();
                 }
             });
         }
+    }
+
+    /// A person waits for LEZ's wallet, which serves one call at a time: the oracle posts
+    /// nothing on its own for `ms` milliseconds (at most [`MAX_ASIDE`]; 0 ends it now). What the person asks for
+    /// is queued as ever.
+    pub fn step_aside(&self, ms: u64) -> String {
+        let time = std::time::Duration::from_millis(ms).min(MAX_ASIDE);
+        *locked(&self.s.aside) = (!time.is_zero()).then(|| std::time::Instant::now() + time);
+        reply(Ok(json!({ "asideMs": time.as_millis() as u64 })))
+    }
+
+    fn stands_aside(&self) -> bool {
+        locked(&self.s.aside).is_some_and(|until| std::time::Instant::now() < until)
     }
 
     fn config(&self) -> Config {
@@ -2625,6 +2647,21 @@ mod tests {
         svc.oracle_tick(&mut said);
         assert_eq!(said, "");
         assert!(!svc.busy());
+    }
+
+    #[test]
+    fn the_oracle_stands_aside_while_a_person_waits_and_for_a_bounded_time() {
+        let (svc, _world) = setup();
+        assert!(!svc.stands_aside());
+        assert_eq!(parsed(&svc.step_aside(20_000))["result"]["asideMs"], 20_000);
+        assert!(svc.stands_aside());
+        svc.step_aside(0);
+        assert!(!svc.stands_aside());
+        // An app that is gone cannot hold it: the time is bounded, and runs out.
+        assert_eq!(parsed(&svc.step_aside(u64::MAX))["result"]["asideMs"], 30_000);
+        svc.step_aside(20);
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(!svc.stands_aside());
     }
 
     const A: u8 = 0x22;

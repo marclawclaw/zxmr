@@ -272,6 +272,10 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// in the config's `oracle`; the last one turns `oracle.auto` off.
     /// Returns `oracle_status()`.
     fn oracle_stop_keeping(&self, feed: String) -> String;
+    /// A person is waiting for LEZ's wallet (choosing an account, say): the
+    /// module posts no price on its own for `ms` milliseconds, at most 30,000,
+    /// so that `lez_core` is free for them; 0 ends it now. Call it again while the person waits. `{ asideMs }`.
+    fn step_aside(&self, ms: u64) -> String;
     /// What the token `token` is (`native`, or a token definition, hex):
     /// `{ id, asset, exists, name, decimals (9 for the native token; null
     /// for a token, whose definition has none), totalSupply, authority, error
@@ -1252,6 +1256,11 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn oracle_stop_keeping(&self, feed: String) -> String {
         gate!("oracle_stop_keeping");
         self.svc.oracle_stop_keeping(feed)
+    }
+
+    fn step_aside(&self, ms: u64) -> String {
+        gate!("step_aside");
+        self.svc.step_aside(ms)
     }
 
     fn token_info(&self, token: String) -> String {

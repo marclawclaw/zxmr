@@ -145,6 +145,9 @@ QJsonObject unreadAccounts(const QString &role, const QString &code);
 // The failed state while its read is made again: the same words and `kind`, and `retrying` true, so the view keeps
 // what it shows and says only that it is reading.
 QJsonObject retrying(const QJsonObject &failedState);
+// Whether a selection in this state still needs the LEZ wallet: lez_core is kept free for it meanwhile (the node's own
+// sends step aside). Not once it is cancelled, or failed with nothing to read again.
+bool needsWallet(const QJsonObject &selection);
 // The headline of a failure's `kind`.
 QString titleOf(const QString &kind);
 

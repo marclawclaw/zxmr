@@ -429,6 +429,13 @@ QJsonObject unreadAccounts(const QString &role, const QString &code)
     return failed(role, readError(code), kind, true);
 }
 
+bool needsWallet(const QJsonObject &selection)
+{
+    const QString state = selection.value(QStringLiteral("state")).toString();
+    if (state == QLatin1String("failed")) return selection.value(QStringLiteral("retry")).toBool();
+    return state == QLatin1String("asking") || state == QLatin1String("choosing") || state == QLatin1String("ok");
+}
+
 QJsonObject retrying(const QJsonObject &failedState)
 {
     QJsonObject out = failedState;
