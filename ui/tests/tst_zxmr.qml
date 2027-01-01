@@ -2005,6 +2005,15 @@ Item {
             compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).account, "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")
         }
 
+        // Before setup the Bridge program field is empty and looks it: its hint is words, never an address.
+        function test_settings_the_empty_bridge_program_looks_empty() {
+            const f = top.loadFixture()
+            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
+            const field = findChild(loaded(f, 1280), "programIdField")
+            compare(field.text, "")
+            compare(field.placeholderText, "The bridge's address on LEZ")
+        }
+
         // Settings: the attestation this node relays for, shown as a LEZ address (base58) and taken as an address
         // or, from an older config, as hex; it is saved as hex, and what is not an address cannot be saved.
         function test_settings_attestation_is_an_address() {
@@ -2498,6 +2507,33 @@ Item {
             const notice = findChild(view, "errorNotice")
             tryVerify(() => notice.visible, 2000)
             compare(notice.message, "Could not read the attestation's settings: monero_attestation_module did not answer")
+        }
+
+        // A bridge that was set and is taken out again is as one never set: what was read of it is gone, and no
+        // read that needs the program is sent, by the pages that were open or by the balances' own clock.
+        function test_a_bridge_taken_out_is_read_no_more() {
+            const f = top.loadFixture()
+            top.asAll(f, f.personas.operate)
+            f.autoReadMs = 100
+            const view = loaded(f)
+            const calls = []
+            view.client.calling.connect(m => calls.push(m))
+            view.show("overview")
+            tryVerify(() => calls.includes("overview") && calls.includes("token") && calls.includes("collateral"), 5000)
+            view.client.fixture.calls.get_config.programId = ""
+            tryVerify(() => { view.client.refresh(); return !view.client.configured }, 5000)
+            tryVerify(() => !view.client.loading && !view.client.balancesReading, 5000)
+            wait(50)
+            calls.length = 0
+            view.client.refresh()
+            // Long enough for the balances' clock to come round.
+            wait(400)
+            verify(calls.includes("get_config"))
+            const needProgram = ["state", "records", "token", "collateral", "oracle_status", "overview", "use_view", "operate_view", "curate_view"]
+            compare(calls.filter(m => needProgram.includes(m)), [])
+            compare(view.client.markets.length, 0)
+            verify(!findChild(view, "errorNotice").visible)
+            verify(!findChild(view, "readingLine").visible)
         }
 
         // No attestation configured: a plain empty state, never the spinner,
@@ -4704,6 +4740,7 @@ Item {
             const f = fraudFixture()
             const account = f.modules.monero_attestation_module.get_config.account
             f.modules.lez_core.get_balance.answers[account] = "0"
+            top.asAll(f, f.personas.operate)
             f.autoReadMs = 100
             const view = stakesView(f)
             const field = findChild(view, "bondBalanceField")
@@ -4729,6 +4766,7 @@ Item {
         function test_stakes_failed_periodic_read_keeps_the_last_value() {
             const f = fraudFixture()
             const account = f.modules.monero_attestation_module.get_config.account
+            top.asAll(f, f.personas.operate)
             f.autoReadMs = 100
             const view = stakesView(f)
             const field = findChild(view, "bondBalanceField")
@@ -4756,6 +4794,7 @@ Item {
         // A zXMR balance the user receives shows on Use · zXMR Balances without pressing refresh.
         function test_balances_poll_reads_zxmr_and_collateral_balances() {
             const f = top.loadFixture()
+            top.asAll(f, f.personas.operate)
             f.autoReadMs = 100
             const view = loaded(f)
             const before = view.client.tokens["1"].balance
