@@ -33,7 +33,7 @@
     # through lez_core, which signs with the wallet this app opens ("I already
     # have a wallet"). "φ LEZ App", our fork of 1.5.0 (tag v1.5.0; lez_core >= 0.8.0), on zxmr_module's lez_core.
     phi_lez_wallet_ui = {
-      url = "github:marclawclaw/logos-execution-zone-wallet-ui/b2d7b18afbea4978e3d5ee940303a1203b626686";
+      url = "github:marclawclaw/logos-execution-zone-wallet-ui/5aaa5e339bbe405750611d57ce71ab53252fa673";
       inputs.lez_core.follows = "zxmr_module/lez_core";
     };
     # The Monero wallet app, opened next to zXMR by `nix run`: it answers the
