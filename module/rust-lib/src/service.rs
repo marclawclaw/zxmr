@@ -2016,6 +2016,8 @@ mod tests {
         keyless: Mutex<Vec<String>>,
         /// The accounts that signed what reached `lez_core`'s send.
         signed: Mutex<Vec<String>>,
+        /// What the wallet answers to a send.
+        refusal: Mutex<String>,
         /// What `phi_monero_wallet_backend`'s `automation_status` says; none: no backend.
         automation: Mutex<Option<wallet::Automation>>,
     }
@@ -2025,7 +2027,7 @@ mod tests {
     impl Lez for SlowLez {
         fn send(&self, a: Vec<String>, _: u64, signs: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
             locked(&self.0.signed).extend(a.into_iter().zip(signs).filter(|(_, s)| *s).map(|(a, _)| a));
-            Err("mock: nothing is sent".into())
+            Err(locked(&self.0.refusal).clone())
         }
         fn account(&self, id: &str) -> Result<Value> {
             self.0.reads.pass();
@@ -2120,6 +2122,7 @@ mod tests {
             on_lez: Mutex::new(BTreeMap::new()),
             keyless: Mutex::new(Vec::new()),
             signed: Mutex::new(Vec::new()),
+            refusal: Mutex::new("mock: nothing is sent".to_owned()),
             automation: Mutex::new(None),
         });
         let svc = Service::new(Mock(Arc::clone(&world)));
@@ -3015,6 +3018,25 @@ mod tests {
         locked(&world.own).clear();
         assert!(send(&who(A)).contains("unlock your LEZ wallet"), "{}", send(&who(A)));
         assert_eq!(*locked(&world.signed), [who(A)], "nothing else reached the wallet");
+    }
+
+    #[test]
+    fn a_lez_core_that_cannot_sign_is_named_and_the_account_is_not_blamed() {
+        let (svc, world) = setup();
+        let lez = svc.lez_for(None, &Progress::none());
+        let send = || lez.send(vec![who(A)], 0, vec![true], vec![], vec![who(0x11)]).unwrap_err();
+        let refused = "Refused by LEZ, nothing was sent: send_generic_public_transaction: wallet FFI error ";
+        // The wallet has the key and still finds no signer: #46's `lez_core`.
+        *locked(&world.refusal) = format!("{refused}99");
+        let said = send();
+        assert!(said.starts_with("Refused by LEZ, nothing was sent: "), "{said}");
+        assert!(said.contains("lez_core") && said.contains("0.8.1") && said.contains("error 99"), "{said}");
+        assert!(!said.contains("Choose another account"), "{said}");
+        // Any other refusal is passed on as it is.
+        for other in ["26", "21", "990"] {
+            *locked(&world.refusal) = format!("{refused}{other}");
+            assert_eq!(send(), format!("{refused}{other}"));
+        }
     }
 
     #[test]

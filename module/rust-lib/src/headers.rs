@@ -1382,6 +1382,9 @@ mod tests {
         );
         assert_eq!(push_failure_reason("wallet FFI error 7"), "the LEZ wallet refused it (error 7)");
         assert_eq!(push_failure_reason("wallet FFI error"), "the LEZ wallet refused it");
+        // No signer: the push's account was not checked here, so neither cause is ruled out.
+        let unsigned = push_failure_reason("send_generic_public_transaction: wallet FFI error 99");
+        assert!(unsigned.contains("no key for this account") && unsigned.contains("lez_core"), "{unsigned}");
         // A push that failed with it says so too.
         let t =
             push_text(&json!({ "stage": "failed", "count": 10, "sent": 4, "error": "wallet FFI error 26" })).unwrap();
