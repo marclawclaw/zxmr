@@ -135,7 +135,7 @@ fi
 # 99", issue #46); the devnet runs our build of 0.8.1, which can. Both say 0.8.1.
 # A later version, from Logos's catalogue, is left as it is.
 core=$data/modules/lez_core
-if grep -q '"version": "0.8.1"' "$core/manifest.json"; then
+if [ ! -f "$core/manifest.json" ] || grep -q '"version": "0.8.1"' "$core/manifest.json"; then
   session=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["logosctlConfigDir"])' "$summary")
   rm -rf "$core.new"
   cp -a "$session/modules/lez_core" "$core.new"

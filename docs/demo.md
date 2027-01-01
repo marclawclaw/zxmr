@@ -318,7 +318,7 @@ Notes:
   there. So the script makes that folder before the module's first start,
   and the module uses it.
 - **The first start is slow.** When Basecamp first starts, `lez_core` syncs the
-  wallet copy with the devnet, and blocks every call while it does
+  new wallet with the devnet, and blocks every call while it does
   (logos-execution-zone-module#96). zXMR may report "did not answer" until the
   sync is done.
 
