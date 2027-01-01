@@ -106,6 +106,11 @@ pub(crate) fn loader_state(lez: &impl Lez, program: &AccountId) -> Result<Vec<u8
             hex::encode(program)
         ));
     }
+    loader_data(&a)
+}
+
+/// The loader's state in `a`, an account as [`Lez::account`] answers it: empty if it has none.
+pub(crate) fn loader_data(a: &Value) -> Result<Vec<u8>> {
     let loader = hex::encode(PROGRAM_LOADER);
     let Some(states) = a["actor_states"].as_array() else { return Ok(Vec::new()) };
     let Some(s) = states.iter().find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&loader))) else {

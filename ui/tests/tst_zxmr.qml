@@ -1351,11 +1351,11 @@ Item {
             view.client.backend.accountSelectJson = offered("curator")
             tryVerify(() => bar.dialog.list.count === 2, 2000)
             // By the name the wallet gave it, else the LEZ App's default, and the address shortened as the LEZ App does.
-            compare(bar.dialog.list.itemAt(0).text, "Account 3eHk  ·  3eHkM3…11jV")
-            compare(bar.dialog.list.itemAt(1).text, "Curator  ·  BDrX4t…HKUz")
+            compare(bar.dialog.list.itemAt(0).button.text, "Account 3eHk  ·  3eHkM3…11jV")
+            compare(bar.dialog.list.itemAt(1).button.text, "Curator  ·  BDrX4t…HKUz")
             // Nothing is preselected: no change has been asked or made.
             verify(!calls.some(c => c.m === "account_change" || c.m === "choose_account"))
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.pickAccount"), 2000)
             compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
             view.client.backend.accountSelectJson = picked("curator", acct1)
@@ -1422,7 +1422,7 @@ Item {
             verify(!inOverlay("selectAsking").visible)
             // The account is shown as it was named; the change waits for the person.
             tryVerify(() => bar.dialog.list.count === 1, 2000)
-            compare(bar.dialog.list.itemAt(0).text, "Curator  ·  BDrX4t…HKUz")
+            compare(bar.dialog.list.itemAt(0).button.text, "Curator  ·  BDrX4t…HKUz")
             tryVerify(() => inOverlay("changeAnyway").visible, 2000)
         }
 
@@ -1439,6 +1439,30 @@ Item {
             compare(bar.dialog.list.count, 0)
         }
 
+        // An account that cannot sign is listed greyed out, with why under it; the others can still be picked.
+        function test_an_account_that_cannot_sign_is_greyed_out_with_why() {
+            const f = top.loadFixture()
+            const own = Object.assign(JSON.parse(offered("curator")), { via: "zxmr" })
+            own.accounts[0].unusable = "This is the bridge program's address, not an account to sign with."
+            f.walletApp.accountSelectOwn = own
+            const view = loaded(f)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened && bar.dialog.list.count === 2, 2000)
+            const program = bar.dialog.list.itemAt(0), account = bar.dialog.list.itemAt(1)
+            verify(!program.button.enabled)
+            verify(program.why.visible)
+            compare(program.why.text, "This is the bridge program's address, not an account to sign with.")
+            mouseClick(program.button)
+            verify(!calls.some(c => c.m === "zxmr_ui.pickAccount"))
+            verify(!account.why.visible)
+            mouseClick(account.button)
+            compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
+        }
+
         // No wallet app provides the intent: zXMR's own list opens, in the same shape, and a pick is the same choice.
         function test_without_a_provider_the_own_list_opens() {
             const f = top.loadFixture()
@@ -1453,11 +1477,11 @@ Item {
             tryVerify(() => bar.dialog.list.count === 2, 2000)
             // Nothing was asked of the module, nothing preselected.
             verify(!calls.some(c => c.m === "account_change" || c.m === "choose_account"))
-            compare(bar.dialog.list.itemAt(0).text, "Account 3eHk  ·  3eHkM3…11jV")
-            compare(bar.dialog.list.itemAt(1).text, "Curator  ·  BDrX4t…HKUz")
+            compare(bar.dialog.list.itemAt(0).button.text, "Account 3eHk  ·  3eHkM3…11jV")
+            compare(bar.dialog.list.itemAt(1).button.text, "Curator  ·  BDrX4t…HKUz")
             // The own list's intro is the one that says the list is read from the wallet.
             verify(inOverlay("selectIntro").text.indexOf("public accounts") >= 0)
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.pickAccount"), 2000)
             compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
             // What the backend answers to the pick (its `picked`): the entry goes to the module with the account.
@@ -1825,7 +1849,7 @@ Item {
             tryVerify(() => bar.dialog.opened, 2000)
             view.client.backend.accountSelectJson = offered("relayer")
             tryVerify(() => bar.dialog.list.count === 2, 2000)
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             view.client.backend.accountSelectJson = picked("relayer", acct1)
             const refused = inOverlay("changeRefused")
             tryVerify(() => refused.visible, 2000)
@@ -1854,7 +1878,7 @@ Item {
             tryVerify(() => bar.dialog.opened, 2000)
             view.client.backend.accountSelectJson = offered("curator")
             tryVerify(() => bar.dialog.list.count === 2, 2000)
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             view.client.backend.accountSelectJson = picked("curator", acct1)
             const warnings = inOverlay("changeWarnings")
             tryVerify(() => warnings.visible, 2000)

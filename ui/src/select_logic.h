@@ -69,7 +69,7 @@ QString fallbackNote(const QString &error, const QString &chain);
 // the receipt's `accounts`, public ones only, in the order the wallet lists them, at most `limit`, each
 // `{ ref, kind, label }`. A row's own `label` or `name` (the labels lez_core keeps for it, see labelText) is the
 // label; else the LEZ App's own default, "Account " and the first 4 characters of its base58 address. The hex
-// of an id is never a label.
+// of an id is never a label. A row's `unusable` (withUnusable) goes with it: listed, greyed out, with why.
 QJsonObject answer(const QString &network, const QVariantList &rows, int limit = 24);
 
 // A receipt (or an `answer`, which is the same shape) read: its public accounts, each `{ ref, kind, label }`, or
@@ -85,6 +85,12 @@ struct Receipt {
     QString error;  // "" when read
 };
 Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, bool fromWallet);
+
+// The ids (hex) of the public accounts, and the rows with why zxmr_module says an account cannot sign (its
+// unusable_accounts: `{ "<id>": why }`) as their `unusable`. Those come last: a wallet that deployed the programs
+// holds dozens of their accounts, and `answer` offers only the first ones.
+QStringList publicIds(const QVariantList &rows);
+QVariantList withUnusable(const QVariantList &rows, const QJsonObject &why);
 
 // Whether lez_core's list_accounts rows hold a public account of this id (hex): an account the wallet names that
 // the module cannot sign as is not one to act as.
@@ -119,7 +125,7 @@ QJsonObject asking(const QString &role, const QString &network, const QString &v
 // `kind` "unread"); `error` then is the words, else the module's own for the code.
 QJsonObject choosing(const QString &role, const QString &network, const QVariantList &rows, bool readFailed, const QString &error,
                      const QString &note = QString(), const QString &code = QString());
-// The person picked `ref` out of what was offered (`offered`: the `accounts` array). `via` and `note` as above.
+// The person picked `ref` out of what was offered (`offered`: the `accounts` array; not one that is `unusable`). `via` and `note` as above.
 QJsonObject picked(const QString &role, const QString &network, const QJsonArray &offered, const QString &ref,
                    const QString &via = QStringLiteral("zxmr"), const QString &note = QString());
 QJsonObject cancelled(const QString &role);

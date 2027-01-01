@@ -350,14 +350,33 @@ Item {
             Repeater {
                 id: accounts
                 model: root.pick !== null && (root.pick.state === "choosing" || root.pick.state === "ok") ? root.pick.accounts : []
-                delegate: LogosButton {
+                delegate: ColumnLayout {
+                    id: offer
                     required property var modelData
                     required property int index
-                    objectName: "pick_" + index
+                    readonly property alias button: pickButton
+                    readonly property alias why: whyText
                     Layout.fillWidth: true
-                    text: modelData.label + "  ·  " + (modelData.short || "")
-                    enabled: !root.client.roleChanging && root.client.roleChange === null
-                    onClicked: root.client.pickAccount(modelData.ref)
+                    spacing: Theme.spacing.tiny
+                    LogosButton {
+                        id: pickButton
+                        objectName: "pick_" + offer.index
+                        Layout.fillWidth: true
+                        text: offer.modelData.label + "  ·  " + (offer.modelData.short || "")
+                        enabled: !offer.modelData.unusable && !root.client.roleChanging && root.client.roleChange === null
+                        onClicked: root.client.pickAccount(offer.modelData.ref)
+                    }
+                    // Why this one cannot be chosen: it cannot sign (zxmr_module's unusable_accounts).
+                    LogosText {
+                        id: whyText
+                        objectName: "unusable_" + offer.index
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: offer.modelData.unusable || ""
+                        color: Theme.palette.textTertiary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
                 }
             }
             LogosText {
