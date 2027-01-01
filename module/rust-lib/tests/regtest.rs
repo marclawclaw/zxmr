@@ -682,10 +682,13 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     relay(&node, &lez);
     alice.submit(&alice.prove_deposit(deposit, &txid, &reserve.address, None).unwrap()).unwrap();
     // What the operator's node registers on its own: its vaults' deposits, and nobody else's.
-    assert_eq!(operator.key_images_due().unwrap(), [deposit]);
-    assert!(alice.key_images_due().unwrap().is_empty());
+    let mut closed = Default::default();
+    assert_eq!(operator.key_images_due(&mut closed).unwrap(), [deposit]);
+    assert!(!closed.contains(&deposit) && closed.contains(&vault), "{closed:?}");
+    assert!(alice.key_images_due(&mut Default::default()).unwrap().is_empty());
     operator.submit(&operator.register_deposit_key_image(deposit).unwrap()).unwrap();
-    assert!(operator.key_images_due().unwrap().is_empty());
+    assert!(operator.key_images_due(&mut closed).unwrap().is_empty());
+    assert!(closed.contains(&deposit), "minted: never read again");
     assert_eq!(lez.with(|p| p.bridge.vault(vault).unwrap().issued), amount);
     // The module reads records through LEZ, fetching only those it needs.
     assert_eq!(alice.read(|p| p.bridge.vault(vault).map(|v| v.issued)).unwrap(), Some(amount));

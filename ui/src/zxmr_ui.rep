@@ -18,7 +18,7 @@ class ZxmrUi
     // `waiting`: on the person, in the wallet app. `uncertain`: the payment may have gone out
     // (review_send's failed is no proof nothing was sent): check before paying again.
     PROP(QString payJson="" READONLY)
-    // Proving the payments this backend holds the key of, by deposit: { "<deposit>": { deposit,
+    // Proving the payments this backend holds the key of, by deposit: { "<deposit>": { deposit, program,
     //   step: "confirm" | "prove" | "done", state: "working" | "ok" | "failed", wallet, txid,
     //   confirmations, needed, error, note } }. Several at a time, beside a payment.
     // `confirm`: waiting until the attestation has the payment `needed` blocks deep; `confirmations` is how
@@ -95,7 +95,7 @@ class ZxmrUi
     PROP(QString setupJson="" READONLY)
 
     // `orderJson`: { deposit, reserve, amount (piconero, decimal), network (the bridge's),
-    // confirmations (the market's), wallet? }.
+    // confirmations (the market's), program, wallet? }.
     // Unlock if needed, prepare_send the exact amount to the reserve, review_send it, ask
     // monero.wallet.tx_key for its key, then wait for the confirmations and zxmr_module.prove_deposit
     // (proofsJson). One payment at a time.
@@ -109,6 +109,10 @@ class ZxmrUi
     SLOT(void askTxKey())
     // Prove a deposit's payment again after its proof failed, with the key held.
     SLOT(void prove(qulonglong deposit))
+    // Forget a deposit's proof, so that another payment can be given for it (not while it is being sent).
+    SLOT(void forgetProof(qulonglong deposit))
+    // Forget the proofs of every program but `program`, the one the app is set to.
+    SLOT(void keepProofs(QString program))
     // An uncertain payment: read send_status again.
     SLOT(void checkSend())
     // Forget a flow that has ended (not one waiting on the person or a call).

@@ -108,7 +108,10 @@ Depth depthOf(bool answered, const QJsonObject &reply, int needed) {
     }
     const QJsonObject evidence = reply.value(QStringLiteral("result")).toObject();
     if (!evidence.contains(QStringLiteral("attested"))) return {true, 0, {}};
-    // null: its block is not on the attestation yet.
+    // null: the attestation does not place it, for the reason in attestedError. UnknownBlock is the one that
+    // passes by itself: its block is not final there yet.
+    const QString refused = evidence.value(QStringLiteral("attestedError")).toString();
+    if (!refused.isEmpty() && !refused.contains(QStringLiteral("UnknownBlock"))) return {false, -1, refused};
     const int have = evidence.value(QStringLiteral("attested")).toObject().value(QStringLiteral("confirmations")).toInt(0);
     return {have > 0 && have >= needed, have, {}};
 }

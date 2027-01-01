@@ -121,9 +121,14 @@ private slots:
         QVERIFY(!d.ready);
         QCOMPARE(d.confirmations, -1);
         QVERIFY(d.why.isEmpty());
-        d = depthOf(true, obj(R"({"ok":true,"result":{"attested":null}})"), 3);
+        d = depthOf(true, obj(R"({"ok":true,"result":{"attested":null,"attestedError":"the attestation does not place it: UnknownBlock"}})"), 3);
         QVERIFY(!d.ready);
         QCOMPARE(d.confirmations, 0);
+        QVERIFY(d.why.isEmpty());
+        // Refused for anything else, it says so.
+        d = depthOf(true, obj(R"({"ok":true,"result":{"attested":null,"attestedError":"lez_core did not answer"}})"), 3);
+        QVERIFY(!d.ready);
+        QCOMPARE(d.why, QStringLiteral("lez_core did not answer"));
         d = depthOf(true, obj(R"({"ok":true,"result":{"attested":{"confirmations":2}}})"), 3);
         QVERIFY(!d.ready);
         QCOMPARE(d.confirmations, 2);

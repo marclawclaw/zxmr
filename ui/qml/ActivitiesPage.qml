@@ -74,7 +74,10 @@ Page {
         for (const d of client.deposits) {
             if (Z.num(d.vault) !== id) continue
             const b = Z.body(d.status), s = Z.tag(d.status)
-            if (s === "AwaitingKeyImage")
+            if (s === "AwaitingKeyImage" && Z.tag(vault.status) !== "Active")
+                out.push({ tag: qsTr("Closed"), tone: "info", title: qsTr("Deposit #%1 · %2 XMR, not minted").arg(d.id).arg(Z.xmr(b.credit, 4)),
+                           detail: qsTr("This vault is no longer active, so nothing can be registered: the depositor takes its collateral instead."), deadline: null, act: "none", id: d.id })
+            else if (s === "AwaitingKeyImage")
                 out.push({ tag: qsTr("Register"), tone: client.now > Z.num(b.deadline) ? "bad" : "wait",
                            title: qsTr("Key image for deposit #%1 · %2 XMR").arg(d.id).arg(Z.xmr(b.credit, 4)),
                            detail: keyImageDetail(d.id), deadline: b.deadline, act: "keyimage", id: d.id })
@@ -97,11 +100,12 @@ Page {
         return out
     }
 
-    // What the node said when it could not register `deposit`'s key image by itself; "" when nothing failed.
+    // What the node said when it could not register `deposit`'s key image by itself, or could not look for
+    // what is due; "" when nothing failed.
     function keyImageError(deposit) {
         const failed = automation && automation.keyImageErrors ? automation.keyImageErrors : []
         const f = failed.find(x => Z.num(x.deposit) === Z.num(deposit))
-        return f ? f.error : ""
+        return f ? f.error : automation && automation.keyImagesError ? automation.keyImagesError : ""
     }
     function keyImageDetail(deposit) {
         if (!signs) return qsTr("Proven by the depositor; minting waits for the key image.")

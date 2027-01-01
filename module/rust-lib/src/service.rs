@@ -21,7 +21,7 @@
 //!   ([`Guarded`]), instead of waiting for the upload's end, and
 //!   `deploy_status` answers from the module's own record.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -291,6 +291,8 @@ struct Shared {
     /// The deposits whose key image the module could not register on its own, until it can or they
     /// no longer wait for one.
     key_image_errors: Mutex<BTreeMap<RequestId, Failure>>,
+    /// What the worker's last look for key images came to.
+    key_image_look: Mutex<KeyImageLook>,
     /// The zXMR program's check, for the config it was made under.
     check: Mutex<Option<ProgramCheck>>,
     deploys: Mutex<DeployState>,
@@ -308,6 +310,15 @@ struct Failure {
     failures: u32,
     at: u64,
     next: u64,
+}
+
+/// The worker's look for deposits whose key image is due: on which program, which ids it need not read again
+/// ([`Zxmr::key_images_due`]), and why the last one failed.
+#[derive(Default)]
+struct KeyImageLook {
+    program: String,
+    closed: BTreeSet<RequestId>,
+    error: Option<String>,
 }
 
 /// The longest wait before a deposit's key image is tried again: its deadline is minutes away on a devnet,
@@ -444,6 +455,7 @@ impl<B: Backends> Service<B> {
                 problem: Mutex::new(None),
                 feed_errors: Mutex::new(BTreeMap::new()),
                 key_image_errors: Mutex::new(BTreeMap::new()),
+                key_image_look: Mutex::new(KeyImageLook::default()),
                 check: Mutex::new(None),
                 deploys: Mutex::new(DeployState::default()),
                 records: Mutex::new(RecordsCache::default()),
@@ -491,11 +503,10 @@ impl<B: Backends> Service<B> {
             std::thread::spawn(move || {
                 // What the last tick said, so that a standing problem is said once.
                 let mut said = String::new();
-                let mut said_keys = String::new();
                 loop {
                     std::thread::sleep(ORACLE_TICK);
                     svc.oracle_tick(&mut said);
-                    svc.key_image_tick(&mut said_keys);
+                    svc.key_image_tick();
                 }
             });
         }
@@ -873,7 +884,7 @@ impl<B: Backends> Service<B> {
             .collect();
         ok(json!({
             "available": true, "module": THIS_MODULE, "grants": grants, "expired": expired, "wallet": chosen,
-            "keyImageErrors": key_images, "error": error, "expiry": wallet::expiry(&status.grants, &status.expired, THIS_MODULE, now),
+            "keyImageErrors": key_images, "keyImagesError": locked(&self.s.key_image_look).error.clone(), "error": error, "expiry": wallet::expiry(&status.grants, &status.expired, THIS_MODULE, now),
         }))
     }
 
@@ -1494,30 +1505,20 @@ impl<B: Backends> Service<B> {
 
     /// One look of the operator's worker: while the reserve wallet's owner lets this module use it
     /// (`wallet_automation`) and it is open, register the key image of each proven deposit in the
-    /// operator's vaults, as a job of the module's own. `said` as [`Self::oracle_tick`]'s.
-    pub fn key_image_tick(&self, said: &mut String) {
-        let granted = || {
-            let grants = self.b.automation_grants().ok()?.grants;
-            wallet::duty_wallet(&grants, THIS_MODULE).ok()
-        };
+    /// operator's vaults, as a job of the module's own.
+    pub fn key_image_tick(&self) {
         let config = self.config();
-        if config.program_id.is_empty() || config.account_of(Role::Operator).is_err() || granted().is_none() {
+        let access = match self.b.automation_grants() {
+            Ok(status) => wallet::duty_wallet(&status.grants, THIS_MODULE).is_ok(),
+            // Not known now: what the last look said stands.
+            Err(_) => return,
+        };
+        if config.program_id.is_empty() || config.account_of(Role::Operator).is_err() || !access {
             locked(&self.s.key_image_errors).clear();
-            said.clear();
+            locked(&self.s.key_image_look).error = None;
             return;
         }
-        let waiting = match self.reader().key_images_due() {
-            Ok(w) => w,
-            Err(e) => {
-                let line = format!("key images: {e}");
-                if line != *said {
-                    eprintln!("zxmr_module: {line}");
-                }
-                *said = line;
-                return;
-            }
-        };
-        said.clear();
+        let Ok(waiting) = self.look_for_key_images(&self.reader()) else { return };
         let now = now_ms();
         let due: Vec<RequestId> = {
             let mut errors = locked(&self.s.key_image_errors);
@@ -1532,7 +1533,7 @@ impl<B: Backends> Service<B> {
         self.s.jobs.submit_unique("key_images", "Registering key images", move |p| {
             let z = svc.zxmr(None, p);
             // The person may have registered one since the look.
-            let still = z.key_images_due()?;
+            let still = svc.look_for_key_images(&z)?;
             for deposit in due.into_iter().filter(|d| still.contains(d)) {
                 p.say(&format!("Registering the key image of deposit {deposit}"));
                 let sent = z.register_deposit_key_image(deposit).and_then(|ix| z.submit(&ix));
@@ -1541,6 +1542,27 @@ impl<B: Backends> Service<B> {
             svc.forget_records();
             Ok(Value::Null)
         });
+    }
+
+    /// The deposits whose key image is due, as `z` reads them; an error stays until a look succeeds.
+    fn look_for_key_images<C: Chain, W: Wallet, L: Lez>(&self, z: &Zxmr<C, W, L>) -> Result<Vec<RequestId>> {
+        let program = self.config().program_id;
+        let mut closed = {
+            let look = locked(&self.s.key_image_look);
+            if look.program == program {
+                look.closed.clone()
+            } else {
+                BTreeSet::new()
+            }
+        };
+        let found = z.key_images_due(&mut closed);
+        let error = found.as_ref().err().cloned();
+        let mut look = locked(&self.s.key_image_look);
+        if let Some(e) = error.as_ref().filter(|e| look.error.as_ref() != Some(e)) {
+            eprintln!("zxmr_module: key images: {e}");
+        }
+        *look = KeyImageLook { program, closed, error };
+        found
     }
 
     /// Keep what registering `deposit`'s key image came to: an error stays until it succeeds.
@@ -3248,9 +3270,33 @@ mod tests {
         // Without the owner's access the node registers nothing, and has nothing to say.
         svc.record_key_image(8, Some("refresh the wallet".into()));
         *locked(&world.automation) = Some(wallet::Automation { grants: vec![], expired: vec![] });
-        svc.key_image_tick(&mut String::new());
+        svc.key_image_tick();
         assert!(!svc.busy());
         assert_eq!(said(), json!([]));
+    }
+
+    /// When the look itself fails (LEZ is busy), that is said: nobody waits for a node that cannot see what is due.
+    #[test]
+    fn a_failed_look_for_key_images_is_said_until_one_succeeds() {
+        let (svc, world) = setup();
+        let grant = |open| wallet::Grant {
+            wallet: "reserve".into(),
+            module: THIS_MODULE.into(),
+            scope: "duties".into(),
+            granted_at: 1,
+            expires_at: None,
+            hot: true,
+            open,
+        };
+        *locked(&world.automation) = Some(wallet::Automation { grants: vec![grant(true)], expired: vec![] });
+        let said = || parsed(&svc.wallet_automation())["result"]["keyImagesError"].clone();
+        assert_eq!(said(), Value::Null);
+        svc.key_image_tick();
+        assert!(said().is_string(), "no program to read: {}", said());
+        // The wallet is closed: the node does not look, and the page says what is missing.
+        *locked(&world.automation) = Some(wallet::Automation { grants: vec![grant(false)], expired: vec![] });
+        svc.key_image_tick();
+        assert_eq!(said(), Value::Null);
     }
 
     /// `wallet_automation` with the clock passed in: each grant with its end in words, the ended grants of this

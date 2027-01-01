@@ -126,6 +126,7 @@ bool ZxmrUiBackend::readOrder(const QString &orderJson, Order *out) const
     order.amount = o.value(QStringLiteral("amount")).toString();
     order.network = o.value(QStringLiteral("network")).toString();
     order.wallet = o.value(QStringLiteral("wallet")).toString();
+    order.program = o.value(QStringLiteral("program")).toString();
     order.confirmations = o.value(QStringLiteral("confirmations")).toInt();
     if (o.value(QStringLiteral("deposit")).toDouble(-1) < 0 || order.reserve.isEmpty() || order.network.isEmpty()
         || zxmrpay::xmrOf(order.amount).isEmpty())
@@ -322,9 +323,37 @@ void ZxmrUiBackend::askKey()
 
 void ZxmrUiBackend::startProof(const Order &order, const QString &txid, const QString &key)
 {
+    // One is being sent: a second would be refused, and hide that the first landed.
+    if (isProving(order.deposit)) return;
     const Proof proof{order, txid, key, ++m_proofFlow};
     m_proofs[order.deposit] = proof;
     awaitDepth(proof);
+}
+
+bool ZxmrUiBackend::isProving(qulonglong deposit) const
+{
+    const QJsonObject shown = m_proofsShown.value(QString::number(deposit)).toObject();
+    return shown.value(QStringLiteral("step")).toString() == QStringLiteral("prove")
+        && shown.value(QStringLiteral("state")).toString() == QStringLiteral("working");
+}
+
+void ZxmrUiBackend::forgetProof(qulonglong deposit)
+{
+    if (isProving(deposit)) return;
+    m_proofs.erase(deposit);
+    m_proofsShown.remove(QString::number(deposit));
+    setProofsJson(compact(m_proofsShown));
+}
+
+void ZxmrUiBackend::keepProofs(QString program)
+{
+    // Another bridge gives the same numbers to other deposits: nothing of the last one's may be shown or sent there.
+    for (const QString &deposit : m_proofsShown.keys())
+        if (m_proofsShown.value(deposit).toObject().value(QStringLiteral("program")).toString() != program) {
+            m_proofs.erase(deposit.toULongLong());
+            m_proofsShown.remove(deposit);
+        }
+    setProofsJson(compact(m_proofsShown));
 }
 
 bool ZxmrUiBackend::isProof(qulonglong deposit, quint64 flow) const
@@ -338,6 +367,7 @@ void ZxmrUiBackend::publishProof(const Proof &proof, const QString &step, const 
 {
     m_proofsShown.insert(QString::number(proof.order.deposit), QJsonObject{
         {QStringLiteral("deposit"), static_cast<double>(proof.order.deposit)},
+        {QStringLiteral("program"), proof.order.program},
         {QStringLiteral("step"), step},
         {QStringLiteral("state"), state},
         {QStringLiteral("wallet"), proof.order.wallet},
@@ -367,7 +397,10 @@ void ZxmrUiBackend::awaitDepth(const Proof &proof)
                     proveNow(proof);
                     return;
                 }
-                publishProof(proof, QStringLiteral("confirm"), QStringLiteral("working"), QString(), depth.why, depth.confirmations);
+                // A read that failed says nothing new of the depth.
+                const int known = m_proofsShown.value(QString::number(proof.order.deposit)).toObject().value(QStringLiteral("confirmations")).toInt(-1);
+                publishProof(proof, QStringLiteral("confirm"), QStringLiteral("working"), QString(), depth.why,
+                             depth.why.isEmpty() ? depth.confirmations : known);
                 QTimer::singleShot(kDepthEveryMs, this, [this, proof] {
                     if (isProof(proof.order.deposit, proof.flow)) awaitDepth(proof);
                 });
@@ -380,8 +413,7 @@ void ZxmrUiBackend::prove(qulonglong deposit)
 {
     const auto it = m_proofs.find(deposit);
     if (it == m_proofs.end()) return;
-    const QJsonObject shown = m_proofsShown.value(QString::number(deposit)).toObject();
-    if (shown.value(QStringLiteral("state")).toString() == QStringLiteral("working")) return;
+    if (m_proofsShown.value(QString::number(deposit)).toObject().value(QStringLiteral("state")).toString() == QStringLiteral("working")) return;
     const Proof again = it->second;
     startProof(again.order, again.txid, again.key);
 }

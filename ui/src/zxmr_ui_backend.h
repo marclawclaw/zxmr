@@ -31,6 +31,8 @@ public:
     void proveTxid(QString orderJson, QString txid) override;
     void askTxKey() override;
     void prove(qulonglong deposit) override;
+    void forgetProof(qulonglong deposit) override;
+    void keepProofs(QString program) override;
     void proveWithKey(QString orderJson, QString txid, QString txKey) override;
     void checkSend() override;
     void dismissPay() override;
@@ -96,7 +98,7 @@ private:
     void pollJob(qulonglong job, int failedPolls, const JobCurrent &current, const JobNote &note, const JobReply &done);
 
     // The pay flow, one at a time: it ends when the wallet app has shared the payment's key.
-    struct Order { qulonglong deposit = 0; QString reserve, amount, network, wallet; int confirmations = 0; };
+    struct Order { qulonglong deposit = 0; QString reserve, amount, network, wallet, program; int confirmations = 0; };
     bool readOrder(const QString &orderJson, Order *order) const;
     bool busy() const;
     void publish(const QString &step, const QString &state, const QString &error = QString(),
@@ -114,6 +116,7 @@ private:
     QJsonObject m_proofsShown;
     void startProof(const Order &order, const QString &txid, const QString &key);
     bool isProof(qulonglong deposit, quint64 flow) const;
+    bool isProving(qulonglong deposit) const;
     void publishProof(const Proof &proof, const QString &step, const QString &state, const QString &error = QString(),
                       const QString &note = QString(), int confirmations = -1);
     void awaitDepth(const Proof &proof);

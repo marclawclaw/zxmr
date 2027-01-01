@@ -139,7 +139,9 @@ QtObject {
     readonly property string attestationProgram: Z.hex(attestationConfig.attestation || "")
     // The bridge is set up when its program is known. Each role acts as an account of its own,
     // chosen in the LEZ wallet on its page (zxmr_module's roles.rs); none is needed to read the bridge.
-    readonly property bool configured: !!config.programId
+    readonly property string programId: config.programId || ""
+    readonly property bool configured: programId !== ""
+    onProgramIdChanged: if (backend && backendReady && configured) backend.keepProofs(programId)
 
     // ── The account of each role ────────────────────────────────────────
 
@@ -408,6 +410,8 @@ QtObject {
         function proveTxid(order, txid) { client.calling("zxmr_ui.proveTxid", [order, txid]) }
         function askTxKey() { client.calling("zxmr_ui.askTxKey", []) }
         function prove(deposit) { client.calling("zxmr_ui.prove", [deposit]) }
+        function forgetProof(deposit) { client.calling("zxmr_ui.forgetProof", [deposit]); proofsJson = "" }
+        function keepProofs(program) { client.calling("zxmr_ui.keepProofs", [program]) }
         function proveWithKey(order, txid, key) { client.calling("zxmr_ui.proveWithKey", [order, txid, key]) }
         function checkSend() { client.calling("zxmr_ui.checkSend", []) }
         function dismissPay() { client.calling("zxmr_ui.dismissPay", []); payJson = "" }
@@ -513,7 +517,7 @@ QtObject {
         const v = vault(deposit(depositId).vault)
         // The wallet paid from last, if it has to be unlocked again.
         const last = [pay].concat(Object.values(depositProofs)).find(p => p && p.wallet)
-        return { deposit: Z.num(depositId), reserve: reserve, amount: String(amount), network: config.network || "",
+        return { deposit: Z.num(depositId), reserve: reserve, amount: String(amount), network: config.network || "", program: programId,
                  confirmations: Z.num(market(v.market).params.min_confirmations), wallet: last ? last.wallet : "" }
     }
     function payDeposit(depositId, reserve, amount) {
@@ -528,6 +532,7 @@ QtObject {
     }
     function askTxKey() { if (backend && backendReady) backend.askTxKey() }
     function proveAgain(depositId) { if (backend && backendReady) backend.prove(Z.num(depositId)) }
+    function forgetProof(depositId) { if (backend && backendReady) backend.forgetProof(Z.num(depositId)) }
     // A payment from another wallet, proven with its transaction key once the attestation has it deep enough.
     function proveWithKey(depositId, reserve, amount, txid, key) {
         if (backend && backendReady) backend.proveWithKey(JSON.stringify(payOrder(depositId, reserve, amount)), txid, key)

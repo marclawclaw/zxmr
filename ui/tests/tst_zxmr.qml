@@ -5660,6 +5660,15 @@ Item {
             compare(calls.find(c => c.m === "register_deposit_key_image").a, [15, ""])
         }
 
+        // The node cannot even look at what is due: the person is not left waiting for it.
+        function test_activities_key_image_look_failed() {
+            const view = loaded("keyimage", 1280, "operate/activities",
+                                fx => { fx.calls.wallet_automation.keyImagesError = "lez_core did not answer" })
+            tryVerify(() => findChild(view, "act_keyimage_15") !== null, 1000)
+            tryVerify(() => findChild(view, "act_keyimage_15").visible && reason(view, "act_keyimage_15") === "", 2000)
+            verify(findAll(view, it => it.visible && it.text === "Your node could not register it yet and keeps trying: lez_core did not answer", []).length > 0)
+        }
+
         function test_activities_greyed_out_data() {
             return [
                 { tag: "not granted", persona: "keyimage", name: "act_keyimage_15", text: /allow that in the Monero wallet app/,
@@ -6179,7 +6188,7 @@ Item {
             const sent = calls.filter(c => c.m === "zxmr_ui.payDeposit")
             compare(sent.length, 1)
             compare(JSON.parse(sent[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
-                                                 amount: "2500000000000", network: "regtest", confirmations: 30, wallet: "" })
+                                                 amount: "2500000000000", network: "regtest", program: view.client.programId, confirmations: 30, wallet: "" })
             const secret = findAll(view, i => i.echoMode === TextInput.Password || /password/i.test(String(i.placeholderText || "")), [])
             compare(secret.length, 0)
         }
@@ -6298,6 +6307,23 @@ Item {
             compare(view.client.payFlow(17), null)
         }
 
+        // A transaction that is not found does not hold the deposit: the person can give another, warned first.
+        function test_another_payment_can_be_given() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            const calls = record(view)
+            const forget = findChild(view, "forgetProof"), pay = findChild(view, "payWalletButton")
+            setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: 0, needed: 30 }))
+            tryVerify(() => findChild(view, "paidTxid").visible, 1000)
+            verify(!forget.visible && !pay.visible, "a payment on its way is not replaced")
+            setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: -1, needed: 30, note: "monero: transaction not found" }))
+            tryVerify(() => forget.visible, 1000)
+            press(findChild(view, "forgetProofAsk"))
+            tryVerify(() => findChild(view, "forgetProofDetail").visible, 1000)
+            press(findChild(view, "forgetProofConfirm"))
+            compare(calls.filter(c => c.m === "zxmr_ui.forgetProof").map(c => c.a), [[17]])
+            tryVerify(() => pay.visible && pay.possible, 1000)
+        }
+
         // Paid from another wallet: the txid and key go to the backend, which
         // waits for the confirmations as for its own payment; with the txid
         // alone, the wallet app is asked for the key.
@@ -6322,8 +6348,9 @@ Item {
             const proved = calls.filter(c => c.m === "zxmr_ui.proveWithKey")
             compare(proved.length, 1)
             compare(JSON.parse(proved[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
-                                                   amount: "2500000000000", network: "regtest", confirmations: 30, wallet: "" })
+                                                   amount: "2500000000000", network: "regtest", program: view.client.programId, confirmations: 30, wallet: "" })
             compare(proved[0].a.slice(1), [paidTx, "ab".repeat(32)])
+            compare(key.text, "", "the key is not kept on the page")
             setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: 1, needed: 10 }))
             tryVerify(() => !prove.possible, 1000)
             compare(prove.reason, "Waiting for its confirmations.")
