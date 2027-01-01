@@ -145,7 +145,7 @@ private slots:
         QCOMPARE(slow.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
         QCOMPARE(slow.value(QStringLiteral("kind")).toString(), QStringLiteral("timeout"));
         QCOMPARE(slow.value(QStringLiteral("title")).toString(), QStringLiteral("The LEZ wallet didn't answer"));
-        QCOMPARE(slow.value(QStringLiteral("error")).toString(), QStringLiteral("It may be busy with a transaction. Check again in a moment."));
+        QCOMPARE(slow.value(QStringLiteral("error")).toString(), QStringLiteral("It is probably busy with a transaction, such as a header push. zXMR tries again every few seconds."));
         QCOMPARE(slow.value(QStringLiteral("retry")).toBool(), true);
         const QJsonObject other = choosing(role, net, {}, true, QString(), QString(), QStringLiteral("internal"));
         QCOMPARE(other.value(QStringLiteral("kind")).toString(), QStringLiteral("unread"));
@@ -259,6 +259,25 @@ private slots:
         QCOMPARE(r.error, QString());
         QCOMPARE(r.accounts.at(0).toObject().value(QStringLiteral("short")).toString(), QString::fromUtf8("3eHkM3…11jV"));
         QCOMPARE(r.accounts.at(1).toObject().value(QStringLiteral("short")).toString(), QString::fromUtf8("BDrX4t…HKUz"));
+    }
+
+    // What zxmr_module says of the accounts that cannot sign is kept with them in the list, and they are no pick.
+    void an_account_that_cannot_sign_is_listed_with_why_and_is_no_pick() {
+        const QString role = QStringLiteral("oracle"), why = QStringLiteral("This is the bridge program's address.");
+        const QVariantList rows{row(kA, true), row(kB, true), row(QStringLiteral("11").repeated(32), false)};
+        QCOMPARE(publicIds(rows), (QStringList{kA, kB}));
+        const QJsonArray offered = choosing(role, kNet, withUnusable(rows, QJsonObject{{kA, why}}), false, QString()).value(QStringLiteral("accounts")).toArray();
+        QCOMPARE(offered.size(), 2);
+        // After the ones that can, so that they never crowd those out of the list.
+        QCOMPARE(offered.at(0).toObject().value(QStringLiteral("ref")).toString(), refB());
+        QVERIFY(!offered.at(0).toObject().contains(QStringLiteral("unusable")));
+        QCOMPARE(offered.at(1).toObject().value(QStringLiteral("unusable")).toString(), why);
+        QCOMPARE(picked(role, kNet, offered, refA()).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
+        QCOMPARE(picked(role, kNet, offered, refB()).value(QStringLiteral("state")).toString(), QStringLiteral("ok"));
+        // It is zXMR's own word: one in a wallet's receipt is not taken.
+        QJsonObject e = entry(refA());
+        e.insert(QStringLiteral("unusable"), why);
+        QVERIFY(!readReceipt(kNet, receipt({e}), true, true).accounts.at(0).toObject().contains(QStringLiteral("unusable")));
     }
 
     void an_account_that_was_not_picked_is_refused() {

@@ -383,8 +383,20 @@ Page {
                 visible: page.picked
                 wrapMode: Text.Wrap
                 text: page.granted
-                      ? qsTr("Your node may sign for this account: it proves the address is yours and signs the key images and spend proofs the market asks of an operator. You pay redemptions yourself.")
-                      : qsTr("Asked for: duties only. Your node proves the address is yours and signs the key images and spend proofs the market asks of an operator, with this account's keys. You pay each redemption yourself.")
+                      ? qsTr("Your node may sign for this account: it proves the address is yours, and registers each deposit's key image by itself while the account is open. Your LEZ operator account pays the fees. You pay and prove redemptions yourself.")
+                      : qsTr("Asked for: duties only. Your node proves the address is yours, and registers each deposit's key image by itself while the account is open. Your LEZ operator account pays the fees. You pay and prove each redemption yourself.")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+            }
+            // What each of those registrations costs: nobody is asked again before one is sent.
+            SpendLine {
+                objectName: "grantFee"
+                Layout.fillWidth: true
+                visible: page.picked
+                client: page.client
+                spend: [{ spend: "register_deposit_key_image" }]
+                asked: page.picked
+                words: amount => amount && qsTr("Each key image costs about %1 in LEZ fees at the current price.").arg(amount)
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
             }

@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 
 use crate::Role;
 
-use crate::{hash, verify, AccountId, Config, Lez, Result};
+use crate::{hash, signer, verify, AccountId, Config, Lez, Result};
 
 /// The data each segment account holds at most: the loader's
 /// `MAX_SEGMENT_DATA_LEN`.
@@ -241,7 +241,7 @@ pub fn finished(mut record: Record, outcome: Result<()>, now_ms: u64) -> Record 
 }
 
 /// What the page needs to know to offer a deploy or an initialize, in words
-/// when it cannot: the wallet is open and the account funded.
+/// when it cannot: the wallet is open, the account funded and one that can sign.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Readiness {
     pub ok: bool,
@@ -258,7 +258,11 @@ pub fn readiness(config: &Config, lez: &impl Lez) -> Readiness {
     }
     match lez.native_balance(&account) {
         Ok(0) => no("the account holds no LEZ to pay fees with"),
-        Ok(_) => Readiness { ok: true, reason: String::new() },
+        Ok(_) => match hash(&account).and_then(|a| signer::unusable(lez, &config.program_id, &a)) {
+            Ok(None) => Readiness { ok: true, reason: String::new() },
+            Ok(Some(why)) => no(&format!("the curator's account cannot be used. {why} Select another one")),
+            Err(e) => no(&format!("LEZ does not answer: {e}")),
+        },
         Err(e) => no(&format!("LEZ does not answer: {e}; is the LEZ wallet unlocked and its sequencer running?")),
     }
 }
@@ -636,6 +640,9 @@ mod tests {
         assert!(!readiness(&config, &lez).ok);
         config.accounts.curator = hex::encode([3; 32]);
         assert!(readiness(&config, &lez).ok);
+        // An account that is a program pays for nothing, whatever it holds.
+        lez.headers.borrow_mut().insert(hex::encode([3; 32]), header_state([4; 32], true));
+        assert!(readiness(&config, &lez).reason.contains("a program's address"));
         config.accounts.curator = hex::encode([4; 32]);
         assert!(readiness(&config, &Chain { balance: 0, ..Chain::default() }).reason.contains("holds no LEZ"));
         assert!(readiness(&config, &Chain::default()).reason.contains("holds no LEZ"));

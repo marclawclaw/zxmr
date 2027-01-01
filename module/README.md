@@ -60,7 +60,12 @@ their strings on the configured network. `u64`s stay numbers.
   change of the user's account says how much zXMR (of which market) stays with the old one
   (only the old account can redeem or send it; choose it again to act on it), or that the
   holdings could not be read. An account is accepted only if `lez_core` lists it among the
-  wallet's own public accounts (no wallet open: refused, say so). `account` is a hex id or base58
+  wallet's own public accounts (no wallet open: refused, say so) and it can sign (`signer.rs`): a program's
+  address, above all the bridge's own, and an account the wallet has no key for are refused with why.
+  `unusable_accounts(accounts_json)` says the same of a list, for the app to grey them out. The signers of
+  every send are checked too, so a role left on such an account gets a sentence, not the wallet's
+  `wallet FFI error 99`. When the wallet has the keys and still answers 99, the error names `lez_core` as the likely cause:
+  Logos's 0.8.1 marks no account as signing (#46), and its version number does not tell it from the build that does. `account` is a hex id or base58
   address, or the entry the LEZ wallet gave through LIP 601's `lez.accounts.select` (`{ ref, kind: "public", label }`, `ref`
   the CAIP-10 account `lez:<LEZ network>:<base58 id>`, the network (testnet, devnet, local, custom) as the app matched it with the wallet's sequencer: another namespace's, a malformed one or a private account is refused); the module
   signs as the id and keeps the ref and label with the role's choice (`account_choices` in the config, said by `role_accounts` as
@@ -511,8 +516,17 @@ method uses is chosen at its first wallet call:
 3. none, and no backend with automation: `phi_monero_wallet_core_module`, which
    refuses the secrets without the password.
 
+**Key images are registered without a click.** While the module is configured with an operator's
+account and its reserve wallet is granted and open, the worker that keeps feeds fresh also looks,
+every 15 s, for deposits awaiting their key image in that account's active vaults, and registers
+each one as `register_deposit_key_image` does: signed by the operator account, which pays the LEZ
+fee. One that fails is tried again a minute later, and until it lands
+`wallet_automation().keyImageErrors` lists `{ deposit, error, failures }`; when the look itself fails
+(LEZ did not answer), `keyImagesError` says why. A look reads only the ids that may still wait for one. Key images a handover
+asks for are registered by hand (`register_handover_key_image`).
+
 `wallet_automation()` reports it for the app: `{ available, module,
-grants, expired, wallet, error, expiry }`, `grants` being `zxmr_module`'s, each `{ wallet,
+grants, expired, wallet, error, expiry, keyImageErrors, keyImagesError }`, `grants` being `zxmr_module`'s, each `{ wallet,
 module, scope, grantedAt, expiresAt, hot, open, until }` (`until`: its end in words and in the time zone of Settings, "until 12 Jan 2027,
 15:05 CET (in 60 days)", "no end date" or "ended …"), `expired` its grants that ended (`{ wallet, module, scope,
 grantedAt, expiresAt }`, as the backend lists them; none from an older one), and `expiry` the decision for the
@@ -609,9 +623,10 @@ fraud-proof watcher lands), and markets can name it only in a devnet build of
 the bridge.
 
 Versions: LEZ v0.4.1, SPEL v0.8.1 and `lez_core` 0.8.1 (`5abb440`): 0.8.0
-sends no account as authorizing, so no transaction of the module's has a
-signer or a fee payer. The LEZ 0.2 `lez_core` cannot be built by the
-current module builder.
+and the 0.8.1 in Logos's catalogue send no account as authorizing, so no
+program call of the module's has a signer or a fee payer
+([why we build our own](../README.md#lez-core-lez_core-our-own-build-not-a-fork)).
+The LEZ 0.2 `lez_core` cannot be built by the current module builder.
 
 ## In a Logos core
 

@@ -21,13 +21,13 @@
 //!   ([`Guarded`]), instead of waiting for the upload's end, and
 //!   `deploy_status` answers from the module's own record.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{json, Value};
-use zxmr_core::{DepositTerms, Instruction};
+use zxmr_core::{DepositTerms, Instruction, RequestId};
 use zxmr_program_types::tokens::TokenPrograms;
 
 use crate::jobs::{JobId, Jobs, Progress, Tx};
@@ -38,6 +38,7 @@ use crate::{
     deploy::{self, Program},
     forge::{NodeBlock, RelaySetup},
     roles::{self, Role},
+    signer,
     spending::{self, Cost, FeeState},
     view, Chain, Config, Evidence, Kind, Lez, Payment, Result, Wallet, Zxmr,
 };
@@ -164,7 +165,11 @@ impl<L: Lez> Lez for Guarded<L> {
         self.refused()?;
         self.free()?;
         self.progress.say("Sending to LEZ: the wallet checks the transaction, then it waits to be included in a block");
-        let sent = self.inner.send(accounts, root, signers, message, actor_programs)?;
+        signer::check(
+            &self.inner,
+            accounts.iter().zip(&signers).filter(|(_, signs)| **signs).map(|(a, _)| a.as_str()),
+        )?;
+        let sent = self.inner.send(accounts, root, signers, message, actor_programs).map_err(signer::explained)?;
         self.progress.included(Tx {
             hash: sent["tx_hash"].as_str().unwrap_or_default().to_owned(),
             block: sent["block_id"].as_u64(),
@@ -188,6 +193,11 @@ impl<L: Lez> Lez for Guarded<L> {
         self.inner.fee_state()
     }
 
+    fn holds_key(&self, id: &str) -> Result<bool> {
+        self.free()?;
+        self.inner.holds_key(id)
+    }
+
     fn own_accounts(&self) -> Result<Vec<String>> {
         self.free()?;
         self.inner.own_accounts()
@@ -202,6 +212,7 @@ impl<L: Lez> Lez for Guarded<L> {
         self.refused()?;
         self.free()?;
         self.progress.say("Paying from the account: sent to LEZ, then waiting to be included in a block");
+        signer::check(&self.inner, [from])?;
         self.inner.transfer(from, to, amount)
     }
 
@@ -306,22 +317,27 @@ struct Shared {
     /// meanwhile, and the file is kept.
     problem: Mutex<Option<String>>,
     /// The feeds the oracle's own posts failed for, by feed (hex), until one succeeds.
-    feed_errors: Mutex<BTreeMap<String, FeedFailure>>,
+    feed_errors: Mutex<BTreeMap<String, Failure>>,
     /// The posts the oracle made on its own since the module started, by feed (hex).
     auto_posts: Mutex<BTreeMap<String, AutoPosts>>,
+    /// The deposits whose key image the module could not register on its own, until it can or they
+    /// no longer wait for one.
+    key_image_errors: Mutex<BTreeMap<RequestId, Failure>>,
+    /// What the worker's last look for key images came to.
+    key_image_look: Mutex<KeyImageLook>,
     /// The zXMR program's check, for the config it was made under.
     check: Mutex<Option<ProgramCheck>>,
     deploys: Mutex<DeployState>,
     records: Mutex<RecordsCache>,
     jobs: Jobs,
-    /// The oracle's worker runs.
+    /// The worker of the oracle and the key images runs.
     worker: AtomicBool,
 }
 
-/// A feed the oracle could not post: what it said, how many in a row, when, and the time before which it
-/// is not tried again.
+/// A send of the module's own that failed (a feed's post, a deposit's key image): what it said, how many in
+/// a row, when, and the time before which it is not tried again.
 #[derive(Clone, Debug)]
-struct FeedFailure {
+struct Failure {
     message: String,
     failures: u32,
     at: u64,
@@ -336,6 +352,19 @@ struct AutoPosts {
     last: u64,
     cost: Option<Cost>,
 }
+
+/// The worker's look for deposits whose key image is due: on which program, which ids it need not read again
+/// ([`Zxmr::key_images_due`]), and why the last one failed.
+#[derive(Default)]
+struct KeyImageLook {
+    program: String,
+    closed: BTreeSet<RequestId>,
+    error: Option<String>,
+}
+
+/// The longest wait before a deposit's key image is tried again: its deadline is minutes away on a devnet,
+/// and what usually fails (the wallet has not seen the payment yet, LEZ is busy) passes soon.
+const KEY_IMAGE_RETRY_MS: u64 = 60_000;
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -467,6 +496,8 @@ impl<B: Backends> Service<B> {
                 problem: Mutex::new(None),
                 feed_errors: Mutex::new(BTreeMap::new()),
                 auto_posts: Mutex::new(BTreeMap::new()),
+                key_image_errors: Mutex::new(BTreeMap::new()),
+                key_image_look: Mutex::new(KeyImageLook::default()),
                 check: Mutex::new(None),
                 deploys: Mutex::new(DeployState::default()),
                 records: Mutex::new(RecordsCache::default()),
@@ -477,7 +508,8 @@ impl<B: Backends> Service<B> {
     }
 
     /// The module is loaded: read what it kept in `dir`, check the program
-    /// (in the background, LEZ may be slow to answer) and start the oracle's worker.
+    /// (in the background, LEZ may be slow to answer) and start the worker that
+    /// posts the oracle's prices and registers the key images.
     pub fn start(&self, dir: PathBuf) {
         let path = dir.join("zxmr.json");
         let (config, problem) = read_saved_config(&path);
@@ -516,6 +548,7 @@ impl<B: Backends> Service<B> {
                 loop {
                     std::thread::sleep(ORACLE_TICK);
                     svc.oracle_tick(&mut said);
+                    svc.key_image_tick();
                 }
             });
         }
@@ -886,9 +919,14 @@ impl<B: Backends> Service<B> {
             Ok(w) => (Value::String(w), Value::Null),
             Err(e) => (Value::Null, Value::String(e)),
         };
+        // The key images the module's worker could not register yet, by deposit.
+        let key_images: Vec<Value> = locked(&self.s.key_image_errors)
+            .iter()
+            .map(|(deposit, f)| json!({ "deposit": deposit, "error": f.message, "failures": f.failures }))
+            .collect();
         ok(json!({
             "available": true, "module": THIS_MODULE, "grants": grants, "expired": expired, "wallet": chosen,
-            "error": error, "expiry": wallet::expiry(&status.grants, &status.expired, THIS_MODULE, now),
+            "keyImageErrors": key_images, "keyImagesError": locked(&self.s.key_image_look).error.clone(), "error": error, "expiry": wallet::expiry(&status.grants, &status.expired, THIS_MODULE, now),
         }))
     }
 
@@ -1276,15 +1314,22 @@ impl<B: Backends> Service<B> {
     }
 
     /// Refuse the change unless `lez_core` lists the account as one of the wallet's own (its public
-    /// accounts): the node would otherwise sign as a name nobody holds the key of, or as someone
-    /// else's account, and every send as it would fail.
+    /// accounts) and it can sign ([`signer::unusable`]): the node would otherwise sign as a name nobody
+    /// holds the key of, as someone else's account or as a program, and every send as it would fail.
     fn must_be_the_wallets(&self, change: &mut roles::Change) {
         let refuse = |change: &mut roles::Change, why: String| {
             change.ok = false;
             change.refusal = why;
         };
         match self.b.lez().own_accounts() {
-            Ok(list) if list.iter().any(|a| a.eq_ignore_ascii_case(&change.to)) => {}
+            Ok(list) if list.iter().any(|a| a.eq_ignore_ascii_case(&change.to)) => {
+                let bridge = self.config().program_id;
+                match crate::hash(&change.to).and_then(|a| signer::unusable(&self.b.lez(), &bridge, &a)) {
+                    Ok(None) => {}
+                    Ok(Some(why)) => refuse(change, format!("{why} Choose another one.")),
+                    Err(e) => refuse(change, format!("It could not be read whether this account can sign: {e}")),
+                }
+            }
             Ok(list) if list.is_empty() => refuse(
                 change,
                 "The LEZ wallet lists no accounts: open and unlock it (the LEZ App), then choose one of its accounts."
@@ -1324,6 +1369,23 @@ impl<B: Backends> Service<B> {
     /// `account`: the account as hex or base58, or the wallet's entry of `lez.accounts.select` ([`roles::read_choice`]).
     pub fn account_change(&self, role: String, account: String) -> String {
         reply(roles::read_choice(&account).and_then(|(account, _)| self.change_for(&role, &account)))
+    }
+
+    /// Which of `accounts_json` (a JSON array of ids, hex) no role can act as: `{ "<id>": why }`, the others not in it.
+    /// For a list to choose from; `account_change` refuses them whatever was listed.
+    pub fn unusable_accounts(&self, accounts_json: String) -> String {
+        let run = || -> Result<Value> {
+            let accounts: Vec<String> = serde_json::from_str(&accounts_json).map_err(|e| format!("accounts: {e}"))?;
+            let (lez, bridge) = (self.reader().lez, self.config().program_id);
+            let mut said = serde_json::Map::new();
+            for id in accounts {
+                if let Some(why) = signer::unusable(&lez, &bridge, &crate::hash(&id)?)? {
+                    said.insert(id, Value::String(why));
+                }
+            }
+            Ok(Value::Object(said))
+        };
+        reply_value(run())
     }
 
     /// Act as `account` in `role` from now on, if the change is allowed
@@ -1515,10 +1577,89 @@ impl<B: Backends> Service<B> {
                         "zxmr_module: oracle: {key}: {e} (failure {failures}, next try in {} s)",
                         (next - now) / 1000
                     );
-                    errors.insert(key, FeedFailure { message: e.clone(), failures, at: now, next });
+                    errors.insert(key, Failure { message: e.clone(), failures, at: now, next });
                 }
             }
         }
+    }
+
+    // -- key images --------------------------------------------------------------------
+
+    /// One look of the operator's worker: while the reserve wallet's owner lets this module use it
+    /// (`wallet_automation`) and it is open, register the key image of each proven deposit in the
+    /// operator's vaults, as a job of the module's own.
+    pub fn key_image_tick(&self) {
+        let config = self.config();
+        let access = match self.b.automation_grants() {
+            Ok(status) => wallet::duty_wallet(&status.grants, THIS_MODULE).is_ok(),
+            // Not known now: what the last look said stands.
+            Err(_) => return,
+        };
+        if config.program_id.is_empty() || config.account_of(Role::Operator).is_err() || !access {
+            locked(&self.s.key_image_errors).clear();
+            locked(&self.s.key_image_look).error = None;
+            return;
+        }
+        let Ok(waiting) = self.look_for_key_images(&self.reader()) else { return };
+        let now = now_ms();
+        let due: Vec<RequestId> = {
+            let mut errors = locked(&self.s.key_image_errors);
+            errors.retain(|d, _| waiting.contains(d));
+            waiting.into_iter().filter(|d| errors.get(d).is_none_or(|e| e.next <= now)).collect()
+        };
+        if due.is_empty() {
+            return;
+        }
+        let held = locked(&self.s.config);
+        let svc = self.pinned(&held);
+        self.s.jobs.submit_unique("key_images", "Registering key images", move |p| {
+            let z = svc.zxmr(None, p);
+            // The person may have registered one since the look.
+            let still = svc.look_for_key_images(&z)?;
+            for deposit in due.into_iter().filter(|d| still.contains(d)) {
+                p.say(&format!("Registering the key image of deposit {deposit}"));
+                let sent = z.register_deposit_key_image(deposit).and_then(|ix| z.submit(&ix));
+                svc.record_key_image(deposit, sent.err());
+            }
+            svc.forget_records();
+            Ok(Value::Null)
+        });
+    }
+
+    /// The deposits whose key image is due, as `z` reads them; an error stays until a look succeeds.
+    fn look_for_key_images<C: Chain, W: Wallet, L: Lez>(&self, z: &Zxmr<C, W, L>) -> Result<Vec<RequestId>> {
+        let program = self.config().program_id;
+        let mut closed = {
+            let look = locked(&self.s.key_image_look);
+            if look.program == program {
+                look.closed.clone()
+            } else {
+                BTreeSet::new()
+            }
+        };
+        let found = z.key_images_due(&mut closed);
+        let error = found.as_ref().err().cloned();
+        let mut look = locked(&self.s.key_image_look);
+        if let Some(e) = error.as_ref().filter(|e| look.error.as_ref() != Some(e)) {
+            eprintln!("zxmr_module: key images: {e}");
+        }
+        *look = KeyImageLook { program, closed, error };
+        found
+    }
+
+    /// Keep what registering `deposit`'s key image came to: an error stays until it succeeds.
+    fn record_key_image(&self, deposit: RequestId, error: Option<String>) {
+        let mut errors = locked(&self.s.key_image_errors);
+        let Some(message) = error else {
+            eprintln!("zxmr_module: registered the key image of deposit {deposit}");
+            errors.remove(&deposit);
+            return;
+        };
+        let now = now_ms();
+        let failures = errors.get(&deposit).map_or(1, |f| f.failures.saturating_add(1));
+        let next = now.saturating_add(crate::oracle::backoff_ms(failures).min(KEY_IMAGE_RETRY_MS));
+        eprintln!("zxmr_module: key image of deposit {deposit}: {message} (failure {failures})");
+        errors.insert(deposit, Failure { message, failures, at: now, next });
     }
 
     // -- deploys ----------------------------------------------------------------------
@@ -2073,6 +2214,14 @@ mod tests {
         configured: Mutex<Vec<Value>>,
         /// The LEZ wallet's own accounts (`lez_core`'s `list_accounts`).
         own: Mutex<Vec<String>>,
+        /// The accounts LEZ holds, by id (hex); nothing for any other.
+        on_lez: Mutex<BTreeMap<String, Value>>,
+        /// Accounts the LEZ wallet names and holds no key of.
+        keyless: Mutex<Vec<String>>,
+        /// The accounts that signed what reached `lez_core`'s send.
+        signed: Mutex<Vec<String>>,
+        /// What the wallet answers to a send.
+        refusal: Mutex<String>,
         /// What `phi_monero_wallet_backend`'s `automation_status` says; none: no backend.
         automation: Mutex<Option<wallet::Automation>>,
         /// `lez_core`'s `get_fee_state`, empty when it cannot read them.
@@ -2082,12 +2231,16 @@ mod tests {
     struct SlowLez(Arc<World>);
 
     impl Lez for SlowLez {
-        fn send(&self, _: Vec<String>, _: u64, _: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
-            Err("mock: nothing is sent".into())
+        fn send(&self, a: Vec<String>, _: u64, signs: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
+            locked(&self.0.signed).extend(a.into_iter().zip(signs).filter(|(_, s)| *s).map(|(a, _)| a));
+            Err(locked(&self.0.refusal).clone())
         }
-        fn account(&self, _: &str) -> Result<Value> {
+        fn account(&self, id: &str) -> Result<Value> {
             self.0.reads.pass();
-            Ok(Value::Null)
+            Ok(locked(&self.0.on_lez).get(id).cloned().unwrap_or(Value::Null))
+        }
+        fn holds_key(&self, id: &str) -> Result<bool> {
+            Ok(locked(&self.0.own).iter().any(|a| a == id) && !locked(&self.0.keyless).iter().any(|a| a == id))
         }
         fn native_balance(&self, _: &str) -> Result<u128> {
             Ok(1_000_000)
@@ -2175,6 +2328,10 @@ mod tests {
             att: Mutex::new(BTreeMap::new()),
             configured: Mutex::new(Vec::new()),
             own: Mutex::new([A, B, C, 0x11, 0x77].iter().map(|n| hex::encode([*n; 32])).collect()),
+            on_lez: Mutex::new(BTreeMap::new()),
+            keyless: Mutex::new(Vec::new()),
+            signed: Mutex::new(Vec::new()),
+            refusal: Mutex::new("mock: nothing is sent".to_owned()),
             automation: Mutex::new(None),
             fees: Mutex::new(String::new()),
         });
@@ -2996,6 +3153,103 @@ mod tests {
         assert_eq!(roles(&svc)["curator"], json!({ "account": who(C), "source": "chosen" }));
     }
 
+    /// An account as LEZ answers it, with `data` under the program loader.
+    fn loaded(data: &[u8]) -> Value {
+        let loader = hex::encode(monero_attestation_types::loader::PROGRAM_LOADER);
+        json!({ "nonce": "0", "actor_states": [{ "program": loader, "data": hex::encode(data) }] })
+    }
+
+    /// A program's header as the loader keeps it: the variant, the image id, the first segment, immutable.
+    fn a_header() -> Vec<u8> {
+        let mut h = vec![0u8];
+        h.extend([7; 32]);
+        h.extend([9; 32]);
+        h.push(1);
+        h
+    }
+
+    #[test]
+    fn a_role_cannot_act_as_a_program_or_as_an_account_the_wallet_has_no_key_of() {
+        let (svc, world) = setup();
+        locked(&world.on_lez).insert(who(B), loaded(&a_header()));
+        locked(&world.on_lez).insert(who(C), json!({ "nonce": "3", "actor_states": [] }));
+        locked(&world.own).push(who(0x33));
+        locked(&world.keyless).push(who(0x33));
+        // (0x11 is the bridge program of the config.)
+        for (account, why) in [(0x11, "the bridge program's address"), (B, "a program's address"), (0x33, "no key")] {
+            for role in ["oracle", "curator", "operator", "user"] {
+                let c = parsed(&svc.account_change(role.into(), who(account)))["result"].clone();
+                assert_eq!(c["ok"], false, "{role}: {c}");
+                assert!(c["refusal"].as_str().unwrap().contains(why), "{role}: {c}");
+                let chosen = parsed(&choose(&svc, role, who(account)));
+                assert!(chosen["error"].as_str().unwrap().contains(why), "{role}: {chosen}");
+                assert_eq!(roles(&svc)[role]["account"], who(A));
+            }
+        }
+        // An account of a person is one to act as, whether LEZ has it yet (C) or not (0x77).
+        for account in [C, 0x77] {
+            assert_eq!(parsed(&svc.account_change("oracle".into(), who(account)))["result"]["ok"], true);
+        }
+    }
+
+    #[test]
+    fn the_accounts_a_role_cannot_act_as_are_said_with_why() {
+        let (svc, world) = setup();
+        locked(&world.on_lez).insert(who(B), loaded(&a_header()));
+        let asked = json!([who(0x11), who(B), who(C)]).to_string();
+        let said = parsed(&svc.unusable_accounts(asked))["result"].clone();
+        assert!(said[who(0x11)].as_str().unwrap().contains("the bridge program's address"), "{said}");
+        assert!(said[who(B)].as_str().unwrap().contains("a program's address"), "{said}");
+        assert!(said.get(who(C)).is_none(), "{said}");
+    }
+
+    #[test]
+    fn a_send_the_wallet_cannot_sign_is_stopped_before_it_and_says_which_account() {
+        let (svc, world) = setup();
+        let lez = svc.lez_for(None, &Progress::none());
+        let send = |signer: &str| {
+            lez.send(vec![who(0x11), signer.to_owned()], 0, vec![false, true], vec![], vec![who(0x11), who(0x11)])
+                .unwrap_err()
+        };
+        // One it can sign reaches the wallet; an account that only takes part (0x11) needs no key.
+        locked(&world.keyless).push(who(0x11));
+        assert_eq!(send(&who(A)), "mock: nothing is sent");
+        assert_eq!(*locked(&world.signed), [who(A)]);
+        // A role left on an account the wallet does not hold the key of.
+        locked(&world.keyless).push(who(B));
+        let said = send(&who(B));
+        assert!(said.starts_with("Nothing was sent as ") && said.contains(&crate::account_short(&who(B))), "{said}");
+        assert!(said.contains("no key"), "{said}");
+        assert!(lez.transfer(&who(B), &who(A), 1).unwrap_err().contains("no key"));
+        // Nor one that is a program now, whoever holds its key.
+        locked(&world.on_lez).insert(who(C), loaded(&a_header()));
+        assert!(send(&who(C)).contains("a program's address"), "{}", send(&who(C)));
+        // With no wallet open no account has a key: that is what is said.
+        locked(&world.own).clear();
+        assert!(send(&who(A)).contains("unlock your LEZ wallet"), "{}", send(&who(A)));
+        assert_eq!(*locked(&world.signed), [who(A)], "nothing else reached the wallet");
+    }
+
+    #[test]
+    fn a_lez_core_that_cannot_sign_is_named_and_the_account_is_not_blamed() {
+        let (svc, world) = setup();
+        let lez = svc.lez_for(None, &Progress::none());
+        let send = || lez.send(vec![who(A)], 0, vec![true], vec![], vec![who(0x11)]).unwrap_err();
+        let refused = "Refused by LEZ, nothing was sent: send_generic_public_transaction: wallet FFI error ";
+        // The wallet has the key and still finds no signer: #46's `lez_core`.
+        *locked(&world.refusal) = format!("{refused}99");
+        let said = send();
+        // 99 is the wallet's general error: it stays, and the cause is said as likely.
+        assert!(said.starts_with(&format!("{refused}99. ")) && said.contains("likely"), "{said}");
+        assert!(said.contains("lez_core") && said.contains("0.8.1"), "{said}");
+        assert!(!said.contains("Choose another account"), "{said}");
+        // Any other refusal is passed on as it is.
+        for other in ["26", "21", "990"] {
+            *locked(&world.refusal) = format!("{refused}{other}");
+            assert_eq!(send(), format!("{refused}{other}"));
+        }
+    }
+
     #[test]
     fn a_label_of_an_account_the_role_no_longer_acts_as_is_not_said() {
         let (svc, _world) = setup();
@@ -3347,6 +3601,66 @@ mod tests {
         let cost = Some(Cost { fee: 21_000_000, at_most: true });
         let text = crate::oracle::AutoPosted::new(14, 1_000, cost, 1_000 + 12 * 60_000).text;
         assert_eq!(text, "Posted 14 times since your node started, last 12 min ago. Fees: at most 0.021 LGO.");
+    }
+
+    /// A key image the node could not register is said in `wallet_automation`, tried again within a
+    /// minute however often it failed, and forgotten once it is registered or the node has no access.
+    #[test]
+    fn a_key_image_the_node_cannot_register_is_said_and_tried_again_within_a_minute() {
+        let (svc, world) = setup();
+        *locked(&world.automation) = Some(wallet::Automation {
+            grants: vec![wallet::Grant {
+                wallet: "reserve".into(),
+                module: THIS_MODULE.into(),
+                scope: "duties".into(),
+                granted_at: 1,
+                expires_at: None,
+                hot: true,
+                open: true,
+            }],
+            expired: vec![],
+        });
+        let said = || parsed(&svc.wallet_automation())["result"]["keyImageErrors"].clone();
+        assert_eq!(said(), json!([]));
+        for _ in 0..8 {
+            svc.record_key_image(8, Some("refresh the wallet".into()));
+        }
+        assert_eq!(said(), json!([{ "deposit": 8, "error": "refresh the wallet", "failures": 8 }]));
+        let held = locked(&svc.s.key_image_errors)[&8].clone();
+        assert!(held.next > held.at && held.next <= held.at + 60_000, "{held:?}");
+        svc.record_key_image(8, None);
+        assert_eq!(said(), json!([]));
+
+        // Without the owner's access the node registers nothing, and has nothing to say.
+        svc.record_key_image(8, Some("refresh the wallet".into()));
+        *locked(&world.automation) = Some(wallet::Automation { grants: vec![], expired: vec![] });
+        svc.key_image_tick();
+        assert!(!svc.busy());
+        assert_eq!(said(), json!([]));
+    }
+
+    /// When the look itself fails (LEZ is busy), that is said: nobody waits for a node that cannot see what is due.
+    #[test]
+    fn a_failed_look_for_key_images_is_said_until_one_succeeds() {
+        let (svc, world) = setup();
+        let grant = |open| wallet::Grant {
+            wallet: "reserve".into(),
+            module: THIS_MODULE.into(),
+            scope: "duties".into(),
+            granted_at: 1,
+            expires_at: None,
+            hot: true,
+            open,
+        };
+        *locked(&world.automation) = Some(wallet::Automation { grants: vec![grant(true)], expired: vec![] });
+        let said = || parsed(&svc.wallet_automation())["result"]["keyImagesError"].clone();
+        assert_eq!(said(), Value::Null);
+        svc.key_image_tick();
+        assert!(said().is_string(), "no program to read: {}", said());
+        // The wallet is closed: the node does not look, and the page says what is missing.
+        *locked(&world.automation) = Some(wallet::Automation { grants: vec![grant(false)], expired: vec![] });
+        svc.key_image_tick();
+        assert_eq!(said(), Value::Null);
     }
 
     /// `wallet_automation` with the clock passed in: each grant with its end in words, the ended grants of this

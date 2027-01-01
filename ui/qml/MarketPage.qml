@@ -49,6 +49,10 @@ Page {
         if (vault === null) return qsTr("Choose an operator first.")
         if (amountPico === "" || amountPico === "0") return qsTr("Enter an amount of XMR to mint.")
         if (market && Z.num(amountPico) < Z.num(market.params.min_amount)) return qsTr("The smallest deposit is %1.").arg(Z.xmrAmount(market.params.min_amount))
+        const free = Z.vaultCapacity(vault, market)
+        if (Z.num(amountPico) > free)
+            return free < Z.num(market.params.min_amount) ? qsTr("This vault has no capacity left. Choose another operator.")
+                 : qsTr("This vault can take %1 more at most. Enter less, or choose another operator.").arg(Z.xmrAmount(Math.floor(free / 1e8) * 1e8)) // down to the four decimals shown, so that it fits
         if (quote === null) return qsTr("This collateral has no price yet, so no deposit can be quoted or taken.")
         return ""
     }

@@ -1419,13 +1419,52 @@ of [logos-execution-zone-wallet-ui](https://github.com/logos-blockchain/logos-ex
 
 * **What we added.** `lez.accounts.select`, drafted in
   [LIP 601](https://github.com/logos-co/logos-lips/pull/601): the person
-  chooses in the LEZ App which account zXMR acts as.
+  chooses in the LEZ App which account zXMR acts as. The LEZ App's account
+  lists can also be searched and sorted, with named accounts first.
 * **Without it.** Very little changes. zXMR shows its own list of the
   wallet's accounts instead. The button that opens the LEZ App looks for
   `phi_lez_wallet_ui`, so it would need the official name.
 * **Upstream.** We have not opened an issue yet.
 * **We can drop it when** the official LEZ App answers `lez.accounts.select`,
   or sooner if we accept zXMR's own list.
+
+### LEZ core: `lez_core` (our own build, not a fork)
+
+[Logos's code](https://github.com/logos-blockchain/logos-execution-zone-module)
+without changes, built from
+[`5abb440`](https://github.com/logos-blockchain/logos-execution-zone-module/commit/5abb440364b73549b4c1787f6a3affd9f654f629),
+a commit on its main branch. [Our catalogue](https://github.com/marclawclaw/logos-modules)
+publishes it. It keeps the official name and version, 0.8.1.
+
+* **What it adds.** The fix in
+  [PR 90](https://github.com/logos-blockchain/logos-execution-zone-module/pull/90),
+  "let every account mention authorize". Logos's catalogue also has a
+  `lez_core` 0.8.1, but built from the
+  [`release/0.8.1`](https://github.com/logos-blockchain/logos-execution-zone-module/tree/release/0.8.1)
+  branch, which does not have the fix.
+* **Without it.** zXMR cannot call its programs, so nobody can mint, redeem,
+  open a vault or post a price. No account in the call counts as signing, so
+  the wallet finds no signer to pay the fee and refuses with
+  `wallet FFI error 99`. Plain LEZ transfers and program uploads do not use
+  the broken code.
+* **Where we use it.** In the local devnet, CI and the dev build
+  (`nix run ./ui`). The nightly cannot include it, because Basecamp's installer
+  accepts `lez_core` only from Logos. **A nightly install therefore gets
+  Logos's 0.8.1 and has this problem.** Both builds say 0.8.1, so the version
+  number does not show which one is installed.
+  [Issue 46](https://github.com/marclawclaw/zxmr/issues/46) tracks this and
+  describes replacing the module by hand until then.
+* **Upstream.** The fix is on Logos's main branch, now at version 0.8.2. On
+  1 January 2027, the newest `lez_core` in Logos's catalogue was still the
+  0.8.1 without it.
+* **We can drop it when** Logos releases 0.8.2 in its catalogue. We plan to
+  move to it then. It is built on a later, untagged LEZ commit than the v0.4.1
+  that zXMR targets, and we have not tested it yet.
+
+Our build does not change how `lez_core` handles one call at a time: reads wait
+while a send runs.
+[Issue 96](https://github.com/logos-blockchain/logos-execution-zone-module/issues/96)
+asks Logos to change that.
 
 ### What the forks cost
 
@@ -1461,7 +1500,8 @@ asks for a way to admit other wallets.
   atomic swap demo between LEZ and XMR.
 * marclawclaw's module catalogue,
   [`marclawclaw/logos-modules`](https://github.com/marclawclaw/logos-modules)
-  (`marclawclaw-modules`), has the wallet fork and `lez_core` 0.8.1.
+  (`marclawclaw-modules`), has the wallet fork and
+  [our build of `lez_core` 0.8.1](#lez-core-lez_core-our-own-build-not-a-fork).
 
 **Other uses of the attestation.** The light client is not tied to zXMR:
 [docs/xmr-sale.md](docs/xmr-sale.md) sells a LEZ token for XMR directly

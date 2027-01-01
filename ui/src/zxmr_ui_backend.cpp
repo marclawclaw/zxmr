@@ -42,6 +42,14 @@ constexpr int kReadingSettleMs = 400;
 // lez_core's sync and accounts are quick reads; a busy wallet is not waited on for long.
 constexpr int kLezProbeMs = 3000;
 constexpr int kLezWatchMs = 3000;
+// How long after lez_core did not answer the account selection it is asked again.
+constexpr int kSelectRetryMs = 4000;
+// How often a payment's depth is read while its proof waits for it, and how long one read may take: it
+// asks the Monero node and LEZ.
+constexpr int kDepthEveryMs = 10000;
+constexpr int kDepthCallMs = 60000;
+// zxmr_module reads each of the wallet's accounts from LEZ to say which cannot sign.
+constexpr int kUnusableMs = 10000;
 
 QJsonObject parse(const QString &v) { return QJsonDocument::fromJson(v.toUtf8()).object(); }
 
@@ -111,7 +119,7 @@ void ZxmrUiBackend::fetchResult(const QString &handle)
 
 // ── Paying a deposit ─────────────────────────────────────────────────────
 
-bool ZxmrUiBackend::readOrder(const QString &orderJson)
+bool ZxmrUiBackend::readOrder(const QString &orderJson, Order *out) const
 {
     const QJsonObject o = parse(orderJson);
     Order order;
@@ -120,10 +128,12 @@ bool ZxmrUiBackend::readOrder(const QString &orderJson)
     order.amount = o.value(QStringLiteral("amount")).toString();
     order.network = o.value(QStringLiteral("network")).toString();
     order.wallet = o.value(QStringLiteral("wallet")).toString();
+    order.program = o.value(QStringLiteral("program")).toString();
+    order.confirmations = o.value(QStringLiteral("confirmations")).toInt();
     if (o.value(QStringLiteral("deposit")).toDouble(-1) < 0 || order.reserve.isEmpty() || order.network.isEmpty()
         || zxmrpay::xmrOf(order.amount).isEmpty())
         return false;
-    m_order = order;
+    *out = order;
     return true;
 }
 
@@ -134,7 +144,6 @@ bool ZxmrUiBackend::busy() const
 
 void ZxmrUiBackend::publish(const QString &step, const QString &state, const QString &error, const QString &note)
 {
-    m_step = step;
     m_state = state;
     setPayJson(compact(QJsonObject{
         {QStringLiteral("deposit"), static_cast<double>(m_order.deposit)},
@@ -145,7 +154,6 @@ void ZxmrUiBackend::publish(const QString &step, const QString &state, const QSt
         {QStringLiteral("txid"), m_txid},
         {QStringLiteral("error"), error},
         {QStringLiteral("note"), note},
-        {QStringLiteral("keyHeld"), !m_txKey.isEmpty()},
     }));
 }
 
@@ -156,14 +164,13 @@ void ZxmrUiBackend::payDeposit(QString orderJson)
         publish(QStringLiteral("unlock"), QStringLiteral("failed"), QStringLiteral("a redemption is being paid from the wallet"));
         return;
     }
-    if (!readOrder(orderJson)) {
+    if (!readOrder(orderJson, &m_order)) {
         publish(QStringLiteral("unlock"), QStringLiteral("failed"), QStringLiteral("bad order"));
         return;
     }
     ++m_flow;
     m_requestId.clear();
     m_txid.clear();
-    m_txKey.clear();
     unlockThenPrepare();
 }
 
@@ -275,13 +282,12 @@ void ZxmrUiBackend::proveTxid(QString orderJson, QString txid)
 {
     if (busy()) return;
     const QString t = zxmrpay::txidOf(txid);
-    if (!readOrder(orderJson) || t.isEmpty()) {
+    if (!readOrder(orderJson, &m_order) || t.isEmpty()) {
         publish(QStringLiteral("txkey"), QStringLiteral("failed"), QStringLiteral("bad order or transaction id"));
         return;
     }
     ++m_flow;
     m_requestId.clear();
-    m_txKey.clear();
     m_txid = t;
     askKey();
 }
@@ -308,38 +314,142 @@ void ZxmrUiBackend::askKey()
                     ok ? QStringLiteral("the wallet's answer is not this transaction's key") : error);
             return;
         }
-        m_txKey = key;
-        proveNow();
+        // The wallet's part is over: the proof goes on by itself, and another payment can be made.
+        startProof(m_order, m_txid, key);
+        m_state.clear();
+        dismissPay();
     });
 }
 
-void ZxmrUiBackend::prove()
+// ── Proving a deposit's payment ──────────────────────────────────────────
+
+void ZxmrUiBackend::startProof(const Order &order, const QString &txid, const QString &key)
 {
-    if (busy() || m_txid.isEmpty() || m_txKey.isEmpty()) return;
-    proveNow();
+    // One is being sent: a second would be refused, and hide that the first landed.
+    if (isProving(order.deposit)) return;
+    const Proof proof{order, txid, key, ++m_proofFlow};
+    m_proofs[order.deposit] = proof;
+    awaitDepth(proof);
 }
 
-void ZxmrUiBackend::proveNow()
+bool ZxmrUiBackend::isProving(qulonglong deposit) const
 {
-    publish(QStringLiteral("prove"), QStringLiteral("working"));
-    const quint64 flow = m_flow;
+    const QJsonObject shown = m_proofsShown.value(QString::number(deposit)).toObject();
+    return shown.value(QStringLiteral("step")).toString() == QStringLiteral("prove")
+        && shown.value(QStringLiteral("state")).toString() == QStringLiteral("working");
+}
+
+void ZxmrUiBackend::forgetProof(qulonglong deposit)
+{
+    if (isProving(deposit)) return;
+    m_proofs.erase(deposit);
+    m_proofsShown.remove(QString::number(deposit));
+    setProofsJson(compact(m_proofsShown));
+}
+
+void ZxmrUiBackend::keepProofs(QString program)
+{
+    // Another bridge gives the same numbers to other deposits: nothing of the last one's may be shown or sent there.
+    for (const QString &deposit : m_proofsShown.keys())
+        if (m_proofsShown.value(deposit).toObject().value(QStringLiteral("program")).toString() != program) {
+            m_proofs.erase(deposit.toULongLong());
+            m_proofsShown.remove(deposit);
+        }
+    setProofsJson(compact(m_proofsShown));
+}
+
+bool ZxmrUiBackend::isProof(qulonglong deposit, quint64 flow) const
+{
+    const auto it = m_proofs.find(deposit);
+    return it != m_proofs.end() && it->second.flow == flow;
+}
+
+void ZxmrUiBackend::publishProof(const Proof &proof, const QString &step, const QString &state, const QString &error,
+                                 const QString &note, int confirmations)
+{
+    m_proofsShown.insert(QString::number(proof.order.deposit), QJsonObject{
+        {QStringLiteral("deposit"), static_cast<double>(proof.order.deposit)},
+        {QStringLiteral("program"), proof.order.program},
+        {QStringLiteral("step"), step},
+        {QStringLiteral("state"), state},
+        {QStringLiteral("wallet"), proof.order.wallet},
+        {QStringLiteral("txid"), proof.txid},
+        {QStringLiteral("confirmations"), confirmations},
+        {QStringLiteral("needed"), proof.order.confirmations},
+        {QStringLiteral("error"), error},
+        {QStringLiteral("note"), note},
+    });
+    setProofsJson(compact(m_proofsShown));
+}
+
+// A proof sent before the attestation has the payment deep enough is refused, so its depth is read until it is.
+void ZxmrUiBackend::awaitDepth(const Proof &proof)
+{
+    const QString key = QString::number(proof.order.deposit);
+    // What the last read said stays until this one answers.
+    if (m_proofsShown.value(key).toObject().value(QStringLiteral("step")).toString() != QStringLiteral("confirm")
+        || m_proofsShown.value(key).toObject().value(QStringLiteral("txid")).toString() != proof.txid)
+        publishProof(proof, QStringLiteral("confirm"), QStringLiteral("working"));
+    modules().monero_attestation_module.evidenceAsyncResult(proof.txid,
+        [this, proof](logos::AsyncResult<QString> r) {
+            const auto depth = zxmrpay::depthOf(r.ok(), zxmrvault::decodeReply(r.value), proof.order.confirmations);
+            QTimer::singleShot(0, this, [this, proof, depth] {
+                if (!isProof(proof.order.deposit, proof.flow)) return;
+                if (depth.ready) {
+                    proveNow(proof);
+                    return;
+                }
+                // A read that failed says nothing new of the depth.
+                const int known = m_proofsShown.value(QString::number(proof.order.deposit)).toObject().value(QStringLiteral("confirmations")).toInt(-1);
+                publishProof(proof, QStringLiteral("confirm"), QStringLiteral("working"), QString(), depth.why,
+                             depth.why.isEmpty() ? depth.confirmations : known);
+                QTimer::singleShot(kDepthEveryMs, this, [this, proof] {
+                    if (isProof(proof.order.deposit, proof.flow)) awaitDepth(proof);
+                });
+            });
+        },
+        Timeout(kDepthCallMs));
+}
+
+void ZxmrUiBackend::prove(qulonglong deposit)
+{
+    const auto it = m_proofs.find(deposit);
+    if (it == m_proofs.end()) return;
+    if (m_proofsShown.value(QString::number(deposit)).toObject().value(QStringLiteral("state")).toString() == QStringLiteral("working")) return;
+    const Proof again = it->second;
+    startProof(again.order, again.txid, again.key);
+}
+
+void ZxmrUiBackend::proveWithKey(QString orderJson, QString txid, QString txKey)
+{
+    Order order;
+    const QString t = zxmrpay::txidOf(txid), k = txKey.trimmed();
+    if (!readOrder(orderJson, &order) || t.isEmpty() || !zxmrpay::isTxKey(k)) return;
+    startProof(order, t, k);
+}
+
+void ZxmrUiBackend::proveNow(const Proof &proof)
+{
+    publishProof(proof, QStringLiteral("prove"), QStringLiteral("working"));
     // prove_deposit is a job: it builds the evidence and waits for the transaction's block in the
     // background, and this follows it (followJob), saying in `note` what it is doing.
     followJob(
-        [this, deposit = m_order.deposit, txid = m_txid, reserve = m_order.reserve, key = m_txKey](JobReply reply) {
-            modules().zxmr_module.prove_depositAsyncResult(deposit, txid, reserve, key, QString(),
+        [this, proof](JobReply reply) {
+            modules().zxmr_module.prove_depositAsyncResult(proof.order.deposit, proof.txid, proof.order.reserve, proof.key, QString(),
                 [reply](logos::AsyncResult<QString> r) { reply(r.ok(), zxmrvault::decodeReply(r.value)); },
                 Timeout(zxmrjob::kStartMs));
         },
-        [this, flow] { return flow == m_flow; },
-        [this](const QString &note) { publish(QStringLiteral("prove"), QStringLiteral("working"), QString(), note); },
-        [this](bool answered, const QJsonObject &r) {
+        [this, proof] { return isProof(proof.order.deposit, proof.flow); },
+        [this, proof](const QString &note) { publishProof(proof, QStringLiteral("prove"), QStringLiteral("working"), QString(), note); },
+        [this, proof](bool answered, const QJsonObject &r) {
             if (!answered)
-                publish(QStringLiteral("prove"), QStringLiteral("failed"), QStringLiteral("zxmr_module did not answer"));
+                publishProof(proof, QStringLiteral("prove"), QStringLiteral("failed"), QStringLiteral("zxmr_module did not answer"));
             else if (!r.value(QStringLiteral("ok")).toBool())
-                publish(QStringLiteral("prove"), QStringLiteral("failed"), errorOf(r, QStringLiteral("not proven")));
-            else
-                publish(QStringLiteral("done"), QStringLiteral("ok"), QString(), r.value(QStringLiteral("sent")).toString());
+                publishProof(proof, QStringLiteral("prove"), QStringLiteral("failed"), errorOf(r, QStringLiteral("not proven")));
+            else {
+                publishProof(proof, QStringLiteral("done"), QStringLiteral("ok"), QString(), r.value(QStringLiteral("sent")).toString());
+                m_proofs.erase(proof.order.deposit);
+            }
         });
 }
 
@@ -349,8 +459,6 @@ void ZxmrUiBackend::dismissPay()
     ++m_flow;
     m_requestId.clear();
     m_txid.clear();
-    m_txKey.clear();
-    m_step.clear();
     m_state.clear();
     setPayJson(QString());
 }
@@ -705,13 +813,19 @@ void ZxmrUiBackend::checkNamed(quint64 seq, const QString &role, const QString &
         Timeout(kLezProbeMs));
 }
 
-// A read that failed and can be made again: published as it is, with the read kept for `retryAccountSelect`.
+// A read that failed and can be made again: published as it is, with the read kept for `retryAccountSelect`. One
+// lez_core did not answer (it answers nothing while it sends a transaction) is made again by itself.
 void ZxmrUiBackend::publishFailed(const QJsonObject &failed, std::function<void()> retry)
 {
     m_selectFailed = failed;
     m_selectRetry = std::move(retry);
     m_selectRetrying = false;
     setAccountSelectJson(compact(failed));
+    if (failed.value(QStringLiteral("kind")).toString() != QLatin1String("timeout")) return;
+    QTimer::singleShot(kSelectRetryMs, this, [this, failure = ++m_selectFailures, seq = m_selectSeq] {
+        // Not when the person checked again meanwhile, selected another or cancelled.
+        if (failure == m_selectFailures && seq == m_selectSeq) retryAccountSelect();
+    });
 }
 
 // "Check again" on a read that failed: only that read is made again, in place. The failed state stays as it is,
@@ -749,7 +863,7 @@ void ZxmrUiBackend::listAccounts(quint64 seq, const QString &role, const QString
                     setAccountSelectJson(compact(out));
                 }
             };
-            if (reply.ok()) nameAccounts(reply.value, publish);
+            if (reply.ok()) markUnusable(reply.value, [this, publish](QVariantList rows) { nameAccounts(rows, publish); });
             else publish({});
         },
         Timeout(kLezProbeMs));
@@ -789,6 +903,24 @@ void ZxmrUiBackend::nameAccounts(QVariantList rows, std::function<void(QVariantL
             },
             Timeout(kLezProbeMs));
     }
+}
+
+// The accounts that cannot sign (a program's, or one the wallet has no key for) are said by zxmr_module, in the
+// row's `unusable`. Without its answer in time the accounts are listed as they are: account_change refuses them too.
+void ZxmrUiBackend::markUnusable(QVariantList rows, std::function<void(QVariantList)> done)
+{
+    const QStringList ids = zxmrselect::publicIds(rows);
+    if (ids.isEmpty()) {
+        done(rows);
+        return;
+    }
+    modules().zxmr_module.unusable_accountsAsyncResult(
+        QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(ids)).toJson(QJsonDocument::Compact)),
+        [rows, done](logos::AsyncResult<QString> reply) {
+            const QJsonObject answer = reply.ok() ? zxmrvault::decodeReply(reply.value) : QJsonObject();
+            done(zxmrselect::withUnusable(rows, answer.value(QStringLiteral("result")).toObject()));
+        },
+        Timeout(kUnusableMs));
 }
 
 void ZxmrUiBackend::pickAccount(QString ref)
@@ -1141,17 +1273,14 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
     auto done = [this, callId, name](logos::AsyncResult<QString> reply) {
         QString payload = reply.value;
         if (!reply.ok())
-            payload = zxmrrelay::refusal(QStringLiteral("%1 did not answer (%2%3)")
-                                             .arg(name, QString::fromStdString(reply.error.code),
-                                                  reply.error.message.empty()
-                                                      ? QString()
-                                                      : QStringLiteral(": ") + QString::fromStdString(reply.error.message)));
+            payload = zxmrrelay::refusal(zxmrread::noAnswer(name, QString::fromStdString(reply.error.code),
+                                                            QString::fromStdString(reply.error.message)));
         else if (payload.isEmpty())
             payload = zxmrrelay::refusal(QStringLiteral("%1 gave no answer").arg(name));
         answerLater(callId, payload);
     };
     const Timeout timeout(timeoutMs > 0 ? timeoutMs : kRelayUnboundedMs);
-    m_reads.begin(callId, module, method, now());
+    m_reads.begin(callId, zxmrread::Read{module, method, argsJson}, now());
     publishReading();
     if (m_reads.reading() && !(m_tick && m_tick->isActive())) {
         if (!m_tick) {
@@ -1299,8 +1428,12 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
             return l.get_balanceAsyncResult(
                 text(0), a.at(1).toBool(),
                 [this, callId, name](logos::AsyncResult<QString> reply) {
+                    if (!reply.ok()) {
+                        answerLater(callId, zxmrrelay::refusal(zxmrread::noAnswer(name, QString::fromStdString(reply.error.code), QString())));
+                        return;
+                    }
                     // An empty answer is what lez_core gives for a failed read.
-                    if (!reply.ok() || reply.value.trimmed().isEmpty()) {
+                    if (reply.value.trimmed().isEmpty()) {
                         answerLater(callId, zxmrrelay::refusal(QStringLiteral("%1 gave no balance").arg(name)));
                         return;
                     }
@@ -1335,11 +1468,30 @@ void ZxmrUiBackend::publishReading(bool settled)
         return;
     }
     ++m_readingSeq;
+    if (settled) {
+        if (const auto ms = m_reads.settled()) readAgainIn(*ms);
+        else if (m_retry) m_retry->stop();
+    }
     const QString json = compact(m_reads.status(now()));
     if (json == m_reading) return;
     m_reading = json;
     setReadingJson(json);
     if (!m_reads.reading() && m_tick) m_tick->stop();
+}
+
+void ZxmrUiBackend::readAgainIn(int ms)
+{
+    if (!m_retry) {
+        m_retry = new QTimer(this);
+        m_retry->setSingleShot(true);
+        connect(m_retry, &QTimer::timeout, this, [this] {
+            // Something is being read: this is set again once that has settled.
+            if (m_reads.reading()) return;
+            emit readAgain(m_reads.readingAgain());
+        });
+    }
+    // Other reads settle meanwhile (the balances, every 15 s): they do not put it off.
+    if (!m_retry->isActive()) m_retry->start(ms);
 }
 
 void ZxmrUiBackend::tickReading()

@@ -85,7 +85,8 @@ account a page shows is the account its action signs.
   `lez.accounts.select`, `{ schema: "lez.accounts.v1", chain: "lez:<network>", kinds:
   ["public"], count: "one" }`, and answers it from `lez_core`'s accounts (reads only), as
   `{ accounts: [{ ref (CAIP-10: lez:<network>:<base58 id>), kind, label }] }`, which the view
-  lists. When a wallet answers that intent, the request goes to it as it is. The intent is not
+  lists. An account that cannot sign (a program's, such as the bridge's own, or one the wallet has no
+  key for) is listed last, greyed out with why (`zxmr_module`'s `unusable_accounts`). When a wallet answers that intent, the request goes to it as it is. The intent is not
   declared in `metadata.json` because nothing asks it yet.
 * **Changing an account** is checked by the module before it happens (`account_change`), and
   a refusal is said, with why: a relayer account that has a stake, headers in their challenge
@@ -197,10 +198,10 @@ every read are unchanged.
   again, up to 5 in a row; the sixth ends the job in words that say it may have gone through and
   to check before trying again. Nothing is called back once the view closed. Every job call the
   QML makes (`submitJson`, `createNextToken`, `feedCreate`, `feedPost`, `pushFalseHeader`, `finalizeHeaders`,
-  `proveDeposit`, Activities' key image, Deploy's `initialize` of zxmr) goes through it.
+  Activities' key image, Deploy's `initialize` of zxmr) goes through it.
 - **Backend**: `prove_deposit` and `register_vault`, which the backend makes itself, follow the
   job the same way (`ZxmrUiBackend::followJob`; the decisions are `src/job_logic.*`, tested in
-  `tests/backend/job_logic_test.cpp`). While the job runs its sentence is the `note` of `payJson`
+  `tests/backend/job_logic_test.cpp`). While the job runs its sentence is the `note` of `proofsJson`
   and `vaultJson`, which Deposit and Open a vault show as one line; when it ends the flow gets the
   `{ ok, result | error }` the blocking call gave.
 - **Fixtures**: a call that `fixture.calls.jobs` does not list answers as before (the fixture's
@@ -235,8 +236,8 @@ app has a backend module, `zxmr_ui_backend` (`"backend": "module"`,
   `zxmr_module.prove_deposit`: the key is never a PROP, so the view never
   sees it.
 
-The view reads the backend's state as JSON PROPs (`payJson`, `addressJson`,
-`manageJson`) through `ZxmrClient` (`pay`, `chosenAddress`, `walletApp`).
+The view reads the backend's state as JSON PROPs (`payJson`, `proofsJson`, `addressJson`,
+`manageJson`) through `ZxmrClient` (`pay`, `depositProofs`, `chosenAddress`, `walletApp`).
 
 The sixth intent in `uses` is not the wallet's: `basecamp.apps.launch`, which the shell itself
 provides (no chooser, no consent: it is navigation), brings an app forward by its name. zXMR raises
@@ -247,13 +248,15 @@ LEZ wallet: see the setup block below. It exists in Basecamp since its `basecamp
 **Saying what is read.** While `ZxmrClient.loading` (and any read of the LEZ, attestation or Monero
 node modules), the backend sees every call the view relays, and `readingJson` says what is going
 (`src/read_logic.*`; `ZxmrClient.reading`, `readingText`): "Reading the bridge program on LEZ…",
-"Reading markets (3 of 7)…" (reads of one kind are counted together), "Waiting for LEZ to answer
-(12 s)" once a read takes 8 s, "LEZ wallet syncing: block X of Y" while `lez_core`'s
+"Reading markets (3 of 7)…" (reads of one kind are counted together), "Waiting for the attestation
+module to answer (12 s)" once a read takes 8 s, "LEZ wallet syncing: block X of Y" while `lez_core`'s
 `get_last_synced_block` is behind its `get_current_block_height` (asked at most every 3 s while a
-read has taken 2 s), and after a failure what was not read and why ("LEZ did not answer: the bridge
-program on LEZ was not read (waited 60 s)", "Could not read your account: …"; a state to set up is
-not a failure). The words are C++'s; `ReadingLine.qml` is the one place that lays them out: a strip
-above every page once a bridge is set up (Main.qml), and under the setup block's buttons.
+read has taken 2 s), and after a failure what was not read and why ("Could not read
+the attestation's settings: the attestation module did not answer in 14 s (it may be waiting on LEZ).
+Trying again.", "Could not read your account: …"; a state to set up is not a failure). A read that
+got no answer, or whose module got none from another, is asked again without a click: the backend says
+when (`readAgain`, after 5 s, 10 s and so on up to every minute) and the view reads again what is not
+read. Its sentence stands until it is answered.
 
 | Intent | Raised from | Params | Its answer, used for |
 |---|---|---|---|
@@ -376,8 +379,8 @@ Activities says that the access has ended where it says whether the node may sig
 relay's allow-list: `wallet_automation` carries it.
 
 **Operate's reserve wallet** shows `zxmr_module.wallet_automation()` in words,
-with no badge: "Your node does the reserve's duties on <wallet>, without your
-password", then a two-sentence hot-wallet note (it can sign with the wallet's
+with no badge: "Your node registers key images with <wallet>, without your
+password", then that the operator account pays the LEZ fee and redemptions stay with the person, then a two-sentence hot-wallet note (it can sign with the wallet's
 keys, so its funds are at risk: keep only what the reserve needs), with the
 grant's scope and whether the wallet is open (it acts only then); or "Not
 automated: duties need you", with what that means for the key image and
@@ -616,10 +619,10 @@ instruction it names.
 | Use · Markets | every market | `state`, `records` (markets, vaults); `monero_attestation_module.attestation("")` for the header status | relaying column |
 | Use · Markets | a market: whether it reads the verified attestation, choose an operator, mint | `records`, `verification` (its market check, under the title); `collateral` (your balance of the vault's collateral, beside the bond); `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
 | Use · zXMR Balances | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
-| Use · Mint | the list, and a deposit's tracker: Pay from my Monero wallet (its confirmation covers the proof that follows, and says its fee) and its steps, or a payment from another wallet; proving the payment, again or by hand, and taking the late operator's collateral ask first | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`, then `prove_deposit` with the key); `prove_deposit` (txid, tx key, no password) for another wallet; `submit` `claim_deposit_default` once the operator is late | — |
+| Use · Mint | the list, and a deposit's tracker: Pay from my Monero wallet (its confirmation covers the proof that follows, and says its fee) and its steps, or a payment from another wallet; proving the payment, again or by hand, and taking the late operator's collateral ask first | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`), then its proof, one a deposit in `proofsJson`: `evidence` every 10 s until LEZ has the market's confirmations, then `prove_deposit` with the key; another wallet's payment (txid, tx key) takes the same path through `proveWithKey`. The keys are held in memory only: after a restart, the transaction id and "Ask my Monero wallet for its key" start the proof again; `submit` `claim_deposit_default` once the operator is late | — |
 | Use · Redeem | burn for XMR, redeem from a liquidated vault, settle a vault whose operator announced its settlement, take a late operator's collateral; each asks first, with its fee | `records`, `use_view` (`liquidations`, `settlements`), `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
 | Operate · Dashboard | your vaults and where each one's approval stands (Withdraw and close while it waits), Open a vault (the markets' minimums, form, reserve wallet, confirmation, steps), and whether its reserve wallet is automated | `records` (vaults, markets: approvals and pending changes), `operate_view` (the approval's words, the minimums, what may be registered), `collateral` (your balance of each collateral), `wallet_automation`, `reserve_message`; the backend: `listReserveWallets`, `unlockReserve`, `openVault` (`monero.wallet.unlock`, `register_vault`); `monero.accounts.manage` (Grant / Revoke) |
-| Operate · Activities | what is due and its deadline; what happened | `records` (deposits, redemptions, handovers); `register_deposit_key_image(deposit, "")` (greyed out without an open grant); a redemption: the backend's payout flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`), then `evidence` until the payment is deep enough and `justify_spend` (below); justifying a reported spend needs the operator node | the node's log |
+| Operate · Activities | what is due and its deadline; what happened | `records` (deposits, redemptions, handovers); a deposit's key image, which the node registers by itself under an open grant (the row says so; its button, `register_deposit_key_image(deposit, "")`, comes back with the reason when `wallet_automation()` has the deposit in `keyImageErrors` or a `keyImagesError`, and is greyed out without an open grant); a redemption: the backend's payout flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`), then `evidence` until the payment is deep enough and `justify_spend` (below); justifying a reported spend needs the operator node | the node's log |
 | Operate · Parameters | the vault's settings and exits: Leave, **Announce settlement** (for good; says it cannot be taken back), **Settle the vault** (greyed until a price observed 30 blocks' time after the announcement can exist), what happens next and when, and for a liquidated vault when payouts start, "do not move or spend the reserve until reports end" and Finish the vault | `records`, `operate_view` (`vaults[id].exit`, `liquidated[id]`); `submit` `set_deposit_terms`, `set_accepting_deposits`, `leave`, `announce_settlement`, `settle_exit`, `sweep_liquidated`, `close_vault` | requested cap (the program keeps none) |
 | Operate · Balances | collateral, fees, the reserve | `records`, `collateral`; `submit` `add_collateral`, `withdraw_collateral`; the backend's `readReserveBalance` (`balances(0)` of the open wallet) | fees withdrawable (none: the program pays them at the mint), node log, gas, duty key |
 | Curate · Dashboard | the market at a glance (health in plain rows, only a row that needs a look is coloured; how Monero's blocks are checked in words, the ids under Technical details); **Open another market**, a wizard (below). An account that curates nothing sees "You don't curate a market yet" on every page, with **Open a market** as the main action and a link to look at another's market | `records` (markets, vaults, deposits, redemptions, pending changes), `verification`; `attestation_choice(program, image_id, exposure_cap)` (the config hash for the OpenMarket); `submit` `open_market` | node status, relaying |
@@ -641,7 +644,7 @@ next step and one quiet line:
 
 | State (wallet · account · access) | Headline and line | Primary | Secondary |
 |---|---|---|---|
-| first read not done · any | "Relayer account: reading…" | Select greyed: Reading… | |
+| first read not done · any | "Reading which account the relayer uses…" ("Relayer account: none selected" once that is read and none is) | Select greyed: Reading… | |
 | any · read failed | "Can't tell which account the relayer uses" | Check again | |
 | locked · none | "Unlock your LEZ wallet": open the LEZ App and unlock it, then select the account | Open LEZ App | Check again (Select greyed: Unlock your LEZ wallet first) |
 | locked · remembered | same; the account stays on the line, "kept, used once it is unlocked" (a hot wallet: your node cannot sign with it until then) | Open LEZ App | Check again |
@@ -871,7 +874,9 @@ https://github.com/marclawclaw/zxmr/releases/download/nightly/logos-repo.json
 
 then install **φ zXMR**, **φ Monero Wallet** and **φ LEZ App**. Keep Logos's
 own repository on: `lez_core`, `monero_node_module` and `tor_module` come from
-it. The packages are unsigned, so Basecamp asks before it installs them. A new
+it. Its `lez_core` 0.8.1 cannot sign zXMR's program calls
+([why](../README.md#lez-core-lez_core-our-own-build-not-a-fork)).
+The packages are unsigned, so Basecamp asks before it installs them. A new
 nightly shows as an update; the last seven versions of zXMR stay installable.
 
 The version is `<next patch>-nightly.<date>.<run>`. Our forks and
@@ -879,10 +884,6 @@ The version is `<next patch>-nightly.<date>.<run>`. Our forks and
 without a new version is offered as a reinstall, not as an update.
 
 `gh workflow run nightly.yml` publishes one at once.
-
-To get a released Basecamp with the nightly installed and set up for a
-local devnet in one step, run `tools/demo-basecamp.sh --start` after
-`tools/demo-up.sh` (see [docs/demo.md](../docs/demo.md#basecamp-from-the-nightly-set-up-for-the-devnet)).
 
 ## Build, test, screenshots
 

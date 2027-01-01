@@ -141,7 +141,9 @@ QtObject {
     readonly property string attestationProgram: Z.hex(attestationConfig.attestation || "")
     // The bridge is set up when its program is known. Each role acts as an account of its own,
     // chosen in the LEZ wallet on its page (zxmr_module's roles.rs); none is needed to read the bridge.
-    readonly property bool configured: !!config.programId
+    readonly property string programId: config.programId || ""
+    readonly property bool configured: programId !== ""
+    onProgramIdChanged: if (backend && backendReady && configured) backend.keepProofs(programId)
 
     // ── The account of each role ────────────────────────────────────────
 
@@ -268,9 +270,16 @@ QtObject {
     // fixtures, whose JSON a test or the harness sets.
     property var backend: fixtureMode ? fakeBackend : null
     property bool backendReady: fixtureMode
-    // { deposit, step, state, wallet, requestId, txid, error, keyHeld }: the
-    // pay-and-prove flow (zxmr_ui.rep).
+    // { deposit, step, state, wallet, requestId, txid, error }: paying a
+    // deposit from the Monero wallet app (zxmr_ui.rep).
     readonly property var pay: Z.parseOr(backend && backendReady ? backend.payJson : "", null)
+    // Its proof, once its key is shared, by deposit: waiting for confirmations, then proving (proofsJson).
+    readonly property var depositProofs: Z.parseOr(backend && backendReady ? backend.proofsJson : "", ({}))
+    // What `depositId`'s payment is doing: being paid, else being proven, else how paying it ended; null for none.
+    function payFlow(depositId) {
+        const paying = pay && Z.num(pay.deposit) === Z.num(depositId) ? pay : null
+        return paying && payBusy ? paying : depositProofs[String(depositId)] || paying
+    }
     // monero.wallet.receive_address's answer.
     readonly property var chosenAddress: Z.parseOr(backend && backendReady ? backend.addressJson : "", null)
     // monero.accounts.manage's answer.
@@ -282,11 +291,32 @@ QtObject {
     onAutomateChanged: if (automate && automate.state !== "asking") readAutomation()
 
     // What is being read, said by the backend (read_logic.h; zxmr_ui.rep: readingJson):
-    // { state: "idle" | "reading" | "failed", text, done, total, waitedSec, syncing }. The words
+    // { state: "idle" | "reading" | "failed", text, unanswered, done, total, waitedSec, syncing }. The words
     // are its; the view shows `readingText`.
     readonly property var reading: Z.parseOr(backend && backendReady ? backend.readingJson : "", null)
     readonly property string readingText: reading && reading.text ? reading.text : ""
     readonly property string readingState: reading && reading.state ? reading.state : "idle"
+    // The read that got no answer, until it gets one, or "": the backend says when to read again.
+    readonly property string readingUnanswered: reading && reading.unanswered ? reading.unanswered : ""
+    // Read again what got no answer (`reads`: "<module>.<method>"): everything a refresh reads (and the
+    // queries that follow it), then what only one page asked for. A page with such a read of its own listens
+    // too. Balances alone are read as their periodic read does, which clears nothing.
+    signal readAgain(var reads)
+    readonly property var balanceReads: ["monero_attestation_module.relayer", "lez_core.get_balance", "lez_core.list_accounts",
+                                         "zxmr_module.token", "zxmr_module.collateral"]
+    readonly property Connections againWatch: Connections {
+        target: client.backend
+        ignoreUnknownSignals: true
+        function onReadAgain(reads) { client.readAgain(reads) }
+    }
+    onReadAgain: reads => {
+        if (Array.from(reads).every(r => balanceReads.includes(r))) readBalances()
+        else refresh()
+        if (curateMetaMissed) readCurateMeta()
+        if (nodeNetwork !== "" && (nodeError !== "" || nodeInfoError !== "")) readNode(nodeNetwork)
+        if (walletAccountsError !== "") readWalletAccounts()
+        wordMoments(Object.keys(momentWanted).filter(k => momentTexts[k] === undefined))
+    }
 
     // The LEZ App, where the person unlocks the wallet (open_logic.h): the request's answer
     // { state: "asking" | "ok" | "failed", error }, and whether the wallet is unlocked now, which
@@ -345,12 +375,15 @@ QtObject {
         }
         property string payJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.pay
                                  ? JSON.stringify(client.fixture.walletApp.pay) : ""
+        property string proofsJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.proofs
+                                    ? JSON.stringify(client.fixture.walletApp.proofs) : ""
         property string addressJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.address
                                      ? JSON.stringify(client.fixture.walletApp.address) : ""
         property string manageJson: ""
         property string reservePickJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.reservePick
                                          ? JSON.stringify(client.fixture.walletApp.reservePick) : ""
         property string readingJson: client.fixtureMode && client.fixture.reading ? JSON.stringify(client.fixture.reading) : ""
+        signal readAgain(var reads)
         property string openLezJson: ""
         property string accountSelectJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.accountSelect
                                            ? JSON.stringify(client.fixture.walletApp.accountSelect) : ""
@@ -400,7 +433,10 @@ QtObject {
         function payDeposit(order) { client.calling("zxmr_ui.payDeposit", [order]) }
         function proveTxid(order, txid) { client.calling("zxmr_ui.proveTxid", [order, txid]) }
         function askTxKey() { client.calling("zxmr_ui.askTxKey", []) }
-        function prove() { client.calling("zxmr_ui.prove", []) }
+        function prove(deposit) { client.calling("zxmr_ui.prove", [deposit]) }
+        function forgetProof(deposit) { client.calling("zxmr_ui.forgetProof", [deposit]); proofsJson = "" }
+        function keepProofs(program) { client.calling("zxmr_ui.keepProofs", [program]) }
+        function proveWithKey(order, txid, key) { client.calling("zxmr_ui.proveWithKey", [order, txid, key]) }
         function checkSend() { client.calling("zxmr_ui.checkSend", []) }
         function dismissPay() { client.calling("zxmr_ui.dismissPay", []); payJson = "" }
         function chooseAddress(label) { client.calling("zxmr_ui.chooseAddress", [label]); addressJson = JSON.stringify({ state: "asking" }) }
@@ -499,11 +535,14 @@ QtObject {
     }
 
     // What the backend asks for: an order is `{ deposit, reserve, amount,
-    // network, wallet? }` (piconero as a decimal string). Each goes out from a
-    // click, so Basecamp opens the wallet app's sheet at once.
+    // network, confirmations, wallet? }` (piconero as a decimal string). Each
+    // goes out from a click, so Basecamp opens the wallet app's sheet at once.
     function payOrder(depositId, reserve, amount) {
-        return { deposit: Z.num(depositId), reserve: reserve, amount: String(amount),
-                 network: config.network || "", wallet: pay && pay.wallet ? pay.wallet : "" }
+        const v = vault(deposit(depositId).vault)
+        // The wallet paid from last, if it has to be unlocked again.
+        const last = [pay].concat(Object.values(depositProofs)).find(p => p && p.wallet)
+        return { deposit: Z.num(depositId), reserve: reserve, amount: String(amount), network: config.network || "", program: programId,
+                 confirmations: Z.num(market(v.market).params.min_confirmations), wallet: last ? last.wallet : "" }
     }
     function payDeposit(depositId, reserve, amount) {
         if (!backend || !backendReady) return false
@@ -516,7 +555,12 @@ QtObject {
         return true
     }
     function askTxKey() { if (backend && backendReady) backend.askTxKey() }
-    function proveAgain() { if (backend && backendReady) backend.prove() }
+    function proveAgain(depositId) { if (backend && backendReady) backend.prove(Z.num(depositId)) }
+    function forgetProof(depositId) { if (backend && backendReady) backend.forgetProof(Z.num(depositId)) }
+    // A payment from another wallet, proven with its transaction key once the attestation has it deep enough.
+    function proveWithKey(depositId, reserve, amount, txid, key) {
+        if (backend && backendReady) backend.proveWithKey(JSON.stringify(payOrder(depositId, reserve, amount)), txid, key)
+    }
     function checkSend() { if (backend && backendReady) backend.checkSend() }
     function dismissPay() { if (backend && backendReady) backend.dismissPay() }
     // Paying a redemption of the operator's: an order is `{ redemption, reserve, address, amount }`
@@ -906,10 +950,12 @@ QtObject {
     // shows (CurateQuery). `curate_meta` is read once, when a page needs it.
     property var curateMeta: null
     property bool curateMetaAsked: false
+    property bool curateMetaMissed: false
     function readCurateMeta() {
         if (curateMeta !== null || curateMetaAsked) return
         curateMetaAsked = true
         call("curate_meta", [], function (err, m) {
+            client.curateMetaMissed = !!err
             if (err) { client.curateMetaAsked = false; return }
             client.curateMeta = m
         })
@@ -2149,18 +2195,6 @@ QtObject {
         callModule(attestationModule, "set_auto_defend", [on], function (err) {
             if (!err) client.attestationConfig = Object.assign({}, attestationConfig, { autoDefend: on })
             done(err)
-        })
-    }
-
-    // A payment from another wallet, proven with its transaction key. No
-    // wallet password crosses zXMR: the last argument stays empty.
-    function proveDeposit(depositId, txid, reserve, txKey, done) {
-        callJob("prove_deposit", [depositId, txid, reserve, txKey, ""], function (err, result) {
-            if (!err) {
-                submitted("prove_deposit", result)
-                refresh()
-            }
-            done(err, result)
         })
     }
 }

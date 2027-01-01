@@ -162,10 +162,13 @@ QJsonObject answer(const QString &network, const QVariantList &rows, int limit)
         QString label = row.value(QStringLiteral("label")).toString().trimmed();
         if (label.isEmpty()) label = row.value(QStringLiteral("name")).toString().trimmed();
         if (label.isEmpty()) label = defaultName(hex);
-        accounts.append(QJsonObject{{QStringLiteral("ref"), refOf(network, hex)},
-                                    {QStringLiteral("kind"), QStringLiteral("public")},
-                                    {QStringLiteral("label"), label},
-                                    {QStringLiteral("short"), shortOf(hex)}});
+        QJsonObject entry{{QStringLiteral("ref"), refOf(network, hex)},
+                          {QStringLiteral("kind"), QStringLiteral("public")},
+                          {QStringLiteral("label"), label},
+                          {QStringLiteral("short"), shortOf(hex)}};
+        const QString unusable = row.value(QStringLiteral("unusable")).toString();
+        if (!unusable.isEmpty()) entry.insert(QStringLiteral("unusable"), unusable);
+        accounts.append(entry);
     }
     return QJsonObject{{QStringLiteral("state"), QStringLiteral("done")}, {QStringLiteral("accounts"), accounts}};
 }
@@ -248,8 +251,12 @@ Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, b
         seen.append(hex);
         QString label = e.value(QStringLiteral("label")).toString().trimmed();
         if (label.isEmpty()) label = defaultName(hex);
-        r.accounts.append(QJsonObject{{QStringLiteral("ref"), ref}, {QStringLiteral("kind"), QStringLiteral("public")}, {QStringLiteral("label"), label.left(128)},
-                                    {QStringLiteral("short"), shortOf(hex)}});
+        QJsonObject read{{QStringLiteral("ref"), ref}, {QStringLiteral("kind"), QStringLiteral("public")}, {QStringLiteral("label"), label.left(128)},
+                         {QStringLiteral("short"), shortOf(hex)}};
+        // zXMR's own word for its own list, never a wallet's.
+        const QString unusable = fromWallet ? QString() : e.value(QStringLiteral("unusable")).toString();
+        if (!unusable.isEmpty()) read.insert(QStringLiteral("unusable"), unusable);
+        r.accounts.append(read);
     }
     if (privates > 0)
         r.note = QObject::tr("zXMR signs as public accounts only: %n private account(s) the wallet named were ignored.", nullptr, privates);
@@ -259,6 +266,29 @@ Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, b
     if (one && r.accounts.size() > 1)
         return refuse(QObject::tr("One account was asked for and the wallet named %1: zXMR cannot tell which the person chose, so it takes none.").arg(r.accounts.size()));
     return r;
+}
+
+QStringList publicIds(const QVariantList &rows)
+{
+    QStringList ids;
+    for (const QVariant &v : rows) {
+        const QVariantMap row = v.toMap();
+        const QString hex = row.value(QStringLiteral("account_id")).toString().toLower();
+        if (row.value(QStringLiteral("is_public")).toBool() && isHexId(hex)) ids.append(hex);
+    }
+    return ids;
+}
+
+QVariantList withUnusable(const QVariantList &rows, const QJsonObject &why)
+{
+    QVariantList usable, rest;
+    for (const QVariant &v : rows) {
+        QVariantMap row = v.toMap();
+        const QString text = why.value(row.value(QStringLiteral("account_id")).toString().toLower()).toString();
+        if (!text.isEmpty()) row.insert(QStringLiteral("unusable"), text);
+        (text.isEmpty() ? usable : rest).append(row);
+    }
+    return usable + rest;
 }
 
 bool holds(const QVariantList &rows, const QString &hex)
@@ -296,7 +326,7 @@ static QString readKind(const QString &code)
 
 static QString readError(const QString &code)
 {
-    if (code == QLatin1String("timeout")) return QObject::tr("It may be busy with a transaction. Check again in a moment.");
+    if (code == QLatin1String("timeout")) return QObject::tr("It is probably busy with a transaction, such as a header push. zXMR tries again every few seconds.");
     if (code.isEmpty()) return QObject::tr("Check again in a moment.");
     return QObject::tr("Error: %1. Check again in a moment.").arg(code);
 }
@@ -343,7 +373,8 @@ QJsonObject picked(const QString &role, const QString &network, const QJsonArray
     QJsonObject out{{QStringLiteral("role"), role}, {QStringLiteral("via"), via}};
     QJsonObject entry;
     for (const QJsonValue &v : offered)
-        if (v.toObject().value(QStringLiteral("ref")).toString() == ref) entry = v.toObject();
+        if (v.toObject().value(QStringLiteral("ref")).toString() == ref && v.toObject().value(QStringLiteral("unusable")).toString().isEmpty())
+            entry = v.toObject();
     // Only a CAIP-10 account of this chain that was offered: the hex of an id is not a ref here.
     QString why;
     const QString account = entry.isEmpty() ? QString() : accountOfCaip10(network, ref, &why);

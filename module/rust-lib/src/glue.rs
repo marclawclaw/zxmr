@@ -401,12 +401,16 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// it happens: `{ role, from, to, ok, refusal, warnings }`; `refusal` says
     /// why not (an oracle account whose feeds the node keeps fresh, a relayer
     /// with a stake, pending headers, a running push or an automation, a
-    /// transaction being sent), `warnings` what stays behind with the old
+    /// transaction being sent, an account that cannot sign: a program's, or one
+    /// the LEZ wallet has no key for), `warnings` what stays behind with the old
     /// account. `choose_account(role, account, shown)` makes the change when it is
     /// allowed (and, when it has `warnings`, only when `shown`, the warnings the person saw as a JSON array of sentences, is the same as now: else it is refused with the new ones) and answers `{ change, roles }`, else with `refusal` as its
     /// error; for `relayer` it sets `monero_attestation_module`'s `account`
     /// through its `configure`, the rest of its config kept.
+    /// `unusable_accounts(accounts_json)` says which of a JSON array of ids (hex)
+    /// cannot sign as any role, `{ "<id>": why }`, for a list to choose from.
     fn role_accounts(&self) -> String;
+    fn unusable_accounts(&self, accounts_json: String) -> String;
     fn account_change(&self, role: String, account: String) -> String;
     fn choose_account(&self, role: String, account: String, shown: String) -> String;
 
@@ -694,6 +698,15 @@ impl Lez for LezClient {
             .filter_map(|r| r["account_id"].as_str())
             .map(str::to_ascii_lowercase)
             .collect())
+    }
+
+    fn holds_key(&self, id: &str) -> Result<bool> {
+        // The public half of the key; empty when the wallet has none for `id`, and while no wallet is open.
+        modules()
+            .lez_core
+            .get_public_account_initial_key_with_timeout(id, LEZ_READ_TIMEOUT)
+            .map(|key| !key.is_empty())
+            .map_err(|e| format!("lez_core: {e}"))
     }
 
     fn new_account(&self) -> Result<String> {
@@ -1273,6 +1286,11 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn role_accounts(&self) -> String {
         gate!("role_accounts");
         self.svc.role_accounts()
+    }
+
+    fn unusable_accounts(&self, accounts_json: String) -> String {
+        gate!("unusable_accounts");
+        self.svc.unusable_accounts(accounts_json)
     }
 
     fn account_change(&self, role: String, account: String) -> String {

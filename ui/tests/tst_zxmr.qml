@@ -1142,7 +1142,7 @@ Item {
                 { text: "Reading the bridge program on LEZ…", state: "reading" },
                 { text: "Reading markets (3 of 7)…", state: "reading" },
                 { text: "LEZ wallet syncing: block 19820 of 19827", state: "reading" },
-                { text: "Waiting for LEZ to answer (12 s)", state: "reading" }
+                { text: "Waiting for the zXMR module to answer (12 s)", state: "reading" }
             ]
             for (const st of states) {
                 view.client.backend.readingJson = JSON.stringify(st)
@@ -1152,7 +1152,7 @@ Item {
                 verify(!findChild(view, "readingLine").visible)
             }
             // A failure is the banner's to say: the block shows only what is being read.
-            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "LEZ did not answer: the bridge program on LEZ was not read (waited 60 s)" })
+            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "Could not read the bridge program on LEZ: the zXMR module did not answer in 60 s (it may be waiting on LEZ). Trying again." })
             verify(!line.visible)
             view.client.backend.readingJson = JSON.stringify({ state: "idle", text: "" })
             verify(!line.visible)
@@ -1169,9 +1169,9 @@ Item {
             view.client.backend.readingJson = JSON.stringify({ state: "reading", text: "Reading your account…" })
             verify(!line.visible)
             compare(view.client.readingText, "Reading your account…")
-            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "LEZ did not answer: your account was not read (waited 60 s)" })
+            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "Could not read your account: the LEZ wallet did not answer in 60 s (it may be syncing). Trying again." })
             verify(line.visible)
-            compare(line.text, "LEZ did not answer: your account was not read (waited 60 s)")
+            compare(line.text, "Could not read your account: the LEZ wallet did not answer in 60 s (it may be syncing). Trying again.")
             compare(line.color.toString(), Theme.palette.error.toString())
             // With the red banner up, it does not say the same twice.
             view.client.error = "zxmr_module.state did not answer (timeout)"
@@ -1179,6 +1179,70 @@ Item {
             view.client.error = ""
             view.client.backend.readingJson = JSON.stringify({ state: "idle", text: "" })
             verify(!line.visible)
+        }
+
+        // The attestation module did not answer: when the backend says to read again, all is.
+        function test_what_got_no_answer_is_read_again() {
+            const f = top.loadFixture()
+            const good = f.modules.monero_attestation_module.get_config
+            f.modules.monero_attestation_module.get_config = { error: "monero_attestation_module.get_config did not answer (timeout)" }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            verify(view.client.attestationConfigError !== "")
+            view.client.fixture.modules.monero_attestation_module.get_config = good
+            view.client.backend.readAgain(["monero_attestation_module.get_config"])
+            tryVerify(() => view.client.attestationConfigError === "" && view.client.attestation !== null, 5000)
+        }
+
+        // A balance that got no answer is read again as the periodic read does: what was read before stays.
+        function test_a_balance_that_got_no_answer_is_read_again_quietly() {
+            const f = fraudFixture()
+            const account = f.modules.monero_attestation_module.get_config.account
+            f.autoReadMs = 600000
+            const view = stakesView(f)
+            const field = findChild(view, "bondBalanceField")
+            compare(field.value, "20 LGO")
+            const reads = []
+            view.client.calling.connect(m => reads.push(m))
+            const answers = view.client.fixture.modules.lez_core.get_balance.answers
+            answers[account] = { error: "lez_core.get_balance did not answer (timeout)" }
+            view.client.backend.readAgain(["lez_core.get_balance"])
+            tryVerify(() => reads.includes("lez_core.get_balance") && !view.client.balancesReading && !view.client.loading, 5000)
+            compare(field.value, "20 LGO")
+            answers[account] = "7000000000"
+            view.client.backend.readAgain(["lez_core.get_balance"])
+            tryVerify(() => field.value === "7 LGO", 3000)
+            view.destroy()
+        }
+
+        // What a refresh does not read is read again by the page that asked for it, and only if it failed.
+        function test_a_pages_own_read_that_got_no_answer_is_read_again() {
+            const f = top.loadFixture()
+            const good = f.calls.deploy_status
+            f.calls.deploy_status = { error: "zxmr_module.deploy_status did not answer (timeout)" }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            view.show("deploy")
+            const page = findChild(view, "deployPage")
+            tryVerify(() => page.statusError !== "", 5000)
+            view.client.fixture.calls.deploy_status = good
+            view.client.backend.readAgain(["zxmr_module.deploy_status"])
+            tryVerify(() => page.statusError === "" && page.status !== null, 5000)
+        }
+
+        // What was not read is said for as long as it is asked again, also while other reads come and go.
+        function test_an_unanswered_read_stays_said_while_others_are_read() {
+            const f = top.loadFixture()
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            const line = findChild(view, "readingLine")
+            const said = "Could not read the attestation's settings: the attestation module did not answer in 14 s (it may be waiting on LEZ). Trying again."
+            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: said, unanswered: said })
+            verify(line.visible)
+            view.client.backend.readingJson = JSON.stringify({ state: "reading", text: "Reading your account…", unanswered: said })
+            verify(line.visible)
+            compare(line.text, said)
+            compare(line.color.toString(), Theme.palette.error.toString())
         }
 
         function test_a_real_error_is_still_an_error() {
@@ -1387,11 +1451,11 @@ Item {
             view.client.backend.accountSelectJson = offered("curator")
             tryVerify(() => bar.dialog.list.count === 2, 2000)
             // By the name the wallet gave it, else the LEZ App's default, and the address shortened as the LEZ App does.
-            compare(bar.dialog.list.itemAt(0).text, "Account 3eHk  ·  3eHkM3…11jV")
-            compare(bar.dialog.list.itemAt(1).text, "Curator  ·  BDrX4t…HKUz")
+            compare(bar.dialog.list.itemAt(0).button.text, "Account 3eHk  ·  3eHkM3…11jV")
+            compare(bar.dialog.list.itemAt(1).button.text, "Curator  ·  BDrX4t…HKUz")
             // Nothing is preselected: no change has been asked or made.
             verify(!calls.some(c => c.m === "account_change" || c.m === "choose_account"))
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.pickAccount"), 2000)
             compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
             view.client.backend.accountSelectJson = picked("curator", acct1)
@@ -1458,7 +1522,7 @@ Item {
             verify(!inOverlay("selectAsking").visible)
             // The account is shown as it was named; the change waits for the person.
             tryVerify(() => bar.dialog.list.count === 1, 2000)
-            compare(bar.dialog.list.itemAt(0).text, "Curator  ·  BDrX4t…HKUz")
+            compare(bar.dialog.list.itemAt(0).button.text, "Curator  ·  BDrX4t…HKUz")
             tryVerify(() => inOverlay("changeAnyway").visible, 2000)
         }
 
@@ -1475,6 +1539,30 @@ Item {
             compare(bar.dialog.list.count, 0)
         }
 
+        // An account that cannot sign is listed greyed out, with why under it; the others can still be picked.
+        function test_an_account_that_cannot_sign_is_greyed_out_with_why() {
+            const f = top.loadFixture()
+            const own = Object.assign(JSON.parse(offered("curator")), { via: "zxmr" })
+            own.accounts[0].unusable = "This is the bridge program's address, not an account to sign with."
+            f.walletApp.accountSelectOwn = own
+            const view = loaded(f)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened && bar.dialog.list.count === 2, 2000)
+            const program = bar.dialog.list.itemAt(0), account = bar.dialog.list.itemAt(1)
+            verify(!program.button.enabled)
+            verify(program.why.visible)
+            compare(program.why.text, "This is the bridge program's address, not an account to sign with.")
+            mouseClick(program.button)
+            verify(!calls.some(c => c.m === "zxmr_ui.pickAccount"))
+            verify(!account.why.visible)
+            mouseClick(account.button)
+            compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
+        }
+
         // No wallet app provides the intent: zXMR's own list opens, in the same shape, and a pick is the same choice.
         function test_without_a_provider_the_own_list_opens() {
             const f = top.loadFixture()
@@ -1489,11 +1577,11 @@ Item {
             tryVerify(() => bar.dialog.list.count === 2, 2000)
             // Nothing was asked of the module, nothing preselected.
             verify(!calls.some(c => c.m === "account_change" || c.m === "choose_account"))
-            compare(bar.dialog.list.itemAt(0).text, "Account 3eHk  ·  3eHkM3…11jV")
-            compare(bar.dialog.list.itemAt(1).text, "Curator  ·  BDrX4t…HKUz")
+            compare(bar.dialog.list.itemAt(0).button.text, "Account 3eHk  ·  3eHkM3…11jV")
+            compare(bar.dialog.list.itemAt(1).button.text, "Curator  ·  BDrX4t…HKUz")
             // The own list's intro is the one that says the list is read from the wallet.
             verify(inOverlay("selectIntro").text.indexOf("public accounts") >= 0)
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.pickAccount"), 2000)
             compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
             // What the backend answers to the pick (its `picked`): the entry goes to the module with the account.
@@ -1683,11 +1771,22 @@ Item {
             const bar = barOf(view, "user")
             verify(bar.step === "reading" || bar.step === "ready")
             if (bar.step === "reading") {
-                compare(lineOf(bar), "Depositor account: reading…")
+                compare(lineOf(bar), "Reading which account the depositor uses…")
                 verify(findChild(bar, "selectAccount").reason !== "")
             }
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
             tryVerify(() => bar.step === "ready", 2000)
+        }
+
+        // Another read is still out (the wallet's state is not known) but the account was read: none is chosen.
+        function test_no_account_is_said_while_the_rest_is_read() {
+            const f = top.loadFixture()
+            top.asAll(f, "")
+            const view = loaded(f)
+            view.client.refreshedAt = 0
+            const bar = barShown(view, "oracle")
+            tryVerify(() => bar.step === "reading", 2000)
+            compare(lineOf(bar), "Oracle account: none selected")
         }
 
         // What each state asks of the backend, and what the block draws from the answer: one step, one primary button.
@@ -1861,7 +1960,7 @@ Item {
             tryVerify(() => bar.dialog.opened, 2000)
             view.client.backend.accountSelectJson = offered("relayer")
             tryVerify(() => bar.dialog.list.count === 2, 2000)
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             view.client.backend.accountSelectJson = picked("relayer", acct1)
             const refused = inOverlay("changeRefused")
             tryVerify(() => refused.visible, 2000)
@@ -1890,7 +1989,7 @@ Item {
             tryVerify(() => bar.dialog.opened, 2000)
             view.client.backend.accountSelectJson = offered("curator")
             tryVerify(() => bar.dialog.list.count === 2, 2000)
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             view.client.backend.accountSelectJson = picked("curator", acct1)
             const warnings = inOverlay("changeWarnings")
             tryVerify(() => warnings.visible, 2000)
@@ -5570,7 +5669,8 @@ Item {
             verify(!select.primary && grant.primary && grant.possible)
             // Before the click it says which scope is asked for, and why it is that one.
             verify(/^Asked for: duties only\. Your node proves the address is yours/.test(findChild(view, "grantWhy").text), findChild(view, "grantWhy").text)
-            verify(/You pay each redemption yourself\.$/.test(findChild(view, "grantWhy").text))
+            verify(/registers each deposit's key image by itself while the account is open\. Your LEZ operator account pays the fees\. You pay and prove each redemption yourself\.$/.test(findChild(view, "grantWhy").text))
+            tryVerify(() => /^Each key image costs about [0-9.]+ LGO in LEZ fees at the current price\.$/.test(findChild(view, "grantFee").text), 1000, findChild(view, "grantFee").text)
             compare(findChild(view, "grantNote").text, "Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
             press(grant)
             // The wallet app is asked for it, with the wallet, not sent to its front page.
@@ -5722,11 +5822,27 @@ Item {
             const { view, calls } = loadedRecording("keyimage", 1280, "operate/activities")
             tryVerify(() => findChild(view, "act_keyimage_15") !== null, 1000)
             compare(findChild(view, "nothingDue").visible, false)
-            // The reserve wallet is granted and open: the key image can be registered.
-            tryVerify(() => reason(view, "act_keyimage_15") === "", 2000)
+            // The reserve wallet is granted and open: the node registers it, and nothing is asked of the person.
+            const said = text => findAll(view, it => it.visible && it.text === text, []).length === 1
+            tryVerify(() => said("Your node registers it by itself, usually within a minute. The operator account pays the LEZ fee."), 2000)
+            verify(!findChild(view, "act_keyimage_15").visible)
+            // It could not: why, and the person can register it from here too.
+            view.client.fixture.calls.wallet_automation.keyImageErrors = [{ deposit: 15, error: "the LEZ account has no funds for the fee", failures: 2 }]
+            view.client.readAutomation()
+            tryVerify(() => said("Your node could not register it yet and keeps trying: the LEZ account has no funds for the fee"), 2000)
+            tryVerify(() => findChild(view, "act_keyimage_15").visible && reason(view, "act_keyimage_15") === "", 2000)
             confirm(view, "act_keyimage_15")
             tryVerify(() => calls.some(c => c.m === "register_deposit_key_image"), 1000)
             compare(calls.find(c => c.m === "register_deposit_key_image").a, [15, ""])
+        }
+
+        // The node cannot even look at what is due: the person is not left waiting for it.
+        function test_activities_key_image_look_failed() {
+            const view = loaded("keyimage", 1280, "operate/activities",
+                                fx => { fx.calls.wallet_automation.keyImagesError = "lez_core did not answer" })
+            tryVerify(() => findChild(view, "act_keyimage_15") !== null, 1000)
+            tryVerify(() => findChild(view, "act_keyimage_15").visible && reason(view, "act_keyimage_15") === "", 2000)
+            verify(findAll(view, it => it.visible && it.text === "Your node could not register it yet and keeps trying: lez_core did not answer", []).length > 0)
         }
 
         function test_activities_greyed_out_data() {
@@ -6226,11 +6342,13 @@ Item {
         }
 
         function setPay(view, p) {
-            view.client.backend.payJson = p ? JSON.stringify(p) : ""
+            const proof = p && ["confirm", "prove", "done"].indexOf(p.step) >= 0
+            view.client.backend.payJson = p && !proof ? JSON.stringify(p) : ""
+            view.client.backend.proofsJson = proof ? JSON.stringify({ [p.deposit]: p }) : ""
         }
 
         function flow(step, state, extra) {
-            return Object.assign({ deposit: 17, step: step, state: state, wallet: "main", requestId: "s4", txid: "", error: "", keyHeld: false }, extra || {})
+            return Object.assign({ deposit: 17, step: step, state: state, wallet: "main", requestId: "s4", txid: "", error: "" }, extra || {})
         }
 
         function widths_data() {
@@ -6251,7 +6369,7 @@ Item {
             const sent = calls.filter(c => c.m === "zxmr_ui.payDeposit")
             compare(sent.length, 1)
             compare(JSON.parse(sent[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
-                                                 amount: "2500000000000", network: "regtest", wallet: "" })
+                                                 amount: "2500000000000", network: "regtest", program: view.client.programId, confirmations: 30, wallet: "" })
             const secret = findAll(view, i => i.echoMode === TextInput.Password || /password/i.test(String(i.placeholderText || "")), [])
             compare(secret.length, 0)
         }
@@ -6261,23 +6379,29 @@ Item {
         // was sent, so an uncertain payment offers a check, never a payment).
         function test_pay_states_data() {
             const rows = [
-                { tag: "unlock", pay: flow("unlock", "waiting"), rows: ["wait", "todo", "todo", "todo", "todo"], notice: "", next: "", payBtn: false },
-                { tag: "review", pay: flow("review", "waiting"), rows: ["done", "done", "wait", "todo", "todo"], notice: "", next: "", payBtn: false },
-                { tag: "cancelled", pay: flow("review", "cancelled", { error: "cancelled" }), rows: ["done", "done", "failed", "todo", "todo"],
+                { tag: "unlock", pay: flow("unlock", "waiting"), rows: ["wait", "todo", "todo", "todo", "todo", "todo"], notice: "", next: "", payBtn: false },
+                { tag: "review", pay: flow("review", "waiting"), rows: ["done", "done", "wait", "todo", "todo", "todo"], notice: "", next: "", payBtn: false },
+                { tag: "cancelled", pay: flow("review", "cancelled", { error: "cancelled" }), rows: ["done", "done", "failed", "todo", "todo", "todo"],
                   notice: "Cancelled: nothing was sent", next: "", payBtn: true },
                 { tag: "not paid", pay: flow("prepare", "failed", { error: "the wallet is moving to Tor: pay again in a moment" }),
-                  rows: ["done", "failed", "todo", "todo", "todo"], notice: "Not paid: nothing was sent", next: "", payBtn: true },
+                  rows: ["done", "failed", "todo", "todo", "todo", "todo"], notice: "Not paid: nothing was sent", next: "", payBtn: true },
                 { tag: "needs wallet", pay: flow("unlock", "needs_wallet", { wallet: "", error: "2 regtest wallets to choose from" }),
-                  rows: ["failed", "todo", "todo", "todo", "todo"], notice: "Open a wallet to pay from", next: "", payBtn: true },
-                { tag: "uncertain", pay: flow("review", "uncertain", { error: "the send is committing" }), rows: ["done", "done", "failed", "todo", "todo"],
+                  rows: ["failed", "todo", "todo", "todo", "todo", "todo"], notice: "Open a wallet to pay from", next: "", payBtn: true },
+                { tag: "uncertain", pay: flow("review", "uncertain", { error: "the send is committing" }), rows: ["done", "done", "failed", "todo", "todo", "todo"],
                   notice: "The payment may have gone out", next: "Check the payment again", call: "zxmr_ui.checkSend", payBtn: false },
-                { tag: "key declined", pay: flow("txkey", "cancelled", { txid: paidTx, error: "cancelled" }), rows: ["done", "done", "done", "failed", "todo"],
+                { tag: "key declined", pay: flow("txkey", "cancelled", { txid: paidTx, error: "cancelled" }), rows: ["done", "done", "done", "failed", "todo", "todo"],
                   notice: "Paid, not proven yet", next: "Ask my wallet for the key again", call: "zxmr_ui.askTxKey", payBtn: false },
-                { tag: "proof refused", pay: flow("prove", "failed", { txid: paidTx, keyHeld: true, error: "3 confirmations, 10 needed" }),
-                  rows: ["done", "done", "done", "done", "failed"], notice: "Paid, not proven yet", next: "Prove again", call: "zxmr_ui.prove", payBtn: false },
-                { tag: "proving", pay: flow("prove", "working", { txid: paidTx, keyHeld: true }), rows: ["done", "done", "done", "done", "now"],
+                { tag: "proof refused", pay: flow("prove", "failed", { txid: paidTx, error: "3 confirmations, 10 needed" }),
+                  rows: ["done", "done", "done", "done", "done", "failed"], notice: "Paid, not proven yet", next: "Prove again", call: "zxmr_ui.prove", payBtn: false },
+                { tag: "waiting for a block", pay: flow("confirm", "working", { txid: paidTx, confirmations: -1, needed: 3 }),
+                  rows: ["done", "done", "done", "done", "now", "todo"], notice: "", next: "", payBtn: false,
+                  text: "Waiting for the payment to be in a Monero block." },
+                { tag: "waiting for confirmations", pay: flow("confirm", "working", { txid: paidTx, confirmations: 1, needed: 3 }),
+                  rows: ["done", "done", "done", "done", "now", "todo"], notice: "", next: "", payBtn: false,
+                  text: "LEZ has 1 of the 3 confirmations it needs. New Monero blocks count once their challenge window has passed." },
+                { tag: "proving", pay: flow("prove", "working", { txid: paidTx }), rows: ["done", "done", "done", "done", "done", "now"],
                   notice: "", next: "", payBtn: false },
-                { tag: "proven", pay: flow("done", "ok", { txid: paidTx, keyHeld: true }), rows: ["done", "done", "done", "done", "done"],
+                { tag: "proven", pay: flow("done", "ok", { txid: paidTx }), rows: ["done", "done", "done", "done", "done", "done"],
                   notice: "Proven", next: "", payBtn: false }
             ]
             const out = []
@@ -6290,7 +6414,7 @@ Item {
             const view = loaded(top.loadFixture(), row.width, "deposit/17")
             const calls = record(view)
             setPay(view, row.pay)
-            compare(Z.payRows(view.client.pay).map(r => r.state), row.rows)
+            compare(Z.payRows(view.client.payFlow(17)).map(r => r.state), row.rows)
             const steps = findChild(view, "paySteps")
             tryVerify(() => steps.visible, 1000)
             const notice = findChild(view, "payNotice")
@@ -6314,17 +6438,20 @@ Item {
             }
             // A proof that landed reads the bridge again.
             if (row.pay.state === "ok") verify(calls.some(c => c.m === "get_config"))
+            // While it waits, the step says how far it is, and that nothing more is asked of the person.
+            compare(findChild(view, "payWaiting").visible, row.pay.step === "confirm")
+            if (row.text) verify(findAll(view, it => it.visible && it.text === row.text, []).length > 0, row.text)
         }
 
         // A proof that landed says the state of its LEZ transaction, when the module said it.
         function test_pay_proven_says_the_block() {
             const view = loaded(top.loadFixture(), 1280, "deposit/17")
-            setPay(view, flow("done", "ok", { txid: paidTx, keyHeld: true, note: "Included in LEZ block 1234" }))
+            setPay(view, flow("done", "ok", { txid: paidTx, note: "Included in LEZ block 1234" }))
             const notice = findChild(view, "payNotice")
             tryVerify(() => notice.visible, 1000)
             compare(notice.title, "Proven")
             compare(notice.message, "Included in LEZ block 1234: your payment is proven. The operator registers the output next.")
-            setPay(view, flow("done", "ok", { txid: paidTx, keyHeld: true }))
+            setPay(view, flow("done", "ok", { txid: paidTx }))
             tryCompare(notice, "message", "Your payment is proven. The operator registers the output next.")
         }
 
@@ -6334,11 +6461,11 @@ Item {
             const note = findChild(view, "payNote")
             verify(!note.visible)
             const text = "Proving deposit 17: building the evidence and waiting for the block (8 s)"
-            setPay(view, flow("prove", "working", { txid: paidTx, keyHeld: true, note: text }))
+            setPay(view, flow("prove", "working", { txid: paidTx, note: text }))
             tryVerify(() => note.visible, 1000)
             compare(note.text, text)
             // A flow that stopped says why in its notice, not with the job's last words.
-            setPay(view, flow("prove", "failed", { txid: paidTx, keyHeld: true, error: "3 confirmations, 10 needed", note: text }))
+            setPay(view, flow("prove", "failed", { txid: paidTx, error: "3 confirmations, 10 needed", note: text }))
             tryVerify(() => !note.visible, 1000)
         }
 
@@ -6353,9 +6480,39 @@ Item {
             verify(!findChild(view, "paySteps").visible)
         }
 
-        // Paid from another wallet: the txid and key go to prove_deposit with
-        // the password left empty; with the txid alone, the wallet app is
-        // asked for the key.
+        // One deposit waiting for its confirmations holds no other back: each shows its own.
+        function test_a_waiting_proof_lets_another_deposit_be_paid() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            view.client.backend.proofsJson = JSON.stringify({
+                18: Object.assign(flow("confirm", "working", { txid: paidTx, confirmations: 0, needed: 10 }), { deposit: 18 }) })
+            const pay = findChild(view, "payWalletButton")
+            tryVerify(() => pay.visible && pay.possible, 1000)
+            verify(!findChild(view, "paySteps").visible)
+            compare(view.client.payFlow(18).step, "confirm")
+            compare(view.client.payFlow(17), null)
+        }
+
+        // A transaction that is not found does not hold the deposit: the person can give another, warned first.
+        function test_another_payment_can_be_given() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            const calls = record(view)
+            const forget = findChild(view, "forgetProof"), pay = findChild(view, "payWalletButton")
+            setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: 0, needed: 30 }))
+            tryVerify(() => findChild(view, "paidTxid").visible, 1000)
+            verify(!forget.visible && !pay.visible, "a payment on its way is not replaced")
+            verify(!findChild(view, "payAnywhere").visible, "nor paid twice from elsewhere")
+            setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: -1, needed: 30, note: "monero: transaction not found" }))
+            tryVerify(() => forget.visible, 1000)
+            press(findChild(view, "forgetProofAsk"))
+            tryVerify(() => findChild(view, "forgetProofDetail").visible, 1000)
+            press(findChild(view, "forgetProofConfirm"))
+            compare(calls.filter(c => c.m === "zxmr_ui.forgetProof").map(c => c.a), [[17]])
+            tryVerify(() => pay.visible && pay.possible, 1000)
+        }
+
+        // Paid from another wallet: the txid and key go to the backend, which
+        // waits for the confirmations as for its own payment; with the txid
+        // alone, the wallet app is asked for the key.
         function test_paid_elsewhere_data() { return widths_data() }
         function test_paid_elsewhere(row) {
             const view = loaded(top.loadFixture(), row.width, "deposit/17")
@@ -6374,9 +6531,15 @@ Item {
             key.text = "ab".repeat(32)
             tryVerify(() => prove.possible, 1000)
             confirmPress(view, "proveButton")
-            const proved = calls.filter(c => c.m === "prove_deposit")
+            const proved = calls.filter(c => c.m === "zxmr_ui.proveWithKey")
             compare(proved.length, 1)
-            compare(proved[0].a, [17, paidTx, view.client.vault(4).reserve_address, "ab".repeat(32), ""])
+            compare(JSON.parse(proved[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
+                                                   amount: "2500000000000", network: "regtest", program: view.client.programId, confirmations: 30, wallet: "" })
+            compare(proved[0].a.slice(1), [paidTx, "ab".repeat(32)])
+            compare(key.text, "", "the key is not kept on the page")
+            setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: 1, needed: 10 }))
+            tryVerify(() => !prove.possible, 1000)
+            compare(prove.reason, "Waiting for its confirmations.")
         }
 
         // Redeem: the wallet app's address fills the field when its network is
@@ -6480,6 +6643,13 @@ Item {
             compare(reserve.reason, "The smallest deposit is 0.001 XMR.")
             field.text = "2.5"
             verify(reserve.possible)
+            // More than the vault has free: the program would refuse it, so it is greyed with how much fits.
+            field.text = "1000000"
+            verify(!reserve.possible)
+            verify(/^This vault can take [0-9.,]+ XMR more at most\. Enter less, or choose another operator\.$/.test(reserve.reason), reserve.reason)
+            // What it says fits, fits.
+            field.text = reserve.reason.match(/take ([0-9.,]+) XMR/)[1].replace(/,/g, "")
+            verify(reserve.possible, reserve.reason)
         }
 
         // Mint's steps and forms say what to do in plain words.
@@ -6618,7 +6788,7 @@ Item {
         // it, and the wallet app to grant or revoke there.
         function test_automation_data() {
             const rows = [
-                { tag: "hot", a: null, hot: true, lead: "Your node does the reserve's duties on reserve-north, without your password.",
+                { tag: "hot", a: null, hot: true, lead: "Your node registers key images with reserve-north, without your password.",
                   unavailable: false, button: "Revoke in the Monero wallet app" },
                 { tag: "not granted", a: { available: true, module: "zxmr_module", grants: [], wallet: null, error: "no grant" },
                   hot: false, lead: "Not automated: duties need you.", unavailable: false, button: "Let your node use the reserve wallet" },
@@ -6626,7 +6796,7 @@ Item {
                   hot: false, lead: "Not automated: duties need you.", unavailable: true, button: "Let your node use the reserve wallet" },
                 { tag: "granted, closed", a: { available: true, module: "zxmr_module", wallet: null, error: "not open",
                                                grants: [{ wallet: "reserve-north", module: "zxmr_module", scope: "duties+payouts", grantedAt: 1, expiresAt: null, hot: true, open: false }] },
-                  hot: true, lead: "Your node does the reserve's duties on reserve-north, without your password.",
+                  hot: true, lead: "Your node registers key images with reserve-north, without your password.",
                   unavailable: false, button: "Revoke in the Monero wallet app" }
             ]
             const out = []
@@ -6644,8 +6814,9 @@ Item {
             tryVerify(() => findChild(view, "automationLead").visible, 1000)
             verify(findChild(view, "automationBadge") === null)
             compare(findChild(view, "automationLead").text, row.lead)
+            tryVerify(() => /^Each key image costs about [0-9.]+ LGO in LEZ fees at the current price\.$/.test(findChild(view, "automationFee").text), 1000, findChild(view, "automationFee").text)
             // A hot wallet is a plain sentence, with no module name.
-            if (row.hot) verify(/^This is a hot wallet: your node can sign with its keys/.test(findChild(view, "automationText").text))
+            if (row.hot) verify(/your operator account pays the LEZ fee\. You pay and prove redemptions in Activities\. This is a hot wallet: your node can sign with its keys/.test(findChild(view, "automationText").text))
             verify(!/zxmr_module|phi_monero_wallet_backend/.test(findChild(view, "automationText").text + findChild(view, "automationLead").text))
             compare(findChild(view, "automationUnavailable").visible, row.unavailable)
             if (row.tag.startsWith("not granted"))
@@ -9602,13 +9773,13 @@ Item {
                   says: ["bond of 20.73 USDL is locked now, out of " + you] },
                 { tag: "pay from the wallet", screen: "deposit/17", name: "payWalletButton", send: "zxmr_ui.payDeposit", spend: "prove_deposit",
                   says: ["exactly 2.5 XMR", "proves it on LEZ, signed by " + you + ", without asking again"] },
-                { tag: "prove", screen: "deposit/17", name: "proveButton", send: "prove_deposit", spend: "prove_deposit", says: ["signed by " + you],
+                { tag: "prove", screen: "deposit/17", name: "proveButton", send: "zxmr_ui.proveWithKey", spend: "prove_deposit", says: ["signed by " + you],
                   set: type({ txidField: paid, txKeyField: "ab".repeat(32) }) },
                 { tag: "ask for the key", screen: "deposit/17", name: "askKeyButton", send: "zxmr_ui.proveTxid", spend: "prove_deposit",
                   says: ["proves the payment on LEZ, signed by " + you + ", without asking again"], set: type({ txidField: paid }) },
                 { tag: "prove again", screen: "deposit/17", name: "proveAgainButton", send: "zxmr_ui.prove", spend: "prove_deposit", says: ["signed by " + you],
-                  set: view => view.client.backend.payJson = JSON.stringify({ deposit: 17, step: "prove", state: "failed", wallet: "main", requestId: "s4",
-                                                                              txid: paid, error: "3 confirmations, 10 needed", keyHeld: true }) },
+                  set: view => view.client.backend.proofsJson = JSON.stringify({ 17: { deposit: 17, step: "prove", state: "failed", wallet: "main", requestId: "s4",
+                                                                              txid: paid, error: "3 confirmations, 10 needed", keyHeld: true } }) },
                 { tag: "a deposit's collateral", screen: "deposit/15", name: "takeCollateralButton", send: "submit", spend: "claim_deposit_default",
                   says: ["instead of receiving", "signed by " + you], set: view => view.client.now = 5000000000000 },
                 { tag: "a redemption's collateral", screen: "redeem", name: "takeCollateral", send: "submit", spend: "claim_redemption_default",
