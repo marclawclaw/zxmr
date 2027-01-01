@@ -582,8 +582,7 @@ impl RelayerHolds {
             fraud_proof,
             staked: fraud_proof && relayer["staked"].as_bool() == Some(true),
             pending: if fraud_proof { count(&relayer["pending"]).unwrap_or(0) } else { 0 },
-            pushing: push["running"].as_bool() == Some(true)
-                || matches!(push["state"].as_str(), Some("planning" | "running")),
+            pushing: is_pushing(push),
             auto_relay: config["autoRelay"].as_bool() == Some(true),
             auto_defend: config["autoDefend"].as_bool() == Some(true),
             open_disputes: disputes
@@ -591,6 +590,11 @@ impl RelayerHolds {
                 .map_or(0, |d| d.iter().filter(|x| x["outcome"].as_str() == Some("open")).count() as u64),
         }
     }
+}
+
+/// Whether the attestation module pushes headers now, from its `push_status()`.
+pub fn is_pushing(push: &Value) -> bool {
+    push["running"].as_bool() == Some(true) || matches!(push["state"].as_str(), Some("planning" | "running"))
 }
 
 /// Whether the relayer's account (`from`, hex, "" none) may become `to`.

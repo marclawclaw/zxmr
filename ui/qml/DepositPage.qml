@@ -52,6 +52,7 @@ Page {
     readonly property bool otherFlowBusy: flowBusy && Z.num(client.pay.deposit) !== Z.num(deposit ? deposit.id : -1)
     readonly property string payNext: Z.payNext(flow)
     readonly property bool txidValid: /^[0-9a-fA-F]{64}$/.test(txid.text.trim())
+    readonly property string proveDetail: qsTr("Once the payment is deep enough your node proves it and sends the proof to LEZ, signed by %1, without asking again.").arg(client.nameOf(client.userAccount))
     readonly property string amountText: deposit ? Z.xmrExact(deposit.requested).replace(/,/g, "").replace(/\.?0+$/, "") + " XMR" : ""
     // A proof that ended, either way, may have changed the deposit: read it once.
     readonly property string proofEnd: flow && (flow.state === "ok" || (flow.step === "prove" && flow.state === "failed")) ? flow.state + flow.txid : ""
@@ -281,7 +282,8 @@ Page {
                         copyValue: page.deposit ? Z.xmrExact(page.deposit.requested).replace(/,/g, "") : "" }
                 Field { objectName: "reserveAddress"; label: qsTr("Reserve address"); value: page.reserve; mono: true; copyable: true; labelWidth: 120 }
 
-                ActionButton {
+                // Paying goes on to the proof, which LEZ charges for: both are agreed to here.
+                ConfirmButton {
                     objectName: "payWalletButton"
                     visible: page.payNext === "pay" || page.payNext === "manage"
                     primary: true
@@ -289,8 +291,12 @@ Page {
                     reason: page.otherFlowBusy ? qsTr("Deposit #%1 is being paid from your wallet: one payment at a time.").arg(page.client.pay.deposit)
                           : !page.client.backendReady ? qsTr("The Monero wallet app can't be reached from here. Pay from any wallet, then prove it below.")
                           : page.reserve === "" ? qsTr("The reserve address could not be read yet.") : ""
-                    reasonWidth: 400
-                    onClicked: page.client.payDeposit(page.deposit.id, page.reserve, page.deposit.requested)
+                    client: page.client
+                    confirmText: qsTr("Open the Monero wallet")
+                    detail: qsTr("The Monero wallet app shows a payment of exactly %1, to send there. Once it is deep enough your node proves it on LEZ, signed by %2, without asking again.")
+                        .arg(page.amountText).arg(page.client.nameOf(page.client.userAccount))
+                    spend: [{ spend: "prove_deposit" }]
+                    onConfirmed: page.client.payDeposit(page.deposit.id, page.reserve, page.deposit.requested)
                 }
 
                 // The flow, a row per step, once it started for this deposit.
@@ -349,17 +355,26 @@ Page {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    visible: page.payNext === "check" || page.payNext === "key" || page.payNext === "prove"
+                    visible: page.payNext === "check" || page.payNext === "key"
                     spacing: Theme.spacing.small
                     LogosButton {
                         objectName: "payNextButton"
                         compact: true
                         variant: LogosButton.Variant.Primary
-                        text: page.payNext === "check" ? qsTr("Check the payment again")
-                            : page.payNext === "key" ? qsTr("Ask my wallet for the key again") : qsTr("Prove again")
-                        onClicked: page.payNext === "check" ? page.client.checkSend()
-                                 : page.payNext === "key" ? page.client.askTxKey() : page.client.proveAgain(page.deposit.id)
+                        text: page.payNext === "check" ? qsTr("Check the payment again") : qsTr("Ask my wallet for the key again")
+                        onClicked: page.payNext === "check" ? page.client.checkSend() : page.client.askTxKey()
                     }
+                }
+                ConfirmButton {
+                    objectName: "proveAgainButton"
+                    visible: page.payNext === "prove"
+                    primary: true
+                    client: page.client
+                    text: qsTr("Prove again")
+                    confirmText: qsTr("Prove it on LEZ")
+                    detail: page.proveDetail
+                    spend: [{ spend: "prove_deposit" }]
+                    onConfirmed: page.client.proveAgain(page.deposit.id)
                 }
 
                 // A transaction that never comes through (mistyped, or dropped by Monero) does not hold the deposit.
@@ -392,32 +407,40 @@ Page {
                 LogosTextField { id: txid; objectName: "txidField"; Layout.fillWidth: true; placeholderText: qsTr("Transaction id (hex)") }
                 LogosTextField { id: txKey; objectName: "txKeyField"; Layout.fillWidth: true; placeholderText: qsTr("Transaction key (hex)") }
                 ActionRow {
-                    ActionButton {
+                    ConfirmButton {
                         objectName: "proveButton"
+                        width: asking ? parent.width : Math.min(implicitWidth, parent.width)
                         primary: true
-                        reasonWidth: 200
+                        client: page.client
                         text: qsTr("Prove payment")
+                        confirmText: qsTr("Prove it on LEZ")
+                        detail: page.proveDetail
+                        spend: [{ spend: "prove_deposit" }]
                         reason: page.proving ? qsTr("Proving the payment on LEZ…")
                               : page.flow !== null && page.flow.step === "confirm" && page.flow.txid === txid.text.trim().toLowerCase() ? qsTr("Waiting for its confirmations.")
                               : !page.txidValid ? qsTr("Enter the transaction id: 64 hexadecimal digits.")
                               : !/^([0-9a-fA-F]{64})+$/.test(txKey.text.trim()) ? qsTr("Enter the transaction key: hexadecimal digits.")
                               : !page.client.backendReady ? qsTr("The app cannot reach your node right now.")
                               : page.reserve === "" ? qsTr("The reserve address could not be read yet.") : ""
-                        onClicked: {
+                        onConfirmed: {
                             page.client.proveWithKey(page.deposit.id, page.reserve, page.deposit.requested, txid.text.trim(), txKey.text.trim())
                             txKey.text = ""
                         }
                     }
-                    ActionButton {
+                    ConfirmButton {
                         objectName: "askKeyButton"
-                        reasonWidth: 200
+                        width: asking ? parent.width : Math.min(implicitWidth, parent.width)
+                        client: page.client
                         text: qsTr("Ask my Monero wallet for its key")
+                        confirmText: qsTr("Ask for the key")
+                        detail: qsTr("The Monero wallet app asks you to share the transaction's key. Your node then proves the payment on LEZ, signed by %1, without asking again.").arg(page.client.nameOf(page.client.userAccount))
+                        spend: [{ spend: "prove_deposit" }]
                         reason: !page.txidValid ? qsTr("Enter the transaction id first.")
                               : !page.client.backendReady ? qsTr("The Monero wallet app can't be reached from here.")
                               : page.proving ? qsTr("Proving the payment on LEZ…")
                               : page.flowBusy ? qsTr("A payment from your wallet is in progress.")
                               : page.reserve === "" ? qsTr("The reserve address could not be read yet.") : ""
-                        onClicked: page.client.proveTxid(page.deposit.id, page.reserve, page.deposit.requested, txid.text.trim())
+                        onConfirmed: page.client.proveTxid(page.deposit.id, page.reserve, page.deposit.requested, txid.text.trim())
                     }
                 }
             }
@@ -427,12 +450,16 @@ Page {
                 title: qsTr("Take the operator's collateral instead")
                 subtitle: qsTr("The operator missed its deadline to register your output. Taking its collateral pays your bond back and your credit from it, with the market's penalty.")
                 ActionRow {
-                    ActionButton {
+                    ConfirmButton {
                         objectName: "takeCollateralButton"
+                        width: asking ? parent.width : Math.min(implicitWidth, parent.width)
                         primary: true
+                        client: page.client
                         text: qsTr("Take the collateral")
+                        detail: qsTr("You are paid from the operator's collateral instead of receiving %1, and your bond comes back. Your node asks LEZ for it, signed by %2.").arg(page.symbol).arg(page.client.nameOf(page.client.userAccount))
+                        spend: [{ spend: "claim_deposit_default" }]
                         reason: page.busy ? qsTr("Waiting for LEZ…") : ""
-                        onClicked: {
+                        onConfirmed: {
                             page.busy = true
                             page.client.submit("claim_deposit_default", { op: "claim_deposit_default", deposit: Z.num(page.deposit.id) }, [],
                                                function (err) { page.busy = false; if (err) page.actionError = err })

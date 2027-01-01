@@ -1126,18 +1126,15 @@ QtObject {
                 readVerification(then)
                 return
             }
-            // Watching is always on; then the attestation, its disputes and the stake.
-            ensureWatching(function () {
-                callModule(attestationModule, "attestation", [""], function (err2, att) {
-                    client.attestation = err2 ? null : att
-                    setAttestationError(err2)
-                    readDisputes(function () {
-                        readStanding(function () {
-                            // The window is read on its own: the rows stand as their reads come in.
-                            askHeaders()
-                            if (forgeWanted) readForge()
-                            readVerification(then)
-                        })
+            callModule(attestationModule, "attestation", [""], function (err2, att) {
+                client.attestation = err2 ? null : att
+                setAttestationError(err2)
+                readDisputes(function () {
+                    readStanding(function () {
+                        // The window is read on its own: the rows stand as their reads come in.
+                        askHeaders()
+                        if (forgeWanted) readForge()
+                        readVerification(then)
                     })
                 })
             })
@@ -1219,26 +1216,6 @@ QtObject {
     // it claims headers.
     readonly property bool needsStake: fraudProof && !(standing && standing.staked && standing.status === "active")
     property bool pushing: false
-
-    // Watching for forged claims is always on: checking a claim costs
-    // nothing (the module compares it with its own Monero node and checks the
-    // proof of work itself), only challenging costs a bond, and that stays a
-    // person's action. So the module's `autoWatch` is switched on whenever an
-    // attestation is configured, once for each program (a refused change is
-    // kept in `watchError`, not tried again in a loop).
-    property string watchEnsured: ""
-    property string watchError: ""
-    function ensureWatching(then) {
-        const program = attestationProgram
-        if (!program || attestationConfig.autoWatch === true || watchEnsured === program) { then(); return }
-        watchEnsured = program
-        const att = Object.assign({}, attestationConfig, { autoWatch: true })
-        callModule(attestationModule, "configure", [JSON.stringify(att)], function (err) {
-            client.watchError = err || ""
-            if (!err) client.attestationConfig = att
-            then()
-        })
-    }
 
     // Stake the configured account (a person's decision: the page confirms
     // the amount first): `stake()`, `{ amount }`.
@@ -1362,6 +1339,16 @@ QtObject {
             if (ended) ended(s.state === "failed" ? (s.lastError || qsTr("The push failed.")) : null,
                              Object.assign({ cancelled: s.state === "cancelled" }, heights))
         }, 15000)
+    }
+
+    // Finalize the account's own headers whose challenge windows have passed, which automatic pushing
+    // does by itself (zxmr_module's `finalize_headers`, a job): `{ headers, text }`.
+    function finalizeHeaders(done) {
+        callJob("finalize_headers", [], function (err, r, job) {
+            if (!err) submitted("finalize_headers", r)
+            refresh()
+            done(err, r, job)
+        })
     }
 
     // Stop the push after the transaction in flight (`push_cancel`); what was sent stays sent.
@@ -1975,13 +1962,14 @@ QtObject {
         // zxmr_module's other settings (allowMutable) are kept.
         call("configure", [JSON.stringify(Object.assign({}, config, cfg))], function (err) {
             if (err) { done(err); return }
-            // Its other settings (autoRelay, autoWatch, batch, allowMutable)
-            // are kept.
+            // Its other settings (autoRelay, batch, allowMutable) are kept. Its watcher goes on with an
+            // attestation: checking claims costs nothing, and only a person challenges one.
             const att = Object.assign({}, attestationConfig, {
                 network: cfg.network,
                 account: attestationConfig.account || noAccount,
                 attestation: attestation
             })
+            if (attestation) att.autoWatch = true
             if (attestationImageId !== undefined) att.expectedImageId = attestationImageId
             callModule(attestationModule, "configure", [JSON.stringify(att)], function (err2) {
                 if (loading) client.refreshAgain = true

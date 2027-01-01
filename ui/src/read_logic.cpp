@@ -49,6 +49,8 @@ Step describe(const QString &module, const QString &method)
         {"zxmr_module", "verification", "verification", "the programs on LEZ"},
         {"zxmr_module", "deploy_status", "deploy", "the programs deployed on LEZ"},
         {"zxmr_module", "forge_status", "forge", "what the test header costs"},
+        {"zxmr_module", "spend_estimate", "fees", "LEZ's fees"},
+        {"zxmr_module", "finalize_ready", "finalize", "the headers you can finalize"},
         {"zxmr_module", "headers_rows", "headers", "the headers"},
         {"zxmr_module", "headers_plan", "headers", "the headers"},
         {"zxmr_module", "headers_times", "headers", "the headers' times"},

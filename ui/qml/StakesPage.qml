@@ -47,6 +47,7 @@ Page {
     // For tests: the confirmations, popups outside the item tree.
     readonly property alias stakeDialog: confirmStake
     readonly property alias unstakeDialog: confirmUnstake
+    readonly property alias withdrawDialog: confirmWithdraw
 
     title: qsTr("Stakes")
     subtitle: qsTr("A relayer stakes before it pushes headers, and the stake stands behind each header until its challenge window has passed. A challenger posts a bond with each challenge. Here is what this account holds for each, and what is missing.")
@@ -94,6 +95,7 @@ Page {
         page.busy = true
         client.withdraw(function (err, r) {
             page.busy = false
+            confirmWithdraw.close()
             if (err) { page.error = Z.busyText(err); return }
             page.done = qsTr("Withdrew %1 to your account.").arg(S.lgo(r && r.amount !== undefined ? r.amount : 0))
         })
@@ -276,7 +278,7 @@ Page {
                 text: page.stake && page.stake.free > 0 ? qsTr("Withdraw %1").arg(S.lgo(page.stake.free)) : qsTr("Withdraw")
                 sharedReason: page.sharedWhy
                 reason: page.sharedWhy !== "" ? "" : page.withdrawWhy
-                onClicked: page.doWithdraw()
+                onClicked: { page.error = ""; page.done = ""; confirmWithdraw.open() }
             }
         }
         LogosText {
@@ -351,6 +353,12 @@ Page {
             + "You can unstake later; withdrawing waits %3 and until none of your headers is still in its challenge window.")
             .arg(S.lgo(page.fraud.stake)).arg(page.client.nameOf(page.account))
             .arg(Z.duration(page.client.attestationMs(page.fraud.withdraw_delay)))
+        body: SpendLine {
+            objectName: "confirmStakeFee"
+            client: page.client
+            spend: [{ spend: "stake" }]
+            asked: confirmStake.visible
+        }
         leftActions: [
             LogosButton { text: qsTr("Cancel"); onClicked: confirmStake.close() }
         ]
@@ -376,6 +384,12 @@ Page {
             .arg(S.lgo(page.stake.amount)).arg(page.client.nameOf(page.account))
             .arg(Z.duration(page.client.attestationMs(page.fraud.withdraw_delay))).arg(page.stake.pending)
             .arg(page.client.answers.texts.unstake || "")
+        body: SpendLine {
+            objectName: "confirmUnstakeFee"
+            client: page.client
+            spend: [{ spend: "unstake" }]
+            asked: confirmUnstake.visible
+        }
         leftActions: [
             LogosButton { text: qsTr("Cancel"); onClicked: confirmUnstake.close() }
         ]
@@ -385,6 +399,32 @@ Page {
                 enabled: !page.busy
                 text: page.busy ? qsTr("Unstaking…") : qsTr("Unstake")
                 onClicked: page.doUnstake()
+            }
+        ]
+    }
+
+    LogosWarningDialog {
+        id: confirmWithdraw
+        objectName: "confirmWithdraw"
+        parent: QQC.Overlay.overlay
+        title: qsTr("Withdraw your stake?")
+        message: page.stake ? qsTr("%1 move from the attestation back to your account %2, which signs for it. To push headers again you stake again.")
+            .arg(S.lgo(page.stake.free)).arg(page.client.nameOf(page.account)) : ""
+        body: SpendLine {
+            objectName: "confirmWithdrawFee"
+            client: page.client
+            spend: [{ spend: "withdraw" }]
+            asked: confirmWithdraw.visible
+        }
+        leftActions: [
+            LogosButton { text: qsTr("Cancel"); onClicked: confirmWithdraw.close() }
+        ]
+        rightActions: [
+            LogosButton {
+                objectName: "confirmWithdrawButton"
+                enabled: !page.busy
+                text: page.busy ? qsTr("Withdrawing…") : qsTr("Withdraw")
+                onClicked: page.doWithdraw()
             }
         ]
     }

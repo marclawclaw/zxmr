@@ -205,6 +205,8 @@ ColumnLayout {
     }
     ConfirmButton {
         objectName: "act_prove_" + due.id
+        client: due.client
+        spend: [{ spend: "justify_spend" }]
         visible: due.paid
         text: qsTr("Prove the payment")
         confirmText: qsTr("Prove it on LEZ")

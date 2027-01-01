@@ -42,6 +42,20 @@ Item {
         f.calls.get_config.accounts = { curator: account, operator: account, oracle: account, user: account }
     }
 
+    // A ConfirmButton's two clicks: the button, then the one that does it.
+    function confirmClick(view, name) {
+        findIn(view, name + "Ask").clicked()
+        findIn(view, name + "Confirm").clicked()
+    }
+    function findIn(item, name) {
+        if (item.objectName === name) return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = findIn(item.children[i], name)
+            if (r) return r
+        }
+        return null
+    }
+
     function loadFixture() {
         const f = JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/demo.json")))
         // What the module answers to the curator's calls, made from these records (fixtures/curate_calls.json).
@@ -51,6 +65,24 @@ Item {
         f.setupStates = String(Qt.resolvedUrl("fixtures/setup_states.json"))
         // What it answers to Relay · Headers' "Try the protocol" (fixtures/forge_calls.json, forge.rs's test).
         f.forgeCalls = JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/forge_calls.json")))
+        return f
+    }
+
+    // The same on a FraudProof attestation, with disputes and an account not staked yet.
+    function fraudFixture() {
+        const f = loadFixture()
+        const att = f.modules.monero_attestation_module
+        att.attestation.config.pow = f.fraudProof.pow
+        att.suspicious_headers = f.fraudProof.suspicious_headers
+        att.disputes = f.fraudProof.disputes
+        att.headers = f.fraudProof.headers
+        att.relayer = f.fraudProof.relayer
+        att.stake = f.fraudProof.stake
+        att.challenge = f.fraudProof.disputes[0]
+        att.unstake = null
+        att.withdraw = { amount: "3200000000" }
+        // The account holds 20 LGO: enough to stake and to post bonds.
+        f.modules.lez_core.get_balance.answers[f.modules.monero_attestation_module.get_config.account] = "20000000000"
         return f
     }
 
@@ -1098,7 +1130,8 @@ Item {
             tryVerify(() => !card.visible, 2000)
             view.place = ""
             tryVerify(() => card.visible, 2000)
-            // Deploy and start.
+            // Open Deploy.
+            compare(findChild(card, "setupDeploy").text, "Open Deploy")
             mouseClick(findChild(card, "setupDeploy"))
             verify(view.deployShown)
             tryVerify(() => !card.visible, 2000)
@@ -1343,7 +1376,10 @@ Item {
             const button = findChild(view, "reserveButton")
             verify(button)
             tryVerify(() => button.visible && button.possible, 2000)
-            mouseClick(button)
+            mouseClick(findChild(view, "reserveButtonAsk"))
+            compare(sent.length, 0)
+            tryVerify(() => findChild(view, "reserveButtonConfirm").width > 0, 2000)
+            mouseClick(findChild(view, "reserveButtonConfirm"))
             tryVerify(() => sent.length === 1, 2000)
             compare(JSON.parse(sent[0].replace(/"amount":(\d+)/, '"amount":"$1"')),
                     { op: "request_deposit", vault: 4, amount: "2500000000000",
@@ -2819,22 +2855,7 @@ Item {
 
         // The fixture's attestation as a FraudProof one: the module's
         // suspicious headers and this account's disputes.
-        function fraudFixture() {
-            const f = top.loadFixture()
-            const att = f.modules.monero_attestation_module
-            att.attestation.config.pow = f.fraudProof.pow
-            att.suspicious_headers = f.fraudProof.suspicious_headers
-            att.disputes = f.fraudProof.disputes
-            att.headers = f.fraudProof.headers
-            att.relayer = f.fraudProof.relayer
-            att.stake = f.fraudProof.stake
-            att.challenge = f.fraudProof.disputes[0]
-            att.unstake = null
-            att.withdraw = { amount: "3200000000" }
-            // The account holds 20 LGO: enough to stake and to post bonds.
-            f.modules.lez_core.get_balance.answers[f.modules.monero_attestation_module.get_config.account] = "20000000000"
-            return f
-        }
+        function fraudFixture() { return top.fraudFixture() }
 
         // A devnet's Unchecked attestation: no Disputes section, and the
         // module is not asked for any.
@@ -3052,7 +3073,7 @@ Item {
             const view = loaded(f)
             view.show("headers")
             tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090" && view.client.standing !== null, 2000)
-            findChild(view, "pushButton").clicked()
+            top.confirmClick(view, "pushButton")
             tryVerify(() => findChild(view, "pushDone").visible, 2000)
             // A push that ends reads everything again, the module's config too: set over that read, the config
             // below would be replaced by it.
@@ -3617,7 +3638,7 @@ Item {
             const staked = loaded(f)
             staked.show("headers")
             tryVerify(() => findChild(staked, "pushHeightField").text === "3,412,090" && staked.client.standing !== null, 2000)
-            findChild(staked, "pushButton").clicked()
+            top.confirmClick(staked, "pushButton")
             tryVerify(() => findChild(staked, "pushDone").visible, 2000)
             compare(findChild(staked, "pushDone").text, "Included in LEZ: 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
         }
@@ -3799,7 +3820,7 @@ Item {
             const field = findChild(view, "pushHeightField")
             tryVerify(() => field.text === "3,412,090", 2000)
             field.text = "3412089"
-            findChild(view, "pushButton").clicked()
+            top.confirmClick(view, "pushButton")
             tryVerify(() => findChild(view, "pushError").visible, 2000)
             compare(findChild(view, "pushError").text,
                     "The push stopped after 312 of 596 header transactions: LEZ (lez_core) did not answer. What was sent stays sent; push again when it is back.")
@@ -4030,7 +4051,7 @@ Item {
             verify(dialog.message.indexOf("5.2 LGO") >= 0, dialog.message)
             verify(dialog.message.indexOf("you lose the bond") >= 0, dialog.message)
             verify(dialog.message.indexOf("within 30 min") >= 0, dialog.message)
-            compare(calls.length, 0, "nothing is sent before the person confirms")
+            compare(calls.filter(c => c[0] !== "spend_estimate").length, 0, "nothing is sent before the person confirms")
             dialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.challenge"), 2000)
             const sent = calls.filter(c => c[0] === "monero_attestation_module.challenge")[0]
@@ -4659,6 +4680,7 @@ Item {
             findChild(view, "oraclePrice0").text = "171"
             off.checked = true
             off.toggled()
+            page.keepDialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "oracle_keep_fresh"), 2000)
             compare(calls.filter(c => c[0] === "oracle_keep_fresh")[0][1], [page.feeds[0].account, "171000000"])
             // Turned off.
@@ -4673,6 +4695,7 @@ Item {
             const third = findChild(view, "oracleKeep2")
             third.checked = true
             third.toggled()
+            page.keepDialog.rightActions[0].clicked()
             tryVerify(() => calls.filter(c => c[0] === "oracle_keep_fresh").length === 2, 2000)
             compare(calls.filter(c => c[0] === "oracle_keep_fresh")[1][1], [page.feeds[2].account, ""])
         }
@@ -4705,7 +4728,7 @@ Item {
             verify(create.possible, create.why)
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
-            create.clicked()
+            top.confirmClick(view, "oracleCreate")
             tryVerify(() => calls.some(c => c[0] === "feed_create"), 2000)
             compare(calls.filter(c => c[0] === "feed_create")[0][1], ["native"])
             tryVerify(() => findChild(view, "oracleCreateNote").visible, 2000)
@@ -4717,7 +4740,7 @@ Item {
             quote.setAddress("fc5d9b3a" + "b639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d")
             tryVerify(() => quote.loaded, 2000)
             verify(create.possible, create.why)
-            create.clicked()
+            top.confirmClick(view, "oracleCreate")
             tryVerify(() => calls.filter(c => c[0] === "feed_create").length === 2, 2000)
             compare(calls.filter(c => c[0] === "feed_create")[1][1], ["fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"])
         }
@@ -4765,7 +4788,7 @@ Item {
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
             field.text = "3412089"
-            findChild(view, "pushButton").clicked()
+            top.confirmClick(view, "pushButton")
             tryVerify(() => findChild(view, "pushDone").visible, 2000)
             compare(calls.find(c => c[0] === "monero_attestation_module.push_headers")[1], [3412089])
             compare(calls.filter(c => c[0] === "monero_attestation_module.stake").length, 0)
@@ -4774,8 +4797,8 @@ Item {
             compare(view.client.headersFollow, "lez")
             // A height at or below the attested tip is not sent.
             field.text = "3412086"
-            findChild(view, "pushButton").clicked()
-            verify(findChild(view, "pushError").text.indexOf("above the attested tip") >= 0)
+            verify(!findChild(view, "pushButton").possible)
+            compare(findChild(view, "pushButtonReason").text, "Give a height above the attested tip (3,412,086).")
         }
 
         // Under FraudProof, an account that is not staked cannot push: the buttons are greyed
@@ -4828,7 +4851,7 @@ Item {
             compare(findChild(view, "stakeField").value, "3.2 LGO staked; 2 headers waiting out their challenge window, 3 final")
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
-            findChild(view, "pushButton").clicked()
+            top.confirmClick(view, "pushButton")
             tryVerify(() => findChild(view, "pushDone").visible, 2000)
             compare(findChild(view, "pushDone").text, "Included in LEZ: 5 headers, heights 3,412,087\u20133,412,091; final in about 1 h.")
             compare(calls.filter(c => c[0] === "monero_attestation_module.stake").length, 0)
@@ -4836,6 +4859,7 @@ Item {
             calls.length = 0
             findChild(view, "autoRelaySwitch").toggle()
             findChild(view, "autoRelaySwitch").toggled()
+            findChild(view, "pushCard").autoDialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.configure"), 2000)
             const cfg = JSON.parse(calls.find(c => c[0] === "monero_attestation_module.configure")[1][0])
             compare(cfg.autoRelay, true)
@@ -4861,6 +4885,7 @@ Item {
             view.client.calling.connect((m, a) => calls.push([m, a]))
             sw.toggle()
             sw.toggled()
+            card.autoDialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.configure"), 2000)
             compare(JSON.parse(calls.find(c => c[0] === "monero_attestation_module.configure")[1][0]).autoRelay, true)
             view.client.pushing = false
@@ -4908,7 +4933,7 @@ Item {
             const view = loaded(f)
             view.show("headers")
             tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
-            findChild(view, "pushButton").clicked()
+            top.confirmClick(view, "pushButton")
             tryVerify(() => findChild(view, "pushError").visible, 2000)
             compare(findChild(view, "pushError").text, "Your node is busy with its duties right now; nothing was sent. Try again in a few seconds.")
             verify(findChild(view, "pushButton").possible)
@@ -4926,9 +4951,9 @@ Item {
             verify(findChild(view, "autoRelaySwitch").checked)
         }
 
-        // Watching for forged claims is not a choice: whenever an attestation is configured the
-        // module's autoWatch is switched on, once, and there is no switch for it.
-        function test_watching_is_always_on() {
+        // Opening a page writes no setting. With the module's watcher off, Disputes and Headers say so, and
+        // the person turns it on there.
+        function test_opening_a_page_configures_nothing() {
             const f = fraudFixture()
             delete f.modules.monero_attestation_module.get_config.autoWatch
             const calls = []
@@ -4936,30 +4961,27 @@ Item {
             view.client.calling.connect((m, a) => calls.push([m, a]))
             view.client.refresh()
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
-            const sets = () => calls.filter(c => c[0] === "monero_attestation_module.configure" && JSON.parse(c[1][0]).autoWatch === true)
-            tryVerify(() => sets().length === 1, 2000)
-            compare(JSON.parse(sets()[0][1][0]).attestation, view.client.attestationConfig.attestation)
-            view.client.refresh()
-            tryVerify(() => !view.client.loading, 2000)
-            compare(sets().length, 1, "not asked again")
+            for (const screen of ["overview", "markets", "market/1", "deposits", "tokens", "redeem", "operate", "curate", "stakes", "headers", "disputes", "oracle", "deploy", "settings"]) {
+                view.show(screen)
+                wait(50)
+            }
+            tryVerify(() => !view.client.loading, 5000)
+            compare(calls.filter(c => /configure$/.test(c[0])).length, 0)
+            view.show("headers")
+            verify(findChild(view, "headersWatchOff").visible)
             view.show("disputes")
-            verify(findChild(view, "watchCard").visible)
-            verify(findChild(view, "watchTone").visible === false, "watching says nothing: only a failure is flagged")
-            verify(findChild(view, "autoWatchSwitch") === null, "no toggle")
-            verify(!findChild(view, "watchError").visible)
-        }
-
-        // A module that is already watching is left alone.
-        function test_watching_already_on() {
-            const f = fraudFixture()
-            f.modules.monero_attestation_module.get_config.autoWatch = true
-            const calls = []
-            let view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
-            view.client.calling.connect((m, a) => calls.push(m))
-            view.client.refresh()
-            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
-            compare(calls.filter(m => m === "monero_attestation_module.configure").length, 0)
-            view.destroy()
+            verify(findChild(view, "disputesWatchOff").visible)
+            verify(!findChild(view, "watchCard").visible)
+            compare(findChild(view, "disputesWatchOffText").text, "Your node is not checking new headers for forgeries.")
+            // (The demo module's settings are what the test makes them: saved, they say so.)
+            view.client.fixture.modules.monero_attestation_module.get_config =
+                Object.assign({}, view.client.fixture.modules.monero_attestation_module.get_config, { autoWatch: true })
+            findChild(view, "disputesStartChecking").clicked()
+            tryVerify(() => view.client.autoWatch, 2000)
+            const sets = calls.filter(c => /configure$/.test(c[0]))
+            compare(sets.length, 1)
+            compare(JSON.parse(sets[0][1][0]), view.client.fixture.modules.monero_attestation_module.get_config)
+            tryVerify(() => !findChild(view, "disputesWatchOff").visible && findChild(view, "watchCard").visible, 5000)
         }
 
         // ── Relay · Stakes ───────────────────────────────────────────────
@@ -5259,6 +5281,7 @@ Item {
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
             w.button.clicked()
+            findChild(view, "relayView").stakesPage.withdrawDialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.withdraw"), 2000)
             tryVerify(() => findChild(view, "stakeDone").visible, 2000)
             compare(findChild(view, "stakeDone").text, "Withdrew 3.2 LGO to your account.")
@@ -5834,6 +5857,7 @@ Item {
             // Before the click it says which scope is asked for, and why it is that one.
             verify(/^Asked for: duties only\. Your node proves the address is yours/.test(findChild(view, "grantWhy").text), findChild(view, "grantWhy").text)
             verify(/registers each deposit's key image by itself while the account is open\. Your LEZ operator account pays the fees\. You pay and prove each redemption yourself\.$/.test(findChild(view, "grantWhy").text))
+            tryVerify(() => /^Each key image costs about [0-9.]+ LGO in LEZ fees at the current price\.$/.test(findChild(view, "grantFee").text), 1000, findChild(view, "grantFee").text)
             compare(findChild(view, "grantNote").text, "Granting access makes this a hot wallet: keep in it only what the reserve needs (testnet only).")
             press(grant)
             // The wallet app is asked for it, with the wallet, not sent to its front page.
@@ -6486,6 +6510,11 @@ Item {
 
         // A click, or the button's own signal where the page runs below the
         // test window (the screens are taller than it; Basecamp scrolls them).
+        function confirmPress(view, name) {
+            press(findChild(view, name + "Ask"))
+            press(findChild(view, name + "Confirm"))
+        }
+
         function press(item) {
             waitForItemPolished(item.parent)
             wait(50)
@@ -6524,7 +6553,7 @@ Item {
             tryVerify(() => button.visible && button.possible, 2000)
             compare(button.text, "Pay from my Monero wallet")
             verify(!findChild(view, "paySteps").visible)
-            press(button)
+            confirmPress(view, "payWalletButton")
             const sent = calls.filter(c => c.m === "zxmr_ui.payDeposit")
             compare(sent.length, 1)
             compare(JSON.parse(sent[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
@@ -6579,11 +6608,15 @@ Item {
             const notice = findChild(view, "payNotice")
             compare(notice.visible, row.notice !== "")
             if (row.notice !== "") compare(notice.title, row.notice)
-            const next = findChild(view, "payNextButton")
-            compare(next.visible, row.next !== "")
+            // Proving again sends, so it asks first; checking and asking for the key do not.
+            const again = row.next === "Prove again"
+            const next = findChild(view, again ? "proveAgainButton" : "payNextButton")
+            compare(findChild(view, "payNextButton").visible, row.next !== "" && !again)
+            compare(findChild(view, "proveAgainButton").visible, again)
             if (row.next !== "") {
                 compare(next.text, row.next)
-                press(next)
+                if (again) confirmPress(view, "proveAgainButton")
+                else press(next)
                 compare(calls.filter(c => c.m === row.call).length, 1)
             }
             if (row.payBtn !== undefined) {
@@ -6678,14 +6711,14 @@ Item {
             txid.text = paidTx
             verify(!prove.possible)
             verify(ask.possible)
-            press(ask)
+            confirmPress(view, "askKeyButton")
             const asked = calls.filter(c => c.m === "zxmr_ui.proveTxid")
             compare(asked.length, 1)
             compare(JSON.parse(asked[0].a[0]).deposit, 17)
             compare(asked[0].a[1], paidTx)
             key.text = "ab".repeat(32)
             tryVerify(() => prove.possible, 1000)
-            press(prove)
+            confirmPress(view, "proveButton")
             const proved = calls.filter(c => c.m === "zxmr_ui.proveWithKey")
             compare(proved.length, 1)
             compare(JSON.parse(proved[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
@@ -7011,6 +7044,7 @@ Item {
             tryVerify(() => findChild(view, "automationLead").visible, 1000)
             verify(findChild(view, "automationBadge") === null)
             compare(findChild(view, "automationLead").text, row.lead)
+            tryVerify(() => /^Each key image costs about [0-9.]+ LGO in LEZ fees at the current price\.$/.test(findChild(view, "automationFee").text), 1000, findChild(view, "automationFee").text)
             // A hot wallet is a plain sentence, with no module name.
             if (row.hot) verify(/your operator account pays the LEZ fee\. You pay and prove redemptions in Activities\. This is a hot wallet: your node can sign with its keys/.test(findChild(view, "automationText").text))
             verify(!/zxmr_module|phi_monero_wallet_backend/.test(findChild(view, "automationText").text + findChild(view, "automationLead").text))
@@ -8148,6 +8182,10 @@ Item {
             tryVerify(() => page.dialog.opened, 2000)
             compare(page.dialog.step, "confirm")
             tryVerify(() => page.dialog.sendButton.enabled, 3000)
+            // The fee of that instruction, before it is sent.
+            const fee = findChild(page.dialog.body, "planFee")
+            compare(fee.spend, [{ spend: "execute" }])
+            tryCompare(fee, "text", "About 0.027 LGO in LEZ fees at the current price.", 2000)
             mouseClick(page.dialog.sendButton)
             tryVerify(() => sent.length === 1, 2000)
             compare(sent[0], '{"op":"execute","market":1,"change":24}')
@@ -8602,6 +8640,7 @@ Item {
             verify(w.summaryItem.effectItem.text.indexOf("at once") > 0)
             // The token is named by the id the market takes: made first.
             verify(w.frozen.createToken)
+            compare(findChild(w.body, "planFee").spend, [{ spend: "create_token" }, { spend: "open_market" }], "two transactions, one fee")
             verify(w.frozen.caveats.some(c => c.indexOf("token is created first") >= 0))
             const order = []
             view.client.calling.connect((m, a) => { if (["state", "create_token", "submit"].indexOf(m) >= 0) order.push([m, m === "submit" ? "" : a]) })
@@ -9406,6 +9445,9 @@ Item {
         function row(o, name) { return findChild(o.page, "deployRow_" + name) }
         function button(o, name, which) { return findChild(row(o, name), which) }
 
+        // The button's two clicks: what it asks, and its confirmation.
+        function press(o, name, which) { top.confirmClick(row(o, name), which) }
+
         function record(o) {
             const calls = []
             o.view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
@@ -9481,7 +9523,7 @@ Item {
             findChild(o.page, "deployFolderField").text = "/guests/"
             const b = button(o, "ata", "deployButton")
             verify(b.possible)
-            b.clicked()
+            press(o, "ata", "deployButton")
             tryVerify(() => calls.some(c => c.m === "deploy"), 2000)
             const d = calls.find(c => c.m === "deploy")
             compare(d.a, ["ata", "/guests/ata.bin"])
@@ -9501,7 +9543,7 @@ Item {
             f.calls.deploy = { error: "ata: cannot read /guests/ata.bin: No such file or directory" }
             const o = opened(f)
             findChild(o.page, "deployFolderField").text = "/guests"
-            button(o, "ata", "deployButton").clicked()
+            press(o, "ata", "deployButton")
             tryVerify(() => findChild(o.page, "deployError").visible, 2000)
             compare(findChild(o.page, "deployError").message, "ata: cannot read /guests/ata.bin: No such file or directory")
             verify(!findChild(o.page, "deployMessage").visible)
@@ -9522,7 +9564,7 @@ Item {
             const calls = record(q)
             compare(button(q, "zxmr", "initializeButton").reason, "")
             compare(button(q, "zxmr", "useButton").reason, "Settings already hold it.")
-            button(q, "zxmr", "initializeButton").clicked()
+            press(q, "zxmr", "initializeButton")
             tryVerify(() => calls.some(c => c.m === "initialize"), 2000)
             compare(calls.find(c => c.m === "initialize").a, ["", ""])
             tryVerify(() => findChild(q.page, "deployMessage").visible, 2000)
@@ -9540,7 +9582,7 @@ Item {
             const card = findChild(o.page, "attestationStart")
             verify(card.visible)
             compare(button(o, "attestation", "initializeButton").reason, "")
-            button(o, "attestation", "initializeButton").clicked()
+            press(o, "attestation", "initializeButton")
             tryVerify(() => calls.some(c => c.m === "monero_attestation_module.initialize"), 2000)
             compare(calls.find(c => c.m === "monero_attestation_module.initialize").a, ["", "unchecked"])
             tryVerify(() => findChild(o.page, "deployMessage").visible, 2000)
@@ -9550,7 +9592,7 @@ Item {
             findChild(o.page, "powJson").text = "{ \"FraudProof\": {} }"
             compare(button(o, "attestation", "initializeButton").reason, "")
             findChild(o.page, "checkpointField").text = " 0a0b "
-            button(o, "attestation", "initializeButton").clicked()
+            press(o, "attestation", "initializeButton")
             tryVerify(() => calls.filter(c => c.m === "monero_attestation_module.initialize").length === 2, 2000)
             compare(calls.filter(c => c.m === "monero_attestation_module.initialize")[1].a, ["0a0b", "{ \"FraudProof\": {} }"])
             // Started: no card.
@@ -9663,5 +9705,357 @@ Item {
         function init() {
             failOnWarning(/.*/)
         }
+    }
+
+    // What zXMR spends from the person's LEZ account: each click that sends says so first, with what it
+    // costs, and sends nothing before it is confirmed; the switches that send from then on ask too.
+    TestCase {
+        name: "Spending"
+        when: windowShown
+
+        readonly property string fee: "About 0.027 LGO in LEZ fees at the current price."
+        readonly property string you: "you · 3eHkM3…11jV"
+
+        function find(item, name) { return top.findIn(item, name) }
+
+        function opened(f, screen) {
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1600 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show(screen)
+            return { view: view, calls: calls, count: m => calls.filter(c => c.m === m).length, args: m => calls.find(c => c.m === m).a }
+        }
+
+        // On a FraudProof attestation, as a staked relayer with `pending` headers not final yet.
+        function relayer(pending) {
+            const f = top.fraudFixture()
+            f.modules.monero_attestation_module.relayer = { relayer: "27", staked: true, amount: "3200000000", status: "active",
+                                                            pending: pending, claimed: 5, finalized: 3, actsFor: null }
+            return f
+        }
+
+        // The button `name` asks: it reads the fee of `spend` once and says it under `says`, sends nothing
+        // (`send` is the call that would) on Cancel, and sends once when confirmed.
+        function asksFirst(o, name, send, says, spend) {
+            const ask = find(o.view, name + "Ask"), detail = find(o.view, name + "Detail"), line = find(o.view, name + "Fee")
+            tryVerify(() => ask.enabled, 2000, name + ": " + find(o.view, name).why)
+            const before = o.count("spend_estimate")
+            verify(!line.visible)
+            ask.clicked()
+            verify(detail.visible && line.visible)
+            for (const words of says) verify(detail.text.indexOf(words) >= 0, detail.text)
+            tryCompare(line, "text", fee, 2000)
+            compare(o.count("spend_estimate"), before + 1, "read once")
+            compare(JSON.parse(o.calls.filter(c => c.m === "spend_estimate")[before].a[0]).items, spend)
+            find(o.view, name + "Cancel").clicked()
+            verify(!detail.visible && !line.visible)
+            compare(o.count(send), 0, "nothing is sent before it is confirmed")
+            ask.clicked()
+            find(o.view, name + "Confirm").clicked()
+            tryVerify(() => o.count(send) === 1, 2000)
+        }
+
+        function test_push_missing_headers() {
+            const o = opened(relayer(0), "headers")
+            tryVerify(() => o.view.client.standing !== null, 2000)
+            asksFirst(o, "pushButton", "monero_attestation_module.push_headers",
+                      ["Your node sends 1 LEZ transaction, signed by " + you, "puts 4 headers on LEZ, up to height 3,412,090", "another fee"],
+                      [{ spend: "claim_batch", count: 1 }, { spend: "claim_header", count: 4 }])
+        }
+
+        // The card's own Cancel stops a push that runs: it is not beside the question's.
+        function test_one_cancel_at_a_time() {
+            const o = opened(top.loadFixture(), "headers")
+            tryVerify(() => find(o.view, "pushButtonAsk").enabled, 2000)
+            verify(find(o.view, "pushCancelButton").visible)
+            find(o.view, "pushButtonAsk").clicked()
+            verify(!find(o.view, "pushCancelButton").visible)
+            find(o.view, "pushButtonCancel").clicked()
+            verify(find(o.view, "pushCancelButton").visible)
+        }
+
+        // On an Unchecked attestation each header is a transaction, and final at once.
+        function test_push_missing_headers_unchecked() {
+            const o = opened(top.loadFixture(), "headers")
+            asksFirst(o, "pushButton", "monero_attestation_module.push_headers", ["4 LEZ transactions", "4 headers"],
+                      [{ spend: "submit_header", count: 4 }])
+            verify(!find(o.view, "finalizeButton").visible)
+        }
+
+        // The price of LEZ's fees is not read: the confirmation says there is a fee, and still goes on.
+        function test_a_fee_that_is_not_known_is_said() {
+            const f = top.loadFixture()
+            f.calls.spend_estimate = { error: "zxmr_module did not answer (timeout)" }
+            const o = opened(f, "headers")
+            tryVerify(() => find(o.view, "pushButtonAsk").enabled, 2000)
+            find(o.view, "pushButtonAsk").clicked()
+            tryCompare(find(o.view, "pushButtonFee"), "text", "LEZ charges a fee for this. The current price could not be read.", 2000)
+            verify(find(o.view, "pushButtonConfirm").enabled)
+        }
+
+        // The switch stays where it is until the person turned it on in the dialog, which says what the
+        // node then sends, how often, from which account and until when.
+        function test_automatic_pushing_asks_first() {
+            const f = relayer(0)
+            f.calls.spend_estimate.answers[JSON.stringify({ items: [{ spend: "claim_batch", count: 720 }, { spend: "claim_header", count: 720 },
+                { spend: "finalize_batch", count: 720 }, { spend: "finalize_header", count: 720 }] })] = { fee: "19000000000", amount: "19 LGO", text: "" }
+            const o = opened(f, "headers")
+            tryVerify(() => o.view.client.standing !== null && find(o.view, "pushCard").missing === 4, 2000)
+            const sw = find(o.view, "autoRelaySwitch"), dialog = find(o.view, "pushCard").autoDialog
+            tryVerify(() => sw.enabled, 2000)
+            compare(o.count("spend_estimate"), 0)
+            sw.toggle()
+            sw.toggled()
+            tryVerify(() => dialog.opened, 2000)
+            verify(!sw.checked)
+            compare(o.count("monero_attestation_module.configure"), 0)
+            verify(/claims the header of each new Monero block on LEZ, and finalizes each one/.test(dialog.message), dialog.message)
+            verify(/about 720 blocks a day/.test(dialog.message), dialog.message)
+            tryCompare(find(dialog.body, "autoRelayDailyFee"), "text", "That is about 19 LGO a day in LEZ fees at the current price.", 2000)
+            tryCompare(find(dialog.body, "autoRelayCatchUpFee"), "text", "First it catches up: 4 headers are missing now, about 0.027 LGO in fees.", 2000)
+            const hot = find(dialog.body, "confirmAutoRelayHot").text
+            for (const words of [you, "without asking you", "hot wallet", "after a restart"]) verify(hot.indexOf(words) >= 0, hot)
+            dialog.leftActions[0].clicked()
+            tryVerify(() => !dialog.visible, 2000)
+            verify(!sw.checked)
+            compare(o.count("monero_attestation_module.configure"), 0, "Cancel changes nothing")
+            sw.toggle()
+            sw.toggled()
+            dialog.rightActions[0].clicked()
+            tryVerify(() => sw.checked && !dialog.visible, 2000)
+            compare(JSON.parse(o.args("monero_attestation_module.configure")[0]).autoRelay, true)
+            // Off again at once, with no question.
+            sw.toggle()
+            sw.toggled()
+            verify(!dialog.visible)
+            tryVerify(() => o.count("monero_attestation_module.configure") === 2 && !sw.checked, 2000)
+        }
+
+        // Headers pushed by hand are finalized by hand.
+        function test_finalize_ready_headers() {
+            const f = relayer(3)
+            const spend = [{ spend: "finalize_batch", count: 1 }, { spend: "finalize_header", count: 2 }]
+            f.calls.finalize_ready = { pending: 3, ready: 2, transactions: 1, spend: spend, button: "Finalize 2 ready headers", reason: "", nextAt: null }
+            const o = opened(f, "headers")
+            const button = find(o.view, "finalizeButton")
+            tryVerify(() => button.visible, 2000)
+            compare(find(o.view, "finalizeButtonAsk").text, "Finalize 2 ready headers")
+            asksFirst(o, "finalizeButton", "finalize_headers", ["1 LEZ transaction, signed by " + you, "Your stake can be withdrawn"], spend)
+            tryVerify(() => /Finalized 2 headers\./.test(find(o.view, "pushDone").text), 2000)
+            // Automatic pushing finalizes them itself.
+            o.view.client.attestationConfig = Object.assign({}, o.view.client.attestationConfig, { autoRelay: true })
+            tryVerify(() => !button.visible, 2000)
+        }
+
+        function test_finalize_waits_for_the_window() {
+            const f = relayer(3)
+            f.calls.finalize_ready = { pending: 3, ready: 0, transactions: 0, spend: [], button: "Finalize ready headers",
+                                       reason: "The first is ready in 3 min.", nextAt: 1797040980000 }
+            const o = opened(f, "headers")
+            tryVerify(() => find(o.view, "finalizeButton").visible, 2000)
+            verify(!find(o.view, "finalizeButtonAsk").enabled)
+            compare(find(o.view, "finalizeButtonReason").text, "The first is ready in 3 min.")
+        }
+
+        // The same for a page whose question is a dialog: `open` is the button, `says` its message.
+        function dialogAsksFirst(o, open, dialog, line, send, says, spend) {
+            open()
+            tryVerify(() => dialog.opened, 2000)
+            for (const words of says) verify(dialog.message.indexOf(words) >= 0, dialog.message)
+            tryCompare(find(dialog.body, line), "text", fee, 2000)
+            compare(o.count("spend_estimate"), 1, "read once")
+            compare(JSON.parse(o.args("spend_estimate")[0]).items, spend)
+            dialog.leftActions[0].clicked()
+            tryVerify(() => !dialog.visible, 2000)
+            compare(o.count(send), 0, "nothing is sent before it is confirmed")
+            open()
+            tryVerify(() => dialog.opened, 2000)
+            dialog.rightActions[0].clicked()
+            tryVerify(() => o.count(send) === 1, 2000)
+        }
+
+        function test_stakes_data() {
+            const since = 1797069600000 - 30 * 3600 * 1000
+            return [
+                { tag: "stake", relayer: { staked: false }, says: ["3.2 LGO move from your account " + you] },
+                { tag: "unstake", relayer: { status: "active" }, says: ["Your stake of 3.2 LGO", you] },
+                { tag: "withdraw", relayer: { status: "leaving", since: since }, says: ["3.2 LGO move from the attestation back to your account " + you] }
+            ]
+        }
+
+        function test_stakes(row) {
+            const f = relayer(0)
+            Object.assign(f.modules.monero_attestation_module.relayer, row.relayer)
+            const o = opened(f, "stakes")
+            const button = find(o.view, row.tag + "Button")
+            tryVerify(() => button.possible, 2000, button.why)
+            const dialog = find(o.view, "relayView").stakesPage[row.tag + "Dialog"]
+            dialogAsksFirst(o, () => button.clicked(), dialog, dialog.objectName + "Fee", "monero_attestation_module." + row.tag, row.says, [{ spend: row.tag }])
+        }
+
+        readonly property string poster: "Account EWaw · EWawNE…HDBY"
+
+        function oracle(tweak) {
+            const f = top.loadFixture()
+            top.asAll(f, f.personas.feed)
+            if (tweak) tweak(f)
+            const o = opened(f, "oracle")
+            tryVerify(() => find(o.view, "oraclePage").feeds.length === 5, 2000)
+            return o
+        }
+
+        function test_create_a_feed() {
+            const o = opened(top.loadFixture(), "oracle")
+            asksFirst(o, "oracleCreate", "feed_create", ["a feed of the price of XMR in LGO (native)", "signed by " + you], [{ spend: "feed_create" }])
+        }
+
+        function test_post_a_price() {
+            const o = oracle()
+            const page = find(o.view, "oraclePage")
+            dialogAsksFirst(o, () => find(o.view, "oraclePost0").clicked(), page.postDialog, "confirmOraclePostFee", "feed_post",
+                            ["signed from your account " + poster], [{ spend: "feed_post" }])
+        }
+
+        // Keep fresh automatically: on only once the dialog said what it posts, how often and for how much.
+        function test_keeping_a_feed_fresh_asks_first() {
+            const o = oracle(function (f) {
+                f.calls.oracle_status.feeds[0].refreshAfterMs = 1800000
+                f.calls.spend_estimate.answers[JSON.stringify({ items: [{ spend: "feed_post", count: 48 }] })] = { fee: "1300000000", amount: "1.3 LGO", text: "" }
+            })
+            const sw = find(o.view, "oracleKeep0"), dialog = find(o.view, "oraclePage").keepDialog
+            find(o.view, "oraclePrice0").text = "171"
+            sw.checked = true
+            sw.toggled()
+            tryVerify(() => dialog.opened, 2000)
+            verify(!sw.checked)
+            for (const words of ["each time it is 30 min old", "It posts 171 USDL"]) verify(dialog.message.indexOf(words) >= 0, dialog.message)
+            tryCompare(find(dialog.body, "oracleKeepFee"), "text", "Each post costs about 0.027 LGO in LEZ fees at the current price.", 2000)
+            tryCompare(find(dialog.body, "oracleKeepDailyFee"), "text", "That is about 48 posts a day, 1.3 LGO in all.", 2000)
+            const hot = find(dialog.body, "confirmOracleKeepHot").text
+            for (const words of [poster, "without asking you", "after a restart"]) verify(hot.indexOf(words) >= 0, hot)
+            dialog.leftActions[0].clicked()
+            tryVerify(() => !dialog.visible, 2000)
+            verify(!sw.checked)
+            compare(o.count("oracle_keep_fresh"), 0, "Cancel changes nothing")
+            // Refused: the reason is in the dialog, and the switch stays.
+            o.view.client.fixture.calls.oracle_keep_fresh = { error: "the feed is not yours" }
+            sw.checked = true
+            sw.toggled()
+            tryVerify(() => dialog.opened, 2000)
+            dialog.rightActions[0].clicked()
+            tryCompare(find(dialog.body, "confirmOracleKeepError"), "text", "the feed is not yours", 2000)
+            verify(dialog.opened && !sw.checked)
+        }
+
+        // What the node posted by itself, in the module's words; nothing where it posted nothing.
+        function test_what_the_node_posted_is_said() {
+            const said = "Posted 14 times since your node started, last 12 min ago. Fees: 0.021 LGO."
+            const o = oracle(f => f.calls.oracle_status.feeds[1].autoPosted = { count: 14, lastAt: f.now - 720000, text: said })
+            tryVerify(() => find(o.view, "oracleAutoPosted1").visible, 2000)
+            compare(find(o.view, "oracleAutoPosted1").text, said)
+            verify(!find(o.view, "oracleAutoPosted0").visible)
+        }
+
+        // The Deploy page with the four programs in `states`, the rest of each as the demo has it.
+        function deploying(states) {
+            const f = top.loadFixture()
+            f.calls.deploy_status.ready = { ok: true, reason: "" }
+            f.calls.deploy_status.programs = ["zxmr", "attestation", "token", "ata"].map(n => Object.assign({
+                name: n, label: n, state: "not_deployed", program: null, segments: null, path: null,
+                elapsedMs: null, error: null, readError: null, check: null, initialized: null }, states[n] || {}))
+            const o = opened(f, "deploy")
+            tryVerify(() => find(o.view, "deployPage").status !== null, 2000)
+            return o
+        }
+
+        // It says how many transactions the file is, and prices its segments.
+        function test_deploy() {
+            const o = deploying({})
+            find(o.view, "deployFolderField").text = "/guests"
+            const row = find(o.view, "deployRow_ata")
+            tryVerify(() => find(row, "deployButtonAsk").enabled, 2000)
+            compare(o.count("deploy_plan"), 0)
+            find(row, "deployButtonAsk").clicked()
+            const detail = find(row, "deployButtonDetail")
+            tryVerify(() => detail.text.indexOf("in 3 LEZ transactions: one for each part and one that finishes it") >= 0, 2000, detail.text)
+            verify(detail.text.indexOf("signed by " + you) >= 0, detail.text)
+            compare(o.args("deploy_plan"), ["/guests/ata.bin"])
+            tryVerify(() => o.count("spend_estimate") > 0, 2000)
+            compare(JSON.parse(o.args("spend_estimate")[0]).items, [{ spend: "deploy_segment", count: 2 }])
+            verify(find(row, "deployButtonFee").visible)
+            find(row, "deployButtonCancel").clicked()
+            verify(!detail.visible)
+            compare(o.count("deploy"), 0, "nothing is sent before it is confirmed")
+            top.confirmClick(row, "deployButton")
+            tryVerify(() => o.count("deploy") === 1, 2000)
+        }
+
+        function test_start_a_program_data() {
+            return [
+                { tag: "zxmr", send: "initialize", spend: "start_bridge" },
+                { tag: "attestation", send: "monero_attestation_module.initialize", spend: "start_attestation" }
+            ]
+        }
+
+        function test_start_a_program(data) {
+            const f = top.loadFixture(), on = id => ({ state: "deployed", program: id, check: { ok: true, code: "ok" }, initialized: false })
+            const o = deploying({ zxmr: on(f.calls.get_config.programId), attestation: on(f.modules.monero_attestation_module.get_config.attestation),
+                                  token: on("b1".repeat(32)), ata: on("b2".repeat(32)) })
+            asksFirst({ view: find(o.view, "deployRow_" + data.tag), calls: o.calls, count: o.count }, "initializeButton", data.send,
+                      ["one LEZ transaction", "signed by " + you], [{ spend: data.spend }])
+        }
+
+        // Each click of Use that sends to LEZ, or that goes on to a proof there.
+        function test_use_data() {
+            const paid = "b3b6".repeat(16)
+            const type = fields => view => { for (const k of Object.keys(fields)) find(view, k).text = fields[k] }
+            return [
+                { tag: "reserve", screen: "market/1", name: "reserveButton", send: "submit", spend: "request_deposit",
+                  says: ["bond of 20.73 USDL is locked now, out of " + you] },
+                { tag: "pay from the wallet", screen: "deposit/17", name: "payWalletButton", send: "zxmr_ui.payDeposit", spend: "prove_deposit",
+                  says: ["exactly 2.5 XMR", "proves it on LEZ, signed by " + you + ", without asking again"] },
+                { tag: "prove", screen: "deposit/17", name: "proveButton", send: "zxmr_ui.proveWithKey", spend: "prove_deposit", says: ["signed by " + you],
+                  set: type({ txidField: paid, txKeyField: "ab".repeat(32) }) },
+                { tag: "ask for the key", screen: "deposit/17", name: "askKeyButton", send: "zxmr_ui.proveTxid", spend: "prove_deposit",
+                  says: ["proves the payment on LEZ, signed by " + you + ", without asking again"], set: type({ txidField: paid }) },
+                { tag: "prove again", screen: "deposit/17", name: "proveAgainButton", send: "zxmr_ui.prove", spend: "prove_deposit", says: ["signed by " + you],
+                  set: view => view.client.backend.proofsJson = JSON.stringify({ 17: { deposit: 17, step: "prove", state: "failed", wallet: "main", requestId: "s4",
+                                                                              txid: paid, error: "3 confirmations, 10 needed", keyHeld: true } }) },
+                { tag: "a deposit's collateral", screen: "deposit/15", name: "takeCollateralButton", send: "submit", spend: "claim_deposit_default",
+                  says: ["instead of receiving", "signed by " + you], set: view => view.client.now = 5000000000000 },
+                { tag: "a redemption's collateral", screen: "redeem", name: "takeCollateral", send: "submit", spend: "claim_redemption_default",
+                  says: ["instead of in XMR", "signed by " + you], set: view => view.client.now = 5000000000000 },
+                { tag: "burn", screen: "redeem", name: "burnButton", send: "submit", spend: "request_redemption", says: ["for good"] }
+            ]
+        }
+
+        function test_use(row) {
+            const o = opened(top.loadFixture(), row.screen)
+            if (row.set) row.set(o.view)
+            let name = row.name
+            if (name === "takeCollateral") name += o.view.client.mine(o.view.client.redemptions, "user").find(r => Z.tag(r.status) === "Pending").id
+            asksFirst(o, name, row.send, row.says, [{ spend: row.spend }])
+        }
+
+        // The questions that were there already say the fee as well: an operator's, a curator's, a challenger's.
+        function test_an_operators_question_says_the_fee() {
+            const f = top.loadFixture()
+            top.asAll(f, f.personas.operate)
+            const o = opened(f, "operate")
+            o.view.show("operate/parameters")
+            tryVerify(() => find(o.view, "toggleAcceptingAsk") !== null, 2000)
+            asksFirst(o, "toggleAccepting", "submit", ["New deposits"], [{ spend: "set_accepting_deposits" }])
+        }
+
+        function test_a_challenge_says_the_fee() {
+            const f = top.fraudFixture()
+            const o = opened(f, "disputes")
+            tryVerify(() => find(o.view, "challengeButton0") !== null && find(o.view, "challengeButton0").enabled, 2000)
+            dialogAsksFirst(o, () => find(o.view, "challengeButton0").clicked(), find(o.view, "relayView").challengeDialog, "confirmChallengeFee",
+                            "monero_attestation_module.challenge", ["5.2 LGO"], [{ spend: "challenge" }])
+        }
+
+        function init() { failOnWarning(/.*/) }
     }
 }

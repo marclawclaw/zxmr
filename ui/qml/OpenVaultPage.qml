@@ -388,6 +388,18 @@ Page {
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
             }
+            // What each of those registrations costs: nobody is asked again before one is sent.
+            SpendLine {
+                objectName: "grantFee"
+                Layout.fillWidth: true
+                visible: page.picked
+                client: page.client
+                spend: [{ spend: "register_deposit_key_image" }]
+                asked: page.picked
+                words: amount => amount && qsTr("Each key image costs about %1 in LEZ fees at the current price.").arg(amount)
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+            }
             // The hot-wallet warning, once access is asked for or in force.
             Tone {
                 objectName: "grantNote"
@@ -501,6 +513,14 @@ Page {
                     value: qsTr("fee %1 · bond %2").arg(Z.bps(page.feeBps)).arg(Z.bps(page.bondBps)) }
             Field { visible: page.flow === null && page.wallet !== null; label: qsTr("Reserve"); labelWidth: 120; mono: true
                     value: page.wallet ? page.wallet.name + " · " + Z.short(page.reserve, 8) : "" }
+            SpendLine {
+                objectName: "openVaultFee"
+                Layout.fillWidth: true
+                visible: page.flow === null
+                client: page.client
+                spend: [{ spend: "register_vault" }]
+                asked: page.confirming
+            }
 
             ColumnLayout {
                 objectName: "vaultSteps"

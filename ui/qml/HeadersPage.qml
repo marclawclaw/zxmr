@@ -61,6 +61,7 @@ Page {
         linkText: qsTr("Go to Disputes ›")
         onLinked: page.disputeRequested("")
     }
+    WatchOff { client: page.client; prefix: "headers" }
 
     // The attestation program is not deployed or initialized: a state to
     // set up, not an error. (A locked LEZ wallet is the page's setup block's.)

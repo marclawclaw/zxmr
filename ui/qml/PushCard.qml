@@ -11,11 +11,12 @@ import "Stakes.js" as S
 // Relay · Headers: pushing Monero's headers to the attestation, as the
 // configured account (monero_attestation_module's). "Push missing headers"
 // pushes up to a height, then stops (`push_headers`); "Automatically push
-// headers" is the module's own loop (`autoRelay`). Under FraudProof the
-// account needs a stake first: a header pushed is optimistic, and the stake
-// answers for it. Staking is managed on Stakes (Stakes.qml's page); until the
-// account is ready the controls here are greyed out, with the one reason
-// written above them and a link there.
+// headers" is the module's own loop (`autoRelay`). Each asks first, with its
+// LEZ fees. Under FraudProof the account needs a stake first: a header pushed
+// is optimistic, and the stake answers for it. Staking is managed on Stakes
+// (Stakes.qml's page); until the account is ready the controls here are greyed
+// out, with the one reason written above them and a link there. Headers pushed
+// by hand are finalized by hand as well (zxmr_module's `finalize_headers`).
 Card {
     id: card
 
@@ -27,6 +28,9 @@ Card {
     readonly property int moneroHeight: client.moneroTop ? Z.num(client.moneroTop.height) : -1
     readonly property int missing: attested >= 0 && moneroHeight >= 0 ? Math.max(0, moneroHeight - attested) : 0
     readonly property string account: client.attestationConfig.account || ""
+    // The height typed, and how many headers a push up to it sends at most.
+    readonly property int upTo: parseInt(heightField.text.replace(/,/g, ""), 10) || 0
+    readonly property int count: Math.max(0, Math.min(upTo, moneroHeight) - attested)
     property string error: ""
     property string notice: ""
     property string done: ""
@@ -121,7 +125,7 @@ Card {
         if (card.finalizeFailing) env.finalizeFailing = true
         askText(env, function (t) { if (card.doneRun === run) card.done = t ? (run.cancelled ? qsTr("Stopped. ") : "") + t.line : "" })
     }
-    Component.onCompleted: { client.readPush(); askAuto() }
+    Component.onCompleted: { client.readPush(); askAuto(); readFinalizable() }
     function askAuto() {
         if (!client.autoRelay && !(client.autoStatus && client.autoStatus.why === "stopping")) { card.autoText = null; return }
         const env = { stage: "auto", enabled: client.autoRelay, autoRelay: client.autoStatus, fraud: fraud !== null }
@@ -150,15 +154,57 @@ Card {
         })
     }
 
+    // The headers a ClaimHeaders holds (the attestation module's config: 8 unless it says, 16 at most).
+    readonly property int batch: Math.min(Z.num(client.attestationConfig.batch || 0) || 8, 16)
+    // What pushing `n` headers sends, `size` to a transaction, as SpendLine takes it: the first item
+    // counts the transactions.
+    function pushSpend(n, size) {
+        return fraud === null ? [{ spend: "submit_header", count: n }]
+                              : [{ spend: "claim_batch", count: Math.ceil(n / size) }, { spend: "claim_header", count: n }]
+    }
+    // Automatic pushing finalizes them too, 6 to a transaction at most.
+    function autoSpend(n, size) {
+        return fraud === null ? pushSpend(n, size)
+                              : pushSpend(n, size).concat([{ spend: "finalize_batch", count: Math.ceil(n / Math.min(size, 6)) },
+                                                           { spend: "finalize_header", count: n }])
+    }
+    function headersText(n) { return n === 1 ? qsTr("1 header") : qsTr("%1 headers").arg(Z.count(n)) }
+    function transactionsText(n) { return n === 1 ? qsTr("1 LEZ transaction") : qsTr("%1 LEZ transactions").arg(Z.count(n)) }
+
+    // ── Finalizing by hand ──────────────────────────────────────────────
+
+    // Your headers that are not final yet, while your node does not finalize them itself.
+    readonly property int waiting: fraud !== null && !client.autoRelay && account !== "" && standing ? Z.num(standing.pending || 0) : 0
+    // What zxmr_module's finalize_ready says of them, while some are pending.
+    property var finalizable: null
+    property bool finalizing: false
+    onWaitingChanged: readFinalizable()
+    function readFinalizable() {
+        if (waiting === 0) { finalizable = null; return }
+        client.call("finalize_ready", [], function (err, r) {
+            if (!err) card.finalizable = card.waiting > 0 && r && Z.num(r.pending) > 0 ? r : null
+        })
+    }
+    Connections { target: card.client; function onRefreshedAtChanged() { card.readFinalizable() } }
+    function finalize() {
+        card.error = ""
+        card.done = ""
+        card.doneRun = null
+        card.finalizing = true
+        client.finalizeHeaders(function (err, r, job) {
+            card.finalizing = false
+            if (err) { card.error = Z.busyText(err); return }
+            card.done = Z.sentNote({ outcome: "" }, null, job) + (r && r.text ? " " + r.text : "")
+        })
+    }
+
     function push() {
         card.error = ""
         card.notice = ""
         card.failedText = ""
         card.done = ""
         card.doneRun = null
-        const to = parseInt(heightField.text.replace(/,/g, ""), 10)
-        if (!(to > card.attested)) { card.error = qsTr("Give a height above the attested tip (%1).").arg(Z.count(card.attested)); return }
-        pushTo(to)
+        pushTo(card.upTo)
     }
 
     function pushTo(to) {
@@ -187,15 +233,45 @@ Card {
         })
     }
 
+    // For tests: the confirmation, a popup outside the item tree.
+    readonly property alias autoDialog: confirmAuto
     function setAutoRelay(on) {
         card.error = ""
         card.done = ""
         card.doneRun = null
-        autoRelay(on)
+        if (on) { confirmAuto.ask(); return }
+        client.setAuto({ autoRelay: false }, function (err) { if (err) card.error = Z.busyText(err) })
     }
+    TurnOnDialog {
+        id: confirmAuto
+        objectName: "confirmAutoRelay"
+        client: card.client
+        account: card.account
+        title: qsTr("Push headers automatically?")
+        message: (card.fraud ? qsTr("From now on your node claims the header of each new Monero block on LEZ, and finalizes each one once its challenge window has passed: two transactions a header.")
+                             : qsTr("From now on your node submits the header of each new Monero block to LEZ: one transaction a header."))
+                 + " " + qsTr("Monero adds about 720 blocks a day.")
+        onConfirmed: card.client.setAuto({ autoRelay: true }, confirmAuto.settled)
 
-    function autoRelay(on) {
-        client.setAuto({ autoRelay: on }, function (err) { if (err) card.error = Z.busyText(err) })
+        SpendLine {
+            objectName: "autoRelayDailyFee"
+            Layout.fillWidth: true
+            client: card.client
+            spend: card.autoSpend(720, 1)
+            asked: confirmAuto.visible
+            words: amount => amount && qsTr("That is about %1 a day in LEZ fees at the current price.").arg(amount)
+        }
+        SpendLine {
+            objectName: "autoRelayCatchUpFee"
+            Layout.fillWidth: true
+            visible: card.missing > 0
+            client: card.client
+            spend: card.autoSpend(card.missing, card.batch)
+            asked: confirmAuto.visible
+            words: amount => (card.missing === 1 ? qsTr("First it catches up: 1 header is missing now")
+                                                 : qsTr("First it catches up: %1 headers are missing now").arg(Z.count(card.missing)))
+                             + (amount ? qsTr(", about %1 in fees.").arg(amount) : ".")
+        }
     }
 
     // Who signs: the account the module holds the key of. It is a hot wallet only while the node pushes or
@@ -261,16 +337,52 @@ Card {
         reason: card.blocked
         linkText: card.pointer === "stakes" ? qsTr("Go to Stakes ›") : card.pointer === "settings" ? qsTr("Open Settings ›") : ""
         onLinked: card.pointer === "stakes" ? card.stakesRequested() : card.settingsRequested()
-        ActionButton {
+        ConfirmButton {
+            id: pushButton
             objectName: "pushButton"
+            width: asking ? parent.width : Math.min(implicitWidth, parent.width)
             primary: true
+            client: card.client
             text: card.client.pushing ? (card.pushText ? card.pushText.button : qsTr("Pushing…")) : qsTr("Push missing headers")
-            onClicked: card.push()
+            confirmText: qsTr("Push %1").arg(card.headersText(card.count))
+            detail: qsTr("Your node sends %1, signed by %2, which puts %3 on LEZ, up to height %4.")
+                        .arg(card.transactionsText(spend[0].count)).arg(card.client.nameOf(card.account))
+                        .arg(card.headersText(card.count)).arg(Z.count(card.attested + card.count))
+                    + (card.waiting > 0 ? " " + qsTr("Those you pushed already are not sent again.") : "")
+                    + (card.fraud ? " " + qsTr("You finalize them here once their challenge window has passed, for another fee.") : "")
+            spend: card.pushSpend(card.count, card.batch)
+            reason: card.blocked === "" && card.count === 0 ? qsTr("Give a height above the attested tip (%1).").arg(Z.count(card.attested)) : ""
+            onConfirmed: card.push()
         }
     }
-    // Stops the push after the transaction in flight; what was sent stays sent. Greyed out when nothing runs.
+    // The headers pushed by hand whose challenge windows have passed: your node finalizes them when asked.
+    ConfirmButton {
+        id: finalizeButton
+        objectName: "finalizeButton"
+        visible: card.finalizable !== null
+        client: card.client
+        busy: card.finalizing
+        text: card.finalizing ? qsTr("Finalizing…") : card.finalizable ? card.finalizable.button : ""
+        confirmText: qsTr("Finalize")
+        detail: !card.finalizable ? "" : qsTr("Your node sends %1, signed by %2. Your stake can be withdrawn only once none of your headers is waiting.")
+            .arg(card.transactionsText(Z.num(card.finalizable.transactions))).arg(card.client.nameOf(card.account))
+        spend: card.finalizable && card.finalizable.spend || []
+        reason: card.client.pushing ? qsTr("Your node is pushing headers: finalize them once it is done.") : card.finalizable ? card.finalizable.reason : ""
+        onConfirmed: card.finalize()
+    }
+    // The first becomes ready as time passes.
+    Timer {
+        interval: 30000
+        repeat: true
+        running: !card.client.fixtureMode && card.visible && !card.finalizing && !card.client.pushing
+                 && card.finalizable !== null && card.finalizable.nextAt !== null
+        onTriggered: card.readFinalizable()
+    }
+    // Stops the push after the transaction in flight; what was sent stays sent. Greyed out when nothing runs,
+    // and away while a question above shows a Cancel of its own.
     ActionRow {
         objectName: "cancelRow"
+        visible: !pushButton.asking && !finalizeButton.asking
         ActionButton {
             objectName: "pushCancelButton"
             text: qsTr("Cancel")

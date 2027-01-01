@@ -149,6 +149,8 @@ Item {
                     // its collateral comes back. Listed for every vault, greyed with why where it cannot.
                     ConfirmButton {
                         objectName: "withdrawAndClose" + modelData.id
+                        client: view.client
+                        spend: [{ spend: "close_vault" }]
                         visible: ov !== null
                         text: ov ? ov.close.text : ""
                         busy: page.closing
@@ -224,6 +226,16 @@ Item {
                         return qsTr("Each key image is due %1 after a deposit is proven, each redemption %2 after it is asked. Without automation you do them yourself, in time, or the vault defaults and holders are paid from its collateral, with the penalty.")
                                .arg(ki).arg(red)
                     }
+                }
+                SpendLine {
+                    objectName: "automationFee"
+                    Layout.fillWidth: true
+                    client: view.client
+                    spend: [{ spend: "register_deposit_key_image" }]
+                    asked: visible
+                    words: amount => amount && qsTr("Each key image costs about %1 in LEZ fees at the current price.").arg(amount)
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
                 }
                 Field {
                     visible: auto.hot

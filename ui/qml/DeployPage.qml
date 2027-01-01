@@ -263,6 +263,17 @@ Page {
             // What Settings can hold of it: the bridge's and the attestation's ids, and the price-feed program's.
             readonly property bool hasUse: hasState || p.name === "feed"
             readonly property var check: page.checkLine(p)
+            // What deploying the file would send, read as the person is asked (zxmr_module's deploy_plan).
+            property string plan: ""
+            property int segments: 0
+            function readPlan() {
+                plan = qsTr("Reading the file…")
+                segments = 0
+                page.client.call("deploy_plan", [page.pathOf(p.name)], function (err, r) {
+                    row.plan = err ? err : r.text
+                    row.segments = err ? 0 : Z.num(r.segments)
+                })
+            }
             objectName: "deployRow_" + p.name
             Layout.maximumWidth: 760
             title: p.label
@@ -325,12 +336,19 @@ Page {
             }
 
             ActionRow {
-                ActionButton {
+                ConfirmButton {
                     objectName: "deployButton"
+                    width: asking ? parent.width : Math.min(implicitWidth, parent.width)
                     text: p.state === "failed" || p.state === "interrupted" ? qsTr("Deploy again") : qsTr("Deploy")
+                    confirmText: qsTr("Deploy")
                     primary: p.state !== "deployed"
                     reason: page.deployReason(p)
-                    onClicked: page.deploy(p)
+                    detail: qsTr("Your node puts this program on LEZ for good, signed by %1, which pays for it.").arg(page.client.nameOf(page.client.curatorAccount))
+                            + " " + row.plan
+                    client: page.client
+                    spend: row.segments > 0 ? [{ spend: "deploy_segment", count: row.segments }] : []
+                    onAskingChanged: if (asking) row.readPlan()
+                    onConfirmed: page.deploy(p)
                 }
                 ActionButton {
                     objectName: "useButton"
@@ -339,13 +357,20 @@ Page {
                     reason: page.useReason(p.name)
                     onClicked: page.useInSettings(p.name)
                 }
-                ActionButton {
+                ConfirmButton {
                     objectName: "initializeButton"
+                    width: asking ? parent.width : Math.min(implicitWidth, parent.width)
                     visible: row.hasState
+                    client: page.client
                     text: qsTr("Start")
+                    confirmText: qsTr("Start")
                     primary: p.state === "deployed" && p.initialized !== true
                     reason: page.initializeReason(p.name)
-                    onClicked: page.initialize(p)
+                    detail: p.name === "zxmr"
+                        ? qsTr("Your node sends one LEZ transaction that starts the bridge, signed by %1. A program is started once.").arg(page.client.nameOf(page.client.curatorAccount))
+                        : qsTr("Your node sends one LEZ transaction that starts the attestation with the checkpoint and the proof of work chosen below, signed by %1. A program is started once, and what it starts with stays.").arg(page.client.nameOf(page.client.relayerAccount))
+                    spend: [{ spend: p.name === "zxmr" ? "start_bridge" : "start_attestation" }]
+                    onConfirmed: page.initialize(p)
                 }
             }
             RowLayout {
