@@ -247,7 +247,7 @@ LogosDialog {
         client.attestationChoice(att.program, Z.hex(att.image), null, function (err, choice) {
             if (err) { resolving = false; sendError = err; return }
             const q = question(choice, true)
-            client.call(q.method, [JSON.stringify(q.args[0]), JSON.stringify(client.curateEnv)], function (err2, r) {
+            client.call(q.method, [JSON.stringify(q.args[0]), JSON.stringify(Object.assign({ now: client.now }, client.curateEnv))], function (err2, r) {
                 resolving = false
                 if (err2) { sendError = err2; return }
                 frozen = r.plan

@@ -53,6 +53,8 @@ Page {
         // The stored attestation program is hex too: shown as its address as soon as the module has said it.
         loadedAttestation = client.attestationProgram
         attestation.text = loadedAttestation
+        loadedFeed = c.feedProgramAddress ? c.feedProgramAddress.address : (c.feedProgram || "")
+        feedProgram.text = loadedFeed
         zxmrImage.text = c.expectedImageId || ""
         attestationImage.text = client.attestationConfig.expectedImageId || ""
     }
@@ -91,15 +93,20 @@ Page {
     // The attestation this node relays for, as a LEZ address (base58) or, from an older config, 64 hex digits:
     // the module reads what was typed (address_of) and answers the id and its address.
     property string loadedAttestation: ""
-    // The bridge program and its state account as they were shown when the page was loaded, and what the
+    // The bridge program, its state account and the price-feed program as they were shown when the page was loaded, and what the
     // module says of what is typed now (an address, or hex); what is untouched stands as it is stored.
     property string loadedProgram: ""
     property string loadedState: ""
+    property string loadedFeed: ""
     AddressOf { id: programAnswer; client: page.client; text: programId.text }
     AddressOf { id: stateAnswer; client: page.client; text: stateAccount.text }
+    AddressOf { id: feedAnswer; client: page.client; text: feedProgram.text }
     readonly property var programParsed: programAnswer
     readonly property bool programUnchanged: programId.text.trim() === loadedProgram
     readonly property bool stateUnchanged: stateAccount.text.trim() === loadedState
+    readonly property bool feedUnchanged: feedProgram.text.trim() === loadedFeed
+    readonly property string feedHex: feedProgram.text.trim() === "" ? ""
+        : feedUnchanged ? Z.hex((client.config || {}).feedProgram || "") : feedAnswer.hex
     readonly property string programHex: programId.text.trim() === "" ? ""
         : programUnchanged ? Z.hex((client.config || {}).programId || "") : programAnswer.hex
     readonly property string stateHex: stateAccount.text.trim() === "" ? ""
@@ -139,6 +146,7 @@ Page {
     // What the form holds against what is saved.
     readonly property bool valid: (programId.text.trim() === "" || programUnchanged || programAnswer.ok)
                                   && (stateAccount.text.trim() === "" || stateUnchanged || stateAnswer.ok)
+                                  && (feedProgram.text.trim() === "" || feedUnchanged || feedAnswer.ok)
                                   && (zoneMode !== 2 || zoneSetting !== "")
                                   && attValid
                                   && (zxmrImage.text === "" || isHex32(zxmrImage.text))
@@ -149,6 +157,7 @@ Page {
             || zoneSetting !== (c.timeZone || "")
             || programHex !== Z.hex(c.programId || "")
             || stateHex !== Z.hex(c.stateAccount || "")
+            || feedHex !== Z.hex(c.feedProgram || "")
             || attHex !== Z.hex(client.attestationProgram || "")
             || Z.hex(zxmrImage.text.trim()) !== Z.hex(c.expectedImageId || "")
             || Z.hex(attestationImage.text.trim()) !== Z.hex(client.attestationConfig.expectedImageId || "")
@@ -166,6 +175,7 @@ Page {
             network: page.networks[page.networkIndex],
             programId: page.programHex,
             stateAccount: page.stateHex,
+            feedProgram: page.feedHex,
             // The old single account, kept as it is stored (no role acts as it: each chooses its own); none is the all-zero account.
             account: Z.hex(page.client.config.account || "") || page.client.noAccount,
             expectedImageId: Z.hex(zxmrImage.text.trim()),
@@ -332,6 +342,12 @@ Page {
                     help: qsTr("Empty to use the bridge program's own. A LEZ address, or 64 hexadecimal digits.")
                     error: !page.stateUnchanged && stateAnswer.answered && !stateAnswer.ok ? stateAnswer.error : ""
                     LogosTextField { id: stateAccount; objectName: "stateAccountField" }
+                }
+                LogosFormField {
+                    label: qsTr("Price-feed program")
+                    help: qsTr("One that is deployed already (test networks only); empty to use the one deployed from the Deploy page. A LEZ address, or 64 hexadecimal digits.")
+                    error: !page.feedUnchanged && feedAnswer.answered && !feedAnswer.ok ? feedAnswer.error : ""
+                    LogosTextField { id: feedProgram; objectName: "feedProgramField" }
                 }
                 LogosFormField {
                     label: qsTr("Bridge build id")

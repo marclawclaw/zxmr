@@ -29,8 +29,7 @@ ColumnLayout {
     readonly property string address: Z.addressString(redemption.address, network)
     readonly property string reserve: Z.addressString(vault.reserve_address, network)
     readonly property string amountText: Z.xmr(redemption.amount, 12).replace(/,/g, "") + " XMR"
-    // Its own clock, as the client's stands still between refreshes.
-    property real now: client.now
+    readonly property real now: client.now
     readonly property bool late: Z.tag(redemption.status) !== "Pending"
     readonly property bool overdue: !late && now > Z.num(Z.body(redemption.status).deadline)
     readonly property int needed: market ? Z.num(market.params.min_confirmations) : 0
@@ -66,12 +65,6 @@ ColumnLayout {
             due.placedError = err || ""
             due.placed = !err && e && e.attested ? Z.num(e.attested.confirmations) : 0
         })
-    }
-    Timer {
-        interval: 5000
-        repeat: true
-        running: due.visible && !due.client.fixtureMode
-        onTriggered: due.now = Date.now()
     }
     readonly property bool fresh: client.fixtureMode || now - client.recordsAt < 60000
     onPaidChanged: { placed = -1; placedError = ""; readPlaced() }

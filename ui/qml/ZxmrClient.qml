@@ -117,8 +117,8 @@ QtObject {
     // Each market's zXMR token, by market id (`token(market, "")`).
     property var tokens: ({})
     property string tokensError: ""
-    // Each market's listed collaterals as this account holds them, by
-    // "market/index" (`collateral(market, index, "")`): `{ asset, balance,
+    // Each market's listed collaterals as the operator holds them, by
+    // "market/index" (`collateral(market, index, holder)`): `{ asset, balance,
     // escrow, escrowBalance, … }`; the native token's balances are LEZ's own.
     property var collaterals: ({})
 
@@ -133,8 +133,16 @@ QtObject {
     property real refreshedAt: 0
     // When the deposits, redemptions and vaults were last read; an error leaves it.
     property real recordsAt: 0
-    // The program's clock is milliseconds, as Date.now(). A fixture fixes it.
+    // The program's clock is milliseconds, as Date.now(). A fixture fixes it, unless it sets `clockMs`.
+    // It moves by itself, so that a deadline counts down and what it allows shows when it is due.
     property real now: fixtureMode && fixture.now ? fixture.now : Date.now()
+    readonly property int clockMs: fixtureMode ? (fixture.clockMs || 0) : 15000
+    readonly property Timer clock: Timer {
+        interval: Math.max(client.clockMs, 1)
+        repeat: true
+        running: client.clockMs > 0
+        onTriggered: client.now = Date.now()
+    }
 
     readonly property string attestationProgram: Z.hex(attestationConfig.attestation || "")
     // The bridge is set up when its program is known. Each role acts as an account of its own,
@@ -927,8 +935,8 @@ QtObject {
         curateMetaAsked = false
         if (had) readCurateMeta()
     }
-    // The context every one of those calls takes with its question.
-    readonly property var curateEnv: ({ now: now, names: names, meta: tokenMeta, oracle: oracle, account: curatorAccount, network: config.network || "" })
+    // The context every one of those calls takes with its question, and the time it is asked at (`now`).
+    readonly property var curateEnv: ({ names: names, meta: tokenMeta, oracle: oracle, account: curatorAccount, network: config.network || "" })
 
     // A fixture's answers to curate_*: `fixture.curateCalls` holds them, made by
     // the module's own code from the fixture's records (module/rust-lib's
@@ -1114,7 +1122,8 @@ QtObject {
 
     // What changes on chain without this app acting (a transfer into the account, a stake that settles)
     // is read again every `autoReadMs`, and when a page is switched to: the relayer's stake and balance,
-    // every market's zXMR balance, the roles' collateral balances and the wallet's accounts' balances.
+    // every market's zXMR balance, the roles' collateral balances, the wallet's accounts' balances and the
+    // price feeds (a price's age follows the clock, so a price posted since has to be read too).
     // A quiet read: no loading state, nothing cleared, a failed read keeps the last value. Only one is
     // under way at a time (lez_core answers one call at a time and can stall), none while the full
     // `refresh()` runs or the LEZ wallet is locked. A fixture is read only if it sets `autoReadMs`.
@@ -1131,7 +1140,7 @@ QtObject {
         const end = function () { if (life.alive) client.balancesReading = false }
         readStanding(function () {
             readTokens(function () {
-                readCollaterals(function () { readWalletAccounts(end, true) }, true)
+                readCollaterals(function () { readOracle(function () { readWalletAccounts(end, true) }, true) }, true)
             }, true)
         }, true)
     }
@@ -1427,6 +1436,7 @@ QtObject {
         client.tokensError = ""
         client.collaterals = ({})
         client.curatorCollaterals = ({})
+        client.userCollaterals = ({})
         client.oracle = null
         client.oracleError = ""
         client.automation = null
@@ -1474,14 +1484,16 @@ QtObject {
     // read keeps the value it had.
     function readTokens(then, quiet) {
         const found = ({})
-        const ids = markets.map(m => Z.num(m.id))
+        // The balance is the depositor's: with no account chosen there is none to read.
+        const ids = hasRole("user") ? markets.map(m => Z.num(m.id)) : []
         let left = ids.length, failed = ""
         const done = then || function () { readCollaterals() }
         if (left === 0) {
-            if (quiet) { done(); return }
-            client.tokens = found
-            client.tokensError = ""
-            readOperatorWallet()
+            if (!quiet) {
+                client.tokens = found
+                client.tokensError = ""
+            }
+            done()
             return
         }
         for (const id of ids) {
@@ -1498,42 +1510,41 @@ QtObject {
     }
 
     // Each listed collateral of each market: the operator's balance of it (`collaterals`, for the
-    // Operate pages), the curator's (`curatorCollaterals`, for the wizard's stake) and the market's
-    // escrow. A collateral that cannot be read is left out; a role with no account reads none.
+    // Operate pages), the curator's (`curatorCollaterals`, for the wizard's stake), the depositor's
+    // (`userCollaterals`, for the mint's bond) and the market's escrow. A collateral that cannot be
+    // read is left out; a role with no account reads none, and roles that share one read it once.
     property var curatorCollaterals: ({})
+    property var userCollaterals: ({})
     function readCollaterals(then, quiet) {
-        const found = ({}), foundCurator = ({})
         const wanted = []
         for (const m of markets)
             (m.collaterals || []).forEach((c, i) => { if (!c.retired) wanted.push([Z.num(m.id), i]) })
-        const op = operatorAccount, cur = curatorAccount
-        const askOperator = op !== "", askCurator = cur !== "" && cur !== op
-        let left = wanted.length * ((askOperator ? 1 : 0) + (askCurator ? 1 : 0))
+        const op = operatorAccount, cur = curatorAccount, user = userAccount
+        const found = ({ "": ({}) })
+        for (const a of [op, cur, user]) found[a] = ({})
+        const holders = Object.keys(found).filter(a => a !== "")
+        let left = wanted.length * holders.length
         const done = function () {
             // A quiet read keeps the balance of a collateral it could not read.
-            const keepOp = quiet ? Object.assign({}, client.collaterals, found) : found
-            const keepCur = quiet ? Object.assign({}, client.curatorCollaterals, foundCurator) : foundCurator
-            client.collaterals = keepOp
-            client.curatorCollaterals = op === cur ? keepOp : keepCur
+            const kept = (held, a) => quiet ? Object.assign({}, held, found[a]) : found[a]
+            client.collaterals = kept(client.collaterals, op)
+            client.curatorCollaterals = kept(client.curatorCollaterals, cur)
+            client.userCollaterals = kept(client.userCollaterals, user)
             if (then) then(); else readOperatorWallet()
         }
         if (left === 0) { done(); return }
-        for (const w of wanted) {
-            if (askOperator) call("collateral", [w[0], w[1], op], function (err, c) {
-                if (!err && c) found[w[0] + "/" + w[1]] = c
-                if (--left === 0) done()
-            })
-            if (askCurator) call("collateral", [w[0], w[1], cur], function (err, c) {
-                if (!err && c) foundCurator[w[0] + "/" + w[1]] = c
+        for (const w of wanted) for (const a of holders) {
+            call("collateral", [w[0], w[1], a], function (err, c) {
+                if (!err && c) found[a][w[0] + "/" + w[1]] = c
                 if (--left === 0) done()
             })
         }
     }
 
-    // The operator's balance of collateral `index` of `market`, for reading
+    // The depositor's balance of collateral `index` of `market`, for reading
     // ("" if not read).
     function balanceOf(market, index) {
-        const c = market ? collaterals[Z.num(market.id) + "/" + Z.num(index)] : null
+        const c = market ? userCollaterals[Z.num(market.id) + "/" + Z.num(index)] : null
         return c ? collateral(market, index, c.balance) : ""
     }
 
@@ -1696,8 +1707,9 @@ QtObject {
 
     onOracleWantedChanged: if (oracleWanted && configured) readOracle()
 
-    function readOracle(then) {
+    function readOracle(then, quiet) {
         call("oracle_status", [], function (err, st) {
+            if (quiet && (err || JSON.stringify(st) === JSON.stringify(client.oracle))) { then(); return }
             // The error before the feeds go, so that there is always one or the other.
             if (!err) client.oracle = st
             // Not set up: the setup card says so, not an error here.

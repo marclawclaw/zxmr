@@ -201,7 +201,7 @@ Page {
 
     // A flow that ended with the vault opened: the bridge is read again.
     readonly property bool opened: flow !== null && flow.state === "ok"
-    onOpenedChanged: if (opened) { confirming = false; client.refresh() }
+    onOpenedChanged: if (opened) { confirming = false; amountField.text = ""; client.refresh() }
 
     function stepText(step, state) {
         const w = flow && flow.wallet ? flow.wallet : qsTr("the reserve wallet")
@@ -305,7 +305,7 @@ Page {
                 Layout.fillWidth: true
                 visible: page.register !== null
                 text: page.register ? qsTr("The curator's minimum for this token: %1.").arg(page.register.minimumText) : ""
-                color: page.register && page.register.reason !== "" && page.amountRaw !== "" ? Theme.palette.error : Theme.palette.textSecondary
+                color: page.register && page.amountRaw !== "" && Z.num(page.amountRaw) < Z.num(page.register.minimum) ? Theme.palette.error : Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
             }

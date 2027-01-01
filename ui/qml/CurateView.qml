@@ -126,6 +126,7 @@ Item {
     CurateQuery {
         id: viewQuery
         client: root.client
+        followsClock: true
         request: root.market ? { method: "curate_view", args: [root.market.id] } : null
     }
 }

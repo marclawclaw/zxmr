@@ -203,7 +203,7 @@ Page {
         objectName: "oracleNoProgram"
         visible: page.noProgram
         title: qsTr("No price-feed program is deployed")
-        subtitle: qsTr("Feeds belong to a price-feed program, and this network has none that the app knows. Deploy it on the Deploy page, or give its account in Settings.")
+        subtitle: qsTr("Feeds belong to a price-feed program, and this network has none that the app knows. Deploy it on the Deploy page, or give its address in Settings, under Advanced, if it is deployed already.")
         ActionButton {
             objectName: "oracleOpenDeploy"
             text: qsTr("Open Deploy")

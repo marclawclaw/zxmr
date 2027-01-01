@@ -651,7 +651,8 @@ function feesEarned(v, deposits) {
 // What happened to the vault, newest first within each kind: { kind, id,
 // text, tone } for each deposit that ended, redemption paid or defaulted, and
 // handover, then its liquidation. The program stores no time for them.
-function vaultHistory(v, deposits, redemptions, handovers) {
+// `units(amount)` says an amount of the vault's collateral, which fees are paid in.
+function vaultHistory(v, deposits, redemptions, handovers, units) {
     var out = []
     var id = num(v.id)
     var t = tag(v.status)
@@ -659,7 +660,7 @@ function vaultHistory(v, deposits, redemptions, handovers) {
     var byId = function (a, b) { return num(b.id) - num(a.id) }
     deposits.filter(function (d) { return num(d.vault) === id }).sort(byId).forEach(function (d) {
         var s = tag(d.status), b = body(d.status)
-        if (s === "Minted") out.push({ kind: "Deposit", id: d.id, tone: "ok", text: "Minted " + xmr(b.credit, 4) + " XMR; fee " + b.fee })
+        if (s === "Minted") out.push({ kind: "Deposit", id: d.id, tone: "ok", text: "Minted " + xmr(b.credit, 4) + " XMR; fee " + units(b.fee) })
         else if (s === "Defaulted") out.push({ kind: "Deposit", id: d.id, tone: "bad", text: "Missed the key image deadline: the depositor was paid collateral" })
         else if (s === "Cancelled") out.push({ kind: "Deposit", id: d.id, tone: "info", text: "Expired unpaid" })
     })

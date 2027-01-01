@@ -202,11 +202,11 @@ Item {
             const minted = recs.deposit.find(r => r.id === 14)
             compare(Z.feesEarned(v7, recs.deposit), Z.num(Z.body(minted.status).fee))
             compare(Z.feesEarned(v4, recs.deposit), 0)
-            const h = Z.vaultHistory(v7, recs.deposit, recs.redemption, recs.handover)
+            const h = Z.vaultHistory(v7, recs.deposit, recs.redemption, recs.handover, String)
             compare(h.map(e => e.kind + " " + e.id), ["Deposit 14", "Redemption 16"])
             // A default that a late payment justified later is still a default for the redeemer, and says the payment is accounted for.
             const late = [{ id: 30, vault: 7, status: { LateSettled: { paid: "5" } } }]
-            const lh = Z.vaultHistory(v7, [], late, [])
+            const lh = Z.vaultHistory(v7, [], late, [], String)
             compare(lh.length, 1)
             compare(lh[0].tone, "bad")
             compare(lh[0].text, "Not paid in time: the redeemer was paid collateral, and the late payment is accounted for")
@@ -9137,8 +9137,12 @@ Item {
             const adv = findChild(view, "advanced")
             verify(!adv.expanded)
             findChild(view, "advancedToggle").activate()
-            tryVerify(() => findChild(view, "openDeployButton").visible, 1000)
-            mouseClick(findChild(view, "openDeployButton"))
+            const deploy = findChild(view, "openDeployButton")
+            tryVerify(() => deploy.visible, 1000)
+            // Scrolled to, as it may stand below the test window.
+            const flick = save.flickable.contentItem
+            flick.contentY = Math.max(0, deploy.mapToItem(flick.contentItem, 0, 0).y - 100)
+            mouseClick(deploy)
             verify(view.deployShown)
             compare(findChild(view, "screens").currentIndex, 5)
             // Settings in the sidebar takes the app back to it.

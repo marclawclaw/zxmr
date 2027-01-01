@@ -40,6 +40,7 @@ Item {
             OperateQuery {
                 id: operate
                 client: view.client
+                followsClock: true
                 request: view.mine.length > 0 ? { method: "operate_view", args: [{ account: view.client.operatorAccount }] } : null
             }
 
