@@ -1441,20 +1441,24 @@ publishes it. It keeps the official name and version, 0.8.1.
   `lez_core` 0.8.1, but built from the
   [`release/0.8.1`](https://github.com/logos-blockchain/logos-execution-zone-module/tree/release/0.8.1)
   branch, which does not have the fix.
-* **Without it.** zXMR cannot send a transaction. No account in the
-  transaction counts as signing, so the wallet finds no signer to pay the fee
-  and refuses with `wallet FFI error 99`.
+* **Without it.** zXMR cannot call its programs, so nobody can mint, redeem,
+  open a vault or post a price. No account in the call counts as signing, so
+  the wallet finds no signer to pay the fee and refuses with
+  `wallet FFI error 99`. Plain LEZ transfers and program uploads do not use
+  the broken code.
 * **Where we use it.** In the local devnet, CI and the dev build
-  (`nix run ./ui`). The nightly cannot include it, because Basecamp accepts
-  `lez_core` only from Logos. **A nightly install therefore gets Logos's 0.8.1
-  and has this problem.** Both builds say 0.8.1, so the version number does not
-  show which one is installed.
+  (`nix run ./ui`). The nightly cannot include it, because Basecamp's installer
+  accepts `lez_core` only from Logos. **A nightly install therefore gets
+  Logos's 0.8.1 and has this problem.** Both builds say 0.8.1, so the version
+  number does not show which one is installed.
+  [Issue 46](https://github.com/marclawclaw/zxmr/issues/46) tracks this and
+  describes replacing the module by hand until then.
 * **Upstream.** The fix is on Logos's main branch, now at version 0.8.2. On
   1 January 2027, the newest `lez_core` in Logos's catalogue was still the
-  0.8.1 without it. We have not opened an issue asking for a release.
-* **We can drop it when** Logos's catalogue has a `lez_core` with the fix that
-  works with the LEZ version zXMR targets (v0.4.1). We have not tested 0.8.2,
-  which is built on a later, untagged LEZ commit.
+  0.8.1 without it.
+* **We can drop it when** Logos releases 0.8.2 in its catalogue. We plan to
+  move to it then. It is built on a later, untagged LEZ commit than the v0.4.1
+  that zXMR targets, and we have not tested it yet.
 
 Our build does not change how `lez_core` handles one call at a time: reads wait
 while a send runs.

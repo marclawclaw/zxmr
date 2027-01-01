@@ -589,7 +589,7 @@ the bridge.
 
 Versions: LEZ v0.4.1, SPEL v0.8.1 and `lez_core` 0.8.1 (`5abb440`): 0.8.0
 and the 0.8.1 in Logos's catalogue send no account as authorizing, so no
-transaction of the module's has a signer or a fee payer
+program call of the module's has a signer or a fee payer
 ([why we build our own](../README.md#lez-core-lez_core-our-own-build-not-a-fork)).
 The LEZ 0.2 `lez_core` cannot be built by the current module builder.
 
