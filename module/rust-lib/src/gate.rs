@@ -142,6 +142,7 @@ pub const METHODS: &[(&str, Access)] = &[
     ("address_of", Open),
     // The accounts of the roles.
     ("role_accounts", Open),
+    ("unusable_accounts", Open),
     ("account_change", Open),
     ("choose_account", Person),
 ];
@@ -221,6 +222,7 @@ mod tests {
                 "curate_plan",
                 "operate_view",
                 "role_accounts",
+                "unusable_accounts",
                 "account_change",
             ] {
                 assert_eq!(admit(m, &caller, false), Ok(()), "{m} for {caller:?}");

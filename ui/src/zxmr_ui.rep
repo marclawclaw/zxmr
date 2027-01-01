@@ -74,9 +74,11 @@ class ZxmrUi
     PROP(QString reserveBalanceJson="" READONLY)
 
     // What the app is reading right now (src/read_logic.h), from the calls the view relays:
-    // { state: "idle" | "reading" | "failed", text, done, total, waitedSec, syncing }. `text` is the
+    // { state: "idle" | "reading" | "failed", text, unanswered, done, total, waitedSec, syncing }. `text` is the
     // whole sentence to show ("Reading markets (3 of 7)…", "LEZ wallet syncing: block 5 of 9",
-    // "Waiting for LEZ to answer (12 s)", or what failed and why); "" while idle.
+    // "Waiting for the attestation module to answer (12 s)", or what failed and why); "" while idle.
+    // `unanswered` is the sentence of a read that got no answer, until it gets one ("" when there is none):
+    // `readAgain` asks for it again.
     PROP(QString readingJson="" READONLY)
 
     // Opening the LEZ App, where the person unlocks the wallet (zXMR never does, and never
@@ -178,4 +180,7 @@ class ZxmrUi
     // pair it refuses, bad arguments or a call that failed.
     SLOT(void callModule(QString callId, QString module, QString method, QString argsJson, int timeoutMs))
     SIGNAL(answered(QString callId, QString payload))
+    // These reads ("<module>.<method>") got no answer (readingJson `unanswered`): read them again. Given after a
+    // wait, and again after a longer one for as long as something gets no answer.
+    SIGNAL(readAgain(QStringList reads))
 }

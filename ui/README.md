@@ -85,7 +85,8 @@ account a page shows is the account its action signs.
   `lez.accounts.select`, `{ schema: "lez.accounts.v1", chain: "lez:<network>", kinds:
   ["public"], count: "one" }`, and answers it from `lez_core`'s accounts (reads only), as
   `{ accounts: [{ ref (CAIP-10: lez:<network>:<base58 id>), kind, label }] }`, which the view
-  lists. When a wallet answers that intent, the request goes to it as it is. The intent is not
+  lists. An account that cannot sign (a program's, such as the bridge's own, or one the wallet has no
+  key for) is listed last, greyed out with why (`zxmr_module`'s `unusable_accounts`). When a wallet answers that intent, the request goes to it as it is. The intent is not
   declared in `metadata.json` because nothing asks it yet.
 * **Changing an account** is checked by the module before it happens (`account_change`), and
   a refusal is said, with why: a relayer account that has a stake, headers in their challenge
@@ -244,13 +245,15 @@ LEZ wallet: see the setup block below. It exists in Basecamp since its `basecamp
 **Saying what is read.** While `ZxmrClient.loading` (and any read of the LEZ, attestation or Monero
 node modules), the backend sees every call the view relays, and `readingJson` says what is going
 (`src/read_logic.*`; `ZxmrClient.reading`, `readingText`): "Reading the bridge program on LEZ…",
-"Reading markets (3 of 7)…" (reads of one kind are counted together), "Waiting for LEZ to answer
-(12 s)" once a read takes 8 s, "LEZ wallet syncing: block X of Y" while `lez_core`'s
+"Reading markets (3 of 7)…" (reads of one kind are counted together), "Waiting for the attestation
+module to answer (12 s)" once a read takes 8 s, "LEZ wallet syncing: block X of Y" while `lez_core`'s
 `get_last_synced_block` is behind its `get_current_block_height` (asked at most every 3 s while a
-read has taken 2 s), and after a failure what was not read and why ("LEZ did not answer: the bridge
-program on LEZ was not read (waited 60 s)", "Could not read your account: …"; a state to set up is
-not a failure). The words are C++'s; `ReadingLine.qml` is the one place that lays them out: a strip
-above every page once a bridge is set up (Main.qml), and under the setup block's buttons.
+read has taken 2 s), and after a failure what was not read and why ("Could not read
+the attestation's settings: the attestation module did not answer in 14 s (it may be waiting on LEZ).
+Trying again.", "Could not read your account: …"; a state to set up is not a failure). A read that
+got no answer, or whose module got none from another, is asked again without a click: the backend says
+when (`readAgain`, after 5 s, 10 s and so on up to every minute) and the view reads again what is not
+read. Its sentence stands until it is answered.
 
 | Intent | Raised from | Params | Its answer, used for |
 |---|---|---|---|
@@ -625,7 +628,7 @@ next step and one quiet line:
 
 | State (wallet · account · access) | Headline and line | Primary | Secondary |
 |---|---|---|---|
-| first read not done · any | "Relayer account: reading…" | Select greyed: Reading… | |
+| first read not done · any | "Reading which account the relayer uses…" ("Relayer account: none selected" once that is read and none is) | Select greyed: Reading… | |
 | any · read failed | "Can't tell which account the relayer uses" | Check again | |
 | locked · none | "Unlock your LEZ wallet": open the LEZ App and unlock it, then select the account | Open LEZ App | Check again (Select greyed: Unlock your LEZ wallet first) |
 | locked · remembered | same; the account stays on the line, "kept, used once it is unlocked" (a hot wallet: your node cannot sign with it until then) | Open LEZ App | Check again |
@@ -855,7 +858,9 @@ https://github.com/marclawclaw/zxmr/releases/download/nightly/logos-repo.json
 
 then install **φ zXMR**, **φ Monero Wallet** and **φ LEZ App**. Keep Logos's
 own repository on: `lez_core`, `monero_node_module` and `tor_module` come from
-it. The packages are unsigned, so Basecamp asks before it installs them. A new
+it. Its `lez_core` 0.8.1 cannot sign zXMR's program calls
+([why](../README.md#lez-core-lez_core-our-own-build-not-a-fork)).
+The packages are unsigned, so Basecamp asks before it installs them. A new
 nightly shows as an update; the last seven versions of zXMR stay installable.
 
 The version is `<next patch>-nightly.<date>.<run>`. Our forks and
@@ -863,10 +868,6 @@ The version is `<next patch>-nightly.<date>.<run>`. Our forks and
 without a new version is offered as a reinstall, not as an update.
 
 `gh workflow run nightly.yml` publishes one at once.
-
-To get a released Basecamp with the nightly installed and set up for a
-local devnet in one step, run `tools/demo-basecamp.sh --start` after
-`tools/demo-up.sh` (see [docs/demo.md](../docs/demo.md#basecamp-from-the-nightly-set-up-for-the-devnet)).
 
 ## Build, test, screenshots
 
