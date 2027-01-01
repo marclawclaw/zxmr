@@ -229,13 +229,17 @@ Page {
                 wrapMode: Text.Wrap
             }
 
-            ActionButton {
+            ConfirmButton {
                 objectName: "reserveButton"
                 primary: true
-                reasonWidth: 340
+                client: page.client
                 text: qsTr("Reserve capacity and get address")
+                confirmText: qsTr("Lock the bond and reserve")
                 reason: page.reserveReason
-                onClicked: {
+                detail: page.quote ? qsTr("Your bond of %1 is locked now, out of %2, and your node sends the request to LEZ, signed by that account.")
+                    .arg(page.client.collateral(page.market, page.vault.collateral_index, page.quote.bond)).arg(page.client.nameOf(page.client.userAccount)) : ""
+                spend: [{ spend: "request_deposit" }]
+                onConfirmed: {
                     page.sending = true
                     page.sendError = ""
                     page.client.submit("request_deposit", {

@@ -73,6 +73,7 @@ pub enum Spend {
     SweepLiquidated,
     RequestDeposit,
     ProveDeposit,
+    RegisterDepositKeyImage,
     CancelDeposit,
     ClaimDepositDefault,
     RequestRedemption,
@@ -109,6 +110,7 @@ impl Spend {
             RegisterVault => gas(3_048_593, 1_910),
             RequestDeposit => gas(357_692, 2_200),
             ProveDeposit => gas(3_347_695, 3_587),
+            RegisterDepositKeyImage => gas(3_435_543, 2_468),
             CancelDeposit => gas(320_368, 2_650),
             WithdrawCollateral => gas(199_771, 2_100),
             RequestRedemption => gas(2_400_000, 2_200), // to measure

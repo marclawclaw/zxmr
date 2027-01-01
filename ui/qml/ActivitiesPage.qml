@@ -188,6 +188,8 @@ Page {
                 }
                 ConfirmButton {
                     objectName: "act_" + row.item.act + "_" + row.item.id
+                    client: page.client
+                    spend: [{ spend: "register_deposit_key_image" }]
                     visible: row.item.act !== "none" && row.item.act !== "pay"
                     text: row.item.act === "keyimage" ? qsTr("Register the key image") : qsTr("Justify the spends")
                     confirmText: qsTr("Sign and register")

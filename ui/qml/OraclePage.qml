@@ -375,7 +375,7 @@ Page {
             reason: page.creating ? "" : createCard.createReason
             ConfirmButton {
                 objectName: "oracleCreate"
-                width: asking ? parent.width : implicitWidth
+                width: asking ? parent.width : Math.min(implicitWidth, parent.width)
                 primary: true
                 client: page.client
                 text: page.creating ? qsTr("Creating…") : qsTr("Create the feed")

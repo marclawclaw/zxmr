@@ -328,7 +328,7 @@ Page {
             ActionRow {
                 ConfirmButton {
                     objectName: "deployButton"
-                    width: asking ? parent.width : implicitWidth
+                    width: asking ? parent.width : Math.min(implicitWidth, parent.width)
                     text: p.state === "failed" || p.state === "interrupted" ? qsTr("Deploy again") : qsTr("Deploy")
                     confirmText: qsTr("Deploy")
                     primary: p.state !== "deployed"
@@ -347,7 +347,7 @@ Page {
                 }
                 ConfirmButton {
                     objectName: "initializeButton"
-                    width: asking ? parent.width : implicitWidth
+                    width: asking ? parent.width : Math.min(implicitWidth, parent.width)
                     visible: row.hasState
                     client: page.client
                     text: qsTr("Start")

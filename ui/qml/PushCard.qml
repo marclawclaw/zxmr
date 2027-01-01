@@ -339,7 +339,7 @@ Card {
         onLinked: card.pointer === "stakes" ? card.stakesRequested() : card.settingsRequested()
         ConfirmButton {
             objectName: "pushButton"
-            width: asking ? parent.width : implicitWidth
+            width: asking ? parent.width : Math.min(implicitWidth, parent.width)
             primary: true
             client: card.client
             text: card.client.pushing ? (card.pushText ? card.pushText.button : qsTr("Pushing…")) : qsTr("Push missing headers")

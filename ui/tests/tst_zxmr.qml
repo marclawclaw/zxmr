@@ -1227,7 +1227,10 @@ Item {
             const button = findChild(view, "reserveButton")
             verify(button)
             tryVerify(() => button.visible && button.possible, 2000)
-            mouseClick(button)
+            mouseClick(findChild(view, "reserveButtonAsk"))
+            compare(sent.length, 0)
+            tryVerify(() => findChild(view, "reserveButtonConfirm").width > 0, 2000)
+            mouseClick(findChild(view, "reserveButtonConfirm"))
             tryVerify(() => sent.length === 1, 2000)
             compare(JSON.parse(sent[0].replace(/"amount":(\d+)/, '"amount":"$1"')),
                     { op: "request_deposit", vault: 4, amount: "2500000000000",
@@ -6152,6 +6155,11 @@ Item {
 
         // A click, or the button's own signal where the page runs below the
         // test window (the screens are taller than it; Basecamp scrolls them).
+        function confirmPress(view, name) {
+            press(findChild(view, name + "Ask"))
+            press(findChild(view, name + "Confirm"))
+        }
+
         function press(item) {
             waitForItemPolished(item.parent)
             wait(50)
@@ -6188,7 +6196,7 @@ Item {
             tryVerify(() => button.visible && button.possible, 2000)
             compare(button.text, "Pay from my Monero wallet")
             verify(!findChild(view, "paySteps").visible)
-            press(button)
+            confirmPress(view, "payWalletButton")
             const sent = calls.filter(c => c.m === "zxmr_ui.payDeposit")
             compare(sent.length, 1)
             compare(JSON.parse(sent[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
@@ -6237,11 +6245,15 @@ Item {
             const notice = findChild(view, "payNotice")
             compare(notice.visible, row.notice !== "")
             if (row.notice !== "") compare(notice.title, row.notice)
-            const next = findChild(view, "payNextButton")
-            compare(next.visible, row.next !== "")
+            // Proving again sends, so it asks first; checking and asking for the key do not.
+            const again = row.next === "Prove again"
+            const next = findChild(view, again ? "proveAgainButton" : "payNextButton")
+            compare(findChild(view, "payNextButton").visible, row.next !== "" && !again)
+            compare(findChild(view, "proveAgainButton").visible, again)
             if (row.next !== "") {
                 compare(next.text, row.next)
-                press(next)
+                if (again) confirmPress(view, "proveAgainButton")
+                else press(next)
                 compare(calls.filter(c => c.m === row.call).length, 1)
             }
             if (row.payBtn !== undefined) {
@@ -6303,14 +6315,14 @@ Item {
             txid.text = paidTx
             verify(!prove.possible)
             verify(ask.possible)
-            press(ask)
+            confirmPress(view, "askKeyButton")
             const asked = calls.filter(c => c.m === "zxmr_ui.proveTxid")
             compare(asked.length, 1)
             compare(JSON.parse(asked[0].a[0]).deposit, 17)
             compare(asked[0].a[1], paidTx)
             key.text = "ab".repeat(32)
             tryVerify(() => prove.possible, 1000)
-            press(prove)
+            confirmPress(view, "proveButton")
             const proved = calls.filter(c => c.m === "prove_deposit")
             compare(proved.length, 1)
             compare(proved[0].a, [17, paidTx, view.client.vault(4).reserve_address, "ab".repeat(32), ""])
@@ -9509,6 +9521,38 @@ Item {
                                   token: on("b1".repeat(32)), ata: on("b2".repeat(32)) })
             asksFirst({ view: find(o.view, "deployRow_" + data.tag), calls: o.calls, count: o.count }, "initializeButton", data.send,
                       ["one LEZ transaction", "signed by " + you], [{ spend: data.spend }])
+        }
+
+        // Each click of Use that sends to LEZ, or that goes on to a proof there.
+        function test_use_data() {
+            const paid = "b3b6".repeat(16)
+            const type = fields => view => { for (const k of Object.keys(fields)) find(view, k).text = fields[k] }
+            return [
+                { tag: "reserve", screen: "market/1", name: "reserveButton", send: "submit", spend: "request_deposit",
+                  says: ["bond of 20.73 USDL is locked now, out of " + you] },
+                { tag: "pay from the wallet", screen: "deposit/17", name: "payWalletButton", send: "zxmr_ui.payDeposit", spend: "prove_deposit",
+                  says: ["exactly 2.5 XMR", "proves it on LEZ, signed by " + you + ", without asking again"] },
+                { tag: "prove", screen: "deposit/17", name: "proveButton", send: "prove_deposit", spend: "prove_deposit", says: ["signed by " + you],
+                  set: type({ txidField: paid, txKeyField: "ab".repeat(32) }) },
+                { tag: "ask for the key", screen: "deposit/17", name: "askKeyButton", send: "zxmr_ui.proveTxid", spend: "prove_deposit",
+                  says: ["proves the payment on LEZ, signed by " + you + ", without asking again"], set: type({ txidField: paid }) },
+                { tag: "prove again", screen: "deposit/17", name: "proveAgainButton", send: "zxmr_ui.prove", spend: "prove_deposit", says: ["signed by " + you],
+                  set: view => view.client.backend.payJson = JSON.stringify({ deposit: 17, step: "prove", state: "failed", wallet: "main", requestId: "s4",
+                                                                              txid: paid, error: "3 confirmations, 10 needed", keyHeld: true }) },
+                { tag: "a deposit's collateral", screen: "deposit/15", name: "takeCollateralButton", send: "submit", spend: "claim_deposit_default",
+                  says: ["instead of receiving", "signed by " + you], set: view => view.client.now = 5000000000000 },
+                { tag: "a redemption's collateral", screen: "redeem", name: "takeCollateral", send: "submit", spend: "claim_redemption_default",
+                  says: ["instead of in XMR", "signed by " + you], set: view => view.client.now = 5000000000000 },
+                { tag: "burn", screen: "redeem", name: "burnButton", send: "submit", spend: "request_redemption", says: ["for good"] }
+            ]
+        }
+
+        function test_use(row) {
+            const o = opened(top.loadFixture(), row.screen)
+            if (row.set) row.set(o.view)
+            let name = row.name
+            if (name === "takeCollateral") name += o.view.client.mine(o.view.client.redemptions, "user").find(r => Z.tag(r.status) === "Pending").id
+            asksFirst(o, name, row.send, row.says, [{ spend: row.spend }])
         }
 
         function init() { failOnWarning(/.*/) }
