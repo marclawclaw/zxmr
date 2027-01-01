@@ -1,6 +1,8 @@
 //! Whether an account can sign as a role. The LEZ wallet names accounts that cannot: a program's own (a deploy from
 //! the wallet makes the program's accounts there), and ones it holds no key of. Asked when a role's account is
 //! chosen, and again before a send: what the wallet answers to a send it cannot sign is only `wallet FFI error 99`.
+//! That code has other causes, a `lez_core` build without upstream's mention-authorize fix (#46) for one: an account
+//! that passes here is never blamed for it, the wallet's own error is passed on.
 
 use monero_attestation_types::loader::program_header;
 
