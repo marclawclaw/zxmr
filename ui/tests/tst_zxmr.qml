@@ -3793,7 +3793,7 @@ Item {
             verify(dialog.message.indexOf("5.2 LGO") >= 0, dialog.message)
             verify(dialog.message.indexOf("you lose the bond") >= 0, dialog.message)
             verify(dialog.message.indexOf("within 30 min") >= 0, dialog.message)
-            compare(calls.length, 0, "nothing is sent before the person confirms")
+            compare(calls.filter(c => c[0] !== "spend_estimate").length, 0, "nothing is sent before the person confirms")
             dialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.challenge"), 2000)
             const sent = calls.filter(c => c[0] === "monero_attestation_module.challenge")[0]
@@ -7730,6 +7730,10 @@ Item {
             tryVerify(() => page.dialog.opened, 2000)
             compare(page.dialog.step, "confirm")
             tryVerify(() => page.dialog.sendButton.enabled, 3000)
+            // The fee of that instruction, before it is sent.
+            const fee = findChild(page.dialog.body, "planFee")
+            compare(fee.spend, [{ spend: "execute" }])
+            tryCompare(fee, "text", "About 0.027 LGO in LEZ fees at the current price.", 2000)
             mouseClick(page.dialog.sendButton)
             tryVerify(() => sent.length === 1, 2000)
             compare(sent[0], '{"op":"execute","market":1,"change":24}')
@@ -8184,6 +8188,7 @@ Item {
             verify(w.summaryItem.effectItem.text.indexOf("at once") > 0)
             // The token is named by the id the market takes: made first.
             verify(w.frozen.createToken)
+            compare(findChild(w.body, "planFee").spend, [{ spend: "create_token" }, { spend: "open_market" }], "two transactions, one fee")
             verify(w.frozen.caveats.some(c => c.indexOf("token is created first") >= 0))
             const order = []
             view.client.calling.connect((m, a) => { if (["state", "create_token", "submit"].indexOf(m) >= 0) order.push([m, m === "submit" ? "" : a]) })
@@ -9553,6 +9558,24 @@ Item {
             let name = row.name
             if (name === "takeCollateral") name += o.view.client.mine(o.view.client.redemptions, "user").find(r => Z.tag(r.status) === "Pending").id
             asksFirst(o, name, row.send, row.says, [{ spend: row.spend }])
+        }
+
+        // The questions that were there already say the fee as well: an operator's, a curator's, a challenger's.
+        function test_an_operators_question_says_the_fee() {
+            const f = top.loadFixture()
+            top.asAll(f, f.personas.operate)
+            const o = opened(f, "operate")
+            o.view.show("operate/parameters")
+            tryVerify(() => find(o.view, "toggleAcceptingAsk") !== null, 2000)
+            asksFirst(o, "toggleAccepting", "submit", ["New deposits"], [{ spend: "set_accepting_deposits" }])
+        }
+
+        function test_a_challenge_says_the_fee() {
+            const f = top.fraudFixture()
+            const o = opened(f, "disputes")
+            tryVerify(() => find(o.view, "challengeButton0") !== null && find(o.view, "challengeButton0").enabled, 2000)
+            dialogAsksFirst(o, () => find(o.view, "challengeButton0").clicked(), find(o.view, "relayView").challengeDialog, "confirmChallengeFee",
+                            "monero_attestation_module.challenge", ["5.2 LGO"], [{ spend: "challenge" }])
         }
 
         function init() { failOnWarning(/.*/) }

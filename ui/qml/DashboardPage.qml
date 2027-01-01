@@ -148,6 +148,8 @@ Item {
                     // its collateral comes back. Listed for every vault, greyed with why where it cannot.
                     ConfirmButton {
                         objectName: "withdrawAndClose" + modelData.id
+                        client: view.client
+                        spend: [{ spend: "close_vault" }]
                         visible: ov !== null
                         text: ov ? ov.close.text : ""
                         busy: page.closing

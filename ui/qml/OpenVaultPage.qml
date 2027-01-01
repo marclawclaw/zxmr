@@ -501,6 +501,14 @@ Page {
                     value: qsTr("fee %1 · bond %2").arg(Z.bps(page.feeBps)).arg(Z.bps(page.bondBps)) }
             Field { visible: page.flow === null && page.wallet !== null; label: qsTr("Reserve"); labelWidth: 120; mono: true
                     value: page.wallet ? page.wallet.name + " · " + Z.short(page.reserve, 8) : "" }
+            SpendLine {
+                objectName: "openVaultFee"
+                Layout.fillWidth: true
+                visible: page.flow === null
+                client: page.client
+                spend: [{ spend: "register_vault" }]
+                asked: page.confirming
+            }
 
             ColumnLayout {
                 objectName: "vaultSteps"

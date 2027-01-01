@@ -4,9 +4,9 @@ import Logos.Theme
 import Logos.Controls
 
 // What a confirmation says of its LEZ fees: zxmr_module's estimate at the
-// current price (`spend_estimate`), read once each time the person is asked and
-// never before. The line has its height from the start, so that the button
-// under it does not move as the answer comes.
+// current price (`spend_estimate`), read once as the person is asked, and again
+// only if what is sent changes meanwhile. The line has its height from the
+// start, so that the button under it does not move as the answer comes.
 LogosText {
     id: root
 
@@ -20,20 +20,22 @@ LogosText {
     property var words: null
     property var answer: null
     property int turn: 0
+    readonly property string request: spend && spend.length > 0 ? JSON.stringify({ items: spend }) : ""
 
     onAskedChanged: if (asked) estimate()
+    onRequestChanged: if (asked) estimate()
 
     function estimate() {
         const turn = ++root.turn
         root.answer = null
-        if (!client || !spend || !spend.length) return
-        client.call("spend_estimate", [JSON.stringify({ items: spend })], function (err, r) {
+        if (!client || request === "") return
+        client.call("spend_estimate", [request], function (err, r) {
             if (turn !== root.turn) return
             root.answer = err || !r ? { text: qsTr("LEZ charges a fee for this. The current price could not be read.") } : r
         })
     }
 
-    visible: !!spend && spend.length > 0
+    visible: request !== ""
     text: (words && words(answer && answer.amount || "")) || (answer ? answer.text : qsTr("Estimating the LEZ fee…"))
     wrapMode: Text.Wrap
 }

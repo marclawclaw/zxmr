@@ -116,6 +116,16 @@ ColumnLayout {
         }
     }
 
+    SpendLine {
+        objectName: "planFee"
+        Layout.fillWidth: true
+        visible: root.planOk && root.confirming
+        client: root.client
+        // A market's token is made first, in a transaction of its own (`createToken`).
+        spend: root.planOk ? (root.plan.createToken ? [{ spend: "create_token" }] : []).concat([{ spend: JSON.parse(root.plan.instruction).op }]) : []
+        asked: visible
+    }
+
     Details {
         objectName: "instructionDetails"
         visible: root.planOk

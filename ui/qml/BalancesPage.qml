@@ -94,6 +94,8 @@ Page {
             LogosTextField { id: addField; objectName: "addField"; Layout.fillWidth: true; placeholderText: "10" }
             ConfirmButton {
                 objectName: "addCollateral"
+                client: page.client
+                spend: [{ spend: "add_collateral" }]
                 text: qsTr("Add collateral")
                 confirmText: qsTr("Add")
                 primary: true
@@ -109,6 +111,8 @@ Page {
             LogosTextField { id: takeField; objectName: "takeField"; Layout.fillWidth: true; placeholderText: "10" }
             ConfirmButton {
                 objectName: "withdrawCollateral"
+                client: page.client
+                spend: [{ spend: "withdraw_collateral" }]
                 text: qsTr("Withdraw collateral")
                 confirmText: qsTr("Withdraw")
                 busy: page.busy

@@ -473,11 +473,22 @@ Page {
         message: page.challengeTarget === null ? "" : qsTr("This posts a bond of %1 from your account %2. ")
             .arg(S.lgo(page.challengeTarget.challengeBond))
             .arg(page.client.nameOf(page.client.attestationConfig.account)) + (page.client.answers.texts.challengeAfter || "")
-        body: LogosText {
-            visible: page.challengeError !== ""
-            text: page.challengeError
-            color: Theme.palette.error
-            wrapMode: Text.Wrap
+        body: ColumnLayout {
+            spacing: Theme.spacing.small
+            SpendLine {
+                objectName: "confirmChallengeFee"
+                Layout.fillWidth: true
+                client: page.client
+                spend: [{ spend: "challenge" }]
+                asked: confirmChallenge.visible
+            }
+            LogosText {
+                Layout.fillWidth: true
+                visible: page.challengeError !== ""
+                text: page.challengeError
+                color: Theme.palette.error
+                wrapMode: Text.Wrap
+            }
         }
         leftActions: [
             LogosButton { text: qsTr("Cancel"); onClicked: confirmChallenge.close() }
