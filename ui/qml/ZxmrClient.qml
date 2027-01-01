@@ -1722,6 +1722,7 @@ QtObject {
     }
 
     function readOracle(then, quiet) {
+        if (quiet && !configured) { then(); return }
         call("oracle_status", [], function (err, st) {
             if (quiet && (err || sameOracle(st, client.oracle))) { then(); return }
             // The error before the feeds go, so that there is always one or the other.
