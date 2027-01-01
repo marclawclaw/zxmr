@@ -2172,7 +2172,12 @@ QtObject {
             selectingRole = ""
             roleChange = null
             if (backend && backendReady) backend.cancelAccountSelect()
-            refresh()
+            // The account shows at once: a refresh already under way may be waiting for LEZ, and read the role before it changed.
+            const readChosen = role === "relayer" ? readRelayerConfig : readRoles
+            readChosen(function () {
+                if (loading) client.refreshAgain = true
+                else refresh()
+            })
         })
     }
 

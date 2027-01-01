@@ -44,6 +44,10 @@ constexpr int kLezProbeMs = 3000;
 constexpr int kLezWatchMs = 3000;
 // How long after lez_core did not answer the account selection it is asked again.
 constexpr int kSelectRetryMs = 4000;
+// While an account is selected the node's own sends step aside, for this long, renewed this often, for at most this long.
+constexpr int kAsideMs = 20000;
+constexpr int kAsideRenewMs = 10000;
+constexpr int kAsideMostMs = 300000;
 // How often a payment's depth is read while its proof waits for it, and how long one read may take: it
 // asks the Monero node and LEZ.
 constexpr int kDepthEveryMs = 10000;
@@ -80,16 +84,16 @@ void ZxmrUiBackend::ask(const QString &intent, const QJsonObject &params, Answer
         return;
     }
     modules().bind_intents(kIntents).requestAsyncResult(intent, compact(params),
-        [this, answer](logos::AsyncResult<QString> reply) {
+        [this, answer, intent](logos::AsyncResult<QString> reply) {
             const QJsonObject r = parse(reply.value);
-            QTimer::singleShot(0, this, [this, answer, r, ok = reply.ok()] {
+            QTimer::singleShot(0, this, [this, answer, intent, r, ok = reply.ok()] {
                 if (!ok || !r.value(QStringLiteral("ok")).toBool()) {
                     // not_declared, or failed when over intents_module's rate.
                     answer(false, {}, ok ? errorOf(r, QStringLiteral("failed")) : QStringLiteral("unavailable"));
                     return;
                 }
                 const QString handle = r.value(QStringLiteral("handle")).toString();
-                m_asks[handle] = Pending{r.value(QStringLiteral("receipt")).toString(), answer};
+                m_asks[handle] = Pending{r.value(QStringLiteral("receipt")).toString(), answer, intent};
                 fetchResult(handle);  // it may have settled before this reply
             });
         },
@@ -733,6 +737,8 @@ void ZxmrUiBackend::chooseReserve(QString network)
 
 void ZxmrUiBackend::selectAccount(QString role, QString moneroNetwork)
 {
+    dropSelectIntent();
+    m_asideHeld = false;
     m_selectRole = role;
     m_selectOffered = QJsonArray();
     m_selectVia = QStringLiteral("wallet");
@@ -742,9 +748,9 @@ void ZxmrUiBackend::selectAccount(QString role, QString moneroNetwork)
     const quint64 seq = ++m_selectSeq;
     // The chain is the LEZ network's, not zXMR's Monero one (until the wallet says, its default).
     m_selectNetwork = zxmrselect::lezNetwork(QString(), moneroNetwork);
-    setAccountSelectJson(compact(zxmrselect::asking(role, m_selectNetwork)));
+    publishSelect(zxmrselect::asking(role, m_selectNetwork));
     if (!isContextReady()) {
-        setAccountSelectJson(compact(zxmrselect::choosing(role, m_selectNetwork, {}, true, QStringLiteral("zXMR is not ready yet: try again in a moment."))));
+        publishSelect(zxmrselect::choosing(role, m_selectNetwork, {}, true, QStringLiteral("zXMR is not ready yet: try again in a moment.")));
         return;
     }
     // The LEZ network the wallet is on, named as the LEZ App names it, from the sequencer lez_core is set to.
@@ -757,10 +763,45 @@ void ZxmrUiBackend::selectAccount(QString role, QString moneroNetwork)
         Timeout(kLezProbeMs));
 }
 
+// What the view shows of the selection; while it needs the wallet, the node's own sends (the header pushes, the
+// oracle's posts) step aside: lez_core serves one call at a time, and a catch-up keeps it busy for hours.
+void ZxmrUiBackend::publishSelect(const QJsonObject &selection)
+{
+    setAccountSelectJson(compact(selection));
+    const bool chosen = m_selectState == QLatin1String("ok");
+    m_selectState = selection.value(QStringLiteral("state")).toString();
+    const bool needed = zxmrselect::needsWallet(selection);
+    if (needed == m_asideHeld) return;
+    m_asideHeld = needed;
+    if (!m_aside) {
+        m_aside = new QTimer(this);
+        m_aside->setInterval(kAsideRenewMs);
+        connect(m_aside, &QTimer::timeout, this, [this] {
+            // A dialog left open does not hold the headers back for good.
+            if (m_asideSince.elapsed() < kAsideMostMs) stepAside(kAsideMs);
+            else m_aside->stop();
+        });
+    }
+    m_asideSince.start();
+    if (needed) m_aside->start();
+    else m_aside->stop();
+    // An account was chosen: the last request lapses by itself, so that the page first reads what the account holds.
+    if (needed || !chosen) stepAside(needed ? kAsideMs : 0);
+}
+
+void ZxmrUiBackend::stepAside(int ms)
+{
+    if (!isContextReady()) return;
+    // Best effort: a module that does not answer only leaves the wallet busier.
+    const auto ignore = [](logos::AsyncResult<QString>) {};
+    modules().monero_attestation_module.step_asideAsyncResult(ms, ignore, Timeout(kLezProbeMs));
+    modules().zxmr_module.step_asideAsyncResult(ms, ignore, Timeout(kLezProbeMs));
+}
+
 // Ask the wallet; what answers decides.
 void ZxmrUiBackend::raiseSelect(quint64 seq, const QString &role, const QString &network)
 {
-    setAccountSelectJson(compact(zxmrselect::asking(role, network)));
+    publishSelect(zxmrselect::asking(role, network));
     ask(zxmrselect::intent(), zxmrselect::params(role, network), [this, seq, role, network](bool ok, const QJsonObject &data, const QString &error) {
         // A newer selection, or one cancelled, makes this answer stale.
         if (seq != m_selectSeq) return;
@@ -772,12 +813,12 @@ void ZxmrUiBackend::raiseSelect(quint64 seq, const QString &role, const QString 
             return;
         }
         if (!ok) {
-            setAccountSelectJson(compact(zxmrselect::refused(role, error)));
+            publishSelect(zxmrselect::refused(role, error));
             return;
         }
         const zxmrselect::Receipt receipt = zxmrselect::readReceipt(network, data, true, true);
         if (!receipt.error.isEmpty()) {
-            setAccountSelectJson(compact(zxmrselect::failed(role, receipt.error)));
+            publishSelect(zxmrselect::failed(role, receipt.error));
             return;
         }
         // Only an account the wallet that signs holds is one to act as: what the wallet names is checked against lez_core's.
@@ -801,13 +842,13 @@ void ZxmrUiBackend::checkNamed(quint64 seq, const QString &role, const QString &
             } else if (!zxmrselect::holds(reply.value, account)) {
                 m_selectRetry = nullptr;
                 m_selectRetrying = false;
-                setAccountSelectJson(compact(zxmrselect::failed(role, QStringLiteral("The LEZ wallet named an account that zXMR's wallet does not hold as a public account, so it cannot act as it. Select again."))));
+                publishSelect(zxmrselect::failed(role, QStringLiteral("The LEZ wallet named an account that zXMR's wallet does not hold as a public account, so it cannot act as it. Select again.")));
             } else {
                 m_selectRetry = nullptr;
                 m_selectRetrying = false;
                 m_selectOffered = receipt.accounts;
                 m_selectNote = receipt.note;
-                setAccountSelectJson(compact(zxmrselect::picked(role, network, receipt.accounts, ref, m_selectVia, m_selectNote)));
+                publishSelect(zxmrselect::picked(role, network, receipt.accounts, ref, m_selectVia, m_selectNote));
             }
         },
         Timeout(kLezProbeMs));
@@ -820,7 +861,7 @@ void ZxmrUiBackend::publishFailed(const QJsonObject &failed, std::function<void(
     m_selectFailed = failed;
     m_selectRetry = std::move(retry);
     m_selectRetrying = false;
-    setAccountSelectJson(compact(failed));
+    publishSelect(failed);
     if (failed.value(QStringLiteral("kind")).toString() != QLatin1String("timeout")) return;
     QTimer::singleShot(kSelectRetryMs, this, [this, failure = ++m_selectFailures, seq = m_selectSeq] {
         // Not when the person checked again meanwhile, selected another or cancelled.
@@ -834,7 +875,7 @@ void ZxmrUiBackend::retryAccountSelect()
 {
     if (m_selectRole.isEmpty() || !m_selectRetry || m_selectRetrying) return;
     m_selectRetrying = true;
-    setAccountSelectJson(compact(zxmrselect::retrying(m_selectFailed)));
+    publishSelect(zxmrselect::retrying(m_selectFailed));
     const std::function<void()> again = m_selectRetry;
     again();
 }
@@ -846,7 +887,7 @@ void ZxmrUiBackend::listAccounts(quint64 seq, const QString &role, const QString
     m_selectVia = QStringLiteral("zxmr");
     const QString note = m_selectNote;
     // Read again in place (`retryAccountSelect`): what the dialog shows stays until the answer.
-    if (!m_selectRetrying) setAccountSelectJson(compact(zxmrselect::asking(role, network, m_selectVia, note)));
+    if (!m_selectRetrying) publishSelect(zxmrselect::asking(role, network, m_selectVia, note));
     modules().lez_core.list_accountsAsyncResult(
         [this, seq, role, network, note](logos::AsyncResult<QVariantList> reply) {
             // A newer selection, or one cancelled, makes this answer stale.
@@ -860,7 +901,7 @@ void ZxmrUiBackend::listAccounts(quint64 seq, const QString &role, const QString
                 } else {
                     m_selectRetry = nullptr;
                     m_selectRetrying = false;
-                    setAccountSelectJson(compact(out));
+                    publishSelect(out);
                 }
             };
             if (reply.ok()) markUnusable(reply.value, [this, publish](QVariantList rows) { nameAccounts(rows, publish); });
@@ -927,17 +968,31 @@ void ZxmrUiBackend::pickAccount(QString ref)
 {
     if (m_selectRole.isEmpty()) return;
     // Only what the fallback listed is picked from here: a wallet's pick is made when its receipt is read.
-    setAccountSelectJson(compact(zxmrselect::picked(m_selectRole, m_selectNetwork, m_selectOffered, ref, m_selectVia, m_selectNote)));
+    publishSelect(zxmrselect::picked(m_selectRole, m_selectNetwork, m_selectOffered, ref, m_selectVia, m_selectNote));
+}
+
+// The wallet is no longer asked: its chooser, open or still waiting for lez_core, goes with the request.
+void ZxmrUiBackend::dropSelectIntent()
+{
+    for (auto it = m_asks.begin(); it != m_asks.end();) {
+        if (it->second.intent != zxmrselect::intent()) {
+            ++it;
+            continue;
+        }
+        modules().bind_intents(kIntents).cancelAsyncResult(it->first, it->second.receipt, [](logos::AsyncResult<QString>) {}, Timeout(kIntentsCallMs));
+        it = m_asks.erase(it);
+    }
 }
 
 void ZxmrUiBackend::cancelAccountSelect()
 {
+    dropSelectIntent();
     ++m_selectSeq;
     m_selectOffered = QJsonArray();
     m_selectRetry = nullptr;
     m_selectRetrying = false;
     if (m_selectRole.isEmpty()) return;
-    setAccountSelectJson(compact(zxmrselect::cancelled(m_selectRole)));
+    publishSelect(zxmrselect::cancelled(m_selectRole));
     m_selectRole.clear();
 }
 

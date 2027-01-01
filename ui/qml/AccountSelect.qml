@@ -82,7 +82,40 @@ Item {
              : code === "opening" ? qsTr("Opening the LEZ App…") : ""
     }
 
-    onSelectingChanged: if (selecting) dlg.open(); else dlg.close()
+    onSelectingChanged: {
+        autoStopped = false
+        waitedLong = false
+        if (selecting) dlg.open(); else dlg.close()
+    }
+
+    // Why the wallet is slow to answer: the node is sending headers, each in a transaction lez_core serves nothing
+    // else during. The sends step aside while the account is chosen (the backend asks them to), after the one in flight.
+    readonly property bool waiting: pick !== null && (pick.state === "asking" || pick.state === "failed" && pick.retry === true)
+    readonly property bool pushSlows: waiting && client.pushing
+    readonly property string pushProgress: {
+        const s = client.pushStatus
+        return s && s.total ? qsTr(" (%1 of %2 sent)").arg(Z.count(Z.num(s.sent))).arg(Z.count(Z.num(s.total))) : ""
+    }
+    // Automatic pushing was turned off from the dialog.
+    property bool autoStopped: false
+    // The wallet has been asked for a while: its chooser may not have opened, or the person is still choosing.
+    property bool waitedLong: false
+    readonly property bool askedWallet: pick !== null && pick.state === "asking" && !ownList
+    onAskedWalletChanged: waitedLong = false
+    Timer {
+        objectName: "selectLongTimer"
+        interval: 20000
+        running: root.selecting && root.askedWallet
+        onTriggered: root.waitedLong = true
+    }
+    // A push reads its own status while it shows as running; one that began since is found here.
+    Timer {
+        interval: 4000
+        repeat: true
+        triggeredOnStart: true
+        running: root.selecting && root.waiting && !root.client.fixtureMode && !root.client.pushing
+        onTriggered: root.client.readPush()
+    }
     Component.onCompleted: {
         if (selecting) dlg.open()
         if (watching) client.watchLezWallet(root, true)
@@ -328,6 +361,39 @@ Item {
                 text: root.ownList ? qsTr("Reading your LEZ wallet's accounts…") : qsTr("Waiting for your LEZ wallet: choose the account there…")
                 color: Theme.palette.textTertiary
             }
+            LogosText {
+                objectName: "selectBusy"
+                Layout.fillWidth: true
+                visible: root.pushSlows
+                text: qsTr("Your node is sending headers%1, which keeps your LEZ wallet busy. It finishes the transaction it is on, then waits while you choose.").arg(root.pushProgress)
+                color: Theme.palette.textSecondary
+                wrapMode: Text.Wrap
+            }
+            LogosButton {
+                objectName: "selectStopAuto"
+                text: qsTr("Turn off automatic pushing")
+                visible: root.pushSlows && root.client.autoRelay
+                onClicked: root.client.setAuto({ autoRelay: false }, function (err) {
+                    if (err) root.client.roleChangeError = err
+                    else root.autoStopped = true
+                })
+            }
+            LogosText {
+                objectName: "selectAutoStopped"
+                Layout.fillWidth: true
+                visible: root.autoStopped
+                text: qsTr("Automatic pushing is off. Turn it on again in Relay, under Headers.")
+                color: Theme.palette.textSecondary
+                wrapMode: Text.Wrap
+            }
+            LogosText {
+                objectName: "selectWaitedLong"
+                Layout.fillWidth: true
+                visible: root.waitedLong && root.askedWallet
+                text: qsTr("If nothing opened in the LEZ App, ask it again.")
+                color: Theme.palette.textSecondary
+                wrapMode: Text.Wrap
+            }
             // What the wallet named that zXMR does not use (a private account: zXMR signs as public accounts only).
             LogosText {
                 objectName: "selectNote"
@@ -425,9 +491,15 @@ Item {
         ]
         rightActions: [
             LogosButton {
+                objectName: "selectAskAgain"
+                text: qsTr("Ask again")
+                visible: root.waitedLong && root.askedWallet
+                onClicked: { root.waitedLong = false; root.client.selectAccount(root.role) }
+            },
+            LogosButton {
                 objectName: "selectOpenWallet"
                 text: qsTr("Open the LEZ App")
-                visible: root.pick !== null && root.pick.state === "failed"
+                visible: root.pick !== null && (root.pick.state === "failed" || root.waitedLong && root.askedWallet)
                 onClicked: root.client.openLezWallet()
             },
             // Reads again only what failed, in place: the notice and the dialog stay as they are meanwhile.

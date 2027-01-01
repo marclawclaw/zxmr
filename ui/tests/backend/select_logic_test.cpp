@@ -461,6 +461,17 @@ private slots:
         QCOMPARE(picked(QStringLiteral("user"), kNet, QJsonArray{entry(kA)}, kA).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
     }
 
+    void the_wallet_is_needed_until_the_selection_is_over() {
+        const QString role = QStringLiteral("user");
+        QVERIFY(needsWallet(asking(role, kNet)));
+        QVERIFY(needsWallet(choosing(role, kNet, {row(kA, true)}, false, QString())));
+        QVERIFY(needsWallet(unreadAccounts(role, QStringLiteral("timeout"))));
+        QVERIFY(needsWallet(retrying(unreadAccounts(role, QStringLiteral("timeout")))));
+        QVERIFY(!needsWallet(cancelled(role)));
+        QVERIFY(!needsWallet(refused(role, QStringLiteral("failed"))));
+        QVERIFY(!needsWallet({}));
+    }
+
     void asking_says_who_is_asked() {
         QCOMPARE(asking(QStringLiteral("user"), kNet).value(QStringLiteral("via")).toString(), QStringLiteral("wallet"));
         QCOMPARE(asking(QStringLiteral("user"), kNet, QStringLiteral("zxmr")).value(QStringLiteral("via")).toString(), QStringLiteral("zxmr"));

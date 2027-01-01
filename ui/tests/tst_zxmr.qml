@@ -1587,6 +1587,78 @@ Item {
             compare(bar.dialog.list.count, 0)
         }
 
+        // The node is pushing headers, which keeps the wallet busy: the dialog says so, with how far it is, and offers to
+        // turn automatic pushing off.
+        function test_a_push_that_keeps_the_wallet_busy_is_said_and_can_be_turned_off() {
+            const view = loaded(top.loadFixture())
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened, 2000)
+            tryVerify(() => inOverlay("selectAsking").visible, 2000)
+            view.client.pushing = false
+            verify(!inOverlay("selectBusy").visible)
+            verify(!inOverlay("selectStopAuto").visible)
+
+            view.client.attestationConfig = Object.assign({}, view.client.attestationConfig, { autoRelay: true })
+            view.client.pushStatus = { running: true, auto: true, total: 1836, sent: 312 }
+            view.client.pushing = true
+            tryVerify(() => inOverlay("selectBusy").visible, 2000)
+            verify(inOverlay("selectBusy").text.indexOf("312 of 1,836 sent") >= 0, inOverlay("selectBusy").text)
+            // Also while lez_core does not answer and the read is made again.
+            view.client.backend.accountSelectJson = JSON.stringify({ role: "curator", state: "failed", kind: "timeout", retry: true, error: "x" })
+            verify(inOverlay("selectBusy").visible)
+            // Every button is inside the dialog.
+            for (const name of ["selectClose", "selectStopAuto", "selectOpenWallet", "selectAgain"]) {
+                const b = inOverlay(name)
+                verify(b.visible, name)
+                tryVerify(() => b.mapToItem(bar.dialog.contentItem, 0, 0).x + b.width <= bar.dialog.contentItem.width + 1, 2000, name)
+            }
+            inOverlay("selectStopAuto").clicked()
+            tryVerify(() => calls.some(c => c.m === "monero_attestation_module.configure" && JSON.parse(c.a[0]).autoRelay === false), 2000)
+            tryVerify(() => inOverlay("selectAutoStopped").visible, 2000)
+            verify(!inOverlay("selectStopAuto").visible)
+            // With the accounts there, nothing is waited for.
+            view.client.backend.accountSelectJson = offered("curator")
+            tryVerify(() => bar.dialog.list.count === 2, 2000)
+            verify(!inOverlay("selectBusy").visible)
+        }
+
+        // A refresh waits on LEZ while headers are pushed: the account chosen shows without it.
+        function test_an_account_chosen_during_a_refresh_shows_at_once() {
+            const view = loaded(top.loadFixture())
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened, 2000)
+            view.client.loading = true
+            view.client.backend.accountSelectJson = picked("curator", acct1)
+            tryVerify(() => bar.source === "chosen" && bar.account === acct1, 2000)
+            verify(view.client.refreshAgain)
+        }
+
+        // The wallet's chooser did not open: the person can ask again instead of waiting with no end.
+        function test_a_wallet_asked_for_long_can_be_asked_again() {
+            const view = loaded(top.loadFixture())
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened, 2000)
+            tryVerify(() => inOverlay("selectAsking").visible, 2000)
+            verify(!inOverlay("selectAskAgain").visible)
+            bar.waitedLong = true
+            verify(inOverlay("selectWaitedLong").visible)
+            verify(inOverlay("selectOpenWallet").visible)
+            calls.length = 0
+            inOverlay("selectAskAgain").clicked()
+            tryVerify(() => calls.some(c => c.m === "zxmr_ui.selectAccount"), 2000)
+            verify(!inOverlay("selectAskAgain").visible)
+        }
+
         // An account that cannot sign is listed greyed out, with why under it; the others can still be picked.
         function test_an_account_that_cannot_sign_is_greyed_out_with_why() {
             const f = top.loadFixture()

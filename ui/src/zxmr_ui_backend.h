@@ -83,7 +83,7 @@ private:
     using Answer = std::function<void(bool ok, const QJsonObject &data, const QString &error)>;
     void ask(const QString &intent, const QJsonObject &params, Answer answer);
     void fetchResult(const QString &handle);
-    struct Pending { QString receipt; Answer answer; };
+    struct Pending { QString receipt; Answer answer; QString intent; };
     std::map<QString, Pending> m_asks;
 
     // A zxmr_module call that is a background job (job_logic.h): `start` makes the call and gives
@@ -155,6 +155,14 @@ private:
     std::function<void()> m_selectRetry;
     bool m_selectRetrying = false;
     quint64 m_selectFailures = 0;
+    void publishSelect(const QJsonObject &selection);
+    void dropSelectIntent();
+    // The node's own sends step aside while the selection needs the LEZ wallet: renewed by `m_aside`.
+    void stepAside(int ms);
+    bool m_asideHeld = false;
+    QString m_selectState; // of the last selection published
+    QElapsedTimer m_asideSince;
+    QTimer *m_aside = nullptr;
     // Asking for access to the reserve wallet: one request at a time.
     bool m_automating = false;
     void automate(const QString &wallet);

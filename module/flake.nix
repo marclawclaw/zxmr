@@ -21,7 +21,8 @@
     # The Monero light client's module: relaying, attestation reads and
     # inclusion evidence, which this module calls for its proofs.
     monero_attestation_module = {
-      url = "github:marclawclaw/logos-monero-attestation/v0.3.15?dir=module";
+      # v0.3.16: step_aside. Its commit, as it has no release tag yet.
+      url = "github:marclawclaw/logos-monero-attestation/69033fbbca834c8673049aa67d3b5f8957f56ac4?dir=module";
       inputs.logos-module-builder.follows = "logos-module-builder";
       inputs.monero_node_module.follows = "monero_node_module";
       inputs.lez_core.follows = "lez_core";
