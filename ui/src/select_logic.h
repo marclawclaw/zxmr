@@ -86,9 +86,10 @@ struct Receipt {
 };
 Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, bool fromWallet);
 
-// The ids (hex) of the accounts `answer` offers, and the rows with why zxmr_module says an account cannot sign
-// (its unusable_accounts: `{ "<id>": why }`) as their `unusable`.
-QStringList publicIds(const QVariantList &rows, int limit = 24);
+// The ids (hex) of the public accounts, and the rows with why zxmr_module says an account cannot sign (its
+// unusable_accounts: `{ "<id>": why }`) as their `unusable`. Those come last: a wallet that deployed the programs
+// holds dozens of their accounts, and `answer` offers only the first ones.
+QStringList publicIds(const QVariantList &rows);
 QVariantList withUnusable(const QVariantList &rows, const QJsonObject &why);
 
 // Whether lez_core's list_accounts rows hold a public account of this id (hex): an account the wallet names that

@@ -6,41 +6,35 @@ use monero_attestation_types::loader::program_header;
 
 use crate::{account_short, verify, AccountId, Lez, Result};
 
-/// Why a role cannot act as `account`, in a sentence; `None` when nothing says it cannot. `bridge` is the configured
-/// program's id (hex). An account LEZ does not have yet is no program: a new one is chosen before it is funded.
-pub fn unusable(lez: &impl Lez, bridge: &str, account: &AccountId) -> Option<String> {
+/// Why a role cannot act as `account`, in a sentence; `None` when nothing says it cannot, an error when LEZ or the
+/// wallet did not answer. `bridge` is the configured program's id (hex). An account LEZ has nothing of is no program:
+/// a new account is chosen before it is funded.
+pub fn unusable(lez: &impl Lez, bridge: &str, account: &AccountId) -> Result<Option<String>> {
     let id = hex::encode(account);
     if bridge.trim().eq_ignore_ascii_case(&id) {
-        return Some("This is the bridge program's address, not an account to sign with.".to_owned());
+        return Ok(Some("This is the bridge program's address, not an account to sign with.".to_owned()));
     }
-    match verify::loader_state(lez, account) {
-        Ok(data) if program_header(&data).is_some() => {
-            return Some("This is a program's address, not an account to sign with.".to_owned())
-        }
-        Ok(data) if !data.is_empty() => {
-            return Some("This holds a part of a program, it is not an account to sign with.".to_owned())
-        }
-        _ => {}
-    }
-    match lez.holds_key(&id) {
-        Ok(false) => Some("Your LEZ wallet has no key for this account, so it cannot sign.".to_owned()),
-        _ => None,
-    }
+    let data = verify::loader_data(&lez.account(&id)?)?;
+    let why = if program_header(&data).is_some() {
+        "This is a program's address, not an account to sign with."
+    } else if !data.is_empty() {
+        "This holds a part of a program, it is not an account to sign with."
+    } else if !lez.holds_key(&id)? {
+        "Your LEZ wallet has no key for this account, so it cannot sign."
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(why.to_owned()))
 }
 
 /// An error, in words, unless the LEZ wallet can sign as each of `signers` (hex).
 pub fn check<'a>(lez: &impl Lez, signers: impl IntoIterator<Item = &'a str>) -> Result<()> {
     for id in signers {
-        if lez.holds_key(id)? {
-            continue;
-        }
+        let Some(why) = unusable(lez, "", &crate::hash(id)?)? else { continue };
         if lez.own_accounts()?.is_empty() {
             return Err("Nothing was sent: unlock your LEZ wallet (the LEZ App) first, then try again.".to_owned());
         }
-        return Err(format!(
-            "Nothing was sent: your LEZ wallet has no key for {}, so it cannot sign. Choose another account for this role.",
-            account_short(id)
-        ));
+        return Err(format!("Nothing was sent as {}. {why} Choose another account for this role.", account_short(id)));
     }
     Ok(())
 }

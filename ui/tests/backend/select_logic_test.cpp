@@ -266,11 +266,12 @@ private slots:
         const QString role = QStringLiteral("oracle"), why = QStringLiteral("This is the bridge program's address.");
         const QVariantList rows{row(kA, true), row(kB, true), row(QStringLiteral("11").repeated(32), false)};
         QCOMPARE(publicIds(rows), (QStringList{kA, kB}));
-        QCOMPARE(publicIds(rows, 1), QStringList{kA});
         const QJsonArray offered = choosing(role, kNet, withUnusable(rows, QJsonObject{{kA, why}}), false, QString()).value(QStringLiteral("accounts")).toArray();
         QCOMPARE(offered.size(), 2);
-        QCOMPARE(offered.at(0).toObject().value(QStringLiteral("unusable")).toString(), why);
-        QVERIFY(!offered.at(1).toObject().contains(QStringLiteral("unusable")));
+        // After the ones that can, so that they never crowd those out of the list.
+        QCOMPARE(offered.at(0).toObject().value(QStringLiteral("ref")).toString(), refB());
+        QVERIFY(!offered.at(0).toObject().contains(QStringLiteral("unusable")));
+        QCOMPARE(offered.at(1).toObject().value(QStringLiteral("unusable")).toString(), why);
         QCOMPARE(picked(role, kNet, offered, refA()).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
         QCOMPARE(picked(role, kNet, offered, refB()).value(QStringLiteral("state")).toString(), QStringLiteral("ok"));
         // It is zXMR's own word: one in a wallet's receipt is not taken.

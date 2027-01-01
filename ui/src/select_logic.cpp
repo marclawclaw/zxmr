@@ -162,11 +162,13 @@ QJsonObject answer(const QString &network, const QVariantList &rows, int limit)
         QString label = row.value(QStringLiteral("label")).toString().trimmed();
         if (label.isEmpty()) label = row.value(QStringLiteral("name")).toString().trimmed();
         if (label.isEmpty()) label = defaultName(hex);
-        accounts.append(QJsonObject{{QStringLiteral("ref"), refOf(network, hex)},
-                                    {QStringLiteral("kind"), QStringLiteral("public")},
-                                    {QStringLiteral("label"), label},
-                                    {QStringLiteral("short"), shortOf(hex)},
-                                    {QStringLiteral("unusable"), row.value(QStringLiteral("unusable")).toString()}});
+        QJsonObject entry{{QStringLiteral("ref"), refOf(network, hex)},
+                          {QStringLiteral("kind"), QStringLiteral("public")},
+                          {QStringLiteral("label"), label},
+                          {QStringLiteral("short"), shortOf(hex)}};
+        const QString unusable = row.value(QStringLiteral("unusable")).toString();
+        if (!unusable.isEmpty()) entry.insert(QStringLiteral("unusable"), unusable);
+        accounts.append(entry);
     }
     return QJsonObject{{QStringLiteral("state"), QStringLiteral("done")}, {QStringLiteral("accounts"), accounts}};
 }
@@ -266,29 +268,27 @@ Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, b
     return r;
 }
 
-QStringList publicIds(const QVariantList &rows, int limit)
+QStringList publicIds(const QVariantList &rows)
 {
     QStringList ids;
     for (const QVariant &v : rows) {
         const QVariantMap row = v.toMap();
         const QString hex = row.value(QStringLiteral("account_id")).toString().toLower();
-        if (!row.value(QStringLiteral("is_public")).toBool() || !isHexId(hex)) continue;
-        if (ids.size() >= limit) break;
-        ids.append(hex);
+        if (row.value(QStringLiteral("is_public")).toBool() && isHexId(hex)) ids.append(hex);
     }
     return ids;
 }
 
 QVariantList withUnusable(const QVariantList &rows, const QJsonObject &why)
 {
-    QVariantList out;
+    QVariantList usable, rest;
     for (const QVariant &v : rows) {
         QVariantMap row = v.toMap();
         const QString text = why.value(row.value(QStringLiteral("account_id")).toString().toLower()).toString();
         if (!text.isEmpty()) row.insert(QStringLiteral("unusable"), text);
-        out.append(row);
+        (text.isEmpty() ? usable : rest).append(row);
     }
-    return out;
+    return usable + rest;
 }
 
 bool holds(const QVariantList &rows, const QString &hex)

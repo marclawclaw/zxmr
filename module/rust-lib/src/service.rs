@@ -215,7 +215,6 @@ impl<L: Lez> Lez for Guarded<L> {
     }
 
     fn upload(&self, header: &str, segments: &[String], binary: &[u8], payer: &str) -> Result<()> {
-        signer::check(&self.inner, [payer])?;
         self.inner.upload(header, segments, binary, payer)
     }
 
@@ -1253,10 +1252,11 @@ impl<B: Backends> Service<B> {
         };
         match self.b.lez().own_accounts() {
             Ok(list) if list.iter().any(|a| a.eq_ignore_ascii_case(&change.to)) => {
-                let why = crate::hash(&change.to)
-                    .map_or_else(Some, |a| signer::unusable(&self.b.lez(), &self.config().program_id, &a));
-                if let Some(why) = why {
-                    refuse(change, format!("{why} Choose another one."));
+                let bridge = self.config().program_id;
+                match crate::hash(&change.to).and_then(|a| signer::unusable(&self.b.lez(), &bridge, &a)) {
+                    Ok(None) => {}
+                    Ok(Some(why)) => refuse(change, format!("{why} Choose another one.")),
+                    Err(e) => refuse(change, format!("It could not be read whether this account can sign: {e}")),
                 }
             }
             Ok(list) if list.is_empty() => refuse(
@@ -1308,7 +1308,7 @@ impl<B: Backends> Service<B> {
             let (lez, bridge) = (self.reader().lez, self.config().program_id);
             let mut said = serde_json::Map::new();
             for id in accounts {
-                if let Some(why) = signer::unusable(&lez, &bridge, &crate::hash(&id)?) {
+                if let Some(why) = signer::unusable(&lez, &bridge, &crate::hash(&id)?)? {
                     said.insert(id, Value::String(why));
                 }
             }
@@ -3005,10 +3005,12 @@ mod tests {
         // A role left on an account the wallet does not hold the key of.
         locked(&world.keyless).push(who(B));
         let said = send(&who(B));
-        assert!(said.starts_with("Nothing was sent: ") && said.contains(&crate::account_short(&who(B))), "{said}");
+        assert!(said.starts_with("Nothing was sent as ") && said.contains(&crate::account_short(&who(B))), "{said}");
         assert!(said.contains("no key"), "{said}");
         assert!(lez.transfer(&who(B), &who(A), 1).unwrap_err().contains("no key"));
-        assert!(lez.upload(&who(C), &[], &[], &who(B)).unwrap_err().contains("no key"));
+        // Nor one that is a program now, whoever holds its key.
+        locked(&world.on_lez).insert(who(C), loaded(&a_header()));
+        assert!(send(&who(C)).contains("a program's address"), "{}", send(&who(C)));
         // With no wallet open no account has a key: that is what is said.
         locked(&world.own).clear();
         assert!(send(&who(A)).contains("unlock your LEZ wallet"), "{}", send(&who(A)));

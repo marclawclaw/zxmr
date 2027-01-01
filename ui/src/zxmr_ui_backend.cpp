@@ -42,6 +42,8 @@ constexpr int kReadingSettleMs = 400;
 // lez_core's sync and accounts are quick reads; a busy wallet is not waited on for long.
 constexpr int kLezProbeMs = 3000;
 constexpr int kLezWatchMs = 3000;
+// zxmr_module reads each of the wallet's accounts from LEZ to say which cannot sign.
+constexpr int kUnusableMs = 10000;
 
 QJsonObject parse(const QString &v) { return QJsonDocument::fromJson(v.toUtf8()).object(); }
 
@@ -749,7 +751,7 @@ void ZxmrUiBackend::listAccounts(quint64 seq, const QString &role, const QString
                     setAccountSelectJson(compact(out));
                 }
             };
-            if (reply.ok()) nameAccounts(reply.value, [this, publish](QVariantList rows) { markUnusable(rows, publish); });
+            if (reply.ok()) markUnusable(reply.value, [this, publish](QVariantList rows) { nameAccounts(rows, publish); });
             else publish({});
         },
         Timeout(kLezProbeMs));
@@ -806,7 +808,7 @@ void ZxmrUiBackend::markUnusable(QVariantList rows, std::function<void(QVariantL
             const QJsonObject answer = reply.ok() ? zxmrvault::decodeReply(reply.value) : QJsonObject();
             done(zxmrselect::withUnusable(rows, answer.value(QStringLiteral("result")).toObject()));
         },
-        Timeout(kLezProbeMs));
+        Timeout(kUnusableMs));
 }
 
 void ZxmrUiBackend::pickAccount(QString ref)

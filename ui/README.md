@@ -86,7 +86,7 @@ account a page shows is the account its action signs.
   ["public"], count: "one" }`, and answers it from `lez_core`'s accounts (reads only), as
   `{ accounts: [{ ref (CAIP-10: lez:<network>:<base58 id>), kind, label }] }`, which the view
   lists. An account that cannot sign (a program's, such as the bridge's own, or one the wallet has no
-  key for) is listed greyed out with why (`zxmr_module`'s `unusable_accounts`). When a wallet answers that intent, the request goes to it as it is. The intent is not
+  key for) is listed last, greyed out with why (`zxmr_module`'s `unusable_accounts`). When a wallet answers that intent, the request goes to it as it is. The intent is not
   declared in `metadata.json` because nothing asks it yet.
 * **Changing an account** is checked by the module before it happens (`account_change`), and
   a refusal is said, with why: a relayer account that has a stake, headers in their challenge
