@@ -214,6 +214,11 @@ pub trait Lez {
     fn own_accounts(&self) -> Result<Vec<String>> {
         Err("this LEZ client lists no wallet accounts".into())
     }
+    /// Whether the open LEZ wallet holds the key of the public account `id` (hex), and so can sign as it.
+    /// `false` too while no wallet is open: [`Lez::own_accounts`] is empty then.
+    fn holds_key(&self, _id: &str) -> Result<bool> {
+        Ok(true)
+    }
     /// A new public account of the LEZ wallet, hex: the wallet holds its key.
     /// For the accounts of a program deploy and the first holding of a token.
     fn new_account(&self) -> Result<String> {

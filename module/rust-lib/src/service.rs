@@ -1283,6 +1283,10 @@ impl<B: Backends> Service<B> {
         reply(roles::read_choice(&account).and_then(|(account, _)| self.change_for(&role, &account)))
     }
 
+    pub fn unusable_accounts(&self, _accounts_json: String) -> String {
+        ok(json!({}))
+    }
+
     /// Act as `account` in `role` from now on, if the change is allowed
     /// (`account_change`): the role's account in this module's config, the
     /// rest kept; for the relayer, `monero_attestation_module`'s own `account`
@@ -1976,6 +1980,12 @@ mod tests {
         configured: Mutex<Vec<Value>>,
         /// The LEZ wallet's own accounts (`lez_core`'s `list_accounts`).
         own: Mutex<Vec<String>>,
+        /// The accounts LEZ holds, by id (hex); nothing for any other.
+        on_lez: Mutex<BTreeMap<String, Value>>,
+        /// Accounts the LEZ wallet names and holds no key of.
+        keyless: Mutex<Vec<String>>,
+        /// The accounts that signed what reached `lez_core`'s send.
+        signed: Mutex<Vec<String>>,
         /// What `phi_monero_wallet_backend`'s `automation_status` says; none: no backend.
         automation: Mutex<Option<wallet::Automation>>,
     }
@@ -1983,12 +1993,16 @@ mod tests {
     struct SlowLez(Arc<World>);
 
     impl Lez for SlowLez {
-        fn send(&self, _: Vec<String>, _: u64, _: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
+        fn send(&self, a: Vec<String>, _: u64, signs: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
+            locked(&self.0.signed).extend(a.into_iter().zip(signs).filter(|(_, s)| *s).map(|(a, _)| a));
             Err("mock: nothing is sent".into())
         }
-        fn account(&self, _: &str) -> Result<Value> {
+        fn account(&self, id: &str) -> Result<Value> {
             self.0.reads.pass();
-            Ok(Value::Null)
+            Ok(locked(&self.0.on_lez).get(id).cloned().unwrap_or(Value::Null))
+        }
+        fn holds_key(&self, id: &str) -> Result<bool> {
+            Ok(locked(&self.0.own).iter().any(|a| a == id) && !locked(&self.0.keyless).iter().any(|a| a == id))
         }
         fn native_balance(&self, _: &str) -> Result<u128> {
             Ok(1_000_000)
@@ -2073,6 +2087,9 @@ mod tests {
             att: Mutex::new(BTreeMap::new()),
             configured: Mutex::new(Vec::new()),
             own: Mutex::new([A, B, C, 0x11, 0x77].iter().map(|n| hex::encode([*n; 32])).collect()),
+            on_lez: Mutex::new(BTreeMap::new()),
+            keyless: Mutex::new(Vec::new()),
+            signed: Mutex::new(Vec::new()),
             automation: Mutex::new(None),
         });
         let svc = Service::new(Mock(Arc::clone(&world)));
@@ -2891,6 +2908,81 @@ mod tests {
         // Choosing by the bare id forgets it: nothing says what the wallet called another account.
         assert_eq!(parsed(&choose(&svc, "curator", who(C)))["ok"], true);
         assert_eq!(roles(&svc)["curator"], json!({ "account": who(C), "source": "chosen" }));
+    }
+
+    /// An account as LEZ answers it, with `data` under the program loader.
+    fn loaded(data: &[u8]) -> Value {
+        let loader = hex::encode(monero_attestation_types::loader::PROGRAM_LOADER);
+        json!({ "nonce": "0", "actor_states": [{ "program": loader, "data": hex::encode(data) }] })
+    }
+
+    /// A program's header as the loader keeps it: the variant, the image id, the first segment, immutable.
+    fn a_header() -> Vec<u8> {
+        let mut h = vec![0u8];
+        h.extend([7; 32]);
+        h.extend([9; 32]);
+        h.push(1);
+        h
+    }
+
+    #[test]
+    fn a_role_cannot_act_as_a_program_or_as_an_account_the_wallet_has_no_key_of() {
+        let (svc, world) = setup();
+        locked(&world.on_lez).insert(who(B), loaded(&a_header()));
+        locked(&world.on_lez).insert(who(C), json!({ "nonce": "3", "actor_states": [] }));
+        locked(&world.own).push(who(0x33));
+        locked(&world.keyless).push(who(0x33));
+        // (0x11 is the bridge program of the config.)
+        for (account, why) in [(0x11, "the bridge program's address"), (B, "a program's address"), (0x33, "no key")] {
+            for role in ["oracle", "curator", "operator", "user"] {
+                let c = parsed(&svc.account_change(role.into(), who(account)))["result"].clone();
+                assert_eq!(c["ok"], false, "{role}: {c}");
+                assert!(c["refusal"].as_str().unwrap().contains(why), "{role}: {c}");
+                let chosen = parsed(&choose(&svc, role, who(account)));
+                assert!(chosen["error"].as_str().unwrap().contains(why), "{role}: {chosen}");
+                assert_eq!(roles(&svc)[role]["account"], who(A));
+            }
+        }
+        // An account of a person is one to act as, whether LEZ has it yet (C) or not (0x77).
+        for account in [C, 0x77] {
+            assert_eq!(parsed(&svc.account_change("oracle".into(), who(account)))["result"]["ok"], true);
+        }
+    }
+
+    #[test]
+    fn the_accounts_a_role_cannot_act_as_are_said_with_why() {
+        let (svc, world) = setup();
+        locked(&world.on_lez).insert(who(B), loaded(&a_header()));
+        let asked = json!([who(0x11), who(B), who(C)]).to_string();
+        let said = parsed(&svc.unusable_accounts(asked))["result"].clone();
+        assert!(said[who(0x11)].as_str().unwrap().contains("the bridge program's address"), "{said}");
+        assert!(said[who(B)].as_str().unwrap().contains("a program's address"), "{said}");
+        assert!(said.get(who(C)).is_none(), "{said}");
+    }
+
+    #[test]
+    fn a_send_the_wallet_cannot_sign_is_stopped_before_it_and_says_which_account() {
+        let (svc, world) = setup();
+        let lez = svc.lez_for(None, &Progress::none());
+        let send = |signer: &str| {
+            lez.send(vec![who(0x11), signer.to_owned()], 0, vec![false, true], vec![], vec![who(0x11), who(0x11)])
+                .unwrap_err()
+        };
+        // One it can sign reaches the wallet; an account that only takes part (0x11) needs no key.
+        locked(&world.keyless).push(who(0x11));
+        assert_eq!(send(&who(A)), "mock: nothing is sent");
+        assert_eq!(*locked(&world.signed), [who(A)]);
+        // A role left on an account the wallet does not hold the key of.
+        locked(&world.keyless).push(who(B));
+        let said = send(&who(B));
+        assert!(said.starts_with("Nothing was sent: ") && said.contains(&crate::account_short(&who(B))), "{said}");
+        assert!(said.contains("no key"), "{said}");
+        assert!(lez.transfer(&who(B), &who(A), 1).unwrap_err().contains("no key"));
+        assert!(lez.upload(&who(C), &[], &[], &who(B)).unwrap_err().contains("no key"));
+        // With no wallet open no account has a key: that is what is said.
+        locked(&world.own).clear();
+        assert!(send(&who(A)).contains("unlock your LEZ wallet"), "{}", send(&who(A)));
+        assert_eq!(*locked(&world.signed), [who(A)], "nothing else reached the wallet");
     }
 
     #[test]
