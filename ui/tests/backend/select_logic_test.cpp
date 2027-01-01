@@ -145,7 +145,7 @@ private slots:
         QCOMPARE(slow.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
         QCOMPARE(slow.value(QStringLiteral("kind")).toString(), QStringLiteral("timeout"));
         QCOMPARE(slow.value(QStringLiteral("title")).toString(), QStringLiteral("The LEZ wallet didn't answer"));
-        QCOMPARE(slow.value(QStringLiteral("error")).toString(), QStringLiteral("It may be busy with a transaction. Check again in a moment."));
+        QCOMPARE(slow.value(QStringLiteral("error")).toString(), QStringLiteral("It is probably busy with a transaction, such as a header push. zXMR tries again every few seconds."));
         QCOMPARE(slow.value(QStringLiteral("retry")).toBool(), true);
         const QJsonObject other = choosing(role, net, {}, true, QString(), QString(), QStringLiteral("internal"));
         QCOMPARE(other.value(QStringLiteral("kind")).toString(), QStringLiteral("unread"));

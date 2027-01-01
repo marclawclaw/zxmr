@@ -495,8 +495,17 @@ method uses is chosen at its first wallet call:
 3. none, and no backend with automation: `phi_monero_wallet_core_module`, which
    refuses the secrets without the password.
 
+**Key images are registered without a click.** While the module is configured with an operator's
+account and its reserve wallet is granted and open, the worker that keeps feeds fresh also looks,
+every 15 s, for deposits awaiting their key image in that account's active vaults, and registers
+each one as `register_deposit_key_image` does: signed by the operator account, which pays the LEZ
+fee. One that fails is tried again a minute later, and until it lands
+`wallet_automation().keyImageErrors` lists `{ deposit, error, failures }`; when the look itself fails
+(LEZ did not answer), `keyImagesError` says why. A look reads only the ids that may still wait for one. Key images a handover
+asks for are registered by hand (`register_handover_key_image`).
+
 `wallet_automation()` reports it for the app: `{ available, module,
-grants, expired, wallet, error, expiry }`, `grants` being `zxmr_module`'s, each `{ wallet,
+grants, expired, wallet, error, expiry, keyImageErrors, keyImagesError }`, `grants` being `zxmr_module`'s, each `{ wallet,
 module, scope, grantedAt, expiresAt, hot, open, until }` (`until`: its end in words and in the time zone of Settings, "until 12 Jan 2027,
 15:05 CET (in 60 days)", "no end date" or "ended …"), `expired` its grants that ended (`{ wallet, module, scope,
 grantedAt, expiresAt }`, as the backend lists them; none from an older one), and `expiry` the decision for the

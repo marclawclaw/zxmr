@@ -158,7 +158,8 @@ has it too). The devnet's market preset sets a day, and a 30 s timelock.
 | Mining a block every N s | `zxmr_devnet_module`, a timer over `generateblocks`; a person can mine N from the page | new, small |
 | Relaying headers | `monero_attestation_module`: `autoRelay`, a worker every 20 s that submits headers on an `Unchecked` attestation (logos-monero-attestation v0.3.2, `module/README.md`) | exists; `up` sets it in `configure` |
 | Watching for forged headers | the same module, `autoWatch`; it never challenges, a person does | exists; for the later `FraudProof` devnet |
-| Key images, redemption payouts, justifying; executing ready changes; refreshing the price | `zxmr_module`, a duties worker | not built |
+| Registering deposits' key images | `zxmr_module`'s worker, every 15 s while the reserve wallet is granted and open | exists |
+| Redemption payouts, justifying; executing ready changes; refreshing the price | `zxmr_module`, a duties worker | not built |
 
 The duties worker is the largest piece. `demo-operator.sh` is its logic:
 register the key image of a deposit awaiting one, pay a pending redemption from
@@ -237,7 +238,7 @@ does for the wallet core.
    reserve signing through automation, never a typed password), collateral in
    and out; the allow-list gains `register_vault` and the rest. M. **Own.**
    Real networks need these too (Gap 9 of `ui/README.md`).
-8. **The duties worker in `zxmr_module`.** Key images, payouts, justify, execute
+8. **The duties worker in `zxmr_module`.** Payouts (key images are done), justify, execute
    ready changes, refresh a feed's price; state persisted; an `autoOperate`
    setting per account; status for Operate and Curate. L. **Own.** Needs 9.
 9. **Package the wallet backend's automation.** `monero_wallet_backend` (the

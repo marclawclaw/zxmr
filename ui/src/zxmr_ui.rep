@@ -11,17 +11,22 @@
 // prove_deposit; it is never a PROP. Everything crosses as a JSON string; "" is "nothing yet".
 class ZxmrUi
 {
-    // Paying a deposit from the Monero wallet app, and proving it:
-    // { deposit, step: "unlock" | "prepare" | "review" | "txkey" | "prove" | "done",
-    //   state: "working" | "waiting" | "ok" | "cancelled" | "failed" | "uncertain" | "needs_wallet",
-    //   wallet, requestId, txid, error, note, keyHeld }
+    // Paying a deposit from the Monero wallet app, until it has shared the payment's key:
+    // { deposit, step: "unlock" | "prepare" | "review" | "txkey",
+    //   state: "working" | "waiting" | "cancelled" | "failed" | "uncertain" | "needs_wallet",
+    //   wallet, requestId, txid, error, note }
     // `waiting`: on the person, in the wallet app. `uncertain`: the payment may have gone out
     // (review_send's failed is no proof nothing was sent): check before paying again.
-    // `keyHeld`: this backend holds the transaction key, so proving again asks nobody.
+    PROP(QString payJson="" READONLY)
+    // Proving the payments this backend holds the key of, by deposit: { "<deposit>": { deposit, program,
+    //   step: "confirm" | "prove" | "done", state: "working" | "ok" | "failed", wallet, txid,
+    //   confirmations, needed, error, note } }. Several at a time, beside a payment.
+    // `confirm`: waiting until the attestation has the payment `needed` blocks deep; `confirmations` is how
+    // many it has, -1 while the payment is in no Monero block, and `note` why the node could not say.
     // `note`: while step "prove" works, the sentence zxmr_module's background job says it is doing
     // ("Proving the deposit: ... (12 s)"); "" otherwise. prove_deposit is a job the backend follows
     // with job_status (src/job_logic.h).
-    PROP(QString payJson="" READONLY)
+    PROP(QString proofsJson="" READONLY)
     // Paying a redemption from the reserve wallet (payRedemption; src/payout_logic.h):
     // { redemption, step: "unlock" | "prepare" | "review" | "done",
     //   state: "working" | "waiting" | "ok" | "cancelled" | "failed" | "uncertain" | "needs_wallet",
@@ -91,16 +96,25 @@ class ZxmrUi
     // page. "" until one is asked. The view words it; the decision is this backend's.
     PROP(QString setupJson="" READONLY)
 
-    // `orderJson`: { deposit, reserve, amount (piconero, decimal), network (the bridge's), wallet? }.
+    // `orderJson`: { deposit, reserve, amount (piconero, decimal), network (the bridge's),
+    // confirmations (the market's), program, wallet? }.
     // Unlock if needed, prepare_send the exact amount to the reserve, review_send it, ask
-    // monero.wallet.tx_key for its key, then zxmr_module.prove_deposit. One at a time.
+    // monero.wallet.tx_key for its key, then wait for the confirmations and zxmr_module.prove_deposit
+    // (proofsJson). One payment at a time.
     SLOT(void payDeposit(QString orderJson))
     // A payment the person already made (from this wallet, before): ask the wallet app for the key
     // of `txid`, then prove. `orderJson` as payDeposit's.
     SLOT(void proveTxid(QString orderJson, QString txid))
-    // Ask for the key again (after it was declined), or prove again with the one held.
+    // A payment from another wallet: prove `txid` with the key the person gave.
+    SLOT(void proveWithKey(QString orderJson, QString txid, QString txKey))
+    // Ask for the key again (after it was declined).
     SLOT(void askTxKey())
-    SLOT(void prove())
+    // Prove a deposit's payment again after its proof failed, with the key held.
+    SLOT(void prove(qulonglong deposit))
+    // Forget a deposit's proof, so that another payment can be given for it (not while it is being sent).
+    SLOT(void forgetProof(qulonglong deposit))
+    // Forget the proofs of every program but `program`, the one the app is set to.
+    SLOT(void keepProofs(QString program))
     // An uncertain payment: read send_status again.
     SLOT(void checkSend())
     // Forget a flow that has ended (not one waiting on the person or a call).

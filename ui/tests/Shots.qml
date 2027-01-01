@@ -37,10 +37,11 @@ Window {
     // refused.
     readonly property string paidTx: "4a1f0c6f6b2d8e3a9c5b7d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a"
     readonly property var pays: ({
-        review: { deposit: 17, step: "review", state: "waiting", wallet: "main", requestId: "s4", txid: "", error: "", keyHeld: false },
-        uncertain: { deposit: 17, step: "review", state: "uncertain", wallet: "main", requestId: "s4", txid: "", error: "the send is committing", keyHeld: false },
-        key: { deposit: 17, step: "txkey", state: "cancelled", wallet: "main", requestId: "s4", txid: paidTx, error: "cancelled", keyHeld: false },
-        prove: { deposit: 17, step: "prove", state: "failed", wallet: "main", requestId: "s4", txid: paidTx, keyHeld: true,
+        review: { deposit: 17, step: "review", state: "waiting", wallet: "main", requestId: "s4", txid: "", error: "" },
+        uncertain: { deposit: 17, step: "review", state: "uncertain", wallet: "main", requestId: "s4", txid: "", error: "the send is committing" },
+        key: { deposit: 17, step: "txkey", state: "cancelled", wallet: "main", requestId: "s4", txid: paidTx, error: "cancelled" },
+        confirm: { deposit: 17, step: "confirm", state: "working", wallet: "main", requestId: "s4", txid: paidTx, error: "", confirmations: 1, needed: 3 },
+        prove: { deposit: 17, step: "prove", state: "failed", wallet: "main", requestId: "s4", txid: paidTx,
                  error: "monero_attestation_module: the transaction has 3 confirmations, 10 needed" }
     })
 
@@ -61,6 +62,7 @@ Window {
         { name: "use-deposit-review", screen: "deposit/17", pay: "review", height: 1200 },
         { name: "use-deposit-uncertain", screen: "deposit/17", pay: "uncertain", height: 1300 },
         { name: "use-deposit-key", screen: "deposit/17", pay: "key", height: 1300 },
+        { name: "use-deposit-confirm", screen: "deposit/17", pay: "confirm", height: 1300 },
         { name: "use-deposit-prove", screen: "deposit/17", pay: "prove", height: 1300 },
         { name: "use-deposits", screen: "deposits", height: 700 },
         { name: "use-redeem", screen: "redeem", height: 1000 },
@@ -254,7 +256,7 @@ Window {
         if (s.stake) staked(f, s.stake)
         if (s.auto) autoRelay(f, s.auto)
         if (s.reserve) reserve(f, s.reserve)
-        if (s.pay) f.walletApp = { pay: pays[s.pay] }
+        if (s.pay) f.walletApp = ["confirm", "prove"].includes(s.pay) ? { proofs: { 17: pays[s.pay] } } : { pay: pays[s.pay] }
         if (s.manual) f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null,
                                                     error: "zxmr_module has no automation grant in phi_monero_wallet_backend" }
         if (gaps) delete f.extras

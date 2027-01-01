@@ -59,6 +59,18 @@ struct ReviewOutcome {
     bool cancel = false;
 };
 
+// How deep the attestation has a payment, from monero_attestation_module's evidence(txid).
+struct Depth {
+    bool ready = false;      // the proof can be sent
+    int confirmations = -1;  // -1: in no Monero block yet, or not known (`why`)
+    QString why;             // why the node could not say; "" when it could
+};
+
+// `reply` is evidence's { ok, result: { attested: { confirmations } | null, attestedError? } | error }, `needed` the
+// market's confirmations. A module with no attestation configured says nothing of `attested`: the
+// proof is then the only way to find out, so it is ready.
+Depth depthOf(bool answered, const QJsonObject &reply, int needed);
+
 ReviewOutcome afterReview(bool ok, const QJsonValue &txids, const QString &error, const QJsonObject &sendStatus);
 
 }  // namespace zxmrpay

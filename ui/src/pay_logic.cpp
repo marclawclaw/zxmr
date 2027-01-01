@@ -99,4 +99,21 @@ ReviewOutcome afterReview(bool ok, const QJsonValue &txids, const QString &error
                   : QStringLiteral("the wallet no longer knows the send")};
 }
 
+Depth depthOf(bool answered, const QJsonObject &reply, int needed) {
+    if (!answered) return {false, -1, QStringLiteral("the attestation module did not answer")};
+    if (!reply.value(QStringLiteral("ok")).toBool()) {
+        const QString why = reply.value(QStringLiteral("error")).toString();
+        // The module's words for a transaction still in the pool: what is being waited for, not a problem.
+        return {false, -1, why.contains(QStringLiteral("not in a block yet")) ? QString() : why};
+    }
+    const QJsonObject evidence = reply.value(QStringLiteral("result")).toObject();
+    if (!evidence.contains(QStringLiteral("attested"))) return {true, 0, {}};
+    // null: the attestation does not place it, for the reason in attestedError. UnknownBlock is the one that
+    // passes by itself: its block is not final there yet.
+    const QString refused = evidence.value(QStringLiteral("attestedError")).toString();
+    if (!refused.isEmpty() && !refused.contains(QStringLiteral("UnknownBlock"))) return {false, -1, refused};
+    const int have = evidence.value(QStringLiteral("attested")).toObject().value(QStringLiteral("confirmations")).toInt(0);
+    return {have > 0 && have >= needed, have, {}};
+}
+
 }  // namespace zxmrpay

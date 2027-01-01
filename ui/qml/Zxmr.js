@@ -66,11 +66,11 @@ function parseOr(json, fallback) {
     try { return JSON.parse(json) } catch (e) { return fallback }
 }
 
-// The pay-and-prove flow (zxmr_ui's payJson) as the deposit tracker shows
+// The pay-and-prove flow (zxmr_ui's payJson, then its proofsJson) as the deposit tracker shows
 // it: a row per step, each "done", "now", "todo", "failed" or "wait" (on the
 // person), and what the person can do next. `p` is the flow or null.
 function payRows(p) {
-    var steps = ["unlock", "prepare", "review", "txkey", "prove"]
+    var steps = ["unlock", "prepare", "review", "txkey", "confirm", "prove"]
     var at = p ? steps.indexOf(p.step) : -1
     if (p && p.step === "done") at = steps.length
     var rows = []
@@ -86,7 +86,7 @@ function payRows(p) {
 
 // What the person may do with a flow that stopped: "pay" (again: nothing
 // was sent), "check" (it may have gone out), "key" (paid; ask for the key
-// again), "prove" (prove again with the key held), "manage" (open a wallet
+// again), "prove" (prove again), "manage" (open a wallet
 // in the wallet app, then pay), or "" (nothing: it is running or done).
 function payNext(p) {
     if (!p) return "pay"
@@ -94,7 +94,7 @@ function payNext(p) {
     if (p.state === "uncertain") return "check"
     if (p.state === "needs_wallet") return "manage"
     if (p.step === "txkey") return "key"
-    if (p.step === "prove") return p.keyHeld ? "prove" : "key"
+    if (p.step === "prove") return "prove"
     return "pay"
 }
 

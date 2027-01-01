@@ -14,7 +14,7 @@ import "Zxmr.js" as Z
 // proposed, takes effect at …", "Approved, taking deposits", which zxmr_module
 // says: operate_view); "Withdraw and close" for a vault that still waits, which
 // gives all its collateral back at once; Open a vault; and whether the reserve
-// wallet is automated. Your node does the duties; Activities lists them.
+// wallet is automated: your node then registers key images. Activities lists the duties.
 Item {
     id: view
 
@@ -205,7 +205,7 @@ Item {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     font.weight: Theme.typography.weightMedium
-                    text: auto.hot ? qsTr("Your node does the reserve's duties on %1, without your password.").arg(auto.grant.wallet)
+                    text: auto.hot ? qsTr("Your node registers key images with %1, without your password.").arg(auto.grant.wallet)
                                    : qsTr("Not automated: duties need you.")
                 }
                 LogosText {
@@ -218,7 +218,7 @@ Item {
                         const p = page.market ? page.market.params : null
                         const ki = p ? Z.duration(p.key_image_period) : "?", red = p ? Z.duration(p.redemption_period) : "?"
                         if (auto.hot)
-                            return qsTr("This is a hot wallet: your node can sign with its keys%1, so its funds are at risk. Keep in it only what the reserve needs; testnet only.")
+                            return qsTr("It does so for each proven deposit, and your operator account pays the LEZ fee. You pay and prove redemptions in Activities. This is a hot wallet: your node can sign with its keys%1, so its funds are at risk. Keep in it only what the reserve needs; testnet only.")
                                    .arg(auto.grant.scope === "duties+payouts" ? qsTr(" and send the payouts it builds") : "")
                         return qsTr("Each key image is due %1 after a deposit is proven, each redemption %2 after it is asked. Without automation you do them yourself, in time, or the vault defaults and holders are paid from its collateral, with the penalty.")
                                .arg(ki).arg(red)

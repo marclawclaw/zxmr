@@ -26,6 +26,7 @@
 
 use curve25519_dalek::Scalar;
 use rand::rngs::OsRng;
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -597,6 +598,34 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         };
         let (key_image, proof) = self.key_image_of(&output.one_time_key)?;
         Ok(Instruction::RegisterDepositKeyImage { deposit, key_image, proof })
+    }
+
+    /// The deposits that wait for their key image in the active vaults the operator's account runs.
+    /// Only reads. `closed` keeps, between calls on one program, the ids that can never wait for one again
+    /// (no deposit's, or a deposit's that has ended), so that each call reads only the others.
+    pub fn key_images_due(&self, closed: &mut BTreeSet<RequestId>) -> Result<Vec<RequestId>> {
+        use zxmr_core::DepositStatus::{AwaitingKeyImage, AwaitingPayment};
+        let me = self.config.account_of(roles::Role::Operator)?;
+        let ids: Vec<RequestId> = (1..self.root()?.head.bridge.next_id).filter(|id| !closed.contains(id)).collect();
+        let open: Vec<zxmr_core::Deposit> = self
+            .list(&ids, |p, id| p.bridge.deposit(id).cloned())?
+            .into_iter()
+            .filter(|d| matches!(d.status, AwaitingPayment { .. } | AwaitingKeyImage { .. }))
+            .collect();
+        closed.extend(ids.into_iter().filter(|id| !open.iter().any(|d| d.id == *id)));
+        let waiting: Vec<&zxmr_core::Deposit> =
+            open.iter().filter(|d| matches!(d.status, AwaitingKeyImage { .. })).collect();
+        if waiting.is_empty() {
+            return Ok(Vec::new());
+        }
+        let vaults: Vec<VaultId> = waiting.iter().map(|d| d.vault).collect();
+        let mine: Vec<VaultId> = self
+            .list(&vaults, |p, id| p.bridge.vault(id).cloned())?
+            .iter()
+            .filter(|v| v.operator == me && v.status == zxmr_core::VaultStatus::Active)
+            .map(|v| v.id)
+            .collect();
+        Ok(waiting.iter().filter(|d| mine.contains(&d.vault)).map(|d| d.id).collect())
     }
 
     /// Register the key image of a handover's output in the acceptor's
