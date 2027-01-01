@@ -21,7 +21,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use serde_json::{json, Value};
 
-use crate::spending::paid;
+use crate::spending::Cost;
 use crate::Result;
 
 /// How many finished jobs are kept to be asked for.
@@ -60,7 +60,7 @@ type Work = Box<dyn FnOnce(&Progress) -> Result<Value> + Send>;
 pub struct Tx {
     pub hash: String,
     pub block: Option<u64>,
-    pub fee: Option<u128>,
+    pub cost: Option<Cost>,
 }
 
 struct Job {
@@ -309,8 +309,8 @@ pub fn included_text(txs: &[Tx]) -> String {
         [one] => format!("Included in LEZ block {one}"),
         [first @ .., last] => format!("Included in LEZ blocks {} and {last}", first.join(", ")),
     };
-    match txs.iter().map(|t| t.fee).sum::<Option<u128>>() {
-        Some(fee) => format!("{included}, {} {}", if txs.len() == 1 { "fee" } else { "fees" }, paid(fee)),
+    match txs.iter().try_fold(Cost::NOTHING, |sum, t| Some(sum.and(t.cost?))) {
+        Some(cost) => format!("{included}, {} {}", if txs.len() == 1 { "fee" } else { "fees" }, cost.text()),
         None => included,
     }
 }
@@ -353,7 +353,7 @@ fn describe(id: JobId, j: &Job, ahead: usize, now: u64) -> Value {
         "startedAt": at(j.started_ms),
         "finishedAt": at(j.finished_ms),
         "elapsedMs": elapsed,
-        "txs": j.txs.iter().map(|t| json!({ "hash": t.hash, "block": t.block, "fee": t.fee.map(|f| f.to_string()) }))
+        "txs": j.txs.iter().map(|t| json!({ "hash": t.hash, "block": t.block, "fee": t.cost.filter(|c| !c.at_most).map(|c| c.fee.to_string()) }))
             .collect::<Vec<_>>(),
         "sent": included_text(&j.txs),
         "result": if j.state == State::Done { j.result.clone() } else { Value::Null },
@@ -423,7 +423,7 @@ mod tests {
     use super::*;
 
     fn tx(block: Option<u64>, fee: Option<u128>) -> Tx {
-        Tx { hash: "ab12".into(), block, fee }
+        Tx { hash: "ab12".into(), block, cost: fee.map(|fee| Cost { fee, at_most: false }) }
     }
 
     fn wait_for(jobs: &Jobs, id: JobId, state: &str) -> Value {
@@ -481,6 +481,11 @@ mod tests {
         assert_eq!(included_text(&[tx(None, Some(26_810_256))]), "Included in a LEZ block, fee 0.0268 LGO");
         let two = [one.clone(), tx(Some(1236), Some(26_810_256))];
         assert_eq!(included_text(&two), "Included in LEZ blocks 1234 and 1236, fees 0.0536 LGO");
+        // LEZ's receipt was not read: the most it may have cost, and the sum is a most as well.
+        let offered = Tx { cost: Some(Cost { fee: 50_000_000, at_most: true }), ..tx(None, None) };
+        let text = included_text(std::slice::from_ref(&offered));
+        assert_eq!(text, "Included in a LEZ block, fee at most 0.05 LGO");
+        assert!(included_text(&[one.clone(), offered]).ends_with(", fees at most 0.0768 LGO"));
         // One of them not known: a sum of the others would read as the whole cost.
         assert_eq!(included_text(&[one, tx(Some(1236), None)]), "Included in LEZ blocks 1234 and 1236");
     }

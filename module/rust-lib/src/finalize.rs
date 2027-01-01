@@ -365,15 +365,16 @@ pub fn run(lez: &impl Lez, relay: &RelaySetup, allowed: &dyn Fn() -> Result<()>,
         if found.headers() == 0 && found.caches.is_empty() {
             return Ok(());
         }
+        // No more than the person agreed to ([`ready`]), though others become ready meanwhile.
+        let most = found.headers() as usize + found.caches.len();
         let below = found.below;
         let mut sent = BTreeSet::new();
         let mut size = BATCH;
-        while done.headers < MOST {
+        while sent.len() < most {
             allowed()?;
             // Its tip, and the clock, have moved since the last transaction.
             let Some(view) = View::open(lez, relay)? else { break };
-            let left = usize::try_from(MOST - done.headers).unwrap_or(BATCH);
-            let mut ids = view.next(&below, &sent, size.min(left))?;
+            let mut ids = view.next(&below, &sent, size.min(most - sent.len()))?;
             if ids.is_empty() {
                 break;
             }
@@ -558,6 +559,23 @@ mod tests {
         assert!(out_of_cycles("Refused by LEZ, nothing was sent: wallet FFI error 26"));
         assert!(!out_of_cycles("Refused by LEZ, nothing was sent: wallet FFI error 261"));
         assert!(!out_of_cycles("lez_core: timeout"));
+    }
+
+    #[test]
+    fn headers_that_become_ready_during_a_run_wait_for_another_click() {
+        let mut net = Net::new();
+        let mut me = net.join(ME, net.start);
+        net.push(&mut me, 7, net.start);
+        net.push(&mut me, 4, net.start + WINDOW / 2);
+        let sim = net.sim(net.start + WINDOW);
+        // The others' windows end as soon as the run has looked.
+        let allowed = || {
+            sim.clock.set(net.start + 2 * WINDOW);
+            Ok(())
+        };
+        assert_eq!(ready(&sim, &relay()).unwrap()["ready"], 7);
+        assert_eq!(run(&sim, &relay(), &allowed, &|_| {}).unwrap()["text"], "Finalized 7 headers.");
+        assert_eq!(ready(&sim, &relay()).unwrap()["button"], "Finalize 4 ready headers");
     }
 
     #[test]

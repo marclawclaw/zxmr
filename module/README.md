@@ -150,7 +150,7 @@ their strings on the configured network. `u64`s stay numbers.
   an hour), state (fresh|stale|no_price), usedBy: [{ market, collateral,
   retired }], configuredPrice, keepFresh, refreshAfterMs, error, autoPosted }] }`.
   `autoPosted` is what the node posted of the feed on its own since it started: `{ count,
-  lastAt, fee, text }` ("Posted 14 times since your node started, last 12 min ago. Fees:
+  lastAt, text }` ("Posted 14 times since your node started, last 12 min ago. Fees: at most
   0.021 LGO."), null when it posted nothing.
   `feed_create(quote)` (`native` or a token definition, hex) creates the
   account's feed of XMR in that token, with no price yet; `feed_post(feed,
@@ -228,7 +228,8 @@ their strings on the configured network. `u64`s stay numbers.
   current price." `spend` is a name of the table there (`prove_deposit`, `claim_header`, …), each with
   the cycles and bytes measured in [docs/gas.md](../docs/gas.md) and `program/README.md`, priced at the
   fees `lez_core` gives now; `fee` is null, and the text says so, when they cannot be read. What a send
-  did cost is LEZ's receipt's (base fee and tip), in the job's `sent` and `txs`. For a deploy,
+  did cost is in the job's `sent` and `txs`: LEZ's receipt's base fee and tip, or, as `lez_core` has
+  receipts only of a sequencer it runs itself, "at most" the fee the transaction offered. For a deploy,
   `deploy_plan(path)` says how many segments and transactions the file is.
 * Calls that send are **jobs** (below): `register_vault`, `prove_deposit`,
   `register_deposit_key_image`, `register_handover_key_image`, `justify_spend`
@@ -385,7 +386,7 @@ maps the contract onto them):
   queuedAt, startedAt, finishedAt, elapsedMs, result, error, sent, txs }`. `sent` is
   the state of the job's LEZ transactions in one phrase once they are in a block
   and what they cost ("Included in LEZ block 1234, fee 0.0268 LGO", "Included in LEZ blocks 7 and 9,
-  fees 0.0536 LGO"; no fee when LEZ's receipts do not say it of each; "" until then)
+  fees 0.0536 LGO"; without LEZ's receipts "fee at most 0.0268 LGO", the most offered; "" until then)
   and `txs` the hashes, blocks and fees. Every send is worded by the states of a LEZ
   transaction: *sending* (before it is accepted), *refused* ("Refused by LEZ,
   nothing was sent: …"), *sent* (accepted, not yet in a block), *not included*

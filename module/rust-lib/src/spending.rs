@@ -215,14 +215,36 @@ fn lgo(fee: u128, digits: u32) -> String {
     units(fee.saturating_add(cut / 2) / cut * cut, Some(&native_meta()))
 }
 
-/// What a transaction did cost, for reading: "0.0268 LGO".
-pub fn paid(fee: u128) -> String {
-    lgo(fee, 3)
+/// What a transaction that is in a block cost: what LEZ charged, or, when its receipt cannot be read,
+/// the most it may have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cost {
+    pub fee: u128,
+    /// `fee` is the most the transaction offered: LEZ charged that or less.
+    pub at_most: bool,
 }
 
-/// What LEZ charged for a transaction, out of its record (`lez_core`'s `get_transaction`): the
-/// receipt's base fee and tip. None when the record does not say; the transaction's own `fee` is the
-/// most it offered, not what it cost.
+impl Cost {
+    pub const NOTHING: Cost = Cost { fee: 0, at_most: false };
+
+    pub fn and(self, other: Cost) -> Cost {
+        Cost { fee: self.fee.saturating_add(other.fee), at_most: self.at_most || other.at_most }
+    }
+
+    /// For reading: "0.0268 LGO", "at most 0.0268 LGO".
+    pub fn text(self) -> String {
+        let fee = lgo(self.fee, 3);
+        if self.at_most {
+            format!("at most {fee}")
+        } else {
+            fee
+        }
+    }
+}
+
+/// What LEZ charged for a transaction, out of its record (`lez_core`'s `getTransaction`): the
+/// receipt's base fee and tip. None when there is no record: `lez_core` has them only of a sequencer
+/// it runs itself, not of the one its wallet sends to.
 pub fn charged(transaction: &Value) -> Option<u128> {
     let receipt = &transaction["receipt"];
     Some(decimal(&receipt["fee_base"])?.saturating_add(decimal(&receipt["tip"]).unwrap_or(0)))
@@ -238,9 +260,11 @@ pub fn note(sent: &mut Value, fee: u128) {
     }
 }
 
-/// What a send's reply says LEZ charged for it ([`note`]).
-pub fn noted(sent: &Value) -> Option<u128> {
-    decimal(&sent[CHARGED])
+/// What a send's reply says it cost: what LEZ charged ([`note`]), else the most it offered (`lez_core`'s
+/// `fee`).
+pub fn cost(sent: &Value) -> Option<Cost> {
+    let charged = decimal(&sent[CHARGED]).map(|fee| Cost { fee, at_most: false });
+    charged.or_else(|| decimal(&sent["fee"]["max_fee"]).map(|fee| Cost { fee, at_most: true }))
 }
 
 #[cfg(test)]
@@ -304,7 +328,8 @@ mod tests {
         assert_eq!(lgo(5_449_000_000, 2), "5.40 LGO");
         assert_eq!(lgo(999_000_000, 2), "1.00 LGO");
         assert_eq!(lgo(0, 2), "0.00 LGO");
-        assert_eq!(paid(26_810_256), "0.0268 LGO");
+        assert_eq!(Cost { fee: 26_810_256, at_most: false }.text(), "0.0268 LGO");
+        assert_eq!(Cost { fee: 26_810_256, at_most: true }.text(), "at most 0.0268 LGO");
     }
 
     #[test]

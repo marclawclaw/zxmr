@@ -9538,7 +9538,7 @@ Item {
         // What the node posted by itself, in the module's words; nothing where it posted nothing.
         function test_what_the_node_posted_is_said() {
             const said = "Posted 14 times since your node started, last 12 min ago. Fees: 0.021 LGO."
-            const o = oracle(f => f.calls.oracle_status.feeds[1].autoPosted = { count: 14, lastAt: f.now - 720000, fee: "21000000", text: said })
+            const o = oracle(f => f.calls.oracle_status.feeds[1].autoPosted = { count: 14, lastAt: f.now - 720000, text: said })
             tryVerify(() => find(o.view, "oracleAutoPosted1").visible, 2000)
             compare(find(o.view, "oracleAutoPosted1").text, said)
             verify(!find(o.view, "oracleAutoPosted0").visible)
