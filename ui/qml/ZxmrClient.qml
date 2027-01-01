@@ -830,7 +830,7 @@ QtObject {
             const t = (calls.token || {})[String(args[0])]
             if (t === undefined) return [qsTr("unknown market %1").arg(args[0]), null]
             // As the module: with no holder named and no depositor's account, the token alone.
-            const held = args[1] || (roleFixtureReply("role_accounts", [])[1] || {}).user.account
+            const held = args[1] || ((roleFixtureReply("role_accounts", [])[1] || {}).user || {}).account
             return [null, held ? t : Object.assign({}, t, { holder: null, holding: null, holdingAddress: null, holdingExists: false, balance: null })]
         }
         // The feeds are the chain's; which one this account posts (`mine`, and what it keeps fresh) is its own.
