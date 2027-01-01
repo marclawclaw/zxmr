@@ -1698,6 +1698,10 @@ impl<B: Backends> Service<B> {
         Ok(summary)
     }
 
+    pub fn deploy_plan(&self, path: String) -> String {
+        reply_value(deploy::plan(&path))
+    }
+
     pub fn deploy(&self, program: String, path: String) -> String {
         reply_value(self.start_deploy(&program, &path))
     }

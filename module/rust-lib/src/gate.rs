@@ -131,6 +131,8 @@ pub const METHODS: &[(&str, Access)] = &[
     // Programs.
     ("deploy_status", Open),
     ("deploy", Person),
+    // Sends nothing, but reads the file its caller names.
+    ("deploy_plan", Person),
     ("initialize", Person),
     ("create_token", Person),
     // The pages' logic: plans and views that send nothing.
@@ -250,6 +252,7 @@ mod tests {
             "forge_header",
             "finalize_headers",
             "deploy",
+            "deploy_plan",
             "initialize",
             "create_token",
             "choose_account",
@@ -276,7 +279,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(person.len(), 18, "a new Person method is a decision: {person:?}");
+        assert_eq!(person.len(), 19, "a new Person method is a decision: {person:?}");
     }
 
     #[test]

@@ -168,6 +168,26 @@ pub fn absent(lez: &impl Lez, program: &AccountId, account: &str) -> &'static st
     }
 }
 
+/// The program binary at `path`, and how many segments it splits into.
+fn binary_at(path: &str) -> Result<(Vec<u8>, usize)> {
+    let binary = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let segments = segments_of(&binary).map_err(|e| format!("{path}: {e}"))?;
+    Ok((binary, segments))
+}
+
+/// What deploying the file at `path` sends, before it is confirmed: `{ segments, transactions, text }`.
+/// The cycles LEZ's loader takes for a segment are not measured, so no amount is said.
+pub fn plan(path: &str) -> Result<Value> {
+    let (_, segments) = binary_at(path)?;
+    let transactions = segments + 1;
+    let parts = if segments == 1 { "1 part".to_owned() } else { format!("{segments} parts") };
+    let text = format!(
+        "It goes up in {parts}, in {transactions} LEZ transactions: one for each part and one that finishes it. \
+         LEZ charges a fee for each."
+    );
+    Ok(json!({ "segments": segments, "transactions": transactions, "text": text }))
+}
+
 /// Make the accounts of a deploy of `program` from the file `path` and keep
 /// them: a [`Record`] in `uploading`, and the binary to send. Refuses a
 /// program that is deployed. Whether an upload runs is the caller's to say (it
@@ -180,8 +200,7 @@ pub fn prepare(
     records: &Records,
     now_ms: u64,
 ) -> Result<(Record, Vec<u8>)> {
-    let binary = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let segments = segments_of(&binary).map_err(|e| format!("{path}: {e}"))?;
+    let (binary, segments) = binary_at(path)?;
     if let Some(r) = records.get(program.name()) {
         if !r.header.is_empty() && header_on_chain(lez, &r.header)?.is_some() {
             return Err(format!("{} is deployed at {}", program.name(), r.header));
@@ -460,6 +479,19 @@ mod tests {
         assert!(segments_of(&binary(1000)[..1032]).is_err());
         assert!(segments_of(&binary(0)).is_err());
         assert!(segments_of(&[]).is_err());
+    }
+
+    #[test]
+    fn a_deploy_says_how_many_transactions_it_is_before_it_is_confirmed() {
+        let path = temp("plan.bin", &binary(2 * SEGMENT_DATA_LEN + 1));
+        let p = plan(&path).unwrap();
+        assert_eq!((p["segments"].clone(), p["transactions"].clone()), (3.into(), 4.into()));
+        assert_eq!(
+            p["text"],
+            "It goes up in 3 parts, in 4 LEZ transactions: one for each part and one that finishes it. \
+             LEZ charges a fee for each."
+        );
+        assert!(plan("/nowhere/zxmr.bin").unwrap_err().starts_with("/nowhere/zxmr.bin: "));
     }
 
     #[test]

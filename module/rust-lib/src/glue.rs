@@ -309,6 +309,9 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// Returns `{ program, header, segments }`: the accounts are made before it
     /// answers (local to the wallet), the upload is the background's.
     fn deploy(&self, program: String, path: String) -> String;
+    /// What `deploy` of the binary at `path` sends, to say before it is confirmed: `{ segments, transactions,
+    /// text }`. Sends nothing; for the app only, as it reads the file it is given.
+    fn deploy_plan(&self, path: String) -> String;
     /// Start the configured bridge, once: the configured account becomes its
     /// admin. `token` and `ata` (hex) name the token programs it calls; empty
     /// takes the ones this module deployed. Refused until the program passes
@@ -1152,6 +1155,11 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn deploy(&self, program: String, path: String) -> String {
         gate!("deploy");
         self.svc.deploy(program, path)
+    }
+
+    fn deploy_plan(&self, path: String) -> String {
+        gate!("deploy_plan");
+        self.svc.deploy_plan(path)
     }
 
     fn initialize(&self, token: String, ata: String) -> String {
