@@ -39,8 +39,8 @@ QtObject {
     onRequestChanged: again()
 
     function again() {
+        asked++
         if (request === null || request === undefined) {
-            asked++
             error = ""
             result = null
             pending = false

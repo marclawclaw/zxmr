@@ -4326,6 +4326,50 @@ Item {
             compare(calls.filter(c => c[0] === "oracle_post").length, 0)
         }
 
+        // The feeds are read again as the page shows, and each read has LEZ's new time in it: a price being
+        // typed stays, no question is asked again for it, and the age shown follows the clock.
+        function test_oracle_read_again_leaves_what_is_typed() {
+            const f = top.loadFixture()
+            top.asAll(f, f.personas.feed)
+            f.autoReadMs = 50
+            const view = loaded(f)
+            view.show("oracle")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            const q = createTemporaryObject(curateQueryComponent, top, { client: view.client, request: { method: "use_view", args: [{}] } })
+            tryVerify(() => q.result !== null && !q.pending, 2000)
+            const field = findChild(view, "oraclePrice0")
+            compare(field.text, "165.8")
+            field.text = "171"
+            const pendings = []
+            q.pendingChanged.connect(() => pendings.push(q.pending))
+            const reads = []
+            view.client.calling.connect(m => { if (m === "oracle_status") reads.push(m) })
+            const st = view.client.fixture.calls.oracle_status
+            const tick = ms => {
+                const next = JSON.parse(JSON.stringify(st))
+                next.now += ms
+                for (const x of next.feeds) if (x.ageMs !== null) x.ageMs += ms
+                return next
+            }
+            view.client.fixture.calls.oracle_status = tick(60000)
+            view.client.now += 60000
+            tryVerify(() => reads.length > 2, 3000)
+            const shown = findChild(view, "oraclePrice0")
+            verify(shown === field, "the row is the same one")
+            compare(shown.text, "171")
+            compare(pendings, [])
+            compare(page.ageText(page.feeds[0]), "3 min ago")
+            // What did change is taken: the feed goes stale.
+            const stale = tick(7200000)
+            stale.feeds[0].state = "stale"
+            view.client.fixture.calls.oracle_status = stale
+            tryVerify(() => page.feeds[0].state === "stale", 3000)
+            compare(findChild(view, "oraclePrice0").text, "171")
+            q.destroy()
+            wait(0)
+        }
+
         // On a phone the feeds are cards, not a table with columns that do not fit.
         function test_oracle_on_a_phone() {
             const f = top.loadFixture()

@@ -1707,9 +1707,17 @@ QtObject {
 
     onOracleWantedChanged: if (oracleWanted && configured) readOracle()
 
+    // The same but for what only the time moves (a price's age, the wait before the next try): every
+    // reader of `oracle` is made anew when it is set, so a quiet read leaves it then.
+    function sameOracle(a, b) {
+        const still = (k, v) => ["now", "ageMs", "retryInMs"].indexOf(k) >= 0 ? undefined
+            : k === "error" && v ? { message: v.message, failures: v.failures } : v
+        return JSON.stringify(a, still) === JSON.stringify(b, still)
+    }
+
     function readOracle(then, quiet) {
         call("oracle_status", [], function (err, st) {
-            if (quiet && (err || JSON.stringify(st) === JSON.stringify(client.oracle))) { then(); return }
+            if (quiet && (err || sameOracle(st, client.oracle))) { then(); return }
             // The error before the feeds go, so that there is always one or the other.
             if (!err) client.oracle = st
             // Not set up: the setup card says so, not an error here.
