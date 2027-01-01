@@ -681,7 +681,11 @@ fn the_module_runs_a_deposit_and_a_redemption() {
     node.mine(12, &miner.address);
     relay(&node, &lez);
     alice.submit(&alice.prove_deposit(deposit, &txid, &reserve.address, None).unwrap()).unwrap();
+    // What the operator's node registers on its own: its vaults' deposits, and nobody else's.
+    assert_eq!(operator.key_images_due().unwrap(), [deposit]);
+    assert!(alice.key_images_due().unwrap().is_empty());
     operator.submit(&operator.register_deposit_key_image(deposit).unwrap()).unwrap();
+    assert!(operator.key_images_due().unwrap().is_empty());
     assert_eq!(lez.with(|p| p.bridge.vault(vault).unwrap().issued), amount);
     // The module reads records through LEZ, fetching only those it needs.
     assert_eq!(alice.read(|p| p.bridge.vault(vault).map(|v| v.issued)).unwrap(), Some(amount));

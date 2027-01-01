@@ -113,6 +113,30 @@ private slots:
         QCOMPARE(o.kind, ReviewOutcome::NotSent);
         QVERIFY(o.cancel);
     }
+
+    // The proof waits until the attestation has the payment as deep as the market asks.
+    void the_proof_waits_for_the_confirmations() {
+        // In the pool, then in a block LEZ hasn't yet, then each block that counts.
+        Depth d = depthOf(true, obj(R"({"ok":false,"error":"monero: the transaction is not in a block yet"})"), 3);
+        QVERIFY(!d.ready);
+        QCOMPARE(d.confirmations, -1);
+        QVERIFY(d.why.isEmpty());
+        d = depthOf(true, obj(R"({"ok":true,"result":{"attested":null}})"), 3);
+        QVERIFY(!d.ready);
+        QCOMPARE(d.confirmations, 0);
+        d = depthOf(true, obj(R"({"ok":true,"result":{"attested":{"confirmations":2}}})"), 3);
+        QVERIFY(!d.ready);
+        QCOMPARE(d.confirmations, 2);
+        QVERIFY(depthOf(true, obj(R"({"ok":true,"result":{"attested":{"confirmations":3}}})"), 3).ready);
+        // No answer, or another error: it says why and keeps waiting.
+        d = depthOf(false, {}, 3);
+        QVERIFY(!d.ready && !d.why.isEmpty());
+        d = depthOf(true, obj(R"({"ok":false,"error":"the node is syncing"})"), 3);
+        QVERIFY(!d.ready);
+        QCOMPARE(d.why, QStringLiteral("the node is syncing"));
+        // No attestation to ask: the proof itself finds out.
+        QVERIFY(depthOf(true, obj(R"({"ok":true,"result":{}})"), 3).ready);
+    }
 };
 
 QTEST_GUILESS_MAIN(PayLogicTest)

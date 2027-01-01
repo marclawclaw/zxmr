@@ -30,7 +30,8 @@ public:
     void payDeposit(QString orderJson) override;
     void proveTxid(QString orderJson, QString txid) override;
     void askTxKey() override;
-    void prove() override;
+    void prove(qulonglong deposit) override;
+    void proveWithKey(QString orderJson, QString txid, QString txKey) override;
     void checkSend() override;
     void dismissPay() override;
     void payRedemption(QString orderJson) override;
@@ -94,9 +95,9 @@ private:
     void followJob(const JobStart &start, const JobCurrent &current, const JobNote &note, const JobReply &done);
     void pollJob(qulonglong job, int failedPolls, const JobCurrent &current, const JobNote &note, const JobReply &done);
 
-    // The pay flow, one at a time.
-    struct Order { qulonglong deposit = 0; QString reserve, amount, network, wallet; };
-    bool readOrder(const QString &orderJson);
+    // The pay flow, one at a time: it ends when the wallet app has shared the payment's key.
+    struct Order { qulonglong deposit = 0; QString reserve, amount, network, wallet; int confirmations = 0; };
+    bool readOrder(const QString &orderJson, Order *order) const;
     bool busy() const;
     void publish(const QString &step, const QString &state, const QString &error = QString(),
                  const QString &note = QString());
@@ -104,7 +105,19 @@ private:
     void prepareSend();
     void reviewed(bool ok, const QJsonObject &data, const QString &error);
     void askKey();
-    void proveNow();
+
+    // The proofs of payments, by deposit: each waits until the attestation has the payment deep enough,
+    // then is sent. Any number at a time, beside a payment. `flow` tells an answer to an older one.
+    struct Proof { Order order; QString txid, key; quint64 flow = 0; };
+    std::map<qulonglong, Proof> m_proofs;
+    quint64 m_proofFlow = 0;
+    QJsonObject m_proofsShown;
+    void startProof(const Order &order, const QString &txid, const QString &key);
+    bool isProof(qulonglong deposit, quint64 flow) const;
+    void publishProof(const Proof &proof, const QString &step, const QString &state, const QString &error = QString(),
+                      const QString &note = QString(), int confirmations = -1);
+    void awaitDepth(const Proof &proof);
+    void proveNow(const Proof &proof);
 
     // Paying a redemption, one at a time.
     bool payoutBusy() const;
@@ -137,6 +150,7 @@ private:
     QJsonObject m_selectFailed;
     std::function<void()> m_selectRetry;
     bool m_selectRetrying = false;
+    quint64 m_selectFailures = 0;
     // Asking for access to the reserve wallet: one request at a time.
     bool m_automating = false;
     void automate(const QString &wallet);
@@ -168,7 +182,7 @@ private:
     void probeLezWallet();
 
     Order m_order;
-    QString m_step, m_state, m_requestId, m_txid, m_txKey;
+    QString m_state, m_requestId, m_txid;
     // Each flow's number: an answer to an older one is dropped.
     quint64 m_flow = 0;
 };

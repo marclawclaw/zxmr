@@ -8,8 +8,8 @@ import "Zxmr.js" as Z
 
 // Operate · Activities: what the program waits for from the vault, each with
 // its deadline and what can be done about it from here; then what happened to
-// it. The person starts each duty and the node signs it with the reserve
-// wallet; an action this app does not make itself is greyed out and says why.
+// it. The node registers key images by itself while it may use the reserve
+// wallet; the person starts the other duties, and the node signs them; an action this app does not make itself is greyed out and says why.
 Page {
     id: page
 
@@ -77,7 +77,7 @@ Page {
             if (s === "AwaitingKeyImage")
                 out.push({ tag: qsTr("Register"), tone: client.now > Z.num(b.deadline) ? "bad" : "wait",
                            title: qsTr("Key image for deposit #%1 · %2 XMR").arg(d.id).arg(Z.xmr(b.credit, 4)),
-                           detail: qsTr("Proven by the depositor; minting waits for the key image."), deadline: b.deadline, act: "keyimage", id: d.id })
+                           detail: keyImageDetail(d.id), deadline: b.deadline, act: "keyimage", id: d.id })
             else if (s === "AwaitingPayment")
                 out.push({ tag: qsTr("Waiting"), tone: "info", title: qsTr("Deposit #%1 · %2 XMR requested").arg(d.id).arg(Z.xmr(d.requested, 4)),
                            detail: qsTr("The depositor pays the reserve; nothing to do until it is proven."), deadline: b.deadline, act: "none", id: d.id })
@@ -97,6 +97,19 @@ Page {
         return out
     }
 
+    // What the node said when it could not register `deposit`'s key image by itself; "" when nothing failed.
+    function keyImageError(deposit) {
+        const failed = automation && automation.keyImageErrors ? automation.keyImageErrors : []
+        const f = failed.find(x => Z.num(x.deposit) === Z.num(deposit))
+        return f ? f.error : ""
+    }
+    function keyImageDetail(deposit) {
+        if (!signs) return qsTr("Proven by the depositor; minting waits for the key image.")
+        const error = keyImageError(deposit)
+        return error === "" ? qsTr("Your node registers it by itself, usually within a minute. The operator account pays the LEZ fee.")
+                            : qsTr("Your node could not register it yet and keeps trying: %1").arg(error)
+    }
+
     function paidRecord(id) {
         const p = client.payouts
         return p !== null && p.program === (client.config.programId || "") && p.payouts !== undefined && p.payouts[String(id)] !== undefined
@@ -109,19 +122,23 @@ Page {
     readonly property var noItem: ({ tag: "", tone: "", title: "", detail: "", deadline: null, act: "none", id: 0 })
     function itemOf(name) { return items.find(it => it.act + "_" + it.id === name) || noItem }
 
-    // A redemption is paid only on what the bridge holds now: another may have settled it meanwhile.
+    // A redemption is paid only on what the bridge holds now: another may have settled it meanwhile. And the
+    // node registers key images by itself.
     Timer {
         interval: 20000
         repeat: true
-        running: page.visible && !page.client.fixtureMode && page.items.some(it => it.act === "pay")
-        onTriggered: page.client.refresh()
+        running: page.visible && !page.client.fixtureMode && page.items.some(it => it.act === "pay" || it.act === "keyimage")
+        onTriggered: { page.client.refresh(); page.client.readAutomation() }
     }
 
     readonly property string firstAction: {
-        for (const it of items) if (it.act !== "none" && reasonFor(it) === "") return it.act + "_" + it.id
-        for (const it of items) if (it.act !== "none") return it.act + "_" + it.id
+        for (const it of items) if (it.act !== "none" && !nodeDoes(it) && reasonFor(it) === "") return it.act + "_" + it.id
+        for (const it of items) if (it.act !== "none" && !nodeDoes(it)) return it.act + "_" + it.id
         return ""
     }
+
+    // The node is on it: there is nothing for the person to press.
+    function nodeDoes(it) { return it.act === "keyimage" && signs && keyImageError(it.id) === "" && busyDeposit !== String(it.id) }
 
     // Why an action cannot be taken from here; "" when it can.
     function reasonFor(it) {
@@ -188,7 +205,7 @@ Page {
                 }
                 ConfirmButton {
                     objectName: "act_" + row.item.act + "_" + row.item.id
-                    visible: row.item.act !== "none" && row.item.act !== "pay"
+                    visible: row.item.act !== "none" && row.item.act !== "pay" && !page.nodeDoes(row.item)
                     text: row.item.act === "keyimage" ? qsTr("Register the key image") : qsTr("Justify the spends")
                     confirmText: qsTr("Sign and register")
                     detail: qsTr("Your node signs the key image of deposit #%1 with the reserve wallet's spend key and sends it to LEZ.").arg(row.item.id)

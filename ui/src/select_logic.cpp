@@ -296,7 +296,7 @@ static QString readKind(const QString &code)
 
 static QString readError(const QString &code)
 {
-    if (code == QLatin1String("timeout")) return QObject::tr("It may be busy with a transaction. Check again in a moment.");
+    if (code == QLatin1String("timeout")) return QObject::tr("It is probably busy with a transaction, such as a header push. zXMR tries again every few seconds.");
     if (code.isEmpty()) return QObject::tr("Check again in a moment.");
     return QObject::tr("Error: %1. Check again in a moment.").arg(code);
 }

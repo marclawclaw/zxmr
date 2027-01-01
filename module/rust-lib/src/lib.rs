@@ -592,6 +592,28 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         Ok(Instruction::RegisterDepositKeyImage { deposit, key_image, proof })
     }
 
+    /// The deposits that wait for their key image in the active vaults the operator's account runs.
+    /// Only reads.
+    pub fn key_images_due(&self) -> Result<Vec<RequestId>> {
+        let me = self.config.account_of(roles::Role::Operator)?;
+        let vaults = self.list_kind(Kind::Vault)?.vault;
+        let mine: Vec<VaultId> = vaults
+            .iter()
+            .filter(|v| v.operator == me && v.status == zxmr_core::VaultStatus::Active)
+            .map(|v| v.id)
+            .collect();
+        if mine.is_empty() {
+            return Ok(Vec::new());
+        }
+        let deposits = self.list_kind(Kind::Deposit)?.deposit;
+        Ok(deposits
+            .iter()
+            .filter(|d| mine.contains(&d.vault))
+            .filter(|d| matches!(d.status, zxmr_core::DepositStatus::AwaitingKeyImage { .. }))
+            .map(|d| d.id)
+            .collect())
+    }
+
     /// Register the key image of a handover's output in the acceptor's
     /// reserve, from the reserve wallet's signed key images.
     pub fn register_handover_key_image(&self, handover: HandoverId) -> Result<Instruction> {

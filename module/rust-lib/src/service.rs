@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{json, Value};
-use zxmr_core::{DepositTerms, Instruction};
+use zxmr_core::{DepositTerms, Instruction, RequestId};
 use zxmr_program_types::tokens::TokenPrograms;
 
 use crate::jobs::{JobId, Jobs, Progress};
@@ -287,25 +287,32 @@ struct Shared {
     /// meanwhile, and the file is kept.
     problem: Mutex<Option<String>>,
     /// The feeds the oracle's own posts failed for, by feed (hex), until one succeeds.
-    feed_errors: Mutex<BTreeMap<String, FeedFailure>>,
+    feed_errors: Mutex<BTreeMap<String, Failure>>,
+    /// The deposits whose key image the module could not register on its own, until it can or they
+    /// no longer wait for one.
+    key_image_errors: Mutex<BTreeMap<RequestId, Failure>>,
     /// The zXMR program's check, for the config it was made under.
     check: Mutex<Option<ProgramCheck>>,
     deploys: Mutex<DeployState>,
     records: Mutex<RecordsCache>,
     jobs: Jobs,
-    /// The oracle's worker runs.
+    /// The worker of the oracle and the key images runs.
     worker: AtomicBool,
 }
 
-/// A feed the oracle could not post: what it said, how many in a row, when, and the time before which it
-/// is not tried again.
+/// A send of the module's own that failed (a feed's post, a deposit's key image): what it said, how many in
+/// a row, when, and the time before which it is not tried again.
 #[derive(Clone, Debug)]
-struct FeedFailure {
+struct Failure {
     message: String,
     failures: u32,
     at: u64,
     next: u64,
 }
+
+/// The longest wait before a deposit's key image is tried again: its deadline is minutes away on a devnet,
+/// and what usually fails (the wallet has not seen the payment yet, LEZ is busy) passes soon.
+const KEY_IMAGE_RETRY_MS: u64 = 60_000;
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -436,6 +443,7 @@ impl<B: Backends> Service<B> {
                 path: Mutex::new(None),
                 problem: Mutex::new(None),
                 feed_errors: Mutex::new(BTreeMap::new()),
+                key_image_errors: Mutex::new(BTreeMap::new()),
                 check: Mutex::new(None),
                 deploys: Mutex::new(DeployState::default()),
                 records: Mutex::new(RecordsCache::default()),
@@ -446,7 +454,8 @@ impl<B: Backends> Service<B> {
     }
 
     /// The module is loaded: read what it kept in `dir`, check the program
-    /// (in the background, LEZ may be slow to answer) and start the oracle's worker.
+    /// (in the background, LEZ may be slow to answer) and start the worker that
+    /// posts the oracle's prices and registers the key images.
     pub fn start(&self, dir: PathBuf) {
         let path = dir.join("zxmr.json");
         let (config, problem) = read_saved_config(&path);
@@ -482,9 +491,11 @@ impl<B: Backends> Service<B> {
             std::thread::spawn(move || {
                 // What the last tick said, so that a standing problem is said once.
                 let mut said = String::new();
+                let mut said_keys = String::new();
                 loop {
                     std::thread::sleep(ORACLE_TICK);
                     svc.oracle_tick(&mut said);
+                    svc.key_image_tick(&mut said_keys);
                 }
             });
         }
@@ -855,9 +866,14 @@ impl<B: Backends> Service<B> {
             Ok(w) => (Value::String(w), Value::Null),
             Err(e) => (Value::Null, Value::String(e)),
         };
+        // The key images the module's worker could not register yet, by deposit.
+        let key_images: Vec<Value> = locked(&self.s.key_image_errors)
+            .iter()
+            .map(|(deposit, f)| json!({ "deposit": deposit, "error": f.message, "failures": f.failures }))
+            .collect();
         ok(json!({
             "available": true, "module": THIS_MODULE, "grants": grants, "expired": expired, "wallet": chosen,
-            "error": error, "expiry": wallet::expiry(&status.grants, &status.expired, THIS_MODULE, now),
+            "keyImageErrors": key_images, "error": error, "expiry": wallet::expiry(&status.grants, &status.expired, THIS_MODULE, now),
         }))
     }
 
@@ -1468,10 +1484,78 @@ impl<B: Backends> Service<B> {
                         "zxmr_module: oracle: {key}: {e} (failure {failures}, next try in {} s)",
                         (next - now) / 1000
                     );
-                    errors.insert(key, FeedFailure { message: e.clone(), failures, at: now, next });
+                    errors.insert(key, Failure { message: e.clone(), failures, at: now, next });
                 }
             }
         }
+    }
+
+    // -- key images --------------------------------------------------------------------
+
+    /// One look of the operator's worker: while the reserve wallet's owner lets this module use it
+    /// (`wallet_automation`) and it is open, register the key image of each proven deposit in the
+    /// operator's vaults, as a job of the module's own. `said` as [`Self::oracle_tick`]'s.
+    pub fn key_image_tick(&self, said: &mut String) {
+        let granted = || {
+            let grants = self.b.automation_grants().ok()?.grants;
+            wallet::duty_wallet(&grants, THIS_MODULE).ok()
+        };
+        let config = self.config();
+        if config.program_id.is_empty() || config.account_of(Role::Operator).is_err() || granted().is_none() {
+            locked(&self.s.key_image_errors).clear();
+            said.clear();
+            return;
+        }
+        let waiting = match self.reader().key_images_due() {
+            Ok(w) => w,
+            Err(e) => {
+                let line = format!("key images: {e}");
+                if line != *said {
+                    eprintln!("zxmr_module: {line}");
+                }
+                *said = line;
+                return;
+            }
+        };
+        said.clear();
+        let now = now_ms();
+        let due: Vec<RequestId> = {
+            let mut errors = locked(&self.s.key_image_errors);
+            errors.retain(|d, _| waiting.contains(d));
+            waiting.into_iter().filter(|d| errors.get(d).is_none_or(|e| e.next <= now)).collect()
+        };
+        if due.is_empty() {
+            return;
+        }
+        let held = locked(&self.s.config);
+        let svc = self.pinned(&held);
+        self.s.jobs.submit_unique("key_images", "Registering key images", move |p| {
+            let z = svc.zxmr(None, p);
+            // The person may have registered one since the look.
+            let still = z.key_images_due()?;
+            for deposit in due.into_iter().filter(|d| still.contains(d)) {
+                p.say(&format!("Registering the key image of deposit {deposit}"));
+                let sent = z.register_deposit_key_image(deposit).and_then(|ix| z.submit(&ix));
+                svc.record_key_image(deposit, sent.err());
+            }
+            svc.forget_records();
+            Ok(Value::Null)
+        });
+    }
+
+    /// Keep what registering `deposit`'s key image came to: an error stays until it succeeds.
+    fn record_key_image(&self, deposit: RequestId, error: Option<String>) {
+        let mut errors = locked(&self.s.key_image_errors);
+        let Some(message) = error else {
+            eprintln!("zxmr_module: registered the key image of deposit {deposit}");
+            errors.remove(&deposit);
+            return;
+        };
+        let now = now_ms();
+        let failures = errors.get(&deposit).map_or(1, |f| f.failures.saturating_add(1));
+        let next = now.saturating_add(crate::oracle::backoff_ms(failures).min(KEY_IMAGE_RETRY_MS));
+        eprintln!("zxmr_module: key image of deposit {deposit}: {message} (failure {failures})");
+        errors.insert(deposit, Failure { message, failures, at: now, next });
     }
 
     // -- deploys ----------------------------------------------------------------------
@@ -3133,6 +3217,42 @@ mod tests {
         svc.annotate_feeds(&mut status);
         assert!(status.feeds[0].error.is_none());
     }
+    /// A key image the node could not register is said in `wallet_automation`, tried again within a
+    /// minute however often it failed, and forgotten once it is registered or the node has no access.
+    #[test]
+    fn a_key_image_the_node_cannot_register_is_said_and_tried_again_within_a_minute() {
+        let (svc, world) = setup();
+        *locked(&world.automation) = Some(wallet::Automation {
+            grants: vec![wallet::Grant {
+                wallet: "reserve".into(),
+                module: THIS_MODULE.into(),
+                scope: "duties".into(),
+                granted_at: 1,
+                expires_at: None,
+                hot: true,
+                open: true,
+            }],
+            expired: vec![],
+        });
+        let said = || parsed(&svc.wallet_automation())["result"]["keyImageErrors"].clone();
+        assert_eq!(said(), json!([]));
+        for _ in 0..8 {
+            svc.record_key_image(8, Some("refresh the wallet".into()));
+        }
+        assert_eq!(said(), json!([{ "deposit": 8, "error": "refresh the wallet", "failures": 8 }]));
+        let held = locked(&svc.s.key_image_errors)[&8].clone();
+        assert!(held.next > held.at && held.next <= held.at + 60_000, "{held:?}");
+        svc.record_key_image(8, None);
+        assert_eq!(said(), json!([]));
+
+        // Without the owner's access the node registers nothing, and has nothing to say.
+        svc.record_key_image(8, Some("refresh the wallet".into()));
+        *locked(&world.automation) = Some(wallet::Automation { grants: vec![], expired: vec![] });
+        svc.key_image_tick(&mut String::new());
+        assert!(!svc.busy());
+        assert_eq!(said(), json!([]));
+    }
+
     /// `wallet_automation` with the clock passed in: each grant with its end in words, the ended grants of this
     /// module only, and the banner's decision. Without a backend it is unavailable, and says nothing to renew.
     #[test]

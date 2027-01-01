@@ -266,9 +266,16 @@ QtObject {
     // fixtures, whose JSON a test or the harness sets.
     property var backend: fixtureMode ? fakeBackend : null
     property bool backendReady: fixtureMode
-    // { deposit, step, state, wallet, requestId, txid, error, keyHeld }: the
-    // pay-and-prove flow (zxmr_ui.rep).
+    // { deposit, step, state, wallet, requestId, txid, error }: paying a
+    // deposit from the Monero wallet app (zxmr_ui.rep).
     readonly property var pay: Z.parseOr(backend && backendReady ? backend.payJson : "", null)
+    // Its proof, once its key is shared, by deposit: waiting for confirmations, then proving (proofsJson).
+    readonly property var depositProofs: Z.parseOr(backend && backendReady ? backend.proofsJson : "", ({}))
+    // What `depositId`'s payment is doing: being paid, else being proven, else how paying it ended; null for none.
+    function payFlow(depositId) {
+        const paying = pay && Z.num(pay.deposit) === Z.num(depositId) ? pay : null
+        return paying && payBusy ? paying : depositProofs[String(depositId)] || paying
+    }
     // monero.wallet.receive_address's answer.
     readonly property var chosenAddress: Z.parseOr(backend && backendReady ? backend.addressJson : "", null)
     // monero.accounts.manage's answer.
@@ -343,6 +350,8 @@ QtObject {
         }
         property string payJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.pay
                                  ? JSON.stringify(client.fixture.walletApp.pay) : ""
+        property string proofsJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.proofs
+                                    ? JSON.stringify(client.fixture.walletApp.proofs) : ""
         property string addressJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.address
                                      ? JSON.stringify(client.fixture.walletApp.address) : ""
         property string manageJson: ""
@@ -398,7 +407,8 @@ QtObject {
         function payDeposit(order) { client.calling("zxmr_ui.payDeposit", [order]) }
         function proveTxid(order, txid) { client.calling("zxmr_ui.proveTxid", [order, txid]) }
         function askTxKey() { client.calling("zxmr_ui.askTxKey", []) }
-        function prove() { client.calling("zxmr_ui.prove", []) }
+        function prove(deposit) { client.calling("zxmr_ui.prove", [deposit]) }
+        function proveWithKey(order, txid, key) { client.calling("zxmr_ui.proveWithKey", [order, txid, key]) }
         function checkSend() { client.calling("zxmr_ui.checkSend", []) }
         function dismissPay() { client.calling("zxmr_ui.dismissPay", []); payJson = "" }
         function chooseAddress(label) { client.calling("zxmr_ui.chooseAddress", [label]); addressJson = JSON.stringify({ state: "asking" }) }
@@ -497,11 +507,14 @@ QtObject {
     }
 
     // What the backend asks for: an order is `{ deposit, reserve, amount,
-    // network, wallet? }` (piconero as a decimal string). Each goes out from a
-    // click, so Basecamp opens the wallet app's sheet at once.
+    // network, confirmations, wallet? }` (piconero as a decimal string). Each
+    // goes out from a click, so Basecamp opens the wallet app's sheet at once.
     function payOrder(depositId, reserve, amount) {
-        return { deposit: Z.num(depositId), reserve: reserve, amount: String(amount),
-                 network: config.network || "", wallet: pay && pay.wallet ? pay.wallet : "" }
+        const v = vault(deposit(depositId).vault)
+        // The wallet paid from last, if it has to be unlocked again.
+        const last = [pay].concat(Object.values(depositProofs)).find(p => p && p.wallet)
+        return { deposit: Z.num(depositId), reserve: reserve, amount: String(amount), network: config.network || "",
+                 confirmations: Z.num(market(v.market).params.min_confirmations), wallet: last ? last.wallet : "" }
     }
     function payDeposit(depositId, reserve, amount) {
         if (!backend || !backendReady) return false
@@ -514,7 +527,11 @@ QtObject {
         return true
     }
     function askTxKey() { if (backend && backendReady) backend.askTxKey() }
-    function proveAgain() { if (backend && backendReady) backend.prove() }
+    function proveAgain(depositId) { if (backend && backendReady) backend.prove(Z.num(depositId)) }
+    // A payment from another wallet, proven with its transaction key once the attestation has it deep enough.
+    function proveWithKey(depositId, reserve, amount, txid, key) {
+        if (backend && backendReady) backend.proveWithKey(JSON.stringify(payOrder(depositId, reserve, amount)), txid, key)
+    }
     function checkSend() { if (backend && backendReady) backend.checkSend() }
     function dismissPay() { if (backend && backendReady) backend.dismissPay() }
     // Paying a redemption of the operator's: an order is `{ redemption, reserve, address, amount }`
@@ -2153,18 +2170,6 @@ QtObject {
         callModule(attestationModule, "set_auto_defend", [on], function (err) {
             if (!err) client.attestationConfig = Object.assign({}, attestationConfig, { autoDefend: on })
             done(err)
-        })
-    }
-
-    // A payment from another wallet, proven with its transaction key. No
-    // wallet password crosses zXMR: the last argument stays empty.
-    function proveDeposit(depositId, txid, reserve, txKey, done) {
-        callJob("prove_deposit", [depositId, txid, reserve, txKey, ""], function (err, result) {
-            if (!err) {
-                submitted("prove_deposit", result)
-                refresh()
-            }
-            done(err, result)
         })
     }
 }
