@@ -1683,8 +1683,8 @@ Item {
             const other = barShown(view, "operator")
             bar.selectButton.clicked()
             tryVerify(() => bar.dialog.opened, 2000)
-            tryVerify(() => !other.selectButton.possible, 2000)
-            compare(other.selectButton.reason, "An account is being chosen.")
+            // A re-read can grey it first, with its own reason.
+            tryVerify(() => !other.selectButton.possible && other.selectButton.reason === "An account is being chosen.", 2000)
             inOverlay("selectClose").clicked()
             tryVerify(() => other.selectButton.possible, 2000)
         }
