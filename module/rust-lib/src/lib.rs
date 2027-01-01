@@ -57,6 +57,7 @@ pub mod curate;
 pub mod deploy;
 pub mod exits;
 pub mod forge;
+mod fraud;
 pub mod gate;
 pub mod headers;
 pub mod headers_store;

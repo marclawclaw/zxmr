@@ -26,20 +26,17 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use monero_attestation_types::{
-    dry_run, record_account, state_account, Attestation, AttestationHead, AttestationMessage, CacheWork, Claim,
-    FraudProofParams, HeaderWork, PowMode,
-};
+use monero_attestation_types::{AttestationHead, AttestationMessage, CacheWork, FraudProofParams, HeaderWork, PowMode};
 use monero_lightclient::{block::hash_block, chain::seed_height, fraud::CacheCommit};
 use monero_randomx::{
     fraud::RandomX,
     prover::{Run, SealedCache},
 };
 use serde_json::{json, Value};
-use zxmr_program_types::tokens::NATIVE_TOKEN_PROGRAM;
 
 use crate::{
     curate::fmt::{native_meta, units},
+    fraud::{attestation_head, dry, send},
     headers::{duration, group},
     AccountId, Chain, Config, Hash, Lez, Result,
 };
@@ -243,22 +240,6 @@ fn plan_with(
     Ok(Plan { program, head, params, funder, balance, tip, block, seed_hash })
 }
 
-/// The attestation's root, with the codes of an attestation that is not set
-/// up ([`crate::absent_code`]).
-fn attestation_head(lez: &impl Lez, program: &AccountId, account: &str) -> Result<AttestationHead> {
-    let data = crate::actor_state_of(lez, &state_account(program), program)?.ok_or_else(|| {
-        let id = hex::encode(program);
-        match crate::deploy::absent(lez, program, account) {
-            crate::NOT_DEPLOYED => format!("attestation_{}: no program is deployed at {id}", crate::NOT_DEPLOYED),
-            crate::NOT_INITIALIZED => {
-                format!("attestation_{}: the attestation {id} is deployed but not initialized", crate::NOT_INITIALIZED)
-            }
-            code => format!("{code}: LEZ gave no account at {id}: is the LEZ wallet unlocked and synced?"),
-        }
-    })?;
-    borsh::from_slice(&data).map_err(|e| format!("attestation root: {e}"))
-}
-
 /// Whether a false header may be pushed now, and what it would cost and say,
 /// for the Relay page: `{ hidden, available, code, reason, action, network,
 /// height, tip, funder, balance, stake, fees, cost, challengeWindowMs,
@@ -312,7 +293,7 @@ pub fn status(chain: &impl Chain, lez: &impl Lez, config: &Config) -> Value {
 }
 
 /// Attestation clock units to milliseconds.
-fn ms(units: u64, second: u64) -> u64 {
+pub(crate) fn ms(units: u64, second: u64) -> u64 {
     u64::try_from(u128::from(units) * 1000 / u128::from(second)).unwrap_or(u64::MAX)
 }
 
@@ -511,55 +492,20 @@ fn outcome(p: &Plan, forger_hex: &str, c: Claimed) -> Value {
     })
 }
 
-/// Dry-run `f` on the attestation's records, fetching each it asks for from
-/// LEZ: what it returned and the claims a message running it carries.
-fn dry<T>(
-    lez: &impl Lez,
-    program: &AccountId,
-    head: &AttestationHead,
-    f: impl FnMut(&mut Attestation) -> T,
-) -> Result<(T, Vec<Claim>)> {
-    let fetch = |key: &[u8]| crate::actor_state_of(lez, &record_account(program, key), program);
-    let (out, _, claims) = dry_run(head, fetch, f).map_err(|e| format!("dry run: {e:?}"))?;
-    Ok((out, claims))
-}
-
-/// Send `m` to the attestation's root: its records declared, `signer`
-/// signing as its actor under the attestation and, with `deposit`, paying
-/// from its native balance into the attestation's vault (a stake).
-fn send(lez: &impl Lez, program: &AccountId, signer: &AccountId, m: &AttestationMessage, deposit: bool) -> Result<()> {
-    let vault = state_account(program);
-    let mut actors = vec![(vault, *program, false)];
-    actors.extend(m.declared_records().iter().map(|k| (record_account(program, k), *program, false)));
-    actors.push((*signer, *program, true));
-    if deposit {
-        actors.push((vault, NATIVE_TOKEN_PROGRAM, false));
-        actors.push((*signer, NATIVE_TOKEN_PROGRAM, true));
-    }
-    lez.send(
-        actors.iter().map(|a| hex::encode(a.0)).collect(),
-        0,
-        actors.iter().map(|a| a.2).collect(),
-        borsh::to_vec(m).map_err(|e| e.to_string())?,
-        actors.iter().map(|a| hex::encode(a.1)).collect(),
-    )?;
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // RandomX, as logos-monero-attestation's duties run it (`duties::seed` and
 // `duties::true_hash`), without keeping the 256 MiB cache after the call.
 
 /// A seed's cache, and what a cache claim of it says.
-struct Seed {
-    key: Hash,
-    steps: u64,
-    commit: CacheCommit,
-    programs: Vec<u8>,
+pub(crate) struct Seed {
+    pub(crate) key: Hash,
+    pub(crate) steps: u64,
+    pub(crate) commit: CacheCommit,
+    pub(crate) programs: Vec<u8>,
     sealed: std::sync::Arc<SealedCache>,
 }
 
-fn seed(key: &Hash) -> Result<Seed> {
+pub(crate) fn seed(key: &Hash) -> Result<Seed> {
     let mut run = Run::cache(key).ok_or("RandomX: bad seed key")?;
     let steps = run.run_to_end();
     let (root, programs_hash) = run.cache_commit().ok_or("RandomX: the cache part did not halt")?;
@@ -581,10 +527,10 @@ fn true_hash(seed: &Seed, blob: &[u8]) -> (Hash, u64) {
 mod tests {
     use std::{cell::RefCell, collections::BTreeMap};
 
-    use monero_attestation_types::devnet;
-    use monero_lightclient::{fraud::StepMachine, store::Partial};
+    use monero_attestation_types::{devnet, dry_run, state_account};
 
     use super::*;
+    use crate::fraud::sim::{easy_checkpoint, params, Sim, ATT};
 
     /// The node, the attestation module and LEZ as a test sets them.
     struct World {
@@ -637,21 +583,7 @@ mod tests {
         }
     }
 
-    const ATT: AccountId = [0x6b; 32];
     const ME: AccountId = [0x71; 32];
-
-    fn params() -> FraudProofParams {
-        FraudProofParams {
-            machine: RandomX.id(),
-            challenge_window: 600_000,
-            response_window: 300_000,
-            stake: 20_000_000_000,
-            burn_bps: 5_000,
-            withdraw_delay: 60_000,
-            challenger_bond: 5_000_000_000,
-            split: 16,
-        }
-    }
 
     fn config(network: &str) -> Config {
         Config { network: network.into(), account: hex::encode(ME), ..Config::default() }
@@ -820,139 +752,6 @@ mod tests {
         }
     }
 
-    /// LEZ in memory: the attestation program's root and records, which run
-    /// the stake and the claims as the program does (each record declared,
-    /// each signer signing), and native balances.
-    struct Sim {
-        root: RefCell<Vec<u8>>,
-        records: RefCell<BTreeMap<Vec<u8>, Vec<u8>>>,
-        balances: RefCell<BTreeMap<AccountId, u128>>,
-        clock: u64,
-        made: RefCell<u8>,
-        log: RefCell<Vec<String>>,
-    }
-
-    impl Lez for Sim {
-        fn send(
-            &self,
-            accounts: Vec<String>,
-            root: u64,
-            signers: Vec<bool>,
-            message: Vec<u8>,
-            actor_programs: Vec<String>,
-        ) -> Result<Value> {
-            use monero_attestation_types::{applies, Write};
-            assert_eq!(root, 0);
-            let h = |s: &String| crate::hash(s).unwrap();
-            let declared: Vec<(AccountId, AccountId, bool)> =
-                accounts.iter().zip(&actor_programs).zip(signers).map(|((a, p), s)| (h(a), h(p), s)).collect();
-            assert_eq!(declared[0], (state_account(&ATT), ATT, false), "the root first");
-            let m: AttestationMessage = borsh::from_slice(&message).map_err(|e| e.to_string())?;
-            let claims = m.claims().ok_or("no claims")?.to_vec();
-            let mut records = self.records.borrow_mut();
-            for c in &claims {
-                if !declared.contains(&(record_account(&ATT, &c.key), ATT, false)) {
-                    return Err(format!("record {:02x?} not declared", c.key));
-                }
-                if c.value.as_ref() != records.get(&c.key) {
-                    return Err(format!("claim on {:02x?} is stale", c.key));
-                }
-            }
-            let mut att = Attestation::partial(borsh::from_slice(&self.root.borrow()).unwrap());
-            for c in &claims {
-                att.load(&c.key, c.value.as_deref()).map_err(|e| format!("{e:?}"))?;
-            }
-            att.make_strict();
-            let signed = |who: &AccountId| declared.contains(&(*who, ATT, true));
-            let mut deposit = None;
-            let e = |e| format!("{e:?}");
-            let name = match m {
-                AttestationMessage::Stake { relayer, now, .. } => {
-                    assert!(signed(&relayer), "the staker signs");
-                    deposit = Some((relayer, att.stake(&relayer, now).map_err(e)?));
-                    "Stake"
-                }
-                AttestationMessage::ClaimCache { claimant, now, work, programs, .. } => {
-                    assert!(signed(&claimant), "the claimant signs");
-                    att.claim_cache(&claimant, &work, &programs, &RandomX, now).map_err(e)?;
-                    "ClaimCache"
-                }
-                AttestationMessage::ClaimHeader { claimant, now, header, tx_root, tx_count, work, .. } => {
-                    assert!(signed(&claimant), "the claimant signs");
-                    att.claim_header(&claimant, &header, &tx_root, tx_count, &work, now).map_err(e)?;
-                    "ClaimHeader"
-                }
-                m => return Err(format!("not a message a false header sends: {m:?}")),
-            };
-            let vault = state_account(&ATT);
-            if let Some((who, amount)) = deposit {
-                assert!(declared.contains(&(who, NATIVE_TOKEN_PROGRAM, true)), "the deposit's payer signs");
-                assert!(declared.contains(&(vault, NATIVE_TOKEN_PROGRAM, false)), "the vault is declared");
-                let mut b = self.balances.borrow_mut();
-                let from = b.entry(who).or_default();
-                *from = from.checked_sub(amount).ok_or("not enough to deposit")?;
-                *b.entry(vault).or_default() += amount;
-            }
-            let mut changes = Vec::new();
-            att.changes(&mut changes);
-            for (key, _, write) in applies(&claims, changes).map_err(|k| format!("unclaimed {k:02x?}"))? {
-                match write {
-                    Write::Keep => {}
-                    Write::Put(v) => {
-                        records.insert(key, v);
-                    }
-                    Write::Delete => {
-                        records.remove(&key);
-                    }
-                }
-            }
-            *self.root.borrow_mut() = borsh::to_vec(&att.head()).unwrap();
-            self.log.borrow_mut().push(name.to_owned());
-            Ok(json!({ "success": true }))
-        }
-
-        fn account(&self, id: &str) -> Result<Value> {
-            let data = if id == hex::encode(state_account(&ATT)) {
-                Some(self.root.borrow().clone())
-            } else {
-                self.records
-                    .borrow()
-                    .iter()
-                    .find(|(k, _)| hex::encode(record_account(&ATT, k)) == id)
-                    .map(|(_, v)| v.clone())
-            };
-            Ok(match data {
-                Some(d) => {
-                    json!({ "nonce": "0", "actor_states": [{ "program": hex::encode(ATT), "data": hex::encode(d) }] })
-                }
-                None => Value::Null,
-            })
-        }
-
-        fn native_balance(&self, id: &str) -> Result<u128> {
-            Ok(self.balances.borrow().get(&crate::hash(id)?).copied().unwrap_or(0))
-        }
-
-        fn new_account(&self) -> Result<String> {
-            *self.made.borrow_mut() += 1;
-            Ok(hex::encode([0xa0 + *self.made.borrow(); 32]))
-        }
-
-        fn transfer(&self, from: &str, to: &str, amount: u128) -> Result<()> {
-            let (from, to) = (crate::hash(from)?, crate::hash(to)?);
-            let mut b = self.balances.borrow_mut();
-            let f = b.entry(from).or_default();
-            *f = f.checked_sub(amount).ok_or("not enough to transfer")?;
-            *b.entry(to).or_default() += amount;
-            self.log.borrow_mut().push("transfer".into());
-            Ok(())
-        }
-
-        fn now_ms(&self) -> Result<u64> {
-            Ok(self.clock)
-        }
-    }
-
     /// The whole of a false header, on an in-memory LEZ and a devnet chain
     /// with real RandomX at difficulty 1: a throwaway account is made and
     /// paid, stakes, claims the cache and then a sibling of the node's next
@@ -961,21 +760,11 @@ mod tests {
     /// funder paid exactly the stake and the fees.
     #[test]
     fn a_false_header_is_pushed_from_a_throwaway_account() {
-        let mut cp = devnet::checkpoint();
-        for (i, e) in cp.entries.iter_mut().enumerate() {
-            e.cumulative_difficulty = i as u128 + 1;
-        }
+        let cp = easy_checkpoint();
         let tip = *cp.entries.last().unwrap();
         let clock = tip.timestamp * 1000 + 3 * devnet::BLOCK_TIME * 1000;
         let att = cp.start(fraud(), clock).unwrap();
-        let sim = Sim {
-            root: RefCell::new(borsh::to_vec(&att.head()).unwrap()),
-            records: RefCell::new(att.records().into_iter().filter_map(|(k, v)| Some((k, v?))).collect()),
-            balances: RefCell::new([(ME, 100_000_000_000)].into()),
-            clock,
-            made: RefCell::new(0),
-            log: RefCell::new(Vec::new()),
-        };
+        let sim = Sim::new(&att, [(ME, 100_000_000_000)].into(), clock);
         let relay = std::rc::Rc::new(RefCell::new(devnet::Relay::at(&cp)));
         for _ in 0..2 {
             relay.borrow_mut().next(&[]);
