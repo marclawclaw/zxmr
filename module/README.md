@@ -9,9 +9,9 @@ through `monero_attestation_module`
 
 | Depends on | For |
 |---|---|
-| `monero_attestation_module` (logos-monero-attestation v0.3.15) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); for `forge_header`, its `get_config`, `program_check`, `height` and `block(height)`; it brings `monero_node_module` and `tor_module` |
+| `monero_attestation_module` (logos-monero-attestation v0.3.15) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); for `forge_header`, its `get_config`, `program_check`, `height` and `block(height)`; for `finalize_headers`, its `get_config`, `program_check` and `push_status`; it brings `monero_node_module` and `tor_module` |
 | `phi_monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
-| `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records; `transfer_public` to pay `forge_header`'s throwaway account |
+| `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records; `transfer_public` to pay `forge_header`'s throwaway account; `get_fee_state` for `spend_estimate` and `get_transaction` for what a send cost |
 | `phi_monero_wallet_backend` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation), optional, called by name: not listed) | the same wallet calls without the password, on the reserve wallet its owner granted `zxmr_module` automation on (see Automation) |
 
 ## Contract
@@ -80,8 +80,9 @@ their strings on the configured network. `u64`s stay numbers.
   (no wildcard; a method not in it is refused, and a test checks the table against the contract
   and that every method of the glue asks it first). Reads are open. What signs, spends, posts,
   deploys, configures or starts or stops an automation (`configure`, `submit`, `register_vault`,
-  `prove_deposit`, the key-image and spend calls, the feeds' writes, `forge_header`, `deploy`,
-  `initialize`, `create_token`, `choose_account`) is for the zXMR app's backend module
+  `prove_deposit`, the key-image and spend calls, the feeds' writes, `forge_header`,
+  `finalize_headers`, `deploy`, `initialize`, `create_token`, `choose_account`), and `deploy_plan`, which
+  reads the file it is given, is for the zXMR app's backend module
   (`zxmr_ui_backend`, exactly), through `logos_rust_sdk::current_caller()`. **The host is
   refused by default**: `logoscore` and `logosctl` present as the host's anchor, and so can any
   other app's view on a Basecamp that loads plugins with the host's identity (Basecamp's current
@@ -147,7 +148,10 @@ their strings on the configured network. `u64`s stay numbers.
   string, base units of the quote per XMR), priceQ64, timestamp, ageMs,
   maxPriceAgeMs (the smallest `max_price_age` of the markets naming it, else
   an hour), state (fresh|stale|no_price), usedBy: [{ market, collateral,
-  retired }], configuredPrice, keepFresh, refreshAfterMs }] }`.
+  retired }], configuredPrice, keepFresh, refreshAfterMs, error, autoPosted }] }`.
+  `autoPosted` is what the node posted of the feed on its own since it started: `{ count,
+  lastAt, fee, text }` ("Posted 14 times since your node started, last 12 min ago. Fees:
+  0.021 LGO."), null when it posted nothing.
   `feed_create(quote)` (`native` or a token definition, hex) creates the
   account's feed of XMR in that token, with no price yet; `feed_post(feed,
   price)` posts a price (a decimal string) to one of its feeds.
@@ -219,6 +223,13 @@ their strings on the configured network. `u64`s stay numbers.
   txid)`, `relay(max_blocks)` and `submit_header(height)` are its calls. This
   module's own `evidence`, `checkpoint`, `relay` and `attestation` went with
   the move; it calls the other module's `evidence` for every proof it builds.
+* What a send costs (`rust-lib/src/spending.rs`). `spend_estimate({ items: [{ spend, count }] })`
+  says it before it is confirmed: `{ fee, amount, text }`, "About 0.027 LGO in LEZ fees at the
+  current price." `spend` is a name of the table there (`prove_deposit`, `claim_header`, …), each with
+  the cycles and bytes measured in [docs/gas.md](../docs/gas.md) and `program/README.md`, priced at the
+  fees `lez_core` gives now; `fee` is null, and the text says so, when they cannot be read. What a send
+  did cost is LEZ's receipt's (base fee and tip), in the job's `sent` and `txs`. A deploy is not
+  estimated, as no one measured the loader's cycles: `deploy_plan(path)` says how many transactions it is.
 * Calls that send are **jobs** (below): `register_vault`, `prove_deposit`,
   `register_deposit_key_image`, `register_handover_key_image`, `justify_spend`
   (finds which output pays each listed redemption or handover; the rest must be
@@ -265,6 +276,14 @@ their strings on the configured network. `u64`s stay numbers.
   (`operatorList`, `src/curate/operators.rs`: waiting, approval proposed, ready
   to execute, approved, ended), each with only the actions possible now. Nothing
   executes an approval by itself: the curator presses Execute.
+* Finalizing by hand (`src/finalize.rs`; Relay · Headers). Automatic pushing finalizes the relayer's
+  headers once their challenge window has run; a relayer who pushes by hand calls `finalize_headers()`,
+  as a stake is not withdrawn while a claim of its is pending. A job: it sends `FinalizeAll` for the
+  relayer account's own ready claims, oldest first, 6 a transaction and at most 60 headers, half as many
+  a transaction when LEZ's wallet refuses for want of cycles. Refused while automatic pushing is on or a
+  push runs. `finalize_ready()` is a read for its button: `{ pending, ready, transactions, spend, button,
+  reason, nextAt }`. It looks above the attestation's tip and up to 120 heights below it, where another
+  relayer's claims of the same blocks were made final first.
 * Trying the fraud-proof protocol on a devnet or testnet (`src/forge.rs`;
   Relay · Headers' "Try the protocol"): `forge_status()` and `forge_header()`
   take no arguments; the funder is the relayer's account (`monero_attestation_module`'s `account`).
@@ -359,14 +378,15 @@ maps the contract onto them):
   node, then the transaction and its block: seconds to minutes) is queued:
   `submit`, `register_vault`, `prove_deposit`, `register_deposit_key_image`,
   `register_handover_key_image`, `justify_spend`, `report_spend`, `initialize`,
-  `create_token`, `feed_create`, `feed_post` and `forge_header`. A call that
+  `create_token`, `feed_create`, `feed_post`, `forge_header` and `finalize_headers`. A call that
   does not parse fails at once as before; otherwise it answers
   `{ ok: true, result: <job> }` in milliseconds, and `job_status(job)` reads the job:
   `{ job, kind, label, state (queued|running|done|failed), text, step, ahead,
   queuedAt, startedAt, finishedAt, elapsedMs, result, error, sent, txs }`. `sent` is
   the state of the job's LEZ transactions in one phrase once they are in a block
-  ("Included in LEZ block 1234", "Included in LEZ blocks 7 and 9"; "" until then)
-  and `txs` the hashes and blocks. Every send is worded by the states of a LEZ
+  and what they cost ("Included in LEZ block 1234, fee 0.0268 LGO", "Included in LEZ blocks 7 and 9,
+  fees 0.0536 LGO"; no fee when LEZ's receipts do not say it of each; "" until then)
+  and `txs` the hashes, blocks and fees. Every send is worded by the states of a LEZ
   transaction: *sending* (before it is accepted), *refused* ("Refused by LEZ,
   nothing was sent: …"), *sent* (accepted, not yet in a block), *not included*
   ("Sent, but not included in a LEZ block in time: it may still be included"),
