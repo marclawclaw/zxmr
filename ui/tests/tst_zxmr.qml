@@ -4683,7 +4683,7 @@ Item {
             tryVerify(() => page.feeds.length === 5, 2000)
             const keep = findChild(view, "oracleKeep1")
             verify(keep.checked)
-            view.client.fixture.errors = Object.assign({}, view.client.fixture.errors, { oracle_stop_keeping: "no answer" })
+            view.client.fixture.calls.oracle_stop_keeping = { error: "no answer" }
             keep.checked = false
             keep.toggled()
             tryVerify(() => keep.checked, 2000)
