@@ -4255,6 +4255,7 @@ Item {
             const feed = f.calls.oracle_status.feeds[0]
             feed.state = "stale"
             feed.ageMs = 3 * 3600000
+            feed.timestamp = f.calls.oracle_status.now - feed.ageMs
             const view = loaded(f)
             view.show("oracle")
             const page = findChild(view, "oraclePage")
