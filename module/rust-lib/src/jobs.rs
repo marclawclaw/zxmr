@@ -21,6 +21,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use serde_json::{json, Value};
 
+use crate::spending::paid;
 use crate::Result;
 
 /// How many finished jobs are kept to be asked for.
@@ -53,6 +54,15 @@ impl State {
 /// What a job does: it says what it is doing through [`Progress`].
 type Work = Box<dyn FnOnce(&Progress) -> Result<Value> + Send>;
 
+/// A transaction that is in a block: its hash, the block's id and what it cost (base units of LGO),
+/// when LEZ says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tx {
+    pub hash: String,
+    pub block: Option<u64>,
+    pub fee: Option<u128>,
+}
+
 struct Job {
     kind: &'static str,
     /// What it is, in words: "Sending the instruction to LEZ".
@@ -67,8 +77,8 @@ struct Job {
     finished_ms: u64,
     result: Value,
     error: String,
-    /// The transactions it got into a block, in order: `(hash, block id)`.
-    txs: Vec<(String, Option<u64>)>,
+    /// The transactions it got into a block, in order.
+    txs: Vec<Tx>,
     /// A job the module asks for itself (the oracle's posts): not listed, not kept.
     hidden: bool,
 }
@@ -140,9 +150,9 @@ impl Progress {
         });
     }
 
-    /// A transaction of the job is in a block (`block`: its id, when LEZ says).
-    pub fn included(&self, hash: &str, block: Option<u64>) {
-        self.with(|j| j.txs.push((hash.to_owned(), block)));
+    /// A transaction of the job is in a block.
+    pub fn included(&self, tx: Tx) {
+        self.with(|j| j.txs.push(tx));
     }
 
     fn with(&self, f: impl FnOnce(&mut Job)) {
@@ -285,18 +295,23 @@ pub fn lasted(ms: u64) -> String {
 /// Failed        included in a block, but the program refused it there: it changed nothing
 /// ```
 ///
-/// What a job's transactions are now, "Included in LEZ block 1234" (two or
-/// more: "Included in LEZ blocks 1234 and 1236"); empty when none got in.
-pub fn included_text(txs: &[(String, Option<u64>)]) -> String {
+/// What a job's transactions are now, "Included in LEZ block 1234, fee 0.0268
+/// LGO" (two or more: "Included in LEZ blocks 1234 and 1236, fees 0.0536 LGO");
+/// empty when none got in. The fee is said only when it is known of them all.
+pub fn included_text(txs: &[Tx]) -> String {
     if txs.is_empty() {
         return String::new();
     }
-    let mut blocks: Vec<String> = txs.iter().filter_map(|(_, b)| b.map(|b| b.to_string())).collect();
+    let mut blocks: Vec<String> = txs.iter().filter_map(|t| t.block.map(|b| b.to_string())).collect();
     blocks.dedup();
-    match blocks.as_slice() {
+    let included = match blocks.as_slice() {
         [] => "Included in a LEZ block".to_owned(),
         [one] => format!("Included in LEZ block {one}"),
         [first @ .., last] => format!("Included in LEZ blocks {} and {last}", first.join(", ")),
+    };
+    match txs.iter().map(|t| t.fee).sum::<Option<u128>>() {
+        Some(fee) => format!("{included}, {} {}", if txs.len() == 1 { "fee" } else { "fees" }, paid(fee)),
+        None => included,
     }
 }
 
@@ -338,7 +353,8 @@ fn describe(id: JobId, j: &Job, ahead: usize, now: u64) -> Value {
         "startedAt": at(j.started_ms),
         "finishedAt": at(j.finished_ms),
         "elapsedMs": elapsed,
-        "txs": j.txs.iter().map(|(hash, block)| json!({ "hash": hash, "block": block })).collect::<Vec<_>>(),
+        "txs": j.txs.iter().map(|t| json!({ "hash": t.hash, "block": t.block, "fee": t.fee.map(|f| f.to_string()) }))
+            .collect::<Vec<_>>(),
         "sent": included_text(&j.txs),
         "result": if j.state == State::Done { j.result.clone() } else { Value::Null },
         "error": if j.state == State::Failed { Value::String(j.error.clone()) } else { Value::Null },
@@ -406,6 +422,10 @@ mod tests {
 
     use super::*;
 
+    fn tx(block: Option<u64>, fee: Option<u128>) -> Tx {
+        Tx { hash: "ab12".into(), block, fee }
+    }
+
     fn wait_for(jobs: &Jobs, id: JobId, state: &str) -> Value {
         wait_until(jobs, id, state, |s| s["state"] == state)
     }
@@ -444,28 +464,37 @@ mod tests {
 
     #[test]
     fn the_blocks_a_job_got_into_are_said_in_the_sends_words() {
-        let one = |b: Option<u64>| vec![("aa".to_owned(), b)];
-        assert_eq!(included_text(&[]), "");
-        assert_eq!(included_text(&one(Some(1234))), "Included in LEZ block 1234");
-        assert_eq!(included_text(&one(None)), "Included in a LEZ block");
-        let two = vec![("aa".to_owned(), Some(7)), ("bb".to_owned(), Some(9))];
-        assert_eq!(included_text(&two), "Included in LEZ blocks 7 and 9");
-        let same = vec![("aa".to_owned(), Some(7)), ("bb".to_owned(), Some(7))];
-        assert_eq!(included_text(&same), "Included in LEZ block 7");
-        let three = vec![("a".to_owned(), Some(7)), ("b".to_owned(), Some(8)), ("c".to_owned(), Some(9))];
-        assert_eq!(included_text(&three), "Included in LEZ blocks 7, 8 and 9");
+        let none: [u64; 0] = [];
+        let text = |blocks: &[u64]| included_text(&blocks.iter().map(|b| tx(Some(*b), None)).collect::<Vec<_>>());
+        assert_eq!(text(&none), "");
+        assert_eq!(text(&[1234]), "Included in LEZ block 1234");
+        assert_eq!(included_text(&[tx(None, None)]), "Included in a LEZ block");
+        assert_eq!(text(&[7, 9]), "Included in LEZ blocks 7 and 9");
+        assert_eq!(text(&[7, 7]), "Included in LEZ block 7");
+        assert_eq!(text(&[7, 8, 9]), "Included in LEZ blocks 7, 8 and 9");
+    }
+
+    #[test]
+    fn the_fee_is_said_with_the_block_when_every_transactions_is_known() {
+        let one = tx(Some(1234), Some(26_810_256));
+        assert_eq!(included_text(std::slice::from_ref(&one)), "Included in LEZ block 1234, fee 0.0268 LGO");
+        assert_eq!(included_text(&[tx(None, Some(26_810_256))]), "Included in a LEZ block, fee 0.0268 LGO");
+        let two = [one.clone(), tx(Some(1236), Some(26_810_256))];
+        assert_eq!(included_text(&two), "Included in LEZ blocks 1234 and 1236, fees 0.0536 LGO");
+        // One of them not known: a sum of the others would read as the whole cost.
+        assert_eq!(included_text(&[one, tx(Some(1236), None)]), "Included in LEZ blocks 1234 and 1236");
     }
 
     #[test]
     fn a_job_says_the_transactions_it_got_into_a_block() {
         let jobs = Jobs::new();
         let id = jobs.submit("test", "Sending", |p| {
-            p.included("ab12", Some(1234));
+            p.included(tx(Some(1234), Some(26_810_256)));
             Ok(json!(1))
         });
         let s = wait_for(&jobs, id, "done");
-        assert_eq!(s["sent"], "Included in LEZ block 1234");
-        assert_eq!(s["txs"], json!([{ "hash": "ab12", "block": 1234 }]));
+        assert_eq!(s["sent"], "Included in LEZ block 1234, fee 0.0268 LGO");
+        assert_eq!(s["txs"], json!([{ "hash": "ab12", "block": 1234, "fee": "26810256" }]));
         let none = jobs.submit("test", "Reading", |_| Ok(json!(1)));
         let s = wait_for(&jobs, none, "done");
         assert_eq!(s["sent"], "");

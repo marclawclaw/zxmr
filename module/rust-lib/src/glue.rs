@@ -39,6 +39,7 @@ use crate::{
     headers_store::{self, Source},
     inclusion::{self, wait_until, Wall, Watch, PACE},
     service::{err, now_ms, ok, reply_value, Backends, Service},
+    spending::FeeState,
     wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
     Chain, Evidence, Lez, ReceivedOutput, Result, Wallet,
 };
@@ -372,6 +373,11 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// (an older config): `{ text, ok, hex, address, short, error }`. A pure function: nothing is read. `env_json`
     /// is the context the pages' questions carry and is not read.
     fn address_of(&self, text: String, env_json: String) -> String;
+    /// What sends cost at LEZ's fees now (`spending.rs`), before they are confirmed: `request_json` is
+    /// `{ items: [{ spend, count }] }`, `spend` a name of `spending::Spend` ("claim_header", or a bridge
+    /// instruction's `op`). Answer: `{ fee, amount, text }`: `fee` in base units of LGO, `amount` the same for
+    /// reading, `text` the sentence to show; `fee` and `amount` null when LEZ's fees could not be read.
+    fn spend_estimate(&self, request_json: String) -> String;
 
     /// **The account of each role.** `role_accounts()`: what each of `curator`,
     /// `operator`, `oracle` and `user` acts as, `{ "<role>": { account (hex,
@@ -755,6 +761,12 @@ impl Lez for LezClient {
             "" => crate::native_balance_of(&self.account(id)?),
             b => b.parse().map_err(|e| format!("lez_core: balance {b:?}: {e}")),
         }
+    }
+
+    fn fee_state(&self) -> Result<FeeState> {
+        let r =
+            modules().lez_core.get_fee_state_with_timeout(LEZ_READ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))?;
+        FeeState::parse(&r)
     }
 }
 
@@ -1274,6 +1286,11 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn address_of(&self, text: String, env_json: String) -> String {
         gate!("address_of");
         self.svc.address_of(text, env_json)
+    }
+
+    fn spend_estimate(&self, request_json: String) -> String {
+        gate!("spend_estimate");
+        self.svc.spend_estimate(request_json)
     }
 }
 

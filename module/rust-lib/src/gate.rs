@@ -140,6 +140,7 @@ pub const METHODS: &[(&str, Access)] = &[
     ("use_view", Open),
     ("overview", Open),
     ("address_of", Open),
+    ("spend_estimate", Open),
     // The accounts of the roles.
     ("role_accounts", Open),
     ("account_change", Open),

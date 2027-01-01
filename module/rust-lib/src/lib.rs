@@ -68,6 +68,7 @@ pub mod overview;
 pub mod refusal;
 pub mod roles;
 pub mod service;
+pub mod spending;
 pub mod timefmt;
 pub mod verify;
 pub mod view;
@@ -207,6 +208,10 @@ pub trait Lez {
     /// `get_balance`.
     fn native_balance(&self, id: &str) -> Result<u128> {
         native_balance_of(&self.account(id)?)
+    }
+    /// LEZ's fees now (`lez_core`'s `get_fee_state`).
+    fn fee_state(&self) -> Result<spending::FeeState> {
+        Err("this LEZ client reads no fees".into())
     }
     /// The public accounts the LEZ wallet holds the keys of (`lez_core`'s `list_accounts`), hex,
     /// lower case. Empty while no wallet is open. The accounts a role may act as: nothing else is

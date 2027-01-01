@@ -30,7 +30,7 @@ use serde_json::{json, Value};
 use zxmr_core::{DepositTerms, Instruction};
 use zxmr_program_types::tokens::TokenPrograms;
 
-use crate::jobs::{JobId, Jobs, Progress};
+use crate::jobs::{JobId, Jobs, Progress, Tx};
 use crate::verify::{self, MarketCheck, ProgramCheck};
 use crate::wallet::{self, ReceivedOutput, THIS_MODULE};
 use crate::{
@@ -38,6 +38,7 @@ use crate::{
     deploy::{self, Program},
     forge::{NodeBlock, RelaySetup},
     roles::{self, Role},
+    spending::{self, FeeState},
     view, Chain, Config, Evidence, Kind, Lez, Payment, Result, Wallet, Zxmr,
 };
 use zxmr_core::monero::Hash;
@@ -164,7 +165,11 @@ impl<L: Lez> Lez for Guarded<L> {
         self.free()?;
         self.progress.say("Sending to LEZ: the wallet checks the transaction, then it waits to be included in a block");
         let sent = self.inner.send(accounts, root, signers, message, actor_programs)?;
-        self.progress.included(sent["tx_hash"].as_str().unwrap_or_default(), sent["block_id"].as_u64());
+        self.progress.included(Tx {
+            hash: sent["tx_hash"].as_str().unwrap_or_default().to_owned(),
+            block: sent["block_id"].as_u64(),
+            fee: spending::noted(&sent),
+        });
         Ok(sent)
     }
 
@@ -176,6 +181,11 @@ impl<L: Lez> Lez for Guarded<L> {
     fn native_balance(&self, id: &str) -> Result<u128> {
         self.free()?;
         self.inner.native_balance(id)
+    }
+
+    fn fee_state(&self) -> Result<FeeState> {
+        self.free()?;
+        self.inner.fee_state()
     }
 
     fn own_accounts(&self) -> Result<Vec<String>> {
@@ -214,7 +224,8 @@ impl<L: Lez> Lez for Guarded<L> {
 }
 
 /// What LEZ's answers to a send come to (glue's `landed` asks them): `included(hash)` is whether a block
-/// took the transaction in, `transaction(hash)` its record.
+/// took the transaction in, `transaction(hash)` its record. What it returns is the reply with the block
+/// (`block_id`) and what LEZ charged ([`spending::note`]), when the record says.
 pub fn judge(
     r: &str,
     included: impl FnOnce(&str) -> Result<bool>,
@@ -234,12 +245,20 @@ pub fn judge(
     }
     let tx: Value = serde_json::from_str(&transaction(&hash)?).unwrap_or(Value::Null);
     let block = tx["block_id"].as_u64().or_else(|| tx["block_id"].as_str().and_then(|b| b.parse().ok()));
+    let charged = spending::charged(&tx);
     if tx["receipt"]["success"].as_bool() == Some(false) {
-        let at = block.map_or_else(|| "a LEZ block".to_owned(), |b| format!("LEZ block {b}"));
+        let mut at = block.map_or_else(|| "a LEZ block".to_owned(), |b| format!("LEZ block {b}"));
+        // LEZ charges for it all the same.
+        if let Some(fee) = charged {
+            at += &format!(", fee {}", spending::paid(fee));
+        }
         return Err(format!("Failed: included in {at}, but the program refused it there ({hash}): {}", tx["receipt"]));
     }
     if let (Some(b), Some(o)) = (block, sent.as_object_mut()) {
         o.insert("block_id".to_owned(), b.into());
+    }
+    if let Some(fee) = charged {
+        spending::note(&mut sent, fee);
     }
     Ok(sent)
 }
@@ -1086,6 +1105,13 @@ impl<B: Backends> Service<B> {
         ok(crate::address::answer(&text))
     }
 
+    // -- what a send costs ----------------------------------------------------------
+
+    /// What the sends `request_json` lists cost at LEZ's fees now ([`spending::answer`]).
+    pub fn spend_estimate(&self, request_json: String) -> String {
+        reply_value(spending::answer(&request_json, || self.lez_for(None, &Progress::none()).fee_state()))
+    }
+
     // -- the operator's logic -----------------------------------------------------
 
     pub fn operate_view(&self, request_json: String, env_json: String) -> String {
@@ -1893,6 +1919,12 @@ mod tests {
         let ok = judge(sent, in_block, tx).unwrap();
         assert_eq!(ok["block_id"], 1234);
         assert_eq!(ok["tx_hash"], "ab12");
+        assert_eq!(spending::noted(&ok), None);
+        // What LEZ charged is noted, and is what the job says; the reply's own `fee` is what was offered.
+        let offered = r#"{"success":true,"tx_hash":"ab12","fee":{"max_fee":"90000000"}}"#;
+        let paid =
+            |_: &str| Ok(r#"{"block_id":1234,"receipt":{"success":true,"fee_base":"26810256","tip":"0"}}"#.to_owned());
+        assert_eq!(spending::noted(&judge(offered, in_block, paid).unwrap()), Some(26_810_256));
         // A block id LEZ gives as text is read too.
         let text = |_: &str| Ok(r#"{"block_id":"77","receipt":{"success":true}}"#.to_owned());
         assert_eq!(judge(sent, in_block, text).unwrap()["block_id"], 77);
@@ -1910,6 +1942,13 @@ mod tests {
         let failed = judge(sent, in_block, bad).unwrap_err();
         assert!(
             failed.starts_with("Failed: included in LEZ block 9, but the program refused it there (ab12)"),
+            "{failed}"
+        );
+        // LEZ charges for that one too.
+        let costly = |_: &str| Ok(r#"{"block_id":9,"receipt":{"success":false,"fee_base":"80000000"}}"#.to_owned());
+        let failed = judge(sent, in_block, costly).unwrap_err();
+        assert!(
+            failed.starts_with("Failed: included in LEZ block 9, fee 0.08 LGO, but the program refused it there"),
             "{failed}"
         );
         // LEZ not answering is its own error.
@@ -1978,6 +2017,8 @@ mod tests {
         own: Mutex<Vec<String>>,
         /// What `phi_monero_wallet_backend`'s `automation_status` says; none: no backend.
         automation: Mutex<Option<wallet::Automation>>,
+        /// `lez_core`'s `get_fee_state`, empty when it cannot read them.
+        fees: Mutex<String>,
     }
 
     struct SlowLez(Arc<World>);
@@ -1992,6 +2033,9 @@ mod tests {
         }
         fn native_balance(&self, _: &str) -> Result<u128> {
             Ok(1_000_000)
+        }
+        fn fee_state(&self) -> Result<FeeState> {
+            FeeState::parse(&locked(&self.0.fees))
         }
         fn own_accounts(&self) -> Result<Vec<String>> {
             Ok(locked(&self.0.own).clone())
@@ -2074,6 +2118,7 @@ mod tests {
             configured: Mutex::new(Vec::new()),
             own: Mutex::new([A, B, C, 0x11, 0x77].iter().map(|n| hex::encode([*n; 32])).collect()),
             automation: Mutex::new(None),
+            fees: Mutex::new(String::new()),
         });
         let svc = Service::new(Mock(Arc::clone(&world)));
         let config = json!({
@@ -3076,6 +3121,57 @@ mod tests {
         let c = svc.change_with("curator", "", true).unwrap();
         assert!(c.ok && !c.warnings.is_empty(), "{c:?}");
         assert!(svc.change_with("oracle", "", true).unwrap().refusal.starts_with("It has no account now"));
+    }
+
+    /// What a page asks before it confirms a send: LEZ's fees are read then, and unreadable ones are an answer.
+    #[test]
+    fn a_page_is_told_what_a_send_costs_before_it_is_confirmed() {
+        let (svc, world) = setup();
+        let ask = || {
+            let request = json!({ "items": [{ "spend": "stake", "count": 1 }, { "spend": "prove_deposit" }] });
+            parsed(&svc.spend_estimate(request.to_string()))
+        };
+        let unread = ask();
+        assert_eq!((unread["ok"].clone(), unread["result"]["fee"].clone()), (json!(true), Value::Null), "{unread}");
+        assert_eq!(unread["result"]["text"], "LEZ charges a fee for this. The current price could not be read.");
+        *locked(&world.fees) = r#"{"base_fee_exec":"8","base_fee_stor":"8"}"#.to_owned();
+        assert_eq!(ask()["result"]["text"], "About 0.027 LGO in LEZ fees at the current price.");
+        // A price that was read and then is not: the answer does not keep the old one.
+        *locked(&world.fees) = String::new();
+        assert_eq!(ask()["result"]["fee"], Value::Null);
+        assert_eq!(parsed(&svc.spend_estimate("{}".into()))["ok"], false);
+    }
+
+    /// A LEZ whose sends land, charged what the receipt says.
+    struct Charging;
+    impl Lez for Charging {
+        fn send(&self, _: Vec<String>, _: u64, _: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
+            let record = r#"{"block_id":1234,"receipt":{"success":true,"fee_base":"26810256","tip":"0"}}"#;
+            judge(r#"{"success":true,"tx_hash":"ab12"}"#, |_| Ok(true), |_| Ok(record.to_owned()))
+        }
+        fn account(&self, _: &str) -> Result<Value> {
+            Ok(Value::Null)
+        }
+    }
+
+    #[test]
+    fn a_finished_send_says_what_it_cost() {
+        let (svc, _world) = setup();
+        let started = parsed(&svc.job("submit", "Sending", |_, p| {
+            let lez = Guarded { inner: Charging, refuse: None, busy: Arc::new(|| None), progress: p.clone() };
+            lez.send(vec![], 0, vec![], vec![], vec![])
+        }));
+        let id = started["result"]["job"].as_u64().unwrap();
+        let start = Instant::now();
+        let over = loop {
+            let job = parsed(&svc.job_status(id))["result"].clone();
+            if job["state"] == "done" {
+                break job;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "{job}");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(over["sent"], "Included in LEZ block 1234, fee 0.0268 LGO");
     }
 
     #[test]
