@@ -56,6 +56,7 @@ pub mod answers;
 pub mod curate;
 pub mod deploy;
 pub mod exits;
+pub mod finalize;
 pub mod forge;
 mod fraud;
 pub mod gate;

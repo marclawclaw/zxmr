@@ -378,6 +378,15 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// instruction's `op`). Answer: `{ fee, amount, text }`: `fee` in base units of LGO, `amount` the same for
     /// reading, `text` the sentence to show; `fee` and `amount` null when LEZ's fees could not be read.
     fn spend_estimate(&self, request_json: String) -> String;
+    /// Finalize the relayer account's own headers whose challenge window has run, oldest first and up to 60 at
+    /// once (`finalize.rs`): for a relayer who pushes by hand, as automatic pushing does it itself. A job; its
+    /// result: `{ headers, text }`. Refused while automatic pushing is on or a push runs.
+    fn finalize_headers(&self) -> String;
+    /// What `finalize_headers` would do now: `{ pending, ready, transactions, spend, button, reason, nextAt }`:
+    /// `pending` the account's claims not final yet, `ready` the headers it would finalize, `spend` the items for
+    /// `spend_estimate`, `button` its label, `reason` why there is nothing to finalize yet and `nextAt` when there
+    /// will be (wall clock, milliseconds), or null.
+    fn finalize_ready(&self) -> String;
 
     /// **The account of each role.** `role_accounts()`: what each of `curator`,
     /// `operator`, `oracle` and `user` acts as, `{ "<role>": { account (hex,
@@ -1291,6 +1300,16 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn spend_estimate(&self, request_json: String) -> String {
         gate!("spend_estimate");
         self.svc.spend_estimate(request_json)
+    }
+
+    fn finalize_headers(&self) -> String {
+        gate!("finalize_headers");
+        self.svc.finalize_headers()
+    }
+
+    fn finalize_ready(&self) -> String {
+        gate!("finalize_ready");
+        self.svc.finalize_ready()
     }
 }
 

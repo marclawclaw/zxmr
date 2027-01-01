@@ -126,6 +126,8 @@ pub const METHODS: &[(&str, Access)] = &[
     ("headers_answers", Open),
     ("forge_status", Open),
     ("forge_header", Person),
+    ("finalize_ready", Open),
+    ("finalize_headers", Person),
     // Programs.
     ("deploy_status", Open),
     ("deploy", Person),
@@ -246,6 +248,7 @@ mod tests {
             "oracle_keep_fresh",
             "oracle_stop_keeping",
             "forge_header",
+            "finalize_headers",
             "deploy",
             "initialize",
             "create_token",
@@ -273,7 +276,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(person.len(), 17, "a new Person method is a decision: {person:?}");
+        assert_eq!(person.len(), 18, "a new Person method is a decision: {person:?}");
     }
 
     #[test]

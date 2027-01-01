@@ -1913,6 +1913,38 @@ impl<B: Backends> Service<B> {
         }
     }
 
+    /// Whether the account's headers may be finalized by hand now: not while the attestation module sends as
+    /// the same account.
+    fn may_finalize(&self) -> Result<()> {
+        let push = self.attestation_read("push_status", json!([]))?;
+        if push["autoRelay"]["enabled"].as_bool() == Some(true) {
+            return Err("Automatic pushing is on: your node finalizes your headers itself.".into());
+        }
+        if roles::is_pushing(&push) {
+            return Err("Your node is pushing headers: finalize them once it is done.".into());
+        }
+        Ok(())
+    }
+
+    /// What the relayer's account can finalize now ([`crate::finalize::ready`]).
+    pub fn finalize_ready(&self) -> String {
+        let run = || crate::finalize::ready(&self.lez_for(None, &Progress::none()), &self.b.chain().relay_setup()?);
+        reply_value(run())
+    }
+
+    pub fn finalize_headers(&self) -> String {
+        if self.s.jobs.has("finalize_headers") {
+            return err("your headers are being finalized already: wait for it");
+        }
+        if let Err(e) = self.may_finalize() {
+            return err(e);
+        }
+        self.job("finalize_headers", "Finalizing your headers", move |s, p| {
+            let lez = s.lez_for(None, p);
+            crate::finalize::run(&lez, &s.b.chain().relay_setup()?, &|| s.may_finalize(), &|step| p.stage(step))
+        })
+    }
+
     pub fn forge_header(&self) -> String {
         // As before it was a job: a second click while one is pushed is refused, not queued behind it.
         if self.s.jobs.has("forge_header") {
@@ -3164,6 +3196,30 @@ mod tests {
         *locked(&world.fees) = String::new();
         assert_eq!(ask()["result"]["fee"], Value::Null);
         assert_eq!(parsed(&svc.spend_estimate("{}".into()))["ok"], false);
+    }
+
+    #[test]
+    fn headers_are_not_finalized_by_hand_while_the_attestation_module_sends() {
+        let (svc, world) = setup();
+        let refusal = |push: Value| {
+            locked(&world.att).insert("push_status".into(), push);
+            let r = parsed(&svc.finalize_headers());
+            assert_eq!(r["ok"], false, "{r}");
+            r["error"].as_str().unwrap().to_owned()
+        };
+        let on = json!({ "running": false, "state": "idle", "autoRelay": { "enabled": true } });
+        assert_eq!(refusal(on), "Automatic pushing is on: your node finalizes your headers itself.");
+        let pushing = json!({ "running": true, "state": "running", "autoRelay": { "enabled": false } });
+        assert_eq!(refusal(pushing), "Your node is pushing headers: finalize them once it is done.");
+        // What cannot be read is not taken for neither.
+        locked(&world.att).remove("push_status");
+        assert_eq!(parsed(&svc.finalize_headers())["ok"], false);
+        // Neither: it is a job.
+        locked(&world.att).insert(
+            "push_status".into(),
+            json!({ "running": false, "state": "idle", "autoRelay": { "enabled": false } }),
+        );
+        assert_eq!(parsed(&svc.finalize_headers())["result"]["kind"], "finalize_headers");
     }
 
     /// A LEZ whose sends land, charged what the receipt says.
