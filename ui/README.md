@@ -864,6 +864,10 @@ without a new version is offered as a reinstall, not as an update.
 
 `gh workflow run nightly.yml` publishes one at once.
 
+To get a released Basecamp with the nightly installed and set up for a
+local devnet in one step, run `tools/demo-basecamp.sh --start` after
+`tools/demo-up.sh` (see [docs/demo.md](../docs/demo.md#basecamp-from-the-nightly-set-up-for-the-devnet)).
+
 ## Build, test, screenshots
 
 ```sh
