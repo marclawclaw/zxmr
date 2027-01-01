@@ -214,6 +214,21 @@ private slots:
         }
     }
 
+    // What a confirmation says about fees, and the headers a person finalizes.
+    void the_spending_calls_are_allowed() {
+        const Call fees = read(kZxmr, QStringLiteral("spend_estimate"),
+                               QStringLiteral("[\"{\\\"items\\\":[{\\\"spend\\\":\\\"stake\\\"}]}\"]"));
+        QVERIFY2(fees.error.isEmpty(), qPrintable(fees.error));
+        QCOMPARE(fees.args.size(), 1);
+        QVERIFY(read(kZxmr, QStringLiteral("deploy_plan"), QStringLiteral("[\"/tmp/zxmr.bin\"]")).error.isEmpty());
+        for (const char *name : {"finalize_ready", "finalize_headers"}) {
+            QVERIFY(read(kZxmr, QString::fromLatin1(name), QStringLiteral("[]")).error.isEmpty());
+            // No argument to name another's headers with.
+            QVERIFY(!read(kZxmr, QString::fromLatin1(name), QStringLiteral("[120]")).error.isEmpty());
+            QVERIFY(!read(kAtt, QString::fromLatin1(name), QStringLiteral("[]")).error.isEmpty());
+        }
+    }
+
     // The price feeds' group: their status, what a token or a feed is, creating a feed, posting a
     // price, keeping a feed fresh or not.
     void the_oracles_calls_are_allowed() {

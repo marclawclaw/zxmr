@@ -101,6 +101,8 @@ Page {
                 }
                 ConfirmButton {
                     objectName: "saveTerms"
+                    client: page.client
+                    spend: [{ spend: "set_deposit_terms" }]
                     text: qsTr("Save the terms")
                     confirmText: qsTr("Save")
                     primary: true
@@ -121,6 +123,8 @@ Page {
                         value: page.vault ? (page.vault.accepting_deposits ? qsTr("Yes") : qsTr("No")) : "" }
                 ConfirmButton {
                     objectName: "toggleAccepting"
+                    client: page.client
+                    spend: [{ spend: "set_accepting_deposits" }]
                     text: page.vault && page.vault.accepting_deposits ? qsTr("Close to deposits") : qsTr("Open to deposits")
                     confirmText: qsTr("Confirm")
                     busy: page.busy
@@ -154,6 +158,8 @@ Page {
                 }
                 ConfirmButton {
                     objectName: "sweepVault"
+                    client: page.client
+                    spend: [{ spend: "sweep_liquidated" }]
                     text: page.liquidatedView ? page.liquidatedView.sweep.text : ""
                     busy: page.busy
                     detail: page.liquidatedView ? page.liquidatedView.sweep.detail : ""
@@ -171,6 +177,8 @@ Page {
                                        : qsTr("Leaving stops deposits and handovers, and gives holders %1 to redeem; then you close the vault and take the collateral back.").arg(page.market ? Z.duration(page.market.params.removal_notice) : "")
                 ConfirmButton {
                     objectName: "leaveVault"
+                    client: page.client
+                    spend: [{ spend: "leave" }]
                     text: qsTr("Leave the market")
                     busy: page.busy
                     detail: qsTr("The vault takes no more deposits and stays frozen on today's rules. It must owe nothing within %1 or it can be liquidated.").arg(page.market ? Z.duration(page.market.params.removal_notice) : "")
@@ -201,6 +209,8 @@ Page {
                 }
                 ConfirmButton {
                     objectName: "announceSettlement"
+                    client: page.client
+                    spend: [{ spend: "announce_settlement" }]
                     visible: page.exiting
                     text: page.exitView ? page.exitView.announce.text : qsTr("Announce settlement")
                     confirmText: qsTr("Announce, for good")
@@ -211,6 +221,8 @@ Page {
                 }
                 ConfirmButton {
                     objectName: "settleExit"
+                    client: page.client
+                    spend: [{ spend: "settle_exit" }]
                     visible: page.exiting
                     text: page.exitView ? page.exitView.settle.text : qsTr("Settle the vault")
                     busy: page.busy
@@ -220,6 +232,8 @@ Page {
                 }
                 ConfirmButton {
                     objectName: "closeVault"
+                    client: page.client
+                    spend: [{ spend: "close_vault" }]
                     text: qsTr("Close the vault")
                     busy: page.busy
                     detail: qsTr("All its collateral comes back to your account, its outputs are released and the reserve's key is freed. This cannot be undone.")

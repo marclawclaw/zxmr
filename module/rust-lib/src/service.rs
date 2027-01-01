@@ -30,7 +30,7 @@ use serde_json::{json, Value};
 use zxmr_core::{DepositTerms, Instruction, RequestId};
 use zxmr_program_types::tokens::TokenPrograms;
 
-use crate::jobs::{JobId, Jobs, Progress};
+use crate::jobs::{JobId, Jobs, Progress, Tx};
 use crate::verify::{self, MarketCheck, ProgramCheck};
 use crate::wallet::{self, ReceivedOutput, THIS_MODULE};
 use crate::{
@@ -38,7 +38,9 @@ use crate::{
     deploy::{self, Program},
     forge::{NodeBlock, RelaySetup},
     roles::{self, Role},
-    signer, view, Chain, Config, Evidence, Kind, Lez, Payment, Result, Wallet, Zxmr,
+    signer,
+    spending::{self, Cost, FeeState},
+    view, Chain, Config, Evidence, Kind, Lez, Payment, Result, Wallet, Zxmr,
 };
 use zxmr_core::monero::Hash;
 
@@ -168,7 +170,11 @@ impl<L: Lez> Lez for Guarded<L> {
             accounts.iter().zip(&signers).filter(|(_, signs)| **signs).map(|(a, _)| a.as_str()),
         )?;
         let sent = self.inner.send(accounts, root, signers, message, actor_programs).map_err(signer::explained)?;
-        self.progress.included(sent["tx_hash"].as_str().unwrap_or_default(), sent["block_id"].as_u64());
+        self.progress.included(Tx {
+            hash: sent["tx_hash"].as_str().unwrap_or_default().to_owned(),
+            block: sent["block_id"].as_u64(),
+            cost: spending::cost(&sent),
+        });
         Ok(sent)
     }
 
@@ -180,6 +186,11 @@ impl<L: Lez> Lez for Guarded<L> {
     fn native_balance(&self, id: &str) -> Result<u128> {
         self.free()?;
         self.inner.native_balance(id)
+    }
+
+    fn fee_state(&self) -> Result<FeeState> {
+        self.free()?;
+        self.inner.fee_state()
     }
 
     fn holds_key(&self, id: &str) -> Result<bool> {
@@ -224,7 +235,8 @@ impl<L: Lez> Lez for Guarded<L> {
 }
 
 /// What LEZ's answers to a send come to (glue's `landed` asks them): `included(hash)` is whether a block
-/// took the transaction in, `transaction(hash)` its record.
+/// took the transaction in, `transaction(hash)` its record. What it returns is the reply with the block
+/// (`block_id`) and what LEZ charged ([`spending::note`]), when the record says.
 pub fn judge(
     r: &str,
     included: impl FnOnce(&str) -> Result<bool>,
@@ -244,12 +256,20 @@ pub fn judge(
     }
     let tx: Value = serde_json::from_str(&transaction(&hash)?).unwrap_or(Value::Null);
     let block = tx["block_id"].as_u64().or_else(|| tx["block_id"].as_str().and_then(|b| b.parse().ok()));
+    let charged = spending::charged(&tx);
     if tx["receipt"]["success"].as_bool() == Some(false) {
-        let at = block.map_or_else(|| "a LEZ block".to_owned(), |b| format!("LEZ block {b}"));
+        let mut at = block.map_or_else(|| "a LEZ block".to_owned(), |b| format!("LEZ block {b}"));
+        // LEZ charges for it all the same.
+        if let Some(fee) = charged {
+            at += &format!(", fee {}", Cost { fee, at_most: false }.text());
+        }
         return Err(format!("Failed: included in {at}, but the program refused it there ({hash}): {}", tx["receipt"]));
     }
     if let (Some(b), Some(o)) = (block, sent.as_object_mut()) {
         o.insert("block_id".to_owned(), b.into());
+    }
+    if let Some(fee) = charged {
+        spending::note(&mut sent, fee);
     }
     Ok(sent)
 }
@@ -298,6 +318,8 @@ struct Shared {
     problem: Mutex<Option<String>>,
     /// The feeds the oracle's own posts failed for, by feed (hex), until one succeeds.
     feed_errors: Mutex<BTreeMap<String, Failure>>,
+    /// The posts the oracle made on its own since the module started, by feed (hex).
+    auto_posts: Mutex<BTreeMap<String, AutoPosts>>,
     /// The deposits whose key image the module could not register on its own, until it can or they
     /// no longer wait for one.
     key_image_errors: Mutex<BTreeMap<RequestId, Failure>>,
@@ -322,6 +344,15 @@ struct Failure {
     failures: u32,
     at: u64,
     next: u64,
+}
+
+/// A feed's own posts: how many, when the last was made, and what they cost, while that is known of
+/// each.
+#[derive(Clone, Copy, Debug)]
+struct AutoPosts {
+    count: u64,
+    last: u64,
+    cost: Option<Cost>,
 }
 
 /// The worker's look for deposits whose key image is due: on which program, which ids it need not read again
@@ -469,6 +500,7 @@ impl<B: Backends> Service<B> {
                 path: Mutex::new(None),
                 problem: Mutex::new(None),
                 feed_errors: Mutex::new(BTreeMap::new()),
+                auto_posts: Mutex::new(BTreeMap::new()),
                 key_image_errors: Mutex::new(BTreeMap::new()),
                 key_image_look: Mutex::new(KeyImageLook::default()),
                 check: Mutex::new(None),
@@ -1050,14 +1082,19 @@ impl<B: Backends> Service<B> {
         self.view_reply(&self.config(), status)
     }
 
-    /// Say, on each feed, what its last post failed with, if the module's own post did.
+    /// Say, on each feed, what its last post failed with, if the module's own post did, and what the module
+    /// posted of it on its own.
     fn annotate_feeds(&self, status: &mut crate::oracle::OracleStatus) {
         let errors = locked(&self.s.feed_errors).clone();
+        let posts = locked(&self.s.auto_posts).clone();
         let now = now_ms();
         for f in &mut status.feeds {
             f.error = errors.get(&hex::encode(f.account)).map(|e| {
                 crate::oracle::FeedError::new(e.message.clone(), e.failures, e.at, e.next.saturating_sub(now))
             });
+            f.auto_posted = posts
+                .get(&hex::encode(f.account))
+                .map(|p| crate::oracle::AutoPosted::new(p.count, p.last, p.cost, now));
         }
     }
 
@@ -1143,6 +1180,13 @@ impl<B: Backends> Service<B> {
     /// The id a text names: `{ text, ok, hex, address, short, name, error }` ([`crate::address::answer`]).
     pub fn address_of(&self, text: String, _env_json: String) -> String {
         ok(crate::address::answer(&text))
+    }
+
+    // -- what a send costs ----------------------------------------------------------
+
+    /// What the sends `request_json` lists cost at LEZ's fees now ([`spending::answer`]).
+    pub fn spend_estimate(&self, request_json: String) -> String {
+        reply_value(spending::answer(&request_json, || self.lez_for(None, &Progress::none()).fee_state()))
     }
 
     // -- the operator's logic -----------------------------------------------------
@@ -1532,8 +1576,9 @@ impl<B: Backends> Service<B> {
         *said = line;
     }
 
-    /// Keep what each post of the oracle's own came to: an error stays (and is said on the feed, in
-    /// `oracle_status`) until a post of that feed succeeds, and the feed waits longer each time.
+    /// Keep what each post of the oracle's own came to: one that went through is counted, with its fee; an
+    /// error stays (and is said on the feed, in `oracle_status`) until a post of that feed succeeds, and the
+    /// feed waits longer each time.
     fn record_posts(&self, posted: &[crate::oracle::Posted]) {
         let now = now_ms();
         let mut errors = locked(&self.s.feed_errors);
@@ -1543,6 +1588,9 @@ impl<B: Backends> Service<B> {
                 None => {
                     eprintln!("zxmr_module: oracle posted {} to {key}", q.price);
                     errors.remove(&key);
+                    let mut posts = locked(&self.s.auto_posts);
+                    let p = posts.entry(key).or_insert(AutoPosts { count: 0, last: now, cost: Some(Cost::NOTHING) });
+                    *p = AutoPosts { count: p.count + 1, last: now, cost: p.cost.zip(q.cost).map(|(a, b)| a.and(b)) };
                 }
                 Some(e) => {
                     let failures = errors.get(&key).map_or(1, |f| f.failures.saturating_add(1));
@@ -1810,6 +1858,10 @@ impl<B: Backends> Service<B> {
         Ok(summary)
     }
 
+    pub fn deploy_plan(&self, path: String) -> String {
+        reply_value(deploy::plan(&path))
+    }
+
     pub fn deploy(&self, program: String, path: String) -> String {
         reply_value(self.start_deploy(&program, &path))
     }
@@ -2025,6 +2077,38 @@ impl<B: Backends> Service<B> {
         }
     }
 
+    /// Whether the account's headers may be finalized by hand now: not while the attestation module sends as
+    /// the same account.
+    fn may_finalize(&self) -> Result<()> {
+        let push = self.attestation_read("push_status", json!([]))?;
+        if push["autoRelay"]["enabled"].as_bool() == Some(true) {
+            return Err("Automatic pushing is on: your node finalizes your headers itself.".into());
+        }
+        if roles::is_pushing(&push) {
+            return Err("Your node is pushing headers: finalize them once it is done.".into());
+        }
+        Ok(())
+    }
+
+    /// What the relayer's account can finalize now ([`crate::finalize::ready`]).
+    pub fn finalize_ready(&self) -> String {
+        let run = || crate::finalize::ready(&self.lez_for(None, &Progress::none()), &self.b.chain().relay_setup()?);
+        reply_value(run())
+    }
+
+    pub fn finalize_headers(&self) -> String {
+        if self.s.jobs.has("finalize_headers") {
+            return err("your headers are being finalized already: wait for it");
+        }
+        if let Err(e) = self.may_finalize() {
+            return err(e);
+        }
+        self.job("finalize_headers", "Finalizing your headers", move |s, p| {
+            let lez = s.lez_for(None, p);
+            crate::finalize::run(&lez, &s.b.chain().relay_setup()?, &|| s.may_finalize(), &|step| p.stage(step))
+        })
+    }
+
     pub fn forge_header(&self) -> String {
         // As before it was a job: a second click while one is pushed is refused, not queued behind it.
         if self.s.jobs.has("forge_header") {
@@ -2055,6 +2139,13 @@ mod tests {
         let ok = judge(sent, in_block, tx).unwrap();
         assert_eq!(ok["block_id"], 1234);
         assert_eq!(ok["tx_hash"], "ab12");
+        assert_eq!(spending::cost(&ok), None);
+        // What LEZ charged is what the job says; without its receipt, the most the reply's own `fee` offered.
+        let offered = r#"{"success":true,"tx_hash":"ab12","fee":{"max_fee":"90000000"}}"#;
+        let paid = r#"{"block_id":1234,"receipt":{"success":true,"fee_base":"26810256","tip":"0"}}"#;
+        let cost = |record: &str| spending::cost(&judge(offered, in_block, |_| Ok(record.to_owned())).unwrap());
+        assert_eq!(cost(paid), Some(Cost { fee: 26_810_256, at_most: false }));
+        assert_eq!(cost(""), Some(Cost { fee: 90_000_000, at_most: true }));
         // A block id LEZ gives as text is read too.
         let text = |_: &str| Ok(r#"{"block_id":"77","receipt":{"success":true}}"#.to_owned());
         assert_eq!(judge(sent, in_block, text).unwrap()["block_id"], 77);
@@ -2072,6 +2163,13 @@ mod tests {
         let failed = judge(sent, in_block, bad).unwrap_err();
         assert!(
             failed.starts_with("Failed: included in LEZ block 9, but the program refused it there (ab12)"),
+            "{failed}"
+        );
+        // LEZ charges for that one too.
+        let costly = |_: &str| Ok(r#"{"block_id":9,"receipt":{"success":false,"fee_base":"80000000"}}"#.to_owned());
+        let failed = judge(sent, in_block, costly).unwrap_err();
+        assert!(
+            failed.starts_with("Failed: included in LEZ block 9, fee 0.08 LGO, but the program refused it there"),
             "{failed}"
         );
         // LEZ not answering is its own error.
@@ -2148,6 +2246,8 @@ mod tests {
         refusal: Mutex<String>,
         /// What `phi_monero_wallet_backend`'s `automation_status` says; none: no backend.
         automation: Mutex<Option<wallet::Automation>>,
+        /// `lez_core`'s `get_fee_state`, empty when it cannot read them.
+        fees: Mutex<String>,
     }
 
     struct SlowLez(Arc<World>);
@@ -2166,6 +2266,9 @@ mod tests {
         }
         fn native_balance(&self, _: &str) -> Result<u128> {
             Ok(1_000_000)
+        }
+        fn fee_state(&self) -> Result<FeeState> {
+            FeeState::parse(&locked(&self.0.fees))
         }
         fn own_accounts(&self) -> Result<Vec<String>> {
             Ok(locked(&self.0.own).clone())
@@ -2252,6 +2355,7 @@ mod tests {
             signed: Mutex::new(Vec::new()),
             refusal: Mutex::new("mock: nothing is sent".to_owned()),
             automation: Mutex::new(None),
+            fees: Mutex::new(String::new()),
         });
         let svc = Service::new(Mock(Arc::clone(&world)));
         let config = json!({
@@ -3368,18 +3472,84 @@ mod tests {
         assert!(svc.change_with("oracle", "", true).unwrap().refusal.starts_with("It has no account now"));
     }
 
+    /// What a page asks before it confirms a send: LEZ's fees are read then, and unreadable ones are an answer.
     #[test]
-    fn a_feed_the_oracle_cannot_post_says_so_and_waits_longer_each_time() {
+    fn a_page_is_told_what_a_send_costs_before_it_is_confirmed() {
+        let (svc, world) = setup();
+        let ask = || {
+            let request = json!({ "items": [{ "spend": "stake", "count": 1 }, { "spend": "prove_deposit" }] });
+            parsed(&svc.spend_estimate(request.to_string()))
+        };
+        let unread = ask();
+        assert_eq!((unread["ok"].clone(), unread["result"]["fee"].clone()), (json!(true), Value::Null), "{unread}");
+        assert_eq!(unread["result"]["text"], "LEZ charges a fee for this. The current price could not be read.");
+        *locked(&world.fees) = r#"{"base_fee_exec":"8","base_fee_stor":"8"}"#.to_owned();
+        assert_eq!(ask()["result"]["text"], "About 0.027 LGO in LEZ fees at the current price.");
+        // A price that was read and then is not: the answer does not keep the old one.
+        *locked(&world.fees) = String::new();
+        assert_eq!(ask()["result"]["fee"], Value::Null);
+        assert_eq!(parsed(&svc.spend_estimate("{}".into()))["ok"], false);
+    }
+
+    #[test]
+    fn headers_are_not_finalized_by_hand_while_the_attestation_module_sends() {
+        let (svc, world) = setup();
+        let refusal = |push: Value| {
+            locked(&world.att).insert("push_status".into(), push);
+            let r = parsed(&svc.finalize_headers());
+            assert_eq!(r["ok"], false, "{r}");
+            r["error"].as_str().unwrap().to_owned()
+        };
+        let on = json!({ "running": false, "state": "idle", "autoRelay": { "enabled": true } });
+        assert_eq!(refusal(on), "Automatic pushing is on: your node finalizes your headers itself.");
+        let pushing = json!({ "running": true, "state": "running", "autoRelay": { "enabled": false } });
+        assert_eq!(refusal(pushing), "Your node is pushing headers: finalize them once it is done.");
+        // What cannot be read is not taken for neither.
+        locked(&world.att).remove("push_status");
+        assert_eq!(parsed(&svc.finalize_headers())["ok"], false);
+        // Neither: it is a job.
+        locked(&world.att).insert(
+            "push_status".into(),
+            json!({ "running": false, "state": "idle", "autoRelay": { "enabled": false } }),
+        );
+        assert_eq!(parsed(&svc.finalize_headers())["result"]["kind"], "finalize_headers");
+    }
+
+    /// A LEZ whose sends land, charged what the receipt says.
+    struct Charging;
+    impl Lez for Charging {
+        fn send(&self, _: Vec<String>, _: u64, _: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
+            let record = r#"{"block_id":1234,"receipt":{"success":true,"fee_base":"26810256","tip":"0"}}"#;
+            judge(r#"{"success":true,"tx_hash":"ab12"}"#, |_| Ok(true), |_| Ok(record.to_owned()))
+        }
+        fn account(&self, _: &str) -> Result<Value> {
+            Ok(Value::Null)
+        }
+    }
+
+    #[test]
+    fn a_finished_send_says_what_it_cost() {
         let (svc, _world) = setup();
-        let feed = [0x77u8; 32];
-        let failed = |e: &str| vec![crate::oracle::Posted { feed, price: 5, error: Some(e.to_owned()) }];
-        svc.record_posts(&failed("no gas"));
-        svc.record_posts(&failed("no gas again"));
-        let held = locked(&svc.s.feed_errors).get(&hex::encode(feed)).cloned().unwrap();
-        assert_eq!((held.failures, held.message.as_str()), (2, "no gas again"));
-        assert!(held.next >= held.at + 60_000, "the second wait is a minute");
-        // Says so on the feed.
-        let mut status = crate::oracle::OracleStatus {
+        let started = parsed(&svc.job("submit", "Sending", |_, p| {
+            let lez = Guarded { inner: Charging, refuse: None, busy: Arc::new(|| None), progress: p.clone() };
+            lez.send(vec![], 0, vec![], vec![], vec![])
+        }));
+        let id = started["result"]["job"].as_u64().unwrap();
+        let start = Instant::now();
+        let over = loop {
+            let job = parsed(&svc.job_status(id))["result"].clone();
+            if job["state"] == "done" {
+                break job;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "{job}");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(over["sent"], "Included in LEZ block 1234, fee 0.0268 LGO");
+    }
+
+    /// `oracle_status` of one feed the module keeps fresh, as LEZ gives it.
+    fn status_of(feed: [u8; 32]) -> crate::oracle::OracleStatus {
+        crate::oracle::OracleStatus {
             program: None,
             account: [0; 32],
             now: 0,
@@ -3407,8 +3577,23 @@ mod tests {
                 keep_fresh: true,
                 refresh_after_ms: 0,
                 error: None,
+                auto_posted: None,
             }],
-        };
+        }
+    }
+
+    #[test]
+    fn a_feed_the_oracle_cannot_post_says_so_and_waits_longer_each_time() {
+        let (svc, _world) = setup();
+        let feed = [0x77u8; 32];
+        let failed = |e: &str| vec![crate::oracle::Posted { feed, price: 5, cost: None, error: Some(e.to_owned()) }];
+        svc.record_posts(&failed("no gas"));
+        svc.record_posts(&failed("no gas again"));
+        let held = locked(&svc.s.feed_errors).get(&hex::encode(feed)).cloned().unwrap();
+        assert_eq!((held.failures, held.message.as_str()), (2, "no gas again"));
+        assert!(held.next >= held.at + 60_000, "the second wait is a minute");
+        // Says so on the feed.
+        let mut status = status_of(feed);
         svc.annotate_feeds(&mut status);
         let e = status.feeds[0].error.clone().unwrap();
         assert_eq!((e.message.as_str(), e.failures), ("no gas again", 2));
@@ -3419,10 +3604,42 @@ mod tests {
             e.text
         );
         // A post that goes through ends it.
-        svc.record_posts(&[crate::oracle::Posted { feed, price: 5, error: None }]);
+        svc.record_posts(&[crate::oracle::Posted { feed, price: 5, cost: None, error: None }]);
         svc.annotate_feeds(&mut status);
         assert!(status.feeds[0].error.is_none());
     }
+
+    #[test]
+    fn the_posts_the_oracle_made_on_its_own_are_counted_with_their_fees() {
+        let (svc, _world) = setup();
+        let feed = [0x77u8; 32];
+        let post = |fee: Option<u128>, error: Option<&str>| {
+            let cost = fee.map(|fee| Cost { fee, at_most: false });
+            svc.record_posts(&[crate::oracle::Posted { feed, price: 5, cost, error: error.map(str::to_owned) }]);
+            let mut status = status_of(feed);
+            svc.annotate_feeds(&mut status);
+            status.feeds.remove(0).auto_posted
+        };
+        // A post that failed is none.
+        assert_eq!(post(None, Some("no gas")), None);
+        let one = post(Some(500_000), None).unwrap();
+        assert_eq!(one.text, "Posted once since your node started, 0 s ago. Fees: 0.0005 LGO.");
+        let two = post(Some(700_000), None).unwrap();
+        assert_eq!(two.count, 2);
+        assert_eq!(two.text, "Posted 2 times since your node started, last 0 s ago. Fees: 0.0012 LGO.");
+        // LEZ did not say what one cost: the others' sum is not the cost.
+        let three = post(None, None).unwrap();
+        assert_eq!(three.text, "Posted 3 times since your node started, last 0 s ago.");
+        // Another feed has its own count.
+        let mut other = status_of([0x78; 32]);
+        svc.annotate_feeds(&mut other);
+        assert_eq!(other.feeds[0].auto_posted, None);
+        // Without LEZ's receipts it is the most they may have cost.
+        let cost = Some(Cost { fee: 21_000_000, at_most: true });
+        let text = crate::oracle::AutoPosted::new(14, 1_000, cost, 1_000 + 12 * 60_000).text;
+        assert_eq!(text, "Posted 14 times since your node started, last 12 min ago. Fees: at most 0.021 LGO.");
+    }
+
     /// A key image the node could not register is said in `wallet_automation`, tried again within a
     /// minute however often it failed, and forgotten once it is registered or the node has no access.
     #[test]

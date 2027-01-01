@@ -270,6 +270,8 @@ Page {
                 ConfirmButton {
                     objectName: "burnButton"
                     primary: true
+                    client: page.client
+                    spend: [{ spend: "request_redemption" }]
                     text: qsTr("Burn %1 %2").arg(page.amountPico !== "" ? Z.xmr(page.amountPico, 12) : "").arg(page.symbol)
                     confirmText: qsTr("Burn and redeem")
                     detail: page.vault ? qsTr("This burns %1 %2 for good. %3 is then asked to pay %1 XMR to %4 within %5; if it doesn't, you can take its collateral instead.")
@@ -342,6 +344,8 @@ Page {
                     }
                     ConfirmButton {
                         objectName: "redeemLiquidated" + liq.item.vault
+                        client: page.client
+                        spend: [{ spend: "redeem_liquidated" }]
                         text: liq.item.redeem.text
                         confirmText: qsTr("Burn and redeem")
                         busy: liq.sending
@@ -408,6 +412,8 @@ Page {
                     }
                     ConfirmButton {
                         objectName: "settleVault" + stl.item.vault
+                        client: page.client
+                        spend: [{ spend: "settle_exit" }]
                         text: stl.item.settle.text
                         confirmText: qsTr("Settle the vault")
                         busy: stl.sending
@@ -484,12 +490,16 @@ Page {
                             tone: "bad"
                         }
                     }
-                    ActionButton {
+                    ConfirmButton {
                         objectName: "takeCollateral" + red.modelData.id
                         visible: red.overdue
                         text: qsTr("Take the collateral instead (plus a %1 penalty)").arg(red.m ? Z.bps(red.m.params.penalty_bps) : "")
+                        client: page.client
+                        confirmText: qsTr("Take the collateral")
+                        detail: qsTr("You are paid from the operator's collateral instead of in XMR, and the redemption ends there. Your node asks LEZ for it, signed by %1.").arg(page.client.nameOf(page.client.userAccount))
+                        spend: [{ spend: "claim_redemption_default" }]
                         reason: page.busy ? qsTr("Waiting for LEZ…") : ""
-                        onClicked: {
+                        onConfirmed: {
                             page.busy = true
                             page.client.submit("claim_redemption_default", { op: "claim_redemption_default", redemption: Z.num(red.modelData.id) }, [],
                                                function (err) { page.busy = false; if (err) page.sendError = err })

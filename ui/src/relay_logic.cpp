@@ -229,6 +229,22 @@ QList<Method> forgeCalls()
     };
 }
 
+// What a transaction costs and the headers the person finalizes (zxmr_module's spending.rs, finalize.rs,
+// deploy.rs). `spend_estimate(request)`: the LEZ fees of `{ items: [{ spend, count }] }` at the current
+// price, read when a confirmation is asked. `deploy_plan(path)`: how many transactions a program's file
+// takes. `finalize_ready()`: the headers of yours whose window has passed. Reads, all three.
+// `finalize_headers()` finalizes them: a person's click, after a confirmation.
+QList<Method> spendCalls()
+{
+    using A = Arg;
+    return {
+        {kZxmr, QStringLiteral("spend_estimate"), {A::Text}},
+        {kZxmr, QStringLiteral("deploy_plan"), {A::Text}},
+        {kZxmr, QStringLiteral("finalize_ready"), {}},
+        {kZxmr, QStringLiteral("finalize_headers"), {}},
+    };
+}
+
 // A feed (an account) is 64 hexadecimal digits.
 bool isAccount(const QString &s)
 {
@@ -282,6 +298,7 @@ const QList<Method> &allowed()
         l += roleCalls();
         l += headersCalls();
         l += forgeCalls();
+        l += spendCalls();
         l += deployCalls();
         return l;
     }();

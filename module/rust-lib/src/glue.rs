@@ -39,6 +39,7 @@ use crate::{
     headers_store::{self, Source},
     inclusion::{self, wait_until, Wall, Watch, PACE},
     service::{err, now_ms, ok, reply_value, Backends, Service},
+    spending::FeeState,
     wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
     Chain, Evidence, Lez, ReceivedOutput, Result, Wallet,
 };
@@ -313,6 +314,9 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// Returns `{ program, header, segments }`: the accounts are made before it
     /// answers (local to the wallet), the upload is the background's.
     fn deploy(&self, program: String, path: String) -> String;
+    /// What `deploy` of the binary at `path` sends, to say before it is confirmed: `{ segments, transactions,
+    /// text }`. Sends nothing; for the app only, as it reads the file it is given.
+    fn deploy_plan(&self, path: String) -> String;
     /// Start the configured bridge, once: the configured account becomes its
     /// admin. `token` and `ata` (hex) name the token programs it calls; empty
     /// takes the ones this module deployed. Refused until the program passes
@@ -377,6 +381,20 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// (an older config): `{ text, ok, hex, address, short, error }`. A pure function: nothing is read. `env_json`
     /// is the context the pages' questions carry and is not read.
     fn address_of(&self, text: String, env_json: String) -> String;
+    /// What sends cost at LEZ's fees now (`spending.rs`), before they are confirmed: `request_json` is
+    /// `{ items: [{ spend, count }] }`, `spend` a name of `spending::Spend` ("claim_header", or a bridge
+    /// instruction's `op`). Answer: `{ fee, amount, text }`: `fee` in base units of LGO, `amount` the same for
+    /// reading, `text` the sentence to show; `fee` and `amount` null when LEZ's fees could not be read.
+    fn spend_estimate(&self, request_json: String) -> String;
+    /// Finalize the relayer account's own headers whose challenge window has run, oldest first and up to 60 at
+    /// once (`finalize.rs`): for a relayer who pushes by hand, as automatic pushing does it itself. A job; its
+    /// result: `{ headers, text }`. Refused while automatic pushing is on or a push runs.
+    fn finalize_headers(&self) -> String;
+    /// What `finalize_headers` would do now: `{ pending, ready, transactions, spend, button, reason, nextAt }`:
+    /// `pending` the account's claims not final yet, `ready` the headers it would finalize, `spend` the items for
+    /// `spend_estimate`, `button` its label, `reason` why there is nothing to finalize yet and `nextAt` when there
+    /// will be (wall clock, milliseconds), or null.
+    fn finalize_ready(&self) -> String;
 
     /// **The account of each role.** `role_accounts()`: what each of `curator`,
     /// `operator`, `oracle` and `user` acts as, `{ "<role>": { account (hex,
@@ -774,6 +792,12 @@ impl Lez for LezClient {
             b => b.parse().map_err(|e| format!("lez_core: balance {b:?}: {e}")),
         }
     }
+
+    fn fee_state(&self) -> Result<FeeState> {
+        let r =
+            modules().lez_core.get_fee_state_with_timeout(LEZ_READ_TIMEOUT).map_err(|e| format!("lez_core: {e}"))?;
+        FeeState::parse(&r)
+    }
 }
 
 /// The accounts of a send that sign it.
@@ -1151,6 +1175,11 @@ impl ZxmrModule for ZxmrModuleImpl {
         self.svc.deploy(program, path)
     }
 
+    fn deploy_plan(&self, path: String) -> String {
+        gate!("deploy_plan");
+        self.svc.deploy_plan(path)
+    }
+
     fn initialize(&self, token: String, ata: String) -> String {
         gate!("initialize");
         self.svc.initialize(token, ata)
@@ -1302,6 +1331,21 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn address_of(&self, text: String, env_json: String) -> String {
         gate!("address_of");
         self.svc.address_of(text, env_json)
+    }
+
+    fn spend_estimate(&self, request_json: String) -> String {
+        gate!("spend_estimate");
+        self.svc.spend_estimate(request_json)
+    }
+
+    fn finalize_headers(&self) -> String {
+        gate!("finalize_headers");
+        self.svc.finalize_headers()
+    }
+
+    fn finalize_ready(&self) -> String {
+        gate!("finalize_ready");
+        self.svc.finalize_ready()
     }
 }
 
