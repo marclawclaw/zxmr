@@ -5397,17 +5397,17 @@
         "nix-bundle-lgx": "nix-bundle-lgx_2"
       },
       "locked": {
-        "lastModified": 1798623147,
-        "narHash": "sha256-Ckide17HkpNFOzzhuoQFThpond0wzldg5YPpPoqxZRE=",
+        "lastModified": 1798798182,
+        "narHash": "sha256-OxcGdMb1hCqFdRouzrpMCyZsqJF0i3CgHnK0a1mYpMU=",
         "owner": "marclawclaw",
         "repo": "logos-execution-zone-wallet-ui",
-        "rev": "b2d7b18afbea4978e3d5ee940303a1203b626686",
+        "rev": "f8d3f424b94d789f6154a82f3d1936ea84beaa76",
         "type": "github"
       },
       "original": {
         "owner": "marclawclaw",
         "repo": "logos-execution-zone-wallet-ui",
-        "rev": "b2d7b18afbea4978e3d5ee940303a1203b626686",
+        "rev": "f8d3f424b94d789f6154a82f3d1936ea84beaa76",
         "type": "github"
       }
     },

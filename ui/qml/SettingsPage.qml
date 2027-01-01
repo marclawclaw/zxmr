@@ -316,7 +316,7 @@ Page {
                 label: qsTr("Bridge program")
                 help: qsTr("Its address on LEZ (base58, as the LEZ App shows it; 64 hexadecimal digits are accepted too). Ask whoever runs the bridge; empty until one is deployed.")
                 error: !page.programUnchanged && programAnswer.answered && !programAnswer.ok ? programAnswer.error : ""
-                LogosTextField { id: programId; objectName: "programIdField"; placeholderText: "EwornqWAmn…" }
+                LogosTextField { id: programId; objectName: "programIdField"; placeholderText: qsTr("The bridge's address on LEZ") }
             }
             LogosFormField {
                 label: qsTr("Attestation your node relays for")

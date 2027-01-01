@@ -1767,8 +1767,8 @@ Item {
             const other = barShown(view, "operator")
             bar.selectButton.clicked()
             tryVerify(() => bar.dialog.opened, 2000)
-            tryVerify(() => !other.selectButton.possible, 2000)
-            compare(other.selectButton.reason, "An account is being chosen.")
+            // A re-read can grey it first, with its own reason.
+            tryVerify(() => !other.selectButton.possible && other.selectButton.reason === "An account is being chosen.", 2000)
             inOverlay("selectClose").clicked()
             tryVerify(() => other.selectButton.possible, 2000)
         }
@@ -2087,6 +2087,15 @@ Item {
             tryVerify(() => calls.some(c => c.m === "configure"), 2000)
             compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).network, "stagenet")
             compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).account, "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")
+        }
+
+        // Before setup the Bridge program field is empty and looks it: its hint is words, never an address.
+        function test_settings_the_empty_bridge_program_looks_empty() {
+            const f = top.loadFixture()
+            f.calls.get_config = { network: "regtest", programId: "", stateAccount: "", account: "" }
+            const field = findChild(loaded(f, 1280), "programIdField")
+            compare(field.text, "")
+            compare(field.placeholderText, "The bridge's address on LEZ")
         }
 
         // Settings: the attestation this node relays for, shown as a LEZ address (base58) and taken as an address
@@ -2603,6 +2612,50 @@ Item {
             const notice = findChild(view, "errorNotice")
             tryVerify(() => notice.visible, 2000)
             compare(notice.message, "Could not read the attestation's settings: monero_attestation_module did not answer")
+        }
+
+        // A bridge that was set and is taken out again is as one never set: what was read of it is gone, and no
+        // read that needs the program is sent, by the pages that were open or by the balances' own clock.
+        function test_a_bridge_taken_out_is_read_no_more() {
+            const f = top.loadFixture()
+            top.asAll(f, f.personas.operate)
+            f.autoReadMs = 100
+            const view = loaded(f)
+            const calls = []
+            view.client.calling.connect(m => calls.push(m))
+            view.show("overview")
+            tryVerify(() => calls.includes("overview") && calls.includes("token") && calls.includes("collateral"), 5000)
+            // Counted from the moment the settings are read without a program.
+            view.client.configuredChanged.connect(() => calls.length = 0)
+            view.client.fixture.calls.get_config.programId = ""
+            tryVerify(() => { view.client.refresh(); return !view.client.configured }, 5000)
+            // Long enough for the balances' clock to come round.
+            wait(400)
+            verify(!view.client.loading)
+            verify(calls.includes("role_accounts"))
+            const needProgram = ["state", "records", "token", "collateral", "oracle_status", "overview", "use_view", "operate_view", "curate_view"]
+            compare(calls.filter(m => needProgram.includes(m)), [])
+            compare(view.client.markets.length, 0)
+            verify(!findChild(view, "errorNotice").visible)
+            verify(!findChild(view, "readingLine").visible)
+        }
+
+        // Settings saved while the bridge is being read: what was saved is read once that read ends.
+        function test_settings_saved_during_a_read_are_read_after_it() {
+            const view = loaded(top.loadFixture())
+            const c = view.client
+            let saved = false
+            c.calling.connect(m => {
+                if (m !== "state" || saved) return
+                saved = true
+                c.fixture.calls.get_config.programId = ""
+                c.configure({ network: "regtest", programId: "" }, "", () => {})
+            })
+            c.refresh()
+            tryVerify(() => saved && !c.loading, 5000)
+            tryVerify(() => !c.configured, 2000)
+            compare(c.markets.length, 0)
+            verify(!findChild(view, "errorNotice").visible)
         }
 
         // No attestation configured: a plain empty state, never the spinner,

@@ -39,7 +39,7 @@ Page {
         id: query
         client: page.client
         followsClock: true
-        request: page.opened && !page.pricesToCome ? { method: "overview", args: [] } : null
+        request: page.opened && page.client.configured && !page.pricesToCome ? { method: "overview", args: [] } : null
     }
 
     LogosStateView {
