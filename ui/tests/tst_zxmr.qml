@@ -1193,7 +1193,7 @@ Item {
                 { text: "Reading the bridge program on LEZ…", state: "reading" },
                 { text: "Reading markets (3 of 7)…", state: "reading" },
                 { text: "LEZ wallet syncing: block 19820 of 19827", state: "reading" },
-                { text: "Waiting for LEZ to answer (12 s)", state: "reading" }
+                { text: "Waiting for the zXMR module to answer (12 s)", state: "reading" }
             ]
             for (const st of states) {
                 view.client.backend.readingJson = JSON.stringify(st)
@@ -1203,7 +1203,7 @@ Item {
                 verify(!findChild(view, "readingLine").visible)
             }
             // A failure is the banner's to say: the block shows only what is being read.
-            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "LEZ did not answer: the bridge program on LEZ was not read (waited 60 s)" })
+            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "Could not read the bridge program on LEZ: the zXMR module did not answer in 60 s (it may be waiting on LEZ). Trying again." })
             verify(!line.visible)
             view.client.backend.readingJson = JSON.stringify({ state: "idle", text: "" })
             verify(!line.visible)
@@ -1220,9 +1220,9 @@ Item {
             view.client.backend.readingJson = JSON.stringify({ state: "reading", text: "Reading your account…" })
             verify(!line.visible)
             compare(view.client.readingText, "Reading your account…")
-            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "LEZ did not answer: your account was not read (waited 60 s)" })
+            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: "Could not read your account: the LEZ wallet did not answer in 60 s (it may be syncing). Trying again." })
             verify(line.visible)
-            compare(line.text, "LEZ did not answer: your account was not read (waited 60 s)")
+            compare(line.text, "Could not read your account: the LEZ wallet did not answer in 60 s (it may be syncing). Trying again.")
             compare(line.color.toString(), Theme.palette.error.toString())
             // With the red banner up, it does not say the same twice.
             view.client.error = "zxmr_module.state did not answer (timeout)"
@@ -1230,6 +1230,70 @@ Item {
             view.client.error = ""
             view.client.backend.readingJson = JSON.stringify({ state: "idle", text: "" })
             verify(!line.visible)
+        }
+
+        // The attestation module did not answer: when the backend says to read again, all is.
+        function test_what_got_no_answer_is_read_again() {
+            const f = top.loadFixture()
+            const good = f.modules.monero_attestation_module.get_config
+            f.modules.monero_attestation_module.get_config = { error: "monero_attestation_module.get_config did not answer (timeout)" }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            verify(view.client.attestationConfigError !== "")
+            view.client.fixture.modules.monero_attestation_module.get_config = good
+            view.client.backend.readAgain(["monero_attestation_module.get_config"])
+            tryVerify(() => view.client.attestationConfigError === "" && view.client.attestation !== null, 5000)
+        }
+
+        // A balance that got no answer is read again as the periodic read does: what was read before stays.
+        function test_a_balance_that_got_no_answer_is_read_again_quietly() {
+            const f = fraudFixture()
+            const account = f.modules.monero_attestation_module.get_config.account
+            f.autoReadMs = 600000
+            const view = stakesView(f)
+            const field = findChild(view, "bondBalanceField")
+            compare(field.value, "20 LGO")
+            const reads = []
+            view.client.calling.connect(m => reads.push(m))
+            const answers = view.client.fixture.modules.lez_core.get_balance.answers
+            answers[account] = { error: "lez_core.get_balance did not answer (timeout)" }
+            view.client.backend.readAgain(["lez_core.get_balance"])
+            tryVerify(() => reads.includes("lez_core.get_balance") && !view.client.balancesReading && !view.client.loading, 5000)
+            compare(field.value, "20 LGO")
+            answers[account] = "7000000000"
+            view.client.backend.readAgain(["lez_core.get_balance"])
+            tryVerify(() => field.value === "7 LGO", 3000)
+            view.destroy()
+        }
+
+        // What a refresh does not read is read again by the page that asked for it, and only if it failed.
+        function test_a_pages_own_read_that_got_no_answer_is_read_again() {
+            const f = top.loadFixture()
+            const good = f.calls.deploy_status
+            f.calls.deploy_status = { error: "zxmr_module.deploy_status did not answer (timeout)" }
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            view.show("deploy")
+            const page = findChild(view, "deployPage")
+            tryVerify(() => page.statusError !== "", 5000)
+            view.client.fixture.calls.deploy_status = good
+            view.client.backend.readAgain(["zxmr_module.deploy_status"])
+            tryVerify(() => page.statusError === "" && page.status !== null, 5000)
+        }
+
+        // What was not read is said for as long as it is asked again, also while other reads come and go.
+        function test_an_unanswered_read_stays_said_while_others_are_read() {
+            const f = top.loadFixture()
+            const view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
+            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
+            const line = findChild(view, "readingLine")
+            const said = "Could not read the attestation's settings: the attestation module did not answer in 14 s (it may be waiting on LEZ). Trying again."
+            view.client.backend.readingJson = JSON.stringify({ state: "failed", text: said, unanswered: said })
+            verify(line.visible)
+            view.client.backend.readingJson = JSON.stringify({ state: "reading", text: "Reading your account…", unanswered: said })
+            verify(line.visible)
+            compare(line.text, said)
+            compare(line.color.toString(), Theme.palette.error.toString())
         }
 
         function test_a_real_error_is_still_an_error() {
@@ -1435,11 +1499,11 @@ Item {
             view.client.backend.accountSelectJson = offered("curator")
             tryVerify(() => bar.dialog.list.count === 2, 2000)
             // By the name the wallet gave it, else the LEZ App's default, and the address shortened as the LEZ App does.
-            compare(bar.dialog.list.itemAt(0).text, "Account 3eHk  ·  3eHkM3…11jV")
-            compare(bar.dialog.list.itemAt(1).text, "Curator  ·  BDrX4t…HKUz")
+            compare(bar.dialog.list.itemAt(0).button.text, "Account 3eHk  ·  3eHkM3…11jV")
+            compare(bar.dialog.list.itemAt(1).button.text, "Curator  ·  BDrX4t…HKUz")
             // Nothing is preselected: no change has been asked or made.
             verify(!calls.some(c => c.m === "account_change" || c.m === "choose_account"))
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.pickAccount"), 2000)
             compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
             view.client.backend.accountSelectJson = picked("curator", acct1)
@@ -1506,7 +1570,7 @@ Item {
             verify(!inOverlay("selectAsking").visible)
             // The account is shown as it was named; the change waits for the person.
             tryVerify(() => bar.dialog.list.count === 1, 2000)
-            compare(bar.dialog.list.itemAt(0).text, "Curator  ·  BDrX4t…HKUz")
+            compare(bar.dialog.list.itemAt(0).button.text, "Curator  ·  BDrX4t…HKUz")
             tryVerify(() => inOverlay("changeAnyway").visible, 2000)
         }
 
@@ -1523,6 +1587,30 @@ Item {
             compare(bar.dialog.list.count, 0)
         }
 
+        // An account that cannot sign is listed greyed out, with why under it; the others can still be picked.
+        function test_an_account_that_cannot_sign_is_greyed_out_with_why() {
+            const f = top.loadFixture()
+            const own = Object.assign(JSON.parse(offered("curator")), { via: "zxmr" })
+            own.accounts[0].unusable = "This is the bridge program's address, not an account to sign with."
+            f.walletApp.accountSelectOwn = own
+            const view = loaded(f)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            view.show("curate")
+            const bar = barOf(view, "curator")
+            bar.selectButton.clicked()
+            tryVerify(() => bar.dialog.opened && bar.dialog.list.count === 2, 2000)
+            const program = bar.dialog.list.itemAt(0), account = bar.dialog.list.itemAt(1)
+            verify(!program.button.enabled)
+            verify(program.why.visible)
+            compare(program.why.text, "This is the bridge program's address, not an account to sign with.")
+            mouseClick(program.button)
+            verify(!calls.some(c => c.m === "zxmr_ui.pickAccount"))
+            verify(!account.why.visible)
+            mouseClick(account.button)
+            compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
+        }
+
         // No wallet app provides the intent: zXMR's own list opens, in the same shape, and a pick is the same choice.
         function test_without_a_provider_the_own_list_opens() {
             const f = top.loadFixture()
@@ -1537,11 +1625,11 @@ Item {
             tryVerify(() => bar.dialog.list.count === 2, 2000)
             // Nothing was asked of the module, nothing preselected.
             verify(!calls.some(c => c.m === "account_change" || c.m === "choose_account"))
-            compare(bar.dialog.list.itemAt(0).text, "Account 3eHk  ·  3eHkM3…11jV")
-            compare(bar.dialog.list.itemAt(1).text, "Curator  ·  BDrX4t…HKUz")
+            compare(bar.dialog.list.itemAt(0).button.text, "Account 3eHk  ·  3eHkM3…11jV")
+            compare(bar.dialog.list.itemAt(1).button.text, "Curator  ·  BDrX4t…HKUz")
             // The own list's intro is the one that says the list is read from the wallet.
             verify(inOverlay("selectIntro").text.indexOf("public accounts") >= 0)
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.pickAccount"), 2000)
             compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
             // What the backend answers to the pick (its `picked`): the entry goes to the module with the account.
@@ -1731,11 +1819,22 @@ Item {
             const bar = barOf(view, "user")
             verify(bar.step === "reading" || bar.step === "ready")
             if (bar.step === "reading") {
-                compare(lineOf(bar), "Depositor account: reading…")
+                compare(lineOf(bar), "Reading which account the depositor uses…")
                 verify(findChild(bar, "selectAccount").reason !== "")
             }
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
             tryVerify(() => bar.step === "ready", 2000)
+        }
+
+        // Another read is still out (the wallet's state is not known) but the account was read: none is chosen.
+        function test_no_account_is_said_while_the_rest_is_read() {
+            const f = top.loadFixture()
+            top.asAll(f, "")
+            const view = loaded(f)
+            view.client.refreshedAt = 0
+            const bar = barShown(view, "oracle")
+            tryVerify(() => bar.step === "reading", 2000)
+            compare(lineOf(bar), "Oracle account: none selected")
         }
 
         // What each state asks of the backend, and what the block draws from the answer: one step, one primary button.
@@ -1909,7 +2008,7 @@ Item {
             tryVerify(() => bar.dialog.opened, 2000)
             view.client.backend.accountSelectJson = offered("relayer")
             tryVerify(() => bar.dialog.list.count === 2, 2000)
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             view.client.backend.accountSelectJson = picked("relayer", acct1)
             const refused = inOverlay("changeRefused")
             tryVerify(() => refused.visible, 2000)
@@ -1938,7 +2037,7 @@ Item {
             tryVerify(() => bar.dialog.opened, 2000)
             view.client.backend.accountSelectJson = offered("curator")
             tryVerify(() => bar.dialog.list.count === 2, 2000)
-            bar.dialog.list.itemAt(1).clicked()
+            bar.dialog.list.itemAt(1).button.clicked()
             view.client.backend.accountSelectJson = picked("curator", acct1)
             const warnings = inOverlay("changeWarnings")
             tryVerify(() => warnings.visible, 2000)

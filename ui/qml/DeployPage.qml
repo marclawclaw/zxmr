@@ -151,6 +151,10 @@ Page {
         try { return typeof JSON.parse(powJson.text) === "object" } catch (e) { return false }
     }
 
+    Connections {
+        target: page.client
+        function onReadAgain() { if (page.statusError !== "") page.read() }
+    }
     function read() {
         client.call("deploy_status", [], function (err, s) {
             if (err) { statusError = err; return }
