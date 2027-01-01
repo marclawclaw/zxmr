@@ -48,6 +48,8 @@ constexpr int kSelectRetryMs = 4000;
 // asks the Monero node and LEZ.
 constexpr int kDepthEveryMs = 10000;
 constexpr int kDepthCallMs = 60000;
+// zxmr_module reads each of the wallet's accounts from LEZ to say which cannot sign.
+constexpr int kUnusableMs = 10000;
 
 QJsonObject parse(const QString &v) { return QJsonDocument::fromJson(v.toUtf8()).object(); }
 
@@ -861,7 +863,7 @@ void ZxmrUiBackend::listAccounts(quint64 seq, const QString &role, const QString
                     setAccountSelectJson(compact(out));
                 }
             };
-            if (reply.ok()) nameAccounts(reply.value, publish);
+            if (reply.ok()) markUnusable(reply.value, [this, publish](QVariantList rows) { nameAccounts(rows, publish); });
             else publish({});
         },
         Timeout(kLezProbeMs));
@@ -901,6 +903,24 @@ void ZxmrUiBackend::nameAccounts(QVariantList rows, std::function<void(QVariantL
             },
             Timeout(kLezProbeMs));
     }
+}
+
+// The accounts that cannot sign (a program's, or one the wallet has no key for) are said by zxmr_module, in the
+// row's `unusable`. Without its answer in time the accounts are listed as they are: account_change refuses them too.
+void ZxmrUiBackend::markUnusable(QVariantList rows, std::function<void(QVariantList)> done)
+{
+    const QStringList ids = zxmrselect::publicIds(rows);
+    if (ids.isEmpty()) {
+        done(rows);
+        return;
+    }
+    modules().zxmr_module.unusable_accountsAsyncResult(
+        QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(ids)).toJson(QJsonDocument::Compact)),
+        [rows, done](logos::AsyncResult<QString> reply) {
+            const QJsonObject answer = reply.ok() ? zxmrvault::decodeReply(reply.value) : QJsonObject();
+            done(zxmrselect::withUnusable(rows, answer.value(QStringLiteral("result")).toObject()));
+        },
+        Timeout(kUnusableMs));
 }
 
 void ZxmrUiBackend::pickAccount(QString ref)
@@ -1253,17 +1273,14 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
     auto done = [this, callId, name](logos::AsyncResult<QString> reply) {
         QString payload = reply.value;
         if (!reply.ok())
-            payload = zxmrrelay::refusal(QStringLiteral("%1 did not answer (%2%3)")
-                                             .arg(name, QString::fromStdString(reply.error.code),
-                                                  reply.error.message.empty()
-                                                      ? QString()
-                                                      : QStringLiteral(": ") + QString::fromStdString(reply.error.message)));
+            payload = zxmrrelay::refusal(zxmrread::noAnswer(name, QString::fromStdString(reply.error.code),
+                                                            QString::fromStdString(reply.error.message)));
         else if (payload.isEmpty())
             payload = zxmrrelay::refusal(QStringLiteral("%1 gave no answer").arg(name));
         answerLater(callId, payload);
     };
     const Timeout timeout(timeoutMs > 0 ? timeoutMs : kRelayUnboundedMs);
-    m_reads.begin(callId, module, method, now());
+    m_reads.begin(callId, zxmrread::Read{module, method, argsJson}, now());
     publishReading();
     if (m_reads.reading() && !(m_tick && m_tick->isActive())) {
         if (!m_tick) {
@@ -1406,8 +1423,12 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
             return l.get_balanceAsyncResult(
                 text(0), a.at(1).toBool(),
                 [this, callId, name](logos::AsyncResult<QString> reply) {
+                    if (!reply.ok()) {
+                        answerLater(callId, zxmrrelay::refusal(zxmrread::noAnswer(name, QString::fromStdString(reply.error.code), QString())));
+                        return;
+                    }
                     // An empty answer is what lez_core gives for a failed read.
-                    if (!reply.ok() || reply.value.trimmed().isEmpty()) {
+                    if (reply.value.trimmed().isEmpty()) {
                         answerLater(callId, zxmrrelay::refusal(QStringLiteral("%1 gave no balance").arg(name)));
                         return;
                     }
@@ -1442,11 +1463,30 @@ void ZxmrUiBackend::publishReading(bool settled)
         return;
     }
     ++m_readingSeq;
+    if (settled) {
+        if (const auto ms = m_reads.settled()) readAgainIn(*ms);
+        else if (m_retry) m_retry->stop();
+    }
     const QString json = compact(m_reads.status(now()));
     if (json == m_reading) return;
     m_reading = json;
     setReadingJson(json);
     if (!m_reads.reading() && m_tick) m_tick->stop();
+}
+
+void ZxmrUiBackend::readAgainIn(int ms)
+{
+    if (!m_retry) {
+        m_retry = new QTimer(this);
+        m_retry->setSingleShot(true);
+        connect(m_retry, &QTimer::timeout, this, [this] {
+            // Something is being read: this is set again once that has settled.
+            if (m_reads.reading()) return;
+            emit readAgain(m_reads.readingAgain());
+        });
+    }
+    // Other reads settle meanwhile (the balances, every 15 s): they do not put it off.
+    if (!m_retry->isActive()) m_retry->start(ms);
 }
 
 void ZxmrUiBackend::tickReading()

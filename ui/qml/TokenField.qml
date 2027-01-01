@@ -174,6 +174,11 @@ ColumnLayout {
                 && !(info !== null && Z.hex(info.id || "") === addressId)) load()
     }
 
+    Connections {
+        target: root.client
+        function onReadAgain() { if (root.infoError !== "") root.load() }
+    }
+
     // A token typed as hex, or restored from the form, is shown as the address the LEZ App shows (the id it names is the same).
     Connections {
         target: root.typed
