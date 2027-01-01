@@ -813,9 +813,15 @@ QtObject {
         if (method === "list") return [null, (calls.records || {})[args[0]] || []]
         if (method === "collateral") {
             const c = ((calls.collateral || {})[String(args[0])] || {})[String(args[1])]
-            return c === undefined ? [qsTr("market %1 has no collateral %2").arg(args[0]).arg(args[1]), null] : [null, c]
+            if (c === undefined) return [qsTr("market %1 has no collateral %2").arg(args[0]).arg(args[1]), null]
+            // `balances`: what each holder has of it, by account, for those that differ.
+            const held = (c.balances || {})[Z.hex(args[2])]
+            return [null, held === undefined ? c : Object.assign({}, c, { holder: Z.hex(args[2]), balance: held })]
         }
         if (method === "token") {
+            // As the module: with no holder named it is the depositor's.
+            if (!args[1] && !(roleFixtureReply("role_accounts", [])[1] || {}).user.account)
+                return ["no_account: choose the account the depositor acts as (Use: Select account)", null]
             const t = (calls.token || {})[String(args[0])]
             return t === undefined ? [qsTr("unknown market %1").arg(args[0]), null] : [null, t]
         }
