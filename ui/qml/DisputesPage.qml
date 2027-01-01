@@ -10,8 +10,8 @@ import "Zxmr.js" as Z
 import "Stakes.js" as S
 
 // Relay · Disputes, a FraudProof attestation's: headers are verified
-// optimistically, and the module's watcher (autoWatch, always on while an
-// attestation is configured: ZxmrClient.ensureWatching) checks every pending
+// optimistically, and the module's watcher (autoWatch, turned on as an
+// attestation is saved: ZxmrClient.configure, WatchOff) checks every pending
 // header against RandomX and its node's chain and lists the forged ones
 // (`suspicious_headers("")`). Checking costs nothing; challenging posts a
 // bond, so it never challenges on its own: a person does, here. From then on
@@ -139,41 +139,23 @@ Page {
 
     // ── Suspicious claims ────────────────────────────────────────────────
 
-    // The module's own watcher: it is always on, not a choice. It checks
-    // every pending header and lists the forged ones here; challenging stays a
-    // person's decision.
+    // The module's own watcher checks every pending header and lists the
+    // forged ones here; challenging stays a person's decision.
+    WatchOff { client: page.client; prefix: "disputes" }
     Card {
         objectName: "watchCard"
-        visible: page.fraud !== null
-        RowLayout {
+        visible: page.fraud !== null && page.client.autoWatch
+        ColumnLayout {
             Layout.fillWidth: true
-            spacing: Theme.spacing.medium
-            Tone {
-                objectName: "watchTone"
-                visible: page.client.watchError !== ""
-                text: qsTr("Not watching")
-                tone: "bad"
-            }
-            ColumnLayout {
+            spacing: 2
+            LogosText { text: qsTr("Your node checks every header pushed"); font.weight: Theme.typography.weightBold }
+            LogosText {
                 Layout.fillWidth: true
-                spacing: 2
-                LogosText { text: qsTr("Your node checks every header pushed"); font.weight: Theme.typography.weightBold }
-                LogosText {
-                    Layout.fillWidth: true
-                    text: qsTr("It compares each pending header with your Monero node and checks its proof of work, and lists the forged ones below. Only a challenge posts a bond.")
-                    color: Theme.palette.textSecondary
-                    font.pixelSize: Theme.typography.secondaryText
-                    wrapMode: Text.Wrap
-                }
+                text: qsTr("It compares each pending header with your Monero node and checks its proof of work, and lists the forged ones below. Only a challenge posts a bond.")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
             }
-        }
-        LogosText {
-            objectName: "watchError"
-            Layout.fillWidth: true
-            visible: page.client.watchError !== ""
-            text: qsTr("Your node could not start watching: %1").arg(page.client.watchError)
-            color: Theme.palette.error
-            wrapMode: Text.Wrap
         }
     }
 

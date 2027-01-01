@@ -1046,7 +1046,8 @@ Item {
             tryVerify(() => !card.visible, 2000)
             view.place = ""
             tryVerify(() => card.visible, 2000)
-            // Deploy and start.
+            // Open Deploy.
+            compare(findChild(card, "setupDeploy").text, "Open Deploy")
             mouseClick(findChild(card, "setupDeploy"))
             verify(view.deployShown)
             tryVerify(() => !card.visible, 2000)
@@ -4629,9 +4630,9 @@ Item {
             verify(findChild(view, "autoRelaySwitch").checked)
         }
 
-        // Watching for forged claims is not a choice: whenever an attestation is configured the
-        // module's autoWatch is switched on, once, and there is no switch for it.
-        function test_watching_is_always_on() {
+        // Opening a page writes no setting. With the module's watcher off, Disputes and Headers say so, and
+        // the person turns it on there.
+        function test_opening_a_page_configures_nothing() {
             const f = fraudFixture()
             delete f.modules.monero_attestation_module.get_config.autoWatch
             const calls = []
@@ -4639,30 +4640,27 @@ Item {
             view.client.calling.connect((m, a) => calls.push([m, a]))
             view.client.refresh()
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
-            const sets = () => calls.filter(c => c[0] === "monero_attestation_module.configure" && JSON.parse(c[1][0]).autoWatch === true)
-            tryVerify(() => sets().length === 1, 2000)
-            compare(JSON.parse(sets()[0][1][0]).attestation, view.client.attestationConfig.attestation)
-            view.client.refresh()
-            tryVerify(() => !view.client.loading, 2000)
-            compare(sets().length, 1, "not asked again")
+            for (const screen of ["overview", "markets", "market/1", "deposits", "tokens", "redeem", "operate", "curate", "stakes", "headers", "disputes", "oracle", "deploy", "settings"]) {
+                view.show(screen)
+                wait(50)
+            }
+            tryVerify(() => !view.client.loading, 5000)
+            compare(calls.filter(c => /configure$/.test(c[0])).length, 0)
+            view.show("headers")
+            verify(findChild(view, "headersWatchOff").visible)
             view.show("disputes")
-            verify(findChild(view, "watchCard").visible)
-            verify(findChild(view, "watchTone").visible === false, "watching says nothing: only a failure is flagged")
-            verify(findChild(view, "autoWatchSwitch") === null, "no toggle")
-            verify(!findChild(view, "watchError").visible)
-        }
-
-        // A module that is already watching is left alone.
-        function test_watching_already_on() {
-            const f = fraudFixture()
-            f.modules.monero_attestation_module.get_config.autoWatch = true
-            const calls = []
-            let view = createTemporaryObject(mainComponent, top, { fixture: f, width: 1280, height: 1000 })
-            view.client.calling.connect((m, a) => calls.push(m))
-            view.client.refresh()
-            tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
-            compare(calls.filter(m => m === "monero_attestation_module.configure").length, 0)
-            view.destroy()
+            verify(findChild(view, "disputesWatchOff").visible)
+            verify(!findChild(view, "watchCard").visible)
+            compare(findChild(view, "disputesWatchOffText").text, "Your node is not checking new headers for forgeries.")
+            // (The demo module's settings are what the test makes them: saved, they say so.)
+            view.client.fixture.modules.monero_attestation_module.get_config =
+                Object.assign({}, view.client.fixture.modules.monero_attestation_module.get_config, { autoWatch: true })
+            findChild(view, "disputesStartChecking").clicked()
+            tryVerify(() => view.client.autoWatch, 2000)
+            const sets = calls.filter(c => /configure$/.test(c[0]))
+            compare(sets.length, 1)
+            compare(JSON.parse(sets[0][1][0]), view.client.fixture.modules.monero_attestation_module.get_config)
+            tryVerify(() => !findChild(view, "disputesWatchOff").visible && findChild(view, "watchCard").visible, 5000)
         }
 
         // ── Relay · Stakes ───────────────────────────────────────────────
