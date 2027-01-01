@@ -299,12 +299,16 @@ Notes:
   are kept. Delete `data/plugins` to install a newer nightly, or update it from
   Basecamp.
 - **The LEZ wallet is new, not a copy of the devnet's.** The devnet's wallet
-  lists dozens of accounts. A copy trimmed to a few loses the parent entries of
-  the role accounts' keys, and `lez_core` then cannot sign as those accounts:
-  "wallet FFI error 99", "no signing account". The new wallet has its own seed
-  and lists 7 public accounts: its root, the devnet's funded account and the
-  five roles. You can make more accounts in it. If `data/lez-wallet` comes from an
-  earlier version of the script, delete it and run the script again.
+  lists dozens of accounts. In a copy trimmed to a few, the next account you make
+  takes the id of the bridge program, because a wallet derives a new account at
+  the first index it does not hold. The new wallet has its own seed, so you can
+  make more accounts in it. It lists 7 public accounts: its root, the devnet's
+  funded account and the five roles. If `data/lez-wallet` comes from an earlier
+  version of the script, delete it and run the script again.
+- **`lez_core` is replaced.** Logos's catalogue has a `lez_core` 0.8.1 that
+  cannot sign zXMR's program calls, so every send fails with "wallet FFI error
+  99" ([#46](https://github.com/marclawclaw/zxmr/issues/46)). The script puts the
+  devnet's own build of 0.8.1 in its place. It leaves any later version as it is.
 - **Each new wallet costs the devnet 5,000 LGO**, 1,000 for each role. The
   devnet's account starts with 10,000 and the setup spends some, so it cannot
   fund a second wallet on the same devnet. The script checks the balance first

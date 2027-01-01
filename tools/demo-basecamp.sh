@@ -4,7 +4,8 @@
 # anything: the Basecamp release (AppImage, checked against its sha256 and run
 # extracted, so no FUSE), the nightly catalogue's apps (φ zXMR, φ Monero Wallet,
 # φ LEZ App and what they need, installed with logosctl as Basecamp's own
-# installer would), then, from the devnet's run/demo.json:
+# installer would), with lez_core 0.8.1 replaced by the devnet's build of it
+# (issue #46), then, from the devnet's run/demo.json:
 #
 #   zXMR         network regtest, the bridge and feed programs and the devnet's
 #                own image ids (its guests are built on this machine, not the
@@ -55,7 +56,7 @@ while [ $# -gt 0 ]; do
     --dir) dir=$2; shift 2 ;;
     --demo) demo=$2; shift 2 ;;
     --start) start_it=1; shift ;;
-    *) sed -n 2,48p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n 2,47p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
   esac
 done
 version=${BASECAMP_VERSION:-0.4.2}
@@ -130,6 +131,19 @@ if [ ! -d "$data/plugins/zxmr_ui" ]; then
   ls "$data/modules" "$data/plugins" >&2
 fi
 
+# Logos's lez_core 0.8.1 cannot sign zXMR's program calls ("wallet FFI error
+# 99", issue #46); the devnet runs our build of 0.8.1, which can. Both say 0.8.1.
+# A later version, from Logos's catalogue, is left as it is.
+core=$data/modules/lez_core
+if grep -q '"version": "0.8.1"' "$core/manifest.json"; then
+  session=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["logosctlConfigDir"])' "$summary")
+  rm -rf "$core.new"
+  cp -a "$session/modules/lez_core" "$core.new"
+  rm -rf "$core"
+  mv "$core.new" "$core"
+  echo "lez_core 0.8.1: the devnet's build, in place of Logos's (issue #46)" >&2
+fi
+
 # ------------------------------------------------------------------ configs
 # A module keeps its data in data/module_data/<module>/<instance id>/ and
 # reuses the directory it finds there, so one made before its first start is
@@ -199,10 +213,11 @@ write(wj, wallets)
 write(f"{backend}/settings.json", {"activeNetwork": "regtest"})
 EOF
 
-# The LEZ wallet: a new one, not a copy of the devnet's. The copy lists dozens
-# of accounts, and trimming it removes the parents of the role accounts' keys,
-# without which lez_core cannot sign as them. It is made beside its place and
-# moved there when complete, so an interrupted run starts it again.
+# The LEZ wallet: a new one, not a copy of the devnet's, which lists dozens of
+# accounts. In a copy trimmed to a few, the next new account takes the index, and
+# so the id, of one of the devnet's programs, and cannot be used. The wallet is
+# made beside its place and moved there when complete, so an interrupted run
+# starts it again.
 lez=$data/lez-wallet
 if [ ! -f "$lez/storage.json" ]; then
   wallet=${WALLET:-$demo/build/lez-bin/bin/wallet}
