@@ -14,9 +14,10 @@
 #   Monero       the regtest node as your own node (no "Connect to stagenet"
 #                card), the Monero Wallet on regtest, the devnet's depositor and
 #                reserve wallets (password "pw")
-#   LEZ          a copy of the devnet's LEZ wallet (empty password) with one
-#                labelled, funded account per role (tools/demo-accounts.sh),
-#                and the LEZ App pointed at it
+#   LEZ          a new LEZ wallet (its own seed, empty password) with the
+#                devnet's funded account imported and one labelled account per
+#                role, funded from it (tools/demo-accounts.sh), and the LEZ App
+#                pointed at it
 #
 # Then, in Basecamp: unlock the LEZ App, select each role's account in zXMR,
 # open a Monero wallet. See docs/demo.md ("Basecamp from the nightly").
@@ -40,9 +41,9 @@
 #
 # Safe to run again: the release and the installed apps are kept (delete
 # data/plugins to reinstall, e.g. a newer nightly), the configs and the wallets
-# are written again, and the LEZ wallet copy is made again only if it is missing
-# (it holds the role accounts). After a new devnet (demo-up --fresh), delete
-# data/ or at least data/lez-wallet. Basecamp must not be running on data/.
+# are written again, and the LEZ wallet is made again only if it is missing (it
+# holds the role accounts). After a new devnet (demo-up --fresh), delete data/ or
+# at least data/lez-wallet. Basecamp must not be running on data/.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -198,43 +199,33 @@ write(wj, wallets)
 write(f"{backend}/settings.json", {"activeNetwork": "regtest"})
 EOF
 
-# The LEZ wallet: the devnet's, with a funded account per role. The role
-# accounts are made in the full copy, and only then is the copy trimmed to the
-# accounts worth listing: a wallet derives a new account at the first chain
-# index it does not hold, so one made after trimming would take an index the
-# devnet already uses (in the devnet's wallet, index 0 is the bridge program's
-# id), and could not sign.
+# The LEZ wallet: a new one, not a copy of the devnet's. The copy lists dozens
+# of accounts, and trimming it removes the parents of the role accounts' keys,
+# without which lez_core cannot sign as them. It is made beside its place and
+# moved there when complete, so an interrupted run starts it again.
 lez=$data/lez-wallet
 if [ ! -f "$lez/storage.json" ]; then
-  mkdir -p "$lez"
+  wallet=${WALLET:-$demo/build/lez-bin/bin/wallet}
   home=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["lezWallet"]["home"])' "$summary")
-  cp "$home/wallet_config.json" "$home/storage.json" "$lez/"
-  chmod 600 "$lez/storage.json"
-  payer=$(python3 -c '
+  rm -rf "$lez.new"
+  mkdir -p "$lez.new"
+  cp "$home/wallet_config.json" "$lez.new/"
+  secret=$(python3 - "$home/storage.json" << 'EOF'
 import json, sys
-A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-n, s = int(json.load(open(sys.argv[1]))["account"], 16), ""
-while n: n, r = divmod(n, 58); s = A[r] + s
-print(s)' "$summary")
-  WALLET=${WALLET:-$demo/build/lez-bin/bin/wallet} "$root/tools/demo-accounts.sh" "$lez" "$payer" "${ROLE_AMOUNT:-1000000000000}"
-  python3 - "$summary" "$lez/storage.json" << 'EOF'
-import json, sys
-A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-def b58(h):
-    n, s = int(h, 16), ""
-    while n: n, r = divmod(n, 58); s = A[r] + s
-    return s
-d, path = json.load(open(sys.argv[1])), sys.argv[2]
-st = json.load(open(path))
-keep_ids = {v["Public"] for v in st.get("labels", {}).values() if "Public" in v}
-second = (d.get("secondAccount") or {}).get("account")
-if second: keep_ids.add(b58(second))
-before = len(st["key_chain"]["accounts"])
-st["key_chain"]["accounts"] = [a for a in st["key_chain"]["accounts"]
-    if (lambda k, v: k != "Public" or v.get("chain_index") == [] or v.get("account_id") in keep_ids)(*next(iter(a.items())))]
-with open(path, "w") as f: json.dump(st, f, indent=2)
-print(f"LEZ wallet: {before} accounts -> {len(st['key_chain']['accounts'])}", file=sys.stderr)
+accounts = json.load(open(sys.argv[1]))["key_chain"]["accounts"]
+imported = [a["ImportedPublic"] for a in accounts if "ImportedPublic" in a]
+if len(imported) != 1:
+    sys.exit(f"{sys.argv[1]}: {len(imported)} imported public accounts, expected the payer's only")
+print(imported[0]["secret"])
 EOF
+  )
+  # The wallet's first command makes its seed.
+  out=$(LEE_WALLET_HOME_DIR=$lez.new LEE_WALLET_PASSWORD='' "$wallet" account import public --secret "$secret")
+  payer=$(printf '%s\n' "$out" | sed -n 's|^Imported public account Public/||p')
+  [ -n "$payer" ] || die "the devnet's account was not imported"
+  WALLET=$wallet "$root/tools/demo-accounts.sh" "$lez.new" "$payer" "${ROLE_AMOUNT:-1000000000000}"
+  rm -rf "$lez"
+  mv "$lez.new" "$lez"
 fi
 
 mkdir -p "$(dirname "$conf")"
@@ -257,7 +248,6 @@ cat << EOF
 Basecamp $version with zXMR's nightly, set up for the devnet in $demo
   start     $app/squashfs-root/AppRun --user-dir $data
   LEZ App   Unlock (empty password): roles Oracle, Relayer, Curator, Operator, User, labelled and funded.
-            Do not make new accounts in this wallet: they could take an index the devnet uses.
   zXMR      on each role's pages, Select account
   Monero    open depositor or reserve, password pw (regtest)
 EOF
