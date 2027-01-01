@@ -156,6 +156,9 @@ private:
     zxmrread::Tracker m_reads;
     QElapsedTimer m_clock;
     QTimer *m_tick = nullptr;
+    // Has the view read again what got no answer (Tracker::settled).
+    QTimer *m_retry = nullptr;
+    void readAgainIn(int ms);
     QString m_reading;
     bool m_syncAsking = false;
     qint64 m_syncAt = 0;

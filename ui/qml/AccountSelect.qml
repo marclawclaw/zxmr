@@ -125,8 +125,8 @@ Item {
                         LogosText {
                             objectName: "roleAccount"
                             text: root.account !== "" ? qsTr("%1 account: %2").arg(root.roleLabel).arg(root.client.nameOf(root.account))
-                                : root.step === "reading" ? qsTr("%1 account: reading…").arg(root.roleLabel)
-                                : root.step === "unreadable" ? qsTr("%1 account: can't tell").arg(root.roleLabel)
+                                : root.facts.choice === "unknown" ? qsTr("Reading which account the %1 uses…").arg(root.client.roleName(root.role))
+                                : root.facts.choice === "unreadable" ? qsTr("%1 account: can't tell").arg(root.roleLabel)
                                 : qsTr("%1 account: none selected").arg(root.roleLabel)
                             color: root.account !== "" ? Theme.palette.text : Theme.palette.textTertiary
                             wrapMode: Text.Wrap

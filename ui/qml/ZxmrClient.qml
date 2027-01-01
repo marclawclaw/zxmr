@@ -280,11 +280,28 @@ QtObject {
     onAutomateChanged: if (automate && automate.state !== "asking") readAutomation()
 
     // What is being read, said by the backend (read_logic.h; zxmr_ui.rep: readingJson):
-    // { state: "idle" | "reading" | "failed", text, done, total, waitedSec, syncing }. The words
+    // { state: "idle" | "reading" | "failed", text, unanswered, done, total, waitedSec, syncing }. The words
     // are its; the view shows `readingText`.
     readonly property var reading: Z.parseOr(backend && backendReady ? backend.readingJson : "", null)
     readonly property string readingText: reading && reading.text ? reading.text : ""
     readonly property string readingState: reading && reading.state ? reading.state : "idle"
+    // The read that got no answer, until it gets one, or "": the backend says when to read again.
+    readonly property string readingUnanswered: reading && reading.unanswered ? reading.unanswered : ""
+    // Read again what is not read: everything a refresh reads (and the queries that follow it), then what
+    // only one page asked for. A page with such a read of its own listens too.
+    signal readAgain()
+    readonly property Connections againWatch: Connections {
+        target: client.backend
+        ignoreUnknownSignals: true
+        function onReadAgain() { client.readAgain() }
+    }
+    onReadAgain: {
+        refresh()
+        if (curateMetaMissed) readCurateMeta()
+        if (nodeNetwork !== "" && (nodeError !== "" || nodeInfoError !== "")) readNode(nodeNetwork)
+        if (walletAccountsError !== "") readWalletAccounts()
+        wordMoments(Object.keys(momentWanted).filter(k => momentTexts[k] === undefined))
+    }
 
     // The LEZ App, where the person unlocks the wallet (open_logic.h): the request's answer
     // { state: "asking" | "ok" | "failed", error }, and whether the wallet is unlocked now, which
@@ -349,6 +366,7 @@ QtObject {
         property string reservePickJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.reservePick
                                          ? JSON.stringify(client.fixture.walletApp.reservePick) : ""
         property string readingJson: client.fixtureMode && client.fixture.reading ? JSON.stringify(client.fixture.reading) : ""
+        signal readAgain()
         property string openLezJson: ""
         property string accountSelectJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.accountSelect
                                            ? JSON.stringify(client.fixture.walletApp.accountSelect) : ""
@@ -904,10 +922,12 @@ QtObject {
     // shows (CurateQuery). `curate_meta` is read once, when a page needs it.
     property var curateMeta: null
     property bool curateMetaAsked: false
+    property bool curateMetaMissed: false
     function readCurateMeta() {
         if (curateMeta !== null || curateMetaAsked) return
         curateMetaAsked = true
         call("curate_meta", [], function (err, m) {
+            client.curateMetaMissed = !!err
             if (err) { client.curateMetaAsked = false; return }
             client.curateMeta = m
         })
