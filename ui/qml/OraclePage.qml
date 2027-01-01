@@ -35,6 +35,7 @@ Page {
     readonly property var status: client.oracle
     readonly property var feeds: status && status.feeds ? status.feeds : []
     readonly property var myFeeds: feeds.filter(f => f.mine === true)
+    readonly property string myFeedIds: myFeeds.map(f => f.account).join(",")
     readonly property bool unread: status === null
     // A phone shows the feeds as cards: a table's columns do not fit it.
     readonly property bool phone: Theme.windowClass(page.width) === "phone"
@@ -99,7 +100,8 @@ Page {
         return feed.price === null || feed.price === undefined ? "—" : fromBase(feed.price, decimals(feed)) + " " + unitName(feed)
     }
     function ageText(feed) {
-        return feed.ageMs === null || feed.ageMs === undefined ? qsTr("never set") : qsTr("%1 ago").arg(Z.duration(feed.ageMs))
+        return feed.timestamp === null || feed.timestamp === undefined ? qsTr("never set")
+             : qsTr("%1 ago").arg(Z.duration(Math.max(0, page.client.now - Z.num(feed.timestamp))))
     }
     function stateText(feed) {
         return feed.state === "fresh" ? qsTr("Fresh")
@@ -168,6 +170,10 @@ Page {
         }
     }
     onFeedsChanged: rebuild()
+    Connections {
+        target: page.client
+        function onNowChanged() { page.feeds.forEach((f, i) => rows.setProperty(i, "age", page.ageText(f))) }
+    }
     Component.onCompleted: rebuild()
 
     // ── Testnet only ─────────────────────────────────────────────────────
@@ -203,7 +209,7 @@ Page {
         objectName: "oracleNoProgram"
         visible: page.noProgram
         title: qsTr("No price-feed program is deployed")
-        subtitle: qsTr("Feeds belong to a price-feed program, and this network has none that the app knows. Deploy it on the Deploy page, or give its account in Settings.")
+        subtitle: qsTr("Feeds belong to a price-feed program, and this network has none that the app knows. Deploy it on the Deploy page, or give its address in Settings, under Advanced, if it is deployed already.")
         ActionButton {
             objectName: "oracleOpenDeploy"
             text: qsTr("Open Deploy")
@@ -427,15 +433,19 @@ Page {
 
         Repeater {
             objectName: "oracleFeedList"
-            model: page.myFeeds
+            // By account: new words for a feed leave its row, and the price typed in it, as they are.
+            model: page.myFeedIds === "" ? [] : page.myFeedIds.split(",")
             delegate: Rectangle {
                 id: entry
-                required property var modelData
+                required property string modelData
                 required property int index
+                readonly property var item: page.myFeeds.find(f => f.account === modelData) || ({})
                 objectName: "oracleFeed" + index
-                readonly property int places: page.decimals(modelData)
+                readonly property int places: page.decimals(item)
+                readonly property string current: item.configuredPrice ? page.fromBase(item.configuredPrice, places).replace(/,/g, "")
+                    : item.price ? page.fromBase(item.price, places).replace(/,/g, "") : ""
                 readonly property string typed: page.toBase(price.text, places) || ""
-                readonly property string reason: page.postReason(modelData)
+                readonly property string reason: page.postReason(item)
                 readonly property string postReasonText: reason !== "" ? reason
                     : price.text.trim() === "" ? qsTr("Type a price first.")
                     : typed === "" ? (places > 0 ? qsTr("A number above zero, with at most %1 decimals.").arg(places) : qsTr("A whole number above zero."))
@@ -462,16 +472,16 @@ Page {
                         spacing: Theme.spacing.small
                         LogosText {
                             Layout.fillWidth: true
-                            text: page.feedName(entry.modelData)
+                            text: page.feedName(entry.item)
                             font.weight: Theme.typography.weightBold
                             wrapMode: Text.Wrap
                         }
-                        Tone { visible: page.stateTone(entry.modelData) !== "ok"; text: page.stateText(entry.modelData); tone: page.stateTone(entry.modelData) }
+                        Tone { visible: page.stateTone(entry.item) !== "ok"; text: page.stateText(entry.item); tone: page.stateTone(entry.item) }
                     }
 
                     LogosText {
                         Layout.fillWidth: true
-                        text: qsTr("Price of 1 XMR, in %1").arg(page.unitName(entry.modelData))
+                        text: qsTr("Price of 1 XMR, in %1").arg(page.unitName(entry.item))
                         color: Theme.palette.textSecondary
                         font.pixelSize: Theme.typography.secondaryText
                         wrapMode: Text.Wrap
@@ -485,8 +495,7 @@ Page {
                             Layout.fillWidth: true
                             enabled: entry.reason === ""
                             // What the feed has now, or what is kept for it, to edit.
-                            text: entry.modelData.configuredPrice ? page.fromBase(entry.modelData.configuredPrice, entry.places).replace(/,/g, "")
-                                : entry.modelData.price ? page.fromBase(entry.modelData.price, entry.places).replace(/,/g, "") : ""
+                            text: entry.current
                             placeholderText: entry.places > 0 ? "165.8" : "165800000"
                             ErrorFrame { active: price.text.trim() !== "" && entry.typed === "" && entry.reason === "" }
                         }
@@ -499,7 +508,7 @@ Page {
                             showReason: false
                             reason: entry.postReasonText
                             onClicked: {
-                                page.postTarget = entry.modelData
+                                page.postTarget = entry.item
                                 page.postPrice = entry.typed
                                 page.postError = ""
                                 page.postNote = ""
@@ -521,7 +530,7 @@ Page {
                         id: keep
                         objectName: "oracleKeep" + entry.index
                         text: qsTr("Keep fresh automatically")
-                        checked: entry.modelData.keepFresh === true
+                        checked: entry.item.keepFresh === true
                         // Turning it on keeps what is typed, if it is a price; a typed non-price stops it.
                         enabled: entry.reason === "" && !entry.keepBusy && (checked || price.text === "" || entry.typed !== "")
                         onToggled: {
@@ -531,20 +540,20 @@ Page {
                                 entry.keepBusy = false
                                 if (err) {
                                     entry.keepError = err
-                                    keep.checked = entry.modelData.keepFresh === true
+                                    keep.checked = Qt.binding(() => entry.item.keepFresh === true)
                                 }
                             }
-                            if (checked) page.client.oracleKeepFresh(entry.modelData.account, entry.typed, done)
-                            else page.client.oracleStopKeeping(entry.modelData.account, done)
+                            if (checked) page.client.oracleKeepFresh(entry.item.account, entry.typed, done)
+                            else page.client.oracleStopKeeping(entry.item.account, done)
                         }
                     }
                     LogosText {
                         Layout.fillWidth: true
-                        text: entry.modelData.keepFresh
+                        text: entry.item.keepFresh
                               ? qsTr("Your node posts %1 again, signing as this account, once the price is %2 old (half of what the markets allow), until you turn this off. Keep it running.")
-                                    .arg(entry.modelData.configuredPrice ? page.fromBase(entry.modelData.configuredPrice, entry.places) + " " + page.unitName(entry.modelData) : "")
-                                    .arg(Z.duration(entry.modelData.refreshAfterMs))
-                              : qsTr("Off: the price goes stale after %1 unless you post it again.").arg(Z.duration(entry.modelData.maxPriceAgeMs))
+                                    .arg(entry.item.configuredPrice ? page.fromBase(entry.item.configuredPrice, entry.places) + " " + page.unitName(entry.item) : "")
+                                    .arg(Z.duration(entry.item.refreshAfterMs))
+                              : qsTr("Off: the price goes stale after %1 unless you post it again.").arg(Z.duration(entry.item.maxPriceAgeMs))
                         color: Theme.palette.textTertiary
                         font.pixelSize: Theme.typography.secondaryText
                         wrapMode: Text.Wrap
@@ -554,8 +563,8 @@ Page {
                     LogosText {
                         objectName: "oracleFeedError" + entry.index
                         Layout.fillWidth: true
-                        visible: !!entry.modelData.error
-                        text: entry.modelData.error ? entry.modelData.error.text : ""
+                        visible: !!entry.item.error
+                        text: entry.item.error ? entry.item.error.text : ""
                         color: Theme.palette.error
                         wrapMode: Text.Wrap
                     }

@@ -202,11 +202,11 @@ Item {
             const minted = recs.deposit.find(r => r.id === 14)
             compare(Z.feesEarned(v7, recs.deposit), Z.num(Z.body(minted.status).fee))
             compare(Z.feesEarned(v4, recs.deposit), 0)
-            const h = Z.vaultHistory(v7, recs.deposit, recs.redemption, recs.handover)
+            const h = Z.vaultHistory(v7, recs.deposit, recs.redemption, recs.handover, String)
             compare(h.map(e => e.kind + " " + e.id), ["Deposit 14", "Redemption 16"])
             // A default that a late payment justified later is still a default for the redeemer, and says the payment is accounted for.
             const late = [{ id: 30, vault: 7, status: { LateSettled: { paid: "5" } } }]
-            const lh = Z.vaultHistory(v7, [], late, [])
+            const lh = Z.vaultHistory(v7, [], late, [], String)
             compare(lh.length, 1)
             compare(lh[0].tone, "bad")
             compare(lh[0].text, "Not paid in time: the redeemer was paid collateral, and the late payment is accounted for")
@@ -227,6 +227,9 @@ Item {
 
     Component { id: clientComponent; ZxmrClient {} }
     Component { id: mainComponent; Main {} }
+    Component { id: tokensPageComponent; TokensPage {} }
+    Component { id: curateQueryComponent; CurateQuery {} }
+    Component { id: operateQueryComponent; OperateQuery {} }
     Component { id: tokenFieldComponent; TokenField { width: 600 } }
 
     TestCase {
@@ -332,6 +335,87 @@ Item {
             tryVerify(() => !d.loading && d.refreshedAt > 0, 5000)
             compare(d.error, "")
             compare(d.balanceOf(d.markets.find(m => m.id === 6), 0), "")
+        }
+
+        // A mint is paid by the depositor: the balance beside it is theirs, not the operator's.
+        function test_each_role_has_its_own_collateral_balance() {
+            const f = top.loadFixture()
+            const a = f.calls.get_config.accounts
+            a.operator = f.personas.operate
+            a.curator = f.personas.curate
+            f.calls.collateral["1"]["1"].balances = { [a.user]: "892500000000", [a.operator]: "99980000000", [a.curator]: "7000000000" }
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            compare(c.balanceOf(c.markets.find(m => m.id === 1), 1), "892.50 LGO")
+            compare(c.collaterals["1/1"].balance, "99980000000")
+            compare(c.curatorCollaterals["1/1"].balance, "7000000000")
+        }
+
+        // With no Use account each market's token is read all the same, without a balance, and nothing fails.
+        function test_no_user_account_reads_the_tokens_without_a_balance() {
+            const f = top.loadFixture()
+            f.calls.get_config.accounts.user = ""
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            const t = c.tokenOfMarket(1)
+            verify(t.definition && t.supply)
+            compare([t.holder, t.holding, t.balance], [null, null, null])
+            compare(c.tokensError, "")
+            compare(c.error, "")
+            verify(c.collaterals["1/0"] !== undefined, "the operator's balances are read all the same")
+        }
+
+        function test_no_user_account_says_so_on_use() {
+            const f = top.loadFixture()
+            f.calls.get_config.accounts.user = ""
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            const tokens = createTemporaryObject(tokensPageComponent, top, { client: c, width: 1280, height: 1000 })
+            const ids = findChild(tokens, "tokenIds")
+            compare(tokens.token.holding, null)
+            compare(findChild(ids, "holdingField").value, "no account selected")
+            compare(findChild(tokens, "marketBalance0").value, "—")
+            tokens.destroy()
+            wait(0)
+        }
+
+        // Time passes without a refresh.
+        function test_the_clock_moves_by_itself() {
+            const f = top.loadFixture()
+            f.now = 1000
+            f.clockMs = 50
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            compare(c.now, 1000)
+            tryVerify(() => Math.abs(c.now - Date.now()) < 5000, 2000)
+        }
+
+        // A view that follows the clock asks again as time passes, without greying what acts on its answer;
+        // one that fails leaves the answer that stands.
+        function test_a_query_follows_the_clock_quietly() {
+            const f = top.loadFixture()
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            for (const component of [curateQueryComponent, operateQueryComponent]) {
+                const q = createTemporaryObject(component, top, { client: c, followsClock: true, request: { method: "use_view", args: [{}] } })
+                tryVerify(() => q.result !== null && !q.pending, 2000)
+                const pendings = []
+                q.pendingChanged.connect(() => pendings.push(q.pending))
+                c.fixture.curateCalls.use_view["[{}]"] = { liquidations: {}, at: 2 }
+                c.now += 60000
+                tryVerify(() => q.result.at === 2, 2000)
+                delete c.fixture.curateCalls.use_view["[{}]"]
+                ignoreWarning(/curate fixture miss/)
+                c.now += 60000
+                wait(50)
+                compare(q.result.at, 2)
+                compare(q.error, "")
+                compare(pendings, [])
+                c.fixture.curateCalls.use_view["[{}]"] = { liquidations: {} }
+            }
         }
 
         function test_token_error_is_kept_apart() {
@@ -2137,6 +2221,27 @@ Item {
             // Hex is taken too.
             field.text = "ef".repeat(32)
             tryVerify(() => page.attHex === "ef".repeat(32), 2000)
+        }
+
+        // Settings: a price-feed program that is already deployed is named here, as an address or as hex.
+        function test_settings_takes_a_deployed_feed_program() {
+            const view = loaded(top.loadFixture(), 1280)
+            view.show("settings")
+            const page = findChild(view, "settingsPage")
+            const field = findChild(page, "feedProgramField")
+            compare(field.text, "4ResB9rDbqQNhhVtrFtU3UYFR1h1bqh4ZB3XxTgsbfyS")
+            const save = findChild(page, "saveSettingsButton")
+            compare(save.reason, "Nothing has changed.")
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push({ m: m, a: a }))
+            field.text = "nope"
+            wait(50)
+            verify(!save.possible)
+            field.text = "H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x"
+            tryVerify(() => save.possible, 2000)
+            save.clicked()
+            tryVerify(() => calls.some(c => c.m === "configure"), 2000)
+            compare(JSON.parse(calls.find(c => c.m === "configure").a[0]).feedProgram, "ef".repeat(32))
         }
 
         // Settings: the bridge program is shown as its LEZ address, taken as an address or as hex (an older config), and
@@ -4218,6 +4323,7 @@ Item {
             tryVerify(() => card.visible, 2000)
             verify(card.title.indexOf("No price-feed program") >= 0)
             verify(card.subtitle.indexOf("Deploy page") >= 0, card.subtitle)
+            verify(card.subtitle.indexOf("Settings, under Advanced") >= 0, card.subtitle)
             verify(!findChild(view, "oracleNoFeeds").visible)
             verify(!findChild(view, "oracleFeedsCard").visible)
             const create = findChild(view, "oracleCreate")
@@ -4317,6 +4423,7 @@ Item {
             const feed = f.calls.oracle_status.feeds[0]
             feed.state = "stale"
             feed.ageMs = 3 * 3600000
+            feed.timestamp = f.calls.oracle_status.now - feed.ageMs
             const view = loaded(f)
             view.show("oracle")
             const page = findChild(view, "oraclePage")
@@ -4386,6 +4493,51 @@ Item {
             // The feeds are read again.
             tryVerify(() => calls.filter(c => c[0] === "oracle_status").length > 0, 2000)
             compare(calls.filter(c => c[0] === "oracle_post").length, 0)
+        }
+
+        // The feeds are read again as the page shows, and each read has LEZ's new time in it: a price being
+        // typed stays, no question is asked again for it, and the age shown follows the clock.
+        function test_oracle_read_again_leaves_what_is_typed() {
+            const f = top.loadFixture()
+            top.asAll(f, f.personas.feed)
+            f.autoReadMs = 50
+            const view = loaded(f)
+            view.show("oracle")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            const q = createTemporaryObject(curateQueryComponent, top, { client: view.client, request: { method: "use_view", args: [{}] } })
+            tryVerify(() => q.result !== null && !q.pending, 2000)
+            const field = findChild(view, "oraclePrice0")
+            compare(field.text, "165.8")
+            field.text = "171"
+            const pendings = []
+            q.pendingChanged.connect(() => pendings.push(q.pending))
+            const reads = []
+            view.client.calling.connect(m => { if (m === "oracle_status") reads.push(m) })
+            const st = view.client.fixture.calls.oracle_status
+            const tick = ms => {
+                const next = JSON.parse(JSON.stringify(st))
+                next.now += ms
+                for (const x of next.feeds) if (x.ageMs !== null) x.ageMs += ms
+                return next
+            }
+            view.client.fixture.calls.oracle_status = tick(60000)
+            view.client.now += 60000
+            tryVerify(() => reads.length > 2, 3000)
+            const shown = findChild(view, "oraclePrice0")
+            verify(shown === field, "the row is the same one")
+            compare(shown.text, "171")
+            compare(pendings, [])
+            compare(page.ageText(page.feeds[0]), "3 min ago")
+            // What did change is taken: the feed goes stale.
+            const stale = tick(7200000)
+            stale.feeds[0].state = "stale"
+            view.client.fixture.calls.oracle_status = stale
+            tryVerify(() => page.feeds[0].state === "stale", 3000)
+            compare(findChild(view, "oraclePrice0").text, "171")
+            q.request = null
+            q.destroy()
+            wait(0)
         }
 
         // On a phone the feeds are cards, not a table with columns that do not fit.
@@ -4523,6 +4675,23 @@ Item {
             third.toggled()
             tryVerify(() => calls.filter(c => c[0] === "oracle_keep_fresh").length === 2, 2000)
             compare(calls.filter(c => c[0] === "oracle_keep_fresh")[1][1], [page.feeds[2].account, ""])
+        }
+
+        // A switch whose change failed goes back, and then still follows what is read.
+        function test_oracle_keep_fresh_follows_after_a_failure() {
+            const view = oracleView("feed")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            const keep = findChild(view, "oracleKeep1")
+            verify(keep.checked)
+            view.client.fixture.calls.oracle_stop_keeping = { error: "no answer" }
+            keep.checked = false
+            keep.toggled()
+            tryVerify(() => keep.checked, 2000)
+            const st = JSON.parse(JSON.stringify(view.client.oracle))
+            for (const f of st.feeds) f.keepFresh = false
+            view.client.oracle = st
+            tryVerify(() => !keep.checked, 1000)
         }
 
         // Create a feed: XMR is the base; the quote is the shared token control. LGO (native) is a choice, not 64 zeros.
@@ -5394,6 +5563,24 @@ Item {
             verify(!calls.some(c => c.m === "register_vault" || c.m === "submit"))
         }
 
+        // The minimum is red for an amount under it, and for nothing else: not once the vault is open.
+        function test_the_minimum_is_red_only_under_it() {
+            const red = view => Qt.colorEqual(findChild(view, "minimumText").color, Theme.palette.error)
+            const under = loaded("approved", 1280, "operate/open", fx => picked(fx))
+            press(findChild(under, "marketRow6"))
+            findChild(under, "vaultAmountField").text = "5"
+            tryVerify(() => red(under), 2000)
+            // The account operates a vault in this market: the form has no more to ask.
+            const open = loaded("operate", 1280, "operate/open", fx => picked(fx))
+            findChild(open, "vaultAmountField").text = "5000"
+            tryVerify(() => /operates vault 4 in market 1/.test(blocker(open)), 2000)
+            verify(!red(open))
+            // Opened: what was typed for it goes.
+            open.client.backend.vaultJson = JSON.stringify({ market: 1, step: "done", state: "ok", wallet: "reserve-north", reserve: "r", error: "" })
+            tryCompare(findChild(open, "vaultAmountField"), "text", "")
+            verify(!red(open))
+        }
+
         // Each reason the form is not ready, greyed out with the reason.
         function test_open_blockers_data() {
             return [
@@ -6004,7 +6191,8 @@ Item {
             const card = findChild(view, "historyCard")
             const rows = findAll(card, i => i.text !== undefined && /^(Deposit|Redemption|Handover|Liquidation) #\d+ · /.test(String(i.text)), []).map(t => t.text)
             compare(rows.length, 2)
-            verify(/^Deposit #14 · Minted/.test(rows[0]))
+            // The fee is paid from the bond, so it is in the vault's collateral.
+            compare(rows[0], "Deposit #14 · Minted 4.75 XMR; fee 1.57 USDL")
             verify(/^Redemption #16 · Paid/.test(rows[1]))
             // Another vault's: nothing yet.
             const idle = loaded("operate", 1280, "operate/activities")
@@ -6643,6 +6831,34 @@ Item {
             verify(!/[Cc]laim/.test(words), words)
         }
 
+        // The time left to pay counts down without a refresh, and the steps stay the same items.
+        function test_deposit_counts_down() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            const left = () => findAll(view, it => it.visible && /^Waiting for your payment\. .* left\./.test(String(it.text)), [])
+            compare(left().length, 1)
+            const item = left()[0], before = item.text
+            view.client.now += 3600000
+            tryVerify(() => item.text !== before, 1000)
+            compare(left()[0], item)
+        }
+
+        // As time passes the words about a liquidated vault change; the amount being typed stays.
+        function test_the_clock_keeps_what_is_typed_to_redeem() {
+            const f = top.loadFixture()
+            const liquidation = text => ({ liquidations: { "9": { vault: 9, market: 1, line: "Vault 9 was liquidated.", redeemable: "1000000000000",
+                                                                  payouts: { text: text }, redeem: { text: "Redeem", reason: "" } } } })
+            f.curateCalls.use_view["[{}]"] = liquidation("Payouts start in 9 min.")
+            const view = loaded(f, 1280, "redeem")
+            tryVerify(() => findChild(view, "liquidatedAmount9") !== null, 2000)
+            const field = findChild(view, "liquidatedAmount9")
+            field.text = "0.5"
+            view.client.fixture.curateCalls.use_view["[{}]"] = liquidation("Payouts start in 8 min.")
+            view.client.now += 60000
+            tryVerify(() => findChild(view, "liquidatedPayouts9").text === "Payouts start in 8 min.", 2000)
+            compare(findChild(view, "liquidatedAmount9"), field)
+            compare(field.text, "0.5")
+        }
+
         // The tokens page keeps its ids under Technical details, and the JSON copy under More.
         function test_balances_ids_and_json_are_folded() {
             const view = loaded(top.loadFixture(), 1280, "tokens")
@@ -6749,6 +6965,20 @@ Item {
             wait(50)
             verify(findChild(view, "burnButtonConfirm").visible)
             compare(calls.filter(c => c.m === "submit").length, 0)
+        }
+
+        // What a burn does is read before it is confirmed: all of it, inside its card.
+        function test_burn_confirmation_stays_in_its_card_data() { return [{ tag: "1600", width: 1600 }, { tag: "1280", width: 1280 }, { tag: "390", width: 390 }] }
+        function test_burn_confirmation_stays_in_its_card(row) {
+            const view = loaded(top.loadFixture(), row.width, "redeem")
+            const card = findChild(view, "newRedemption")
+            findChild(view, "burnButtonAsk").clicked()
+            const detail = findChild(view, "burnButtonDetail")
+            tryVerify(() => detail.visible, 1000)
+            tryVerify(() => detail.lineCount > 1, 1000)
+            const right = detail.mapToItem(card, detail.width, 0).x
+            verify(right <= card.width, right + " of " + card.width)
+            verify(detail.contentWidth <= detail.width + 1)
         }
 
         // Operate: the reserve wallet's grant, as wallet_automation reports
@@ -9208,8 +9438,12 @@ Item {
             const adv = findChild(view, "advanced")
             verify(!adv.expanded)
             findChild(view, "advancedToggle").activate()
-            tryVerify(() => findChild(view, "openDeployButton").visible, 1000)
-            mouseClick(findChild(view, "openDeployButton"))
+            const deploy = findChild(view, "openDeployButton")
+            tryVerify(() => deploy.visible, 1000)
+            // Scrolled to, as it may stand below the test window.
+            const flick = save.flickable.contentItem
+            flick.contentY = Math.max(0, deploy.mapToItem(flick.contentItem, 0, 0).y - 100)
+            mouseClick(deploy)
             verify(view.deployShown)
             compare(findChild(view, "screens").currentIndex, 5)
             // Settings in the sidebar takes the app back to it.
@@ -9325,6 +9559,14 @@ Item {
             // Not the attestation Settings hold.
             const other = opened(fixtureWith({ attestation: deployed("d1".repeat(32)) }))
             compare(button(other, "attestation", "initializeButton").reason, "Use it in Settings first: the attestation in Settings is the one that is started.")
+        }
+
+        // A build that passes because Settings name its image id is the network's own, not the reviewed one.
+        function test_a_build_accepted_by_settings_is_not_called_reviewed() {
+            const check = from => ({ check: { ok: true, code: "ok", imageId: "ab".repeat(32), immutable: true, expectedFrom: from } })
+            const o = opened(fixtureWith({ zxmr: deployed("c1".repeat(32), check("override")), attestation: deployed("d1".repeat(32), check("shipped")) }))
+            compare(o.page.checkLine(o.page.byName("zxmr")), { text: "This network's own build, not the reviewed one", tone: "wait" })
+            compare(o.page.checkLine(o.page.byName("attestation")), { text: "The reviewed build", tone: "ok" })
         }
 
         // A devnet's own build is used under its own image id, which Settings then hold.

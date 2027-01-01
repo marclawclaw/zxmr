@@ -515,14 +515,14 @@ pub struct Token {
     pub ata_program: AccountId,
     /// The total supply, if the token exists yet (`CreateToken`).
     pub supply: Option<u128>,
-    /// The holder asked about.
-    pub holder: AccountId,
+    /// The holder asked about; none when none was named and no depositor's account is chosen.
+    pub holder: Option<AccountId>,
     /// Its associated holding of the token, which may not exist yet.
-    pub holding: AccountId,
+    pub holding: Option<AccountId>,
     /// Whether the holding exists.
     pub holding_exists: bool,
-    /// Its balance (0 without a holding).
-    pub balance: u128,
+    /// Its balance (0 without a holding); none without a holder.
+    pub balance: Option<u128>,
 }
 
 /// The token program's state on an account (`token_core::TokenState` of
@@ -1119,20 +1119,17 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     }
 
     /// `market`'s zXMR token and `holder`'s holding of it (the depositor's
-    /// account if `None`).
+    /// account if `None`; with none chosen either, the token alone).
     pub fn token(&self, market: MarketId, holder: Option<AccountId>) -> Result<Token> {
         let program = self.config.program()?;
         let root = self.root()?;
         self.read(|p| p.bridge.market(market).is_some())?
             .then_some(())
             .ok_or_else(|| format!("unknown market {market}"))?;
-        let holder = match holder {
-            Some(h) => h,
-            None => self.config.account_of(Role::User)?,
-        };
+        let holder = holder.or_else(|| self.config.account_of(Role::User).ok());
         let definition = zxmr_definition(&program, market);
         let tokens = root.tokens;
-        let holding = tokens.ata_holding(&holder, &definition);
+        let holding = holder.map(|h| tokens.ata_holding(&h, &definition));
         let state = |account: &AccountId| -> Result<Option<TokenState>> {
             self.actor_state(account, &tokens.token)?
                 .map(|d| borsh::from_slice(&d).map_err(|e| format!("token state: {e}")))
@@ -1143,10 +1140,13 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             Some(TokenState::Holding { .. }) => return Err("the token's definition is a holding".into()),
             None => None,
         };
-        let (holding_exists, balance) = match state(&holding)? {
-            Some(TokenState::Holding { definition_id, balance }) if definition_id == definition => (true, balance),
-            Some(_) => return Err("the holding is not one of this token".into()),
-            None => (false, 0),
+        let (holding_exists, balance) = match holding.map(|h| state(&h)).transpose()? {
+            Some(Some(TokenState::Holding { definition_id, balance })) if definition_id == definition => {
+                (true, Some(balance))
+            }
+            Some(Some(_)) => return Err("the holding is not one of this token".into()),
+            Some(None) => (false, Some(0)),
+            None => (false, None),
         };
         Ok(Token {
             market,

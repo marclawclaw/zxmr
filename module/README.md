@@ -325,7 +325,7 @@ their strings on the configured network. `u64`s stay numbers.
 * `token(market, holder)`: a market's zXMR token, `{ market, name,
   definition (the token id), tokenProgram, ataProgram, supply, holder,
   holding, holdingExists, balance }`, for `holder` (hex) or, if empty, the
-  configured account. The holding is the ATA program's for (token program,
+  depositor's account; with none chosen, `holder`, `holding` and `balance` are `null`. The holding is the ATA program's for (token program,
   holder, definition); the supply and balance are read from the token
   program's accounts (`token_core::TokenState`, mirrored as `TokenState`),
   `null` and `"0"` while they do not exist.

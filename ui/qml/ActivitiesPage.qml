@@ -239,7 +239,7 @@ Page {
         }
     }
 
-    readonly property var history: vault ? Z.vaultHistory(vault, client.deposits, client.redemptions, client.handovers) : []
+    readonly property var history: vault ? Z.vaultHistory(vault, client.deposits, client.redemptions, client.handovers, a => client.collateral(market, vault.collateral_index, a)) : []
 
     Card {
         objectName: "historyCard"

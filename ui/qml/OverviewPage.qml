@@ -38,6 +38,7 @@ Page {
     CurateQuery {
         id: query
         client: page.client
+        followsClock: true
         request: page.opened && page.client.configured && !page.pricesToCome ? { method: "overview", args: [] } : null
     }
 

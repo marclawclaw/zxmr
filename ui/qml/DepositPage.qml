@@ -219,10 +219,11 @@ Page {
         Card {
             Layout.alignment: Qt.AlignTop
             Repeater {
-                model: page.steps
+                // By place: new words for a step (the time left) leave its row as it is.
+                model: page.steps.length
                 delegate: RowLayout {
-                    required property var modelData
                     required property int index
+                    readonly property var step: page.steps[index] || ({ state: "todo", title: "", body: "" })
                     Layout.fillWidth: true
                     spacing: Theme.spacing.medium
                     Rectangle {
@@ -230,14 +231,14 @@ Page {
                         implicitWidth: 28
                         implicitHeight: 28
                         radius: 14
-                        color: modelData.state === "done" ? Theme.palette.success
-                             : modelData.state === "now" ? Theme.palette.primary
-                             : modelData.state === "failed" ? Theme.palette.error
+                        color: step.state === "done" ? Theme.palette.success
+                             : step.state === "now" ? Theme.palette.primary
+                             : step.state === "failed" ? Theme.palette.error
                              : Theme.palette.surfaceRecessed
                         LogosText {
                             anchors.centerIn: parent
-                            text: modelData.state === "done" ? "✓" : modelData.state === "failed" ? "!" : String(index + 1)
-                            color: modelData.state === "todo" ? Theme.palette.textSecondary : Theme.palette.primaryForeground
+                            text: step.state === "done" ? "✓" : step.state === "failed" ? "!" : String(index + 1)
+                            color: step.state === "todo" ? Theme.palette.textSecondary : Theme.palette.primaryForeground
                             font.weight: Theme.typography.weightBold
                         }
                     }
@@ -247,14 +248,14 @@ Page {
                         spacing: 2
                         LogosText {
                             Layout.fillWidth: true
-                            text: modelData.title
+                            text: step.title
                             font.weight: Theme.typography.weightMedium
-                            color: modelData.state === "todo" ? Theme.palette.textSecondary : Theme.palette.text
+                            color: step.state === "todo" ? Theme.palette.textSecondary : Theme.palette.text
                             wrapMode: Text.Wrap
                         }
                         LogosText {
                             Layout.fillWidth: true
-                            text: modelData.body
+                            text: step.body
                             color: Theme.palette.textSecondary
                             font.pixelSize: Theme.typography.secondaryText
                             wrapMode: Text.Wrap

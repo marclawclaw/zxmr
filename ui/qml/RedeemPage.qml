@@ -63,10 +63,19 @@ Page {
     OperateQuery {
         id: use
         client: page.client
+        followsClock: true
         request: page.client.configured ? { method: "use_view", args: [{}] } : null
     }
     readonly property var liquidations: use.result && use.result.liquidations
         ? Object.keys(use.result.liquidations).map(k => use.result.liquidations[k]).filter(l => !page.market || Z.num(l.market) === Z.num(page.market.id)) : []
+    // The vaults by id, a value that changes only when a vault comes or goes: new words for one (the time
+    // left) then leave its row, and what is typed in it, as they are.
+    readonly property string liquidationIds: liquidations.map(l => l.vault).join(",")
+    readonly property string settlementIds: settlements.map(l => l.vault).join(",")
+    // What a row that is on its way out reads.
+    readonly property var noLiquidation: ({ vault: "", line: "", payouts: { text: "" }, redeem: { text: "", reason: "" } })
+    readonly property var noSettlement: ({ vault: "", line: "", price: "", settle: { text: "", detail: "", reason: "" } })
+    function rowIds(ids) { return ids === "" ? [] : ids.split(",") }
 
     // The vaults whose operator announced a settlement that nobody has settled (use_view, exits.rs): a
     // holder may settle one itself, so that the operator cannot wait for a price it likes.
@@ -75,13 +84,13 @@ Page {
 
     function balanceOf(m) {
         const t = balances ? balances[String(m.id)] : null
-        return t && t.balance !== undefined ? Z.xmr(t.balance, 6) : ""
+        return t && typeof t.balance === "string" ? Z.xmr(t.balance, 6) : ""
     }
 
     // What the person holds of this market's zXMR, in piconero; null if unread.
     readonly property var held: {
         const t = market && balances ? balances[String(market.id)] : null
-        return t && t.balance !== undefined ? Z.num(t.balance) : null
+        return t && typeof t.balance === "string" ? Z.num(t.balance) : null
     }
 
     // Why Burn is greyed out; "" when it can be pressed.
@@ -133,7 +142,7 @@ Page {
             }
             LogosText {
                 Layout.fillWidth: true
-                visible: page.balances === null
+                visible: page.balances === null && page.client.hasRole("user")
                 text: qsTr("Your zXMR balance could not be read. The burn fails if you hold less.")
                 color: Theme.palette.textTertiary
                 font.pixelSize: Theme.typography.secondaryText
@@ -293,38 +302,38 @@ Page {
             title: qsTr("Redeem from a liquidated vault")
             subtitle: qsTr("A liquidated vault pays its holders in collateral, at its own rate, once the time shown has come. Burning %1 here is for good.").arg(page.symbol)
             Repeater {
-                model: page.liquidations
+                model: page.rowIds(page.liquidationIds)
                 delegate: ColumnLayout {
                     id: liq
-                    required property var modelData
-                    required property int index
+                    required property string modelData
+                    readonly property var item: page.liquidations.find(l => String(l.vault) === modelData) || page.noLiquidation
                     readonly property string amountPico: Z.parseXmr(liqAmount.text) || ""
                     property bool sending: false
                     property string sendError: ""
                     Layout.fillWidth: true
                     spacing: Theme.spacing.small
                     LogosText {
-                        objectName: "liquidatedLine" + liq.modelData.vault
+                        objectName: "liquidatedLine" + liq.item.vault
                         Layout.fillWidth: true
-                        text: liq.modelData.line
+                        text: liq.item.line
                         wrapMode: Text.Wrap
                     }
                     LogosText {
-                        objectName: "liquidatedPayouts" + liq.modelData.vault
+                        objectName: "liquidatedPayouts" + liq.item.vault
                         Layout.fillWidth: true
-                        text: liq.modelData.payouts.text
+                        text: liq.item.payouts.text
                         color: Theme.palette.textSecondary
                         font.pixelSize: Theme.typography.secondaryText
                         wrapMode: Text.Wrap
                     }
                     LogosTextField {
                         id: liqAmount
-                        objectName: "liquidatedAmount" + liq.modelData.vault
+                        objectName: "liquidatedAmount" + liq.item.vault
                         Layout.fillWidth: true
                         placeholderText: qsTr("Amount of %1 to burn").arg(page.symbol)
                     }
                     LogosText {
-                        objectName: "liquidatedError" + liq.modelData.vault
+                        objectName: "liquidatedError" + liq.item.vault
                         Layout.fillWidth: true
                         visible: liq.sendError !== ""
                         text: liq.sendError
@@ -332,22 +341,22 @@ Page {
                         wrapMode: Text.Wrap
                     }
                     ConfirmButton {
-                        objectName: "redeemLiquidated" + liq.modelData.vault
-                        text: liq.modelData.redeem.text
+                        objectName: "redeemLiquidated" + liq.item.vault
+                        text: liq.item.redeem.text
                         confirmText: qsTr("Burn and redeem")
                         busy: liq.sending
                         detail: qsTr("This burns %1 %2 for good and pays you its share of vault %3's collateral, at the vault's rate.")
-                                    .arg(Z.xmr(liq.amountPico, 12)).arg(page.symbol).arg(liq.modelData.vault)
-                        reason: liq.modelData.redeem.reason !== "" ? liq.modelData.redeem.reason
+                                    .arg(Z.xmr(liq.amountPico, 12)).arg(page.symbol).arg(liq.item.vault)
+                        reason: liq.item.redeem.reason !== "" ? liq.item.redeem.reason
                               : liq.amountPico === "" || liq.amountPico === "0" ? qsTr("Enter an amount of %1 to burn.").arg(page.symbol)
-                              : liq.modelData.redeemable !== undefined && Z.num(liq.amountPico) > Z.num(liq.modelData.redeemable)
-                                ? qsTr("Only %1 can be redeemed from this vault now.").arg(Z.xmr(liq.modelData.redeemable, 6) + " " + page.symbol)
+                              : liq.item.redeemable !== undefined && Z.num(liq.amountPico) > Z.num(liq.item.redeemable)
+                                ? qsTr("Only %1 can be redeemed from this vault now.").arg(Z.xmr(liq.item.redeemable, 6) + " " + page.symbol)
                               : page.held !== null && Z.num(liq.amountPico) > page.held ? qsTr("You hold %1, less than that.").arg(Z.xmr(page.held, 6) + " " + page.symbol)
                               : ""
                         onConfirmed: {
                             liq.sending = true
                             liq.sendError = ""
-                            page.client.submit("redeem_liquidated", { op: "redeem_liquidated", vault: Z.num(liq.modelData.vault), amount: liq.amountPico },
+                            page.client.submit("redeem_liquidated", { op: "redeem_liquidated", vault: Z.num(liq.item.vault), amount: liq.amountPico },
                                                ["amount"], function (err) {
                                 liq.sending = false
                                 if (err) liq.sendError = err
@@ -366,30 +375,31 @@ Page {
             title: qsTr("Settle a vault that is winding down")
             subtitle: qsTr("The operator of these vaults announced that it settles what it owes. Anyone may settle one once a price posted after the announcement exists, so waiting only lets the operator choose the price.")
             Repeater {
-                model: page.settlements
+                model: page.rowIds(page.settlementIds)
                 delegate: ColumnLayout {
                     id: stl
-                    required property var modelData
+                    required property string modelData
+                    readonly property var item: page.settlements.find(l => String(l.vault) === modelData) || page.noSettlement
                     property bool sending: false
                     property string sendError: ""
                     Layout.fillWidth: true
                     spacing: Theme.spacing.small
                     LogosText {
-                        objectName: "settlementLine" + stl.modelData.vault
+                        objectName: "settlementLine" + stl.item.vault
                         Layout.fillWidth: true
-                        text: stl.modelData.line
+                        text: stl.item.line
                         wrapMode: Text.Wrap
                     }
                     LogosText {
-                        objectName: "settlementPrice" + stl.modelData.vault
+                        objectName: "settlementPrice" + stl.item.vault
                         Layout.fillWidth: true
-                        text: stl.modelData.price
+                        text: stl.item.price
                         color: Theme.palette.textSecondary
                         font.pixelSize: Theme.typography.secondaryText
                         wrapMode: Text.Wrap
                     }
                     LogosText {
-                        objectName: "settlementError" + stl.modelData.vault
+                        objectName: "settlementError" + stl.item.vault
                         Layout.fillWidth: true
                         visible: stl.sendError !== ""
                         text: stl.sendError
@@ -397,16 +407,16 @@ Page {
                         wrapMode: Text.Wrap
                     }
                     ConfirmButton {
-                        objectName: "settleVault" + stl.modelData.vault
-                        text: stl.modelData.settle.text
+                        objectName: "settleVault" + stl.item.vault
+                        text: stl.item.settle.text
                         confirmText: qsTr("Settle the vault")
                         busy: stl.sending
-                        detail: stl.modelData.settle.detail
-                        reason: stl.modelData.settle.reason
+                        detail: stl.item.settle.detail
+                        reason: stl.item.settle.reason
                         onConfirmed: {
                             stl.sending = true
                             stl.sendError = ""
-                            page.client.submit("settle_exit", { op: "settle_exit", vault: Z.num(stl.modelData.vault), as: "user" }, [], function (err) {
+                            page.client.submit("settle_exit", { op: "settle_exit", vault: Z.num(stl.item.vault), as: "user" }, [], function (err) {
                                 stl.sending = false
                                 if (err) stl.sendError = err
                             })
