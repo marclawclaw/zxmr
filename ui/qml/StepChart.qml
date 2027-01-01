@@ -169,7 +169,8 @@ ColumnLayout {
                 hoverEnabled: true
                 onPositionChanged: mouse => chart.shown = plot.pointAt(mouse.x)
                 onPressed: mouse => chart.shown = plot.pointAt(mouse.x)
-                onExited: chart.shown = -1
+                // The arrows' point stays: a page that moves under a resting pointer leaves it too.
+                onExited: if (!plot.activeFocus) chart.shown = -1
             }
         }
 
