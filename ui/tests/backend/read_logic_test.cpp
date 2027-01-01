@@ -234,12 +234,16 @@ private slots:
         t.begin(QStringLiteral("a"), token1, 0);
         t.finish(QStringLiteral("a"), noAnswerTo("zxmr_module", "token"), 60000);
         QCOMPARE(t.settled().value_or(0), 5000);
-        t.readingAgain();
+        QCOMPARE(t.readingAgain(), QStringList{QStringLiteral("zxmr_module.token")});
         t.begin(QStringLiteral("b"), token1, 65000);
         t.begin(QStringLiteral("c"), token2, 65000);
         t.finish(QStringLiteral("b"), ok, 65010);
         t.finish(QStringLiteral("c"), noAnswerTo("zxmr_module", "token"), 125000);
         QCOMPARE(t.settled().value_or(0), 10000);
+        // Both are silent: the view hears of the method once.
+        t.begin(QStringLiteral("d"), token1, 126000);
+        t.finish(QStringLiteral("d"), noAnswerTo("zxmr_module", "token"), 186000);
+        QCOMPARE(t.readingAgain(), QStringList{QStringLiteral("zxmr_module.token")});
     }
 
     void an_unanswered_read_stays_said_while_others_come_and_go() {

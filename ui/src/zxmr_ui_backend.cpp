@@ -1350,8 +1350,7 @@ void ZxmrUiBackend::readAgainIn(int ms)
         connect(m_retry, &QTimer::timeout, this, [this] {
             // Something is being read: this is set again once that has settled.
             if (m_reads.reading()) return;
-            m_reads.readingAgain();
-            emit readAgain();
+            emit readAgain(m_reads.readingAgain());
         });
     }
     // Other reads settle meanwhile (the balances, every 15 s): they do not put it off.

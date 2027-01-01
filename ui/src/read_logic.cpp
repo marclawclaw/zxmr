@@ -160,10 +160,16 @@ std::optional<int> Tracker::settled()
     return m_retryMs;
 }
 
-void Tracker::readingAgain()
+QStringList Tracker::readingAgain()
 {
     m_again = true;
-    for (Unanswered &u : m_unanswered) u.old = true;
+    QStringList reads;
+    for (Unanswered &u : m_unanswered) {
+        u.old = true;
+        reads.append(u.read.module + QLatin1Char('.') + u.read.method);
+    }
+    reads.removeDuplicates();
+    return reads;
 }
 
 void Tracker::setSync(qint64 lastSynced, qint64 currentHeight)

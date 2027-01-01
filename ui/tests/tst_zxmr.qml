@@ -1157,8 +1157,29 @@ Item {
             tryVerify(() => view.client.refreshedAt > 0 && !view.client.loading, 5000)
             verify(view.client.attestationConfigError !== "")
             view.client.fixture.modules.monero_attestation_module.get_config = good
-            view.client.backend.readAgain()
+            view.client.backend.readAgain(["monero_attestation_module.get_config"])
             tryVerify(() => view.client.attestationConfigError === "" && view.client.attestation !== null, 5000)
+        }
+
+        // A balance that got no answer is read again as the periodic read does: what was read before stays.
+        function test_a_balance_that_got_no_answer_is_read_again_quietly() {
+            const f = fraudFixture()
+            const account = f.modules.monero_attestation_module.get_config.account
+            f.autoReadMs = 600000
+            const view = stakesView(f)
+            const field = findChild(view, "bondBalanceField")
+            compare(field.value, "20 LGO")
+            const reads = []
+            view.client.calling.connect(m => reads.push(m))
+            const answers = view.client.fixture.modules.lez_core.get_balance.answers
+            answers[account] = { error: "lez_core.get_balance did not answer (timeout)" }
+            view.client.backend.readAgain(["lez_core.get_balance"])
+            tryVerify(() => reads.includes("lez_core.get_balance") && !view.client.balancesReading && !view.client.loading, 5000)
+            compare(field.value, "20 LGO")
+            answers[account] = "7000000000"
+            view.client.backend.readAgain(["lez_core.get_balance"])
+            tryVerify(() => field.value === "7 LGO", 3000)
+            view.destroy()
         }
 
         // What a refresh does not read is read again by the page that asked for it, and only if it failed.
@@ -1172,7 +1193,7 @@ Item {
             const page = findChild(view, "deployPage")
             tryVerify(() => page.statusError !== "", 5000)
             view.client.fixture.calls.deploy_status = good
-            view.client.backend.readAgain()
+            view.client.backend.readAgain(["zxmr_module.deploy_status"])
             tryVerify(() => page.statusError === "" && page.status !== null, 5000)
         }
 

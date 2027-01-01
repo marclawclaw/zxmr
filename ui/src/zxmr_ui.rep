@@ -180,7 +180,7 @@ class ZxmrUi
     // pair it refuses, bad arguments or a call that failed.
     SLOT(void callModule(QString callId, QString module, QString method, QString argsJson, int timeoutMs))
     SIGNAL(answered(QString callId, QString payload))
-    // Some read got no answer (readingJson `unanswered`): read again what is not read. Given after a
+    // These reads ("<module>.<method>") got no answer (readingJson `unanswered`): read them again. Given after a
     // wait, and again after a longer one for as long as something gets no answer.
-    SIGNAL(readAgain())
+    SIGNAL(readAgain(QStringList reads))
 }

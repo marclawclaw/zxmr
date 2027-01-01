@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 #include <optional>
 
@@ -69,9 +70,9 @@ public:
     // No read has been out for a moment. In how long the view has to read again, for what got no answer;
     // nothing when everything was answered.
     std::optional<int> settled();
-    // The view is told to read again. What got no answer before and is not among what it asks now, or is
+    // The view is told to read again: these ("<module>.<method>", each once). What got no answer before and is not among what it asks now, or is
     // answered now, is dropped once that has settled: nobody needs it any more.
-    void readingAgain();
+    QStringList readingAgain();
 
     // The LEZ wallet's sync, as lez_core says it (0, 0: no wallet open or not known).
     void setSync(qint64 lastSynced, qint64 currentHeight);

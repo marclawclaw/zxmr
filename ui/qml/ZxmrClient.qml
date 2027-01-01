@@ -289,16 +289,20 @@ QtObject {
     readonly property string readingState: reading && reading.state ? reading.state : "idle"
     // The read that got no answer, until it gets one, or "": the backend says when to read again.
     readonly property string readingUnanswered: reading && reading.unanswered ? reading.unanswered : ""
-    // Read again what is not read: everything a refresh reads (and the queries that follow it), then what
-    // only one page asked for. A page with such a read of its own listens too.
-    signal readAgain()
+    // Read again what got no answer (`reads`: "<module>.<method>"): everything a refresh reads (and the
+    // queries that follow it), then what only one page asked for. A page with such a read of its own listens
+    // too. Balances alone are read as their periodic read does, which clears nothing.
+    signal readAgain(var reads)
+    readonly property var balanceReads: ["monero_attestation_module.relayer", "lez_core.get_balance", "lez_core.list_accounts",
+                                         "zxmr_module.token", "zxmr_module.collateral"]
     readonly property Connections againWatch: Connections {
         target: client.backend
         ignoreUnknownSignals: true
-        function onReadAgain() { client.readAgain() }
+        function onReadAgain(reads) { client.readAgain(reads) }
     }
-    onReadAgain: {
-        refresh()
+    onReadAgain: reads => {
+        if (Array.from(reads).every(r => balanceReads.includes(r))) readBalances()
+        else refresh()
         if (curateMetaMissed) readCurateMeta()
         if (nodeNetwork !== "" && (nodeError !== "" || nodeInfoError !== "")) readNode(nodeNetwork)
         if (walletAccountsError !== "") readWalletAccounts()
@@ -368,7 +372,7 @@ QtObject {
         property string reservePickJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.reservePick
                                          ? JSON.stringify(client.fixture.walletApp.reservePick) : ""
         property string readingJson: client.fixtureMode && client.fixture.reading ? JSON.stringify(client.fixture.reading) : ""
-        signal readAgain()
+        signal readAgain(var reads)
         property string openLezJson: ""
         property string accountSelectJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.accountSelect
                                            ? JSON.stringify(client.fixture.walletApp.accountSelect) : ""
