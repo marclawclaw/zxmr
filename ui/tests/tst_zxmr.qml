@@ -4535,6 +4535,7 @@ Item {
             view.client.fixture.calls.oracle_status = stale
             tryVerify(() => page.feeds[0].state === "stale", 3000)
             compare(findChild(view, "oraclePrice0").text, "171")
+            q.request = null
             q.destroy()
             wait(0)
         }
