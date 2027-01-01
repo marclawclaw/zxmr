@@ -47,8 +47,9 @@ Page {
     title: qsTr("Oracle")
     subtitle: qsTr("The price feeds a market's collateral names. Make a feed of XMR in a token, post its price, and keep it fresh so deposits are not refused.")
 
-    // For tests: the confirmation, a popup outside the item tree.
+    // For tests: the confirmations, popups outside the item tree.
     readonly property alias postDialog: confirmPost
+    readonly property alias keepDialog: confirmKeep
     property var postTarget: null
     property string postPrice: ""
     property string postError: ""
@@ -56,6 +57,9 @@ Page {
     property bool creating: false
     property string createError: ""
     property string createNote: ""
+    // The feed to keep fresh, and the price typed for it ("" for the one it has), while the person is asked.
+    property var keepTarget: null
+    property string keepPrice: ""
     // What the last price post did, as a LEZ transaction state (Z.sentNote).
     property string postNote: ""
 
@@ -369,13 +373,18 @@ Page {
             objectName: "oracleCreateRow"
             // The reason is written once, at the card's width; "Creating…" is the button's own word.
             reason: page.creating ? "" : createCard.createReason
-            ActionButton {
-                id: createButton
+            ConfirmButton {
                 objectName: "oracleCreate"
+                width: asking ? parent.width : implicitWidth
                 primary: true
+                client: page.client
                 text: page.creating ? qsTr("Creating…") : qsTr("Create the feed")
-                enabled: !page.creating
-                onClicked: {
+                busy: page.creating
+                confirmText: qsTr("Create")
+                detail: qsTr("Your node makes a feed of the price of XMR in %1 on LEZ, signed by %2, its poster. Each price you then post is a transaction of its own.")
+                            .arg(quote.display).arg(page.client.nameOf(page.client.oracleAccount))
+                spend: [{ spend: "feed_create" }]
+                onConfirmed: {
                     page.createError = ""
                     page.createNote = ""
                     page.creating = true
@@ -522,21 +531,35 @@ Page {
                         objectName: "oracleKeep" + entry.index
                         text: qsTr("Keep fresh automatically")
                         checked: entry.modelData.keepFresh === true
+                        // Turning it on asks first, and the switch moves once it is on.
                         // Turning it on keeps what is typed, if it is a price; a typed non-price stops it.
                         enabled: entry.reason === "" && !entry.keepBusy && (checked || price.text === "" || entry.typed !== "")
                         onToggled: {
+                            const on = checked
+                            checked = Qt.binding(() => entry.modelData.keepFresh === true)
                             entry.keepError = ""
-                            entry.keepBusy = true
-                            const done = function (err) {
-                                entry.keepBusy = false
-                                if (err) {
-                                    entry.keepError = err
-                                    keep.checked = entry.modelData.keepFresh === true
-                                }
+                            if (on) {
+                                page.keepTarget = entry.modelData
+                                page.keepPrice = entry.typed
+                                confirmKeep.ask()
+                                return
                             }
-                            if (checked) page.client.oracleKeepFresh(entry.modelData.account, entry.typed, done)
-                            else page.client.oracleStopKeeping(entry.modelData.account, done)
+                            entry.keepBusy = true
+                            page.client.oracleStopKeeping(entry.modelData.account, function (err) {
+                                entry.keepBusy = false
+                                entry.keepError = err || ""
+                            })
                         }
+                    }
+                    // What your node posted by itself since it started, and what that cost (zxmr_module's oracle_status).
+                    LogosText {
+                        objectName: "oracleAutoPosted" + entry.index
+                        Layout.fillWidth: true
+                        visible: !!entry.modelData.autoPosted
+                        text: entry.modelData.autoPosted ? entry.modelData.autoPosted.text : ""
+                        color: Theme.palette.textTertiary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
                     }
                     LogosText {
                         Layout.fillWidth: true
@@ -577,7 +600,7 @@ Page {
         parent: QQC.Overlay.overlay
         title: qsTr("Post this price?")
         message: page.postTarget === null ? "" : qsTr(
-            "This sets the price of 1 XMR in %1 on the feed %2 to %3 %4, signed from your account %5, and costs a LEZ fee. "
+            "This sets the price of 1 XMR in %1 on the feed %2 to %3 %4, signed from your account %5. "
             + "Every market naming the feed (%6) uses it from then on.")
             .arg(page.quoteName(page.postTarget))
             .arg(page.feedName(page.postTarget))
@@ -585,11 +608,22 @@ Page {
             .arg(page.unitName(page.postTarget))
             .arg(page.client.nameOf(page.client.oracleAccount))
             .arg(page.usedText(page.postTarget).toLowerCase())
-        body: LogosText {
-            visible: page.postError !== ""
-            text: page.postError
-            color: Theme.palette.error
-            wrapMode: Text.Wrap
+        body: ColumnLayout {
+            spacing: Theme.spacing.small
+            SpendLine {
+                objectName: "confirmOraclePostFee"
+                Layout.fillWidth: true
+                client: page.client
+                spend: [{ spend: "feed_post" }]
+                asked: confirmPost.visible
+            }
+            LogosText {
+                Layout.fillWidth: true
+                visible: page.postError !== ""
+                text: page.postError
+                color: Theme.palette.error
+                wrapMode: Text.Wrap
+            }
         }
         leftActions: [
             LogosButton { text: qsTr("Cancel"); onClicked: confirmPost.close() }
@@ -610,5 +644,42 @@ Page {
                 }
             }
         ]
+    }
+
+    TurnOnDialog {
+        id: confirmKeep
+        objectName: "confirmOracleKeep"
+        // How often the price reaches the age it is posted again at.
+        readonly property int aDay: page.keepTarget ? Math.max(1, Math.round(86400000 / Z.num(page.keepTarget.refreshAfterMs))) : 1
+        readonly property string price: !page.keepTarget ? "" : page.keepPrice || page.keepTarget.configuredPrice || page.keepTarget.price || ""
+        client: page.client
+        account: page.client.oracleAccount
+        title: qsTr("Keep this price fresh?")
+        message: page.keepTarget === null ? "" : qsTr(
+            "From now on your node posts the price of 1 XMR on the feed %1 again by itself, each time it is %2 old (half of what the markets allow). "
+            + "It posts %3, the price given here, whatever the market does: change it here when it moves.")
+            .arg(page.feedName(page.keepTarget))
+            .arg(Z.duration(page.keepTarget.refreshAfterMs))
+            .arg(price === "" ? qsTr("the price the feed has") : page.fromBase(price, page.decimals(page.keepTarget)) + " " + page.unitName(page.keepTarget))
+        onConfirmed: page.client.oracleKeepFresh(page.keepTarget.account, page.keepPrice, confirmKeep.settled)
+
+        SpendLine {
+            objectName: "oracleKeepFee"
+            Layout.fillWidth: true
+            client: page.client
+            spend: [{ spend: "feed_post" }]
+            asked: confirmKeep.visible
+            words: amount => amount && qsTr("Each post costs about %1 in LEZ fees at the current price.").arg(amount)
+        }
+        SpendLine {
+            objectName: "oracleKeepDailyFee"
+            Layout.fillWidth: true
+            client: page.client
+            spend: [{ spend: "feed_post", count: confirmKeep.aDay }]
+            asked: confirmKeep.visible
+            words: amount => (confirmKeep.aDay === 1 ? qsTr("That is about one post a day")
+                                                     : qsTr("That is about %1 posts a day").arg(Z.count(confirmKeep.aDay)))
+                             + (amount ? qsTr(", %1 in all.").arg(amount) : ".")
+        }
     }
 }

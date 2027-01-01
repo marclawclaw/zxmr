@@ -4372,6 +4372,7 @@ Item {
             findChild(view, "oraclePrice0").text = "171"
             off.checked = true
             off.toggled()
+            page.keepDialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "oracle_keep_fresh"), 2000)
             compare(calls.filter(c => c[0] === "oracle_keep_fresh")[0][1], [page.feeds[0].account, "171000000"])
             // Turned off.
@@ -4386,6 +4387,7 @@ Item {
             const third = findChild(view, "oracleKeep2")
             third.checked = true
             third.toggled()
+            page.keepDialog.rightActions[0].clicked()
             tryVerify(() => calls.filter(c => c[0] === "oracle_keep_fresh").length === 2, 2000)
             compare(calls.filter(c => c[0] === "oracle_keep_fresh")[1][1], [page.feeds[2].account, ""])
         }
@@ -4401,7 +4403,7 @@ Item {
             verify(create.possible, create.why)
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
-            create.clicked()
+            top.confirmClick(view, "oracleCreate")
             tryVerify(() => calls.some(c => c[0] === "feed_create"), 2000)
             compare(calls.filter(c => c[0] === "feed_create")[0][1], ["native"])
             tryVerify(() => findChild(view, "oracleCreateNote").visible, 2000)
@@ -4413,7 +4415,7 @@ Item {
             quote.setAddress("fc5d9b3a" + "b639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d")
             tryVerify(() => quote.loaded, 2000)
             verify(create.possible, create.why)
-            create.clicked()
+            top.confirmClick(view, "oracleCreate")
             tryVerify(() => calls.filter(c => c[0] === "feed_create").length === 2, 2000)
             compare(calls.filter(c => c[0] === "feed_create")[1][1], ["fc5d9b3ab639df65368e4107d0570fd7ef61e188861a3110ea55cd11c36ebf3d"])
         }
@@ -4957,6 +4959,7 @@ Item {
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
             w.button.clicked()
+            findChild(view, "relayView").stakesPage.withdrawDialog.rightActions[0].clicked()
             tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.withdraw"), 2000)
             tryVerify(() => findChild(view, "stakeDone").visible, 2000)
             compare(findChild(view, "stakeDone").text, "Withdrew 3.2 LGO to your account.")
@@ -9358,6 +9361,105 @@ Item {
             tryVerify(() => find(o.view, "finalizeButton").visible, 2000)
             verify(!find(o.view, "finalizeButtonAsk").enabled)
             compare(find(o.view, "finalizeButtonReason").text, "The first is ready in 3 min.")
+        }
+
+        // The same for a page whose question is a dialog: `open` is the button, `says` its message.
+        function dialogAsksFirst(o, open, dialog, line, send, says, spend) {
+            open()
+            tryVerify(() => dialog.opened, 2000)
+            for (const words of says) verify(dialog.message.indexOf(words) >= 0, dialog.message)
+            tryCompare(find(dialog.body, line), "text", fee, 2000)
+            compare(o.count("spend_estimate"), 1, "read once")
+            compare(JSON.parse(o.args("spend_estimate")[0]).items, spend)
+            dialog.leftActions[0].clicked()
+            tryVerify(() => !dialog.visible, 2000)
+            compare(o.count(send), 0, "nothing is sent before it is confirmed")
+            open()
+            tryVerify(() => dialog.opened, 2000)
+            dialog.rightActions[0].clicked()
+            tryVerify(() => o.count(send) === 1, 2000)
+        }
+
+        function test_stakes_data() {
+            const since = 1797069600000 - 30 * 3600 * 1000
+            return [
+                { tag: "stake", relayer: { staked: false }, says: ["3.2 LGO move from your account " + you] },
+                { tag: "unstake", relayer: { status: "active" }, says: ["Your stake of 3.2 LGO", you] },
+                { tag: "withdraw", relayer: { status: "leaving", since: since }, says: ["3.2 LGO move from the attestation back to your account " + you] }
+            ]
+        }
+
+        function test_stakes(row) {
+            const f = relayer(0)
+            Object.assign(f.modules.monero_attestation_module.relayer, row.relayer)
+            const o = opened(f, "stakes")
+            const button = find(o.view, row.tag + "Button")
+            tryVerify(() => button.possible, 2000, button.why)
+            const dialog = find(o.view, "relayView").stakesPage[row.tag + "Dialog"]
+            dialogAsksFirst(o, () => button.clicked(), dialog, dialog.objectName + "Fee", "monero_attestation_module." + row.tag, row.says, [{ spend: row.tag }])
+        }
+
+        readonly property string poster: "Account EWaw · EWawNE…HDBY"
+
+        function oracle(tweak) {
+            const f = top.loadFixture()
+            top.asAll(f, f.personas.feed)
+            if (tweak) tweak(f)
+            const o = opened(f, "oracle")
+            tryVerify(() => find(o.view, "oraclePage").feeds.length === 5, 2000)
+            return o
+        }
+
+        function test_create_a_feed() {
+            const o = opened(top.loadFixture(), "oracle")
+            asksFirst(o, "oracleCreate", "feed_create", ["a feed of the price of XMR in LGO (native)", "signed by " + you], [{ spend: "feed_create" }])
+        }
+
+        function test_post_a_price() {
+            const o = oracle()
+            const page = find(o.view, "oraclePage")
+            dialogAsksFirst(o, () => find(o.view, "oraclePost0").clicked(), page.postDialog, "confirmOraclePostFee", "feed_post",
+                            ["signed from your account " + poster], [{ spend: "feed_post" }])
+        }
+
+        // Keep fresh automatically: on only once the dialog said what it posts, how often and for how much.
+        function test_keeping_a_feed_fresh_asks_first() {
+            const o = oracle(function (f) {
+                f.calls.oracle_status.feeds[0].refreshAfterMs = 1800000
+                f.calls.spend_estimate.answers[JSON.stringify({ items: [{ spend: "feed_post", count: 48 }] })] = { fee: "1300000000", amount: "1.3 LGO", text: "" }
+            })
+            const sw = find(o.view, "oracleKeep0"), dialog = find(o.view, "oraclePage").keepDialog
+            find(o.view, "oraclePrice0").text = "171"
+            sw.checked = true
+            sw.toggled()
+            tryVerify(() => dialog.opened, 2000)
+            verify(!sw.checked)
+            for (const words of ["each time it is 30 min old", "It posts 171 USDL"]) verify(dialog.message.indexOf(words) >= 0, dialog.message)
+            tryCompare(find(dialog.body, "oracleKeepFee"), "text", "Each post costs about 0.027 LGO in LEZ fees at the current price.", 2000)
+            tryCompare(find(dialog.body, "oracleKeepDailyFee"), "text", "That is about 48 posts a day, 1.3 LGO in all.", 2000)
+            const hot = find(dialog.body, "confirmOracleKeepHot").text
+            for (const words of [poster, "without asking you", "after a restart"]) verify(hot.indexOf(words) >= 0, hot)
+            dialog.leftActions[0].clicked()
+            tryVerify(() => !dialog.visible, 2000)
+            verify(!sw.checked)
+            compare(o.count("oracle_keep_fresh"), 0, "Cancel changes nothing")
+            // Refused: the reason is in the dialog, and the switch stays.
+            o.view.client.fixture.calls.oracle_keep_fresh = { error: "the feed is not yours" }
+            sw.checked = true
+            sw.toggled()
+            tryVerify(() => dialog.opened, 2000)
+            dialog.rightActions[0].clicked()
+            tryCompare(find(dialog.body, "confirmOracleKeepError"), "text", "the feed is not yours", 2000)
+            verify(dialog.opened && !sw.checked)
+        }
+
+        // What the node posted by itself, in the module's words; nothing where it posted nothing.
+        function test_what_the_node_posted_is_said() {
+            const said = "Posted 14 times since your node started, last 12 min ago. Fees: 0.021 LGO."
+            const o = oracle(f => f.calls.oracle_status.feeds[1].autoPosted = { count: 14, lastAt: f.now - 720000, fee: "21000000", text: said })
+            tryVerify(() => find(o.view, "oracleAutoPosted1").visible, 2000)
+            compare(find(o.view, "oracleAutoPosted1").text, said)
+            verify(!find(o.view, "oracleAutoPosted0").visible)
         }
 
         function init() { failOnWarning(/.*/) }
