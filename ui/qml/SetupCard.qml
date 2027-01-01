@@ -61,7 +61,7 @@ Card {
             objectName: "setupDeploy"
             variant: LogosButton.Variant.Primary
             compact: true
-            text: qsTr("Deploy and start")
+            text: qsTr("Open Deploy")
             onClicked: card.deployRequested()
         }
         LogosButton {
