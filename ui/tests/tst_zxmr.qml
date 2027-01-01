@@ -4577,6 +4577,23 @@ Item {
             compare(calls.filter(c => c[0] === "oracle_keep_fresh")[1][1], [page.feeds[2].account, ""])
         }
 
+        // A switch whose change failed goes back, and then still follows what is read.
+        function test_oracle_keep_fresh_follows_after_a_failure() {
+            const view = oracleView("feed")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            const keep = findChild(view, "oracleKeep1")
+            verify(keep.checked)
+            view.client.fixture.errors = Object.assign({}, view.client.fixture.errors, { oracle_stop_keeping: "no answer" })
+            keep.checked = false
+            keep.toggled()
+            tryVerify(() => keep.checked, 2000)
+            const st = JSON.parse(JSON.stringify(view.client.oracle))
+            for (const f of st.feeds) f.keepFresh = false
+            view.client.oracle = st
+            tryVerify(() => !keep.checked, 1000)
+        }
+
         // Create a feed: XMR is the base; the quote is the shared token control. LGO (native) is a choice, not 64 zeros.
         function test_oracle_create_a_feed() {
             const view = oracleView(null)

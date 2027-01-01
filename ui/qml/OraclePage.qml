@@ -540,7 +540,7 @@ Page {
                                 entry.keepBusy = false
                                 if (err) {
                                     entry.keepError = err
-                                    keep.checked = entry.item.keepFresh === true
+                                    keep.checked = Qt.binding(() => entry.item.keepFresh === true)
                                 }
                             }
                             if (checked) page.client.oracleKeepFresh(entry.item.account, entry.typed, done)

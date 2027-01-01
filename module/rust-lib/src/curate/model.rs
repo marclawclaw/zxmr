@@ -507,8 +507,6 @@ pub struct Feed {
     pub price: Option<u128>,
     #[serde(default, deserialize_with = "opt_u64")]
     pub timestamp: Option<u64>,
-    #[serde(default, deserialize_with = "opt_u64")]
-    pub age_ms: Option<u64>,
     #[serde(default)]
     pub state: String,
 }

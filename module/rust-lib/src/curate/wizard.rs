@@ -630,7 +630,7 @@ fn feed_line(env: &Env, account: &str) -> String {
         Some(p) => format!(
             "{} base units per XMR{}",
             fmt::group(&p.to_string()),
-            f.age_ms.map(|a| format!(", {} old", fmt::duration(a))).unwrap_or_default()
+            f.timestamp.map(|t| format!(", {} old", fmt::duration(env.now.saturating_sub(t)))).unwrap_or_default()
         ),
     };
     format!(
@@ -1246,13 +1246,17 @@ mod tests {
         let line = feed_line(&e, NATIVE_FEED);
         assert!(line.starts_with("XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR"), "{line}");
         assert!(line.contains(" old"), "{line}");
+        // The age is as of the question, not of the read of the feeds.
+        let mut later = env_of(&fixture());
+        later.now += 3 * 3_600_000;
+        assert!(feed_line(&later, NATIVE_FEED).contains(", 3 h 2 min old"), "{}", feed_line(&later, NATIVE_FEED));
         assert_eq!(feed_price(&e, NATIVE_FEED), Some(412_000_000_000));
         assert_eq!(feed_price(&e, USDL_FEED), Some(165_800_000));
         assert_eq!(feed_price(&e, "nope"), None);
         // A feed with no price yet.
         let mut f = fixture();
         f["calls"]["oracle_status"]["feeds"][1]["price"] = Value::Null;
-        f["calls"]["oracle_status"]["feeds"][1]["ageMs"] = Value::Null;
+        f["calls"]["oracle_status"]["feeds"][1]["timestamp"] = Value::Null;
         f["calls"]["oracle_status"]["feeds"][1]["state"] = "stale".into();
         let e = env_of(&f);
         assert_eq!(feed_price(&e, NATIVE_FEED), None);
