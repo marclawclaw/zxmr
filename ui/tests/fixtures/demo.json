@@ -111,6 +111,29 @@
     }
    ]
   },
+  "spend_estimate": {
+   "byArg": 0,
+   "answers": {
+    "*": {
+     "fee": "27000000",
+     "amount": "0.027 LGO",
+     "text": "About 0.027 LGO in LEZ fees at the current price."
+    }
+   }
+  },
+  "finalize_ready": {
+   "pending": 0,
+   "ready": 0
+  },
+  "finalize_headers": {
+   "headers": 2,
+   "text": "Finalized 2 headers."
+  },
+  "deploy_plan": {
+   "segments": 2,
+   "transactions": 3,
+   "text": "It goes up in 2 parts, in 3 LEZ transactions: one for each part and one that finishes it. LEZ charges a fee for each."
+  },
   "deploy": {
    "program": "ata",
    "header": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",

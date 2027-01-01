@@ -17,6 +17,10 @@ ColumnLayout {
     property string confirmText: qsTr("Confirm")
     // What it will do, said before the second click.
     property string detail: ""
+    // The LEZ transactions it sends (`[{ spend, count }]`, see SpendLine): their
+    // estimated fee is said under `detail`. Needs `client`.
+    property var spend: []
+    property ZxmrClient client: null
     // Why it cannot be done now; "" when it can.
     property string reason: ""
     // The link that fixes it, and the group's reason (see ActionButton).
@@ -26,6 +30,7 @@ ColumnLayout {
     property bool busy: false
     property bool asking: false
     readonly property string why: reason !== "" ? reason : sharedReason
+    readonly property bool possible: why === ""
 
     signal confirmed()
     signal linked()
@@ -50,6 +55,14 @@ ColumnLayout {
         visible: root.asking && root.detail !== ""
         text: root.detail
         wrapMode: Text.Wrap
+    }
+    SpendLine {
+        objectName: root.objectName + "Fee"
+        Layout.fillWidth: true
+        visible: root.asking && root.spend.length > 0
+        client: root.client
+        spend: root.spend
+        asked: root.asking
     }
     RowLayout {
         visible: root.asking

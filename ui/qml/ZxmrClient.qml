@@ -1300,6 +1300,16 @@ QtObject {
         }, 15000)
     }
 
+    // Finalize the account's own headers whose challenge windows have passed, which automatic pushing
+    // does by itself (zxmr_module's `finalize_headers`, a job): `{ headers, text }`.
+    function finalizeHeaders(done) {
+        callJob("finalize_headers", [], function (err, r, job) {
+            if (!err) submitted("finalize_headers", r)
+            refresh()
+            done(err, r, job)
+        })
+    }
+
     // Stop the push after the transaction in flight (`push_cancel`); what was sent stays sent.
     function pushCancel(done) {
         callModule(attestationModule, "push_cancel", [], function (err) { if (done) done(err) })
