@@ -57,7 +57,7 @@ their strings on the configured network. `u64`s stay numbers.
   dispute or `autoRelay` / `autoDefend` on, or when any of that cannot be read. A change
   that leaves markets, vaults, open deposits or redemptions, or zXMR, with the account being left is
   allowed with a warning: what the person has there (markets and vaults by name, zXMR by amount),
-  what they can't do until they switch back, and that nothing moves. It names both accounts by
+  what they can't do until they switch back, that nothing moves, and which deadlines keep running. It names both accounts by
   the wallet's label and short address, so pass the wallet's entry for `account` where there is one. It also says when the
   holdings could not be read. An account is accepted only if `lez_core` lists it among the
   wallet's own public accounts (no wallet open: refused, say so) and it can sign (`signer.rs`): a program's

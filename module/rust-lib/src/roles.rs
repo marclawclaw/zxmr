@@ -539,7 +539,13 @@ pub fn left_behind(
         _ => return Vec::new(),
     };
     let mut said = vec![format!(
-        "You {have} as {from}. {switch}, {cannot} from here until you switch back. Nothing moves: {what} with {stays}."
+        "You {have} as {from}. {switch}, {cannot} from here until you switch back. Nothing moves: {what} with {stays}.{}",
+        // What goes on without the person, and what it costs: the operator's duties, and a deposit's payment and proof.
+        match role {
+            Role::Operator => " Deadlines keep running, and missing one can cost you collateral.",
+            Role::User if held.deposits > 0 => " Deposit deadlines keep running, and missing one can cost you the bond.",
+            _ => "",
+        }
     )];
     if role == Role::User && balances.unread {
         said.push(format!("Some zXMR balances could not be read now, so {stays} may hold more zXMR than this says."));
@@ -918,8 +924,8 @@ mod tests {
         let operates = |vaults: &[(u64, u64)]| {
             said(Role::Operator, Holdings { vaults: vaults.to_vec(), ..Holdings::default() }, Balances::default())
         };
-        assert_eq!(operates(&[(3, 1)]), ["You operate vault 3 of zXMR-1 as Main (AAA…a). If you switch to Spare (BBB…b), you and your node can't manage it or do its duties from here until you switch back. Nothing moves: the vault stays with Main."]);
-        assert_eq!(operates(&[(3, 1), (4, 2)]), ["You operate vault 3 of zXMR-1 and vault 4 of zXMR-2 as Main (AAA…a). If you switch to Spare (BBB…b), you and your node can't manage them or do their duties from here until you switch back. Nothing moves: the vaults stay with Main."]);
+        assert_eq!(operates(&[(3, 1)]), ["You operate vault 3 of zXMR-1 as Main (AAA…a). If you switch to Spare (BBB…b), you and your node can't manage it or do its duties from here until you switch back. Nothing moves: the vault stays with Main. Deadlines keep running, and missing one can cost you collateral."]);
+        assert_eq!(operates(&[(3, 1), (4, 2)]), ["You operate vault 3 of zXMR-1 and vault 4 of zXMR-2 as Main (AAA…a). If you switch to Spare (BBB…b), you and your node can't manage them or do their duties from here until you switch back. Nothing moves: the vaults stay with Main. Deadlines keep running, and missing one can cost you collateral."]);
 
         // Each role's own: a curator's change says nothing of the vaults or the requests of the account.
         let all = Holdings { vaults: vec![(1, 1)], deposits: 1, ..Holdings::default() };
@@ -938,8 +944,8 @@ mod tests {
         };
         let two = [(1, 1_500_000_000_000), (3, 250_000_000_000)];
         assert!(user(0, 0, &[], false).is_empty());
-        assert_eq!(user(1, 0, &[], false), ["You have 1 deposit request open as Main (AAA…a). If you switch to Spare (BBB…b), you can't finish this request from here until you switch back. Nothing moves: the request stays with Main."]);
-        assert_eq!(user(1, 2, &[], false), ["You have 1 deposit request and 2 redemption requests open as Main (AAA…a). If you switch to Spare (BBB…b), you can't finish these requests from here until you switch back. Nothing moves: the requests stay with Main."]);
+        assert_eq!(user(1, 0, &[], false), ["You have 1 deposit request open as Main (AAA…a). If you switch to Spare (BBB…b), you can't finish this request from here until you switch back. Nothing moves: the request stays with Main. Deposit deadlines keep running, and missing one can cost you the bond."]);
+        assert_eq!(user(1, 2, &[], false), ["You have 1 deposit request and 2 redemption requests open as Main (AAA…a). If you switch to Spare (BBB…b), you can't finish these requests from here until you switch back. Nothing moves: the requests stay with Main. Deposit deadlines keep running, and missing one can cost you the bond."]);
         assert_eq!(user(0, 0, &two, false), ["You hold 1.5 zXMR-1 and 0.25 zXMR-3 as Main (AAA…a). If you switch to Spare (BBB…b), you can't redeem or send this zXMR from here until you switch back. Nothing moves: the zXMR stays with Main."]);
         assert_eq!(user(0, 1, &two[..1], false), ["You hold 1.5 zXMR-1, and have 1 redemption request open, as Main (AAA…a). If you switch to Spare (BBB…b), you can't redeem or send this zXMR, or finish this request, from here until you switch back. Nothing moves: all of it stays with Main."]);
         // A balance that could not be read is not taken for none.
