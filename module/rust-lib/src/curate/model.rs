@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use monero_lightclient::wide::mul_div;
+use monero_lightclient::{attestation::StallHistory, wide::mul_div};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use zxmr_core::MarketParams;
@@ -71,6 +71,9 @@ pub struct Source {
     /// `{ "FraudProof": { "challenge_window": ms, .. } }`).
     #[serde(default)]
     pub pow: Option<serde_json::Value>,
+    /// The most zXMR (piconero) every market on this attestation may have issued in all, if it is capped.
+    #[serde(default, deserialize_with = "opt_u128")]
+    pub exposure_cap: Option<u128>,
 }
 
 /// A collateral's token, feed and ratios.
@@ -326,6 +329,9 @@ impl Vault {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Request {
     pub id: u64,
+    /// Whose it is.
+    #[serde(default, deserialize_with = "hex_lower")]
+    pub user: String,
     pub vault: u64,
     #[serde(default, deserialize_with = "opt_u64")]
     pub requested: Option<u64>,
@@ -364,6 +370,12 @@ pub fn body(v: &Value) -> &Value {
     }
 }
 
+/// A handover, with its status as the records write it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Handover {
+    pub status: Value,
+}
+
 /// Every record the curator's pages read.
 #[derive(Clone, Debug, Default)]
 pub struct Records {
@@ -371,6 +383,7 @@ pub struct Records {
     pub vaults: Vec<Vault>,
     pub deposits: Vec<Request>,
     pub redemptions: Vec<Request>,
+    pub handovers: Vec<Handover>,
 }
 
 impl Records {
@@ -388,6 +401,7 @@ impl Records {
             vaults: list(v, "vault")?,
             deposits: list(v, "deposit")?,
             redemptions: list(v, "redemption")?,
+            handovers: list(v, "handover")?,
         })
     }
 
@@ -397,6 +411,15 @@ impl Records {
 
     pub fn vault(&self, id: u64) -> Option<&Vault> {
         self.vaults.iter().find(|v| v.id == id)
+    }
+
+    /// Whether a handover paid to `vault` is past its key image deadline: it must be slashed before the vault
+    /// can be settled or liquidated (the program's `check_no_slash_pending`).
+    pub fn slash_pending(&self, vault: u64, now: u64) -> bool {
+        self.handovers.iter().any(|h| {
+            let b = body(&h.status);
+            tag(&h.status) == "Paid" && b["to"] == vault && b["deadline"].as_u64().is_some_and(|d| now > d)
+        })
     }
 
     /// The vaults of one market.
@@ -533,6 +556,18 @@ pub struct SourceHint {
     pub challenge_window: Option<u64>,
 }
 
+/// How far an attestation has come, as the program's deadlines read it (`zxmr_core::ChainClock`), in LEZ's time units.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Clock {
+    /// The attestation program (hex).
+    #[serde(deserialize_with = "hex_lower")]
+    pub program: String,
+    /// When its last block was mined.
+    pub tip: u64,
+    /// When it caught up after falling behind.
+    pub stalls: StallHistory,
+}
+
 /// What the view adds to the records: the program's clock, names, tokens'
 /// symbols and decimals, the price feeds, and (for a market not opened yet)
 /// the attestation's facts.
@@ -559,6 +594,9 @@ pub struct Env {
     /// `testnet`, `stagenet`, `mainnet`).
     #[serde(default)]
     pub network: String,
+    /// The attestation this node relays for, if it was read.
+    #[serde(default)]
+    pub attestation: Option<Clock>,
 }
 
 impl Env {
@@ -616,6 +654,11 @@ impl Env {
         let spec = &market.collaterals.get(index)?.spec;
         let f = self.feed_at(&spec.feed, Some(&spec.feed_program))?;
         Some(Price { collateral_per_xmr: f.price?, updated_at: f.timestamp? })
+    }
+
+    /// How far the attestation of `market` has come, if it is the one this node reads.
+    pub fn clock_of(&self, market: &Market) -> Option<&Clock> {
+        self.attestation.as_ref().filter(|c| c.program == market.source.program)
     }
 
     pub fn token_meta(&self, token: &str) -> Option<TokenMeta> {

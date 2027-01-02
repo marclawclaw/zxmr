@@ -107,10 +107,13 @@ fn answers() -> Value {
     }
     out.insert("operate_view".into(), operates.into());
 
-    // The holder's side (use_view): the liquidated vaults it may redeem from.
+    // The holder's side (use_view), as the fixture's depositor.
+    let holder =
+        Env { account: demo["calls"]["get_config"]["account"].as_str().expect("an account").to_owned(), ..env.clone() };
     let mut uses = Map::new();
     for q in questions("use_view") {
-        uses.insert(canonical(&q), json!({ "liquidations": zxmr_module::exits::liquidations(&records, &env) }));
+        let a = zxmr_module::holder::view(&records, &q[0], &holder).unwrap_or_else(|e| json!({ "$error": e }));
+        uses.insert(canonical(&q), a);
     }
     out.insert("use_view".into(), uses.into());
 

@@ -84,7 +84,17 @@
     []
   ],
   "use_view": [
-    [{}]
+    [{}],
+    [{"mint":{"vault":4,"amount":"2500000000000","held":"1250000000"}}],
+    [{"mint":{"vault":4,"amount":"100000000","held":"1250000000"}}],
+    [{"mint":{"vault":4,"amount":"1000000000000000000","held":"1250000000"}}],
+    [{"mint":{"vault":4,"amount":"68417400000000","held":"1250000000"}}],
+    [{"mint":{"vault":4,"amount":"2500000000000","held":"10000000"}}],
+    [{"mint":{"vault":4,"amount":"2500000000000"}}],
+    [{"burn":{"vault":7,"amount":"1200000000000","held":"4750000000000","address":"44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"}}],
+    [{"burn":{"vault":7,"amount":"1200000000000","address":"44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"}}],
+    [{"burn":{"vault":7,"amount":"1200000000000","held":"4750000000000"}}],
+    [{"burn":{"vault":7,"amount":"5000000000000","held":"4750000000000","address":"44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"}}]
   ],
   "address_of": [
     ["813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2"],

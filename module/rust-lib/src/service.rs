@@ -1242,8 +1242,9 @@ impl<B: Backends> Service<B> {
         reply_value(run())
     }
 
-    /// The Use pages' logic for a holder (`exits.rs`): the liquidated vaults it may redeem from, with when
-    /// payouts start. `request_json` is `{}`; `env_json` as for `curate_view`.
+    /// The Use pages' logic for a holder (`holder.rs`): the liquidated vaults it may redeem from, the vaults it may
+    /// settle, and why the deposit or redemption in `request_json` (`{}` for none) cannot be asked for now.
+    /// `env_json` as for `curate_view`.
     pub fn use_view(&self, request_json: String, env_json: String) -> String {
         let run = || -> Result<Value> {
             let request: Value = if request_json.trim().is_empty() {
@@ -1251,15 +1252,9 @@ impl<B: Backends> Service<B> {
             } else {
                 serde_json::from_str(&request_json).map_err(|e| format!("request: {e}"))?
             };
-            if !request.is_object() && !request.is_null() {
-                return Err("the request is not a JSON object".into());
-            }
             let env = self.env_as(&env_json, Role::User)?;
             let records = self.curate_records()?;
-            Ok(json!({
-                "liquidations": crate::exits::liquidations(&records, &env),
-                "settlements": crate::exits::settlements(&records, &env),
-            }))
+            crate::holder::view(&records, &request, &env)
         };
         reply_value(run())
     }
