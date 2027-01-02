@@ -65,8 +65,9 @@ Page {
         Layout.fillWidth: true
         Layout.preferredHeight: 220
         visible: page.vault === null
-        title: qsTr("This account operates no vault")
-        message: qsTr("Its settings show here once it opens one.")
+        kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
+        title: page.client.emptyTitle(qsTr("This account operates no vault"))
+        message: page.client.unread ? "" : qsTr("Its settings show here once it opens one.")
     }
 
     GridLayout {

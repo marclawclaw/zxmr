@@ -608,7 +608,7 @@ function parseUnits(text, decimals) {
 // A share typed as a percentage ("0.3", "5") in basis points (30, 500); null
 // if it is not one, or has more than two decimals.
 function percentToBps(text) {
-    var m = /^([0-9]{1,3})(?:\.([0-9]{1,2}))?$/.exec(String(text === undefined || text === null ? "" : text).trim())
+    var m = /^([0-9]{1,3})(?:\.([0-9]{1,2}))?$/.exec(ungroup(text))
     if (!m) return null
     var bps = Number(m[1]) * 100 + (m[2] ? Number((m[2] + "0").slice(0, 2)) : 0)
     return bps <= 10000 ? bps : null

@@ -43,7 +43,7 @@ Page {
         Layout.preferredHeight: 240
         visible: page.markets.length === 0
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-        title: page.client.loading ? qsTr("Reading the bridge") : qsTr("No markets, so no zXMR yet")
+        title: page.client.emptyTitle(qsTr("No markets, so no zXMR yet"))
     }
 
     GridLayout {

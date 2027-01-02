@@ -79,9 +79,8 @@ Page {
         Layout.preferredHeight: 240
         visible: rows.count === 0
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-        title: page.client.loading ? qsTr("Reading the bridge")
-                                   : qsTr("No markets yet")
-        message: page.client.loading ? "" : qsTr("A curator opens a market; it appears here once it is on LEZ.")
+        title: page.client.emptyTitle(qsTr("No markets yet"))
+        message: page.client.unread ? "" : qsTr("A curator opens a market; it appears here once it is on LEZ.")
     }
 
     LogosTable {

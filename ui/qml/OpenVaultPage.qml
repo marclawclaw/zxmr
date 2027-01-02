@@ -256,8 +256,8 @@ Page {
         Layout.preferredHeight: 240
         visible: page.markets.length === 0
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-        title: page.client.loading ? qsTr("Reading the bridge") : qsTr("No market yet")
-        message: page.client.loading ? "" : qsTr("A curator opens a market, then approves operators. Once this account is approved in one, it opens its vault here.")
+        title: page.client.emptyTitle(qsTr("No market yet"))
+        message: page.client.unread ? "" : qsTr("A curator opens a market, then approves operators. Once this account is approved in one, it opens its vault here.")
     }
 
     ColumnLayout {

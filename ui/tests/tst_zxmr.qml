@@ -1166,6 +1166,21 @@ Item {
             return { view: view, bar: bar, card: bar, calls: calls }
         }
 
+        // Nothing is read through a locked wallet, so no page says that there is nothing.
+        function test_an_empty_list_says_the_locked_wallet_was_not_read() {
+            const { view } = locked()
+            const texts = item => (item.visible && item.text !== undefined ? [String(item.text)] : [])
+                .concat(...Array.from(item.children, texts))
+            for (const at of ["markets", "deposits", "tokens", "redeem", "operate", "operate/activities", "operate/balances", "operate/parameters", "curate/dashboard"]) {
+                view.show(at)
+                wait(0)
+                const said = texts(view)
+                verify(said.includes("Not read: your LEZ wallet is locked"), at + ": " + said.join(" | "))
+                const nothing = said.filter(t => /^No (markets|deposits)|^None yet|operates no vault|don't curate/.test(t))
+                compare(nothing.join(" | "), "", at)
+            }
+        }
+
         function test_no_wallet_open_asks_to_open_it_not_an_error() {
             const { view, bar } = locked()
             verify(!findChild(view, "errorNotice").visible)
@@ -7106,6 +7121,12 @@ Item {
             verify(findChild(view, "proveCard").visible)
             verify(findAll(view, it => it.visible && /Do not pay now/.test(String(it.text)), []).length === 1)
             verify(findAll(view, it => it.visible && /\b0 s left/.test(String(it.text)), []).length === 0)
+            // Nor after a payment that stopped before anything was sent; one that went out keeps its steps.
+            setPay(view, flow("review", "cancelled"))
+            verify(!findChild(view, "payCard").visible)
+            setPay(view, flow("confirm", "working", { txid: paidTx }))
+            tryVerify(() => findChild(view, "payCard").visible, 1000)
+            verify(!findChild(view, "payWalletButton").visible)
         }
 
         // As time passes the words about a liquidated vault change; the amount being typed stays.

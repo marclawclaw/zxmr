@@ -38,7 +38,7 @@ use super::params;
 ///                  "timing": "Effective in 3 days (<when>)."
 ///                          | "Due now: anyone may execute it."
 ///                          | "Out of date: the market's parameters changed after it was proposed; cancel it.",
-///                  "executeReason": "" (executable) | "Not due yet: it can be executed from …"
+///                  "executeReason": "" (executable) | "Not due yet: it can be executed in …"
 ///                                   | "Out of date: …: the program refuses it.",
 ///                  // ApproveOperator only ("extra": not the one its operator's row shows, a second for it):
 ///                  "operator": hex, "extra": false, "rowText": "Pending: due now." | "Pending: effective in 3 days (<when>).",

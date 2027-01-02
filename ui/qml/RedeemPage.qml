@@ -142,7 +142,7 @@ Page {
             }
             LogosText {
                 Layout.fillWidth: true
-                visible: page.balances === null && page.client.hasRole("user")
+                visible: page.balances === null && page.client.hasRole("user") && !page.client.unread
                 text: qsTr("Your zXMR balance could not be read. The burn fails if you hold less.")
                 color: Theme.palette.textTertiary
                 font.pixelSize: Theme.typography.secondaryText
@@ -444,7 +444,7 @@ Page {
 
             LogosText {
                 visible: reds.mine.length === 0
-                text: qsTr("None yet.")
+                text: page.client.emptyTitle(qsTr("None yet."))
                 color: Theme.palette.textTertiary
             }
 

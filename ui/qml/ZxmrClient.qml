@@ -133,6 +133,12 @@ QtObject {
     property string setup: ""
     property string setupDetail: ""
     property real refreshedAt: 0
+    // Nothing of the bridge is known: it is being read, or the locked LEZ wallet it is read through answers
+    // nothing. A list that is empty then says so (emptyTitle), not that there is nothing.
+    readonly property bool unread: loading || setup === "wallet_closed"
+    function emptyTitle(title) {
+        return loading ? qsTr("Reading the bridge") : unread ? qsTr("Not read: your LEZ wallet is locked") : title
+    }
     // When the deposits, redemptions and vaults were last read; an error leaves it.
     property real recordsAt: 0
     // The program's clock is milliseconds, as Date.now(). A fixture fixes it, unless it sets `clockMs`.

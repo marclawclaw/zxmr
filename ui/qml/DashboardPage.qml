@@ -72,12 +72,12 @@ Item {
                 Layout.preferredHeight: 260
                 visible: view.mine.length === 0
                 kind: view.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-                title: view.client.loading ? qsTr("Reading the bridge") : qsTr("This account operates no vault")
-                message: view.client.loading ? "" : !view.client.hasRole("operator") ? view.client.roleReason("operator") : qsTr("An operator locks collateral in a market and proves, with its reserve wallet, that the reserve address is its own. The market's curator approves it after; its vault then takes deposits, and its node runs the vault's duties.")
+                title: view.client.emptyTitle(qsTr("This account operates no vault"))
+                message: view.client.unread ? "" : !view.client.hasRole("operator") ? view.client.roleReason("operator") : qsTr("An operator locks collateral in a market and proves, with its reserve wallet, that the reserve address is its own. The market's curator approves it after; its vault then takes deposits, and its node runs the vault's duties.")
                 rightActions: [
                     LogosButton {
                         objectName: "openVaultLink"
-                        visible: !view.client.loading
+                        visible: !view.client.unread
                         enabled: view.client.hasRole("operator")
                         variant: LogosButton.Variant.Primary
                         text: qsTr("Open a vault")

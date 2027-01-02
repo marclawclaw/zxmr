@@ -49,8 +49,9 @@ Page {
         Layout.fillWidth: true
         Layout.preferredHeight: 220
         visible: page.vault === null
-        title: qsTr("This account operates no vault")
-        message: qsTr("Its duties and history show here once it opens one.")
+        kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
+        title: page.client.emptyTitle(qsTr("This account operates no vault"))
+        message: page.client.unread ? "" : qsTr("Its duties and history show here once it opens one.")
     }
 
     // What is due: a row each, `act` the action it allows.
@@ -83,11 +84,13 @@ Page {
                            detail: keyImageDetail(d.id), deadline: b.deadline, act: "keyimage", id: d.id })
             else if (s === "AwaitingPayment" && client.now > Z.num(b.deadline)) {
                 // Past its grace, releasing it frees the capacity it holds; until then a payment may still be proven.
-                // A vault that is no longer active holds no capacity to free.
-                const from = Z.releasableAt(b.deadline, market), due = client.now > from && Z.tag(vault.status) === "Active"
+                // A liquidated vault's collateral cannot be swept while it waits either; LEZ then takes the release
+                // later still, once the vault's payouts have started and payments to it can no longer be proven.
+                const from = Z.releasableAt(b.deadline, market), due = client.now > from, active = Z.tag(vault.status) === "Active"
                 const bond = client.collateral(market, vault.collateral_index, d.bond)
                 out.push({ tag: qsTr("Unpaid"), tone: "info", title: qsTr("Deposit #%1 · %2 XMR, not paid in time").arg(d.id).arg(Z.xmr(d.requested, 4)),
-                           detail: due ? qsTr("No payment was proven. Release it to take new deposits with the capacity it holds: its bond of %1 comes to you.").arg(bond)
+                           detail: due && !active ? qsTr("No payment was proven. Release it so that the vault can be finished: its bond of %1 comes to you. LEZ refuses it until the vault's payouts have started and the time to prove payments after that has passed.").arg(bond)
+                                 : due ? qsTr("No payment was proven. Release it to take new deposits with the capacity it holds: its bond of %1 comes to you.").arg(bond)
                                        : qsTr("A payment already made can still be proven. After that you can release the capacity it holds, and its bond of %1 comes to you.").arg(bond),
                            deadline: due ? null : from, act: due ? "release" : "none", id: d.id })
             }

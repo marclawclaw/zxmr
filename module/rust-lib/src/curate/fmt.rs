@@ -86,7 +86,7 @@ pub fn xmr_amount(piconero: u128, digits: u32) -> String {
 /// "0.25" is 25 basis points; text with up to 2 decimals. `None` if the text
 /// is not a percentage, or is above `max`.
 pub fn parse_bps(text: &str, max: u64) -> Option<u64> {
-    let t = text.trim();
+    let t = &*ungroup(text)?;
     let (whole, frac) = match t.split_once('.') {
         Some((w, f)) => (w, f),
         None => (t, ""),
