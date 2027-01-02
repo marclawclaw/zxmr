@@ -253,8 +253,11 @@ pub struct FeedError {
 }
 
 impl FeedError {
-    /// The error with its sentence: how many posts failed, what the last said, and when it tries again.
-    pub fn new(message: String, failures: u32, at: u64, retry_in_ms: u64) -> FeedError {
+    /// The error with its sentence: how many posts failed, what the last said, and when it tries again (`next`).
+    /// The sentence gives the time of day, since the app keeps the one it has while only the wait changes.
+    /// `next` is the earliest moment of the try, which the next look at the feeds makes: hence "after".
+    pub fn new(message: String, failures: u32, at: u64, next: u64, now: u64) -> FeedError {
+        let retry_in_ms = next.saturating_sub(now);
         let times = if failures == 1 {
             "The last post of this feed failed".to_owned()
         } else {
@@ -263,7 +266,7 @@ impl FeedError {
         let again = if retry_in_ms == 0 {
             "Trying again at the next look.".to_owned()
         } else {
-            format!("Trying again in {}.", crate::curate::fmt::duration(retry_in_ms))
+            format!("Trying again after {}.", crate::timefmt::clock(next))
         };
         let text = format!("{times}: {message} {again}");
         FeedError { message, failures, at, retry_in_ms, text }
@@ -794,6 +797,17 @@ mod tests {
     const OTHER: AccountId = [8; 32];
     const PROGRAM: AccountId = [6; 32];
     const FEED: AccountId = [10; 32];
+
+    /// 14:04:55 UTC: the try comes at or after it, so the sentence never promises it by then.
+    #[test]
+    fn a_failed_feed_says_after_when_it_is_tried_again() {
+        let next = 1_799_762_695_000;
+        let e = FeedError::new("no gas.".into(), 1, next - 60_000, next, next - 20_000);
+        assert_eq!(e.retry_in_ms, 20_000);
+        assert_eq!(e.text, "The last post of this feed failed: no gas. Trying again after 14:04 UTC.");
+        let due = FeedError::new("no gas.".into(), 2, next - 60_000, next, next);
+        assert_eq!(due.text, "The last 2 posts of this feed failed: no gas. Trying again at the next look.");
+    }
 
     fn market(id: MarketId, feeds: Vec<(AccountId, bool)>, max_price_age: u64) -> Market {
         let mut params = MarketParams::with_defaults(1000);

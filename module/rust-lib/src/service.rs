@@ -1126,9 +1126,9 @@ impl<B: Backends> Service<B> {
         let posts = locked(&self.s.auto_posts).clone();
         let now = now_ms();
         for f in &mut status.feeds {
-            f.error = errors.get(&hex::encode(f.account)).map(|e| {
-                crate::oracle::FeedError::new(e.message.clone(), e.failures, e.at, e.next.saturating_sub(now))
-            });
+            f.error = errors
+                .get(&hex::encode(f.account))
+                .map(|e| crate::oracle::FeedError::new(e.message.clone(), e.failures, e.at, e.next, now));
             f.auto_posted = posts
                 .get(&hex::encode(f.account))
                 .map(|p| crate::oracle::AutoPosted::new(p.count, p.last, p.cost, now));
@@ -3697,11 +3697,8 @@ mod tests {
         let e = status.feeds[0].error.clone().unwrap();
         assert_eq!((e.message.as_str(), e.failures), ("no gas again", 2));
         assert!(e.retry_in_ms > 0 && e.retry_in_ms <= 60_000, "{e:?}");
-        assert!(
-            e.text.starts_with("The last 2 posts of this feed failed: no gas again Trying again in "),
-            "{}",
-            e.text
-        );
+        let at = crate::timefmt::clock(held.next);
+        assert_eq!(e.text, format!("The last 2 posts of this feed failed: no gas again Trying again after {at}."));
         // The wallet's code stays out of the feed's line.
         svc.record_posts(&failed(&Unsent::unread("wallet FFI error 8").to_string()));
         svc.annotate_feeds(&mut status);

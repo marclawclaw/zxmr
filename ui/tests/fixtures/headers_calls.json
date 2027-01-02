@@ -2669,6 +2669,54 @@
           }
         ]
       ]
+    },
+    {
+      "answer": [
+        "5 min ago",
+        "9 min ago",
+        "26 h 5 min ago",
+        "3 days ago"
+      ],
+      "args": [
+        1797069900000,
+        [
+          {
+            "at": 1797069567000,
+            "tense": "past"
+          },
+          {
+            "at": 1797069360000,
+            "tense": "past"
+          },
+          {
+            "at": 1796976000000,
+            "tense": "past"
+          },
+          {
+            "at": 1796810400000,
+            "tense": "past"
+          }
+        ]
+      ]
+    },
+    {
+      "answer": [
+        "5 min ago",
+        "9 min ago"
+      ],
+      "args": [
+        1797069900000,
+        [
+          {
+            "at": 1797069567000,
+            "tense": "past"
+          },
+          {
+            "at": 1797069360000,
+            "tense": "past"
+          }
+        ]
+      ]
     }
   ],
   "headers_view": [

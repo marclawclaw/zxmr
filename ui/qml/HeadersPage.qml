@@ -203,11 +203,12 @@ Page {
     function askTimes() {
         if (!page.visible || page.head === null || !page.settled) return
         const mine = ++whenAsked
-        client.call("headers_times", [client.fixtureMode ? client.fixture.now : Date.now(), JSON.stringify(whenItems)], function (err, texts) {
+        client.call("headers_times", [client.fixtureMode ? client.now : Date.now(), JSON.stringify(whenItems)], function (err, texts) {
             if (mine === page.whenAsked && !err) page.whenTexts = texts
         })
     }
     onWhenItemsChanged: Qt.callLater(askTimes)
+    Connections { target: page.client; function onNowChanged() { Qt.callLater(page.askTimes) } }
 
     // ── The heights, side by side ────────────────────────────────────────
 

@@ -3685,6 +3685,16 @@ Item {
             verify(findChild(view, "moneroTipLine").when.indexOf("in ") < 0)
         }
 
+        // How long ago the tips were mined and moved follows the clock, with nothing read anew.
+        function test_headers_tip_ages_follow_the_clock() {
+            const view = loaded(top.loadFixture())
+            view.show("headers")
+            tryCompare(findChild(view, "moneroTipLine"), "when", "33 s ago", 2000)
+            view.client.now += 300000
+            tryCompare(findChild(view, "moneroTipLine"), "when", "5 min ago", 2000)
+            compare(findChild(view, "attestedTipLine").when, "9 min ago")
+        }
+
         // A read of the attestation that fails says so on the rows, with a way to try again; the Monero
         // side stands all the while.
         function test_headers_unreadable_lez_and_try_again() {
@@ -4782,12 +4792,12 @@ Item {
             const f = top.loadFixture()
             top.asAll(f, f.personas.feed)
             f.calls.oracle_status.feeds[0].error = { message: "no gas", failures: 2, at: f.now, retryInMs: 60000,
-                                                     text: "The last 2 posts of this feed failed: no gas Trying again in 1 min." }
+                                                     text: "The last 2 posts of this feed failed: no gas Trying again after 14:05 UTC." }
             const view = loaded(f)
             view.show("oracle")
             const err = findChild(view, "oracleFeedError0")
             tryVerify(() => err && err.visible, 3000)
-            compare(err.text, "The last 2 posts of this feed failed: no gas Trying again in 1 min.")
+            compare(err.text, "The last 2 posts of this feed failed: no gas Trying again after 14:05 UTC.")
             const other = findChild(view, "oracleFeedError1")
             verify(other && !other.visible)
         }
@@ -5927,7 +5937,9 @@ Item {
             const calls = record(view)
             view.client.backend.vaultJson = JSON.stringify(row.flow)
             const steps = findChild(view, "vaultSteps")
-            tryVerify(() => steps.visible, 1000)
+            tryVerify(() => findChild(view, "confirmCard").visible, 1000)
+            // Once it is open what it did is the page's answer, not its steps.
+            compare(steps.visible, row.flow.state !== "ok")
             const rows = findAll(steps, i => i.stepState !== undefined, []).map(t => t.stepState)
             compare(rows, row.rows)
             const notice = findChild(view, "vaultNotice")
@@ -5943,6 +5955,41 @@ Item {
                 press(findChild(view, "dismissVaultButton"))
                 compare(calls.filter(c => c.m === "zxmr_ui.dismissVault").length, 1)
             }
+        }
+
+        // Once the vault is open the form is gone: the page says what was opened, and nothing about the
+        // balance it took. Leaving the page lets go of it, so the form is there for another vault.
+        function test_an_opened_vault_replaces_the_form() {
+            const view = loaded("waiting", 1280, "operate/open", fx => picked(fx))
+            const calls = record(view)
+            const form = ["marketCard", "openTermsCard", "reserveCard"].map(n => findChild(view, n))
+            tryVerify(() => form.every(c => c.visible), 1000)
+            view.client.backend.vaultJson = JSON.stringify({ market: 1, step: "done", state: "ok", wallet: "reserve-north",
+                reserve: "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs",
+                error: "", note: "Included in LEZ block 1234" })
+            tryVerify(() => findChild(view, "openedStanding").visible, 2000)
+            verify(form.every(c => !c.visible))
+            verify(!findChild(view, "vaultSteps").visible)
+            compare(findChild(view, "confirmCard").title, "Vault 28 · market 1")
+            compare(findChild(view, "openedStanding").text, "Waiting for the curator's approval")
+            compare(findChild(view, "openedCollateral").value, "3,000 LGO")
+            compare(findChild(view, "openedTerms").value, "fee 0% · bond 4%")
+            compare(findChild(view, "openedReserve").value, "reserve-north · 42LkV2Gf…QEtqxsBs")
+            verify(findChild(view, "seeVaultButton").visible)
+            findChild(view, "openVaultPage").backRequested()
+            compare(calls.filter(c => c.m === "zxmr_ui.dismissVault").length, 1)
+            view.show("operate/open")
+            tryVerify(() => form.every(c => c.visible), 1000)
+        }
+
+        // A vault opened while the bridge is being read is read once that read has ended.
+        function test_a_vault_opened_during_a_read_is_read_after_it() {
+            const view = loaded("waiting", 1280, "operate/open", fx => picked(fx))
+            const calls = record(view)
+            view.client.refresh()
+            verify(view.client.loading)
+            view.client.backend.vaultJson = JSON.stringify({ market: 1, step: "done", state: "ok", wallet: "reserve-north", reserve: "r", error: "" })
+            tryVerify(() => !view.client.loading && calls.filter(c => c.m === "records").length === 2, 5000)
         }
 
         // A transaction that was not sent: the cause and what to do; the wallet's own words are folded away.
@@ -5994,9 +6041,9 @@ Item {
             view.client.backend.vaultJson = flow({ note: "Included in LEZ block 1234" })
             const notice = findChild(view, "vaultNotice")
             tryVerify(() => notice.visible, 1000)
-            verify(notice.message.indexOf("Included in LEZ block 1234: it is in the list of your vaults") === 0, notice.message)
+            verify(notice.message.indexOf("Included in LEZ block 1234. Activities shows what the vault owes") === 0, notice.message)
             view.client.backend.vaultJson = flow({})
-            tryVerify(() => notice.message.indexOf("It is in the list of your vaults") === 0, 1000)
+            tryVerify(() => notice.message.indexOf("Activities shows what the vault owes") === 0, 1000)
         }
 
         // While the vault is signed and sent, the backend says what the module's job is doing, as one line.

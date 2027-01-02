@@ -622,7 +622,8 @@ fn step_problems(d: &Draft, ts: &[TokenState], env: &Env, stake_meta: Option<&To
 // ── What a feed is, and conversions at its price ────────────────────────
 
 /// What a collateral's feed is, for reading: its pair, short address, price
-/// and age. "" for an account that is no feed.
+/// and when it was posted (not its age: the wizard's question is not asked again as time
+/// passes). "" for an account that is no feed.
 fn feed_line(env: &Env, account: &str) -> String {
     let Some(f) = env.feed_at(account, None) else { return String::new() };
     let price = match f.price {
@@ -630,7 +631,7 @@ fn feed_line(env: &Env, account: &str) -> String {
         Some(p) => format!(
             "{} base units per XMR{}",
             fmt::group(&p.to_string()),
-            f.timestamp.map(|t| format!(", {} old", fmt::duration(env.now.saturating_sub(t)))).unwrap_or_default()
+            f.timestamp.map(|t| format!(", posted {}", fmt::when_text(t))).unwrap_or_default()
         ),
     };
     format!(
@@ -894,7 +895,7 @@ fn open_draft(d: &Draft, ts: &[TokenState]) -> OpenDraft {
 ///                "reason": "Needed before going on: price feed for collateral 1." | "" } ],  // x3
 ///   "tokens": { "<row id>": { id, fresh, loaded, problem, meta: { symbol, decimals } | null,
 ///                             symbol, display } },     // Z.tokenState of each row
-///   "feedLines": { "<row id>": "XMR / LGO (native) · c8bc…5413 · 412,000,000,000 base units per XMR, 2 min old" | "" },
+///   "feedLines": { "<row id>": "XMR / LGO (native) · c8bc…5413 · 412,000,000,000 base units per XMR, posted 2026-12-12 09:58 UTC" | "" },
 ///   "feedOptions": { "<row id>": { "none": false, "options": [ { "account", "label": "XMR / USDL · c8bc…5413" } ] } },
 ///                    // what the row's feed box lists: the feeds of XMR in its token, and the feed chosen if it
 ///                    // is none of them; `none`: the token is chosen and no feed prices XMR in it
@@ -1247,11 +1248,11 @@ mod tests {
         assert_eq!(feed_line(&e, "nope"), "");
         let line = feed_line(&e, NATIVE_FEED);
         assert!(line.starts_with("XMR / LGO (native) · 5iwnaC…KJYy · 412,000,000,000 base units per XMR"), "{line}");
-        assert!(line.contains(" old"), "{line}");
-        // The age is as of the question, not of the read of the feeds.
+        assert!(line.contains(", posted 2026-12-12 09:58 UTC"), "{line}");
+        // It stays true as time passes.
         let mut later = env_of(&fixture());
         later.now += 3 * 3_600_000;
-        assert!(feed_line(&later, NATIVE_FEED).contains(", 3 h 2 min old"), "{}", feed_line(&later, NATIVE_FEED));
+        assert_eq!(feed_line(&later, NATIVE_FEED), line);
         assert_eq!(feed_price(&e, NATIVE_FEED), Some(412_000_000_000));
         assert_eq!(feed_price(&e, USDL_FEED), Some(165_800_000));
         assert_eq!(feed_price(&e, "nope"), None);
