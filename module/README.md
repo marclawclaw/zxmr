@@ -128,7 +128,8 @@ their strings on the configured network. `u64`s stay numbers.
   answers a holder `liquidations[vault]` with `payouts.text` and `redeem.reason` (greyed until payouts
   start), and `settlements[vault]` for a vault whose operator announced a settlement that nobody settled: `line`,
   `price` (the price now), and `settle` (`detail`: what it does, the LEZ fee and that waiting lets the operator
-  pick; `reason` until a price posted after the announcement plus the delay exists and is fresh). Curate's
+  pick; `reason` until a price posted after the announcement plus the delay exists and is fresh, and while an overdue
+  handover has to be slashed first). Curate's
   `curate_view` offers it in `vaults[id].actions.settleExit` and `curate_plan("settle_exit")` plans it as the
   curator's. Program refusals are sentences (`refusal.rs`, no wildcard), e.g. `DeadlineNotPassed` while
   reports are open, `TooManyChanges`, `WouldUnderback`, a payment proof that is the receiver's.

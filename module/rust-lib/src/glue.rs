@@ -367,10 +367,12 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// close at once, and whether the amount typed may be registered. `env_json`
     /// as for `curate_view`. Request and answer: `operate.rs`.
     fn operate_view(&self, request_json: String, env_json: String) -> String;
-    /// The Use pages' logic for a holder of a market's zXMR (`exits.rs`), from the records last read:
-    /// `{ liquidations: { "<vault>": { vault, market, issued, line, payouts, redeem: { text, reason, open } } } }`,
-    /// the liquidated vaults with zXMR left to redeem from, each with when payouts start (`payouts.text`) and, when
-    /// redeeming is not open yet, why (`redeem.reason`). `request_json` is `{}`; `env_json` as for `curate_view`.
+    /// The Use pages' logic for a holder of a market's zXMR (`holder.rs`), from the records last read:
+    /// `{ liquidations: { "<vault>": { vault, market, issued, line, payouts, redeem: { text, reason, open } } },
+    /// settlements, claims: { deposits, redemptions }, mint, burn }`: the liquidated vaults with zXMR left to redeem
+    /// from, each with when payouts start (`payouts.text`) and, when redeeming is not open yet, why (`redeem.reason`);
+    /// why an operator's collateral cannot be taken yet; and why the deposit or redemption that `request_json` names
+    /// (`{}` for none) cannot be asked for now. `env_json` as for `curate_view`. Request and answer: `holder.rs`.
     fn use_view(&self, request_json: String, env_json: String) -> String;
     /// The whole bridge at a glance (`overview.rs`), from the records last read, over every market, vault and
     /// operator: zXMR minted, burned and in circulation with its history in the order of the requests, the

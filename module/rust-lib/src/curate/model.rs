@@ -71,6 +71,9 @@ pub struct Source {
     /// `{ "FraudProof": { "challenge_window": ms, .. } }`).
     #[serde(default)]
     pub pow: Option<serde_json::Value>,
+    /// The most zXMR (piconero) every market on this attestation may have issued in all, if it is capped.
+    #[serde(default, deserialize_with = "opt_u128")]
+    pub exposure_cap: Option<u128>,
 }
 
 /// A collateral's token, feed and ratios.
@@ -339,6 +342,9 @@ impl Vault {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Request {
     pub id: u64,
+    /// Whose it is.
+    #[serde(default, deserialize_with = "hex_lower")]
+    pub user: String,
     pub vault: u64,
     #[serde(default, deserialize_with = "opt_u64")]
     pub requested: Option<u64>,

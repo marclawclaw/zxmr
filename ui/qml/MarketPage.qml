@@ -28,6 +28,23 @@ Page {
     property string sendError: ""
     property bool sending: false
 
+    // Whether LEZ would take the deposit typed (use_view, holder.rs). The bond comes out of the account's collateral
+    // and, when that is LGO, out of the same balance as the fee.
+    OperateQuery {
+        id: check
+        client: page.client
+        followsClock: true
+        request: page.visible && page.vault && page.amountPico !== "" && page.amountPico !== "0"
+                 ? { method: "use_view", args: [{ mint: Object.assign({ vault: Z.num(page.vault.id), amount: page.amountPico }, page.funds) }] } : null
+    }
+    readonly property var holding: vault ? client.userCollaterals[Z.num(market.id) + "/" + Z.num(vault.collateral_index)] : undefined
+    readonly property bool bondInLgo: vault !== null && Z.isNative(market.collaterals[vault.collateral_index].spec.token)
+    readonly property var funds: Object.assign(holding ? { held: String(holding.balance) } : {}, bondInLgo && fee !== "" ? { fee: fee } : {})
+    property string fee: ""
+    onBondInLgoChanged: if (bondInLgo) client.call("spend_estimate", [JSON.stringify({ items: [{ spend: "request_deposit" }] })], function (err, r) {
+        if (!err && r && r.fee) page.fee = String(r.fee)
+    })
+
     onMarketIdChanged: { picked = -1; sendError = ""; pickFirst() }
     onVaultsChanged: if (picked < 0) pickFirst()
     function pickFirst() {
@@ -46,15 +63,10 @@ Page {
     // Why Reserve is greyed out; "" when it can be pressed.
     readonly property string reserveReason: {
         if (sending) return qsTr("Reserving your capacity on LEZ…")
-        if (vault === null) return qsTr("Choose an operator first.")
+        if (vault === null) return picked >= 0 ? qsTr("This operator can't take deposits now. Choose another.") : qsTr("Choose an operator first.")
         if (amountPico === "" || amountPico === "0") return qsTr("Enter an amount of XMR to mint.")
-        if (market && Z.num(amountPico) < Z.num(market.params.min_amount)) return qsTr("The smallest deposit is %1.").arg(Z.xmrAmount(market.params.min_amount))
-        const free = Z.vaultCapacity(vault, market)
-        if (Z.num(amountPico) > free)
-            return free < Z.num(market.params.min_amount) ? qsTr("This vault has no capacity left. Choose another operator.")
-                 : qsTr("This vault can take %1 more at most. Enter less, or choose another operator.").arg(Z.xmrAmount(Math.floor(free / 1e8) * 1e8)) // down to the four decimals shown, so that it fits
-        if (quote === null) return qsTr("This collateral has no price yet, so no deposit can be quoted or taken.")
-        return ""
+        if (!check.current) return qsTr("Checking this deposit…")
+        return check.error !== "" ? qsTr("Whether it can be taken could not be checked (%1).").arg(check.error) : check.result.mint.reason
     }
 
     function priceLine(index) {
@@ -212,7 +224,8 @@ Page {
             Repeater {
                 model: page.quote ? [
                     [qsTr("Bond locked now"), page.client.collateral(page.market, page.vault.collateral_index, page.quote.bond)],
-                    [qsTr("Your %1").arg(page.client.collateralName(page.market, page.vault.collateral_index)), page.client.balanceOf(page.market, page.vault.collateral_index) || qsTr("not read")],
+                    [qsTr("Your %1").arg(page.client.collateralName(page.market, page.vault.collateral_index)), !page.client.hasRole("user") ? qsTr("—, select an account")
+                         : page.client.balanceOf(page.market, page.vault.collateral_index) || qsTr("not read")],
                     [qsTr("Operator fee (%1)").arg(Z.bps(page.vault.terms.operator_fee_bps)), page.client.collateral(page.market, page.vault.collateral_index, page.quote.fee)],
                     [qsTr("Curator fee (%1)").arg(Z.bps(page.market.params.curator_fee_bps)), page.client.collateral(page.market, page.vault.collateral_index, page.quote.curatorFee)],
                     [qsTr("Pay within"), Z.duration(page.market.params.deposit_period)],
@@ -237,6 +250,7 @@ Page {
                 objectName: "reserveButton"
                 primary: true
                 client: page.client
+                role: "user"
                 text: qsTr("Reserve capacity and get address")
                 confirmText: qsTr("Lock the bond and reserve")
                 reason: page.reserveReason

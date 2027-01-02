@@ -42,6 +42,8 @@ Page {
     readonly property var balances: Object.keys(client.tokens).length > 0 ? client.tokens : null
     property string sendError: ""
     property bool busy: false
+    // What the last burn came to, until the form is used again.
+    property string burned: ""
 
     // Choosing the address in the Monero wallet app (monero.wallet.receive_address,
     // through zxmr_ui's backend): its answer is used once, if it was asked here.
@@ -58,8 +60,20 @@ Page {
         if (r.address !== "") addressField.text = r.address
     }
 
+    // Whether LEZ would take the redemption typed (use_view, holder.rs).
+    OperateQuery {
+        id: check
+        client: page.client
+        followsClock: true
+        request: page.visible && page.vault && page.amountPico !== "" && page.amountPico !== "0"
+                 ? { method: "use_view", args: [{ burn: Object.assign({ vault: Z.num(page.vault.id), amount: page.amountPico },
+                                                                      page.address && page.address.error === undefined ? { address: addressField.text.trim() } : {},
+                                                                      page.heldText !== "" ? { held: page.heldText } : {}) }] } : null
+    }
+
     // The liquidated vaults a holder may redeem from, with when payouts start (use_view, exits.rs): the
-    // module's words. null until read. Not asked before setup: without a program there is nothing to read.
+    // module's words, and why an operator's collateral cannot be taken yet. null until read. Not asked before
+    // setup: without a program there is nothing to read.
     OperateQuery {
         id: use
         client: page.client
@@ -87,21 +101,25 @@ Page {
         return t && typeof t.balance === "string" ? Z.xmr(t.balance, 6) : ""
     }
 
-    // What the person holds of this market's zXMR, in piconero; null if unread.
-    readonly property var held: {
+    // What the person holds of this market's zXMR, in piconero; "" and null if unread.
+    readonly property string heldText: {
         const t = market && balances ? balances[String(market.id)] : null
-        return t && typeof t.balance === "string" ? Z.num(t.balance) : null
+        return t && typeof t.balance === "string" ? t.balance : ""
     }
+    readonly property var held: heldText !== "" ? Z.num(heldText) : null
 
     // Why Burn is greyed out; "" when it can be pressed.
     readonly property string burnReason: {
         if (busy) return qsTr("Waiting for LEZ…")
         if (market === null) return qsTr("You hold no zXMR to burn yet.")
+        if (burned !== "") return "" // greyed by its row, until something is typed
         if (amountPico === "" || amountPico === "0") return qsTr("Enter an amount of %1 to burn.").arg(symbol)
-        if (held !== null && Z.num(amountPico) > held) return qsTr("You hold %1, less than that.").arg(Z.xmr(held, 6) + " " + symbol)
+        if (vault === null) return qsTr("No operator has zXMR to redeem here.")
+        if (!check.current) return qsTr("Checking this redemption…")
+        if (check.error !== "") return qsTr("Whether it can be redeemed could not be checked (%1).").arg(check.error)
+        if (check.result.burn.reason !== "") return check.result.burn.reason
         if (addressField.text.trim() === "") return qsTr("Enter the Monero address to be paid at.")
         if (address === null || address.error !== undefined) return qsTr("That Monero address can't be used: see above.")
-        if (vault === null) return qsTr("No operator has zXMR to redeem here.")
         return ""
     }
 
@@ -153,7 +171,9 @@ Page {
             LogosTextField {
                 id: amountField
                 Layout.fillWidth: true
+                objectName: "burnAmount"
                 placeholderText: "1.2"
+                onTextChanged: page.burned = ""
                 text: page.client.fixtureMode && page.client.extras.redeemAmount ? page.client.extras.redeemAmount : ""
             }
 
@@ -163,6 +183,7 @@ Page {
                 objectName: "addressField"
                 Layout.fillWidth: true
                 placeholderText: qsTr("A %1 address or subaddress").arg(page.market ? page.market.source.network : "")
+                onTextChanged: page.burned = ""
                 text: page.client.fixtureMode && page.client.extras.redeemAddress ? page.client.extras.redeemAddress : ""
             }
             LogosText {
@@ -266,11 +287,23 @@ Page {
                 wrapMode: Text.Wrap
             }
 
+            LogosNotice {
+                objectName: "burnedNotice"
+                Layout.fillWidth: true
+                visible: page.burned !== ""
+                severity: LogosNotice.Success
+                title: qsTr("Burned")
+                message: page.burned
+            }
+
             ActionRow {
+                reason: page.burned
+                showReason: false
                 ConfirmButton {
                     objectName: "burnButton"
                     primary: true
                     client: page.client
+                    role: "user"
                     spend: [{ spend: "request_redemption" }]
                     text: qsTr("Burn %1 %2").arg(page.amountPico !== "" ? Z.xmr(page.amountPico, 12) : "").arg(page.symbol)
                     confirmText: qsTr("Burn and redeem")
@@ -281,16 +314,19 @@ Page {
                     onConfirmed: {
                         page.busy = true
                         page.sendError = ""
+                        const outcome = qsTr("%1 now owes you %2 XMR. Follow it under Your redemptions")
+                            .arg(page.client.nameOf(page.vault.operator, page.vault.operatorAddress)).arg(Z.xmr(page.amountPico, 12))
                         page.client.submit("request_redemption", {
                             op: "request_redemption",
                             vault: Z.num(page.vault.id),
                             amount: page.amountPico,
                             // The address goes as the string typed; checked above.
                             address: addressField.text.trim()
-                        }, ["amount"], function (err) {
+                        }, ["amount"], function (err, result, job) {
                             page.busy = false
-                            if (err) page.sendError = err
-                            else amountField.text = ""
+                            if (err) { page.sendError = err; return }
+                            amountField.text = ""
+                            page.burned = Z.sentNote({ outcome: outcome }, null, job)
                         })
                     }
                 }
@@ -345,6 +381,7 @@ Page {
                     ConfirmButton {
                         objectName: "redeemLiquidated" + liq.item.vault
                         client: page.client
+                        role: "user"
                         spend: [{ spend: "redeem_liquidated" }]
                         text: liq.item.redeem.text
                         confirmText: qsTr("Burn and redeem")
@@ -413,6 +450,7 @@ Page {
                     ConfirmButton {
                         objectName: "settleVault" + stl.item.vault
                         client: page.client
+                        role: "user"
                         spend: [{ spend: "settle_exit" }]
                         text: stl.item.settle.text
                         confirmText: qsTr("Settle the vault")
@@ -492,13 +530,14 @@ Page {
                     }
                     ConfirmButton {
                         objectName: "takeCollateral" + red.modelData.id
-                        visible: red.overdue
+                        visible: red.st === "Pending"
                         text: qsTr("Take the collateral instead (plus a %1 penalty)").arg(red.m ? Z.bps(red.m.params.penalty_bps) : "")
                         client: page.client
+                        role: "user"
                         confirmText: qsTr("Take the collateral")
                         detail: qsTr("You are paid from the operator's collateral instead of in XMR, and the redemption ends there. Your node asks LEZ for it, signed by %1.").arg(page.client.nameOf(page.client.userAccount))
                         spend: [{ spend: "claim_redemption_default" }]
-                        reason: page.busy ? qsTr("Waiting for LEZ…") : ""
+                        reason: page.busy ? qsTr("Waiting for LEZ…") : Z.claimReason(use, "redemptions", red.modelData.id)
                         onConfirmed: {
                             page.busy = true
                             page.client.submit("claim_redemption_default", { op: "claim_redemption_default", redemption: Z.num(red.modelData.id) }, [],

@@ -16,7 +16,7 @@
 //!     announce: { text, detail, reason }, settle: { text, detail, reason }, next: [text] }
 //! liquidated (a vault the operator has, not swept), in `operate_view`'s `liquidated`:
 //!   { market, reason, line, at, payouts: Payouts, warning, sweep: { text, detail, reason } }
-//! holder (`use_view`'s `liquidations`, a vault with zXMR to redeem from):
+//! holder (`use_view`'s `liquidations`, a vault with zXMR to redeem from; the rest of that answer is `holder.rs`):
 //!   { vault, market, line, payouts: Payouts, redeem: { text, reason } }
 //! Payouts: { state: "reports_open" | "may_start" | "open" | "now" | "swept", earliest, latest, text }
 //! ```
@@ -63,7 +63,9 @@ fn liquidation(v: &Vault) -> Option<(String, u64, bool, bool)> {
 /// When payouts of a liquidated vault start, and in words. The reports window is `at + max_chain_lag +
 /// payment_grace` (`earliest`): payouts may start after it, and if the attestation was behind when it ended,
 /// the program holds them until `payment_grace` after it caught up, at most `removal_notice` more (`latest`).
-pub fn payouts(m: &Market, v: &Vault, now: u64) -> Value {
+/// Whether it was is known when `env` has the market's attestation (`may_start` otherwise).
+pub fn payouts(m: &Market, v: &Vault, env: &Env) -> Value {
+    let now = env.now;
     let Some((reason, at, capped, swept)) = liquidation(v) else {
         return json!({ "state": "none", "earliest": null, "latest": null, "text": "" });
     };
@@ -83,6 +85,18 @@ pub fn payouts(m: &Market, v: &Vault, now: u64) -> Value {
     );
     let earliest = at.saturating_add(lag).saturating_add(grace);
     let latest = earliest.saturating_add(notice);
+    // When the reports end and whether that still waits for the attestation, as the program tells
+    // (`Bridge::reports_end`): it was behind at `earliest` while its tip was more than `lag` older.
+    let behind = |tip: u64| tip.saturating_add(lag) < earliest;
+    let known = env.clock_of(m).map(|c| {
+        if behind(c.tip) {
+            return (latest, true);
+        }
+        let resumed =
+            c.stalls.stalls.iter().filter(|&&(at, stalled)| stalled > lag && behind(at.saturating_sub(stalled)));
+        let end = resumed.map(|&(at, _)| at.saturating_add(grace)).max();
+        (end.map_or(earliest, |e| e.clamp(earliest, latest)), false)
+    });
     let (state, text) = if swept {
         ("swept", "The vault is finished: everything it owed was paid.".to_owned())
     } else if !capped {
@@ -101,7 +115,23 @@ pub fn payouts(m: &Market, v: &Vault, now: u64) -> Value {
                 fmt::relative(earliest, now)
             ),
         )
-    } else if now <= latest {
+    } else if let Some((end, catching_up)) = known.filter(|&(end, _)| now <= end) {
+        let text = if catching_up {
+            format!(
+                "Payouts wait until the Monero attestation catches up with {}, then {} more; they start {} at the latest.",
+                fmt::when_text(earliest - lag),
+                fmt::duration(grace),
+                fmt::when_within(latest, now)
+            )
+        } else {
+            format!(
+                "Payouts start after {} ({}): the Monero attestation had fallen behind.",
+                fmt::when_text(end),
+                fmt::relative(end, now)
+            )
+        };
+        ("reports_open", text)
+    } else if now <= latest && known.is_none() {
         (
             "may_start",
             format!(
@@ -282,7 +312,7 @@ pub fn liquidated(records: &Records, account: &str, env: &Env) -> Value {
             continue;
         }
         let Some(m) = records.market(v.market) else { continue };
-        let p = payouts(m, v, env.now);
+        let p = payouts(m, v, env);
         let owed = v.obligations() + u128::from(v.to_be_received);
         let sweep_reason = if owed > 0 {
             format!(
@@ -380,7 +410,7 @@ pub fn liquidations(records: &Records, env: &Env) -> Value {
             continue;
         }
         let Some(m) = records.market(v.market) else { continue };
-        let p = payouts(m, v, env.now);
+        let p = payouts(m, v, env);
         let redeemable = v.issued.saturating_sub(v.handing_over);
         let reason_no = match p["state"].as_str() {
             Some("reports_open") => p["text"].as_str().unwrap_or_default().to_owned(),
@@ -442,18 +472,19 @@ mod tests {
         let f = fixture();
         let env = env_of(&f);
         let at = env.now;
+        let at_time = |now| Env { now, ..env.clone() };
         let records = liquidated_fixture("Settled", true, at);
         let (m, v) = (records.market(records.vault(4).unwrap().market).unwrap(), records.vault(4).unwrap());
         let rules = v.rules(m);
         let earliest = at + rules.max_chain_lag + rules.payment_grace;
-        let early = payouts(m, v, at + 1);
+        let early = payouts(m, v, &at_time(at + 1));
         assert_eq!(early["state"], "reports_open");
         assert_eq!(early["earliest"], earliest);
         assert!(early["text"].as_str().unwrap().starts_with("Payouts start after "), "{early}");
-        let later = payouts(m, v, earliest + 1);
+        let later = payouts(m, v, &at_time(earliest + 1));
         assert_eq!(later["state"], "may_start");
         assert!(later["text"].as_str().unwrap().contains("unless the Monero attestation was behind"), "{later}");
-        assert_eq!(payouts(m, v, earliest + rules.removal_notice + 1)["state"], "open");
+        assert_eq!(payouts(m, v, &at_time(earliest + rules.removal_notice + 1))["state"], "open");
         // The periods frozen when it was liquidated are the ones that count, not the market's now.
         let mut frozen = liquidated_fixture("Settled", true, at);
         let hour = 3_600_000u64;
@@ -461,13 +492,70 @@ mod tests {
         let crate::curate::model::Status::Liquidated(l) = &mut vault.status else { panic!("liquidated") };
         l["reports"] = json!({ "max_chain_lag": (7 * hour).to_string(), "payment_grace": hour.to_string(), "removal_notice": hour.to_string() });
         let (m, v) = (frozen.market(frozen.vault(4).unwrap().market).unwrap(), frozen.vault(4).unwrap());
-        let p = payouts(m, v, at + 1);
+        let p = payouts(m, v, &at_time(at + 1));
         assert_eq!((p["earliest"].as_u64(), p["latest"].as_u64()), (Some(at + 8 * hour), Some(at + 9 * hour)), "{p}");
         // A theft pays at once, whatever report is still open.
         let mut theft = liquidated_fixture("Theft", false, at);
         theft.vaults.iter_mut().find(|v| v.id == 4).unwrap().open_challenges = 1;
         let (m, v) = (theft.market(theft.vault(4).unwrap().market).unwrap(), theft.vault(4).unwrap());
-        assert_eq!(payouts(m, v, at)["state"], "now");
+        assert_eq!(payouts(m, v, &env)["state"], "now");
+    }
+
+    /// The attestation of the fixture's markets, its tip at `tip` and what it caught up from.
+    fn read_by(env: &Env, now: u64, tip: u64, stalls: &[(u64, u64)]) -> Env {
+        let program = records_of(&fixture()).market(1).unwrap().source.program.clone();
+        let clock = json!({ "program": program, "tip": tip, "stalls": { "advanced_at": now, "stalls": stalls } });
+        Env { now, attestation: serde_json::from_value(clock).unwrap(), ..env.clone() }
+    }
+
+    #[test]
+    fn payouts_wait_for_an_attestation_that_was_behind_when_the_reports_window_ended() {
+        let env = env_of(&fixture());
+        let at = env.now;
+        let records = liquidated_fixture("Settled", true, at);
+        let (m, v) = (records.market(1).unwrap(), records.vault(4).unwrap());
+        let rules = v.rules(m);
+        let (lag, grace) = (rules.max_chain_lag, rules.payment_grace);
+        let end = at + lag + grace;
+        let now = end + 1;
+        // Up to date then: open, with no "unless".
+        assert_eq!(payouts(m, v, &read_by(&env, now, now - lag, &[]))["state"], "open");
+        // Still behind: nothing is paid, at the latest until the removal notice has passed.
+        let behind = payouts(m, v, &read_by(&env, now, at - 1, &[]));
+        assert_eq!(behind["state"], "reports_open");
+        assert!(
+            behind["text"].as_str().unwrap().starts_with("Payouts wait until the Monero attestation catches up"),
+            "{behind}"
+        );
+        assert_eq!(payouts(m, v, &read_by(&env, end + rules.removal_notice + 1, at - 1, &[]))["state"], "open");
+        // Caught up a minute later: a payment grace from then.
+        let (caught, later) = (end + 60_000, end + 120_000);
+        let resumed = payouts(m, v, &read_by(&env, later, later, &[(caught, caught - (at - 1))]));
+        assert_eq!(resumed["state"], "reports_open");
+        assert!(resumed["text"].as_str().unwrap().contains(&fmt::when_text(caught + grace)), "{resumed}");
+        assert_eq!(
+            payouts(m, v, &read_by(&env, caught + grace + 1, caught + grace, &[(caught, caught - (at - 1))]))["state"],
+            "open"
+        );
+    }
+
+    #[test]
+    fn a_vault_with_an_overdue_handover_is_slashed_before_it_is_settled() {
+        let mut f = fixture();
+        let env = env_of(&f);
+        let vault = f["calls"]["records"]["vault"].as_array_mut().unwrap().iter_mut().find(|v| v["id"] == 12).unwrap();
+        vault["exit"]["settling"] = (env.now - 365 * 86_400_000).into();
+        let reason = |f: &Value, now| {
+            settlements(&records_of(f), &Env { now, ..env.clone() })["12"]["settle"]["reason"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        f["calls"]["records"]["handover"] = json!([{ "id": 40, "from": 4, "amount": 1, "bond": "1", "status": { "Paid": { "to": 12, "deadline": env.now } } }]);
+        assert_eq!(reason(&f, env.now), "");
+        assert!(reason(&f, env.now + 1).starts_with("A handover to this vault is overdue"));
+        f["calls"]["records"]["handover"][0]["status"]["Paid"]["to"] = 4.into();
+        assert_eq!(reason(&f, env.now + 1), "");
     }
 
     #[test]

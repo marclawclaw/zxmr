@@ -20775,7 +20775,279 @@
   },
   "use_view": {
     "[{}]": {
-      "liquidations": {}
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": null,
+      "burn": null
+    },
+    "[{\"mint\":{\"amount\":\"2500000000000\",\"held\":\"1250000000\",\"vault\":4}}]": {
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": {
+        "vault": 4,
+        "amount": "2500000000000",
+        "reason": ""
+      },
+      "burn": null
+    },
+    "[{\"mint\":{\"amount\":\"100000000\",\"held\":\"1250000000\",\"vault\":4}}]": {
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": {
+        "vault": 4,
+        "amount": "100000000",
+        "reason": "The smallest deposit is 0.001 XMR."
+      },
+      "burn": null
+    },
+    "[{\"mint\":{\"amount\":\"1000000000000000000\",\"held\":\"1250000000\",\"vault\":4}}]": {
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": {
+        "vault": 4,
+        "amount": "1000000000000000000",
+        "reason": "This vault can take 68.4174 XMR more at most. Enter less, or choose another operator."
+      },
+      "burn": null
+    },
+    "[{\"mint\":{\"amount\":\"68417400000000\",\"held\":\"1250000000\",\"vault\":4}}]": {
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": {
+        "vault": 4,
+        "amount": "68417400000000",
+        "reason": ""
+      },
+      "burn": null
+    },
+    "[{\"mint\":{\"amount\":\"2500000000000\",\"held\":\"10000000\",\"vault\":4}}]": {
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": {
+        "vault": 4,
+        "amount": "2500000000000",
+        "reason": "Your bond is 20.73 USDL, but this account holds 10.00 USDL. Add funds or enter less."
+      },
+      "burn": null
+    },
+    "[{\"mint\":{\"amount\":\"2500000000000\",\"vault\":4}}]": {
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": {
+        "vault": 4,
+        "amount": "2500000000000",
+        "reason": ""
+      },
+      "burn": null
+    },
+    "[{\"burn\":{\"address\":\"44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A\",\"amount\":\"1200000000000\",\"held\":\"4750000000000\",\"vault\":7}}]": {
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": null,
+      "burn": {
+        "vault": 7,
+        "amount": "1200000000000",
+        "address": "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A",
+        "reason": ""
+      }
+    },
+    "[{\"burn\":{\"address\":\"44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A\",\"amount\":\"1200000000000\",\"vault\":7}}]": {
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": null,
+      "burn": {
+        "vault": 7,
+        "amount": "1200000000000",
+        "address": "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A",
+        "reason": ""
+      }
+    },
+    "[{\"burn\":{\"amount\":\"1200000000000\",\"held\":\"4750000000000\",\"vault\":7}}]": {
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": null,
+      "burn": {
+        "vault": 7,
+        "amount": "1200000000000",
+        "address": null,
+        "reason": ""
+      }
+    },
+    "[{\"burn\":{\"address\":\"44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A\",\"amount\":\"5000000000000\",\"held\":\"4750000000000\",\"vault\":7}}]": {
+      "liquidations": {},
+      "settlements": {},
+      "claims": {
+        "deposits": {
+          "15": {
+            "reason": "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered."
+          }
+        },
+        "redemptions": {
+          "19": {
+            "reason": "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered."
+          },
+          "20": {
+            "reason": ""
+          }
+        }
+      },
+      "mint": null,
+      "burn": {
+        "vault": 7,
+        "amount": "5000000000000",
+        "address": "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A",
+        "reason": "You hold 4.75 zXMR, less than that."
+      }
     }
   },
   "overview": {

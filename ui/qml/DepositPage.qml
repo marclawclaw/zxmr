@@ -29,6 +29,14 @@ Page {
     property string actionError: ""
     property bool busy: false
 
+    // Whether the collateral of an operator that did not register can be taken yet (use_view, holder.rs).
+    OperateQuery {
+        id: use
+        client: page.client
+        followsClock: true
+        request: page.state === "AwaitingKeyImage" ? { method: "use_view", args: [{}] } : null
+    }
+
     // The operator's node registers the output by itself: read when it did.
     Timer {
         interval: 15000
@@ -446,19 +454,22 @@ Page {
             }
 
             Card {
-                visible: page.overdue
+                objectName: "takeCollateralCard"
+                visible: page.state === "AwaitingKeyImage"
                 title: qsTr("Take the operator's collateral instead")
-                subtitle: qsTr("The operator missed its deadline to register your output. Taking its collateral pays your bond back and your credit from it, with the market's penalty.")
+                subtitle: page.overdue ? qsTr("The operator missed its deadline to register your output. Taking its collateral pays your bond back and your credit from it, with the market's penalty.")
+                                       : qsTr("If the operator misses its deadline to register your output, its collateral pays your bond back and your credit, with the market's penalty.")
                 ActionRow {
                     ConfirmButton {
                         objectName: "takeCollateralButton"
                         width: asking ? parent.width : Math.min(implicitWidth, parent.width)
                         primary: true
                         client: page.client
+                        role: "user"
                         text: qsTr("Take the collateral")
                         detail: qsTr("You are paid from the operator's collateral instead of receiving %1, and your bond comes back. Your node asks LEZ for it, signed by %2.").arg(page.symbol).arg(page.client.nameOf(page.client.userAccount))
                         spend: [{ spend: "claim_deposit_default" }]
-                        reason: page.busy ? qsTr("Waiting for LEZ…") : ""
+                        reason: page.busy ? qsTr("Waiting for LEZ…") : Z.claimReason(use, "deposits", page.deposit ? page.deposit.id : -1)
                         onConfirmed: {
                             page.busy = true
                             page.client.submit("claim_deposit_default", { op: "claim_deposit_default", deposit: Z.num(page.deposit.id) }, [],
