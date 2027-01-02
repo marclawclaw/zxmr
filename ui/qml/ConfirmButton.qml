@@ -29,12 +29,14 @@ ColumnLayout {
     property string linkText: ""
     property string sharedReason: ""
     property bool primary: false
+    // A send of the page is on: it waits for that one, and says so when nothing else stops it.
     property bool busy: false
     // Set by an ActionRow: the width of the row, which what it will do wraps to (elsewhere a layout sets the width).
     property real holdWidth: 0
     property bool asking: false
     readonly property string roleReason: client && role !== "" ? client.roleReason(role, spend.map(s => s.spend)) : ""
-    readonly property string ownReason: roleReason !== "" ? roleReason : reason
+    readonly property string ownReason: roleReason !== "" ? roleReason : reason !== "" ? reason
+                                      : busy ? qsTr("Waiting for the transaction being sent.") : ""
     readonly property string why: ownReason !== "" ? ownReason : sharedReason
     readonly property bool possible: why === ""
 
@@ -54,7 +56,7 @@ ColumnLayout {
         visible: !root.asking
         variant: root.primary ? LogosButton.Variant.Primary : LogosButton.Variant.Secondary
         text: root.text
-        enabled: root.why === "" && !root.busy
+        enabled: root.possible
         onClicked: root.asking = true
     }
     LogosText {
@@ -80,7 +82,7 @@ ColumnLayout {
             compact: true
             variant: LogosButton.Variant.Primary
             text: root.confirmText
-            enabled: root.why === "" && !root.busy
+            enabled: root.possible
             onClicked: { root.asking = false; root.confirmed() }
         }
         LogosButton {

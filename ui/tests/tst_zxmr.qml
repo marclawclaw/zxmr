@@ -56,6 +56,14 @@ Item {
         return null
     }
 
+    // A standard address that no vault of the fixture has for its reserve.
+    readonly property string freeReserve: "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"
+
+    // The fixture's open and granted wallet, reserve-north (vault 4's), is the one of vault `id` instead.
+    function holdsReserveOf(f, id) {
+        f.walletApp.reserve.wallets[0].address = f.calls.records.vault.find(v => v.id === id).reserve_address
+    }
+
     function loadFixture() {
         const f = JSON.parse(top.readFile(Qt.resolvedUrl("fixtures/demo.json")))
         // What the module answers to the curator's calls, made from these records (fixtures/curate_calls.json).
@@ -210,19 +218,13 @@ Item {
             verify(Z.termsProblem(null, 30, m) !== "")
         }
 
-        // What the vault may let go, and what it earned and did.
+        // What the vault must keep, and what it earned and did.
         function test_vault_limits_and_history() {
             const f = top.loadFixture()
             const recs = f.calls.records
             const v4 = recs.vault.find(r => r.id === 4), m1 = top.pricedMarkets(f).find(r => r.id === 1)
             const need = Z.vaultRequired(v4, m1)
             verify(need > 0 && need < Z.num(v4.collateral))
-            compare(Z.maxWithdraw(v4, m1), Z.num(v4.collateral) - need)
-            // A spend report open: nothing leaves.
-            compare(Z.maxWithdraw(Object.assign({}, v4, { open_challenges: 1 }), m1), 0)
-            // Owing nothing: all of it (the program's check is skipped when nothing is committed).
-            const idle = Object.assign({}, v4, { issued: 0, to_be_issued: 0, unpaid: 0, to_be_redeemed: 0, to_be_received: 0 })
-            compare(Z.maxWithdraw(idle, m1), Z.num(v4.collateral))
             compare(Z.vaultState(v4), { text: "Active", tone: "ok" })
             compare(Z.vaultState(Object.assign({}, v4, { accepting_deposits: false })).text, "Active, closed to deposits")
             compare(Z.vaultState(Object.assign({}, v4, { flagged_at: 5 })), { text: "Flagged", tone: "bad" })
@@ -5559,6 +5561,7 @@ Item {
         // The reserve account the person picked in the Monero wallet app (the backend's reservePick).
         function picked(fx, wallet) {
             const w = fx.walletApp.reserve.wallets.find(x => x.name === (wallet || "reserve-north"))
+            w.address = top.freeReserve
             fx.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
         }
 
@@ -5722,7 +5725,7 @@ Item {
             const sent = calls.filter(c => c.m === "zxmr_ui.openVault")
             compare(sent.length, 1)
             compare(JSON.parse(sent[0].a[0]), { market: 6, index: 0, collateral: "100000000000", bondBps: 500, feeBps: 30,
-                                                 reserve: "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX",
+                                                 reserve: top.freeReserve,
                                                  wallet: "reserve-north", network: "regtest" })
             // No password anywhere, and the wallet app is where it is asked.
             compare(findAll(view, i => i.echoMode === TextInput.Password || /password/i.test(String(i.placeholderText || "")), []).length, 0)
@@ -5769,6 +5772,14 @@ Item {
                   tweak: fx => { fx.walletApp.reservePick = { state: "asking" } } },
                 { tag: "account closed", persona: "approved", market: 6, amount: "100", text: /^Open reserve-north in the Monero wallet app\.$/,
                   tweak: fx => { fx.walletApp.reserve.wallets[0].open = false } },
+                { tag: "another vault's reserve", persona: "approved", market: 6, amount: "100", text: /^Vault 4 already uses this reserve\. Select another account\.$/,
+                  tweak: fx => { top.holdsReserveOf(fx, 4); fx.walletApp.reservePick.address = fx.walletApp.reserve.wallets[0].address } },
+                { tag: "the access could not be read", persona: "approved", market: 6, amount: "100", text: /^Your node could not read the wallet's access\./,
+                  tweak: fx => { fx.calls.wallet_automation = { error: "no answer" } } },
+                { tag: "no automation in the wallet app", persona: "approved", market: 6, amount: "100", text: /^The Monero wallet app here can't automate a wallet\./,
+                  tweak: fx => { fx.calls.wallet_automation = { available: false, grants: [], wallet: null, error: "not loaded" } } },
+                { tag: "the account cannot sign", persona: "approved", market: 6, amount: "100", text: /^Your LEZ wallet can't sign as this account\./,
+                  tweak: fx => cannotSign(fx, "approved") },
                 { tag: "market unverified", persona: "approved", market: 6, amount: "100", text: /Market 6 is not verified/,
                   tweak: fx => { fx.calls.verification.markets.find(m => m.market === 6).ok = false } }
             ]
@@ -6197,7 +6208,7 @@ Item {
 
         // Activities: what is due, with what can be done from here, then the history.
         function test_activities_key_image() {
-            const { view, calls } = loadedRecording("keyimage", 1280, "operate/activities")
+            const { view, calls } = loadedRecording("keyimage", 1280, "operate/activities", fx => top.holdsReserveOf(fx, 9))
             tryVerify(() => findChild(view, "act_keyimage_15") !== null, 1000)
             compare(findChild(view, "nothingDue").visible, false)
             // The reserve wallet is granted and open: the node registers it, and nothing is asked of the person.
@@ -6217,7 +6228,7 @@ Item {
         // The node cannot even look at what is due: the person is not left waiting for it.
         function test_activities_key_image_look_failed() {
             const view = loaded("keyimage", 1280, "operate/activities",
-                                fx => { fx.calls.wallet_automation.keyImagesError = "lez_core did not answer" })
+                                fx => { top.holdsReserveOf(fx, 9); fx.calls.wallet_automation.keyImagesError = "lez_core did not answer" })
             tryVerify(() => findChild(view, "act_keyimage_15") !== null, 1000)
             tryVerify(() => findChild(view, "act_keyimage_15").visible && reason(view, "act_keyimage_15") === "", 2000)
             verify(findAll(view, it => it.visible && it.text === "Your node could not register it yet and keeps trying: lez_core did not answer", []).length > 0)
@@ -6225,10 +6236,17 @@ Item {
 
         function test_activities_greyed_out_data() {
             return [
-                { tag: "not granted", persona: "keyimage", name: "act_keyimage_15", text: /allow that in the Monero wallet app/,
-                  tweak: fx => { fx.calls.wallet_automation.grants = [] } },
-                { tag: "granted, closed", persona: "keyimage", name: "act_keyimage_15", text: /allow that in the Monero wallet app/,
-                  tweak: fx => { fx.calls.wallet_automation.grants[0].open = false } },
+                { tag: "not granted", persona: "keyimage", name: "act_keyimage_15", text: /^Open reserve-north in the Monero wallet app and allow your node to use it/,
+                  tweak: fx => { top.holdsReserveOf(fx, 9); fx.calls.wallet_automation.grants = [] } },
+                { tag: "granted, closed", persona: "keyimage", name: "act_keyimage_15", text: /^Open reserve-north in the Monero wallet app\.$/,
+                  tweak: fx => { top.holdsReserveOf(fx, 9); fx.calls.wallet_automation.grants[0].open = false } },
+                { tag: "granted on another wallet", persona: "keyimage", name: "act_keyimage_15",
+                  text: /^No open wallet holds this vault's reserve\. Restore or open it in the Monero wallet app, and allow your node to use it\.$/ },
+                { tag: "the access could not be read", persona: "keyimage", name: "act_keyimage_15",
+                  text: /^Your node could not read the wallet's access\. Check that the Monero wallet app is running\.$/,
+                  tweak: fx => { fx.calls.wallet_automation = { error: "no answer" } } },
+                { tag: "no automation in the wallet app", persona: "keyimage", name: "act_keyimage_15", text: /^The Monero wallet app here can't automate a wallet\./,
+                  tweak: fx => { fx.calls.wallet_automation = { available: false, grants: [], wallet: null, error: "not loaded" } } },
                 { tag: "waiting on the depositor", persona: "operate", name: "act_none_17", text: null }
             ]
         }
@@ -6414,6 +6432,94 @@ Item {
             compare(findAll(findChild(idle, "historyCard"), i => i.text !== undefined && /^(Deposit|Redemption|Handover|Liquidation) #\d+ · /.test(String(i.text)), []).length, 0)
         }
 
+        readonly property string noSign: "Your LEZ wallet can't sign as this account. Select another (top of this page)."
+        function cannotSign(fx, persona) { fx.calls.able_roles = { operator: { account: fx.personas[persona], reason: noSign, short: {} } } }
+
+        // What the app knows would fail is greyed out, with why, before it is pressed.
+        function test_greyed_before_it_can_fail_data() {
+            const balance = (all, free) => fx => { Object.assign(fx.walletApp.balance, { balanceXmr: all, unlockedXmr: free }) }
+            const noAutomation = fx => { fx.calls.wallet_automation = { available: false, grants: [], wallet: null, error: "not loaded" } }
+            return [
+                { tag: "add: the fee comes out of it too", persona: "waiting", screen: "balances", name: "addCollateral", type: ["addField", "2400"],
+                  why: "You hold 2,400 LGO; add at most 2,399.95 LGO, keeping about 0.027 LGO for the fee." },
+                { tag: "add: what it says can be added", persona: "waiting", screen: "balances", name: "addCollateral", type: ["addField", "2399.95"], why: "" },
+                { tag: "withdraw: the minimum stays until approved", persona: "waiting", screen: "balances", name: "withdrawCollateral", type: ["takeField", "2995"],
+                  why: "Until the curator approves you, at least 10.00 LGO must stay. To take it all, use Withdraw and close on the Dashboard." },
+                { tag: "withdraw: an old price", persona: "operate", screen: "balances", name: "withdrawCollateral",
+                  tweak: fx => withdrawIs(fx, "operate", 4, { most: null, over: "", reason: "The price is 2 h old, and the market accepts 1 h at most. You can withdraw once a new one is posted." }),
+                  why: "The price is 2 h old, and the market accepts 1 h at most. You can withdraw once a new one is posted." },
+                { tag: "read the reserve: closed", persona: "operate", screen: "balances", name: "readReserveBalance",
+                  tweak: fx => { fx.walletApp.reserve.wallets[0].open = false }, why: "Open reserve-north in the Monero wallet app first." },
+                { tag: "pay: no wallet has the reserve", persona: "operate", screen: "activities", name: "act_pay_19",
+                  tweak: fx => { fx.walletApp.reserve.wallets[0].address = "" },
+                  why: "No open wallet holds this vault's reserve. Restore or open it in the Monero wallet app first." },
+                { tag: "pay: too little for the fee", persona: "operate", screen: "activities", name: "act_pay_19", tweak: balance("2", "2"),
+                  why: "The reserve has 2 XMR; this needs 2 XMR plus the fee." },
+                { tag: "pay: still locked", persona: "operate", screen: "activities", name: "act_pay_19", tweak: balance("5", "0.5"),
+                  why: "The reserve can spend 0.5 XMR now; this needs 2 XMR plus the fee. What it has just received unlocks after 10 Monero blocks (about 20 min)." },
+                { tag: "pay: the proof could not be signed", persona: "operate", screen: "activities", name: "act_pay_19", tweak: fx => cannotSign(fx, "operate"), why: noSign },
+                { tag: "dashboard: the wallet app cannot automate", persona: "operate", screen: "", name: "manageWalletButton", tweak: noAutomation,
+                  why: "The Monero wallet app here can't automate a wallet. Check that it is running and up to date." },
+                { tag: "open a vault: the wallet app cannot automate", persona: "approved", screen: "open", name: "grantAccessButton",
+                  tweak: fx => { picked(fx); noAutomation(fx) }, why: "The Monero wallet app here can't automate a wallet. Check that it is running and up to date." },
+                { tag: "open another vault: no signature", persona: "operate", screen: "", name: "openVaultButton", tweak: fx => cannotSign(fx, "operate"), why: noSign }
+            ]
+        }
+        function test_greyed_before_it_can_fail(row) {
+            const view = loaded(row.persona, 1280, row.screen === "" ? "operate" : "operate/" + row.screen, row.tweak)
+            if (row.type) findChild(view, row.type[0]).text = row.type[1]
+            tryVerify(() => findChild(view, row.name) !== null, 2000)
+            const button = findChild(view, row.name)
+            tryCompare(button, "why", row.why, 3000)
+            compare(findChild(view, row.name + "Reason").visible, row.why !== "")
+            compare((findChild(view, row.name + "Ask") || button.button).enabled, row.why === "")
+        }
+
+        // What stops every send of the operator greys out each of its buttons that sends to LEZ.
+        function test_every_send_of_the_operator_waits_for_its_account_data() {
+            return [ { tag: "dashboard", screen: "operate", persona: "operate", names: ["withdrawAndClose4"] },
+                     { tag: "activities", screen: "operate/activities", persona: "keyimage", names: ["act_keyimage_15"] },
+                     { tag: "parameters", screen: "operate/parameters", persona: "leaving",
+                       names: ["saveTerms", "toggleAccepting", "leaveVault", "announceSettlement", "settleExit", "closeVault", "sweepVault"] },
+                     { tag: "balances", screen: "operate/balances", persona: "operate", names: ["addCollateral", "withdrawCollateral"] } ]
+        }
+        function test_every_send_of_the_operator_waits_for_its_account(row) {
+            const view = loaded(row.persona, 1280, row.screen, fx => cannotSign(fx, row.persona))
+            for (const name of row.names) tryVerify(() => findChild(view, name) !== null && findChild(view, name).why === noSign, 2000, name)
+        }
+
+        // The LEZ wallet is locked: what the account operates is not known, so the page does not say "no vault".
+        function test_a_locked_wallet_is_not_no_vault() {
+            const open = loaded(null, 1280)
+            compare(findChild(open, "noVaultState").title, "This account operates no vault")
+            verify(findChild(open, "openVaultLink").enabled)
+            const view = loaded(null, 1280, "operate", fx => { fx.calls.state = { error: "wallet_closed: LEZ gave no account at ab" } })
+            const state = findChild(view, "noVaultState")
+            tryCompare(state, "title", "Your LEZ wallet is locked")
+            compare(state.message, "Unlock your LEZ wallet in the LEZ App first (top of this page).")
+            verify(!findChild(view, "openVaultLink").enabled)
+        }
+
+        // While a change is sent, the page's others wait for it, and say so.
+        function test_the_other_changes_wait_for_the_one_being_sent() {
+            const view = loaded("operate", 1280, "operate/parameters", fx => { fx.calls.jobs = { submit: [{ state: "running", text: "Waiting for LEZ" }] } })
+            confirm(view, "toggleAccepting")
+            tryVerify(() => reason(view, "leaveVault") === "Waiting for the transaction being sent.", 1000)
+            verify(!findChild(view, "leaveVaultAsk").enabled)
+        }
+
+        // The backend is gone: what was asked of the wallet is not known, so only paying is listed, and it says why it cannot be.
+        function test_activities_without_the_backend() {
+            const view = loaded("operate", 1280, "operate/activities", fx => {
+                fx.walletApp.payouts = { "19": { state: "asked", txid: "" } }
+                fx.walletApp.payout = { redemption: 19, step: "review", state: "uncertain", error: "", wallet: "reserve-north" }
+            })
+            tryVerify(() => findChild(view, "act_check_19") !== null && findChild(view, "act_check_19").visible && findChild(view, "act_unsent_19").visible, 2000)
+            view.client.backendReady = false
+            verify(!findChild(view, "act_check_19").visible && !findChild(view, "act_unsent_19").visible)
+            compare(reason(view, "act_pay_19"), "The app cannot reach the Monero wallet app right now.")
+        }
+
         // Parameters: what may change, each after a confirmation; the rest greyed out.
         function test_parameters_terms() {
             const view = loaded("operate", 1280, "operate/parameters")
@@ -6584,8 +6690,7 @@ Item {
             const v = view.client.vault(4), m = view.client.market(1)
             const value = n => findChild(findChild(view, n), "fieldValue").text
             compare(value("collateralNow"), view.client.collateral(m, 0, v.collateral))
-            const free = Z.maxWithdraw(v, m)
-            compare(value("collateralFree"), view.client.collateral(m, 0, String(Math.floor(free))))
+            tryVerify(() => value("collateralFree") === view.client.collateral(m, 0, "17015410000"), 1000)
             // Withdraw more than the secure ratio lets go.
             const take = findChild(view, "takeField")
             take.text = "20000"
@@ -6609,8 +6714,15 @@ Item {
             compare(JSON.parse(calls.pop().a[0]), { op: "add_collateral", vault: 4, amount: "10000000" })
         }
 
+        // What the module answers of withdrawing from vault `id` (operate.rs).
+        function withdrawIs(fx, persona, id, answer) {
+            fx.curateCalls.operate_view[Z.canonicalJson([{ account: fx.personas[persona] }])].vaults[id].withdraw = answer
+        }
+
         function test_balances_spend_report_blocks_a_withdrawal() {
-            const view = loaded("operate", 1280, "operate/balances", fx => { fx.calls.records.vault.find(r => r.id === 4).open_challenges = 1 })
+            const view = loaded("operate", 1280, "operate/balances", fx => {
+                withdrawIs(fx, "operate", 4, { most: "0", reason: "A reported spend is open: justify it first.", over: "" })
+            })
             findChild(view, "takeField").text = "1"
             tryVerify(() => /reported spend is open/.test(reason(view, "withdrawCollateral")), 1000)
             verify(!findChild(view, "withdrawCollateralAsk").enabled)
@@ -7214,6 +7326,8 @@ Item {
                 { tag: "not granted", a: { available: true, module: "zxmr_module", grants: [], wallet: null, error: "no grant" },
                   hot: false, lead: "Not automated: duties need you.", unavailable: false, button: "Let your node use the reserve wallet" },
                 { tag: "no automation", a: { available: false, module: "zxmr_module", grants: [], wallet: null, error: "phi_monero_wallet_backend: not loaded" },
+                  hot: false, lead: "Not automated: duties need you.", unavailable: false, button: "Let your node use the reserve wallet", stuck: true },
+                { tag: "not read", a: { error: "no answer" },
                   hot: false, lead: "Not automated: duties need you.", unavailable: true, button: "Let your node use the reserve wallet" },
                 { tag: "granted, closed", a: { available: true, module: "zxmr_module", wallet: null, error: "not open",
                                                grants: [{ wallet: "reserve-north", module: "zxmr_module", scope: "duties+payouts", grantedAt: 1, expiresAt: null, hot: true, open: false }] },
@@ -7244,6 +7358,8 @@ Item {
                 verify(/key image is due 12 h after a deposit is proven, each redemption 24 h/.test(findChild(view, "automationText").text))
             const manage = findChild(view, "manageWalletButton")
             compare(manage.text, row.button)
+            compare(manage.reason, row.stuck ? "The Monero wallet app here can't automate a wallet. Check that it is running and up to date." : "")
+            if (row.stuck) return
             press(manage)
             if (row.hot) {
                 compare(calls.filter(c => c.m === "zxmr_ui.manageWallets").length, 1)

@@ -34,6 +34,8 @@ Item {
             readonly property var market: view.mine.length > 0 ? view.client.market(view.mine[0].market) : null
             // What zxmr_module says of each vault's approval (operate_view), by vault id.
             readonly property var answer: operate.result
+            // Why no vault can be opened now.
+            readonly property string openReason: view.client.roleReason("operator", ["register_vault"])
             property bool closing: false
             property string closeError: ""
 
@@ -57,10 +59,10 @@ Item {
             subtitle: view.mine.length > 0 ? qsTr("Operated as %1. Your node does the day-to-day work; this page watches your vaults.").arg(view.client.nameOf(view.client.operatorAccount))
                                            : qsTr("Vaults this account operates.")
 
-            headerTrailing: LogosButton {
+            headerTrailing: ActionButton {
                 objectName: "openVaultButton"
                 visible: view.mine.length > 0
-                enabled: view.client.hasRole("operator")
+                reason: page.openReason
                 text: qsTr("Open a vault")
                 onClicked: view.openingRequested(true)
             }
@@ -71,13 +73,14 @@ Item {
                 Layout.preferredHeight: 260
                 visible: view.mine.length === 0
                 kind: view.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-                title: view.client.loading ? qsTr("Reading the bridge") : qsTr("This account operates no vault")
-                message: view.client.loading ? "" : !view.client.hasRole("operator") ? view.client.roleReason("operator") : qsTr("An operator locks collateral in a market and proves, with its reserve wallet, that the reserve address is its own. The market's curator approves it after; its vault then takes deposits, and its node runs the vault's duties.")
+                title: view.client.loading ? qsTr("Reading the bridge") : view.client.setup === "wallet_closed" ? qsTr("Your LEZ wallet is locked")
+                     : qsTr("This account operates no vault")
+                message: view.client.loading ? "" : page.openReason !== "" ? page.openReason : qsTr("An operator locks collateral in a market and proves, with its reserve wallet, that the reserve address is its own. The market's curator approves it after; its vault then takes deposits, and its node runs the vault's duties.")
                 rightActions: [
                     LogosButton {
                         objectName: "openVaultLink"
                         visible: !view.client.loading
-                        enabled: view.client.hasRole("operator")
+                        enabled: page.openReason === ""
                         variant: LogosButton.Variant.Primary
                         text: qsTr("Open a vault")
                         onClicked: view.openingRequested(true)
@@ -150,6 +153,7 @@ Item {
                     ConfirmButton {
                         objectName: "withdrawAndClose" + modelData.id
                         client: view.client
+                        role: "operator"
                         spend: [{ spend: "close_vault" }]
                         visible: ov !== null
                         text: ov ? ov.close.text : ""
@@ -247,10 +251,8 @@ Item {
                 LogosText {
                     objectName: "automationUnavailable"
                     Layout.fillWidth: true
-                    visible: !auto.hot && (view.client.automationError !== "" || (auto.a !== null && !auto.a.available))
-                    text: view.client.automationError !== ""
-                          ? qsTr("Your node could not say whether the wallet is automated (%1).").arg(view.client.automationError)
-                          : qsTr("The Monero wallet app here cannot automate a wallet, so the duties are yours.")
+                    visible: !auto.hot && view.client.automationError !== ""
+                    text: qsTr("Your node could not say whether the wallet is automated (%1).").arg(view.client.automationError)
                     color: Theme.palette.textTertiary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
@@ -278,7 +280,8 @@ Item {
                               : auto.asked !== null && auto.asked.fallback === true ? qsTr("Grant in the Monero wallet app")
                               : qsTr("Let your node use the reserve wallet")
                         reason: auto.hot ? "" : auto.asked !== null && auto.asked.state === "asking" ? qsTr("Waiting for you in the Monero wallet app.")
-                              : auto.asked !== null && auto.asked.canAsk === false ? qsTr("Check first whether the last request went through.") : ""
+                              : auto.asked !== null && auto.asked.canAsk === false ? qsTr("Check first whether the last request went through.")
+                              : view.client.cannotAutomate
                         onClicked: auto.hot || (auto.asked !== null && auto.asked.fallback === true) ? view.client.manageWallets() : view.client.automateReserve(auto.reserve)
                     }
                     // Renewing is asking again for the same wallet: the wallet app shows its review, with the end date to choose.

@@ -82,14 +82,30 @@ ColumnLayout {
     readonly property bool replaceable: paid && !proving
         && (Z.num(record.at) === 0 ? error !== "" || placedError !== "" : placedError !== "" && now - Z.num(record.at) > 1800000)
 
+    // The wallet that pays: the one that holds the reserve, and what it can spend now (piconero; -1 when not known).
+    readonly property var wallet: client.walletOfReserve(reserve)
+    readonly property var balance: wallet !== null && client.reserveBalance && client.reserveBalance.state === "ok"
+                                   && client.reserveBalance.wallet === wallet.name ? client.reserveBalance : null
+    readonly property real spendable: balance !== null ? Z.num(Z.parseXmr(balance.unlockedXmr) || -1) : -1
+    readonly property bool lacking: spendable >= 0 && spendable <= Z.num(redemption.amount)
+
+    readonly property string unprovable: client.roleReason("operator", ["justify_spend"])
+    // Also what would stop the proof: XMR paid and not proven is lost to the vault.
     readonly property string payReason:
         !client.backendReady ? qsTr("The app cannot reach the Monero wallet app right now.")
+      : unprovable !== "" ? unprovable
       : records === null ? qsTr("Reading the payments already made…")
       : records.state !== "ok" ? qsTr("%1, so it cannot tell whether this one was made.").arg(records.error)
       : !fresh ? qsTr("Reading again whether it is still due…")
       : reserve === "" || address === "" ? qsTr("The addresses could not be read yet.")
       : client.payoutBusy ? qsTr("Another redemption is being paid: one payment at a time.")
-      : client.payBusy ? qsTr("A deposit is being paid from your wallet: one payment at a time.") : ""
+      : client.payBusy ? qsTr("A deposit is being paid from your wallet: one payment at a time.")
+      : client.reserves !== null && client.reserves.state === "ok" && wallet === null
+            ? qsTr("No open wallet holds this vault's reserve. Restore or open it in the Monero wallet app first.")
+      : !lacking ? ""
+      : Z.num(Z.parseXmr(balance.balanceXmr)) > Z.num(redemption.amount)
+            ? qsTr("The reserve can spend %1 XMR now; this needs %2 plus the fee. What it has just received unlocks after 10 Monero blocks (about 20 min).").arg(balance.unlockedXmr).arg(amountText)
+            : qsTr("The reserve has %1 XMR; this needs %2 plus the fee.").arg(balance.balanceXmr).arg(amountText)
 
     readonly property string proveReason:
         proving ? ""
@@ -206,6 +222,7 @@ ColumnLayout {
     ConfirmButton {
         objectName: "act_prove_" + due.id
         client: due.client
+        role: "operator"
         spend: [{ spend: "justify_spend" }]
         visible: due.paid
         text: qsTr("Prove the payment")

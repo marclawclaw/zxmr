@@ -72,11 +72,7 @@ Page {
     // The LEZ fee of opening a vault (raw units of LGO), "" until it is read: it comes out of the same balance
     // as LGO collateral, so the form counts it.
     property string fee: ""
-    function readFee() {
-        client.call("spend_estimate", [JSON.stringify({ items: [{ spend: "register_vault" }] })], function (err, r) {
-            if (!err && r && r.fee) page.fee = String(r.fee)
-        })
-    }
+    function readFee() { client.feeOf("register_vault", fee => page.fee = fee) }
     // What the module checks the amount against, once both are read: only LGO collateral shares its balance with the fee.
     readonly property var funds: option && held && Z.isNative(option.c.spec.token) && fee !== "" ? { held: String(held.balance), fee: fee } : {}
     readonly property var answer: operate.result
@@ -149,7 +145,8 @@ Page {
     readonly property string blocker: {
         if (!client.backendReady) return qsTr("The app cannot reach the Monero wallet app right now.")
         if (flowBusy) return qsTr("A vault is being opened: one at a time.")
-        if (!client.hasRole("operator")) return client.roleReason("operator")
+        const role = client.roleReason("operator", ["register_vault"])
+        if (role !== "") return role
         if (!market) return qsTr("There is no market yet: a curator opens one first.")
         const check = client.marketCheck(market.id)
         if (check && !check.ok) return qsTr("Market %1 is not verified (%2): its operators are not trusted here.").arg(market.id).arg(check.reason || check.code)
@@ -167,6 +164,8 @@ Page {
         if (reserveParsed === null || reserveParsed.error !== undefined)
             return qsTr("%1's address cannot be a reserve (%2).").arg(wallet.name).arg(reserveParsed ? reserveParsed.error : "")
         if (reserveParsed.subaddress) return qsTr("A reserve is a wallet's primary address, not a subaddress.")
+        if (answer.reserves[reserve]) return answer.reserves[reserve]
+        if (client.accessProblem !== "") return client.accessProblem
         if (client.automation === null) return qsTr("Checking whether your node may sign for the reserve wallet…")
         if (!granted)
             return grantedClosed ? qsTr("Your node's access to %1 is not in force: open %1 in the Monero wallet app.").arg(wallet.name)
@@ -255,8 +254,8 @@ Page {
         Layout.preferredHeight: 240
         visible: page.markets.length === 0
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-        title: page.client.loading ? qsTr("Reading the bridge") : qsTr("No market yet")
-        message: page.client.loading ? "" : qsTr("A curator opens a market, then approves operators. Once this account is approved in one, it opens its vault here.")
+        title: page.client.loading ? qsTr("Reading the bridge") : page.client.setup === "wallet_closed" ? qsTr("Your LEZ wallet is locked") : qsTr("No market yet")
+        message: page.client.loading ? "" : page.client.setup === "wallet_closed" ? page.client.roleReason("operator") : qsTr("A curator opens a market, then approves operators. Once this account is approved in one, it opens its vault here.")
     }
 
     ColumnLayout {
@@ -485,7 +484,8 @@ Page {
                     reason: !page.picked ? qsTr("Select the reserve account first.")
                           : page.automating ? qsTr("Waiting for you in the Monero wallet app.")
                           : page.mustCheck ? qsTr("Check first whether the last request went through.")
-                          : page.flowBusy ? qsTr("A vault is being opened: one at a time.") : ""
+                          : page.flowBusy ? qsTr("A vault is being opened: one at a time.")
+                          : page.shownGranted ? "" : page.client.cannotAutomate
                     onClicked: page.shownGranted || page.manualGrant ? page.client.manageWallets() : page.client.automateWallet(page.wallet.name)
                 }
                 ActionButton {

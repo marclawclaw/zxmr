@@ -28,19 +28,30 @@ Page {
     readonly property var held: market && vault ? client.collaterals[Z.num(market.id) + "/" + index] : undefined
     readonly property string addRaw: Z.parseUnits(addField.text, decimals) || ""
     readonly property string takeRaw: Z.parseUnits(takeField.text, decimals) || ""
-    readonly property var limit: vault && market ? Z.maxWithdraw(vault, market) : 0
     readonly property var required: vault && market ? Z.vaultRequired(vault, market) : null
     readonly property bool active: vault !== null && Z.tag(vault.status) === "Active"
     property string error: ""
     property bool busy: false
 
+    // What zxmr_module says may be added and withdrawn (operate_view), null until read. LGO collateral shares its
+    // balance with the fee, so the module is given both.
+    OperateQuery {
+        id: operate
+        client: page.client
+        followsClock: true
+        request: page.vault ? { method: "operate_view", args: [Object.assign({ account: page.client.operatorAccount }, page.funds)] } : null
+    }
+    property string fee: ""
+    readonly property var funds: market && vault && held && fee !== "" && Z.isNative(market.collaterals[index].spec.token)
+                                 ? { held: String(held.balance), fee: fee } : {}
+    readonly property var says: vault && operate.result && operate.result.vaults ? operate.result.vaults[vault.id] || null : null
+    readonly property var add: says ? says.add : null
+    readonly property var withdraw: says ? says.withdraw : null
+
     // The wallet the reserve belongs to: the one of the wallet app whose primary address it is.
     readonly property string reserveAddress: vault && market ? Z.addressString(vault.reserve_address, market.source.network) : ""
-    readonly property string reserveWallet: {
-        const list = client.reserves && client.reserves.wallets ? client.reserves.wallets : []
-        for (const w of list) if (w.address === reserveAddress) return w.name
-        return ""
-    }
+    readonly property var wallet: client.walletOfReserve(reserveAddress)
+    readonly property string reserveWallet: wallet ? wallet.name : ""
     readonly property var balance: client.reserveBalance
 
     function units(raw) { return market && vault ? client.collateral(market, index, raw) : "" }
@@ -58,8 +69,15 @@ Page {
         client.readAutomation()
         if (reserveWallet !== "") client.readReserveBalance(reserveWallet)
     }
-    onVisibleChanged: if (visible) refreshWallet()
+    onVisibleChanged: if (visible) { refreshWallet(); client.feeOf("add_collateral", fee => page.fee = fee) }
     onReserveWalletChanged: if (visible && reserveWallet !== "") client.readReserveBalance(reserveWallet)
+    // The person opens the wallet in its own app: seen here soon after.
+    Timer {
+        interval: 3000
+        repeat: true
+        running: page.visible && page.vault !== null && page.client.backendReady && !page.client.fixtureMode && !(page.wallet && page.wallet.open)
+        onTriggered: page.client.listReserveWallets()
+    }
 
     VaultPicker { objectName: "balancesPicker"; vaults: page.vaults; current: page.vault; onPicked: id => page.vaultPicked(id) }
 
@@ -87,7 +105,8 @@ Page {
             Field { label: qsTr("The secure ratio needs"); labelWidth: 160; objectName: "collateralNeeded"
                     value: page.required === null ? qsTr("not known: no price") : page.units(page.required) }
             Field { label: qsTr("You may withdraw"); labelWidth: 160; objectName: "collateralFree"
-                    value: page.limit === null ? qsTr("not known: no price") : page.units(String(Math.floor(page.limit))) }
+                    value: !page.active ? page.units("0") : page.withdraw === null ? qsTr("not read yet")
+                         : page.withdraw.most === null ? qsTr("not known: no fresh price") : page.units(page.withdraw.most) }
             Field { label: qsTr("In your account"); labelWidth: 160; value: page.held ? page.units(page.held.balance) : qsTr("not read") }
 
             LogosText { text: qsTr("Add (%1)").arg(page.symbol); color: Theme.palette.textSecondary }
@@ -95,6 +114,7 @@ Page {
             ConfirmButton {
                 objectName: "addCollateral"
                 client: page.client
+                role: "operator"
                 spend: [{ spend: "add_collateral" }]
                 text: qsTr("Add collateral")
                 confirmText: qsTr("Add")
@@ -103,6 +123,7 @@ Page {
                 detail: qsTr("Locks %1 more from your account in the market's escrow.").arg(page.units(page.addRaw))
                 reason: !page.active ? qsTr("The vault is not active.")
                       : page.addRaw === "" ? qsTr("Give an amount in %1.").arg(page.symbol)
+                      : page.add ? (Z.num(page.addRaw) > Z.num(page.add.most) ? page.add.over : "")
                       : page.held && Z.num(page.addRaw) > Z.num(page.held.balance) ? qsTr("Your account holds %1.").arg(page.units(page.held.balance)) : ""
                 onConfirmed: page.send("add_collateral", { op: "add_collateral", vault: Z.num(page.vault.id), amount: page.addRaw })
             }
@@ -112,18 +133,17 @@ Page {
             ConfirmButton {
                 objectName: "withdrawCollateral"
                 client: page.client
+                role: "operator"
                 spend: [{ spend: "withdraw_collateral" }]
                 text: qsTr("Withdraw collateral")
                 confirmText: qsTr("Withdraw")
                 busy: page.busy
                 detail: qsTr("Pays %1 of the vault's collateral to your account.").arg(page.units(page.takeRaw))
                 reason: !page.active ? qsTr("The vault is not active.")
-                      : vault && Z.num(vault.open_challenges) > 0 ? qsTr("A reported spend is open: justify it first.")
+                      : page.withdraw === null ? qsTr("Not read yet.")
+                      : page.withdraw.reason !== "" ? page.withdraw.reason
                       : page.takeRaw === "" ? qsTr("Give an amount in %1.").arg(page.symbol)
-                      : page.limit === null ? qsTr("The vault owes XMR and its collateral has no price: the program cannot judge the ratio.")
-                      : Z.num(page.takeRaw) > Z.num(vault.collateral) ? qsTr("The vault holds %1.").arg(page.units(vault.collateral))
-                      : Z.num(page.takeRaw) > page.limit ? qsTr("The secure ratio (%1) needs %2 for what the vault may owe: at most %3 can leave.")
-                            .arg(market ? Z.bps(market.collaterals[page.index].spec.secure_ratio_bps) : "").arg(page.units(page.required)).arg(page.units(String(Math.floor(page.limit)))) : ""
+                      : Z.num(page.takeRaw) > Z.num(page.withdraw.most) ? page.withdraw.over : ""
                 onConfirmed: page.send("withdraw_collateral", { op: "withdraw_collateral", vault: Z.num(page.vault.id), amount: page.takeRaw })
             }
         }
@@ -166,7 +186,8 @@ Page {
                     text: qsTr("Read it from the Monero wallet")
                     reasonWidth: 480
                     reason: !page.client.backendReady ? qsTr("The app cannot reach the Monero wallet app right now.")
-                          : page.reserveWallet === "" ? qsTr("None of the Monero wallet app's wallets has this reserve as its primary address.") : ""
+                          : page.reserveWallet === "" ? qsTr("None of the Monero wallet app's wallets has this reserve as its primary address.")
+                          : !page.wallet.open ? qsTr("Open %1 in the Monero wallet app first.").arg(page.reserveWallet) : ""
                     onClicked: page.client.readReserveBalance(page.reserveWallet)
                 }
                 LogosText {

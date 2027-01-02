@@ -102,6 +102,7 @@ Page {
                 ConfirmButton {
                     objectName: "saveTerms"
                     client: page.client
+                    role: "operator"
                     spend: [{ spend: "set_deposit_terms" }]
                     text: qsTr("Save the terms")
                     confirmText: qsTr("Save")
@@ -124,6 +125,7 @@ Page {
                 ConfirmButton {
                     objectName: "toggleAccepting"
                     client: page.client
+                    role: "operator"
                     spend: [{ spend: "set_accepting_deposits" }]
                     text: page.vault && page.vault.accepting_deposits ? qsTr("Close to deposits") : qsTr("Open to deposits")
                     confirmText: qsTr("Confirm")
@@ -159,6 +161,7 @@ Page {
                 ConfirmButton {
                     objectName: "sweepVault"
                     client: page.client
+                    role: "operator"
                     spend: [{ spend: "sweep_liquidated" }]
                     text: page.liquidatedView ? page.liquidatedView.sweep.text : ""
                     busy: page.busy
@@ -178,6 +181,7 @@ Page {
                 ConfirmButton {
                     objectName: "leaveVault"
                     client: page.client
+                    role: "operator"
                     spend: [{ spend: "leave" }]
                     text: qsTr("Leave the market")
                     busy: page.busy
@@ -210,6 +214,7 @@ Page {
                 ConfirmButton {
                     objectName: "announceSettlement"
                     client: page.client
+                    role: "operator"
                     spend: [{ spend: "announce_settlement" }]
                     visible: page.exiting
                     text: page.exitView ? page.exitView.announce.text : qsTr("Announce settlement")
@@ -222,6 +227,7 @@ Page {
                 ConfirmButton {
                     objectName: "settleExit"
                     client: page.client
+                    role: "operator"
                     spend: [{ spend: "settle_exit" }]
                     visible: page.exiting
                     text: page.exitView ? page.exitView.settle.text : qsTr("Settle the vault")
@@ -233,6 +239,7 @@ Page {
                 ConfirmButton {
                     objectName: "closeVault"
                     client: page.client
+                    role: "operator"
                     spend: [{ spend: "close_vault" }]
                     text: qsTr("Close the vault")
                     busy: page.busy

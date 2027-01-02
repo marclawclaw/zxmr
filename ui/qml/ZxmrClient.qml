@@ -365,14 +365,21 @@ QtObject {
     // phi_monero_wallet_backend. null until read.
     property var automation: null
     property string automationError: ""
+    // The Monero wallet app answered that it lets no module use a wallet, or not at all: nothing to ask it for. "" if it does.
+    readonly property string cannotAutomate: automation !== null && automation.available === false
+        ? qsTr("The Monero wallet app here can't automate a wallet. Check that it is running and up to date.") : ""
+    // Why it is not known whether the node may use the reserve wallet, or cannot be: "" when it is.
+    readonly property string accessProblem: cannotAutomate !== "" ? cannotAutomate : automation === null && automationError !== ""
+        ? qsTr("Your node could not read the wallet's access. Check that the Monero wallet app is running.") : ""
     // What the banner says of when this node's access to the reserve wallet ends (wallet_automation's
     // `expiry`, worded in Rust): `{ state, wallet, expiresAt, when, title, text, kicker, canRenew, reason }`.
     // The last one read: a read that is under way, one that fails and the bridge being forgotten leave it
     // as it was, so the banner neither flickers nor moves; it is set only when it differs. null until read.
     property var expiry: null
-    // Read again from time to time, so "in 3 days" does not go stale in an app left open.
+    // Read again from time to time, so "in 3 days" does not go stale in an app left open; sooner while it could not
+    // be read, as what waits for it is greyed out.
     readonly property Timer expiryClock: Timer {
-        interval: 5 * 60 * 1000
+        interval: client.accessProblem !== "" ? 20000 : 5 * 60 * 1000
         repeat: true
         running: !client.fixtureMode && client.configured
         onTriggered: client.readAutomation()
@@ -666,6 +673,12 @@ QtObject {
         backend.listReserveWallets(config.network || "")
         return true
     }
+    // The wallet of the Monero wallet app whose primary address is the reserve `address`, as `reserves` lists them
+    // (`{ name, open }`), or null.
+    function walletOfReserve(address) {
+        const list = reserves && reserves.wallets ? reserves.wallets : []
+        return list.find(w => address !== "" && w.address === address) || null
+    }
     function unlockReserve(wallet) {
         if (!backend || !backendReady) return false
         backend.unlockReserve(wallet, config.network || "")
@@ -693,6 +706,13 @@ QtObject {
         if (backend && backendReady) backend.watchLezWallet(lezWatchers.length > 0)
     }
     function readReserveBalance(wallet) { if (backend && backendReady) backend.readReserveBalance(wallet) }
+    // The estimated LEZ fee of one `spend` (a name of spending.rs): `done(fee)` in raw units of LGO, only once it is
+    // read. For a form whose amount comes out of the same balance.
+    function feeOf(spend, done) {
+        call("spend_estimate", [JSON.stringify({ items: [{ spend: spend }] })], function (err, r) {
+            if (!err && r && r.fee) done(String(r.fee))
+        })
+    }
     // The text the reserve wallet signs to open a vault in `marketId`:
     // `done(error, text)`.
     function reserveMessage(marketId, done) {

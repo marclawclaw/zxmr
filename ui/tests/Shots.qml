@@ -219,6 +219,8 @@ Window {
     // The reserve account's card: the wallet picked and not yet allowed, allowed (the status shows it), or declined.
     function reserve(f, how) {
         const w = f.walletApp.reserve.wallets.find(x => x.name === "reserve-north")
+        // No vault's reserve yet.
+        w.address = "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"
         f.walletApp.reservePick = { state: "ok", wallet: w.name, address: w.address, network: "regtest", error: "" }
         const asked = { wallet: w.name, module: "zxmr_module", scope: "duties", purpose: "p", error: "", checked: true, canAsk: true, fallback: false, shown: null }
         if (how !== "after") f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null, error: "zxmr_module has no automation grant in phi_monero_wallet_backend" }
@@ -240,6 +242,8 @@ Window {
     function fixtureFor(s) {
         const f = JSON.parse(JSON.stringify(fixture))
         if (s.persona) win.asAll(f, f.personas[s.persona])
+        // The wallet the fixture has is vault 4's; this operator's vault is 9.
+        if (s.persona === "keyimage") f.walletApp.reserve.wallets[0].address = f.calls.records.vault.find(v => v.id === 9).reserve_address
         if (s.none) {
             win.asAll(f, "")
             f.modules.monero_attestation_module.get_config.account = ""

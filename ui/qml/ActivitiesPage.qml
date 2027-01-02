@@ -22,25 +22,39 @@ Page {
     title: vault ? qsTr("Activities · vault %1").arg(vault.id) : qsTr("Activities")
     subtitle: qsTr("What the vault owes the program, by when, and what it has done.")
 
-    // The permission that lets your node sign for the reserve, in force.
+    // The permission that lets your node sign for this vault's reserve, in force: a grant on another wallet is none.
     readonly property var automation: client.automation
-    readonly property bool signs: automation !== null && automation.grants !== undefined && automation.grants.some(g => g.open)
+    readonly property string reserve: vault && market ? Z.addressString(vault.reserve_address, market.source.network) : ""
+    readonly property var wallet: client.walletOfReserve(reserve)
+    readonly property bool walletsRead: client.reserves !== null && client.reserves.state === "ok"
+    readonly property var grants: automation !== null && automation.grants !== undefined ? automation.grants : []
+    readonly property bool signs: grants.some(g => g.open && (!walletsRead || (wallet !== null && g.wallet === wallet.name)))
     property string actionError: ""
     property string busyDeposit: ""
 
-    onVisibleChanged: if (visible) { client.readAutomation(); client.readPayouts() }
+    onVisibleChanged: if (visible) { readWallet(); client.readPayouts() }
+    onWalletChanged: if (visible && wallet !== null && wallet.open) client.readReserveBalance(wallet.name)
+    function readWallet() {
+        client.listReserveWallets()
+        client.readAutomation()
+    }
     readonly property bool payoutsReadable: visible && client.backendReady && (client.config.programId || "") !== ""
     onPayoutsReadableChanged: if (payoutsReadable) client.readPayouts()
 
     // Why your node cannot sign with the reserve wallet; "" when it can.
     readonly property string signReason: {
-        if (client.automation === null) return qsTr("Checking whether your node may sign for the reserve wallet…")
         if (signs) return ""
+        if (client.accessProblem !== "") return client.accessProblem
+        if (client.automation === null) return qsTr("Checking whether your node may sign for the reserve wallet…")
         // Access that has ended says so (zxmr_module's words), and where to renew it.
         const e = client.expiry
         if (e && e.state === "expired")
             return qsTr("%1: renew it with the button at the top of this page, then open the wallet.").arg(e.title)
-        return qsTr("Your node signs it with the reserve wallet: allow that in the Monero wallet app and open the wallet (see the Dashboard).")
+        if (walletsRead && wallet === null)
+            return qsTr("No open wallet holds this vault's reserve. Restore or open it in the Monero wallet app, and allow your node to use it.")
+        const name = wallet !== null ? wallet.name : qsTr("the reserve wallet")
+        return grants.some(g => g.wallet === name) ? qsTr("Open %1 in the Monero wallet app.").arg(name)
+                                                   : qsTr("Open %1 in the Monero wallet app and allow your node to use it (see the Dashboard).").arg(name)
     }
 
     VaultPicker { objectName: "activitiesPicker"; vaults: page.vaults; current: page.vault; onPicked: id => page.vaultPicked(id) }
@@ -132,7 +146,18 @@ Page {
         interval: 20000
         repeat: true
         running: page.visible && !page.client.fixtureMode && page.items.some(it => it.act === "pay" || it.act === "keyimage")
-        onTriggered: { page.client.refresh(); page.client.readAutomation() }
+        onTriggered: {
+            page.client.refresh()
+            page.readWallet()
+            if (page.wallet !== null && page.wallet.open) page.client.readReserveBalance(page.wallet.name)
+        }
+    }
+    // The person opens the wallet and allows the node in the wallet's own app: seen here soon after.
+    Timer {
+        interval: 3000
+        repeat: true
+        running: page.visible && !page.client.fixtureMode && page.client.backendReady && !page.signs && page.items.some(it => it.act === "pay" || it.act === "keyimage")
+        onTriggered: page.readWallet()
     }
 
     readonly property string firstAction: {
@@ -210,6 +235,7 @@ Page {
                 ConfirmButton {
                     objectName: "act_" + row.item.act + "_" + row.item.id
                     client: page.client
+                    role: "operator"
                     spend: [{ spend: "register_deposit_key_image" }]
                     visible: row.item.act !== "none" && row.item.act !== "pay" && !page.nodeDoes(row.item)
                     text: row.item.act === "keyimage" ? qsTr("Register the key image") : qsTr("Justify the spends")

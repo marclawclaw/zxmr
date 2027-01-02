@@ -626,16 +626,6 @@ function vaultRequired(v, market) {
     return Math.ceil(vaultCommitted(v) * num(c.spec.secure_ratio_bps) * num(price.collateral_per_xmr) / (PICONERO * 10000))
 }
 
-// The most collateral (raw units) the operator may withdraw: what the secure
-// ratio does not need, and nothing while a spend report is open. null when
-// the vault owes something and has no price to judge it by.
-function maxWithdraw(v, market) {
-    if (tag(v.status) !== "Active" || num(v.open_challenges) > 0) return 0
-    if (vaultCommitted(v) === 0) return num(v.collateral)
-    var need = vaultRequired(v, market)
-    return need === null ? null : Math.max(0, num(v.collateral) - need)
-}
-
 // The operator fees (collateral units) the vault earned: the fee of each
 // deposit it minted. The program pays each to the operator's account at the
 // mint and keeps no total.
