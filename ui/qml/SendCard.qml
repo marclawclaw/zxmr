@@ -12,6 +12,8 @@ Card {
 
     required property ZxmrClient client
     property var market: null
+    // The records are read again all the time, each time as new objects.
+    readonly property string marketId: market ? String(market.id) : ""
 
     // `{ to, label }` picked in the wallet, null while the field's text is the recipient.
     property var picked: null
@@ -30,6 +32,7 @@ Card {
 
     readonly property var wanted: market === null ? null : {
         market: Number(market.id),
+        from: client.userAccount,
         fromLabel: client.accountName(client.userAccount),
         to: picked ? picked.to : toField.text.trim(),
         toLabel: picked ? picked.label : "",
@@ -45,29 +48,38 @@ Card {
     OperateQuery {
         id: query
         client: card.client
-        request: card.asked && card.client.configured ? { method: "send_plan", args: [card.asked] } : null
+        quietly: true
+        request: card.visible && card.asked && card.client.configured ? { method: "send_plan", args: [card.asked] } : null
     }
 
     onPickChanged: {
-        if (!pick || pick.state !== "ok") return
+        if (!visible || !pick || pick.state !== "ok") return
         picked = { to: pick.account, label: pick.label || "" }
         toField.text = ""
-        client.endRecipient()
+        // Not within the change that brought the pick.
+        Qt.callLater(client.endRecipient)
     }
-    onMarketChanged: { amountField.text = ""; sendError = ""; done = "" }
+    onMarketIdChanged: reset()
+    function reset() {
+        picked = null
+        toField.text = ""
+        amountField.text = ""
+        sendError = ""
+        done = ""
+    }
 
     function send() {
         busy = true
         sendError = ""
         done = ""
-        client.sendZxmr(Object.assign({}, asked, { from: plan.from }), function (err, job) {
+        client.sendZxmr(asked, function (err, job) {
             busy = false
             progress = ""
-            if (err) { sendError = err; return }
-            done = job && job.sent ? qsTr("Sent. %1.").arg(job.sent) : qsTr("Sent.")
-            amountField.text = ""
-            picked = null
-            toField.text = ""
+            // Kept for another try only when LEZ certainly has nothing: a second send would pay twice.
+            const kept = err && job && !job.unsure
+            if (!kept) reset()
+            if (err) sendError = err
+            else done = job && job.sent ? qsTr("Sent. %1.").arg(job.sent) : qsTr("Sent.")
         }, function (text) { progress = text })
     }
 
@@ -152,7 +164,7 @@ Card {
             objectName: "sendMax"
             compact: true
             text: qsTr("Max")
-            enabled: !card.busy && !!card.plan && !!card.plan.max
+            enabled: !card.busy && card.settled && !!card.plan && !!card.plan.max
             onClicked: amountField.text = card.plan.max
         }
     }
@@ -181,16 +193,18 @@ Card {
             text: qsTr("Review")
             confirmText: qsTr("Send")
             busy: card.busy
-            detail: card.plan ? [card.plan.review, card.plan.creates, card.plan.source, card.plan.privacy].filter(s => s).join("\n\n") : ""
+            detail: card.plan ? [card.plan.review, card.plan.creates, card.plan.source, card.plan.warning, card.plan.privacy].filter(s => s).join("\n\n") : ""
             reason: card.busy ? qsTr("Waiting for LEZ…")
                   : !card.settled ? qsTr("Checking…")
+                  : query.error !== "" ? qsTr("This could not be checked: see above.")
                   : card.plan ? card.plan.reason : qsTr("Enter a recipient and an amount.")
             onConfirmed: card.send()
         }
         ActionButton {
             objectName: "sendClose"
             text: qsTr("Close")
-            onClicked: { card.client.endRecipient(); card.closed() }
+            reason: card.busy ? qsTr("Waiting for LEZ…") : ""
+            onClicked: { card.client.endRecipient(); card.reset(); card.closed() }
         }
     }
 }

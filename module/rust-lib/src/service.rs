@@ -426,6 +426,17 @@ fn read_saved_config(path: &std::path::Path) -> (Config, Option<String>) {
     }
 }
 
+/// Where an unreadable file is kept: `.unreadable`, `.unreadable.1`, ... so that none overwrites another.
+pub(crate) fn spare_name(path: &std::path::Path) -> PathBuf {
+    let name = path.file_name().map_or_else(String::new, |f| f.to_string_lossy().into_owned());
+    (0u32..)
+        .map(|n| {
+            path.with_file_name(if n == 0 { format!("{name}.unreadable") } else { format!("{name}.unreadable.{n}") })
+        })
+        .find(|k| !k.exists())
+        .expect("a free name")
+}
+
 fn unreadable(path: &std::path::Path, why: &str) -> String {
     format!(
         "The saved settings ({}) could not be read: {why}. The file is kept as it is. Nothing is signed or sent until you save the settings again (Settings); the accounts chosen for the roles are in that file.",
@@ -741,18 +752,7 @@ impl<B: Backends> Service<B> {
         let config = f(&held, self.s.jobs.busy())?;
         if let Some(path) = locked(&self.s.path).as_ref() {
             if locked(&self.s.problem).is_some() {
-                // Every unreadable file is kept, none overwrites another: `.unreadable`, `.unreadable.1`, ...
-                let kept = (0u32..)
-                    .map(|n| {
-                        let name = path.file_name().map_or_else(String::new, |f| f.to_string_lossy().into_owned());
-                        path.with_file_name(if n == 0 {
-                            format!("{name}.unreadable")
-                        } else {
-                            format!("{name}.unreadable.{n}")
-                        })
-                    })
-                    .find(|k| !k.exists())
-                    .expect("a free name");
+                let kept = spare_name(path);
                 if path.exists() {
                     std::fs::copy(path, &kept)
                         .map_err(|e| format!("cannot keep the unreadable config as {}: {e}", kept.display()))?;
@@ -1253,11 +1253,6 @@ impl<B: Backends> Service<B> {
             let plan = sends::plan(&r, &sends::read(&z, &r)?);
             if !plan.reason.is_empty() {
                 return Err(format!("Nothing was sent. {}", plan.reason));
-            }
-            if !r.from.eq_ignore_ascii_case(&plan.from) {
-                return Err(
-                    "Nothing was sent: the account changed since you confirmed. Check it and send again.".into()
-                );
             }
             p.sending();
             let id = locked(&s.s.sends).begin(&z.config.program_id, &r, &plan, now_ms());

@@ -113,7 +113,8 @@ pub const METHODS: &[(&str, Access)] = &[
     // Sending a market's zXMR.
     ("send_plan", Open),
     ("send_zxmr", Person),
-    ("sends", Open),
+    // The names the person's wallet gives the accounts they paid.
+    ("sends", Person),
     ("collateral", Open),
     ("token_info", Open),
     ("feed_check", Open),
@@ -248,6 +249,7 @@ mod tests {
             "configure",
             "submit",
             "send_zxmr",
+            "sends",
             "register_vault",
             "prove_deposit",
             "register_deposit_key_image",
@@ -289,7 +291,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(person.len(), 21, "a new Person method is a decision: {person:?}");
+        assert_eq!(person.len(), 22, "a new Person method is a decision: {person:?}");
     }
 
     #[test]

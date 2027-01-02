@@ -482,7 +482,8 @@ Item {
             findChild(card, "sendTo").text = "H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x"
             findChild(card, "sendAmount").text = "0.05"
             tryCompare(button, "reason", "", 5000)
-            verify(button.detail.includes("Recipient typed") && button.detail.includes("creates its holding account"), button.detail)
+            verify(button.detail.includes("Recipient typed") && button.detail.includes("creates its holding account")
+                   && button.detail.includes("LEZ has nothing at this address yet"), button.detail)
             // Picking in the wallet replaces what was pasted.
             findChild(card, "chooseRecipient").clicked()
             tryVerify(() => card.picked !== null, 5000)
@@ -502,6 +503,45 @@ Item {
             tryVerify(() => findChild(card, "sendError").text.startsWith("Not enough LGO"), 5000)
             compare(findChild(card, "sendAmount").text, "0.05")
             verify(card.picked !== null)
+            // Closed, it forgets: the next one starts with nobody chosen.
+            findChild(card, "sendClose").clicked()
+            verify(!card.visible)
+            openSend(page)
+            compare([card.picked, findChild(card, "sendAmount").text, findChild(card, "sendError").text], [null, "", ""])
+            page.destroy()
+            wait(0)
+        }
+
+        // LEZ may have it: what was sent must not be one click from being sent again.
+        function test_a_send_that_may_have_gone_out_empties_the_form() {
+            const page = sendPage(f => { f.calls.jobs = { send_zxmr: [{ state: "failed", unsure: true, error: "Sent, but not included in time." }] } })
+            const card = openSend(page)
+            page.client.jobPollMs = 20
+            findChild(card, "chooseRecipient").clicked()
+            findChild(card, "sendAmount").text = "0.05"
+            tryCompare(findChild(card, "sendZxmr"), "reason", "", 5000)
+            top.confirmClick(card, "sendZxmr")
+            tryCompare(findChild(card, "sendError"), "text", "Sent, but not included in time.", 5000)
+            compare([card.picked, findChild(card, "sendAmount").text], [null, ""])
+            page.destroy()
+            wait(0)
+        }
+
+        // The markets are read again all the time, as new objects: what was typed, and a review that is open, stay.
+        function test_a_new_read_of_the_markets_leaves_the_send_alone() {
+            const page = sendPage()
+            const card = openSend(page), c = page.client, button = findChild(card, "sendZxmr")
+            findChild(card, "chooseRecipient").clicked()
+            findChild(card, "sendAmount").text = "0.05"
+            tryCompare(button, "reason", "", 5000)
+            const reasons = []
+            button.reasonChanged.connect(() => reasons.push(button.reason))
+            c.markets = JSON.parse(JSON.stringify(c.markets)).map(m => Object.assign(m, { supply: "1" }))
+            c.refreshedAt = c.refreshedAt + 1
+            wait(400)
+            compare(findChild(card, "sendAmount").text, "0.05")
+            verify(card.picked !== null)
+            compare(reasons, [])
             page.destroy()
             wait(0)
         }
@@ -1700,7 +1740,7 @@ Item {
             const entry = { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" }
             f.walletApp.accountSelectProvider = { state: "ok", via: "wallet", account: acct1, ref: entry.ref, kind: "public", label: "Curator",
                                                   entry: entry, accounts: [Object.assign({ short: short1 }, entry)], error: "",
-                                                  note: "zXMR signs as public accounts only: 1 private account(s) the wallet named were ignored." }
+                                                  note: "zXMR uses public accounts only: 1 private account(s) the wallet named were ignored." }
             f.calls.account_change = { curator: { warnings: ["Something stays behind."] } }
             const view = loaded(f)
             view.show("curate")

@@ -134,6 +134,7 @@ fn answers() -> Value {
                 account,
                 has_holding: lez["hasHolding"].as_bool().unwrap_or(true),
                 misuse: None,
+                unseen: lez["unseen"].as_bool().unwrap_or(false),
             }),
         };
         sends.insert(canonical(&json!([request])), serde_json::to_value(sends::plan(&r, &facts)).expect("JSON"));

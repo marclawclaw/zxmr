@@ -785,7 +785,7 @@ QtObject {
         // A job read: over (done, failed) or to be asked again.
         const settle = function (job) {
             if (job.state === "done") end(null, job.result === undefined ? null : job.result, job)
-            else if (job.state === "failed") end(job.error ? String(job.error) : qsTr("It failed."), null)
+            else if (job.state === "failed") end(job.error ? String(job.error) : qsTr("It failed."), null, job)
             else { say(job); poll(job.job) }
         }
         const poll = function (id) {
@@ -2191,14 +2191,13 @@ QtObject {
     }
     onRefreshedAtChanged: readSends()
 
-    // `done(error, job)`, `progress(text)` as callJob's.
+    // `done(error, job)`, `progress(text)` as callJob's; no job with an error when nobody knows how it ended.
     function sendZxmr(request, done, progress) {
         callJob("send_zxmr", [JSON.stringify(request)], function (err, result, job) {
             readSends()
             if (!err) refresh()
             done(err, job)
-        }, progress)
-        readSends()
+        }, function (text) { readSends(); progress(text) })
     }
 
     // `ix` is an Instruction as JSON; `raw` names its fields that are

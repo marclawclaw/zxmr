@@ -90,10 +90,10 @@ Page {
                             objectName: "sendFrom" + index
                             compact: true
                             text: qsTr("Send")
-                            enabled: page.cannotSend(t) === ""
+                            enabled: page.cannotSend(t) === "" && !send.busy
                             onClicked: { page.picked = index; page.sending = true }
                         }
-                        onClicked: page.picked = index
+                        onClicked: if (!send.busy) page.picked = index
                     }
                 }
             }
@@ -105,6 +105,7 @@ Page {
             spacing: Theme.spacing.large
 
             SendCard {
+                id: send
                 objectName: "sendCard"
                 visible: page.sending
                 client: page.client
@@ -167,7 +168,7 @@ Page {
                             value: page.token ? page.shortOf("tokenProgram") : page.unknown
                             copyValue: page.fullOf("tokenProgram") || ""
                             valueColor: page.token ? Theme.palette.text : Theme.palette.textTertiary }
-                    Field { objectName: "holdingField"; label: qsTr("Your holding account"); mono: !!(page.token && page.token.holding); copyable: !!(page.token && page.token.holding)
+                    Field { objectName: "holdingField"; label: qsTr("Your holding account"); mono: !!(page.token && page.token.holding); copyable: !!(page.token && page.token.holdingExists)
                             value: page.token && !page.token.holding ? qsTr("no account selected") : page.token ? (page.token.holdingExists ? page.shortOf("holding") : qsTr("%1 (created on your first zXMR)").arg(page.shortOf("holding"))) : page.unknown
                             copyValue: page.fullOf("holding") || ""
                             valueColor: page.token && page.token.holding ? Theme.palette.text : Theme.palette.textTertiary }

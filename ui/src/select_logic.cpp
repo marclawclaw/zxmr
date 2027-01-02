@@ -263,9 +263,9 @@ Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, b
         r.accounts.append(read);
     }
     if (privates > 0)
-        r.note = QObject::tr("zXMR signs as public accounts only: %n private account(s) the wallet named were ignored.", nullptr, privates);
+        r.note = QObject::tr("zXMR uses public accounts only: %n private account(s) the wallet named were ignored.", nullptr, privates);
     if (r.accounts.isEmpty())
-        return refuse(privates > 0 ? QObject::tr("The wallet named only private accounts, and zXMR signs as public accounts only: choose a public one.")
+        return refuse(privates > 0 ? QObject::tr("The wallet named only private accounts, and zXMR uses public accounts only: choose a public one.")
                                    : QObject::tr("The wallet named no account."));
     if (one && r.accounts.size() > 1)
         return refuse(QObject::tr("One account was asked for and the wallet named %1: zXMR cannot tell which the person chose, so it takes none.").arg(r.accounts.size()));
