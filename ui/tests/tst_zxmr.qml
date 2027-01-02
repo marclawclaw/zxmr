@@ -286,6 +286,7 @@ Item {
                 { tag: "said of the account before", able: { account: "ab".repeat(32), reason: cannot, short: {} }, why: "" },
                 { tag: "the program failed", program: { ok: false, reason: "wrong_image_id" },
                   why: "zXMR can't send right now: the bridge program failed its check. Choose another in Settings." },
+                { tag: "the program could not be read yet", program: { ok: false, code: "unreadable", reason: "no answer" }, why: "" },
                 { tag: "the settings", problem: "The settings could not be read.", why: "The settings could not be read." }
             ]
         }
@@ -3738,6 +3739,8 @@ Item {
             tryVerify(() => findChild(view, "pushHeightField").text === "3,412,090", 2000)
             const cancel = findChild(view, "pushCancelButton")
             verify(!cancel.possible, "nothing runs: Cancel is greyed out")
+            compare(findChild(view, "pushCancelButtonReason").text, "No push is running.")
+            verify(findChild(view, "pushCancelButtonReason").visible)
             const calls = []
             view.client.calling.connect((m, a) => calls.push(m))
             view.client.pushing = true
@@ -4298,12 +4301,20 @@ Item {
             const view = loaded(f)
             view.show("disputes")
             tryVerify(() => view.client.answers.items.length === 1, 2000)
-            compare(view.client.answers.blocked, "The attestation program did not pass its check: your node sends nothing to it.")
+            compare(view.client.answers.blocked, "The attestation program failed its check, so nothing is sent to it. Choose another in Settings.")
             const button = findChild(view, "respondButton")
             tryVerify(() => !!button && button.visible, 2000)
             verify(!button.possible)
-            compare(button.why, view.client.answers.blocked)
-            verify(findChild(view, "disputesAttentionBlocked").text.indexOf("Respond is greyed out: The attestation program did not pass") === 0)
+            const why = view.client.answers.blocked
+            compare(button.why, why)
+            compare(findChild(view, "disputesAttentionBlocked").text, "Respond is greyed out: " + why)
+            // On its row of the Headers table too, where the button has no room for it.
+            view.show("headers")
+            tryVerify(() => !!findChild(view, "respondLine") && findChild(view, "respondLine").visible, 3000)
+            compare(findChild(view, "respondLine").text, why)
+            // Nor are answers turned on for a program that gets none.
+            verify(!findChild(view, "pushAnswerSwitch").enabled)
+            verify(findChild(view, "pushAnswerWhy").visible)
         }
 
         // Disputes: both sides' moves that await an answer have a Respond with their own words.
@@ -5357,7 +5368,7 @@ Item {
             compare(findChild(view, "stakeButtonReason").text, findChild(view, "stakeButton").reason)
             verify(findChild(view, "stakeButtonReason").visible)
             compare(findChild(view, "readyChallengeText").text, "Hold 5.2 LGO to challenge: that is the bond each challenge posts, and your account holds 1 LGO.")
-            compare(findChild(view, "bondCoverField").value, "no challenge: the balance is below one bond")
+            compare(findChild(view, "bondCoverField").value, "no challenge: the balance does not cover one bond and its fee")
         }
 
         // Staked, with claims in their window: all of it is locked; Unstake starts leaving, after a warning.
@@ -5485,6 +5496,129 @@ Item {
             verify(findChild(view, "goToStakesLink0").visible)
             findChild(view, "goToStakesLink0").activated("")
             compare(findChild(view, "relayView").section, 0)
+        }
+
+        // What stops every send of the relayer's greys out each of Relay's actions, with the one reason.
+        function test_what_stops_the_relayer_is_said_at_every_action_data() {
+            const cannot = "Your LEZ wallet can't sign as this account. Select another (top of this page)."
+            return [
+                { tag: "the program failed its check", failed: true, why: "The attestation program failed its check, so nothing is sent to it. Choose another in Settings." },
+                { tag: "cannot sign", able: { reason: cannot, short: {} }, why: cannot },
+                { tag: "no account", none: true, why: "Select the relayer's account first: at the top of this page." }
+            ]
+        }
+        function test_what_stops_the_relayer_is_said_at_every_action(d) {
+            const f = stakedFixture("active", { pending: 2 })
+            const att = f.modules.monero_attestation_module
+            f.calls.finalize_ready = { pending: 2, ready: 2, transactions: 1, spend: [{ spend: "finalize_batch", count: 1 }], button: "Finalize 2 ready headers", reason: "", nextAt: null }
+            if (d.failed) att.attestation.programCheck.ok = false
+            if (d.able) f.calls.able_roles = { relayer: Object.assign({ account: att.get_config.account }, d.able) }
+            const view = loaded(f)
+            view.show("headers")
+            tryVerify(() => findChild(view, "finalizeButton").visible, 2000)
+            if (d.able) tryVerify(() => view.client.able.relayer !== undefined, 2000)
+            if (d.none) view.client.attestationConfig = Object.assign({}, view.client.attestationConfig, { account: "" })
+            compare(findChild(view, "pushRowReason").text, d.why)
+            verify(!findChild(view, "pushRowReasonLink").visible)
+            verify(!findChild(view, "pushButton").possible && !findChild(view, "pushButtonReason").visible)
+            verify(!findChild(view, "autoRelaySwitch").enabled && !findChild(view, "autoBlocked").visible)
+            compare(findChild(view, "forgeButtonReason").text, d.why)
+            if (!d.none) compare(findChild(view, "finalizeButtonReason").text, d.why)
+            view.show("stakes")
+            compare(findChild(view, "stakeSharedReason").text, d.why)
+            for (const name of ["stakeButton", "unstakeButton", "withdrawButton"]) verify(!findChild(view, name).possible, name)
+            view.show("disputes")
+            tryVerify(() => findChild(view, "challengeButton0") !== null, 2000)
+            verify(!findChild(view, "challengeButton0").enabled)
+            compare(findChild(view, "challengeBlocked0").text, d.why)
+            verify(!findChild(view, "goToStakesLink0").visible)
+        }
+
+        // Turning something off is always possible, whatever stops the sends.
+        function test_what_sends_on_its_own_can_always_be_turned_off() {
+            const f = stakedFixture("active")
+            const att = f.modules.monero_attestation_module
+            att.get_config.autoRelay = true
+            att.attestation.programCheck.ok = false
+            const view = loaded(f)
+            view.show("headers")
+            const sw = findChild(view, "autoRelaySwitch")
+            tryVerify(() => sw.checked && sw.enabled, 2000)
+            const calls = []
+            view.client.calling.connect((m, a) => calls.push([m, a]))
+            sw.toggle()
+            sw.toggled()
+            tryVerify(() => calls.some(c => c[0] === "monero_attestation_module.configure"), 2000)
+            compare(JSON.parse(calls.find(c => c[0] === "monero_attestation_module.configure")[1][0]).autoRelay, false)
+            // A feed kept fresh, as an account the wallet can no longer sign as.
+            const o = oracleView("feed")
+            tryVerify(() => findChild(o, "oracleKeep1") !== null, 2000)
+            o.client.able = { oracle: { account: o.client.oracleAccount, reason: "Your LEZ wallet can't sign as this account.", short: {} } }
+            verify(findChild(o, "oracleKeep1").checked && findChild(o, "oracleKeep1").enabled)
+            verify(!findChild(o, "oracleKeep0").enabled)
+        }
+
+        // The stake and the bond come out of the same balance as their fee.
+        function test_a_stake_and_a_bond_leave_the_fee() {
+            const f = fraudFixture()
+            const account = f.modules.monero_attestation_module.get_config.account
+            const fee = { keep: "4318704", amount: "0.0029 LGO" }
+            f.calls.able_roles = { relayer: { account: account, reason: "", short: {}, fees: { stake: fee, challenge: fee } } }
+            f.modules.lez_core.get_balance.answers[account] = "3200000000"
+            const view = stakesView(f)
+            tryCompare(findChild(view, "stakeButton"), "reason", "Your account holds 3.2 LGO, short of the 3.2 LGO stake and about 0.0029 LGO in fees: fund it first.", 2000)
+            verify(!findChild(view, "stakeButton").possible)
+            view.client.accountBalance = "3204318704"
+            verify(findChild(view, "stakeButton").possible)
+            view.client.accountBalance = "5200000000"
+            compare(findChild(view, "readyChallengeText").text, "Hold 5.2 LGO and about 0.0029 LGO in fees to challenge: that is the bond each challenge posts, and your account holds 5.2 LGO.")
+            compare(findChild(view, "bondCoverField").value, "no challenge: the balance does not cover one bond and its fee")
+            view.client.accountBalance = "5204318704"
+            compare(findChild(view, "bondCoverField").value, "1 challenge at a time")
+        }
+
+        // What only the fee stops: a stake to leave, a push, the switch.
+        function test_a_fee_the_relayer_cannot_pay_is_said() {
+            const f = stakedFixture("active")
+            const fund = "Your account has no LGO; this costs about 0.027 LGO in fees. Fund it first."
+            f.calls.able_roles = { relayer: { account: f.modules.monero_attestation_module.get_config.account, reason: "", short: { unstake: fund, claim_batch: fund }, fees: {} } }
+            const view = stakesView(f)
+            tryCompare(findChild(view, "unstakeButton"), "reason", fund, 2000)
+            compare(findChild(view, "stakeButton").reason, "Already staked.")
+            view.show("headers")
+            tryVerify(() => findChild(view, "pushButtonReason").visible, 2000)
+            compare(findChild(view, "pushButtonReason").text, fund)
+            verify(!findChild(view, "autoRelaySwitch").enabled)
+            verify(!findChild(view, "autoBlocked").visible, "said once")
+        }
+
+        // Pushing and finalizing are the same account's transactions: one waits for the other.
+        function test_pushing_waits_for_finalizing_by_hand() {
+            const view = loaded(stakedFixture("active"))
+            view.show("headers")
+            tryVerify(() => findChild(view, "pushButton").possible, 2000)
+            findChild(view, "pushCard").finalizing = true
+            compare(findChild(view, "pushRowReason").text, "Your headers are being finalized. Push once that is done.")
+            verify(!findChild(view, "pushButton").possible)
+            findChild(view, "pushCard").finalizing = false
+            verify(findChild(view, "pushButton").possible)
+        }
+
+        // A feed with no price typed, kept or posted has nothing to keep fresh.
+        function test_keeping_fresh_needs_a_price() {
+            const view = oracleView("feed")
+            const page = findChild(view, "oraclePage")
+            tryVerify(() => page.feeds.length === 5, 2000)
+            const st = JSON.parse(JSON.stringify(view.client.oracle))
+            Object.assign(st.feeds.find(x => x.account === page.myFeeds[0].account), { price: null, timestamp: null, state: "none", configuredPrice: null })
+            view.client.oracle = st
+            findChild(view, "oraclePrice0").text = ""
+            const sw = findChild(view, "oracleKeep0")
+            verify(!sw.enabled)
+            compare(findChild(view, "oracleKeepReason0").text, "Type the price to keep fresh first.")
+            verify(findChild(view, "oracleKeepReason0").visible)
+            findChild(view, "oraclePrice0").text = "171"
+            verify(sw.enabled && !findChild(view, "oracleKeepReason0").visible)
         }
 
         function test_challenge_ready_hides_reason() {
@@ -7499,14 +7633,20 @@ Item {
             verify(findChild(view, "lezWalletCard").visible)
             field.text = "http://127.0.0.1:28081"
             const save = findChild(view, "saveNodeButton")
-            verify(save.enabled)
-            press(save)
+            verify(save.possible)
+            press(save.button)
             tryVerify(() => calls.some(c => c.m === "monero_node_module.set_node_config"), 2000)
             const set = calls.find(c => c.m === "monero_node_module.set_node_config")
             compare(set.a[0], "regtest")
             compare(JSON.parse(set.a[1]), { url: "http://127.0.0.1:28081" })
+            // Greyed out, with why: the node in use, nothing typed, no address (the field says that one).
+            tryCompare(save, "reason", "This node is already in use.", 2000)
+            verify(!save.possible && findChild(view, "saveNodeButtonReason").visible)
+            field.text = ""
+            compare(findChild(view, "saveNodeButtonReason").text, "Type an address like http://host:port.")
+            verify(!save.possible && findChild(view, "saveNodeButtonReason").visible)
             field.text = "127.0.0.1"
-            verify(!save.enabled)
+            verify(!save.possible && !findChild(view, "saveNodeButtonReason").visible)
         }
 
         // A node read that failed (the module still starting) fills nothing,
@@ -10035,10 +10175,59 @@ Item {
             compare(b("zxmr").reason, "A program is uploading: one at a time.")
             compare(findChild(row(o, "ata"), "deployProgress").text.indexOf("Uploading, 5 s so far") === 0, true)
             // No funds, no wallet: the module's reason.
-            const no = opened(fixtureWith({}, { ok: false, reason: "the account holds no LEZ to pay fees with" }))
+            const no = opened(fixtureWith({}, { ok: false, reason: "The curator's account holds no LGO to pay fees with. Fund it first." }))
             findChild(no.page, "deployFolderField").text = "/guests"
-            compare(button(no, "zxmr", "deployButton").reason, "the account holds no LEZ to pay fees with")
-            compare(findChild(no.page, "deployReady").text, "the account holds no LEZ to pay fees with")
+            compare(button(no, "zxmr", "deployButton").reason, "The curator's account holds no LGO to pay fees with. Fund it first.")
+            compare(findChild(no.page, "deployReady").text, "The curator's account holds no LGO to pay fees with. Fund it first.")
+        }
+
+        // What the file or the account stops is said in the question, where Confirm is greyed out.
+        function test_deploy_is_not_confirmed_for_a_file_or_an_account_that_cannot_data() {
+            const fund = "The curator's account has 1 LGO; this costs about 12 LGO in fees. Fund it first."
+            return [
+                { tag: "file", plan: { error: "The file /guests/ata.bin can't be read. Check the folder." }, why: "The file /guests/ata.bin can't be read. Check the folder." },
+                { tag: "funds", plan: { segments: 2, transactions: 3, text: "It goes up in 2 parts.", reason: fund }, why: fund }
+            ]
+        }
+        function test_deploy_is_not_confirmed_for_a_file_or_an_account_that_cannot(d) {
+            const f = fixtureWith({})
+            const good = f.calls.deploy_plan
+            f.calls.deploy_plan = d.plan
+            const o = opened(f)
+            findChild(o.page, "deployFolderField").text = "/guests"
+            const b = name => findChild(row(o, "ata"), "deployButton" + name)
+            b("Ask").clicked()
+            tryCompare(b("Detail"), "text", d.why, 2000)
+            verify(!b("Confirm").enabled)
+            // Cancel, and Deploy again reads it again.
+            o.view.client.fixture.calls.deploy_plan = good
+            b("Cancel").clicked()
+            verify(b("Ask").enabled)
+            b("Ask").clicked()
+            tryVerify(() => b("Confirm").enabled, 2000)
+            verify(b("Detail").text.indexOf("It goes up in 2 parts") > 0)
+        }
+
+        // The attestation is started by the relayer's account, the bridge by the curator's.
+        function test_each_start_waits_for_the_account_that_signs_it() {
+            const cfg = top.loadFixture().calls.get_config
+            const att = top.loadFixture().modules.monero_attestation_module.get_config.attestation
+            const states = { zxmr: deployed(cfg.programId), attestation: deployed(att), token: deployed("b1".repeat(32)), ata: deployed("b2".repeat(32)) }
+            const curator = "Select the curator's account first (Curate, top of the page).", relayer = "Select the relayer's account first (Relay, top of the page)."
+            const f = fixtureWith(states, { ok: false, reason: curator })
+            const o = opened(f)
+            compare(button(o, "zxmr", "initializeButton").reason, curator)
+            compare(button(o, "attestation", "initializeButton").reason, "")
+            const g = fixtureWith(states)
+            g.calls.deploy_status.relayerReady = { ok: false, reason: relayer }
+            const p = opened(g)
+            compare(button(p, "zxmr", "initializeButton").reason, "")
+            compare(button(p, "attestation", "initializeButton").reason, relayer)
+            // Nothing is started while a program uploads: lez_core serves nothing else meanwhile.
+            p.view.client.fixture.calls.deploy_status.programs[3].state = "deploying"
+            p.page.read()
+            tryVerify(() => p.page.anyDeploying, 2000)
+            compare(button(p, "zxmr", "initializeButton").reason, "A program is uploading: start this once it is done.")
         }
 
         function test_deploy_sends_the_programs_file() {

@@ -234,11 +234,15 @@ Page {
                 LogosTextField { id: nodeUrl; objectName: "nodeUrlField"; placeholderText: "http://127.0.0.1:18081" }
             }
             rightActions: [
-                LogosButton {
+                ActionButton {
                     objectName: "saveNodeButton"
+                    compact: false
                     text: page.nodeSaving ? qsTr("Saving…") : qsTr("Use this node")
-                    enabled: !page.nodeSaving && page.isNodeUrl(nodeUrl.text)
-                             && nodeUrl.text.trim() !== page.nodeShown
+                    reason: page.nodeSaving ? qsTr("Saving…")
+                          : !page.isNodeUrl(nodeUrl.text) ? qsTr("Type an address like http://host:port.")
+                          : nodeUrl.text.trim() === page.nodeShown ? qsTr("This node is already in use.") : ""
+                    // Not what the field or the button says already.
+                    showReason: !page.nodeSaving && (nodeUrl.text === "" || page.isNodeUrl(nodeUrl.text))
                     onClicked: {
                         page.nodeSaving = true
                         page.nodeError = ""

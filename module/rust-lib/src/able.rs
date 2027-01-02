@@ -9,28 +9,34 @@ use crate::spending::{estimate, kept_for, lgo, FeeState, Spend};
 /// What the role's buttons are greyed out for when the wallet cannot sign as its account.
 pub const CANNOT_SIGN: &str = "Your LEZ wallet can't sign as this account. Select another (top of this page).";
 
-/// `{ account, reason, short }` of a role's `account` (hex). `reason` stops every send of the role; `short` has,
-/// for each kind of send whose fee the account does not cover, why. What was not read (`held`, `fees`) says nothing.
+/// `{ account, reason, short, fees }` of a role's `account` (hex). `reason` stops every send of the role; `short` has,
+/// for each kind of send whose fee the account does not cover, why. `fees` is each kind's fee, for a send that takes
+/// an amount too: `keep` (base units) has to be left beside the amount, `amount` says the fee. What was not read
+/// (`held`, `fees`) says nothing.
 pub fn view(account: &str, signs: bool, held: Option<u128>, fees: Option<&FeeState>) -> Value {
-    let mut short = Map::new();
-    if let (Some(held), Some(fees)) = (held, fees) {
+    let (mut short, mut each) = (Map::new(), Map::new());
+    if let Some(fees) = fees {
         for &spend in Spend::ALL {
             // A market's token is made first, in a transaction of its own: the account has to hold both fees, or the
             // token is paid for and the market does not open.
             let token = if spend == Spend::OpenMarket { estimate(Spend::CreateToken, 1, fees) } else { 0 };
             let fee = estimate(spend, 1, fees) + token;
-            if held < kept_for(fee) {
-                let name = serde_json::to_value(spend).expect("a spend is a name");
-                short.insert(name.as_str().expect("a spend is a name").to_owned(), needs(held, fee).into());
+            let keep = kept_for(fee);
+            let name = serde_json::to_value(spend).expect("a spend is a name");
+            let name = name.as_str().expect("a spend is a name");
+            each.insert(name.to_owned(), json!({ "keep": keep.to_string(), "amount": lgo(fee, 2) }));
+            if let Some(held) = held.filter(|held| *held < keep) {
+                short.insert(name.to_owned(), needs("Your account", held, fee).into());
             }
         }
     }
-    json!({ "account": account, "reason": if signs { "" } else { CANNOT_SIGN }, "short": short })
+    json!({ "account": account, "reason": if signs { "" } else { CANNOT_SIGN }, "short": short, "fees": each })
 }
 
-fn needs(held: u128, fee: u128) -> String {
+/// That `who`, which holds `held`, does not cover `fee`.
+pub fn needs(who: &str, held: u128, fee: u128) -> String {
     format!(
-        "Your account has {}; this costs about {} in fees. Fund it first.",
+        "{who} has {}; this costs about {} in fees. Fund it first.",
         if held == 0 { "no LGO".to_owned() } else { units(held, Some(&native_meta())) },
         lgo(fee, 2)
     )
@@ -61,6 +67,9 @@ mod tests {
             "Your account has 0.01 LGO; this costs about 0.027 LGO in fees. Fund it first."
         );
         assert_eq!(short(Some(1_000_000_000_000), Some(&fees)), json!({}));
+        // A fee is said whatever the account holds: half as much again is kept for it.
+        let fee = &view("aa", true, None, Some(&fees))["fees"]["request_deposit"];
+        assert_eq!(*fee, json!({ "keep": "4318704", "amount": "0.0029 LGO" }));
     }
 
     #[test]

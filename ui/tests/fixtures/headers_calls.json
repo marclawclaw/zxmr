@@ -4,7 +4,7 @@
     {
       "answer": {
         "attention": null,
-        "blocked": "Select the relayer's account first, at the top of this page.",
+        "blocked": "Select the relayer's account first: at the top of this page.",
         "byKey": {},
         "items": [],
         "mode": "always",
@@ -46,7 +46,7 @@
     {
       "answer": {
         "attention": null,
-        "blocked": "Select the relayer's account first, at the top of this page.",
+        "blocked": "Select the relayer's account first: at the top of this page.",
         "byKey": {},
         "items": [],
         "mode": "always",
@@ -214,7 +214,7 @@
     {
       "answer": {
         "attention": null,
-        "blocked": "The attestation program did not pass its check: your node sends nothing to it.",
+        "blocked": "The attestation program failed its check, so nothing is sent to it. Choose another in Settings.",
         "byKey": {},
         "items": [],
         "mode": "off",
@@ -236,7 +236,7 @@
           "confirmTitle": "Answer disputes automatically?",
           "label": "Answer disputes automatically",
           "line": "Off. Your node reads each dispute and sends nothing. When one of your headers is challenged, or a dispute you started needs your move, you respond yourself within 30 min, or you lose the stake or the bond.",
-          "why": ""
+          "why": "The attestation program failed its check, so nothing is sent to it. Choose another in Settings."
         }
       },
       "args": [
@@ -298,7 +298,7 @@
     {
       "answer": {
         "attention": null,
-        "blocked": "The attestation program did not pass its check: your node sends nothing to it.",
+        "blocked": "The attestation program failed its check, so nothing is sent to it. Choose another in Settings.",
         "byKey": {},
         "items": [],
         "mode": "off",
@@ -320,7 +320,7 @@
           "confirmTitle": "Answer disputes automatically?",
           "label": "Answer disputes automatically",
           "line": "Off. Your node reads each dispute and sends nothing. When one of your headers is challenged, or a dispute you started needs your move, you respond yourself within 30 min, or you lose the stake or the bond.",
-          "why": ""
+          "why": "The attestation program failed its check, so nothing is sent to it. Choose another in Settings."
         }
       },
       "args": [
@@ -721,7 +721,7 @@
           "text": "A dispute awaits your move: respond before 10:14 UTC. Your node does not answer for you. A move missed loses the stake of a challenged header, or the bond of a challenge.",
           "tone": "wait"
         },
-        "blocked": "The attestation program did not pass its check: your node sends nothing to it.",
+        "blocked": "The attestation program failed its check, so nothing is sent to it. Choose another in Settings.",
         "byKey": {
           "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:6464646464646464646464646464646464646464646464646464646464646464": {
             "buttonText": "Respond",
@@ -783,7 +783,7 @@
           "confirmTitle": "Answer disputes automatically?",
           "label": "Answer disputes automatically",
           "line": "Off. Your node reads each dispute and sends nothing. When one of your headers is challenged, or a dispute you started needs your move, you respond yourself within 30 min, or you lose the stake or the bond.",
-          "why": ""
+          "why": "The attestation program failed its check, so nothing is sent to it. Choose another in Settings."
         }
       },
       "args": [
@@ -1352,6 +1352,90 @@
           "challengedCount": 0,
           "programOk": true,
           "readAt": 0,
+          "responseWindowMs": 1800000,
+          "walletClosed": false
+        }
+      ]
+    },
+    {
+      "answer": {
+        "attention": null,
+        "blocked": "The attestation program failed its check, so nothing is sent to it. Choose another in Settings.",
+        "byKey": {},
+        "items": [],
+        "mode": "always",
+        "texts": {
+          "autoPush": "Your node pushes each new Monero block, finalizes each header once its window has passed, and defends it if challenged. Keep it running while it relays.",
+          "bondNote": "Your node plays each move of a dispute you started within 30 min; a move it misses forfeits the bond, as does a header that turns out true.",
+          "challengeAfter": "Your node then plays every round of the dispute for you, each within 30 min. Keep it running until the dispute ends: if a round's deadline passes while it is stopped or offline, you lose the bond. If the header turns out to be true, you lose the bond too. If it is forged, you get the bond back and part of the relayer's stake.",
+          "challengedNote": "0 of your headers are challenged: their windows are paused, and your node defends them",
+          "hot": "Its stake is at risk if a header it pushed is proven forged, or if it stops defending a challenged header in time.",
+          "noDisputes": "None. A dispute starts when you challenge a header, or when someone challenges one your node pushed; your node then plays it.",
+          "ongoing": "Your node plays each move within the response window (30 min). Keep it running until a dispute ends.",
+          "suspicious": "Pending headers your node finds forged. Challenge one to post a bond; your node then plays every round of the dispute for you until it ends.",
+          "unstake": "Headers already pushed stay open and your node keeps defending them."
+        },
+        "toggle": {
+          "checked": true,
+          "confirmButton": "Turn on",
+          "confirmMessage": "From now on your node sends each move of a dispute from your account 3eHkM3…11jV on its own, while your LEZ wallet is unlocked, with no question asked: it defends your pushed headers when they are challenged, and plays the disputes you start. Each move is a LEZ transaction, and its fee comes out of that account. The account signs without you, so it is a hot wallet, and it holds the stake and the bonds that are at risk. If your node is stopped or the wallet is locked past a deadline (30 min for each move), the stake or the bond is lost. Turn it off to respond yourself.",
+          "confirmTitle": "Answer disputes automatically?",
+          "label": "Answer disputes automatically",
+          "line": "Your node's attestation module is older than v0.3.7: it always answers disputes on its own. Update it to choose.",
+          "why": "Your node's attestation module is older than v0.3.7: it always answers on its own."
+        }
+      },
+      "args": [
+        {
+          "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+          "autoDefend": null,
+          "awaiting": [],
+          "busy": false,
+          "challengedCount": 0,
+          "programOk": false,
+          "readAt": 0,
+          "responseWindowMs": 1800000,
+          "walletClosed": false
+        }
+      ]
+    },
+    {
+      "answer": {
+        "attention": null,
+        "blocked": "The attestation program failed its check, so nothing is sent to it. Choose another in Settings.",
+        "byKey": {},
+        "items": [],
+        "mode": "always",
+        "texts": {
+          "autoPush": "Your node pushes each new Monero block, finalizes each header once its window has passed, and defends it if challenged. Keep it running while it relays.",
+          "bondNote": "Your node plays each move of a dispute you started within 30 min; a move it misses forfeits the bond, as does a header that turns out true.",
+          "challengeAfter": "Your node then plays every round of the dispute for you, each within 30 min. Keep it running until the dispute ends: if a round's deadline passes while it is stopped or offline, you lose the bond. If the header turns out to be true, you lose the bond too. If it is forged, you get the bond back and part of the relayer's stake.",
+          "challengedNote": "0 of your headers are challenged: their windows are paused, and your node defends them",
+          "hot": "Its stake is at risk if a header it pushed is proven forged, or if it stops defending a challenged header in time.",
+          "noDisputes": "None. A dispute starts when you challenge a header, or when someone challenges one your node pushed; your node then plays it.",
+          "ongoing": "Your node plays each move within the response window (30 min). Keep it running until a dispute ends.",
+          "suspicious": "Pending headers your node finds forged. Challenge one to post a bond; your node then plays every round of the dispute for you until it ends.",
+          "unstake": "Headers already pushed stay open and your node keeps defending them."
+        },
+        "toggle": {
+          "checked": true,
+          "confirmButton": "Turn on",
+          "confirmMessage": "From now on your node sends each move of a dispute from your account 3eHkM3…11jV on its own, while your LEZ wallet is unlocked, with no question asked: it defends your pushed headers when they are challenged, and plays the disputes you start. Each move is a LEZ transaction, and its fee comes out of that account. The account signs without you, so it is a hot wallet, and it holds the stake and the bonds that are at risk. If your node is stopped or the wallet is locked past a deadline (30 min for each move), the stake or the bond is lost. Turn it off to respond yourself.",
+          "confirmTitle": "Answer disputes automatically?",
+          "label": "Answer disputes automatically",
+          "line": "Your node's attestation module is older than v0.3.7: it always answers disputes on its own. Update it to choose.",
+          "why": "Your node's attestation module is older than v0.3.7: it always answers on its own."
+        }
+      },
+      "args": [
+        {
+          "account": "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0",
+          "autoDefend": null,
+          "awaiting": [],
+          "busy": false,
+          "challengedCount": 0,
+          "programOk": false,
+          "readAt": 1797069600000,
           "responseWindowMs": 1800000,
           "walletClosed": false
         }

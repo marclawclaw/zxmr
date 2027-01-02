@@ -33,7 +33,6 @@ Card {
         objectName: root.prefix + "StartChecking"
         text: qsTr("Start checking")
         reason: root.busy ? qsTr("Saving…") : ""
-        showReason: false
         onClicked: {
             root.busy = true
             root.error = ""

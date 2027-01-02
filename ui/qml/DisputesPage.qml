@@ -90,6 +90,9 @@ Page {
     property var challengeTarget: null
     property string challengeError: ""
     property bool challenging: false
+    // Why no header can be challenged now, or "": what stops every send of the relayer's, then the bond.
+    readonly property string roleBlocked: client.roleReason("relayer")
+    readonly property string challengeBlocked: roleBlocked || (client.challengeReady.ok ? "" : client.challengeReady.text)
 
     // The attestation program is not deployed or initialized: a state to
     // set up, not an error. (A locked LEZ wallet is the page's setup block's.)
@@ -250,7 +253,7 @@ Page {
                         spacing: Theme.spacing.medium
                         LogosButton {
                             objectName: "challengeButton" + entry.index
-                            enabled: !entry.started && !page.challenging && page.client.challengeReady.ok
+                            enabled: !entry.started && !page.challenging && page.challengeBlocked === ""
                             text: entry.started ? qsTr("Challenged")
                                 : qsTr("Challenge · bond %1").arg(S.lgo(entry.modelData.challengeBond))
                             onClicked: {
@@ -271,25 +274,25 @@ Page {
                     // Why Challenge is greyed out, and where to go about it.
                     RowLayout {
                         Layout.fillWidth: true
-                        visible: entry.challengeable && !entry.started && !page.client.challengeReady.ok
+                        visible: entry.challengeable && !entry.started && page.challengeBlocked !== ""
                         spacing: Theme.spacing.small
                         LogosText {
                             objectName: "challengeBlocked" + entry.index
                             Layout.fillWidth: true
-                            text: page.client.challengeReady.text
+                            text: page.challengeBlocked
                             color: Theme.palette.textTertiary
                             font.pixelSize: Theme.typography.secondaryText
                             wrapMode: Text.Wrap
                         }
                         LogosLink {
                             objectName: "goToStakesLink" + entry.index
-                            visible: page.client.challengeReady.action === "stakes"
+                            visible: page.roleBlocked === "" && page.client.challengeReady.action === "stakes"
                             text: qsTr("Go to Stakes ›")
                             onActivated: page.stakesRequested()
                         }
                         LogosLink {
                             objectName: "challengeSettingsLink" + entry.index
-                            visible: page.client.challengeReady.action === "settings"
+                            visible: page.roleBlocked === "" && page.client.challengeReady.action === "settings"
                             text: qsTr("Open Settings ›")
                             onActivated: page.settingsRequested()
                         }
@@ -310,7 +313,7 @@ Page {
         // What zxmr_module says of the move this dispute awaits, if it awaits one (headers_answers).
         // zxmr_module's headers_answers, passed in: an inline component's own bindings do not see the page's id.
         required property var answers
-        readonly property string blocked: answers.blocked || ""
+        required property string blocked
         readonly property var answer: open ? answers.byKey[String(modelData.claim) + ":" + String(modelData.challenger)] : undefined
         Layout.fillWidth: true
         implicitHeight: disputeColumn.implicitHeight + 2 * Theme.spacing.medium
@@ -421,7 +424,7 @@ Page {
         Repeater {
             objectName: "disputeList"
             model: page.ongoing
-            delegate: DisputeEntry { answers: page.client.answers }
+            delegate: DisputeEntry { answers: page.client.answers; blocked: page.client.respondBlocked }
         }
     }
 
@@ -439,7 +442,7 @@ Page {
         Repeater {
             objectName: "pastList"
             model: page.past
-            delegate: DisputeEntry { answers: page.client.answers }
+            delegate: DisputeEntry { answers: page.client.answers; blocked: page.client.respondBlocked }
         }
     }
 

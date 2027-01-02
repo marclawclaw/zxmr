@@ -140,7 +140,7 @@ Page {
     }
     // Why this account cannot post to the feed, or "".
     function postReason(feed) {
-        return !page.client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.") : page.client.roleReason("oracle")
+        return !page.client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.") : page.client.roleReason("oracle", ["feed_post"])
     }
 
     // The poster, and the feed's short address where another feed of theirs looks the same.
@@ -366,8 +366,7 @@ Page {
             return ""
         }
         readonly property string createReason: !page.client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.")
-            : !page.client.hasRole("oracle") ? page.client.roleReason("oracle")
-            : page.client.setup === "wallet_closed" ? qsTr("Unlock your LEZ wallet in the LEZ App first: it signs the feed.")
+            : page.client.roleReason("oracle", ["feed_create"]) !== "" ? page.client.roleReason("oracle", ["feed_create"])
             : page.unread ? qsTr("Reading the feeds…")
             : page.noProgram ? qsTr("No price-feed program is deployed: deploy it on the Deploy page first.")
             : quote.problem !== "" ? quote.problem
@@ -459,6 +458,12 @@ Page {
                     : price.text.trim() === "" ? qsTr("Type a price first.")
                     : typed === "" ? (places > 0 ? qsTr("A number above zero, with at most %1 decimals.").arg(places) : qsTr("A whole number above zero."))
                     : page.posting ? qsTr("Posting…") : ""
+                // Why it cannot be kept fresh now, or "": with no price typed, the one it has is kept. Turning it off is always possible.
+                readonly property string keepReason: item.keepFresh === true ? ""
+                    : reason !== "" ? reason
+                    : typed !== "" ? ""
+                    : price.text.trim() !== "" ? postReasonText
+                    : current === "" ? qsTr("Type the price to keep fresh first.") : ""
                 property string keepError: ""
                 property bool keepBusy: false
                 Layout.fillWidth: true
@@ -541,8 +546,8 @@ Page {
                         text: qsTr("Keep fresh automatically")
                         checked: entry.item.keepFresh === true
                         // Turning it on asks first, and the switch moves once it is on.
-                        // Turning it on keeps what is typed, if it is a price; a typed non-price stops it.
-                        enabled: entry.reason === "" && !entry.keepBusy && (checked || price.text === "" || entry.typed !== "")
+                        // Turning it on keeps what is typed, if it is a price.
+                        enabled: entry.keepReason === "" && !entry.keepBusy
                         onToggled: {
                             const on = checked
                             checked = Qt.binding(() => entry.item.keepFresh === true)
@@ -559,6 +564,12 @@ Page {
                                 entry.keepError = err || ""
                             })
                         }
+                    }
+                    // Only when it differs from the reason written under the field.
+                    Reason {
+                        objectName: "oracleKeepReason" + entry.index
+                        Layout.fillWidth: true
+                        text: entry.keepReason !== entry.postReasonText ? entry.keepReason : ""
                     }
                     // What your node posted by itself since it started, and what that cost (zxmr_module's oracle_status).
                     LogosText {
