@@ -295,9 +295,9 @@ Item {
             // The feeds (each collateral's price), then each market's token.
             compare(calls.slice(7, 12).sort(), ["oracle_status", "token 1 ", "token 5 ", "token 6 ", "token 8 "])
             // Then each listed collateral as the operator's account holds it (named, not left to the default), and
-            // the reserve wallet's access, which an account without a vault reads after its load.
+            // the reserve wallet's access, which an account without a vault reads after its load, and what was sent.
             compare(calls.slice(12).sort(), ["collateral 1 0 %1", "collateral 1 1 %1", "collateral 5 0 %1",
-                                             "collateral 6 0 %1", "collateral 8 0 %1", "wallet_automation"].map(s => s.replace("%1", "%2")).map(s => s.replace("%2", "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")))
+                                             "collateral 6 0 %1", "collateral 8 0 %1", "sends", "wallet_automation"].map(s => s.replace("%1", "%2")).map(s => s.replace("%2", "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")))
             compare(c.attestationProgram, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
             compare(c.attestation.chain.tip.height, 3412086)
             compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
