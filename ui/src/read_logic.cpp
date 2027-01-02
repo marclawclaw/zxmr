@@ -60,6 +60,8 @@ Step describe(const QString &module, const QString &method)
         {"zxmr_module", "curate_meta", "curate", "the curation's setup"},
         {"zxmr_module", "operate_view", "operate", "your vaults and the markets' minimums"},
         {"zxmr_module", "use_view", "use", "the liquidated vaults you can redeem from"},
+        {"zxmr_module", "send_plan", "send", "what the send would do"},
+        {"zxmr_module", "sends", "sends", "what you sent"},
         {"zxmr_module", "overview", "overview", "the overview of every market"},
         {"zxmr_module", "role_accounts", "roles", "the account of each role"},
         {"zxmr_module", "account_change", "roles", "what changing an account does"},

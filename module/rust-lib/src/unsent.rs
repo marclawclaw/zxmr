@@ -141,6 +141,14 @@ pub fn plain(error: &str) -> String {
     Unsent::read(error).map_or_else(|| error.to_owned(), |u| u.plain())
 }
 
+/// An error with one more sentence for the person, kept out of an [`Unsent`]'s technical details.
+pub fn adding(error: &str, sentence: &str) -> String {
+    Unsent::read(error).map_or_else(
+        || format!("{error} {sentence}"),
+        |u| Unsent { text: format!("{} {sentence}", u.text), ..u }.to_string(),
+    )
+}
+
 /// Whether the wallet refused a send because its simulation failed: nothing was sent and nothing was paid.
 pub fn would_fail(error: &str) -> bool {
     let raw = error.split_once(TECHNICAL).map_or(error, |(_, technical)| technical);
@@ -162,6 +170,14 @@ mod tests {
         assert!(!said.plain().contains("FFI") || code == "7", "{said}");
         assert!(said.technical.contains(&raw), "{said}");
         said
+    }
+
+    #[test]
+    fn a_sentence_added_is_one_the_person_reads() {
+        let said = adding(&refused("26", None).to_string(), "The holding was paid for.");
+        assert!(plain(&said).ends_with(" cost nothing. The holding was paid for."), "{said}");
+        assert!(would_fail(&said), "{said}");
+        assert_eq!(plain(&adding("No answer.", "The holding was paid for.")), "No answer. The holding was paid for.");
     }
 
     #[test]

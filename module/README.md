@@ -139,6 +139,15 @@ their strings on the configured network. `u64`s stay numbers.
   date for a mint, a burn, or a vault's opening or closing, so the history is in the order of the requests'
   ids and only a liquidation or a leaving has a time. A redemption against a liquidated vault leaves no record
   of its own: what the records do not explain is the history's last step. Shape: the file's doc comment.
+* **Sending zXMR** (`rust-lib/src/sends.rs`). `send_plan(request, env)` answers what the Send page shows:
+  `{ reason ("" when it can be sent), from, to, toText, toError, amount, max, review, source, privacy, creates,
+  warning }`
+  for a request `{ market, from, fromLabel, to, toLabel, toVia (wallet|typed), amount (in zXMR, as typed) }`.
+  `send_zxmr(request)` is a job: it plans the request again, refuses it with the plan's `reason`, or if the
+  depositor's account is no longer `from`, creates the recipient's holding when it has none (a transaction of
+  its own, paid by the sender) and transfers. `sends()` lists what this node sent from the depositor's account,
+  newest first, from `sends.json`; a send cut short by a crash is listed as one whose outcome isn't known.
+  Public accounts only.
 * Price feeds (`rust-lib/src/oracle.rs`; [docs/oracle-feeds.md](../docs/oracle-feeds.md)):
   a market's collateral names a price feed, an account of a feed program in
   LEZ's oracle standard (an `OracleState::Price` account, answered to `ReadPrice`; XMR's
@@ -388,7 +397,7 @@ maps the contract onto them):
   node, then the transaction and its block: seconds to minutes) is queued:
   `submit`, `register_vault`, `prove_deposit`, `register_deposit_key_image`,
   `register_handover_key_image`, `justify_spend`, `report_spend`, `initialize`,
-  `create_token`, `feed_create`, `feed_post`, `forge_header` and `finalize_headers`. A call that
+  `create_token`, `feed_create`, `feed_post`, `forge_header`, `finalize_headers` and `send_zxmr`. A call that
   does not parse fails at once as before; otherwise it answers
   `{ ok: true, result: <job> }` in milliseconds, and `job_status(job)` reads the job:
   `{ job, kind, label, state (queued|running|done|failed), text, step, ahead,

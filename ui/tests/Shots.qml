@@ -67,6 +67,7 @@ Window {
         { name: "use-deposits", screen: "deposits", height: 700 },
         { name: "use-redeem", screen: "redeem", height: 1000 },
         { name: "use-tokens", screen: "tokens", height: 900 },
+        { name: "use-tokens-send", screen: "tokens", send: true, height: 1300 },
         { name: "operate", screen: "operate", persona: "operate", height: 1500 },
         { name: "operate-activities", screen: "operate/activities", persona: "keyimage", height: 1300 },
         { name: "operate-parameters", screen: "operate/parameters", persona: "operate", height: 1500 },
@@ -121,6 +122,7 @@ Window {
         { name: "use-deposits-phone", screen: "deposits", height: 1000, width: 390 },
         { name: "use-redeem-phone", screen: "redeem", height: 2000, width: 390 },
         { name: "use-tokens-phone", screen: "tokens", height: 1800, width: 390 },
+        { name: "use-tokens-send-phone", screen: "tokens", send: true, height: 2600, width: 390 },
         { name: "operate-phone", screen: "operate", persona: "operate", height: 3200, width: 390 },
         { name: "operate-open-phone", screen: "operate/open", persona: "approved", height: 3800, width: 390 },
         { name: "operate-manual-phone", screen: "operate", persona: "operate", manual: true, height: 3300, width: 390 },
@@ -259,6 +261,11 @@ Window {
         if (s.pay) f.walletApp = ["confirm", "prove"].includes(s.pay) ? { proofs: { 17: pays[s.pay] } } : { pay: pays[s.pay] }
         if (s.manual) f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null,
                                                     error: "zxmr_module has no automation grant in phi_monero_wallet_backend" }
+        if (s.send) {
+            f.walletApp.accountSelectProvider = { state: "ok", via: "wallet", account: "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720", label: "Oracle" }
+            f.calls.sends = [{ id: 2, market: 1, outcome: "sending", title: "Sending 0.2 zXMR-1 to Oracle · 8pFqcm…B9aK", detail: "Waiting for LEZ.", when: "2026-12-15 11:04 UTC" },
+                             { id: 1, market: 1, outcome: "sent", title: "Sent 0.1 zXMR-1 to Oracle · 8pFqcm…B9aK", detail: "Included in LEZ block 1234, fee 0.000362 LGO", when: "2026-12-15 11:00 UTC" }]
+        }
         if (gaps) delete f.extras
         return f
     }
@@ -303,8 +310,25 @@ Window {
             if (s.browse) win.child(win.view, "curateView").browse = true
             // (an account, in hex: a row is keyed by it, and none shows it)
             if (s.open !== undefined) win.child(win.view, "curateOperatorsPage").list.openKey = s.open
-            if (s.wizard !== undefined) wizardPoll.begin()
+            if (s.send) {
+                win.child(win.view, "sendFrom0").clicked()
+                win.child(win.view, "chooseRecipient").clicked()
+                win.child(win.view, "sendAmount").text = "0.05"
+                sendReview.restart()
+            } else if (s.wizard !== undefined) wizardPoll.begin()
             else grab.restart()
+        }
+    }
+
+    // The Send form once the module has answered what is typed: its review, open.
+    Timer {
+        id: sendReview
+        interval: 100
+        onTriggered: {
+            const review = win.child(win.view, "sendZxmr")
+            if (!review.possible && !win.gaps) { restart(); return }
+            win.child(review, "sendZxmrAsk").clicked()
+            grab.restart()
         }
     }
 

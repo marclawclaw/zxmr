@@ -821,6 +821,12 @@ void ZxmrUiBackend::raiseSelect(quint64 seq, const QString &role, const QString 
             publishSelect(zxmrselect::failed(role, receipt.error));
             return;
         }
+        // Someone else's account may receive: the wallet offers its saved contacts too.
+        if (role == zxmrselect::recipientRole()) {
+            const QString ref = receipt.accounts.at(0).toObject().value(QStringLiteral("ref")).toString();
+            publishSelect(zxmrselect::picked(role, network, receipt.accounts, ref, m_selectVia, receipt.note));
+            return;
+        }
         // Only an account the wallet that signs holds is one to act as: what the wallet names is checked against lez_core's.
         checkNamed(seq, role, network, receipt);
     });
@@ -1396,6 +1402,10 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
             return z.curate_planAsyncResult(text(0), count(1), text(2), text(3), done, timeout);
         if (method == QStringLiteral("curate_wizard")) return z.curate_wizardAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("address_of")) return z.address_ofAsyncResult(text(0), text(1), done, timeout);
+        // Sending a market's zXMR (relay_logic.cpp, sendCalls).
+        if (method == QStringLiteral("send_plan")) return z.send_planAsyncResult(text(0), text(1), done, timeout);
+        if (method == QStringLiteral("send_zxmr")) return z.send_zxmrAsyncResult(text(0), done, timeout);
+        if (method == QStringLiteral("sends")) return z.sendsAsyncResult(done, timeout);
         // The account of each role (relay_logic.cpp, roleCalls).
         if (method == QStringLiteral("role_accounts")) return z.role_accountsAsyncResult(done, timeout);
         if (method == QStringLiteral("account_change")) return z.account_changeAsyncResult(text(0), text(1), done, timeout);

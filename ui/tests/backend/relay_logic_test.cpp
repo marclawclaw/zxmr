@@ -338,6 +338,11 @@ private slots:
         QVERIFY(!read(kZxmr, QStringLiteral("operate_view"), QStringLiteral("[\"{}\"]")).error.isEmpty());
         QVERIFY(!read(kAtt, QStringLiteral("operate_view"), QStringLiteral("[\"{}\", \"{}\"]")).error.isEmpty());
         // The holder's side is the same kind of read.
+        QVERIFY(read(kZxmr, QStringLiteral("send_plan"), QStringLiteral("[\"{}\", \"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("send_plan"), QStringLiteral("[\"[1]\", \"{}\"]")).error.isEmpty());
+        QVERIFY(read(kZxmr, QStringLiteral("send_zxmr"), QStringLiteral("[\"{}\"]")).error.isEmpty());
+        QVERIFY(!read(kZxmr, QStringLiteral("send_zxmr"), QStringLiteral("[\"nope\"]")).error.isEmpty());
+        QVERIFY(read(kZxmr, QStringLiteral("sends"), QStringLiteral("[]")).error.isEmpty());
         QVERIFY(read(kZxmr, QStringLiteral("use_view"), QStringLiteral("[\"{}\", \"{}\"]")).error.isEmpty());
         QVERIFY(!read(kZxmr, QStringLiteral("use_view"), QStringLiteral("[\"[1]\", \"{}\"]")).error.isEmpty());
         // The overview takes the context alone.

@@ -122,6 +122,8 @@ QString chain(const QString &network)
 
 QString intent() { return QStringLiteral("lez.accounts.select"); }
 
+QString recipientRole() { return QStringLiteral("recipient"); }
+
 bool takesPrivate(const QString &role) { return role == QLatin1String("user"); }
 
 QJsonObject request(const QString &network, bool privateToo)
@@ -140,7 +142,9 @@ QJsonObject request(const QString &network, bool privateToo)
 QJsonObject params(const QString &role, const QString &network)
 {
     // At most 256 characters, in the requester's words.
-    const QString purpose = QObject::tr("Choose the LEZ account the %1 acts as in zXMR: it signs and pays for what the %1 does.").arg(role);
+    const QString purpose = role == recipientRole()
+        ? QObject::tr("Choose the LEZ account to send zXMR to.")
+        : QObject::tr("Choose the LEZ account the %1 acts as in zXMR: it signs and pays for what the %1 does.").arg(role);
     return QJsonObject{{QStringLiteral("purpose"), purpose.left(256)}, {QStringLiteral("effect"), request(network, takesPrivate(role))}};
 }
 

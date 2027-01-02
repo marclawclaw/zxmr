@@ -12,9 +12,13 @@
 use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
-use zxmr_module::curate::{
-    self,
-    model::{Env, Records},
+use zxmr_module::{
+    curate::{
+        self,
+        model::{Env, Records},
+    },
+    sends::{self, Facts, Recipient, Request},
+    spending::FeeState,
 };
 
 fn ui_fixtures() -> PathBuf {
@@ -113,6 +117,29 @@ fn answers() -> Value {
         uses.insert(canonical(&q), json!({ "liquidations": zxmr_module::exits::liquidations(&records, &env) }));
     }
     out.insert("use_view".into(), uses.into());
+
+    // A send (send_plan), from the demo's token balance: the entry's second part is what LEZ says of the recipient and
+    // of the sender's LGO, and no part of the key.
+    let mut sends = Map::new();
+    for q in questions("send_plan") {
+        let (request, lez) = (&q[0], &q[1]);
+        let r = Request::parse(&request.to_string()).expect("a request");
+        let token = &demo["calls"]["token"][r.market.to_string()];
+        let account = zxmr_module::account_id(token["holder"].as_str().expect("a holder")).expect("an account");
+        let facts = Facts {
+            from: Some((account, token["balance"].as_str().expect("a balance").parse().expect("piconero"))),
+            lgo: Some(lez["lgo"].as_u64().map_or(1_000_000_000_000, u128::from)),
+            fees: Some(FeeState { exec: 8, stor: 8 }),
+            to: zxmr_module::address::parse(&r.to).ok().map(|account| Recipient {
+                account,
+                has_holding: lez["hasHolding"].as_bool().unwrap_or(true),
+                misuse: None,
+                unseen: lez["unseen"].as_bool().unwrap_or(false),
+            }),
+        };
+        sends.insert(canonical(&json!([request])), serde_json::to_value(sends::plan(&r, &facts)).expect("JSON"));
+    }
+    out.insert("send_plan".into(), sends.into());
 
     // The Overview page (overview): it takes no argument but its context.
     let bridge = overview_records(&demo);

@@ -201,6 +201,20 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// What the LEZ wallet's private accounts hold of each market's zXMR in their own state, as the wallet last saw
     /// it: `[{ market, account, balance }]`, none that is empty.
     fn private_holdings(&self) -> String;
+    /// What sending a market's zXMR would do (`sends.rs`). `request_json` is `{ market, from, fromLabel, to, toLabel,
+    /// toVia ("wallet" | "typed"), amount }`: `to` an address, `amount` in zXMR as typed, `from` read only by
+    /// `send_zxmr`. Answer: `{ reason, from, to, toText, toError, amount, max, review, source, privacy, creates }`:
+    /// `reason` why it cannot be sent now ("" when it can), `from` and `to` hex, `amount` in piconero, `max` the whole
+    /// balance as typed, and the rest the sentences to show. `env_json` is the context the pages' questions carry and
+    /// is not read.
+    fn send_plan(&self, request_json: String, env_json: String) -> String;
+    /// Send it, as the depositor's account. A job. `request_json` is `send_plan`'s, with the plan's `from`: refused if
+    /// the account is another by then. A recipient that never held the token gets its holding account first, in a
+    /// transaction of its own.
+    fn send_zxmr(&self, request_json: String) -> String;
+    /// The sends the depositor's account made from this node, newest first: `[{ id, market, outcome ("sending" | "sent"
+    /// | "failed" | "unknown"), title, detail, when }]`. Kept in `sends.json`.
+    fn sends(&self) -> String;
     /// Collateral `index` of market `market`: `{ market, index, asset
     /// ({ kind: "native" } or { kind: "token", definition }), holder,
     /// holding (a token's associated holding; null for the native token),
@@ -1273,6 +1287,21 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn token(&self, market: u64, holder: String) -> String {
         gate!("token");
         self.svc.token(market, holder)
+    }
+
+    fn send_plan(&self, request_json: String, env_json: String) -> String {
+        gate!("send_plan");
+        self.svc.send_plan(request_json, env_json)
+    }
+
+    fn send_zxmr(&self, request_json: String) -> String {
+        gate!("send_zxmr");
+        self.svc.send_zxmr(request_json)
+    }
+
+    fn sends(&self) -> String {
+        gate!("sends");
+        self.svc.sends()
     }
 
     fn deploy_status(&self) -> String {

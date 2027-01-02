@@ -12,21 +12,29 @@ use crate::{account_short, verify, AccountId, Lez, Result};
 /// wallet did not answer. `bridge` is the configured program's id (hex). An account LEZ has nothing of is no program:
 /// a new account is chosen before it is funded.
 pub fn unusable(lez: &impl Lez, bridge: &str, account: &AccountId) -> Result<Option<String>> {
+    if let Some(what) = program_part(lez, bridge, account)? {
+        return Ok(Some(format!("This {what}, not an account to sign with.")));
+    }
+    if !lez.holds_key(&hex::encode(account))? {
+        return Ok(Some("Your LEZ wallet has no key for this account, so it cannot sign.".to_owned()));
+    }
+    Ok(None)
+}
+
+/// What `account` is of a program's, to follow "This"; `None` when nothing says it is part of one.
+pub fn program_part(lez: &impl Lez, bridge: &str, account: &AccountId) -> Result<Option<&'static str>> {
     let id = hex::encode(account);
     if bridge.trim().eq_ignore_ascii_case(&id) {
-        return Ok(Some("This is the bridge program's address, not an account to sign with.".to_owned()));
+        return Ok(Some("is the bridge program's address"));
     }
     let data = verify::loader_data(&lez.account(&id)?)?;
-    let why = if program_header(&data).is_some() {
-        "This is a program's address, not an account to sign with."
+    Ok(if program_header(&data).is_some() {
+        Some("is a program's address")
     } else if !data.is_empty() {
-        "This holds a part of a program, it is not an account to sign with."
-    } else if !lez.holds_key(&id)? {
-        "Your LEZ wallet has no key for this account, so it cannot sign."
+        Some("holds a part of a program")
     } else {
-        return Ok(None);
-    };
-    Ok(Some(why.to_owned()))
+        None
+    })
 }
 
 /// An error, in words, unless the LEZ wallet can sign as each of `signers` (hex).

@@ -71,6 +71,7 @@ pub mod overview;
 pub mod private;
 pub mod refusal;
 pub mod roles;
+pub mod sends;
 pub mod service;
 pub mod signer;
 pub mod spending;

@@ -82,6 +82,10 @@ pub enum Spend {
     JustifySpend,
     ClaimRedemptionDefault,
     RedeemLiquidated,
+    // A market's token, moved by its holder.
+    SendToken,
+    /// The recipient's associated holding, before its first token.
+    CreateHolding,
     // The price feed.
     FeedCreate,
     FeedPost,
@@ -141,6 +145,9 @@ impl Spend {
             | ClaimDepositDefault
             | ClaimRedemptionDefault
             | RedeemLiquidated => gas(600_000, 2_500), // to measure
+            // What `zxmr_smoke setup` measures of the ATA program, its message bytes included.
+            SendToken => gas(44_547, 683),
+            CreateHolding => gas(55_684, 667),
             FeedCreate => gas(50_929, 667),
             FeedPost => gas(15_098, 578),
             DeploySegment => gas(196_700, 99_100),

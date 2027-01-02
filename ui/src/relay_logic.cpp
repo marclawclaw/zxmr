@@ -184,6 +184,19 @@ QList<Method> operateCalls()
     };
 }
 
+// Sending a market's zXMR (Use, zXMR Balances; zxmr_module's sends.rs): what a send would do (the request is a JSON
+// object, the context as for the curator's calls), the send itself (a job, made once the person confirmed the plan),
+// and the sends made from this node.
+QList<Method> sendCalls()
+{
+    using A = Arg;
+    return {
+        {kZxmr, QStringLiteral("send_plan"), {A::Text, A::Text}},
+        {kZxmr, QStringLiteral("send_zxmr"), {A::Text}},
+        {kZxmr, QStringLiteral("sends"), {}},
+    };
+}
+
 // The account each role acts as (zxmr_module's roles.rs): what each of curator, operator, oracle and user
 // acts as, what choosing another would do (account_change: refused with a reason, or what stays behind)
 // and the choice itself (choose_account). `role` is curator, operator, oracle, user or relayer (the
@@ -296,6 +309,7 @@ const QList<Method> &allowed()
         l += oracleCalls();
         l += curateCalls();
         l += operateCalls();
+        l += sendCalls();
         l += roleCalls();
         l += headersCalls();
         l += forgeCalls();
@@ -420,8 +434,10 @@ Call read(const QString &module, const QString &method, const QString &argsJson)
             return call;
         }
     }
-    if (module == kZxmr && (method == QStringLiteral("operate_view") || method == QStringLiteral("use_view") || method == QStringLiteral("overview"))) {
-        // The request is a JSON object (or nothing), and so is the context, which is overview's only argument.
+    if (module == kZxmr && (method == QStringLiteral("operate_view") || method == QStringLiteral("use_view") || method == QStringLiteral("overview")
+                            || method == QStringLiteral("send_plan") || method == QStringLiteral("send_zxmr"))) {
+        // The request is a JSON object (or nothing), and so is the context, which is overview's only argument (send_zxmr
+        // has its request alone).
         auto isObject = [](const QString &text) {
             return text.trimmed().isEmpty() || QJsonDocument::fromJson(text.toUtf8()).isObject();
         };
