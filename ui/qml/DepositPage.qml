@@ -424,7 +424,8 @@ Page {
                 objectName: "proveCard"
                 visible: page.state === "AwaitingPayment"
                 title: page.expired ? qsTr("Already paid?") : qsTr("Paid from another wallet?")
-                subtitle: (page.expired ? qsTr("Prove it now: a proof counts until the deposit is released%1.").arg(page.releaseWhen) + " " : "")
+                subtitle: (!page.expired ? "" : page.releaseTimed ? qsTr("Prove it now: a proof counts until the deposit is released%1.").arg(page.releaseWhen) + " "
+                             : qsTr("This vault was liquidated: once its payouts start, and until the deposit is released, a proof gets you your share of its collateral.") + " ")
                           + qsTr("Give the transaction id and its transaction key (a wallet shows it as the transaction key, or proof). Once LEZ has enough confirmations, your node builds the proof and sends it. Paid from your Monero wallet app, but the key was not shared? Ask it for the key instead.")
                 LogosTextField { id: txid; objectName: "txidField"; Layout.fillWidth: true; placeholderText: qsTr("Transaction id (hex)") }
                 LogosTextField { id: txKey; objectName: "txKeyField"; Layout.fillWidth: true; placeholderText: qsTr("Transaction key (hex)") }

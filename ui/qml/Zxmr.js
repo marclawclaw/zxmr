@@ -946,6 +946,8 @@ function shortOfXmr(err, amount, wallet) {
     var m = /not enough money to transfer, (overall balance|available) only ([0-9.]+)/.exec(String(err || ""))
     if (!m) return ""
     var held = trimZeros(m[2]) + " XMR"
+    // Enough for the amount, not for the fee as well: waiting may bring nothing.
+    if (/transaction amount/.test(err)) return wallet + " can spend " + held + " now, not enough for " + amount + " and the network fee. Send it a little more XMR"
     return m[1] === "available"
         ? wallet + " can spend " + held + " now, less than " + amount + " and the network fee. What it just received, its change included, waits for 10 Monero blocks (about 20 min)"
         : wallet + " holds " + held + ", less than " + amount + " and the network fee. Send it the missing XMR first"

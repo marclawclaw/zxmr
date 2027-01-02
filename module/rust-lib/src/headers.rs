@@ -385,7 +385,8 @@ fn push_failure_reason(error: &str) -> String {
     }
     // Another relayer's headers were final first: these are on LEZ, and nothing is wrong.
     if error.contains("AlreadyFinal") {
-        return "another relayer's headers became final first, so the next ones on your list were already on LEZ".to_owned();
+        return "another relayer's headers became final first, so the next ones on your list were already on LEZ"
+            .to_owned();
     }
     if let Some(rest) = error.strip_prefix("busy:") {
         return format!("your node was busy{}", rest.trim_end_matches('.'));
@@ -1213,7 +1214,9 @@ mod tests {
             t["line"],
             "The push stopped after 2 of 12 header transactions: header 5: lez_core: not sent: the sequencer refused. What was sent stays sent; push again when it is back."
         );
-        let t = push_text(&json!({ "stage": "failed", "count": 11, "sent": 0, "error": "claims refused: AlreadyFinal" })).unwrap();
+        let t =
+            push_text(&json!({ "stage": "failed", "count": 11, "sent": 0, "error": "claims refused: AlreadyFinal" }))
+                .unwrap();
         assert_eq!(
             t["line"],
             "The push stopped after 0 of 11 header transactions: another relayer's headers became final first, so the next ones on your list were already on LEZ. What was sent stays sent; push again for the headers still missing."

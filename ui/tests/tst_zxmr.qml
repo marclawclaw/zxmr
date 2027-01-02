@@ -211,13 +211,13 @@ Item {
             compare(Z.percentToBps(""), null)
         }
 
-        // check_terms: the bond covers the operator's fee and the curator's, within the market's limit.
         // What is minted, without what a deposit nobody paid only reserves.
         function test_minted_supply_leaves_out_unpaid_deposits() {
             compare(Z.mintedSupply([{ issued: "1000000000000", to_be_issued: "2100000000000" }, { issued: 500000000000, to_be_issued: 0 }]), 1500000000000)
             compare(Z.mintedSupply([]), 0)
         }
 
+        // check_terms: the bond covers the operator's fee and the curator's, within the market's limit.
         function test_terms_problem() {
             const m = top.loadFixture().calls.records.market.find(r => r.id === 6)   // curator fee 0.2%, bond at most 10%
             compare(Z.termsProblem(500, 30, m), "")
@@ -1184,7 +1184,7 @@ Item {
                 wait(0)
                 const said = texts(view)
                 verify(said.includes("Not read: your LEZ wallet is locked"), at + ": " + said.join(" | "))
-                const nothing = said.filter(t => /^No (markets|deposits)|^None yet|operates no vault|don't curate/.test(t))
+                const nothing = said.filter(t => /^No (markets|deposits|operator)|^None yet|operates no vault|don't curate|^You hold no/.test(t))
                 compare(nothing.join(" | "), "", at)
             }
         }
@@ -6324,6 +6324,21 @@ Item {
             compare(JSON.parse(calls.find(c => c.m === "submit").a[0]), { op: "cancel_deposit", deposit: Number(d.id) })
         }
 
+        // A liquidated vault's: no time is given, as LEZ takes the release only after its payouts have started.
+        function test_activities_an_unpaid_deposit_of_a_liquidated_vault() {
+            const view = loaded("operate", 1280, "operate/activities")
+            const client = view.client
+            const d = client.deposits.find(x => x.status.AwaitingPayment && Number(x.vault) === 4)
+            const all = JSON.parse(JSON.stringify(client.vaults))
+            all.find(v => Number(v.id) === 4).status = { Liquidated: { swept: false } }
+            client.vaults = all
+            client.now = d.status.AwaitingPayment.deadline + 1
+            tryVerify(() => findAll(view, it => it.visible && /LEZ releases it once the vault's payouts have started/.test(String(it.text)), []).length > 0, 2000)
+            client.now = d.status.AwaitingPayment.deadline + Number(client.market(client.vault(4).market).params.payment_grace) + 1
+            tryVerify(() => findChild(view, "releaseDeposit_" + d.id) !== null && findChild(view, "releaseDeposit_" + d.id).visible, 2000)
+            verify(!/capacity/.test(findChild(view, "releaseDeposit_" + d.id).detail))
+        }
+
         // The wallet app still shows an earlier payment, and refuses this one: what to do about it.
         function test_activities_the_wallet_app_is_showing_another_payment() {
             const view = loaded("operate", 1280, "operate/activities", fx => {
@@ -6331,6 +6346,11 @@ Item {
             })
             tryVerify(() => findChild(view, "payoutFlow_19") !== null && /still shows an earlier one/.test(findChild(view, "payoutFlow_19").text), 2000)
             tryVerify(() => reason(view, "act_pay_19") === "", 2000)
+        }
+
+        function test_a_percentage_with_a_decimal_comma_is_refused() {
+            compare(Z.percentToBps("0,3"), null)
+            compare(Z.percentToBps("0.3"), 30)
         }
 
         // The wallet's twelve decimals are not shown as they are.
@@ -6346,7 +6366,9 @@ Item {
                 { tag: "too little", error: "failed: not enough money to transfer, overall balance only 0.398189200000, sent amount 0.400000000000",
                   says: /reserve-north holds 0\.3981892 XMR, less than .* XMR and the network fee\. Send it the missing XMR first\.$/ },
                 { tag: "locked", error: "failed: not enough money to transfer, available only 0.000000000000, sent amount 0.400000000000",
-                  says: /reserve-north can spend 0 XMR now, .*waits for 10 Monero blocks/ }
+                  says: /reserve-north can spend 0 XMR now, .*waits for 10 Monero blocks/ },
+                { tag: "fee", error: "failed: not enough money to transfer, available only 0.400000000000, transaction amount 0.401810800000 = 0.400000000000 + 0.001810800000 (fee)",
+                  says: /reserve-north can spend 0\.4 XMR now, not enough for .* and the network fee\. Send it a little more XMR\.$/ }
             ]
         }
         function test_activities_the_reserve_cannot_cover_a_payment(row) {
@@ -7142,7 +7164,6 @@ Item {
             compare(left()[0], item)
         }
 
-        // Past its deadline a deposit is not to be paid any more; a payment already made can still be proven.
         // A transaction id typed for one deposit is not carried to another.
         function test_what_proves_one_deposit_is_not_left_for_another() {
             const view = loaded(top.loadFixture(), 1280, "deposit/17")
@@ -7153,6 +7174,7 @@ Item {
             compare(findChild(view, "txKeyField").text, "")
         }
 
+        // Past its deadline a deposit is not to be paid any more; a payment already made can still be proven.
         function test_a_deposit_not_paid_in_time_is_not_offered_for_payment() {
             const view = loaded(top.loadFixture(), 1280, "deposit/17")
             const d = view.client.deposits.find(x => Number(x.id) === 17)
@@ -7298,7 +7320,9 @@ Item {
 
         // The token picked stays picked when balances are read again; until one is, it is the first one held.
         function test_the_token_to_burn_stays_the_one_picked() {
-            const view = loaded(top.loadFixture(), 1280, "redeem")
+            const f = top.loadFixture()
+            delete f.extras.redeemAmount
+            const view = loaded(f, 1280, "redeem")
             const box = findChild(view, "tokenBox")
             const ids = box.model.length
             verify(ids > 1)
@@ -7310,6 +7334,13 @@ Item {
             }
             held("1500000000000")
             tryCompare(box, "currentIndex", ids - 1, 1000)
+            // An amount of it is typed: a balance that arrives in an earlier market does not switch the burn to it.
+            findAll(view, it => it.placeholderText === "1.2", [])[0].text = "0.5"
+            const all = JSON.parse(JSON.stringify(view.client.tokens))
+            for (const k in all) all[k].balance = "1500000000000"
+            view.client.tokens = all
+            wait(50)
+            compare(box.currentIndex, ids - 1)
             box.currentIndex = 0
             box.activated(0)
             held("400000000000")
@@ -7327,10 +7358,19 @@ Item {
             const view = loaded(top.loadFixture(), 1280, "redeem")
             const burn = findChild(view, "burnButton")
             compare(burn.reason, "")
-            const v = view.client.vaults.find(v => Z.addressString(v.reserve_address, view.client.market(v.market).source.network) !== "")
-            findChild(view, "addressField").text = Z.addressString(v.reserve_address, view.client.market(v.market).source.network)
-            compare(burn.reason, "That is the reserve of vault " + v.id + ": the XMR would go to its operator, not to you. Enter your own address.")
+            // The address already typed becomes a vault's reserve, as the records give one.
+            const typed = Z.parseAddress(view.client.fixture.extras.redeemAddress, view.client.market(view.client.vault(4).market).source.network)
+            const reserve = status => {
+                const all = JSON.parse(JSON.stringify(view.client.vaults))
+                Object.assign(all.find(v => Number(v.id) === 4), { status: status, reserve_address: { spend: Z.hex(typed.spend), view: Z.hex(typed.view), subaddress: false } })
+                view.client.vaults = all
+            }
+            reserve("Active")
+            compare(burn.reason, "That is the reserve of vault 4, which its operator holds: LEZ refuses it. Enter your own address.")
             verify(!burn.possible)
+            // A closed vault's is its former operator's own again.
+            reserve("Closed")
+            compare(burn.reason, "")
         }
 
         // What a burn does is read before it is confirmed: all of it, inside its card.

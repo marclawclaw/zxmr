@@ -91,8 +91,9 @@ Page {
                 out.push({ tag: qsTr("Unpaid"), tone: "info", title: qsTr("Deposit #%1 · %2 XMR, not paid in time").arg(d.id).arg(Z.xmr(d.requested, 4)),
                            detail: due && !active ? qsTr("No payment was proven. Release it so that the vault can be finished: its bond of %1 comes to you. LEZ refuses it until the vault's payouts have started and the time to prove payments after that has passed.").arg(bond)
                                  : due ? qsTr("No payment was proven. Release it to take new deposits with the capacity it holds: its bond of %1 comes to you.").arg(bond)
+                                 : !active ? qsTr("No payment was proven. LEZ releases it once the vault's payouts have started and the time to prove payments after that has passed: its bond of %1 then comes to you.").arg(bond)
                                        : qsTr("A payment already made can still be proven. After that you can release the capacity it holds, and its bond of %1 comes to you.").arg(bond),
-                           deadline: due ? null : from, act: due ? "release" : "none", id: d.id })
+                           deadline: due || !active ? null : from, act: due ? "release" : "none", active: active, id: d.id })
             }
             else if (s === "AwaitingPayment")
                 out.push({ tag: qsTr("Waiting"), tone: "info", title: qsTr("Deposit #%1 · %2 XMR requested").arg(d.id).arg(Z.xmr(d.requested, 4)),
@@ -226,7 +227,7 @@ Page {
                     client: page.client
                     spend: [{ spend: "cancel_deposit" }]
                     text: qsTr("Release the deposit")
-                    detail: qsTr("Deposit #%1 is cancelled for good: a payment for it can no longer be proven. Its capacity is free again and its bond comes to your account.").arg(row.item.id)
+                    detail: qsTr("Deposit #%1 is cancelled for good: a payment for it can no longer be proven. %2 bond comes to your account.").arg(row.item.id).arg(row.item.active === false ? qsTr("Its") : qsTr("Its capacity is free again and its"))
                     busy: page.busyDeposit !== ""
                     primary: page.firstAction === "release_" + row.item.id
                     onConfirmed: {

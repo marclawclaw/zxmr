@@ -1078,7 +1078,9 @@ mod tests {
     #[test]
     fn a_decimal_comma_is_refused() {
         let p = defaults(Net::Mainnet);
-        for (key, text) in [("curator_fee_bps", "0,7"), ("min_amount", "0,5"), ("timelock", "1,5"), ("min_confirmations", "1,0")] {
+        for (key, text) in
+            [("curator_fee_bps", "0,7"), ("min_amount", "0,5"), ("timelock", "1,5"), ("min_confirmations", "1,0")]
+        {
             let f = fields().find(|f| f.key == key).unwrap();
             assert_eq!(parse(f, text, &p), Err(fmt::DECIMAL_COMMA.to_owned()), "{key}");
         }

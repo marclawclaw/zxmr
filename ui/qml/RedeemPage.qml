@@ -16,8 +16,10 @@ Page {
     subtitle: qsTr("Burn zXMR and an operator pays the XMR to your address. If it doesn't pay in time, you are paid from its collateral, plus a penalty.")
 
     readonly property var markets: client.markets.filter(m => Z.mintedSupply(client.marketVaults(m.id)) > 0)
-    // The token picked, by its market: kept as balances are read again. Until one is picked, the first held.
+    // The token picked, by its market: kept as balances are read again. Until one is picked or an amount of it is
+    // typed, the first held.
     property int pickedMarket: -1
+    function keepMarket() { if (pickedMarket < 0 && market !== null && amountField.text !== "") pickedMarket = Z.num(market.id) }
     readonly property int marketIndex: {
         const at = markets.findIndex(m => Z.num(m.id) === pickedMarket)
         return at >= 0 ? at : Math.max(0, markets.findIndex(m => balanceOf(m) !== "" && balanceOf(m) !== "0"))
@@ -45,13 +47,13 @@ Page {
     readonly property string symbol: market ? client.symbolOf(market.id) : "zXMR"
     readonly property string amountPico: Z.parseXmr(amountField.text) || ""
     readonly property var address: addressField.text.trim() === "" ? null : Z.parseAddress(addressField.text, market ? market.source.network : client.config.network)
-    // A vault's reserve, likely the address last copied here to pay a deposit: paid there, the XMR is its operator's.
+    // The vault whose reserve this is, as the address last copied to pay a deposit may be. LEZ refuses it while the
+    // reserve is in use (redeem.rs: the same spend key).
     readonly property var reserveOf: {
-        const typed = addressField.text.trim()
-        return typed === "" ? null : client.vaults.find(v => {
-            const m = client.market(v.market)
-            return m !== null && Z.addressString(v.reserve_address, m.source.network) === typed
-        }) || null
+        if (address === null || address.error !== undefined) return null
+        const spend = Z.hex(address.spend)
+        return client.vaults.find(v => Z.tag(v.status) !== "Closed" && !Z.body(v.status).swept
+                                       && v.reserve_address && Z.hex(v.reserve_address.spend) === spend) || null
     }
     readonly property var balances: Object.keys(client.tokens).length > 0 ? client.tokens : null
     property string sendError: ""
@@ -110,12 +112,13 @@ Page {
     // Why Burn is greyed out; "" when it can be pressed.
     readonly property string burnReason: {
         if (busy) return qsTr("Waiting for LEZ…")
+        if (client.unread && market === null) return client.emptyTitle("")
         if (market === null) return qsTr("You hold no zXMR to burn yet.")
         if (amountPico === "" || amountPico === "0") return Z.decimalComma(amountField.text) || qsTr("Enter an amount of %1 to burn.").arg(symbol)
         if (held !== null && Z.num(amountPico) > held) return qsTr("You hold %1, less than that.").arg(Z.xmr(held, 6) + " " + symbol)
         if (addressField.text.trim() === "") return qsTr("Enter the Monero address to be paid at.")
         if (address === null || address.error !== undefined) return qsTr("That Monero address can't be used: see above.")
-        if (reserveOf !== null) return qsTr("That is the reserve of vault %1: the XMR would go to its operator, not to you. Enter your own address.").arg(reserveOf.id)
+        if (reserveOf !== null) return qsTr("That is the reserve of vault %1, which its operator holds: LEZ refuses it. Enter your own address.").arg(reserveOf.id)
         if (vault === null) return qsTr("No operator has zXMR to redeem here.")
         return ""
     }
@@ -181,6 +184,7 @@ Page {
                 id: amountField
                 Layout.fillWidth: true
                 placeholderText: "1.2"
+                onTextChanged: page.keepMarket()
                 text: page.client.fixtureMode && page.client.extras.redeemAmount ? page.client.extras.redeemAmount : ""
             }
 
@@ -225,7 +229,7 @@ Page {
 
             LogosText { text: qsTr("Redeem against"); color: Theme.palette.textSecondary }
             LogosText {
-                visible: page.vaults.length === 0
+                visible: page.market !== null && page.vaults.length === 0
                 text: qsTr("No operator in this market has zXMR to redeem.")
                 color: Theme.palette.textTertiary
             }

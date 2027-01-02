@@ -108,7 +108,8 @@ pub fn parse_bps(text: &str, max: u64) -> Option<u64> {
 }
 
 /// Why text whose comma does not group thousands is refused.
-pub const DECIMAL_COMMA: &str = "Write the decimals after a point, as in 1.5: a comma only groups thousands, as in 1,000.";
+pub const DECIMAL_COMMA: &str =
+    "Write the decimals after a point, as in 1.5: a comma only groups thousands, as in 1,000.";
 
 /// A typed number without the commas that group its thousands ("1,000.5" is
 /// "1000.5"). `None` if a comma stands anywhere else: "1,5" is somebody's one
@@ -415,6 +416,8 @@ mod tests {
         assert_eq!(parse_bps("150", 1_000_000), Some(15_000));
         assert_eq!(parse_bps("0.123", 1_000_000), None);
         assert_eq!(parse_bps("abc", 1_000_000), None);
+        assert_eq!(parse_bps("0,25", 1_000_000), None);
+        assert_eq!(parse_bps("1,000", 1_000_000), Some(100_000));
         assert_eq!(parse_bps("10001", 1_000_000), None);
     }
 

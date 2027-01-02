@@ -145,7 +145,7 @@ CuratePage {
             label: qsTr("Backing")
             value: page.backing === null ? qsTr("No price: it cannot be computed") : Z.ratioText(page.backing)
             tone: page.backing === null ? "wait" : "bad"
-            help: qsTr("Active vaults' collateral plus your stake, over the supply, at the feeds' prices.")
+            help: qsTr("Active vaults' collateral plus your stake, over the supply and what deposits under way reserve, at the feeds' prices.")
         }
         EditRow {
             objectName: "healthStake"
