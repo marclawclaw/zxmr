@@ -495,7 +495,7 @@ Page {
                     text: qsTr("Prove the payment")
                     confirmText: page.proof && page.proof.hasKey ? qsTr("Prove it on LEZ") : qsTr("Ask for the key and prove")
                     detail: page.proof === null ? ""
-                          : (page.proof.hasKey ? "" : qsTr("The Monero wallet app asks you to share the key of transaction %1 with zXMR: if it still shows the payment, press Done there first. ").arg(Z.short(page.proof.txid, 8)))
+                          : (page.proof.hasKey ? "" : qsTr("The Monero wallet app asks you to share the key of transaction %1 with zXMR. ").arg(Z.short(page.proof.txid, 8)))
                             + qsTr("Your node then proves the payment on LEZ, signed by %1.").arg(page.client.nameOf(page.client.userAccount))
                     spend: [{ spend: "prove_deposit" }]
                     reason: !page.client.backendReady ? qsTr("The app cannot reach your node right now.")

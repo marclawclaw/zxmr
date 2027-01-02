@@ -380,8 +380,11 @@ void ZxmrUiBackend::usePayment(QString orderJson, QString txid, QString txKey)
     if (!readOrder(orderJson, &order) || t.isEmpty() || (!key.isEmpty() && !zxmrpay::isTxKey(key))) return;
     const auto it = m_proofs.find(order.deposit);
     if (it != m_proofs.end() && it->second.txid == t) order.wallet = it->second.order.wallet;
+    // What the wallet app still shows for this deposit would pay it twice.
+    const bool paying = !m_state.isEmpty() && order.deposit == m_order.deposit && order.program == m_order.program;
+    if (paying) cancelPay();
     track(order, t, key);
-    if (m_state == QStringLiteral("uncertain") && order.deposit == m_order.deposit && order.program == m_order.program) dismissPay();
+    if (paying) dismissPay();
 }
 
 void ZxmrUiBackend::track(const Order &order, const QString &txid, const QString &key)
