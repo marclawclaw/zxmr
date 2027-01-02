@@ -296,7 +296,7 @@ Card {
         label: qsTr("Stake")
         value: !card.standing ? qsTr("not read")
              : !card.standing.staked ? qsTr("not staked: stake %1 before the first header").arg(S.lgo(card.fraud ? card.fraud.stake : 0))
-             : qsTr("%1 %2; %3 headers waiting out their challenge window, %4 final")
+             : qsTr("%1 %2; %3 waiting out the challenge window, %4 final")
                    .arg(S.lgo(card.standing.amount)).arg(S.statusText(card.standing.status))
                    .arg(Z.num(card.standing.pending)).arg(Z.num(card.standing.finalized))
         valueColor: card.standing && card.standing.status === "slashed" ? Theme.palette.error : Theme.palette.text

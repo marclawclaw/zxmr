@@ -761,7 +761,7 @@
           "executableAt": 1797242400000,
           "line": "Approve quarry-2 · zZeMcY…vYio",
           "timing": "Effective in 2 days (2026-12-14 10:00 UTC).",
-          "executeReason": "Not due yet: it can be executed from in 2 days (2026-12-14 10:00 UTC).",
+          "executeReason": "Not due yet: it can be executed in 2 days (2026-12-14 10:00 UTC).",
           "operator": "0ebf0451b85b7df378e8a549ec48882842459fdbcfa5b879c33223ed086abadc",
           "rowText": "Pending: effective in 2 days (2026-12-14 10:00 UTC).",
           "extra": false
@@ -773,7 +773,7 @@
           "executableAt": 1797328800000,
           "line": "Market parameters: no value differs from today's",
           "timing": "Effective in 3 days (2026-12-15 10:00 UTC).",
-          "executeReason": "Not due yet: it can be executed from in 3 days (2026-12-15 10:00 UTC)."
+          "executeReason": "Not due yet: it can be executed in 3 days (2026-12-15 10:00 UTC)."
         },
         {
           "id": 25,
@@ -782,7 +782,7 @@
           "executableAt": 1797328800000,
           "line": "Withdraw 5,000 USDL of the first-loss stake",
           "timing": "Effective in 3 days (2026-12-15 10:00 UTC).",
-          "executeReason": "Not due yet: it can be executed from in 3 days (2026-12-15 10:00 UTC)."
+          "executeReason": "Not due yet: it can be executed in 3 days (2026-12-15 10:00 UTC)."
         }
       ],
       "paramsNote": "",

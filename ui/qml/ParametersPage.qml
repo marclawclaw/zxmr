@@ -120,7 +120,8 @@ Page {
                 Layout.alignment: Qt.AlignTop
                 title: qsTr("Deposits")
                 Field { label: qsTr("Taking deposits"); labelWidth: 150
-                        value: page.vault ? (page.vault.accepting_deposits ? qsTr("Yes") : qsTr("No")) : "" }
+                        value: !page.vault ? "" : !page.vault.accepting_deposits ? qsTr("No")
+                               : page.market && !Z.approved(page.market, page.vault.operator) ? qsTr("Once the curator approves you") : qsTr("Yes") }
                 ConfirmButton {
                     objectName: "toggleAccepting"
                     client: page.client

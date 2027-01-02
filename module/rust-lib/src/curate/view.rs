@@ -235,7 +235,7 @@ fn pending_json(market: &Market, list: &[Pend], p: &Pend, env: &Env) -> Value {
     };
     let execute_reason = match p.state {
         State::Waiting => {
-            format!("Not due yet: it can be executed from {}.", fmt::when_within(p.executable_at, now))
+            format!("Not due yet: it can be executed {}.", fmt::when_within(p.executable_at, now))
         }
         State::Stale => STALE_REASON.to_owned(),
         State::Due => String::new(),
@@ -359,7 +359,7 @@ mod tests {
         assert_eq!(p23["kind"], "ApproveOperator");
         assert_eq!(p23["state"], "waiting");
         assert!(p23["timing"].as_str().unwrap().starts_with("Effective in "));
-        assert!(p23["executeReason"].as_str().unwrap().starts_with("Not due yet: it can be executed from in "));
+        assert!(p23["executeReason"].as_str().unwrap().starts_with("Not due yet: it can be executed in "));
         assert!(p23["rowText"].as_str().unwrap().starts_with("Pending: effective in "), "{p23}");
         // The proposed parameter value is on its row, the others are not.
         assert!(v["params"]["curator_fee_bps"]["pending"]

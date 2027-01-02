@@ -67,7 +67,7 @@ CuratePage {
         LogosStatCard {
             label: qsTr("Supply")
             value: page.market ? Z.xmr(page.market.supply, 1) : ""
-            caption: page.market ? qsTr("%1 across %2 vaults").arg(page.client.symbolOf(page.market.id)).arg(page.vaults.filter(v => Z.tag(v.status) === "Active").length) : ""
+            caption: page.market ? qsTr("%1 across %2").arg(page.client.symbolOf(page.market.id)).arg(Z.vaultsText(page.vaults.filter(v => Z.tag(v.status) === "Active").length)) : ""
         }
         LogosStatCard {
             label: qsTr("Backing")

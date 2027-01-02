@@ -931,6 +931,8 @@ function parseAddress(s, network) {
 
 // ── Records the view shows ──────────────────────────────────────────────
 
+function vaultsText(n) { return n === 1 ? "1 vault" : count(n) + " vaults" }
+
 function vaultsOf(marketId, vaults) {
     return vaults.filter(function (v) { return num(v.market) === num(marketId) })
 }

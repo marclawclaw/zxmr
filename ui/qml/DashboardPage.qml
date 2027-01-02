@@ -36,6 +36,7 @@ Item {
             readonly property var answer: operate.result
             property bool closing: false
             property string closeError: ""
+            property int closeErrorVault: -1
 
             OperateQuery {
                 id: operate
@@ -49,7 +50,7 @@ Item {
                 closeError = ""
                 view.client.submit("close_vault", { op: "close_vault", vault: id }, [], function (err) {
                     closing = false
-                    if (err) closeError = err
+                    if (err) { closeErrorVault = id; closeError = err }
                 })
             }
 
@@ -161,7 +162,7 @@ Item {
                     LogosText {
                         objectName: "closeError" + modelData.id
                         Layout.fillWidth: true
-                        visible: page.closeError !== ""
+                        visible: page.closeError !== "" && page.closeErrorVault === Z.num(modelData.id)
                         text: page.closeError
                         color: Theme.palette.error
                         font.pixelSize: Theme.typography.secondaryText

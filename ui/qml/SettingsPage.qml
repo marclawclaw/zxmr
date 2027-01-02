@@ -165,7 +165,7 @@ Page {
     // Why Save is greyed out: nothing to save, or something that cannot be saved.
     readonly property string saveReason: saving ? qsTr("Saving…")
         : !valid ? (zoneMode === 2 && zoneSetting === "" ? qsTr("Type the name of a time zone, such as Europe/Paris, or choose another.")
-                                                         : qsTr("Check the ids marked below: an address is about 44 letters and digits, a build id is 64 hexadecimal digits."))
+                                                         : qsTr("Check the ids above: an address is about 44 letters and digits, a build id is 64 hexadecimal digits."))
         : !changed && client.configured ? qsTr("Nothing has changed.") : ""
 
     function save() {

@@ -171,6 +171,9 @@ Page {
         const b = Z.body(d.status)
         switch (Z.tag(d.status)) {
         case "AwaitingPayment":
+            // Paid from the wallet app: the same words as before paying would ask for a second payment.
+            const paying = client.payFlow(d.id)
+            if (paying && paying.txid) return qsTr("Paid; waiting to be proven on LEZ")
             if (client.now > Z.num(b.deadline)) return qsTr("Not paid in time")
             return qsTr("Waiting for your payment, %1 left").arg(Z.duration(Z.num(b.deadline) - client.now))
         case "AwaitingKeyImage": return qsTr("Paid and proven; the operator registers it by %1").arg(when(b.deadline))

@@ -155,6 +155,8 @@ Item {
             compare(Z.parseXmr("18446744.073709551616"), null)
             compare(Z.parseXmr("1.0000000000001"), null)
             compare(Z.parseXmr("1e3"), null)
+            // What is said to be free can be deposited: cut, never rounded up.
+            compare(Z.capacityText(2666666666666), "2.6666 XMR")
             compare(Z.parseXmr("1,234,567.5"), "1234567500000000000")
             // A comma for the decimals is refused, never dropped: "1,5" is not 15.
             const commas = ["1,5", "0,5", "0,500", "1,50", "1,5000", "1000,000", ",5", "1,", "1,,000", "1.000,5"]
@@ -4964,7 +4966,7 @@ Item {
             verify(findChild(view, "autoRelaySwitch").enabled)
             verify(!findChild(view, "pushRowReason").visible)
             verify(!findChild(view, "pushRowReasonLink").visible)
-            compare(findChild(view, "stakeField").value, "3.2 LGO staked; 2 headers waiting out their challenge window, 3 final")
+            compare(findChild(view, "stakeField").value, "3.2 LGO staked; 2 waiting out the challenge window, 3 final")
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
             top.confirmClick(view, "pushButton")
@@ -5657,6 +5659,21 @@ Item {
             press(findChild(view, "withdrawAndClose28Confirm"))
             tryVerify(() => calls.some(c => c.m === "submit"), 1000)
             compare(JSON.parse(calls.filter(c => c.m === "submit").pop().a[0]), { op: "close_vault", vault: 28 })
+        }
+
+        // What stopped one vault's closing shows on that vault's card only.
+        function test_a_close_that_failed_shows_on_its_own_vault() {
+            const view = loaded("operate", 1280, "operate")
+            const first = findAll(view, it => /^closeError\d+$/.test(it.objectName), [])[0]
+            verify(first)
+            const id = Number(first.objectName.slice("closeError".length))
+            let page = first
+            while (page.closeErrorVault === undefined) page = page.parent
+            page.closeErrorVault = id
+            page.closeError = "the program refused it"
+            tryVerify(() => first.visible, 1000)
+            page.closeErrorVault = id + 1
+            tryVerify(() => !first.visible, 1000)
         }
 
         // Open a vault, with a market that approved the account: everything the form asks, then the order.
@@ -6810,6 +6827,28 @@ Item {
             // While it waits, the step says how far it is, and that nothing more is asked of the person.
             compare(findChild(view, "payWaiting").visible, row.pay.step === "confirm")
             if (row.text) verify(findAll(view, it => it.visible && it.text === row.text, []).length > 0, row.text)
+        }
+
+        // A paid deposit is not listed as one that still waits for a payment.
+        function test_the_list_does_not_ask_to_pay_twice() {
+            const view = loaded(top.loadFixture(), 1280, "deposits")
+            const says = re => findAll(view, it => it.visible && re.test(String(it.text)), []).length
+            tryVerify(() => says(/^Waiting for your payment/) === 1, 1000)
+            setPay(view, flow("confirm", "working", { txid: paidTx }))
+            tryVerify(() => says(/^Paid; waiting to be proven/) === 1, 1000)
+            compare(says(/^Waiting for your payment/), 0)
+        }
+
+        // Confirm shows where the page has to be scrolled for it.
+        function test_confirm_scrolls_into_view() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            const page = findChild(view, "payCard").parent
+            let p = page
+            while (typeof p.reveal !== "function") p = p.parent
+            p.height = findChild(view, "payWalletButton").mapToItem(p, 0, 0).y + 40
+            findChild(view, "payWalletButton").asking = true
+            const send = findChild(view, "payWalletButtonConfirm")
+            tryVerify(() => send.visible && send.mapToItem(p, 0, send.height).y <= p.height, 2000)
         }
 
         // A proof that landed says the state of its LEZ transaction, when the module said it.
@@ -8017,6 +8056,12 @@ Item {
             verify(findChild(quarry.panel, "operatorHelp").text.indexOf("expire") < 0)
             compare(findChild(findChild(quarry.panel, "fact_Executable from"), "fieldValue").text, "in 2 days (2026-12-14 10:00 UTC)")
             compare(findChild(quarry.panel, "fact_Expires"), null)
+            // Its confirmation does not say "Cancel" for leaving the change as it is.
+            findChild(quarry, "action_cancel").clicked()
+            tryVerify(() => page.dialog.opened, 2000)
+            compare(page.dialog.cancelButton.text, "Keep it")
+            tryCompare(page.dialog.sendButton, "text", "Cancel the change")
+            page.dialog.close()
             // Approved: remove only (a vault that is healthy has no duty); nothing is primary.
             const north = opened(page, f.personas.operate)
             compare(actionsOf(north), ["remove"])
@@ -8364,7 +8409,7 @@ Item {
             verify(due && waiting)
             compare(due.possible, true)
             compare(waiting.possible, false)
-            verify(waiting.reason.indexOf("Not due yet: it can be executed from in 3 days (2026-12-15 10:00 UTC)") === 0)
+            verify(waiting.reason.indexOf("Not due yet: it can be executed in 3 days (2026-12-15 10:00 UTC)") === 0)
             compare(findChild(findChild(view, "curateBalancesPage"), "cancelChange25").possible, true)
             // The pending parameter change shows on its row, with when it takes effect.
             const timing = findChild(findChild(page, "pending22"), "pendingTiming").text

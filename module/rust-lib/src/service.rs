@@ -181,7 +181,7 @@ impl<L: Lez> Lez for Guarded<L> {
     ) -> Result<Value> {
         self.refused()?;
         self.free()?;
-        self.progress.say("Sending to LEZ: the wallet checks the transaction, then it waits to be included in a block");
+        self.progress.say("the wallet checks the transaction, then it waits to be included in a block");
         signer::check(
             &self.inner,
             accounts.iter().zip(&signers).filter(|(_, signs)| **signs).map(|(a, _)| a.as_str()),
