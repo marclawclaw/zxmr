@@ -94,6 +94,16 @@ CuratePage {
         })
     }
 
+    // Said once, here: every change that waits out the timelock is greyed out for it.
+    LogosNotice {
+        objectName: "timelockFullNotice"
+        Layout.fillWidth: true
+        visible: page.canAct && page.curatorReason === "" && page.proposeReason !== ""
+        severity: LogosNotice.Warning
+        title: qsTr("No other change can be proposed now")
+        message: page.proposeReason
+    }
+
     // ── What is waiting, first ──────────────────────────────────────────
     CuratePendingCard {
         objectName: "marketChanges"
@@ -139,6 +149,8 @@ CuratePage {
                             pendingText: page.view ? page.view.params[modelData.key].pending : ""
                             showEdit: true
                             sharedReason: page.curatorReason
+                            // (the stake minimum can be raised at once)
+                            editShared: modelData.key === "min_stake_bps" ? page.curatorReason : page.proposeReason
                             // Offered by the module, for the parameters that can also be lowered at once.
                             showAlso: page.view !== null && page.view.params[modelData.key].lowerNow !== undefined
                             alsoText: showAlso ? page.view.params[modelData.key].lowerNow.label : ""
@@ -171,7 +183,7 @@ CuratePage {
         trailing: ActionButton {
             objectName: "listToken"
             text: qsTr("List a token")
-            sharedReason: page.curatorReason
+            sharedReason: page.proposeReason
             reason: page.market && page.client.curateMeta && page.market.collaterals.length >= page.client.curateMeta.maxCollaterals ? qsTr("The market lists %1 tokens, the most it may.").arg(page.client.curateMeta.maxCollaterals) : ""
             onClicked: page.listToken()
         }
@@ -193,7 +205,10 @@ CuratePage {
                 pendingText: page.view && page.view.collateralPending[crow.modelData] ? page.view.collateralPending[crow.modelData] : ""
                 showEdit: true
                 actionText: qsTr("Change feed")
+                editReason: page.view && page.view.feedReason[modelData] ? page.view.feedReason[modelData] : ""
                 sharedReason: page.curatorReason
+                editShared: page.proposeReason
+                thirdShared: page.proposeReason
                 showAlso: true
                 alsoText: qsTr("Retire")
                 alsoReason: c.retired ? qsTr("Already retired.")

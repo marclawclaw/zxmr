@@ -23,6 +23,12 @@ ColumnLayout {
 
     readonly property bool planOk: plan !== null && plan !== undefined && plan.error === undefined
     readonly property alias instructionItem: jsonText
+    // The LEZ transactions it sends: a market's token is made first, in a transaction of its own (`createToken`).
+    readonly property var spend: planOk ? (plan.createToken ? [{ spend: "create_token" }] : []).concat([{ spend: JSON.parse(plan.instruction).op }]) : []
+    // What the module says against the plan now, when something changed since it was made.
+    property string refusal: ""
+    // Why it cannot be sent now, or "": Send is greyed out for it.
+    readonly property string blocked: planOk && confirming ? client.roleReason("curator", spend.map(s => s.spend)) || refusal : ""
 
     // The plan's notes in sections: its own, or its caveats as one.
     function sectionsOf(p) {
@@ -121,9 +127,13 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.planOk && root.confirming
         client: root.client
-        // A market's token is made first, in a transaction of its own (`createToken`).
-        spend: root.planOk ? (root.plan.createToken ? [{ spend: "create_token" }] : []).concat([{ spend: JSON.parse(root.plan.instruction).op }]) : []
+        spend: root.spend
         asked: visible
+    }
+    Reason {
+        objectName: "planBlocked"
+        Layout.fillWidth: true
+        text: root.blocked
     }
 
     Details {

@@ -693,6 +693,13 @@ QtObject {
         if (backend && backendReady) backend.watchLezWallet(lezWatchers.length > 0)
     }
     function readReserveBalance(wallet) { if (backend && backendReady) backend.readReserveBalance(wallet) }
+    // The estimated LEZ fee of one `spend` (a name of spending.rs): `done(fee)` in raw units of LGO, only once it is
+    // read. For a form whose amount comes out of the same balance.
+    function feeOf(spend, done) {
+        call("spend_estimate", [JSON.stringify({ items: [{ spend: spend }] })], function (err, r) {
+            if (!err && r && r.fee) done(String(r.fee))
+        })
+    }
     // The text the reserve wallet signs to open a vault in `marketId`:
     // `done(error, text)`.
     function reserveMessage(marketId, done) {
@@ -1002,7 +1009,8 @@ QtObject {
         if (had) readCurateMeta()
     }
     // The context every one of those calls takes with its question, and the time it is asked at (`now`).
-    readonly property var curateEnv: ({ names: names, meta: tokenMeta, oracle: oracle, account: curatorAccount, network: config.network || "" })
+    readonly property var curateEnv: ({ names: names, meta: tokenMeta, oracle: oracle, account: curatorAccount, network: config.network || "",
+                                       attestation: Z.attestationClock(attestation) })
 
     // A fixture's answers to curate_*: `fixture.curateCalls` holds them, made by
     // the module's own code from the fixture's records (module/rust-lib's

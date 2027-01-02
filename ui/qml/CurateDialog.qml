@@ -102,7 +102,7 @@ LogosDialog {
     }
 
     function sendNow() {
-        if (sending || !planOk) return
+        if (sending || !planOk || summaryView.blocked !== "") return
         sending = true
         sendError = ""
         const asked = spec
@@ -240,6 +240,7 @@ LogosDialog {
             client: dlg.client
             plan: dlg.shown
             confirming: dlg.step === "confirm"
+            refusal: !dlg.sending && dlg.answer !== null && dlg.answer.error !== undefined ? dlg.answer.error : ""
             sendError: dlg.sendError
             sentNote: dlg.step === "sent" ? dlg.sentNote : ""
         }
@@ -283,7 +284,7 @@ LogosDialog {
             objectName: "dialogSend"
             visible: dlg.step === "confirm"
             variant: LogosButton.Variant.Primary
-            enabled: dlg.planOk && !dlg.sending
+            enabled: dlg.planOk && !dlg.sending && summaryView.blocked === ""
             text: dlg.sending ? qsTr("Sending…") : dlg.frozen === null ? qsTr("Reading…") : qsTr("Send")
             onClicked: dlg.sendNow()
         },

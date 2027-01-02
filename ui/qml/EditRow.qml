@@ -33,6 +33,10 @@ GridLayout {
     // One reason for every action (a page says it once, above): greys the buttons
     // out without writing it under each row. Their own reasons are still written.
     property string sharedReason: ""
+    // The same for one action, where a page's reason does not hold for all of them.
+    property string editShared: sharedReason
+    property string alsoShared: sharedReason
+    property string thirdShared: sharedReason
     property real labelWidth: 200
     readonly property bool narrow: width > 0 && width < 520
     readonly property alias editButton: editButton
@@ -110,7 +114,7 @@ GridLayout {
         ActionButton {
             id: editButton
             showReason: false
-            sharedReason: row.sharedReason
+            sharedReason: row.editShared
             objectName: "rowEdit"
             visible: row.showEdit
             text: row.actionText
@@ -120,7 +124,7 @@ GridLayout {
         ActionButton {
             id: alsoButton
             showReason: false
-            sharedReason: row.sharedReason
+            sharedReason: row.alsoShared
             objectName: "rowAlso"
             visible: row.showAlso
             text: row.alsoText
@@ -130,7 +134,7 @@ GridLayout {
         ActionButton {
             id: thirdButton
             showReason: false
-            sharedReason: row.sharedReason
+            sharedReason: row.thirdShared
             objectName: "rowThird"
             visible: row.showThird
             text: row.thirdText

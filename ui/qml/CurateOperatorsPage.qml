@@ -8,7 +8,7 @@ import Logos.Layouts
 import "Zxmr.js" as Z
 
 // Curate · Operators: one list of the market's operators, grouped by where each stands (an operator
-// registers a vault first, then the curator approves it), with the actions possible for each
+// registers a vault first, then the curator approves it), with the actions of each
 // (OperatorsList). Approving waits out the market's timelock; after it, the curator presses
 // Execute, whenever after that: nothing executes it by itself, and it does not expire. Removing an
 // operator applies at once, and each action says so before it is sent. An account that has not
@@ -68,8 +68,14 @@ CuratePage {
     LogosLink {
         objectName: "approveAccount"
         visible: page.market !== null
-        enabled: page.curatorReason === ""
+        enabled: page.proposeReason === ""
         text: qsTr("Approve an account that has no vault yet…")
         onActivated: page.approveAccount()
+    }
+    Reason {
+        objectName: "approveAccountReason"
+        Layout.fillWidth: true
+        // (the account's own reason is said at the top of the page)
+        text: page.market !== null && page.curatorReason === "" ? page.proposeReason : ""
     }
 }

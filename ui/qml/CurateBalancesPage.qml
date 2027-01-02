@@ -14,16 +14,28 @@ CuratePage {
 
     readonly property var fees: view ? view.fees : []
     readonly property var stakeHealth: view ? view.health.stake : null
+    // What the account holds of the stake's token, in raw units; "" until it is read.
+    readonly property string held: {
+        const c = market ? client.curatorCollaterals[market.id + "/" + market.stake_index] : undefined
+        return c && c.balance !== undefined && c.balance !== null ? String(c.balance) : ""
+    }
+    // The fee of adding stake, which comes out of the same LGO when that is the stake's token.
+    property string addFee: ""
 
     title: qsTr("Balances")
     subtitle: market ? qsTr("%1: what you have locked in the market, and what it has paid you.").arg(marketName) : qsTr("Markets this account curates.")
 
     function addStake() {
+        client.feeOf("add_stake", fee => page.addFee = fee)
         ask({
             title: qsTr("Add to the first-loss stake"),
             intro: qsTr("Locks the amount from your account in the market's escrow, at once. It counts towards the stake minimum straight away."),
             fields: [{ key: "amount", label: qsTr("Amount"), hint: unitsHint(market.stake_index), suffix: client.collateralName(market, market.stake_index) }],
-            request: v => page.planRequest("add_stake", { amount: v.amount })
+            request: v => {
+                const q = page.planRequest("add_stake", page.held === "" ? { amount: v.amount } : { amount: v.amount, held: page.held })
+                if (page.addFee !== "") q.env = { fee: page.addFee }
+                return q
+            }
         })
     }
 
@@ -64,10 +76,11 @@ CuratePage {
             help: page.market ? qsTr("Minimum %1 of supply (set under Parameters).").arg(Z.bps(page.market.params.min_stake_bps)) : ""
             showEdit: true
             actionText: qsTr("Add stake")
+            editReason: page.held === "0" ? qsTr("You hold no %1 here. Fund this account first.").arg(page.client.collateralName(page.market, page.market.stake_index)) : ""
             sharedReason: page.curatorReason
             showAlso: true
             alsoText: qsTr("Withdraw")
-            alsoReason: page.market && Z.num(page.market.stake) === 0 ? qsTr("There is no stake to withdraw.") : ""
+            alsoReason: page.market && Z.num(page.market.stake) === 0 ? qsTr("There is no stake to withdraw.") : page.curatorReason === "" ? page.proposeReason : ""
             onEdit: page.addStake()
             onAlso: page.unstake()
         }

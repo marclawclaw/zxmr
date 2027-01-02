@@ -7931,6 +7931,8 @@ Item {
                 if (findChild(row.panel, "action_" + k)) out.push(k)
             return out
         }
+        // Those that are not greyed out.
+        function possibleOf(row) { return actionsOf(row).filter(k => findChild(row.panel, "action_" + k).possible) }
 
         function test_operators_are_listed_by_status() {
             const f = fixtureFor("curate")
@@ -7982,8 +7984,9 @@ Item {
             verify(!findChild(opRow(page, f.personas.leaving), "operatorSummary").visible)
         }
 
-        // A click on a row opens its panel, with only the actions that are possible; one is primary.
-        function test_a_row_opens_with_only_the_actions_possible() {
+        // A click on a row opens its panel, with the actions of where it stands: one that cannot be done yet is
+        // greyed out with its reason; one that can is primary.
+        function test_a_row_opens_with_its_actions() {
             const f = fixtureFor("curate")
             const view = loaded(f)
             view.show("curate/operators")
@@ -7991,7 +7994,7 @@ Item {
             settled(page)
             tryVerify(() => opRow(page, f.personas.waiting) !== null, 3000)
             verify(!opRow(page, f.personas.waiting).panel.visible)
-            // Waiting: Approve, one button, no field, primary. No greyed Execute beside it.
+            // Waiting: Approve, one button, no field, primary. Nothing is proposed, so there is no Execute.
             const reed = opened(page, f.personas.waiting)
             compare(actionsOf(reed), ["approve"])
             compare(findChild(reed, "action_approve").primary, true)
@@ -8006,21 +8009,26 @@ Item {
             compare(actionsOf(dune), ["execute", "cancel"])
             compare(findChild(dune, "action_execute").primary, true)
             compare(findChild(dune, "action_cancel").primary, false)
-            // Proposed: waiting out the timelock is said, with its time, and has no button; cancelling is possible.
+            // Proposed: Execute waits out the timelock, and says when; cancelling is possible.
             const quarry = opened(page, f.personas.applicant)
-            compare(actionsOf(quarry), ["cancel"])
+            compare(actionsOf(quarry), ["execute", "cancel"])
+            compare(possibleOf(quarry), ["cancel"])
+            compare(findChild(quarry, "action_execute").reasonText.text, "Not due yet: it can be executed in 2 days (2026-12-14 10:00 UTC).")
+            verify(findChild(quarry, "action_execute").reasonText.visible)
             verify(findChild(quarry.panel, "operatorHelp").text.indexOf("Nothing executes it by itself") > 0)
             verify(findChild(quarry.panel, "operatorHelp").text.indexOf("whenever you like") > 0)
             verify(findChild(quarry.panel, "operatorHelp").text.indexOf("expire") < 0)
             compare(findChild(findChild(quarry.panel, "fact_Executable from"), "fieldValue").text, "in 2 days (2026-12-14 10:00 UTC)")
             compare(findChild(quarry.panel, "fact_Expires"), null)
-            // Approved: remove only (a vault that is healthy has no duty); nothing is primary.
+            // Approved: remove (its vault is healthy, and its duties say so); nothing is primary.
             const north = opened(page, f.personas.operate)
-            compare(actionsOf(north), ["remove"])
+            compare(possibleOf(north), ["remove"])
+            verify(findChild(north, "action_flag").reasonText.text.indexOf("Not under-collateralised: its ratio is 176%") === 0)
             compare(findChild(north, "action_remove").primary, false)
-            // A vault that is leaving, with nothing to do for it now, says so and has no button.
+            // A vault that is leaving says when it may be liquidated for it.
             const mesa = opened(page, f.personas.leaving)
-            compare(actionsOf(mesa), ["remove"])
+            compare(possibleOf(mesa), ["remove"])
+            verify(findChild(mesa, "action_liquidate_exited").reasonText.text.indexOf("Its exit deadline has not passed: it opens in 9 days") === 0)
             // Closing it again.
             findChild(mesa, "operatorHead").clicked(null)
             tryVerify(() => !mesa.panel.visible, 2000)
@@ -8361,7 +8369,7 @@ Item {
             verify(due && waiting)
             compare(due.possible, true)
             compare(waiting.possible, false)
-            verify(waiting.reason.indexOf("Not due yet: it can be executed from in 3 days (2026-12-15 10:00 UTC)") === 0)
+            verify(waiting.reason.indexOf("Not due yet: it can be executed in 3 days (2026-12-15 10:00 UTC)") === 0)
             compare(findChild(findChild(view, "curateBalancesPage"), "cancelChange25").possible, true)
             // The pending parameter change shows on its row, with when it takes effect.
             const timing = findChild(findChild(page, "pending22"), "pendingTiming").text
@@ -8518,7 +8526,7 @@ Item {
             closeDialog(page.dialog)
         }
 
-        // The Operators page: a duty's button is there when the rules allow it, and says what it does.
+        // The Operators page: a duty's button is greyed out until the rules allow it, and says what it does.
         function test_vault_duties() {
             const f = fixtureFor("curate")
             const view = loaded(f)
@@ -8527,11 +8535,11 @@ Item {
             const sent = submits(view)
             settled(page)
             tryVerify(() => opRow(page, view.client.vault(11).operator) !== null, 3000)
-            // A healthy vault: no duty is offered. A flagged one within its delay: neither (flagging is done).
-            compare(actionsOf(opened(page, view.client.vault(7).operator)), ["remove"])
+            // A healthy vault has no duty to do.
+            compare(possibleOf(opened(page, view.client.vault(7).operator)), ["remove"])
             // One under the ratio with no flag: flag it, the primary action, said in its row.
             const cinder = opened(page, view.client.vault(11).operator)
-            compare(actionsOf(cinder), ["remove", "flag"])
+            compare(possibleOf(cinder), ["remove", "flag"])
             compare(findChild(cinder, "action_flag").primary, true)
             compare(findChild(cinder, "action_remove").primary, false)
             verify(findChild(cinder, "operatorStatus").text.indexOf("Flag under-collateralised \u00b7 due now") > 0)
@@ -8550,6 +8558,7 @@ Item {
         function test_vault_duties_offer_settling_an_announced_vault() {
             const g = fixtureFor("curate")
             const open = g.curateCalls.curate_view["[1]"].operatorList.groups.find(x => x.key === "ended").rows[0]
+            open.actions = open.actions.filter(a => a.key !== "settle_exit")
             open.actions.push({ key: "settle_exit", label: "Settle", primary: true, title: "Settle mesa, vault 12", intro: "", action: "settle_exit", args: { vault: 12 } })
             const plan = JSON.parse(JSON.stringify(g.curateCalls.curate_plan[Object.keys(g.curateCalls.curate_plan)[0]]))
             plan.instruction = '{"as":"curator","op":"settle_exit","vault":12}'
@@ -8626,7 +8635,7 @@ Item {
             const north = opened(page, f.personas.operate)
             // Its limit is said as text, what its collateral covers; nothing to change it.
             verify(/Limit 484\.1174 XMR/.test(findChild(north, "operatorSummary").text), findChild(north, "operatorSummary").text)
-            compare(actionsOf(north), ["remove"])
+            compare(possibleOf(north), ["remove"])
             // Removal applies at once: the confirmation says what becomes of the vault.
             findChild(north, "action_remove").clicked()
             const dlg = page.dialog
@@ -8714,6 +8723,127 @@ Item {
             verify(findChild(page, "stakeChanges").y < findChild(page, "stakeCard").y)
             // The stake withdrawal is on the timelock, and listed here.
             verify(findChild(page, "executeChange25"))
+        }
+
+        // What stops the curator's sends, as able_roles says it (able.rs): the fee of one kind of send.
+        readonly property string tooPoor: "Your account has no LGO; this costs about 0.027 LGO in fees. Fund it first."
+        readonly property string cannotSign: "Your LEZ wallet can't sign as this account. Select another (top of this page)."
+        function cannotPay(view, spend) {
+            const why = ({})
+            why[spend] = tooPoor
+            view.client.able = ({ curator: { account: view.client.curatorAccount, reason: "", short: why } })
+        }
+
+        // What is known to be refused is greyed out, with the reason: `greyed` names the buttons, `free` those the same
+        // rule leaves alone, `notice` where the page says it once.
+        readonly property string full: "16 changes are waiting on the timelock, the most a market may have. Execute or cancel one first."
+        readonly property string noFeed: "No other feed prices XMR in this token. Create one on Relay \u00b7 Oracle first."
+        function test_what_would_be_refused_is_greyed_out_data() {
+            const params = p => [findChild(p, "listToken"), findChild(p, "param_timelock").editButton,
+                                 findChild(p, "collateral1").editButton, findChild(p, "collateral1").thirdButton]
+            const now = p => [findChild(p, "param_min_stake_bps").editButton, findChild(p, "param_max_per_operator").alsoButton, findChild(p, "collateral1").alsoButton]
+            return [
+                { tag: "no fee for a change", page: "parameters", set: v => cannotPay(v, "propose"), why: tooPoor, notice: "cannotSendNotice",
+                  greyed: p => params(p).concat(now(p)), free: p => [] },
+                { tag: "a wallet that cannot sign", page: "parameters", notice: "cannotSendNotice",
+                  set: v => v.client.able = ({ curator: { account: v.client.curatorAccount, reason: cannotSign, short: ({}) } }), why: cannotSign,
+                  greyed: p => params(p).concat(now(p)), free: p => [] },
+                { tag: "the timelock is full", page: "parameters", fx: a => a.proposeReason = full, why: full, notice: "timelockFullNotice", greyed: params, free: now },
+                { tag: "the timelock is full, stake", page: "balances", fx: a => a.proposeReason = full, why: full,
+                  greyed: p => [findChild(p, "stakeRow").alsoButton], free: p => [findChild(p, "stakeRow").editButton] },
+                { tag: "one feed for the token", page: "parameters", fx: a => a.feedReason["0"] = noFeed, why: noFeed,
+                  greyed: p => [findChild(p, "collateral0").editButton], free: p => [findChild(p, "collateral1").editButton] },
+                { tag: "no stake token held", page: "balances", why: "You hold no USDL here. Fund this account first.",
+                  set: v => v.client.curatorCollaterals = ({ "1/0": { balance: "0" } }),
+                  greyed: p => [findChild(p, "stakeRow").editButton], free: p => [findChild(p, "stakeRow").alsoButton] },
+                { tag: "no fee to open a market", page: "dashboard", set: v => cannotPay(v, "open_market"), why: tooPoor, greyed: p => [p.openButton], free: p => [] }
+            ]
+        }
+        function test_what_would_be_refused_is_greyed_out(data) {
+            const f = fixtureFor("curate")
+            if (data.fx) data.fx(f.curateCalls.curate_view["[1]"])
+            const view = loaded(f)
+            view.show(data.page === "dashboard" ? "curate" : "curate/" + data.page)
+            const page = findChild(view, { parameters: "curateParametersPage", balances: "curateBalancesPage", dashboard: "curateDashboardPage" }[data.page])
+            settled(page)
+            if (data.set) {
+                for (const b of data.greyed(page)) verify(b.possible, b.text + ": " + b.why)
+                data.set(view)
+            }
+            for (const b of data.greyed(page)) tryCompare(b, "why", data.why, 1000)
+            for (const b of data.free(page)) verify(b.possible, b.text + ": " + b.why)
+            if (data.notice) {
+                tryVerify(() => findChild(page, data.notice).visible, 1000)
+                compare(findChild(page, data.notice).message, data.why)
+            } else verify(data.greyed(page).some(b => b.reason === data.why), "written beside the button")
+            verify(data.notice === "cannotSendNotice" || !findChild(page, "cannotSendNotice").visible)
+        }
+
+        function test_an_approval_waits_while_the_timelock_is_full() {
+            const f = fixtureFor("curate")
+            const answer = f.curateCalls.curate_view["[1]"]
+            answer.proposeReason = full
+            answer.operatorList.groups.find(g => g.key === "waiting").rows[0].actions[0].reason = full
+            const view = loaded(f)
+            view.show("curate/operators")
+            const page = findChild(view, "curateOperatorsPage")
+            settled(page)
+            tryVerify(() => opRow(page, f.personas.waiting) !== null, 3000)
+            compare(findChild(opened(page, f.personas.waiting), "action_approve").reasonText.text, full)
+            verify(!findChild(page, "approveAccount").enabled)
+            compare(findChild(page, "approveAccountReason").text, full)
+        }
+
+        // More than the account holds does not go to Review; what stops the account after Review greys Send.
+        function test_stake_is_not_sent_when_it_would_be_refused() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate/balances")
+            const page = findChild(view, "curateBalancesPage"), dlg = page.dialog
+            const sent = submits(view)
+            settled(page)
+            findChild(page, "stakeRow").editButton.clicked()
+            tryVerify(() => dlg.opened, 2000)
+            dlg.field("amount").text = "2,000"
+            tryCompare(dlg.reasonItem, "text", "You hold 1,250 USDL: lock less, or fund the curator's account.", 3000)
+            verify(!dlg.nextButton.enabled)
+            dlg.field("amount").text = "1"
+            review(dlg)
+            verify(dlg.sendButton.enabled)
+            cannotPay(view, "add_stake")
+            verify(!dlg.sendButton.enabled)
+            compare(findChild(dlg.contentItem, "planBlocked").text, tooPoor)
+            dlg.sendNow()
+            compare(sent.length, 0)
+            // So does what the module says of it by then.
+            view.client.able = ({})
+            verify(dlg.sendButton.enabled)
+            dlg.planQuery.result = { error: "It changed." }
+            verify(!dlg.sendButton.enabled)
+            compare(findChild(dlg.contentItem, "planBlocked").text, "It changed.")
+            closeDialog(dlg)
+        }
+
+        // Opening a market makes its token first: neither is sent once the review knows that the market would be refused.
+        function test_no_token_is_made_for_a_market_that_would_not_open() {
+            const view = loaded(fixtureFor("curate"))
+            view.show("curate")
+            const w = openedMarketDialog(view)
+            const calls = []
+            view.client.calling.connect((m, a) => { if (m === "create_token" || m === "submit") calls.push(m) })
+            tryVerify(() => w.sendButton.enabled, 2000)
+            cannotPay(view, "open_market")
+            verify(!w.sendButton.enabled)
+            compare(findChild(w.body, "planBlocked").text, tooPoor)
+            view.client.able = ({})
+            verify(w.sendButton.enabled)
+            // The stake left the account since the review.
+            w.draft.stake = "600"
+            w.changed()
+            tryCompare(findChild(w.body, "planBlocked"), "text", "You hold 500.00 LGO: lock less, or fund the curator's account.", 2000)
+            verify(!w.sendButton.enabled)
+            w.sendNow()
+            compare(calls, [])
+            closeDialog(w)
         }
 
         // Every text under an item.
@@ -9388,6 +9518,8 @@ Item {
             tf.other = true
             verify(!tf.loaded)
             compare(tf.problem, "Enter the token's definition account.")
+            verify(!tf.loadButton.enabled)
+            compare(findChild(tf, "tfLoadReason").text, "Paste the token's address first.")
             tf.setAddress("zz")
             // Until the module has read what was typed (address_of), and then in its words.
             compare(tf.problem, "A token is its definition account: an address of about 44 letters and digits.")
@@ -9547,9 +9679,15 @@ Item {
             verify(wz(view, "wizSecure0").visible)
             // The bonds' step shows the balance of the stake token.
             advanceTo(view, w, stepAt(w, "bonds"))
-            tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("Your balance: 0.00004 LGO.") === 0, 3000)
-            wz(view, "wizStake").field.text = "50"
+            tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("Your balance: 500.00 LGO.") === 0, 3000)
+            // A stake the account cannot pay stops here, before anything is sent.
+            wz(view, "wizStake").field.text = "600"
             tryVerify(() => wz(view, "wizStakeBalance").text.indexOf("That is more than you hold.") > 0, 1000)
+            tryVerify(() => wz(view, "wizReason").text === "Needed before going on: a stake the account can pay.", 1000)
+            verify(!w.canGoOn)
+            w.advance()
+            compare(wz(view, "wizStake").message, "You hold 500.00 LGO: lock less, or fund the curator's account.")
+            wz(view, "wizStake").field.text = "50"
             tryVerify(() => w.canGoOn, 1000)
             // The last step's primary action is Review.
             advanceTo(view, w, stepAt(w, "confirmations"))
