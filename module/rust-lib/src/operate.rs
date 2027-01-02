@@ -14,7 +14,8 @@
 //! ```text
 //! request: { "account"?: hex, "market"?: 1, "collateral"?: 0, "amount"?: "1,000", "held"?: "1000000000000", "fee"?: "24404024" }
 //!   // the market and collateral being registered in, and the amount typed; what the account holds of the
-//!   // collateral and the fee `spend_estimate` gives for `register_vault`, as the view read them (raw units)
+//!   // collateral and the fee `spend_estimate` gives for `register_vault`, as the view read them (raw units).
+//!   // Without a market: the LGO it holds and the fee of `add_collateral`, for `vaults`' `add`
 //! answer:
 //! { "markets": { "1": { "minimums": [ { "index": 0, "raw": "1000000000", "text": "1,000 USDL" } ],
 //!                       "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
@@ -26,8 +27,13 @@
 //!                              | "Approved, taking deposits" | "",
 //!                      "tone": "" | "wait" | "ok",
 //!                      "close": { "text": "Withdraw and close", "detail": "…", "reason": "" | "why not" },
+//!                      "add": null | { "most": "999960000000", "over": "You hold 1,000 LGO; add at most …" },
+//!                        // LGO collateral alone (its fee comes out of the same balance), `held` and `fee` given
+//!                      "withdraw": { "most": null | "1000000", "reason": "" | "why nothing may leave now",
+//!                                    "over": "why no more than `most` may leave" },
 //!                      "exit": null | { … } } },   // a vault that winds down: `exits.rs`
 //!   "liquidated": { "4": { … } },                   // the account's liquidated vaults not finished: `exits.rs`
+//!   "reserves": { "4AMJ…": "Vault 4 already uses this reserve. Select another account." },   // why no other vault may
 //!   "register": null | { "market": 1, "index": 0, "minimum": "1000000000", "minimumText": "1,000 USDL",
 //!                        "reason": "" | "Lock at least 1,000 USDL …" | "You hold 1,000 LGO; …",
 //!                        "limit": { "text": "Your vault can take up to 600 XMR: the least of …",
@@ -41,7 +47,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::curate::model::{Env, Market, Records, Vault};
+use crate::curate::model::{required_collateral, Env, Market, Records, Vault};
 use crate::curate::plans::parse_units;
 use crate::curate::{fmt, waiting};
 use crate::spending::{kept_for, lgo};
@@ -62,13 +68,24 @@ pub fn view(records: &Records, request: &Value, env: &Env) -> Result<Value, Stri
     let mut vaults = Map::new();
     for v in records.vaults.iter().filter(|v| v.operator == account && v.is_active()) {
         if let Some(m) = records.market(v.market) {
-            vaults.insert(v.id.to_string(), vault(m, v, env));
+            vaults.insert(v.id.to_string(), vault(m, v, request, env));
         }
     }
+    // A reserve's spend key belongs to one vault until that one is finished, whoever operates it.
+    let reserves: Map<String, Value> = records
+        .vaults
+        .iter()
+        .filter(|v| !v.is_finished())
+        .map(|v| {
+            let why = format!("Vault {} already uses this reserve. Select another account.", v.id);
+            (waiting::reserve_text(v), why.into())
+        })
+        .collect();
     Ok(json!({
         "markets": markets,
         "vaults": vaults,
         "liquidated": crate::exits::liquidated(records, &account, env),
+        "reserves": reserves,
         "register": register(records, request, &account, env),
     }))
 }
@@ -104,9 +121,9 @@ fn market(records: &Records, m: &Market, account: &str, env: &Env) -> Value {
     json!({ "minimums": minimums, "minimumsText": minimums_text, "line": line, "vault": mine.map(|v| v.id) })
 }
 
-/// The operator's vault `v` in `m`: what the curator's approval comes to, and
-/// whether the operator may close it at once.
-fn vault(m: &Market, v: &Vault, env: &Env) -> Value {
+/// The operator's vault `v` in `m`: what the curator's approval comes to, whether the operator may close it at
+/// once, and how much collateral it may add and withdraw.
+fn vault(m: &Market, v: &Vault, request: &Value, env: &Env) -> Value {
     let meta = m.collaterals.get(v.collateral_index).and_then(|c| env.token_meta(&c.spec.token));
     let waits = v.is_waiting(m);
     let (stage, line, tone) = if v.exit.is_some() {
@@ -143,8 +160,73 @@ fn vault(m: &Market, v: &Vault, env: &Env) -> Value {
         "line": line,
         "tone": tone,
         "close": { "text": "Withdraw and close", "detail": detail, "reason": reason },
+        "add": add(request, m, v),
+        "withdraw": withdraw(m, v, env),
         "exit": crate::exits::exit(m, v, env),
     })
+}
+
+/// The most LGO the account can add to `v` and still pay the fee, which comes out of the same balance. Null for
+/// another token, or when the balance or the fee was not read.
+fn add(request: &Value, m: &Market, v: &Vault) -> Value {
+    let Some((held, fee)) = m.collaterals.get(v.collateral_index).and_then(|c| lgo_and_fee(request, &c.spec.token))
+    else {
+        return Value::Null;
+    };
+    let most = held.saturating_sub(kept_for(fee));
+    json!({
+        "most": most.to_string(),
+        "over": format!(
+            "You hold {}; add at most {}, keeping about {} for the fee.",
+            lgo_down(held), lgo_down(most), lgo(fee, 2)
+        ),
+    })
+}
+
+/// How much of its collateral the active vault `v` may let go, as the program's `withdraw_collateral` has it.
+fn withdraw(m: &Market, v: &Vault, env: &Env) -> Value {
+    let Some(spec) = m.collaterals.get(v.collateral_index).map(|c| &c.spec) else { return Value::Null };
+    let meta = env.token_meta(&spec.token);
+    let units = |amount| fmt::units(amount, meta.as_ref());
+    let nothing = |most: Value, reason: String| json!({ "most": most, "reason": reason, "over": "" });
+    if v.open_challenges > 0 {
+        return nothing("0".into(), "A reported spend is open: justify it first.".to_owned());
+    }
+    let committed = v.obligations() + u128::from(v.to_be_received);
+    let (most, over) = if committed > 0 {
+        let Some(price) = env.price_of(m, v.collateral_index) else {
+            let why = "The vault owes XMR and its collateral has no price yet. You can withdraw once one is posted.";
+            return nothing(Value::Null, why.to_owned());
+        };
+        let (age, max_age) = (env.now.saturating_sub(price.updated_at), v.rules(m).max_price_age);
+        if age > max_age {
+            let why = format!(
+                "The price is {} old, and the market accepts {} at most. You can withdraw once a new one is posted.",
+                fmt::duration(age),
+                fmt::duration(max_age)
+            );
+            return nothing(Value::Null, why);
+        }
+        let need = required_collateral(committed, spec.secure_ratio_bps, price.collateral_per_xmr).unwrap_or(u128::MAX);
+        let most = v.collateral.saturating_sub(need);
+        let over = format!(
+            "The secure ratio ({}) needs {} for what the vault may owe: at most {} can leave.",
+            fmt::bps(u64::from(spec.secure_ratio_bps)),
+            units(need),
+            units(most)
+        );
+        (most, over)
+    } else if v.is_waiting(m) && spec.min_collateral > 0 {
+        let over = format!(
+            "Until the curator approves you, at least {} must stay. To take it all, use Withdraw and close on the \
+             Dashboard.",
+            units(spec.min_collateral)
+        );
+        (v.collateral.saturating_sub(spec.min_collateral), over)
+    } else {
+        (v.collateral, format!("The vault holds {}.", units(v.collateral)))
+    };
+    json!({ "most": most.to_string(), "reason": if most == 0 { over.as_str() } else { "" }, "over": over })
 }
 
 /// Whether the account may register `request.amount` of the collateral
@@ -187,11 +269,7 @@ fn register(records: &Records, request: &Value, account: &str, env: &Env) -> Val
 /// come out of it: the market's minimum is out of reach, or the amount typed leaves too little. None when it does,
 /// when the collateral is another token, or when either was not read. An amount above the balance is the view's to say.
 fn short_of_lgo(request: &Value, token: &str, min: u128, typed: Option<u128>) -> Option<String> {
-    if fmt::hex(token) != fmt::NATIVE_TOKEN {
-        return None;
-    }
-    let raw = |key: &str| request[key].as_str().and_then(|v| v.parse::<u128>().ok());
-    let (held, fee) = (raw("held")?, raw("fee")?);
+    let (held, fee) = lgo_and_fee(request, token)?;
     let most = held.saturating_sub(kept_for(fee));
     let (holds, most_text, fee) = (lgo_down(held), lgo_down(most), lgo(fee, 2));
     if most < min {
@@ -207,6 +285,16 @@ fn short_of_lgo(request: &Value, token: &str, min: u128, typed: Option<u128>) ->
          LGO to this account.",
         lgo_down(typed)
     ))
+}
+
+/// The LGO the account holds (`request.held`) and the fee (`request.fee`) that comes out of it too, when `token` is
+/// LGO and both were read.
+fn lgo_and_fee(request: &Value, token: &str) -> Option<(u128, u128)> {
+    if fmt::hex(token) != fmt::NATIVE_TOKEN {
+        return None;
+    }
+    let raw = |key: &str| request[key].as_str().and_then(|v| v.parse().ok());
+    Some((raw("held")?, raw("fee")?))
 }
 
 /// Refuse to lock `collateral` LGO out of the `held` of `operator` (hex) when that leaves too little for the fee
@@ -410,6 +498,91 @@ mod tests {
         // Another token's fee does not come out of the collateral.
         let usdl = json!({ "account": APPLICANT, "market": 1, "collateral": 0, "amount": "1000", "held": "1000000000", "fee": FEE });
         assert_eq!(ask(usdl)["register"]["reason"], "");
+    }
+
+    #[test]
+    fn adding_lgo_keeps_the_fee() {
+        // Vault 28's collateral is LGO, vault 4's is not.
+        let add = |account: &str, vault: &str, request: Value| {
+            let mut request = request;
+            request["account"] = json!(account);
+            ask(request)["vaults"][vault]["add"].clone()
+        };
+        let a = add(REED, "28", json!({ "held": "1000000000000", "fee": FEE }));
+        assert_eq!(a["over"], "You hold 1,000 LGO; add at most 999.96 LGO, keeping about 0.024 LGO for the fee.");
+        assert_eq!(a["most"], (1_000_000_000_000 - kept_for(FEE.parse().unwrap())).to_string());
+        assert_eq!(add(REED, "28", json!({ "held": "1000000000000" })), Value::Null);
+        assert_eq!(add(NORTH, "4", json!({ "held": "1000000000000", "fee": FEE })), Value::Null);
+    }
+
+    #[test]
+    fn withdrawing_follows_the_programs_rules() {
+        // `change` is made to the vault, before the program's clock is `later`.
+        let withdraw = |account: &str, id: u64, change: &dyn Fn(&mut Value), later: u64| {
+            let mut f = fixture();
+            let list = f["calls"]["records"]["vault"].as_array_mut().unwrap();
+            change(list.iter_mut().find(|v| v["id"] == id).unwrap());
+            let mut env = env_of(&f);
+            env.now += later;
+            let a = view(&records_of(&f), &json!({ "account": account }), &env).unwrap();
+            a["vaults"][id.to_string()]["withdraw"].clone()
+        };
+        let asis = |_: &mut Value| ();
+        // It owes, or may come to owe, 415.7 XMR at 165.80 USDL, secured at 150%.
+        let w = withdraw(NORTH, 4, &asis, 0);
+        let need = (415_700u128 * 165_800_000 * 3 / 2).div_ceil(1000);
+        assert_eq!((w["reason"].as_str(), w["most"].clone()), (Some(""), json!((120_400_000_000 - need).to_string())));
+        assert!(w["over"].as_str().unwrap().starts_with("The secure ratio (150%) needs 103,385 USDL for"), "{w}");
+        // Nothing may leave: said before an amount is typed.
+        let w = withdraw(NORTH, 4, &|v| v["collateral"] = json!("1000"), 0);
+        assert_eq!((w["most"].as_str(), &w["reason"]), (Some("0"), &w["over"]));
+        let w = withdraw(NORTH, 4, &|v| v["open_challenges"] = json!(1), 0);
+        assert_eq!(w["reason"], "A reported spend is open: justify it first.");
+        // The price is judged only for a vault that owes.
+        let day = 24 * 3_600_000;
+        let old = withdraw(NORTH, 4, &asis, day);
+        assert_eq!(old["most"], Value::Null);
+        assert_eq!(
+            old["reason"],
+            "The price is 24 h 2 min old, and the market accepts 1 h at most. You can withdraw once a new one is posted."
+        );
+        let idle = withdraw(
+            NORTH,
+            4,
+            &|v| (v["issued"], v["to_be_issued"], v["to_be_redeemed"]) = (json!(0), json!(0), json!(0)),
+            day,
+        );
+        assert_eq!(
+            (idle["most"].as_str(), idle["over"].as_str()),
+            (Some("120400000000"), Some("The vault holds 120,400 USDL."))
+        );
+        // Not approved yet: the minimum (10 LGO) stays, unless it closes.
+        let w = withdraw(REED, 28, &asis, day);
+        assert_eq!((w["most"].as_str(), w["reason"].as_str()), (Some("2990000000000"), Some("")));
+        assert_eq!(
+            w["over"],
+            "Until the curator approves you, at least 10.00 LGO must stay. To take it all, use Withdraw and close on \
+             the Dashboard."
+        );
+        assert_eq!(withdraw(REED, 28, &|v| v["collateral"] = json!("10000000000"), 0)["most"], "0");
+    }
+
+    #[test]
+    fn a_reserve_belongs_to_one_vault_until_it_is_finished() {
+        let used = |status: Value| {
+            let mut f = fixture();
+            let list = f["calls"]["records"]["vault"].as_array_mut().unwrap();
+            let v = list.iter_mut().find(|v| v["id"] == 4).unwrap();
+            v["status"] = status;
+            let address = v["reserve_address"].as_str().unwrap().to_owned();
+            // Whoever asks: this account operates none.
+            view(&records_of(&f), &json!({ "account": APPLICANT }), &env_of(&f)).unwrap()["reserves"][address].clone()
+        };
+        let why = "Vault 4 already uses this reserve. Select another account.";
+        assert_eq!(used(json!("Active")), why);
+        assert_eq!(used(json!({ "Liquidated": { "swept": false } })), why);
+        assert_eq!(used(json!({ "Liquidated": { "swept": true } })), Value::Null);
+        assert_eq!(used(json!("Closed")), Value::Null);
     }
 
     #[test]

@@ -16511,6 +16511,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -16584,6 +16597,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -16657,6 +16683,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -16730,6 +16769,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -16803,6 +16855,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -16876,6 +16941,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -16949,6 +17027,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -17022,6 +17113,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 1,
@@ -17095,6 +17199,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 1,
@@ -17168,6 +17285,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 1,
@@ -17250,6 +17380,12 @@
             "detail": "The vault closes now and all 10,200 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "The vault is winding down: once it owes nothing, close it from Parameters."
           },
+          "add": null,
+          "withdraw": {
+            "most": "0",
+            "reason": "The secure ratio (150%) needs 10,321 USDL for what the vault may owe: at most 0.00 USDL can leave.",
+            "over": "The secure ratio (150%) needs 10,321 USDL for what the vault may owe: at most 0.00 USDL can leave."
+          },
           "exit": {
             "kind": "Leaving",
             "deadline": 1797847200000,
@@ -17277,6 +17413,19 @@
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": null
     },
     "[{\"account\":\"73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -17346,6 +17495,12 @@
             "detail": "The vault closes now and all 10,200 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "The vault is winding down: once it owes nothing, close it from Parameters."
           },
+          "add": null,
+          "withdraw": {
+            "most": "0",
+            "reason": "The secure ratio (150%) needs 10,321 USDL for what the vault may owe: at most 0.00 USDL can leave.",
+            "over": "The secure ratio (150%) needs 10,321 USDL for what the vault may owe: at most 0.00 USDL can leave."
+          },
           "exit": {
             "kind": "Leaving",
             "deadline": 1797847200000,
@@ -17373,6 +17528,19 @@
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -17446,6 +17614,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -17519,6 +17700,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -17601,10 +17795,29 @@
             "detail": "The vault closes now and all 120,400 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
           },
+          "add": null,
+          "withdraw": {
+            "most": "17015410000",
+            "reason": "",
+            "over": "The secure ratio (150%) needs 103,385 USDL for what the vault may owe: at most 17,015 USDL can leave."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": null
     },
     "[{\"account\":\"7651e4f57f6869dae92fde78f91136495509e5af7d8572bee19de81b2a7472ba\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -17674,10 +17887,29 @@
             "detail": "The vault closes now and all 120,400 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
           },
+          "add": null,
+          "withdraw": {
+            "most": "17015410000",
+            "reason": "",
+            "over": "The secure ratio (150%) needs 103,385 USDL for what the vault may owe: at most 17,015 USDL can leave."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -17760,10 +17992,29 @@
             "detail": "The vault closes now and all 88,400 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
           },
+          "add": null,
+          "withdraw": {
+            "most": "4239920000",
+            "reason": "",
+            "over": "The secure ratio (150%) needs 84,160 USDL for what the vault may owe: at most 4,240 USDL can leave."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": null
     },
     "[{\"account\":\"3454f8088d3cd493e2d2e6b509b9a76f479586be911316988938accf4254598c\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -17833,10 +18084,29 @@
             "detail": "The vault closes now and all 88,400 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
           },
+          "add": null,
+          "withdraw": {
+            "most": "4239920000",
+            "reason": "",
+            "over": "The secure ratio (150%) needs 84,160 USDL for what the vault may owe: at most 4,240 USDL can leave."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -17919,10 +18189,29 @@
             "detail": "The vault closes now and all 98,900 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
           },
+          "add": null,
+          "withdraw": {
+            "most": "28269200000",
+            "reason": "",
+            "over": "The secure ratio (150%) needs 70,631 USDL for what the vault may owe: at most 28,269 USDL can leave."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": null
     },
     "[{\"account\":\"8369762ae90ec0b2252931df46d51aa11a4c0727669c41c7157e6da8a88430f3\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -17992,10 +18281,29 @@
             "detail": "The vault closes now and all 98,900 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
           },
+          "add": null,
+          "withdraw": {
+            "most": "28269200000",
+            "reason": "",
+            "over": "The secure ratio (150%) needs 70,631 USDL for what the vault may owe: at most 28,269 USDL can leave."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -18069,6 +18377,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -18142,6 +18463,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -18215,6 +18549,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -18288,6 +18635,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 8,
         "index": 0,
@@ -18361,6 +18721,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -18434,6 +18807,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -18507,6 +18893,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -18580,6 +18979,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -18653,6 +19065,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -18726,6 +19151,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 1,
@@ -18799,6 +19237,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -18881,10 +19332,29 @@
             "detail": "The vault closes now and all 3,000 LGO of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": ""
           },
+          "add": null,
+          "withdraw": {
+            "most": "2990000000000",
+            "reason": "",
+            "over": "Until the curator approves you, at least 10.00 LGO must stay. To take it all, use Withdraw and close on the Dashboard."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": null
     },
     "[{\"account\":\"42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -18954,10 +19424,29 @@
             "detail": "The vault closes now and all 3,000 LGO of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": ""
           },
+          "add": null,
+          "withdraw": {
+            "most": "2990000000000",
+            "reason": "",
+            "over": "Until the curator approves you, at least 10.00 LGO must stay. To take it all, use Withdraw and close on the Dashboard."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -19040,10 +19529,29 @@
             "detail": "The vault closes now and all 10,000 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": ""
           },
+          "add": null,
+          "withdraw": {
+            "most": "9000000000",
+            "reason": "",
+            "over": "Until the curator approves you, at least 1,000 USDL must stay. To take it all, use Withdraw and close on the Dashboard."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": null
     },
     "[{\"account\":\"33b926d26a226e8b7198984715c47fb4479a288d6516acc72359bdd28650d46c\",\"amount\":\"\",\"collateral\":0,\"market\":1}]": {
@@ -19113,10 +19621,29 @@
             "detail": "The vault closes now and all 10,000 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": ""
           },
+          "add": null,
+          "withdraw": {
+            "most": "9000000000",
+            "reason": "",
+            "over": "Until the curator approves you, at least 1,000 USDL must stay. To take it all, use Withdraw and close on the Dashboard."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -19190,6 +19717,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 8,
         "index": 0,
@@ -19263,6 +19803,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 8,
         "index": 0,
@@ -19345,10 +19898,29 @@
             "detail": "The vault closes now and all 120,400 USDL of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
             "reason": "Only a vault still waiting for approval closes at once. To stop, leave the market in Parameters: holders get time to redeem."
           },
+          "add": null,
+          "withdraw": {
+            "most": "17015410000",
+            "reason": "",
+            "over": "The secure ratio (150%) needs 103,385 USDL for what the vault may owe: at most 17,015 USDL can leave."
+          },
           "exit": null
         }
       },
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -19422,6 +19994,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 6,
         "index": 0,
@@ -19495,6 +20080,19 @@
       },
       "vaults": {},
       "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
       "register": {
         "market": 1,
         "index": 0,
@@ -19509,6 +20107,101 @@
           "covers": "4016887816646"
         }
       }
+    },
+    "[{\"account\":\"42ba71c77bea2bee92a84110f60fd4b5dd8a7b804c668b8587b92ace831252f4\",\"fee\":\"27000000\",\"held\":\"2400000000000\"}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "You operate vault 28 here",
+          "vault": 28
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {
+        "28": {
+          "market": 1,
+          "stage": "waiting",
+          "line": "Waiting for the curator's approval",
+          "tone": "wait",
+          "close": {
+            "text": "Withdraw and close",
+            "detail": "The vault closes now and all 3,000 LGO of its collateral comes back to your account, in this one transaction. There is no exit delay: nothing was issued against it. Its reserve address is freed, and you can register again.",
+            "reason": ""
+          },
+          "add": {
+            "most": "2399959500000",
+            "over": "You hold 2,400 LGO; add at most 2,399.95 LGO, keeping about 0.027 LGO for the fee."
+          },
+          "withdraw": {
+            "most": "2990000000000",
+            "reason": "",
+            "over": "Until the curator approves you, at least 10.00 LGO must stay. To take it all, use Withdraw and close on the Dashboard."
+          },
+          "exit": null
+        }
+      },
+      "liquidated": {},
+      "reserves": {
+        "48XAmgwyJ2b48tAMaJJWrgAkRaFeiLftgDHnsbswTMFSfyZu9i2jkpF3jk3RqFs9VKUWp9gfJrdreZ69vqDht36FCg81Bz4": "Vault 2 already uses this reserve. Select another account.",
+        "48PE1Dm3tEWE28Fyh98NPoEF6pEtKwmaaFp1PmpcwpWCTs8gwx3JVcPBRAD9YCeFHiF6ZzqVPU4CJ8Nro5ZeuJ5XRmhZ6wz": "Vault 3 already uses this reserve. Select another account.",
+        "4AMJ1NPJyMUHMUiemygTBU1vtS3oNEXLRKT9RmFu8cztbR2vH4K4i9EVHRHR3sFSn4eNFsFHb9E9vNyndWdGJp7m2zLTSPX": "Vault 4 already uses this reserve. Select another account.",
+        "4AxY73xjh7yeWNcYQKTZp9P37RzUauZcxMwGbKHjJB37QT5kBzm4kgNXS2oRHafJh7anLL2UCAusyPLtPtEqKCpH4qGkW49": "Vault 7 already uses this reserve. Select another account.",
+        "49HfKxPqooMCJwMZPP5sKY1r9wttuXZ3WbPgFCUgh7Yk3qexGRY871dNdLAUcV9G2bZ4TGk8ePKAYXtRi4QPpvmg5ACfKEb": "Vault 9 already uses this reserve. Select another account.",
+        "42TzsHPAX1LWTFxSe1fbGmLugh6yWjySgZQmVhQGnmiwhogUAqSnYZyJhXohw7KuiuF8bUvdQin452QZhto1DmK1L1s949h": "Vault 10 already uses this reserve. Select another account.",
+        "48RTviB1BcDBVyjMXNJ42vb7wWjmiJNjugmTiGHMn6rEKRkaXkHc4RWZESKCxZSn7jemcDeUDV84S9aZ6nWA8zcVHvRm5C5": "Vault 11 already uses this reserve. Select another account.",
+        "46DRp9A2vQ2E2wRgAxdWbi8S2y1RevtmzBuRD5GuZpakAp4Tz9wXLazY4dqNWeUfBmPc88GyRTwJCFZVhy1jchzUFCfXFKu": "Vault 12 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 13 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtDuneX1GpfERpfLQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 27 already uses this reserve. Select another account.",
+        "42LkV2Gfp9SLubWLwKCtgeJRX1GpfEReedQebm4H9UcejDu2qeegD9RNzHC9BPLctUe6DfyDfra24Jqb8eBrz4yQEtqxsBs": "Vault 28 already uses this reserve. Select another account."
+      },
+      "register": null
     }
   },
   "use_view": {

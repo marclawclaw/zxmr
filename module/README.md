@@ -277,8 +277,9 @@ their strings on the configured network. `u64`s stay numbers.
   of the account, whether it waits for the curator's approval ("Waiting for the
   curator's approval", "Approval proposed, takes effect at …", "Approved, taking
   deposits"), and whether it may be closed at once (a vault that waits has issued
-  nothing: all its collateral comes back in one transaction). It also says
-  whether the amount typed may be registered. Operators register first and the
+  nothing: all its collateral comes back in one transaction), and how much collateral
+  it may add (LGO, whose balance also pays the fee) and withdraw. It also says
+  whether the amount typed may be registered, and which reserves are a vault's already. Operators register first and the
   curator approves after: the curator's `curate_view` lists the operators by status
   (`operatorList`, `src/curate/operators.rs`: waiting, approval proposed, ready
   to execute, approved, ended), each with only the actions possible now. Nothing
